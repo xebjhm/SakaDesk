@@ -274,7 +274,9 @@ def test_the_build_continues_when_the_updater_self_check_passes(tmp_path, monkey
     build.run_updater_self_check(tmp_path)
 
 
-def test_sakadesk_requires_the_pysaka_with_contained_downloads():
-    """Plan E: pysaka 0.4.9 coerces ids, contains downloads and checks media URLs."""
+def test_sakadesk_requires_the_pysaka_with_contained_downloads_and_quiet_syncs():
+    """Plan E: pysaka 0.4.9 coerces ids, contains downloads and checks media URLs;
+    0.4.10 also leaves messages.json untouched by a sync that changes nothing, so
+    the chat ETag survives it (acceptance F-1)."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "pysaka==0.4.9" in pyproject["project"]["dependencies"]
+    assert "pysaka==0.4.10" in pyproject["project"]["dependencies"]
