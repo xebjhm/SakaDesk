@@ -78,7 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Bug reports hide your nickname for every group.** Previously the
   nickname you use in each group's app could appear in a bug report's logs;
-  it is now replaced, along with your Windows user name and archive folder.
+  it is now replaced, along with your Windows user name (also its shortened
+  form, as in temporary-file paths) and archive folder.
 - **No more red corner on the incoming-call window.** The rounded corners of
   the bottom-right call card are see-through again instead of showing a solid
   red patch, on every display scale.
