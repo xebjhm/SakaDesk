@@ -80,6 +80,9 @@ _SEP = r"(?:\\{1,8}|/)"
 # continue a name (any punctuation, including CJK, a separator, whitespace or
 # the end of the text), so "hina" never cuts into "hinata" or "hina_2".
 _END = r"(?![\w-])"
+# A Windows 8.3 short name: up to six name characters, "~" and a number, and an
+# optional extension of up to three characters ("JOHNSM~1", "JOHNDO~1.SMI").
+_SHORT_NAME = r"[^\\/:*?\"<>|\s~]{1,6}~[0-9]{1,6}(?:\.[^\\/:*?\"<>|\s.]{1,3})?"
 
 
 def _path_regex(path_text: str) -> Optional[str]:
@@ -112,13 +115,16 @@ def _redact_path(text: str, username: str, home: Optional[str] = None) -> str:
     ``home`` defaults to :func:`_home_text`: it also covers a profile on another
     drive or one whose folder name is not the login name. The login name is
     matched under ``X:\\Users\\`` (any drive letter), ``/home/`` and
-    ``/Users/``. Every separator form matches (:data:`_SEP`), in any letter
-    case; each match becomes ``/[REDACTED]``.
+    ``/Users/``. A Windows 8.3 short profile folder (``X:\\Users\\JOHNSM~1``,
+    found e.g. in ``%TEMP%``) is matched whatever its letters, since it is cut
+    from the folder name, not the login name. Every separator form matches
+    (:data:`_SEP`), in any letter case; each match becomes ``/[REDACTED]``.
     """
     patterns: list[str] = []
     home_pattern = _path_regex(_home_text() if home is None else home)
     if home_pattern:
         patterns.append(home_pattern)
+    patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{_SHORT_NAME}{_END}")
     if username:
         user = re.escape(username)
         patterns.append(rf"[A-Za-z]:{_SEP}Users{_SEP}{user}{_END}")
