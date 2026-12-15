@@ -41,6 +41,27 @@ class TestRedactPath:
         text = "/home/john/documents/file.txt"
         assert _redact_path(text, "", home="") == text
 
+    @pytest.mark.parametrize(
+        "short",
+        [
+            r"C:\Users\JOHNSM~1\AppData\Local\Temp\x.log",
+            "C:/Users/johnsm~2/AppData/Local/Temp/x.log",
+            r"D:\\Users\\JOHNDO~1.SMI\\AppData",
+        ],
+    )
+    def test_redacts_a_windows_short_profile_name(self, short):
+        """An 8.3 short profile name (first letters of the folder + ``~N``, e.g. in
+        %TEMP%) is redacted even when it matches neither the login name nor the home folder."""
+        result = _redact_path(f"File at {short}", "johnsmith", home="")
+        assert "JOHN" not in result.upper()
+        assert result.startswith("File at /[REDACTED]")
+        assert result.endswith("AppData") or result.endswith("x.log")
+
+    def test_keeps_a_short_name_outside_users(self):
+        r"""Only a profile folder under ``Users`` is redacted, not every ``~1`` name."""
+        text = r"C:\PROGRA~1\SakaDesk\app.exe"
+        assert _redact_path(text, "john", home="") == text
+
     def test_preserves_text_without_paths(self):
         """Returns text unchanged when no matching paths exist."""
         text = "No paths here, just a normal log line."
