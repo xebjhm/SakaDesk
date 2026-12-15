@@ -562,7 +562,8 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                         )}
                     >
                         <tab.icon className="h-6 w-6" />
-                        {selected && <span aria-hidden="true" className="absolute bottom-0 left-4 right-4 h-1 rounded-pill bg-accent-border" />}
+                        {/* Hidden in forced colours: its background is painted Canvas over the inset selection outline. */}
+                        {selected && <span aria-hidden="true" className="absolute bottom-0 left-4 right-4 h-1 rounded-pill bg-accent-border forced-colors:hidden" />}
                     </button>
                 );
             })}

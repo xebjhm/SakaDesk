@@ -21,4 +21,13 @@ describe('MediaGalleryModal tabs (UI health A-D5)', () => {
         expect(screen.getByRole('tab', { name: 'Voice messages' })).toHaveFocus();
         expect(screen.getByRole('tabpanel', { name: 'Voice messages' })).toBeInTheDocument();
     });
+
+    it('hides the selected-tab underline in High Contrast, where it would cover the selection ring', () => {
+        render(<MediaGalleryModal isOpen onClose={() => {}} messages={[]} memberName="n" serviceId="hinatazaka46" />);
+        // Forced colours paint the bar's background as Canvas over the bottom of the inset
+        // Highlight outline (index.css); the outline alone carries the state there.
+        const bar = screen.getByRole('tab', { name: 'Photos' }).querySelector('span[aria-hidden="true"]');
+        expect(bar).not.toBeNull();
+        expect(bar).toHaveClass('forced-colors:hidden');
+    });
 });
