@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { AVATAR_WIDTHS, avatarWidthFor, buildMediaUrl, chatPictureThumbWidth, resizedAvatarUrl } from './mediaUrl';
+import {
+    AVATAR_WIDTHS, avatarWidthFor, buildMediaUrl, chatPictureThumbWidth, resizedAvatarUrl,
+    CHAT_MEDIA_BOX, chatMediaBoxFor, fitChatMedia,
+} from './mediaUrl';
 
 describe('buildMediaUrl', () => {
     it('encodes the service and each path segment, keeping slashes', () => {
@@ -144,5 +147,49 @@ describe('chatPictureThumbWidth', () => {
         expect(chatPictureThumbWidth(800, 600, 'p/1.GIF', 1)).toBeUndefined();
         expect(chatPictureThumbWidth(null, 600, 'p/1.jpg', 1)).toBeUndefined();
         expect(chatPictureThumbWidth(800, 600, null, 1)).toBeUndefined();
+    });
+});
+
+describe('chatPictureThumbWidth in a wider box', () => {
+    it('keeps the original when the wider box needs more than the 480 thumbnail', () => {
+        // 768×1024 fits 480×640 in the 480×750 box: 640 px tall.
+        expect(chatPictureThumbWidth(768, 1024, 'p/1.jpg', 1, { width: 480, height: 750 })).toBeUndefined();
+    });
+
+    it('still uses the 480 thumbnail when it covers the wider box', () => {
+        // 1600×1200 fits 432×324 in the 432×675 box.
+        expect(chatPictureThumbWidth(1600, 1200, 'p/1.jpg', 1, { width: 432, height: 675 })).toBe(480);
+    });
+});
+
+describe('chatMediaBoxFor (chat photos grow with the chat column)', () => {
+    it('keeps the 320 × 500 box in a narrow or not yet measured column', () => {
+        expect(CHAT_MEDIA_BOX).toEqual({ width: 320, height: 500 });
+        expect(chatMediaBoxFor(0)).toEqual(CHAT_MEDIA_BOX);
+        expect(chatMediaBoxFor(900)).toEqual(CHAT_MEDIA_BOX);
+    });
+
+    it('takes 30 % of a wider column, in 16 px steps, the height growing in proportion', () => {
+        expect(chatMediaBoxFor(1440)).toEqual({ width: 432, height: 675 });
+        expect(chatMediaBoxFor(1450)).toEqual({ width: 432, height: 675 });
+    });
+
+    it('stops at 480 wide', () => {
+        expect(chatMediaBoxFor(1700)).toEqual({ width: 480, height: 750 });
+        expect(chatMediaBoxFor(3288)).toEqual({ width: 480, height: 750 });
+    });
+});
+
+describe('fitChatMedia', () => {
+    it('fits the width, keeping the shape', () => {
+        expect(fitChatMedia(768, 1024, { width: 480, height: 750 })).toEqual({ width: 480, height: 640 });
+    });
+
+    it('fits the height of a tall picture', () => {
+        expect(fitChatMedia(400, 2000, CHAT_MEDIA_BOX)).toEqual({ width: 100, height: 500 });
+    });
+
+    it('never enlarges a small picture', () => {
+        expect(fitChatMedia(200, 100, { width: 480, height: 750 })).toEqual({ width: 200, height: 100 });
     });
 });

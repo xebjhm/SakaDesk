@@ -85,33 +85,76 @@ export function thumbWidthFor(cssPx: number, dpr: number, opts: { large?: boolea
     return allowed.find(w => w >= needed) ?? allowed[allowed.length - 1];
 }
 
-/** The chat bubble's picture box (MessageBubble's MediaContainer), in CSS px. */
+/** The chat bubble's picture box (MessageBubble's MediaContainer) in a narrow column, in CSS px. */
 export const CHAT_MEDIA_MAX_WIDTH = 320;
 export const CHAT_MEDIA_MAX_HEIGHT = 500;
+/** The widest the chat media box gets, in a wide chat column. */
+export const CHAT_MEDIA_WIDE_MAX_WIDTH = 480;
+/** The share of the chat column the media box takes, between those two widths. */
+export const CHAT_MEDIA_COLUMN_SHARE = 0.3;
+/** The box grows in steps of this many CSS px, so resizing the window re-lays the chat rarely. */
+const CHAT_MEDIA_BOX_STEP = 16;
+
+/** The box chat photos and videos are fitted into (never enlarged), in CSS px. */
+export interface ChatMediaBox {
+    width: number;
+    height: number;
+}
+
+/** The chat media box in a narrow (or not yet measured) column. */
+export const CHAT_MEDIA_BOX: ChatMediaBox = { width: CHAT_MEDIA_MAX_WIDTH, height: CHAT_MEDIA_MAX_HEIGHT };
+
+/**
+ * The chat media box for a chat column `columnWidth` CSS px wide. A fixed 320 x 500 box made
+ * photos and videos look small in the wide chat column of a large screen; it now takes
+ * `CHAT_MEDIA_COLUMN_SHARE` of the column, in `CHAT_MEDIA_BOX_STEP` px steps, between 320 and
+ * `CHAT_MEDIA_WIDE_MAX_WIDTH` wide, the height growing in proportion (320 x 500 to 480 x 750).
+ */
+export function chatMediaBoxFor(columnWidth: number): ChatMediaBox {
+    return chatMediaBoxOfWidth(chatMediaBoxWidthFor(columnWidth));
+}
+
+/** The width of {@link chatMediaBoxFor}'s box. */
+export function chatMediaBoxWidthFor(columnWidth: number): number {
+    const share = Math.floor((columnWidth * CHAT_MEDIA_COLUMN_SHARE) / CHAT_MEDIA_BOX_STEP) * CHAT_MEDIA_BOX_STEP;
+    return Math.min(CHAT_MEDIA_WIDE_MAX_WIDTH, Math.max(CHAT_MEDIA_MAX_WIDTH, share));
+}
+
+/** The chat media box `width` CSS px wide: 320 x 500 in proportion. */
+export function chatMediaBoxOfWidth(width: number): ChatMediaBox {
+    return { width, height: Math.round((width * CHAT_MEDIA_MAX_HEIGHT) / CHAT_MEDIA_MAX_WIDTH) };
+}
+
+/** The display size of a `width` x `height` picture or video in `box`: fitted, never enlarged. */
+export function fitChatMedia(width: number, height: number, box: ChatMediaBox): ChatMediaBox {
+    const ratio = width / height;
+    let fitWidth = Math.min(box.width, width);
+    let fitHeight = fitWidth / ratio;
+    if (fitHeight > box.height) {
+        fitHeight = box.height;
+        fitWidth = fitHeight * ratio;
+    }
+    return { width: fitWidth, height: fitHeight };
+}
 
 /**
  * The thumbnail width for a chat picture (UI health #8), or undefined to keep the original. Rule:
  * no visible difference and no extra backend work, so only the pre-generated `THUMB_PREGEN_WIDTH`
- * (480) is used, and only when the picture's box (fitted like MediaContainer) x `dpr` fits in it:
- * 320 / 160 would be derived on demand and 640 is rendered on demand only. At 200 % chat photos
- * keep their original. GIFs keep it too (a thumbnail is one still frame), and so do pictures
- * without stored dimensions (their box is unknown) or no larger than the thumbnail (it would only
- * re-encode them).
+ * (480) is used, and only when the picture's place in `box` (fitted like MediaContainer) x `dpr`
+ * fits in it: 320 / 160 would be derived on demand and 640 is rendered on demand only. At 200 %,
+ * or in a wide column's larger box, chat photos keep their original. GIFs keep it too (a
+ * thumbnail is one still frame), and so do pictures without stored dimensions (their box is
+ * unknown) or no larger than the thumbnail (it would only re-encode them).
  */
 export function chatPictureThumbWidth(
     width: number | null | undefined, height: number | null | undefined, mediaFile: string | null | undefined, dpr: number,
+    box: ChatMediaBox = CHAT_MEDIA_BOX,
 ): typeof THUMB_PREGEN_WIDTH | undefined {
     if (!width || !height || !mediaFile || /\.gif$/i.test(mediaFile)) return undefined;
     if (Math.max(width, height) <= THUMB_PREGEN_WIDTH) return undefined;
-    const ratio = width / height;
-    let boxWidth = Math.min(CHAT_MEDIA_MAX_WIDTH, width);
-    let boxHeight = boxWidth / ratio;
-    if (boxHeight > CHAT_MEDIA_MAX_HEIGHT) {
-        boxHeight = CHAT_MEDIA_MAX_HEIGHT;
-        boxWidth = boxHeight * ratio;
-    }
+    const fitted = fitChatMedia(width, height, box);
     const scale = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-    const needed = Math.ceil(Math.max(boxWidth, boxHeight) * scale - 0.01);
+    const needed = Math.ceil(Math.max(fitted.width, fitted.height) * scale - 0.01);
     return needed <= THUMB_PREGEN_WIDTH ? THUMB_PREGEN_WIDTH : undefined;
 }
 

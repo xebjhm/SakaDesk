@@ -16,7 +16,7 @@ import { InlineTranslation } from '../../../core/common/InlineTranslation';
 import { useAppStore } from '../../../store/appStore';
 import { useJustBecame } from '../../../hooks/useJustBecame';
 import { useInert } from '../../../hooks/useInert';
-import { buildMediaUrl, CHAT_MEDIA_MAX_HEIGHT, CHAT_MEDIA_MAX_WIDTH, MEDIA_API_BASE, thumbnailUrl, type ThumbWidth } from '../mediaUrl';
+import { buildMediaUrl, CHAT_MEDIA_BOX, fitChatMedia, MEDIA_API_BASE, thumbnailUrl, type ChatMediaBox, type ThumbWidth } from '../mediaUrl';
 import { groupTokens } from '../../../design/tokens';
 import { serviceGroupId } from '../../../config/serviceGroup';
 import { Avatar, SKELETON_PULSE, Spinner } from '../../../design/primitives';
@@ -59,6 +59,11 @@ interface MessageBubbleProps {
      * the viewer shows it. Default: the full file, as in the chat.
      */
     mediaThumbWidth?: ThumbWidth;
+    /**
+     * The box photos and videos are fitted into: the chat passes `useChatMediaBox` (it grows with
+     * the chat column). Default: the narrow 320 x 500 box.
+     */
+    mediaBox?: ChatMediaBox;
 }
 
 /** `HH:MM` of `date` on the local clock, or in `timeZone` when given. */
@@ -137,13 +142,13 @@ const ShelterOverlay: React.FC<ShelterOverlayProps> = ({ type, service, corners,
 // URL regex pattern for detecting links in text
 const URL_REGEX = /(https?:\/\/[^\s<>"{}|\\^`[\]]+)/g;
 
-// Media container constraints
-const MAX_MEDIA_WIDTH = CHAT_MEDIA_MAX_WIDTH;
-const MAX_MEDIA_HEIGHT = CHAT_MEDIA_MAX_HEIGHT;
+// Media container: a box of unknown size is at least this tall.
 const DEFAULT_MEDIA_HEIGHT = 200;
 
 interface MediaContainerProps {
     message: Message;
+    /** The box the media is fitted into (`chatMediaBoxFor` the chat column). */
+    box: ChatMediaBox;
     isVideo?: boolean;
     /**
      * Picture only: the photo has not loaded yet. The box pulses (`SKELETON_PULSE` on `bg-sunken`);
@@ -157,7 +162,7 @@ interface MediaContainerProps {
  * Container for media that uses pre-calculated dimensions to prevent layout jitter.
  * Falls back to default dimensions if width/height not available.
  */
-const MediaContainer: React.FC<MediaContainerProps> = ({ message, isVideo = false, pending = false, children }) => {
+const MediaContainer: React.FC<MediaContainerProps> = ({ message, box, isVideo = false, pending = false, children }) => {
     const { t } = useTranslation();
     // After `reveal`, so a photo from the cache never flashes the spinner.
     const showSpinner = useDelayedLoading(pending);
@@ -165,24 +170,10 @@ const MediaContainer: React.FC<MediaContainerProps> = ({ message, isVideo = fals
         minHeight: DEFAULT_MEDIA_HEIGHT,
     };
 
-    // If dimensions are available, calculate exact display size
+    // If dimensions are available, fit them in the box (keeping the shape, never enlarging)
     if (message.width && message.height) {
-        const aspectRatio = message.width / message.height;
-
-        // Fit within max constraints while preserving aspect ratio
-        let displayWidth = Math.min(MAX_MEDIA_WIDTH, message.width);
-        let displayHeight = displayWidth / aspectRatio;
-
-        // If height exceeds max, constrain by height instead
-        if (displayHeight > MAX_MEDIA_HEIGHT) {
-            displayHeight = MAX_MEDIA_HEIGHT;
-            displayWidth = displayHeight * aspectRatio;
-        }
-
-        containerStyle = {
-            width: displayWidth,
-            height: displayHeight,
-        };
+        const fitted = fitChatMedia(message.width, message.height, box);
+        containerStyle = { width: fitted.width, height: fitted.height };
     }
 
     return (
@@ -264,6 +255,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     readOnly = false,
     mediaLoading,
     mediaThumbWidth,
+    mediaBox = CHAT_MEDIA_BOX,
 }) => {
     const { t } = useTranslation();
     const starred = isFavorite ?? message.is_favorite;
@@ -521,7 +513,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
                         {/* Picture */}
                         {message.type === 'picture' && mediaUrl && (
-                            <MediaContainer message={message} pending={photoPending}>
+                            <MediaContainer message={message} box={mediaBox} pending={photoPending}>
                                 <PhotoPlayer
                                     variant="bubble"
                                     src={pictureThumb ?? mediaUrl}
@@ -538,7 +530,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
                         {/* Video */}
                         {message.type === 'video' && mediaUrl && (
-                            <MediaContainer message={message} isVideo>
+                            <MediaContainer message={message} box={mediaBox} isVideo>
                                 <VideoPlayer
                                     key={mediaUrl}
                                     src={mediaUrl}
