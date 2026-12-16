@@ -79,6 +79,38 @@ describe('useCtrlWheelZoom (Ctrl + mouse wheel changes the interface zoom)', () 
         expect(setZoom.mock.calls).toEqual([[110], [125]]);
     });
 
+    it('a failed save does not make the next notch skip a step', async () => {
+        const setZoom = vi.fn().mockResolvedValue(false);
+        renderHook(() => useCtrlWheelZoom(100, setZoom));
+        wheel({ ctrlKey: true, deltaY: -100 });
+        await Promise.resolve();
+        await Promise.resolve();
+        wheel({ ctrlKey: true, deltaY: -100 });
+        expect(setZoom.mock.calls).toEqual([[110], [110]]);
+    });
+
+    it('an earlier save coming back does not rewind a later request', async () => {
+        const saves: ((ok: boolean) => void)[] = [];
+        const setZoom = vi.fn(() => new Promise<boolean>((resolve) => { saves.push(resolve); }));
+        const { rerender } = renderHook(({ zoom }) => useCtrlWheelZoom(zoom, setZoom), { initialProps: { zoom: 100 } });
+        wheel({ ctrlKey: true, deltaY: -100 });
+        wheel({ ctrlKey: true, deltaY: -100 });
+        saves[0](true);
+        await Promise.resolve();
+        rerender({ zoom: 110 });
+        wheel({ ctrlKey: true, deltaY: -80 });
+        expect(setZoom.mock.calls).toEqual([[110], [125], [150]]);
+    });
+
+    it('a notch while the last step is still saving still counts', () => {
+        // The window zooms as the save is handled, before the saved value comes back here.
+        const setZoom = vi.fn(() => new Promise<boolean>(() => {}));
+        renderHook(() => useCtrlWheelZoom(100, setZoom));
+        wheel({ ctrlKey: true, deltaY: -100 });
+        wheel({ ctrlKey: true, deltaY: -100 / 1.1 });
+        expect(setZoom.mock.calls).toEqual([[110], [125]]);
+    });
+
     it('asks for nothing at an end', () => {
         const setZoom = vi.fn();
         renderHook(() => useCtrlWheelZoom(150, setZoom));

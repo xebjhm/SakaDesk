@@ -83,7 +83,7 @@ function App() {
     } = useSettings(isAuthenticated);
 
     // Ctrl + mouse wheel steps the interface zoom setting (the window's only zoom).
-    useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => { void saveSettings({ ui_zoom: zoom }); });
+    useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => saveSettings({ ui_zoom: zoom }));
 
     // Sync hook - now syncs ALL connected services independently
     const {
