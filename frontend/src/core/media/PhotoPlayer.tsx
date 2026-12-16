@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '../../utils/classnames';
+import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 
 interface PhotoPlayerProps {
     src: string;
@@ -8,9 +9,10 @@ interface PhotoPlayerProps {
      * Single source of truth for how this photo is displayed.
      *  - `bubble`     — inline thumbnail in a chat bubble or similar.
      *                   Click opens the fullscreen viewer.
-     *  - `fullscreen` — large image inside MediaViewerModal. Accepts
-     *                   a `zoom` factor and a `pan` offset for the
-     *                   viewer's zoom and pan.
+     *  - `fullscreen` — large image inside MediaViewerModal. Once loaded
+     *                   it is fitted to `fitBox` (enlarged when small).
+     *                   Accepts a `zoom` factor and a `pan` offset for
+     *                   the viewer's zoom and pan.
      *
      * Gallery grids use the media pipeline's `MediaTile` (core/media/grid) instead.
      */
@@ -25,6 +27,8 @@ interface PhotoPlayerProps {
     zoom?: number;
     /** Fullscreen-only pan offset in px, applied before the zoom (0, 0 = centred). */
     pan?: { x: number; y: number };
+    /** Fullscreen-only box the loaded photo is fitted to (see `fitToBox`). Default 90vw x 90vh. */
+    fitBox?: FitBox;
     /**
      * Override the outer container className. Most callers don't need
      * this — the variants ship with sensible defaults.
@@ -74,6 +78,7 @@ export const PhotoPlayer: React.FC<PhotoPlayerProps> = ({
     loading,
     zoom = 1,
     pan,
+    fitBox = VIEWER_FIT_BOX,
     className,
     onError,
     fallbackSrc,
@@ -102,13 +107,16 @@ export const PhotoPlayer: React.FC<PhotoPlayerProps> = ({
         reportedSrcRef.current = loaded;
         onLoadRef.current?.();
     };
+    const { style: fitStyle, measure: measureFit } = useFitToBox(fitBox, shownSrc);
     // An image already in the cache is complete before React can attach onLoad: show it at once
-    // (before paint, so it never flashes transparent). naturalWidth 0 means complete but broken.
+    // (before paint, so it never flashes transparent) and fit it. naturalWidth 0 means complete
+    // but broken.
     useLayoutEffect(() => {
-        if (variant !== 'bubble') return;
         const img = imgRef.current;
-        if (img?.complete && img.naturalWidth > 0) markLoaded(shownSrc);
-    }, [variant, shownSrc]);
+        if (!img?.complete || img.naturalWidth === 0) return;
+        if (variant === 'bubble') markLoaded(shownSrc);
+        else measureFit(img);
+    }, [variant, shownSrc, measureFit]);
 
     const fallback = (extraClasses?: string) => <PhotoFallback className={extraClasses} />;
     const fail = () => {
@@ -124,13 +132,15 @@ export const PhotoPlayer: React.FC<PhotoPlayerProps> = ({
         if (hasError) return fallback('max-w-[90vw] max-h-[90vh] aspect-video');
         return (
             <img
+                ref={imgRef}
                 src={shownSrc}
                 alt={alt}
                 loading={effectiveLoading}
                 draggable={false}
                 onError={fail}
-                className={cn('max-w-[90vw] max-h-[90vh] object-contain transition-transform duration-fast ease-standard motion-reduce:transition-none', className)}
-                style={{ transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})` }}
+                onLoad={(e) => measureFit(e.currentTarget)}
+                className={cn('max-w-[90vw] max-h-[90vh] object-contain transition-transform duration-fast ease-standard motion-reduce:transition-none', FIT_WIDTH_CLASS, className)}
+                style={{ ...fitStyle, transform: `translate(${pan?.x ?? 0}px, ${pan?.y ?? 0}px) scale(${zoom})` }}
             />
         );
     }

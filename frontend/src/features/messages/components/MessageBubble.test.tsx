@@ -139,6 +139,36 @@ describe('MessageBubble component', () => {
     expect(mediaImage).toBeInTheDocument()
   })
 
+  describe('media box (chat photos grow with the chat column)', () => {
+    const tall = createMessage({ type: 'picture', media_file: 'p/2.jpg', width: 768, height: 1024 })
+    const box = () => screen.getByTestId('bubble-media-box')
+
+    it('fits a photo in the 320 × 500 box by default, never enlarging it', () => {
+      render(<MessageBubble {...defaultProps} message={tall} />)
+      expect(box().style.width).toBe('320px')
+      expect(parseFloat(box().style.height)).toBeCloseTo(426.67, 1)
+    })
+
+    it('fits it in a wider box when the column is wide', () => {
+      render(<MessageBubble {...defaultProps} message={tall} mediaBox={{ width: 480, height: 750 }} />)
+      expect(box().style.width).toBe('480px')
+      expect(box().style.height).toBe('640px')
+    })
+
+    it('sizes a video the same way', () => {
+      const video = createMessage({ type: 'video', media_file: 'v/3.mp4', width: 540, height: 720 })
+      render(<MessageBubble {...defaultProps} message={video} mediaBox={{ width: 480, height: 750 }} />)
+      expect(box().style.width).toBe('480px')
+      expect(box().style.height).toBe('640px')
+    })
+  })
+
+  it('caps the bubble column at about 45 Japanese characters per line on a wide screen', () => {
+    render(<MessageBubble {...defaultProps} />)
+    const column = screen.getByText('Hello world').closest('.max-w-\\[min\\(80\\%\\,42rem\\)\\]')
+    expect(column).not.toBeNull()
+  })
+
   describe('opt-in media props (Memories read-only lists)', () => {
     const picture = createMessage({ type: 'picture', media_file: 'messages/1/picture/2.jpg', width: 800, height: 600 })
     const FULL = '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/1/picture/2.jpg'
@@ -324,7 +354,7 @@ describe('MessageBubble component', () => {
       expect(trailing(container)).toHaveClass('absolute', 'left-full', 'bottom-0')
       expect(trailing(container)).not.toHaveClass('shrink-0')
       // Anchored to the bubble column, which keeps its max width regardless of the icon
-      expect(trailing(container).parentElement).toHaveClass('relative', 'max-w-[80%]')
+      expect(trailing(container).parentElement).toHaveClass('relative', 'max-w-[min(80%,42rem)]')
     })
 
     it('renders no trailing column when there is nothing to put in it', () => {

@@ -22,6 +22,10 @@ interface SafeImageProps {
      * stop a lazy image from ever loading); a failed image still shows the fallback.
      */
     skeletonClassName?: string;
+    /** Inline style for the image (e.g. a viewer's fitted width). */
+    style?: React.CSSProperties;
+    /** Called with the image once it has loaded. */
+    onLoad?: (img: HTMLImageElement) => void;
 }
 
 /**
@@ -41,6 +45,8 @@ const SafeImageInner: React.FC<SafeImageProps> = ({
     fallbackContent,
     fallbackText,
     skeletonClassName,
+    style,
+    onLoad,
 }) => {
     const [hasError, setHasError] = useState(false);
     const [loaded, setLoaded] = useState(false);
@@ -78,7 +84,11 @@ const SafeImageInner: React.FC<SafeImageProps> = ({
                 alt={alt}
                 className={cn(className, showSkeleton && 'pointer-events-none absolute opacity-0')}
                 loading={loading}
-                onLoad={() => setLoaded(true)}
+                style={style}
+                onLoad={(e) => {
+                    setLoaded(true);
+                    onLoad?.(e.currentTarget);
+                }}
                 onError={() => setHasError(true)}
             />
         </>

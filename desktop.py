@@ -55,7 +55,7 @@ import ctypes  # noqa: E402
 import platform  # noqa: E402
 from dataclasses import asdict  # noqa: E402
 from pathlib import Path  # noqa: E402
-from typing import Any, Callable  # noqa: E402
+from typing import Any, Callable, Optional  # noqa: E402
 
 # Explicit imports to ensure PyInstaller finds them
 from backend.main import app  # noqa: E402
@@ -79,6 +79,8 @@ from tray import TrayController  # noqa: E402
 from call_popup_window import CallPopupWindow  # noqa: E402
 from window_chrome import make_title_bar_handler  # noqa: E402
 from window_diagnostics import attach_window_diagnostics  # noqa: E402
+from window_placement import WindowPlacement, attach_window_placement  # noqa: E402
+from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
 from backend.services.desktop_runtime import harden_frozen_windows  # noqa: E402
 
@@ -1194,23 +1196,32 @@ def show_error_dialog(error_msg: str, tb: str):
             print(f"FATAL ERROR: {error_msg}\n{tb}")
 
 
-def _main_window_kwargs(geom: dict, port: int, background: bool) -> dict[str, Any]:
+def _main_window_kwargs(
+    saved: Optional[window_geometry.SavedPlacement], port: int, background: bool
+) -> dict[str, Any]:
     """``webview.create_window`` arguments of the main window.
 
-    ``min_size`` keeps the window at least ``window_geometry.MIN_LOGICAL``
+    On Windows the window is created at the LOGICAL first-open size with no
+    position: WinForms DPI-scales ``create_window`` sizes, so the saved
+    device-pixel bounds are applied in ``Form.Load`` by ``window_placement``
+    (see ``window_geometry``). Elsewhere the saved bounds are passed as they
+    are. ``min_size`` keeps the window at least ``window_geometry.MIN_LOGICAL``
     (960 x 640 CSS px) so no page collapses; pywebview's default minimum is
-    200 x 100. Unlike the geometry (device pixels), ``min_size`` is LOGICAL:
-    WinForms DPI-scales it itself (see ``window_geometry.min_window_size``).
+    200 x 100.
     """
     min_size = window_geometry.min_window_size()
     logger.info("window_min_size", width=min_size[0], height=min_size[1])
+    width, height = window_geometry.first_open_size()
+    x = y = None
+    if saved is not None and platform.system() != "Windows":
+        width, height, x, y = saved.width, saved.height, saved.x, saved.y
     return {
         "title": "SakaDesk",
         "url": _app_url(port),
-        "width": geom["width"],
-        "height": geom["height"],
-        "x": geom.get("x"),
-        "y": geom.get("y"),
+        "width": width,
+        "height": height,
+        "x": x,
+        "y": y,
         "resizable": True,
         "min_size": min_size,
         "background_color": "#F0F2F5",
@@ -1221,13 +1232,12 @@ def _main_window_kwargs(geom: dict, port: int, background: bool) -> dict[str, An
     }
 
 
-def _load_window_geometry() -> dict:
-    """Load saved window size/position from settings.json, or return defaults.
+def _load_window_placement() -> Optional[window_geometry.SavedPlacement]:
+    """The saved window placement from settings.json, or ``None``.
 
-    Window geometry is stored under the ``"window"`` key in settings.json, in the
-    same device-pixel coordinates that ``create_window()`` round-trips verbatim.
-
-    Migrates from the legacy ``window.json`` file on first run after upgrade.
+    Stored under the ``"window"`` key: the normal bounds in device pixels and
+    ``maximized`` (see ``window_geometry.parse_saved_placement``). Migrates from
+    the legacy ``window.json`` file on first run after upgrade.
     """
     settings_path = get_app_data_dir() / "settings.json"
     legacy_path = get_app_data_dir() / "window.json"
@@ -1244,8 +1254,8 @@ def _load_window_geometry() -> dict:
             logger.warning("Failed to read window geometry from settings.json")
 
     # --- Migrate from legacy window.json if no window key in settings ---
-    # Copied verbatim; parse_saved_geometry bounds the SIZE and (SD-AUX-04) drops
-    # an off-screen/minimized POSITION, but is otherwise used as-is.
+    # Copied as-is; parse_saved_placement rejects an absurd size and drops the
+    # minimized position (SD-AUX-04); window_placement fits it to the monitors.
     if data is None and legacy_path.exists():
         try:
             data = json.loads(legacy_path.read_text(encoding="utf-8"))
@@ -1260,7 +1270,7 @@ def _load_window_geometry() -> dict:
             logger.warning("Failed to migrate window.json", exc_info=True)
             data = None
 
-    return window_geometry.parse_saved_geometry(data)
+    return window_geometry.parse_saved_placement(data)
 
 
 def _save_window_data_to_settings(window_data: dict, settings_path: Path) -> bool:
@@ -1277,14 +1287,36 @@ def _save_window_data_to_settings(window_data: dict, settings_path: Path) -> boo
     return settings_store.update_raw_sync(settings_path, {"window": window_data})
 
 
-def _save_window_geometry(geom: dict) -> None:
-    """Save window geometry (``window.width/height/x/y``, verbatim) to settings.json."""
+def _save_window_geometry(data: dict) -> None:
+    """Save the ``window`` dict (``window_geometry.to_saved_dict``) to settings.json."""
     try:
-        data = window_geometry.to_saved_dict(geom)
         if _save_window_data_to_settings(data, get_app_data_dir() / "settings.json"):
             logger.debug("Window geometry saved", geometry=data)
     except Exception:
         logger.warning("Failed to save window geometry", exc_info=True)
+
+
+def _window_data_to_save(
+    window: Any, placement: Optional[WindowPlacement]
+) -> Optional[dict]:
+    """The ``window`` dict to save on close, or ``None`` to keep the last one
+    (the reason is logged where it is decided).
+
+    ``placement`` (a ``window_placement.WindowPlacement``) gives the normal
+    bounds and the maximized state. Without it (it could not attach, or not
+    Windows) pywebview's ``window.x/y/width/height`` are saved as a normal
+    window, except while minimized (the -32000 sentinel and a 160 x 28 size),
+    which would overwrite a good placement with an unusable one
+    (``window_geometry_save_skipped reason=minimized``).
+    """
+    if placement is not None:
+        return placement.snapshot()
+    x, y = int(window.x), int(window.y)
+    if x <= -30000 or y <= -30000:
+        logger.info("window_geometry_save_skipped", reason="minimized")
+        return None
+    rect = window_geometry.Rect(x, y, int(window.width), int(window.height))
+    return window_geometry.to_saved_dict(rect, maximized=False)
 
 
 def main() -> None:
@@ -1335,47 +1367,56 @@ def main() -> None:
             frozen=bool(getattr(sys, "frozen", False)),
         )
 
-        # Load saved window geometry
-        geom = _load_window_geometry()
-        logger.info("Window geometry loaded", geom=geom)
+        # Saved window placement (device pixels; on Windows applied in Form.Load
+        # by window_placement, see window_geometry).
+        saved_placement = _load_window_placement()
+        logger.info(
+            "Window geometry loaded",
+            saved=saved_placement._asdict() if saved_placement else None,
+        )
 
         # Create window
         # background_color matches app's bg-[#F0F2F5] to prevent white
         # showing through Windows 11 rounded corners
-        window = webview.create_window(**_main_window_kwargs(geom, port, background))
+        window = webview.create_window(
+            **_main_window_kwargs(saved_placement, port, background)
+        )
 
-        # Windows 11: recolour the native title bar to the app surface. Only
-        # non-locking events (``before_show`` is locking: the GUI thread waits
-        # on its handlers); the handler stops after the first success and
-        # never raises.
+        # Windows 11: recolour the native title bar to the app surface, on
+        # ``shown``/``loaded`` (the window exists by then; pywebview runs
+        # ``before_show`` handlers on a worker thread that races ``Show()``).
+        # The handler stops after the first success and never raises.
         _title_bar = make_title_bar_handler(window)
         window.events.shown += _title_bar
         window.events.loaded += _title_bar
 
+        # The form exists at before_show, whose handlers run in order on one
+        # worker thread that pywebview does not wait for. window_placement
+        # (first, as Form.Load may fire meanwhile; it catches up a missed
+        # Load) restores the saved bounds and reads them back on close.
         # N-R4-1: numeric breadcrumbs of the form's size state (window_geometry
-        # phase=...). Log only: nothing changes the window. The form exists at
-        # before_show; never raises.
+        # phase=...). Log only: nothing changes the window. Neither raises.
+        placement_ref: dict[str, Any] = {}
         if platform.system() == "Windows":
+            window.events.before_show += lambda: placement_ref.update(
+                placement=attach_window_placement(window, saved_placement)
+            )
             window.events.before_show += lambda: attach_window_diagnostics(window)
+            # Interface zoom (Settings): applied after each page load and on
+            # every save; queued on the GUI thread, never raises.
+            window.events.loaded += make_ui_zoom_loader(
+                window, settings_store.read_config_sync
+            )
+            desktop_bridge.set_ui_zoom_handler(
+                lambda percent: apply_ui_zoom(window, percent)
+            )
 
-        # Save window geometry on close by reading current dimensions directly.
-        # We read window.width/height/x/y properties instead of relying on
-        # resize/move events — pywebview events only fire during initial
-        # creation (DPI scaling), not for user-initiated resizes.
         def save_geometry():
-            # pywebview round-trips geometry verbatim: create_window() reproduces
-            # exactly what window.width/height/x/y report (the same device-pixel
-            # space on this backend), so persist them AS-IS. A previous version
-            # divided these by the DPI scale here, which the load never re-applied,
-            # so the window shrank by `scale`x on every restart.
-            geom = {
-                "width": window.width,
-                "height": window.height,
-                "x": window.x,
-                "y": window.y,
-            }
-            logger.info("Window closing", geometry=geom)
-            _save_window_geometry(geom)
+            data = _window_data_to_save(window, placement_ref.get("placement"))
+            if data is None:
+                return
+            logger.info("Window closing", geometry=data)
+            _save_window_geometry(data)
 
         # Toast click -> show, focus and open that chat (runs on a daemon thread
         # started by desktop_bridge; the click waits at most CLICK_TIMEOUT_S).

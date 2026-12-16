@@ -105,6 +105,8 @@
     "deepResyncConfirm": "Deep re-verify re-scans every member's entire timeline from the server. Files already saved are skipped, but this can take several minutes and makes many API requests. Continue?",
     "language": "Language",
     "languageDesc": "Select your preferred language",
+    "uiZoom": "Interface size",
+    "uiZoomDesc": "Makes text, pictures and controls larger or smaller. Ctrl + mouse wheel changes it too.",
     "syncMode": "Sync Mode",
     "syncOff": "Off",
     "syncOffDesc": "Manual sync only",

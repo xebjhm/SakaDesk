@@ -7,6 +7,7 @@ import type { Message } from '../../types';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoPlayer } from './VideoPlayer';
 import { PhotoPlayer } from './PhotoPlayer';
+import { DETAIL_FIT_BOX } from './fitToBox';
 import { Modal, LiveRegion, Button, IconButton, Avatar, StatusBlock } from '../../design/primitives';
 import {
     MediaTileButton, PregenProgressBar, VirtualMediaGrid, useHeldLoading, usePregenProgress,
@@ -429,7 +430,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                         <IconButton variant="overlay" aria-label={t('common.zoomIn')} icon={<ZoomIn />} aria-disabled={view.scale >= MAX_ZOOM || undefined} onClick={() => step(1)} />
                     </div>
                 )}
-                <div className="flex max-h-[90vh] w-full max-w-4xl flex-col gap-4 p-4">
+                <div className="flex max-h-[90vh] w-full max-w-[90vw] flex-col gap-4 p-4">
                     <div className="flex flex-1 items-center justify-center overflow-hidden rounded-card bg-viewer-stage">
                         {selectedMedia.type === 'picture' && mediaUrl && (
                             <div
@@ -447,6 +448,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                     alt={t('common.mediaViewer')}
                                     zoom={view.scale}
                                     pan={view}
+                                    fitBox={DETAIL_FIT_BOX}
                                     className={cn('max-h-[80vh]', dragging && 'transition-none')}
                                 />
                             </div>
@@ -460,6 +462,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
                                 messageTimestamp={selectedMedia.timestamp}
                                 noAudio={selectedMedia.is_muted}
                                 videoClassName="max-w-full max-h-[80vh]"
+                                fitBox={DETAIL_FIT_BOX}
                                 messageId={selectedMedia.id}
                                 service={serviceId}
                                 memberPath={memberPath}

@@ -116,7 +116,7 @@ class TestLegacyWindowMigration:
         legacy = tmp_path / "window.json"
         legacy.write_text(json.dumps({"width": 900, "height": 700}), encoding="utf-8")
 
-        desktop._load_window_geometry()
+        desktop._load_window_placement()
 
         assert legacy.exists()
         assert (tmp_path / "settings.json").read_text(encoding="utf-8") == "{broken"
@@ -128,23 +128,69 @@ class TestMainWindowKwargs:
         monkeypatch.setattr(
             desktop.window_geometry, "min_window_size", lambda: (960, 640)
         )
-        kwargs = desktop._main_window_kwargs(
-            {"width": 2100, "height": 1400, "x": 10, "y": 20}, 8000, False
-        )
+        kwargs = desktop._main_window_kwargs(None, 8000, False)
         assert kwargs["min_size"] == (960, 640)
-        assert kwargs["width"] == 2100 and kwargs["x"] == 10
         assert kwargs["resizable"] is True and kwargs["hidden"] is False
         assert (
             kwargs["url"] == f"http://127.0.0.1:8000/#t={desktop.api_auth.LAUNCH_TOKEN}"
         )
 
+    def test_windows_opens_at_the_logical_first_open_size(self, monkeypatch):
+        """WinForms DPI-scales create_window sizes, so the saved DEVICE-pixel
+        bounds are applied in Form.Load (window_placement), never here."""
+        monkeypatch.setattr(desktop.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            desktop.window_geometry, "first_open_size", lambda: (1200, 800)
+        )
+        saved = desktop.window_geometry.SavedPlacement(3018, 1908, 449, 92, True)
+        kwargs = desktop._main_window_kwargs(saved, 8000, True)
+        assert (kwargs["width"], kwargs["height"]) == (1200, 800)
+        assert kwargs["x"] is None and kwargs["y"] is None
+        assert kwargs["hidden"] is True
+
+    def test_other_platforms_pass_the_saved_bounds(self, monkeypatch):
+        monkeypatch.setattr(desktop.platform, "system", lambda: "Linux")
+        saved = desktop.window_geometry.SavedPlacement(1300, 900, 40, 50, False)
+        kwargs = desktop._main_window_kwargs(saved, 8000, False)
+        assert (kwargs["width"], kwargs["height"], kwargs["x"], kwargs["y"]) == (
+            1300,
+            900,
+            40,
+            50,
+        )
+
     def test_text_select_true_so_pywebview_injects_no_style(self):
         """The app CSP (style-src 'self') refuses pywebview's injected
         ``body{user-select:none}`` <style>; the app's own CSS carries that rule."""
-        kwargs = desktop._main_window_kwargs(
-            {"width": 1280, "height": 800}, 8000, False
-        )
+        kwargs = desktop._main_window_kwargs(None, 8000, False)
         assert kwargs["text_select"] is True
+
+
+class TestLoadWindowPlacement:
+    def test_reads_the_saved_placement(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(desktop, "get_app_data_dir", lambda: tmp_path)
+        (tmp_path / "settings.json").write_text(
+            json.dumps(
+                {
+                    "window": {
+                        "width": 3018,
+                        "height": 1908,
+                        "x": 449,
+                        "y": 92,
+                        "maximized": True,
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert (
+            desktop._load_window_placement()
+            == desktop.window_geometry.SavedPlacement(3018, 1908, 449, 92, True)
+        )
+
+    def test_nothing_saved_is_none(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(desktop, "get_app_data_dir", lambda: tmp_path)
+        assert desktop._load_window_placement() is None
 
 
 def _is_call_to(stmt: ast.stmt, dotted: str) -> bool:
@@ -279,3 +325,32 @@ class TestUpdaterSelfCheckFlag:
                     func.id if isinstance(func, ast.Name) else ast.unparse(func)
                 )
         assert names.index("_run_updater_self_check") < names.index("webview")
+
+
+class TestWindowDataToSave:
+    def test_the_placement_snapshot_is_saved(self):
+        placement = SimpleNamespace(snapshot=lambda: {"width": 1, "maximized": True})
+        assert desktop._window_data_to_save(SimpleNamespace(), placement) == {
+            "width": 1,
+            "maximized": True,
+        }
+
+    def test_without_a_placement_pywebview_bounds_are_saved(self):
+        window = SimpleNamespace(x=449, y=92, width=3018, height=1908)
+        assert desktop._window_data_to_save(window, None) == {
+            "width": 3018,
+            "height": 1908,
+            "x": 449,
+            "y": 92,
+            "maximized": False,
+        }
+
+    def test_a_minimized_window_without_a_placement_saves_nothing(self):
+        window = SimpleNamespace(x=-32000, y=-32000, width=160, height=28)
+        with capture_logs() as logs:
+            assert desktop._window_data_to_save(window, None) is None
+        assert {
+            "event": "window_geometry_save_skipped",
+            "reason": "minimized",
+            "log_level": "info",
+        } in logs

@@ -13,6 +13,7 @@ import { PhotoPlayer } from './PhotoPlayer';
 import { leavesKeysToControl } from './keyGuard';
 import { StepButtons } from './StepButtons';
 import { useZoomPan, MIN_ZOOM, MAX_ZOOM } from './useZoomPan';
+import { VIEWER_VIDEO_FIT_BOX } from './fitToBox';
 
 /** A single media item in the viewer. */
 export interface MediaViewerItem {
@@ -60,6 +61,9 @@ interface MediaViewerModalProps {
  * - Left/Right: Older/newer media, whichever way `order` sorts the list (never pan, even zoomed)
  * - Up/Down: Zoom in/out (photos) or volume up/down (video/voice)
  * - Escape: Close (handled by the dialog layer, which respects fullscreen)
+ *
+ * Photos and videos fill the window (90 %, videos a little shorter for the transcript below),
+ * enlarged when small (see `fitToBox`).
  *
  * Photo zoom (1–4×, see `useZoomPan`): the mouse wheel zooms around the cursor anywhere in the
  * viewer (and never scrolls the page behind); the top-left − / fit / + buttons step out, back to
@@ -200,6 +204,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                             messageTimestamp={item.timestamp}
                             noAudio={item.isMuted}
                             videoClassName="max-w-[90vw] max-h-[90vh]"
+                            fitBox={VIEWER_VIDEO_FIT_BOX}
                             messageId={item.messageId}
                             service={item.service}
                             memberPath={item.memberPath}
