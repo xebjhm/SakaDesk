@@ -38,14 +38,23 @@ const WHEEL_LINE_PX = 40;
  * up zooms in, down zooms out, one step per notch, through `setZoom` (which saves the setting).
  * The event is claimed so the browser does not zoom on its own. A wheel without Ctrl, or one a
  * part of the page already handled (the photo viewer zooms the photo), is left alone.
+ * `setZoom` may resolve to `false` (the save failed): the next step then starts from the saved zoom.
  */
-export function useCtrlWheelZoom(zoom: number, setZoom: (zoom: number) => void): void {
+export function useCtrlWheelZoom(
+    zoom: number,
+    setZoom: (zoom: number) => Promise<boolean> | void,
+): void {
     // The zoom last asked for: a fast wheel steps on from it before the save comes back.
     const zoomRef = useRef(zoom);
-    // The zoom in effect (the saved one), which the page's wheel deltas are divided by.
+    // The saved zoom.
     const appliedZoomRef = useRef(zoom);
+    // Saves not back yet: while any is out, an earlier one coming back must not rewind zoomRef.
+    const inFlightRef = useRef(0);
     const setZoomRef = useRef(setZoom);
-    useEffect(() => { zoomRef.current = zoom; appliedZoomRef.current = zoom; }, [zoom]);
+    useEffect(() => {
+        appliedZoomRef.current = zoom;
+        if (inFlightRef.current === 0) zoomRef.current = zoom;
+    }, [zoom]);
     useEffect(() => { setZoomRef.current = setZoom; }, [setZoom]);
 
     useEffect(() => {
@@ -54,13 +63,21 @@ export function useCtrlWheelZoom(zoom: number, setZoom: (zoom: number) => void):
             if (!e.ctrlKey || e.defaultPrevented) return;
             e.preventDefault();
             const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
-            pending += (px * appliedZoomRef.current) / 100;
+            // The page's zoom is the saved one or, as the window zooms while a save is handled,
+            // already the one asked for: scaling by the larger keeps every notch a whole step.
+            pending += (px * Math.max(zoomRef.current, appliedZoomRef.current)) / 100;
             if (Math.abs(pending) < WHEEL_NOTCH_PX - WHEEL_NOTCH_SLACK_PX) return;
             const next = stepUiZoom(zoomRef.current, pending < 0 ? 1 : -1);
             pending = 0;
             if (next === zoomRef.current) return;
             zoomRef.current = next;
-            setZoomRef.current(next);
+            const saved = setZoomRef.current(next);
+            if (!saved) return;
+            inFlightRef.current += 1;
+            void saved.catch(() => false).then((ok) => {
+                inFlightRef.current -= 1;
+                if (!ok) zoomRef.current = appliedZoomRef.current;
+            });
         };
         window.addEventListener('wheel', onWheel, { passive: false });
         return () => window.removeEventListener('wheel', onWheel);
