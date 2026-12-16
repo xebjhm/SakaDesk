@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Make everything larger or smaller.** Settings → General → Interface
+  size zooms text, pictures and controls from 80 % to 150 %, and Ctrl +
+  mouse wheel changes it too. SakaDesk remembers the size you pick.
 - **Relive your archive with each member.** The new Memories page opens on a
   board with a moment from this day in past years and leads to On This Day
   with that whole day's messages, a photo album by month, your favorites on a

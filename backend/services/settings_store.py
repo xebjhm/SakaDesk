@@ -54,6 +54,7 @@ _SETTINGS_DEFAULTS: dict[str, Any] = {
     "memories_notify_recap": True,  # Recap open / Christmas / ready
     "memories_notify_cards": False,  # Foil card unlocks (opt-in)
     "memories_notify_time": "12:00",  # JST "HH:MM"; read via resolve_memories_notify_time
+    "ui_zoom": 100,  # Interface zoom, % (one of UI_ZOOM_STEPS); read via resolve_ui_zoom
     "translation_provider": None,  # "gemini" or "openai"
     "translation_model": None,  # e.g., "gemini-3.1-flash-lite", "gpt-4o-mini"
     "translation_target_language": None,  # Defaults to UI language at runtime
@@ -96,6 +97,44 @@ def resolve_memories_notify_time(value: Any) -> str:
 def reset_notify_time_warnings_for_tests() -> None:
     """Test-only: forget which invalid times were already warned about."""
     _warned_notify_times.clear()
+
+
+# The interface zoom steps (%) Settings offers and Ctrl + mouse wheel steps
+# through; applied to the main window as the WebView2 zoom factor.
+UI_ZOOM_STEPS: tuple[int, ...] = (80, 90, 100, 110, 125, 150)
+UI_ZOOM_DEFAULT = 100
+
+# Invalid stored zooms already warned about (``repr``, in memory only).
+_warned_ui_zooms: set[str] = set()
+
+
+def resolve_ui_zoom(value: Any) -> int:
+    """The stored ``ui_zoom`` if it is one of :data:`UI_ZOOM_STEPS`, else 100.
+
+    settings.json can be hand-edited, so the read side validates too (a bool
+    is not a zoom). An invalid value logs ``ui_zoom_invalid`` with its type
+    only, once per distinct value per process, and falls back to 100.
+    """
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value in UI_ZOOM_STEPS
+    ):
+        return value
+    seen = f"{type(value).__name__}:{value!r}"
+    if seen not in _warned_ui_zooms:
+        _warned_ui_zooms.add(seen)
+        logger.warning(
+            "ui_zoom_invalid",
+            value_type=type(value).__name__,
+            fallback=UI_ZOOM_DEFAULT,
+        )
+    return UI_ZOOM_DEFAULT
+
+
+def reset_ui_zoom_warnings_for_tests() -> None:
+    """Test-only: forget which invalid zooms were already warned about."""
+    _warned_ui_zooms.clear()
 
 
 _READ_RETRIES = 3

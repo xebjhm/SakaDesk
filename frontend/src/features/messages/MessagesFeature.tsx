@@ -127,6 +127,7 @@ export interface AppSettings {
     memories_notify_recap?: boolean;  // Memories: recap open / Christmas / ready (default on)
     memories_notify_cards?: boolean;  // Memories: foil card unlocks (default off)
     memories_notify_time?: string;  // Memories: the JST daily time, `HH:MM` (default '12:00')
+    ui_zoom?: number;  // interface zoom, % (one of UI_ZOOM_STEPS; default 100)
     blogs_full_backup?: boolean;  // Global blog full backup — applies to all services
     auto_download_updates?: boolean;
     sync_read_to_phone?: boolean;  // opt-in: opening a chat here clears its unread on the official app

@@ -4,7 +4,8 @@
 on a WinRT thread and call :func:`open_chat` or :func:`open_window`, which
 never raise (so do :func:`open_login`, which shows a service's login dialog,
 :func:`open_memories`, which opens Memories at a route,
-and :func:`set_tray_alert`, the tray warning badge). :func:`open_chat`,
+:func:`set_tray_alert`, the tray warning badge, and :func:`set_ui_zoom`, the
+interface zoom). :func:`open_chat`,
 :func:`open_login` and :func:`open_memories` run their handler on a daemon
 thread and wait at most ``CLICK_TIMEOUT_S``: pywebview can block forever on a
 window torn down mid-call. The backend pushes the tray tooltip with
@@ -39,6 +40,8 @@ _open_login_handler: Callable[[str], None] | None = None
 _open_memories_handler: Callable[[str, dict], None] | None = None
 _open_memories_unhandled_logged = False
 _tray_alert_handler: Callable[[bool], None] | None = None
+_ui_zoom_handler: Callable[[int], None] | None = None
+_ui_zoom_unhandled_logged = False
 _open_login_unhandled_logged = False
 _tray_alert_unhandled_logged = False
 _tray_tooltip_unhandled_logged = False
@@ -566,3 +569,31 @@ def set_tray_alert(on: bool) -> None:
         handler(on)
     except Exception as e:
         logger.warning("tray_alert_failed", error_type=type(e).__name__)
+
+
+def set_ui_zoom_handler(handler: Callable[[int], None] | None) -> None:
+    """Register (or clear) the main window's interface-zoom setter."""
+    global _ui_zoom_handler, _ui_zoom_unhandled_logged
+    _ui_zoom_handler = handler
+    _ui_zoom_unhandled_logged = False
+
+
+def set_ui_zoom(percent: int) -> None:
+    """Zoom the main window's page to ``percent``. Never raises; no-op without a window.
+
+    The handler only queues the change on the GUI thread (it does not wait).
+    Logs ``ui_zoom_unhandled`` once (until a handler is registered or cleared
+    again) when none is registered, and ``ui_zoom_failed`` (error type only)
+    when the handler raises.
+    """
+    global _ui_zoom_unhandled_logged
+    handler = _ui_zoom_handler
+    if handler is None:
+        if not _ui_zoom_unhandled_logged:
+            _ui_zoom_unhandled_logged = True
+            logger.info("ui_zoom_unhandled", reason="no_handler")
+        return
+    try:
+        handler(percent)
+    except Exception as e:
+        logger.warning("ui_zoom_failed", error_type=type(e).__name__)

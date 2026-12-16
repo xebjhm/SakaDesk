@@ -105,6 +105,8 @@
     "deepResyncConfirm": "深度校验会从服务器重新获取每位成员的完整时间线。已保存的文件会跳过，但可能需要几分钟并发起大量 API 请求。是否继续？",
     "language": "语言",
     "languageDesc": "选择首选语言",
+    "uiZoom": "界面缩放",
+    "uiZoomDesc": "放大或缩小文字、图片和按钮。也可以用 Ctrl + 鼠标滚轮调整。",
     "syncMode": "同步模式",
     "syncOff": "关闭",
     "syncOffDesc": "仅手动同步",
