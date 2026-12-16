@@ -76,6 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shifts sideways when you switch tabs.
 
 ### Fixed
+- **SakaDesk reopens at the size and place you left it.** With Windows display
+  scaling above 100 %, the window always opened at the same large size, or
+  grew each time. It now comes back at the size and position you closed it
+  at, maximized if it was, and moves back onto a screen that was unplugged.
 - **Bug reports hide your nickname for every group.** Previously the
   nickname you use in each group's app could appear in a bug report's logs;
   it is now replaced, along with your Windows user name (also its shortened
