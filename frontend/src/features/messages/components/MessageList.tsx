@@ -1,7 +1,8 @@
-import React, { useRef, useCallback, useMemo, useEffect } from 'react';
+import React, { useRef, useCallback, useMemo, useEffect, useState } from 'react';
 import { GroupedVirtuoso, type GroupedVirtuosoHandle, type GroupedVirtuosoProps, type ListRange, type TopItemListProps } from 'react-virtuoso';
 import type { Message } from '../../../types';
 import { useChatScroll } from '../hooks/useChatScroll';
+import { useChatMediaBox } from '../hooks/useChatMediaBox';
 import { KeepListPainted } from './listSnapshot';
 import { MessageBubble } from './MessageBubble';
 import { notifyVisibleMessages } from '../hooks/useMessageVisibility';
@@ -135,10 +136,14 @@ const MessageListComponent: React.FC<ChatListProps> = ({
     const internalRef = useRef<GroupedVirtuosoHandle>(null);
     const virtuosoRef = externalRef || internalRef;
     const scrollerElRef = useRef<HTMLElement | null>(null);
+    // The scroller as state too: the chat media box follows its width.
+    const [scrollerEl, setScrollerEl] = useState<HTMLElement | null>(null);
     const setScroller = useCallback((el: HTMLElement | Window | null) => {
         scrollerElRef.current = el instanceof HTMLElement ? el : null;
+        setScrollerEl(scrollerElRef.current);
         scrollerRef?.(el);
     }, [scrollerRef]);
+    const mediaBox = useChatMediaBox(scrollerEl);
 
     // The first row the user can see; rows hidden behind a sticky date header do not count.
     const topVisibleIndex = useCallback((range: ListRange) =>
@@ -246,7 +251,8 @@ const MessageListComponent: React.FC<ChatListProps> = ({
                     isFavorite={favoriteOverrides?.get(msg.id) ?? msg.is_favorite}
                     onAvatarClick={avatarClickFor(msg, onAvatarClick)}
                     onMediaClick={onMediaClick}
-                    mediaThumbWidth={msg.type === 'picture' ? chatPictureThumbWidth(msg.width, msg.height, msg.media_file, dpr) : undefined}
+                    mediaThumbWidth={msg.type === 'picture' ? chatPictureThumbWidth(msg.width, msg.height, msg.media_file, dpr, mediaBox) : undefined}
+                    mediaBox={mediaBox}
                     service={service}
                     memberPath={getMemberPath?.(msg)}
                     userNickname={userNickname}

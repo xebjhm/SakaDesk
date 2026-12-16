@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the time of day they arrive (Japan time).
 
 ### Changed
+- **Chat photos and videos grow with a wide chat.** On a large screen they
+  take more of the chat column, up to half again their earlier size; on
+  smaller screens they stay as they were.
 - **Photos and videos fill the viewer on every screen.** On a large or
   high-resolution screen, opening a photo or video showed it small in the
   middle; it now fills most of the window, enlarged when needed, in chats,
