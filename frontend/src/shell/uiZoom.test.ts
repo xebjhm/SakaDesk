@@ -47,6 +47,20 @@ describe('useCtrlWheelZoom (Ctrl + mouse wheel changes the interface zoom)', () 
         expect(setZoom).toHaveBeenCalledWith(90);
     });
 
+    it('one notch steps at any zoom, though the page sees a notch as 100 px divided by the zoom', () => {
+        // Measured on WebView2: one notch is 100 px at 100 %, 80 px at 125 %, 66.67 px at 150 %.
+        const up = vi.fn();
+        const at125 = renderHook(() => useCtrlWheelZoom(125, up));
+        wheel({ ctrlKey: true, deltaY: -80 });
+        expect(up).toHaveBeenCalledWith(150);
+        at125.unmount();
+
+        const down = vi.fn();
+        renderHook(() => useCtrlWheelZoom(150, down));
+        wheel({ ctrlKey: true, deltaY: 100 / 1.5 });
+        expect(down).toHaveBeenCalledWith(125);
+    });
+
     it('small touchpad pinch deltas add up to a step', () => {
         const setZoom = vi.fn();
         renderHook(() => useCtrlWheelZoom(100, setZoom));

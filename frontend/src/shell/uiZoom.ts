@@ -22,8 +22,14 @@ export function stepUiZoom(current: number, direction: 1 | -1): number {
     return steps.find((step) => (direction > 0 ? step > current : step < current)) ?? current;
 }
 
-/** Wheel distance (px) of one mouse-wheel notch: a touchpad pinch's small deltas add up to it. */
+/**
+ * Wheel distance of one mouse-wheel notch at 100 % zoom; a touchpad pinch's small deltas add up
+ * to it. The page sees wheel distance divided by the page zoom (WebView2 reports one notch as
+ * 100 px at 100 %, 80 px at 125 %), so deltas are scaled back by the zoom in effect.
+ */
 const WHEEL_NOTCH_PX = 100;
+/** Rounding slack, so a notch reported as 66.67 px at 150 % still counts as a whole notch. */
+const WHEEL_NOTCH_SLACK_PX = 1;
 /** `deltaMode` 1 counts lines; about this many px each. */
 const WHEEL_LINE_PX = 40;
 
@@ -36,8 +42,10 @@ const WHEEL_LINE_PX = 40;
 export function useCtrlWheelZoom(zoom: number, setZoom: (zoom: number) => void): void {
     // The zoom last asked for: a fast wheel steps on from it before the save comes back.
     const zoomRef = useRef(zoom);
+    // The zoom in effect (the saved one), which the page's wheel deltas are divided by.
+    const appliedZoomRef = useRef(zoom);
     const setZoomRef = useRef(setZoom);
-    useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+    useEffect(() => { zoomRef.current = zoom; appliedZoomRef.current = zoom; }, [zoom]);
     useEffect(() => { setZoomRef.current = setZoom; }, [setZoom]);
 
     useEffect(() => {
@@ -45,8 +53,9 @@ export function useCtrlWheelZoom(zoom: number, setZoom: (zoom: number) => void):
         const onWheel = (e: WheelEvent) => {
             if (!e.ctrlKey || e.defaultPrevented) return;
             e.preventDefault();
-            pending += e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
-            if (Math.abs(pending) < WHEEL_NOTCH_PX) return;
+            const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+            pending += (px * appliedZoomRef.current) / 100;
+            if (Math.abs(pending) < WHEEL_NOTCH_PX - WHEEL_NOTCH_SLACK_PX) return;
             const next = stepUiZoom(zoomRef.current, pending < 0 ? 1 : -1);
             pending = 0;
             if (next === zoomRef.current) return;
