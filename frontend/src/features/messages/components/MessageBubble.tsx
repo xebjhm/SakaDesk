@@ -474,7 +474,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 )}
             </div>
 
-            <div className="relative flex min-w-0 max-w-[80%] flex-col">
+            <div className="relative flex min-w-0 max-w-[min(80%,42rem)] flex-col">
                 {/* Name, time and favorite star: once per run */}
                 {runStart && (
                     <div className="mb-1 flex items-center gap-2">
