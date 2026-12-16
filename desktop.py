@@ -80,6 +80,7 @@ from call_popup_window import CallPopupWindow  # noqa: E402
 from window_chrome import make_title_bar_handler  # noqa: E402
 from window_diagnostics import attach_window_diagnostics  # noqa: E402
 from window_placement import WindowPlacement, attach_window_placement  # noqa: E402
+from window_zoom import apply_ui_zoom, make_ui_zoom_loader  # noqa: E402
 import nav_guard  # noqa: E402
 from backend.services.desktop_runtime import harden_frozen_windows  # noqa: E402
 
@@ -1395,6 +1396,14 @@ def main() -> None:
             window.events.before_show += lambda: attach_window_diagnostics(window)
             window.events.before_show += lambda: placement_ref.update(
                 placement=attach_window_placement(window, saved_placement)
+            )
+            # Interface zoom (Settings): applied after each page load and on
+            # every save; queued on the GUI thread, never raises.
+            window.events.loaded += make_ui_zoom_loader(
+                window, settings_store.read_config_sync
+            )
+            desktop_bridge.set_ui_zoom_handler(
+                lambda percent: apply_ui_zoom(window, percent)
             )
 
         def save_geometry():

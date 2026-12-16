@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { RefreshCw, SlidersHorizontal, Sparkles, Download } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation, SUPPORTED_LANGUAGES, type SupportedLanguage } from '../../i18n';
@@ -19,6 +19,7 @@ import { useUpgradeStore } from '../../core/upgrade/upgradeStore';
 import { UpdateActions } from '../../core/upgrade/UpdateActions';
 import { isJstSlot, jstSlotToLocal } from '../../features/memories/shared/jst';
 import { pregenLabelKey, pregenProgress } from '../../core/media/grid/galleryStatus';
+import { UI_ZOOM_DEFAULT, UI_ZOOM_STEPS, uiZoomOf } from '../uiZoom';
 
 interface SettingsModalProps {
     appSettings: AppSettings;
@@ -38,7 +39,7 @@ interface SettingsModalProps {
 type SettingsTab = 'general' | 'sync' | 'ai' | 'updates';
 
 /** A settings row that saves app settings (the failure shows on that row). */
-type SaveRow = 'outputDir' | 'incomingCall' | 'callPopup' | 'closeToTray' | 'autostart' | 'notifications'
+type SaveRow = 'uiZoom' | 'outputDir' | 'incomingCall' | 'callPopup' | 'closeToTray' | 'autostart' | 'notifications'
     | 'notificationsHideContent' | MemoriesNotifyRow | 'syncMode' | 'blogFullBackup' | 'syncReadToPhone' | 'autoDownload' | 'reset';
 
 /** The Memories notification kinds with a switch each: the i18n key under `settings.memoriesNotify`, the settings key, its default. */
@@ -437,6 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             notifications_hide_content: false,
             ...Object.fromEntries(MEMORIES_NOTIFY_KINDS.map(({ key, fallback }) => [key, fallback])),
             memories_notify_time: MEMORIES_NOTIFY_TIME_DEFAULT,
+            ui_zoom: UI_ZOOM_DEFAULT,
         });
         setTranscriptionEnabled(true);
         setTranslationEnabled(false);
@@ -444,6 +446,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
 
     const syncModeLabelId = useId();
+    const percentFormat = useMemo(() => new Intl.NumberFormat(i18n.language, { style: 'percent' }), [i18n.language]);
     const groupMarker = useGroupMarker(activeService, 'settings_row');
     const syncMode = !appSettings.auto_sync_enabled ? 'off' : appSettings.adaptive_sync_enabled ? 'smart' : 'fixed';
 
@@ -489,6 +492,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <option key={code} value={code}>
                                     {nativeName}
                                 </option>
+                            ))}
+                        </Select>
+                    </SettingRow>
+
+                    <SettingRow label={t('settings.uiZoom')} description={t('settings.uiZoomDesc')} error={rowError('uiZoom')}>
+                        <Select
+                            aria-label={t('settings.uiZoom')}
+                            value={String(uiZoomOf(appSettings.ui_zoom))}
+                            onChange={(e) => save('uiZoom', { ui_zoom: Number(e.target.value) })}
+                            className="w-auto"
+                        >
+                            {UI_ZOOM_STEPS.map((step) => (
+                                <option key={step} value={step}>{percentFormat.format(step / 100)}</option>
                             ))}
                         </Select>
                     </SettingRow>
