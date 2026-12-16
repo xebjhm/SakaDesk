@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the time of day they arrive (Japan time).
 
 ### Changed
+- **Long messages are easier to read on a wide screen.** A message no longer
+  stretches across the whole chat; its lines wrap at about 45 Japanese
+  characters.
 - **Chat photos and videos grow with a wide chat.** On a large screen they
   take more of the chat column, up to half again their earlier size; on
   smaller screens they stay as they were.

@@ -163,6 +163,12 @@ describe('MessageBubble component', () => {
     })
   })
 
+  it('caps the bubble column at about 45 Japanese characters per line on a wide screen', () => {
+    render(<MessageBubble {...defaultProps} />)
+    const column = screen.getByText('Hello world').closest('.max-w-\\[min\\(80\\%\\,42rem\\)\\]')
+    expect(column).not.toBeNull()
+  })
+
   describe('opt-in media props (Memories read-only lists)', () => {
     const picture = createMessage({ type: 'picture', media_file: 'messages/1/picture/2.jpg', width: 800, height: 600 })
     const FULL = '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/1/picture/2.jpg'
@@ -348,7 +354,7 @@ describe('MessageBubble component', () => {
       expect(trailing(container)).toHaveClass('absolute', 'left-full', 'bottom-0')
       expect(trailing(container)).not.toHaveClass('shrink-0')
       // Anchored to the bubble column, which keeps its max width regardless of the icon
-      expect(trailing(container).parentElement).toHaveClass('relative', 'max-w-[80%]')
+      expect(trailing(container).parentElement).toHaveClass('relative', 'max-w-[min(80%,42rem)]')
     })
 
     it('renders no trailing column when there is nothing to put in it', () => {
