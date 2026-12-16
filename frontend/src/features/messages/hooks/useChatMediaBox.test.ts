@@ -2,20 +2,26 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useChatMediaBox } from './useChatMediaBox';
 
-/** A ResizeObserver the test drives: `resize(width)` reports a new content width. */
+/** A ResizeObserver the test drives: `resize(width)` reports a new border-box width. */
 let resize: (width: number) => void = () => {};
+let observedWith: ResizeObserverOptions | undefined;
 const disconnect = vi.fn();
 class StubResizeObserver {
     constructor(cb: ResizeObserverCallback) {
-        resize = (width) => cb([{ contentRect: { width } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+        resize = (width) => cb(
+            [{ borderBoxSize: [{ inlineSize: width, blockSize: 0 }], contentRect: { width: width - 10 } } as unknown as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+        );
     }
-    observe() {}
+    observe(_target: Element, options?: ResizeObserverOptions) { observedWith = options; }
     disconnect = disconnect;
 }
 
+/** A chat scroller `width` wide, of which a 10 px scrollbar takes part (clientWidth excludes it). */
 function column(width: number): HTMLElement {
     const el = document.createElement('div');
-    Object.defineProperty(el, 'clientWidth', { configurable: true, value: width });
+    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: width });
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: width - 10 });
     return el;
 }
 
@@ -49,6 +55,18 @@ describe('useChatMediaBox', () => {
         act(() => resize(1445));
         act(() => resize(1450));
         expect(result.current).toBe(first);
+    });
+
+    it('measures the whole column, scrollbar included, so a scrollbar coming and going does not resize the photos', () => {
+        // Otherwise a photo growing past the chat's height adds a scrollbar, the narrower column
+        // shrinks the photo, the scrollbar goes, and it repeats.
+        vi.stubGlobal('ResizeObserver', StubResizeObserver);
+        const el = column(1440);
+        const { result } = renderHook(() => useChatMediaBox(el));
+        expect(observedWith).toEqual({ box: 'border-box' });
+        expect(result.current.width).toBe(432);
+        act(() => resize(1440));
+        expect(result.current.width).toBe(432);
     });
 
     it('stops observing when the column goes away', () => {
