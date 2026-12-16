@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the time of day they arrive (Japan time).
 
 ### Changed
+- **Photos and videos fill the viewer on every screen.** On a large or
+  high-resolution screen, opening a photo or video showed it small in the
+  middle; it now fills most of the window, enlarged when needed, in chats,
+  blogs, Memories, the media gallery and Favorites.
 - **The media gallery and the blog photo album open fast, even with
   thousands of photos.** Photos and videos now show as small thumbnails that
   load as you scroll, with a colour preview while each one arrives, instead of

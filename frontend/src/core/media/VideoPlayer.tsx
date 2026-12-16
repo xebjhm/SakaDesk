@@ -7,6 +7,7 @@ import { copyVideoToClipboard } from '../../utils/clipboard';
 import { useAmplifiedVolume } from './useAmplifiedVolume';
 import { useMediaDuration, useMediaSource } from './mediaElement';
 import { useMediaPlayback } from './useMediaPlayback';
+import { FIT_WIDTH_CLASS, VIEWER_FIT_BOX, useFitToBox, type FitBox } from './fitToBox';
 import { clientLog } from '../../utils/clientLog';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
@@ -54,6 +55,11 @@ interface VideoPlayerProps {
     /** Max height/width constraints for the video element */
     videoClassName?: string;
     /**
+     * Viewers: the box the video is fitted to once its size is known, enlarged when small (see
+     * `fitToBox`). Without it the video keeps its natural size within `videoClassName`.
+     */
+    fitBox?: FitBox;
+    /**
      * External subtitle segments. Used by the `bubble` variant (MessageBubble
      * fetches transcription once and shares with its footer). For
      * `gallery` / `fullscreen`, prefer `messageId` + `service` + `memberPath`.
@@ -91,6 +97,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     viewerMode,
     className,
     videoClassName,
+    fitBox,
     transcriptionSegments,
     messageId,
     service,
@@ -467,6 +474,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
+    const { style: fitStyle, measure: measureFit } = useFitToBox(fitBox ?? VIEWER_FIT_BOX, src);
+    // Fitted only in a viewer and not in browser fullscreen (which fills the screen itself).
+    const fitted = Boolean(fitBox) && !isFullscreen;
+
     const playerNode = (
         <div
             ref={containerRef}
@@ -484,7 +495,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Video element — no native controls */}
             <video
                 ref={videoRef}
-                className={cn("max-w-full max-h-full", isFullscreen ? "w-full h-full object-contain" : videoClassName)}
+                className={cn("max-w-full max-h-full", isFullscreen ? "w-full h-full object-contain" : videoClassName, fitted && FIT_WIDTH_CLASS)}
+                style={fitted ? fitStyle : undefined}
+                onLoadedMetadata={fitBox ? (e) => measureFit(e.currentTarget) : undefined}
                 playsInline
                 disablePictureInPicture
                 loop={loop}
