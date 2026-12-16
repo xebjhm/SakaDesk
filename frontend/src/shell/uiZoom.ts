@@ -38,6 +38,8 @@ const WHEEL_LINE_PX = 40;
  * up zooms in, down zooms out, one step per notch, through `setZoom` (which saves the setting).
  * The event is claimed so the browser does not zoom on its own. A wheel without Ctrl, or one a
  * part of the page already handled (the photo viewer zooms the photo), is left alone.
+ * It listens on the document, which a wheel reaches after the page's own elements but before
+ * the window, where the desktop host's script (pywebview's) claims every Ctrl + wheel.
  * `setZoom` may resolve to `false` (the save failed): the next step then starts from the saved zoom.
  */
 export function useCtrlWheelZoom(
@@ -79,7 +81,7 @@ export function useCtrlWheelZoom(
                 if (!ok) zoomRef.current = appliedZoomRef.current;
             });
         };
-        window.addEventListener('wheel', onWheel, { passive: false });
-        return () => window.removeEventListener('wheel', onWheel);
+        document.addEventListener('wheel', onWheel, { passive: false });
+        return () => document.removeEventListener('wheel', onWheel);
     }, []);
 }
