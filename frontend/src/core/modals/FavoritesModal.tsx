@@ -4,6 +4,7 @@ import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
 import { useMediaSource } from '../media/mediaElement';
+import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
 import type { BaseModalProps } from '../../types/modal';
 import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
@@ -118,10 +119,20 @@ const FavoriteVoice: React.FC<{ src: string; root: HTMLElement | null }> = ({ sr
     );
 };
 
-/** The viewer's native-controls video, released (pause, drop src, load) on unmount. */
+/** The viewer's photo, fitted to the window (see `fitToBox`). */
+const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
+    return <SafeImage src={src} alt={alt} className={cn('max-h-[80vh] max-w-full object-contain', FIT_WIDTH_CLASS)} style={style} onLoad={measure} />;
+};
+
+/**
+ * The viewer's native-controls video, fitted to the window (see `fitToBox`) and released (pause,
+ * drop src, load) on unmount.
+ */
 const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = ({ src, allowDownload }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useMediaSource(videoRef, src);
+    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
     return (
         <video
             ref={videoRef}
@@ -129,7 +140,9 @@ const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = (
             controlsList={allowDownload ? undefined : 'nodownload'}
             disablePictureInPicture
             autoPlay
-            className="max-h-[80vh] max-w-full"
+            className={cn('max-h-[80vh] max-w-full', FIT_WIDTH_CLASS)}
+            style={style}
+            onLoadedMetadata={(e) => measure(e.currentTarget)}
         />
     );
 };
@@ -185,10 +198,10 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 logId="media_viewer"
             >
                 <IconButton variant="overlay" className="absolute right-4 top-4" aria-label={t('common.close')} icon={<X />} onClick={() => setSelectedMedia(null)} />
-                <div className="flex max-h-[90vh] w-full max-w-4xl flex-col items-center gap-4 p-4">
+                <div className="flex max-h-[90vh] w-full max-w-[90vw] flex-col items-center gap-4 p-4">
                     <div className="flex flex-1 items-center justify-center overflow-hidden rounded-card bg-viewer-stage">
                         {selectedMedia.type === 'picture' && mediaUrl && (
-                            <SafeImage src={mediaUrl} alt={t('favorites.title')} className="max-h-[80vh] max-w-full object-contain" />
+                            <FavoritePhotoDetail src={mediaUrl} alt={t('favorites.title')} />
                         )}
                         {selectedMedia.type === 'video' && mediaUrl && (
                             <FavoriteVideoDetail key={mediaUrl} src={mediaUrl} allowDownload={goldenFingerActive} />

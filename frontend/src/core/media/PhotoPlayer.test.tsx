@@ -80,4 +80,48 @@ describe('PhotoPlayer', () => {
             expect(getByAltText('photo').className).not.toContain('opacity-0');
         });
     });
+
+    describe('fullscreen fit (viewer fills the window)', () => {
+        function sized(el: HTMLElement, width: number, height: number) {
+            Object.defineProperty(el, 'naturalWidth', { configurable: true, value: width });
+            Object.defineProperty(el, 'naturalHeight', { configurable: true, value: height });
+        }
+
+        it('enlarges a loaded photo to the viewer box, keeping its shape', () => {
+            const { getByAltText } = render(<PhotoPlayer variant="fullscreen" src="/a.jpg" alt="photo" />);
+            const img = getByAltText('photo');
+            expect(img.style.getPropertyValue('--media-fit-width')).toBe('');
+            sized(img, 768, 1024);
+            fireEvent.load(img);
+            expect(img).toHaveClass('w-[var(--media-fit-width,auto)]');
+            expect(img.style.getPropertyValue('--media-fit-width')).toBe('min(90vw, calc(90vh * 768 / 1024))');
+        });
+
+        it('fits to the box it is given', () => {
+            const { getByAltText } = render(
+                <PhotoPlayer variant="fullscreen" src="/a.jpg" alt="photo" fitBox={{ width: 'calc(90vw - 2rem)', height: '80vh' }} />,
+            );
+            const img = getByAltText('photo');
+            sized(img, 540, 720);
+            fireEvent.load(img);
+            expect(img.style.getPropertyValue('--media-fit-width')).toBe('min(calc(90vw - 2rem), calc(80vh * 540 / 720))');
+        });
+
+        it('drops the fit when the viewer moves to another photo, until that one loads', () => {
+            const { getByAltText, rerender } = render(<PhotoPlayer variant="fullscreen" src="/a.jpg" alt="photo" />);
+            const img = getByAltText('photo');
+            sized(img, 768, 1024);
+            fireEvent.load(img);
+            rerender(<PhotoPlayer variant="fullscreen" src="/b.jpg" alt="photo" />);
+            expect(getByAltText('photo').style.getPropertyValue('--media-fit-width')).toBe('');
+        });
+
+        it('keeps the zoom transform alongside the fit', () => {
+            const { getByAltText } = render(<PhotoPlayer variant="fullscreen" src="/a.jpg" alt="photo" zoom={2} pan={{ x: 5, y: 6 }} />);
+            const img = getByAltText('photo');
+            sized(img, 768, 1024);
+            fireEvent.load(img);
+            expect(img.style.transform).toBe('translate(5px, 6px) scale(2)');
+        });
+    });
 });
