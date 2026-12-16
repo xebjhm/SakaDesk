@@ -1299,18 +1299,21 @@ def _save_window_geometry(data: dict) -> None:
 def _window_data_to_save(
     window: Any, placement: Optional[WindowPlacement]
 ) -> Optional[dict]:
-    """The ``window`` dict to save on close, or ``None`` to keep the last one.
+    """The ``window`` dict to save on close, or ``None`` to keep the last one
+    (the reason is logged where it is decided).
 
     ``placement`` (a ``window_placement.WindowPlacement``) gives the normal
     bounds and the maximized state. Without it (it could not attach, or not
     Windows) pywebview's ``window.x/y/width/height`` are saved as a normal
     window, except while minimized (the -32000 sentinel and a 160 x 28 size),
-    which would overwrite a good placement with an unusable one.
+    which would overwrite a good placement with an unusable one
+    (``window_geometry_save_skipped reason=minimized``).
     """
     if placement is not None:
         return placement.snapshot()
     x, y = int(window.x), int(window.y)
     if x <= -30000 or y <= -30000:
+        logger.info("window_geometry_save_skipped", reason="minimized")
         return None
     rect = window_geometry.Rect(x, y, int(window.width), int(window.height))
     return window_geometry.to_saved_dict(rect, maximized=False)
@@ -1379,24 +1382,26 @@ def main() -> None:
             **_main_window_kwargs(saved_placement, port, background)
         )
 
-        # Windows 11: recolour the native title bar to the app surface. Only
-        # non-locking events (``before_show`` is locking: the GUI thread waits
-        # on its handlers); the handler stops after the first success and
-        # never raises.
+        # Windows 11: recolour the native title bar to the app surface, on
+        # ``shown``/``loaded`` (the window exists by then; pywebview runs
+        # ``before_show`` handlers on a worker thread that races ``Show()``).
+        # The handler stops after the first success and never raises.
         _title_bar = make_title_bar_handler(window)
         window.events.shown += _title_bar
         window.events.loaded += _title_bar
 
+        # The form exists at before_show, whose handlers run in order on one
+        # worker thread that pywebview does not wait for. window_placement
+        # (first, as Form.Load may fire meanwhile; it catches up a missed
+        # Load) restores the saved bounds and reads them back on close.
         # N-R4-1: numeric breadcrumbs of the form's size state (window_geometry
-        # phase=...). Log only: nothing changes the window. The form exists at
-        # before_show; never raises. window_placement restores the saved
-        # bounds in Form.Load and reads them back on close.
+        # phase=...). Log only: nothing changes the window. Neither raises.
         placement_ref: dict[str, Any] = {}
         if platform.system() == "Windows":
-            window.events.before_show += lambda: attach_window_diagnostics(window)
             window.events.before_show += lambda: placement_ref.update(
                 placement=attach_window_placement(window, saved_placement)
             )
+            window.events.before_show += lambda: attach_window_diagnostics(window)
             # Interface zoom (Settings): applied after each page load and on
             # every save; queued on the GUI thread, never raises.
             window.events.loaded += make_ui_zoom_loader(
@@ -1409,7 +1414,6 @@ def main() -> None:
         def save_geometry():
             data = _window_data_to_save(window, placement_ref.get("placement"))
             if data is None:
-                logger.info("window_geometry_save_skipped", reason="minimized")
                 return
             logger.info("Window closing", geometry=data)
             _save_window_geometry(data)

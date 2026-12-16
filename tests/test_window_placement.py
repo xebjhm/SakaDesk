@@ -33,8 +33,11 @@ def box(x, y, w, h):
 class FakeForm:
     """The WinForms form as far as window_placement uses it; records assignments."""
 
-    def __init__(self, bounds=(879, 362, 2082, 1352), state=NORMAL):
+    def __init__(self, bounds=(879, 362, 2082, 1352), state=NORMAL, handle=False):
         self.log: list = []
+        # True once WinForms created the window: Load may already have fired.
+        self.IsHandleCreated = handle
+        self.queued: list = []
         self._bounds = box(*bounds)
         self.RestoreBounds = box(*bounds)
         self._state = state
@@ -62,6 +65,15 @@ class FakeForm:
         self.log.append(("WindowState", value))
         self._state = value
 
+    def BeginInvoke(self, delegate) -> None:
+        self.queued.append(delegate)
+
+    def run_queued(self) -> None:
+        """The GUI thread getting to its queue."""
+        for d in self.queued:
+            d()
+        self.queued.clear()
+
     def set_state(self, value) -> None:
         """A user action: changes the state and fires Resize, like WinForms."""
         self._state = value
@@ -81,6 +93,7 @@ def api(areas=(PRIMARY,), fail=False):
         MINIMIZED=MINIMIZED,
         MAXIMIZED=MAXIMIZED,
         MANUAL="manual",
+        action=lambda fn: fn,
     )
 
 
@@ -169,6 +182,95 @@ class TestRestore:
             and e["error_type"] == "RuntimeError"
             for e in logs
         )
+
+
+class TestMissedLoad:
+    """pywebview runs ``before_show`` handlers on a thread it does not wait for
+    and calls ``Show()`` at once, so ``Load`` can fire before it is subscribed."""
+
+    def test_a_load_that_fired_before_attaching_is_caught_up_on_the_gui_thread(self):
+        form = FakeForm(handle=True)
+        attached(form, SavedPlacement(1000, 700, 200, 150, True))
+        assert form.log == []  # only queued: never touched from this thread
+        with capture_logs() as logs:
+            form.run_queued()
+        assert form.log == [
+            ("Bounds", (200, 150, 1000, 700)),
+            ("WindowState", MAXIMIZED),
+        ]
+        (entry,) = [e for e in logs if e["event"] == "window_placement"]
+        assert (entry["action"], entry["late"]) == ("applied", True)
+
+    def test_load_and_the_catch_up_apply_it_once(self):
+        form = FakeForm(handle=True)
+        attached(form, SavedPlacement(1000, 700, 200, 150, False))
+        with capture_logs() as logs:
+            form.Load.fire()
+            form.run_queued()
+        assert form.log == [("Bounds", (200, 150, 1000, 700))]
+        (entry,) = [e for e in logs if e["event"] == "window_placement"]
+        assert entry["late"] is False
+
+    def test_nothing_is_queued_before_the_window_exists(self):
+        form = FakeForm(handle=False)
+        attached(form, SavedPlacement(1000, 700, 200, 150, False))
+        assert form.queued == []
+
+    def test_a_failure_to_queue_the_catch_up_is_reported_not_raised(self):
+        form = FakeForm(handle=True)
+
+        def gone(_delegate):
+            raise RuntimeError("handle destroyed")
+
+        form.BeginInvoke = gone
+        with capture_logs() as logs:
+            placement = attached(form, SavedPlacement(1000, 700, 200, 150, False))
+        assert placement is not None
+        assert any(
+            e["event"] == "window_placement_failed"
+            and e["phase"] == "catch_up"
+            and e["error_type"] == "RuntimeError"
+            for e in logs
+        )
+
+
+class TestSnapshotKeepsAnUnrestoredSave:
+    """Saving the size of a window whose saved placement was never applied
+    would overwrite the user's real placement with the first-open size."""
+
+    def test_never_restored(self):
+        placement = attached(FakeForm(), SavedPlacement(1000, 700, 200, 150, False))
+        with capture_logs() as logs:
+            assert placement.snapshot() is None
+        assert {
+            "event": "window_geometry_save_skipped",
+            "reason": "not_restored",
+            "log_level": "info",
+        } in logs
+
+    def test_restore_failed(self):
+        form = FakeForm()
+        placement = attached(
+            form, SavedPlacement(1000, 700, 200, 150, False), fail=True
+        )
+        form.Load.fire()
+        assert placement.snapshot() is None
+
+    def test_no_monitor_to_restore_onto(self):
+        form = FakeForm()
+        placement = attached(form, SavedPlacement(1000, 700, 200, 150, False), areas=())
+        form.Load.fire()
+        assert placement.snapshot() is None
+
+    def test_nothing_saved_yet_is_saved_even_unrestored(self):
+        placement = attached(FakeForm(bounds=(1, 2, 1200, 800)), None)
+        assert placement.snapshot() == {
+            "width": 1200,
+            "height": 800,
+            "x": 1,
+            "y": 2,
+            "maximized": False,
+        }
 
 
 class TestSnapshot:

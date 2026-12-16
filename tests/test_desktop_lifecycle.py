@@ -347,4 +347,10 @@ class TestWindowDataToSave:
 
     def test_a_minimized_window_without_a_placement_saves_nothing(self):
         window = SimpleNamespace(x=-32000, y=-32000, width=160, height=28)
-        assert desktop._window_data_to_save(window, None) is None
+        with capture_logs() as logs:
+            assert desktop._window_data_to_save(window, None) is None
+        assert {
+            "event": "window_geometry_save_skipped",
+            "reason": "minimized",
+            "log_level": "info",
+        } in logs
