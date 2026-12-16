@@ -105,6 +105,8 @@
     "deepResyncConfirm": "深度驗證會由伺服器重新攞每位成員嘅完整時間線。已儲存嘅檔案會略過，但可能要幾分鐘同埋發好多 API 請求。繼續？",
     "language": "語言",
     "languageDesc": "選擇介面語言",
+    "uiZoom": "介面縮放",
+    "uiZoomDesc": "放大或者縮細文字、圖片同按鈕。用 Ctrl + 滑鼠轆都改到。",
     "syncMode": "同步模式",
     "syncOff": "關閉",
     "syncOffDesc": "淨手動同步",

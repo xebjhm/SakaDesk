@@ -31,7 +31,10 @@ from backend.services.notification_service import set_notifications_enabled
 from backend.services.path_resolver import output_dir_value
 from backend.services.settings_store import (
     MEMORIES_NOTIFY_TIME_DEFAULT,
+    UI_ZOOM_DEFAULT,
+    UI_ZOOM_STEPS,
     resolve_memories_notify_time,
+    resolve_ui_zoom,
     load_config as _store_load,
     update_config as _store_update,
     _write_file_locked,
@@ -137,6 +140,7 @@ class SettingsResponse(BaseModel):
     memories_notify_recap: bool = True
     memories_notify_cards: bool = False
     memories_notify_time: str = MEMORIES_NOTIFY_TIME_DEFAULT  # JST "HH:MM"
+    ui_zoom: int = UI_ZOOM_DEFAULT  # Interface zoom, % (one of UI_ZOOM_STEPS)
 
 
 class SettingsUpdate(BaseModel):
@@ -169,6 +173,21 @@ class SettingsUpdate(BaseModel):
     memories_notify_time: Optional[str] = Field(
         default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
     )
+    # One of UI_ZOOM_STEPS, as a JSON integer (not a bool, string or float).
+    ui_zoom: Optional[int] = None
+
+    @field_validator("ui_zoom", mode="before")
+    @classmethod
+    def _ui_zoom_is_a_step(cls, value: Any) -> Any:
+        if value is None:
+            return value
+        if not isinstance(value, int) or isinstance(value, bool):
+            logger.info("settings_rejected", field="ui_zoom", reason="type")
+            raise ValueError("ui_zoom must be an integer")
+        if value not in UI_ZOOM_STEPS:
+            logger.info("settings_rejected", field="ui_zoom", reason="not_a_step")
+            raise ValueError("ui_zoom must be one of the offered steps")
+        return value
 
     @field_validator("sync_interval_minutes")
     @classmethod
@@ -260,6 +279,7 @@ def _settings_response(config: dict[str, Any]) -> SettingsResponse:
         memories_notify_time=resolve_memories_notify_time(
             config.get("memories_notify_time", MEMORIES_NOTIFY_TIME_DEFAULT)
         ),
+        ui_zoom=resolve_ui_zoom(config.get("ui_zoom", UI_ZOOM_DEFAULT)),
     )
 
 
@@ -413,6 +433,8 @@ async def update_settings(update: SettingsUpdate):
             value = getattr(update, key)
             if value is not None:
                 config[key] = value
+        if update.ui_zoom is not None:
+            config["ui_zoom"] = update.ui_zoom
         schedule_changed = before != tuple(config.get(key) for key in _SCHEDULE_KEYS)
         # The global switch gates every Memories toast too: wake on its change,
         # so turning it on delivers a still-open occasion now, not ≤15 min later.
@@ -434,6 +456,10 @@ async def update_settings(update: SettingsUpdate):
 
     if autostart_change is not None:
         await _apply_autostart(autostart_change)
+
+    if update.ui_zoom is not None:
+        # Queued on the window's GUI thread; never blocks this response.
+        desktop_bridge.set_ui_zoom(update.ui_zoom)
 
     if call_popup_change is True:
         # Create the popup window now (in a thread; never blocks this response).

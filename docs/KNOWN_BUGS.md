@@ -41,6 +41,9 @@ the player while fullscreen.
 ### Window size and position not restored after upgrade/reinstall
 Window geometry is now stored in `settings.json` in the app data folder (a
 legacy separate file is migrated once), so it survives upgrades and reinstalls.
+Since 0.5.0 the size is also right at any Windows display scale: the saved
+bounds are device pixels and are applied in the form's `Load` event (see
+`window_placement.py`), and a maximized window reopens maximized.
 
 ### Interrupted initial sync could strand message media
 If the initial sync was interrupted (app closed, network drop, crash) partway

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Make everything larger or smaller.** Settings → General → Interface
+  size zooms text, pictures and controls from 80 % to 150 %, and Ctrl +
+  mouse wheel changes it too. SakaDesk remembers the size you pick.
 - **Relive your archive with each member.** The new Memories page opens on a
   board with a moment from this day in past years and leads to On This Day
   with that whole day's messages, a photo album by month, your favorites on a
@@ -31,6 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the time of day they arrive (Japan time).
 
 ### Changed
+- **Long messages are easier to read on a wide screen.** A message no longer
+  stretches across the whole chat; its lines wrap at about 45 Japanese
+  characters.
+- **Chat photos and videos grow with a wide chat.** On a large screen they
+  take more of the chat column, up to half again their earlier size; on
+  smaller screens they stay as they were.
+- **Photos and videos fill the viewer on every screen.** On a large or
+  high-resolution screen, opening a photo or video showed it small in the
+  middle; it now fills most of the window, enlarged when needed, in chats,
+  blogs, Memories, the media gallery and Favorites.
 - **The media gallery and the blog photo album open fast, even with
   thousands of photos.** Photos and videos now show as small thumbnails that
   load as you scroll, with a colour preview while each one arrives, instead of
@@ -76,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shifts sideways when you switch tabs.
 
 ### Fixed
+- **SakaDesk reopens at the size and place you left it.** With Windows display
+  scaling above 100 %, the window always opened at the same large size, or
+  grew each time. It now comes back at the size and position you closed it
+  at, maximized if it was, and moves back onto a screen that was unplugged.
 - **Bug reports hide your nickname for every group.** Previously the
   nickname you use in each group's app could appear in a bug report's logs;
   it is now replaced, along with your Windows user name (also its shortened

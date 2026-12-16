@@ -27,6 +27,7 @@ import { useAuth } from './hooks/useAuth'
 import { useSync } from './hooks/useSync'
 import { useBackendSyncWatcher } from './hooks/useBackendSyncWatcher'
 import { useSettings } from './hooks/useSettings'
+import { useCtrlWheelZoom, uiZoomOf } from './uiZoom'
 import { LiveSyncModal, SetupWizard, SettingsModal, LoginModal, TosDialog, EntryBackdrop, FirstSyncToast, SettingsErrorToast } from './components'
 import { BrandScope } from '../design/brandScope'
 import { setupFolderErrorKey } from './outputFolder'
@@ -80,6 +81,9 @@ function App() {
         folderErrorKey,
         openSettingsModal,
     } = useSettings(isAuthenticated);
+
+    // Ctrl + mouse wheel steps the interface zoom setting (the window's only zoom).
+    useCtrlWheelZoom(uiZoomOf(appSettings?.ui_zoom), (zoom) => saveSettings({ ui_zoom: zoom }));
 
     // Sync hook - now syncs ALL connected services independently
     const {
