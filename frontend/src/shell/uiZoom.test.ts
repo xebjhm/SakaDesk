@@ -26,9 +26,10 @@ describe('interface zoom steps', () => {
 describe('useCtrlWheelZoom (Ctrl + mouse wheel changes the interface zoom)', () => {
     afterEach(() => vi.restoreAllMocks());
 
+    // A real wheel event targets the element under the pointer and bubbles up to the window.
     function wheel(init: WheelEventInit): WheelEvent {
         const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
-        window.dispatchEvent(e);
+        document.body.dispatchEvent(e);
         return e;
     }
 
@@ -136,6 +137,21 @@ describe('useCtrlWheelZoom (Ctrl + mouse wheel changes the interface zoom)', () 
         target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }));
         expect(setZoom).not.toHaveBeenCalled();
         target.remove();
+    });
+
+    it('still steps when the desktop host blocks Ctrl + wheel on the window first', () => {
+        // pywebview's injected script (zoomable=False) claims every Ctrl + wheel on the window,
+        // and it is in place before the app mounts.
+        const hostBlock = (ev: WheelEvent) => { if (ev.ctrlKey) ev.preventDefault(); };
+        window.addEventListener('wheel', hostBlock, { passive: false });
+        try {
+            const setZoom = vi.fn();
+            renderHook(() => useCtrlWheelZoom(100, setZoom));
+            wheel({ ctrlKey: true, deltaY: -100 });
+            expect(setZoom).toHaveBeenCalledWith(110);
+        } finally {
+            window.removeEventListener('wheel', hostBlock);
+        }
     });
 
     it('stops listening when unmounted', () => {
