@@ -494,6 +494,12 @@ describe('gallery variants', () => {
             const key = slideOfName(name);
             // The voice variants draw the member with a stand-in avatar (the fixture serves none), except the one without.
             const member = name.startsWith('v-voice-') && name !== 'v-voice-no-avatar' ? { ...base.member, avatar_url: v.member.avatar_url } : base.member;
+            // The cover's kanji-name variant changes her name only (an invented one).
+            if (name === 'v-cover-name-kanji') {
+                expect(v.member.name).toBe('直海 そら');
+                expect({ ...v, slides: [], member: base.member }).toEqual({ ...base, slides: [] });
+                continue;
+            }
             if (name.startsWith('v-voice-') && name !== 'v-voice-no-avatar') expect(v.member.avatar_url, name).toMatch(/^data:image\/svg\+xml,/);
             if (WITH_PERIOD.has(name)) expect({ ...v, slides: [], period: null }).toEqual({ ...base, member, slides: [], period: null });
             else expect({ ...v, slides: [] }).toEqual({ ...base, member, slides: [] });

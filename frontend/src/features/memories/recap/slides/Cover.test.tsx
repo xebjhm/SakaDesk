@@ -54,6 +54,19 @@ describe('Cover', () => {
         expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('和 空野 ひかり\n走過的這一年');
     });
 
+    it('sets her name in the title as Japanese text, never parsed as markup', () => {
+        cover('full_final');
+        const name = screen.getByTestId('cover-name');
+        expect(name).toHaveAttribute('lang', 'ja');
+        expect(name).toHaveClass('font-display');
+        expect(name.textContent).toBe('空野 ひかり');
+        const recap = recapCase('full_final');
+        recap.member.name = '<b>海</b> 直';
+        renderCover(recap);
+        expect(screen.getAllByTestId('cover-name')[1].textContent).toBe('<b>海</b> 直');
+        expect(screen.getAllByRole('heading', { level: 2 })[1].querySelector('b')).toBeNull();
+    });
+
     it('counts the subscribed days plainly when every day of the span was subscribed', () => {
         cover('full_final');
         expect(screen.getByTestId('cover-period')).toHaveTextContent(/^1 月 1 日 — 12 月 8 日 ・ 342 天$/);
@@ -216,7 +229,7 @@ describe('Cover', () => {
         expect(screen.getByTestId('cover-hint')).toHaveTextContent('About 2 minutes');
         expect(screen.getByTestId('cover-tail')).toHaveTextContent('December 31');
         expect(within(screen.getByTestId('cover-film')).getByText('Feb')).toBeInTheDocument();
-        // No narration is lang="ja"; the cover carries none of her words.
-        expect(document.querySelector('[lang="ja"]')).toBeNull();
+        // No narration is lang="ja"; the cover carries none of her words, only her name.
+        expect([...document.querySelectorAll('[lang="ja"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['cover-name']);
     });
 });

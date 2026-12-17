@@ -519,6 +519,9 @@ export const GALLERY_VARIANTS = {
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
     'v-cover-film-one': () => film(1),
     'v-cover-film-twelve': () => film(12),
+    // An invented name whose kanji (直, 海) differ between the Japanese and Chinese forms: drawn in
+    // a Chinese UI it must keep the Japanese ones (lang="ja" on the name).
+    'v-cover-name-kanji': () => withRecap(base(), { member: { ...base().member, name: '直海 そら' } }),
     // Ref §B.1: the bubble's size bands (≤ 12 → 46, ≤ 30 → 38, ≤ 56 → 30, else 22) and the clip.
     'v-first-words-short': () => withSlide(base(), 'first_words', { text: 'おはよう%%%🌸' }),
     'v-first-words-mid': () => withSlide(base(), 'first_words', {

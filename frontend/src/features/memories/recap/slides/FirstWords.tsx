@@ -53,7 +53,8 @@ export const FirstWords: React.FC<SlideProps<FirstWordsData>> = ({ data, recap, 
                         decorative
                         className="h-[54px] w-[54px] text-stage-22"
                     />
-                    <span className="font-sans text-stage-15 text-secondary">{recap.member.name}</span>
+                    {/* Her name is Japanese text: in a Chinese UI its kanji keep their Japanese forms. */}
+                    <span data-testid="first-name" lang="ja" className="font-sans text-stage-15 text-secondary">{recap.member.name}</span>
                 </div>
                 <div
                     data-testid="first-bubble"

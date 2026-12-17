@@ -1306,7 +1306,7 @@
     "cover": {
       "eyebrow": "{{group}} ・ MEMORIES",
       "year": "{{year}}",
-      "title": "同 {{name}}\n行過嘅呢一年",
+      "title": "同 <name></name>\n行過嘅呢一年",
       "period": "{{start}} — {{end}} ・ {{count, number}} 日",
       "periodSubscribed": "{{start}} — {{end}} ・ 訂閱 {{count, number}} 日",
       "tailEnded": "呢啲係到 {{end}} 為止，你哋一齊行過嘅日子。",

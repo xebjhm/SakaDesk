@@ -123,7 +123,12 @@ yodel). In the app these come from the group scale behind `groupTokenVars` — n
 | `--sans` | Noto Sans TC → Noto Sans JP → Segoe UI | `font-sans` |
 
 Rule: narration (UI language) = `font-display`; her words = `lang="ja"` + `font-reading`;
-meta (dates, counts, labels) = `font-sans`.
+meta (dates, counts, labels) = `font-sans`. As built (final round): her name is Japanese text
+wherever it is drawn — `lang="ja"` on it in `first_words`, `sentence`, `voice`, the entry rows
+and the opening, so its kanji keep their Japanese forms in a Chinese UI. On the cover the title
+places it with an empty `<name></name>` tag (`recap.cover.title`); the slide fills the tag with
+a `lang="ja"` `font-display` span holding the name as its own prop, never a value the string
+interpolates, so `<Trans>` never parses it. Gallery: `v-cover-name-kanji` (直, 海).
 
 ### A.4 Shared classes
 | Class | Spec (design px) |

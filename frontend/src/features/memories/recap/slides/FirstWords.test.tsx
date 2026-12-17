@@ -127,6 +127,8 @@ describe('FirstWords', () => {
     it('shows her name beside the avatar, falling back to the initial without a picture', () => {
         first('full_final');
         expect(screen.getByTestId('first-who')).toHaveTextContent('空野 ひかり');
+        // Her name is Japanese text: its kanji take the Japanese forms in a Chinese UI.
+        expect(screen.getByTestId('first-name')).toHaveAttribute('lang', 'ja');
         expect(screen.getByTestId('first-who').querySelector('img')).toBeNull();
         const recap = recapCase('full_final');
         recap.member.avatar_url = '/api/content/avatar.jpg';

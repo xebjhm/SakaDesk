@@ -1306,7 +1306,7 @@
     "cover": {
       "eyebrow": "{{group}} ・ MEMORIES",
       "year": "{{year}}",
-      "title": "{{name}}と\n歩いたこの一年",
+      "title": "<name></name>と\n歩いたこの一年",
       "period": "{{start}} — {{end}} ・ {{count, number}}日間",
       "periodSubscribed": "{{start}} — {{end}} ・ 購読 {{count, number}}日間",
       "tailEnded": "{{end}}までの、一緒に歩いてきた日々です。",

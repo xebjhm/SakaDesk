@@ -1338,7 +1338,7 @@
     "cover": {
       "eyebrow": "{{group}} · MEMORIES",
       "year": "{{year}}",
-      "title": "The year you walked\nwith {{name}}",
+      "title": "The year you walked\nwith <name></name>",
       "period": "{{start}} – {{end}} · {{count, number}} day",
       "period_other": "{{start}} – {{end}} · {{count, number}} days",
       "periodSubscribed": "{{start}} – {{end}} · {{count, number}} day subscribed",
