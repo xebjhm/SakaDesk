@@ -8,7 +8,7 @@ import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
 import { GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
-import { SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
 import { useSlideClock } from './slides/kit/useSlideClock';
 import { useCallShot } from './slides/kit/callShot';
 
@@ -216,5 +216,19 @@ describe('SlideGalleryPage', () => {
             expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent(shown);
             unmount();
         }
+    });
+});
+
+describe('RecapEntryShot', () => {
+    it('draws the member load\'s timeout card with Retry and Back for the failed stage', () => {
+        render(<RecapEntryShot stage="failed" />);
+        expect(screen.getByRole('alert')).toHaveAttribute('data-kind', 'timeout');
+        expect(screen.getByRole('button', { name: i18n.t('common.retry') })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: i18n.t('recap.entry.back') })).toBeInTheDocument();
+    });
+
+    it('draws the wait for a wait stage', () => {
+        render(<RecapEntryShot stage="slow" />);
+        expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'slow');
     });
 });

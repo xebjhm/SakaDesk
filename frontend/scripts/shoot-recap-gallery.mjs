@@ -10,7 +10,7 @@
  *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>] [--call <state>]
  *                          [--reduced-motion]
  *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
- *   npm run shoot:recap -- --entry shown|slow|verySlow [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
+ *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -36,7 +36,8 @@
  * Saved as `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png` (the whole window).
  *
  * --entry <stage> shoots the recap's member wait ("choosing photos", `RecapPreparing`) held at that
- * stage (`&recapEntry=<stage>`), over the recap's atmosphere in a window of --viewport. It takes no
+ * stage (`&recapEntry=<stage>`), or `failed`: the member load's timeout card with Retry and Back
+ * that can follow the wait, over the recap's atmosphere in a window of --viewport. It takes no
  * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm].png` (the whole window).
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
@@ -57,7 +58,7 @@ export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 /** The player's step zones (`data-recap-zone` in `RecapPlayer.tsx`). */
 export const ZONES = ['prev', 'next'];
 /** The member wait's stages (`ENTRY_SHOT_STAGES` in `src/features/memories/recap/gallery.ts`). */
-export const ENTRY_STAGES = ['shown', 'slow', 'verySlow'];
+export const ENTRY_STAGES = ['shown', 'slow', 'verySlow', 'failed'];
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 
