@@ -1,13 +1,18 @@
 /**
  * Which side of the closing slide's hero the sentence takes: the side away from her face (spec
- * §7.11). This is the backend's geometry, ported: `recap_photos.text_overlap` scores a landscape
- * hero by how much of her face the text would cover, so the photo it picks is drawn here with the
- * text on the side where that overlap was measured. The hero is cover-fitted to the 1280 × 800
- * stage with her face aimed at 34 % (text right, zone 64–100 %) or 66 % (text left, zone 0–36 %;
- * the 36 % zone approximates `block.width + 84 px`). The face band is `FACE_HALF` × the face width
- * on each side of its centre, clipped to the stage before the share is taken. The right side stays
- * unless the left overlaps at least `SIDE_MARGIN` less. One table of cases,
- * `backend/tests/fixtures/recap_text_side.json`, is tested here and against `text_overlap`.
+ * §7.11). This mirrors the backend's geometry, `recap_photos.text_overlap`: the hero is
+ * cover-fitted to the 1280 × 800 stage with her face aimed at 34 % (text right, zone 64–100 %) or
+ * 66 % (text left, zone 0–36 %; the 36 % zone approximates `block.width + 84 px`). The face band
+ * is `FACE_HALF` × the face width on each side of its centre, clipped to the stage before the
+ * share is taken. The right side stays unless the left overlaps at least `SIDE_MARGIN` less.
+ *
+ * It measures the box the payload serves, which `photo_json` clips to the picture and rounds to
+ * 4 decimal places, while `text_overlap` scores the raw detector box. So for a face partly
+ * outside the picture, or when the two overlaps differ from the margin by less than the rounding,
+ * the side here can differ from the one `text_overlap` scored. That cannot cover her visible face
+ * more than the other side would: the side chosen here has the smaller overlap for the face as
+ * it is drawn. The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the two
+ * implementations together for boxes inside the picture.
  * Pure; the poster (R4) may import it.
  */
 import type { RecapPhoto } from '../../api';
@@ -40,7 +45,11 @@ function faceX(w: number, cx: number, s: number, aim: number): number {
     return (cx * s - off) / STAGE_W;
 }
 
-/** R3 `text_overlap`, with the side it measured: right unless left overlaps at least SIDE_MARGIN less. */
+/**
+ * R3 `text_overlap`, with the side it measured: right unless left overlaps at least SIDE_MARGIN
+ * less. Like `text_overlap` it ignores the photo's orientation; the caller decides whether a side
+ * applies (`sentenceLayout` keeps a portrait photo on the right).
+ */
 export function textPlacement(photo: RecapPhoto): TextPlacement {
     const { face, w, h } = photo;
     if (!face || !w || !h) return { side: 'right', overlap: 0 };

@@ -814,10 +814,8 @@ def test_text_overlap_matches_the_shared_side_cases(monkeypatch: pytest.MonkeyPa
         w, h, f = c["w"], c["h"], c["face"]
         faces = None
         if f is not None:
-            pw, ph = (
-                w or 1000,
-                h or 1000,
-            )  # a box in pixels needs some size; unknown size gives 0 anyway
+            # a box in pixels needs some size; unknown size gives 0 anyway
+            pw, ph = w or 1000, h or 1000
             box = (f["x"] * pw, f["y"] * ph, f["w"] * pw, f["h"] * ph)
             if c.get("her_box"):  # her box wins over a decoy main face
                 faces = replace(
