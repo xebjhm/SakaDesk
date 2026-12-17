@@ -51,6 +51,7 @@ function emitted(): Record<string, string[]> {
         'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
         // The reasons kept as `as const` lists (the hold, the cover clip, the sentence's side); other recap_play reasons are free codes.
+        // So this key is not the whole set: the player and the slides also emit not_built, gate, declined, left and the step and fallback reasons.
         'recap_play.reason': [...RECAP_HOLD_REASONS, ...RECAP_COVER_VIDEO_REASONS, ...RECAP_LAYOUT_REASONS],
         // Why the side rule did not decide (`layout`); the other recap_play fallbacks are free codes.
         'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
@@ -70,13 +71,13 @@ describe('memoriesLog codes', () => {
     });
 
     it('names a recap hold\'s reason by a code: media (the voice call) or scroll (the letter)', () => {
-        // A reason is a free code (not in the fixture), but it must still pass the code pattern.
+        // In the fixture (`recap_play.reason`), and each must pass the code pattern.
         expect([...RECAP_HOLD_REASONS]).toEqual(['media', 'scroll']);
         for (const reason of RECAP_HOLD_REASONS) expect(CODE.test(reason)).toBe(true);
     });
 
     it('names the cover clip\'s reason by a code (phase cover_video)', () => {
-        // A reason is a free code (not in the fixture), but it must still pass the code pattern.
+        // In the fixture (`recap_play.reason`), and each must pass the code pattern.
         expect(RECAP_PLAY_PHASES).toContain('cover_video');
         expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play']);
         for (const reason of RECAP_COVER_VIDEO_REASONS) expect(CODE.test(reason)).toBe(true);
