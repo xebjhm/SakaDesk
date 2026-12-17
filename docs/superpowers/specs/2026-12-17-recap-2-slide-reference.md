@@ -1107,7 +1107,7 @@ only, 8 s for notes; §E).
    hiragana run. `kit/vsplit.ts` keeps its tokens, widths, column count, kinsoku and font-size
    formula, and changes how a cut is allowed and scored:
    - *Not allowed* (on top of `ok(i)`): before ん or を (with the small kana and closing marks);
-     inside a listed word — `KEEP_TOGETHER` (39 independent kana words, e.g. おつかれさま, そば,
+     inside a listed word — `KEEP_TOGETHER` (42 independent kana words, e.g. おつかれさま, そば,
      やっぱり, こうして, こうやって) or `ATTACHED` (15 words that lean on the word before: くれ,
      くださ, だけど, けど, こと, よう, おかげ, から, ので, です, ます, でした, ました, たい, ない),
      longest match first over both, left to right (`きみ` only where the pronoun ends, the
@@ -1150,8 +1150,12 @@ only, 8 s for notes; §E).
      sure of, its second kana starts no column and the cut after it has the particle reason
      (1.6), unless a listed word starts there (`KEEP_TOGETHER` gains はじめて, もらって, もらった)
      or the next kana only continues a word (a small kana, ん, ー: にもっと, とのんびり). Known
-     limit: after に, an unlisted kana word that begins with も or は is read as にも / には
-     (`%%%にもみじを…` keeps `にも` together).
+     limits: after に, an unlisted kana word that begins with も or は is read as にも / には
+     (`%%%にもみじを…` keeps `にも` together), and after へ, と or で an unlisted kana word that
+     begins with の is read as への / との / での (`%%%とのりものに…` is cut after `との`). The rule
+     stays because the particle is far the commoner reading after the nickname, and each
+     alternative tried (no reason after the pair, or の left out of the pairs) strands の at the
+     top of a column or cuts another word in the commoner sentences.
    A rule cannot see every word: a hiragana word missing from the lists, or a kanji compound, can
    still be cut. Both lists grow only from cases seen on real sentences (the final round's four of
    seventeen real sentences cut inside a word; checked at four nickname widths), a word at a time,
