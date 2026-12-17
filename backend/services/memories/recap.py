@@ -39,10 +39,22 @@ by her own rooms only, so a change in the quiet days caused by other members'
 messages reaches it on the next JST day (the hash carries the date).
 
 Payloads are cached in the memory-index DB (``recap_cache``), keyed by service,
-person (sorted room folders) and year. ``data_hash`` folds ``RECAP_VERSION``,
-``recap_lexicon.fingerprint()``, the stat of ``subscriptions.json``, every
-room's member-index ``data_hash`` and ``letters.json`` / ``transcriptions.json``
-stats, ``phase`` and the JST date of ``now`` (a partial recap can change daily).
+person (sorted room folders) and year. ``data_hash`` folds ``PAYLOAD_VERSION``,
+``RULES_VERSION``, ``recap_lexicon.fingerprint()``, the stat of
+``subscriptions.json``, every room's member-index ``data_hash``, ``phase`` and
+the JST date of ``now`` (a partial recap can change daily).
+
+Invalidation rule: a cached recap is served only while its inputs and its
+rules are unchanged. New messages or favourites change a room's index hash; a
+new subscription sighting changes the stat of ``subscriptions.json``; a new
+JST day or phase changes the date and phase; a changed word list changes the
+lexicon fingerprint; a changed contract bumps ``PAYLOAD_VERSION``; and any
+change to a rule module (thresholds, picks, order) must bump
+``RULES_VERSION``, which the ratchet test
+``test_memories_recap_rules_version.py`` enforces against a digest of the
+eleven rule modules' sources. ``letters.json`` and ``transcriptions.json``
+are not read by recap 2.0 and are not part of the hash. The in-process scan
+caches fold the same two versions.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
@@ -96,9 +108,10 @@ from backend.services.memories.selection import JST
 
 logger = structlog.get_logger(__name__)
 
-# "7": the recap 2.0 payload (spec §9).
-RECAP_VERSION = "7"
-PAYLOAD_VERSION = 7
+PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
+# Bump when a rule module changes (any of the eleven recap modules; the
+# ratchet test_memories_recap_rules_version.py pins it to their sources).
+RULES_VERSION = 1
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -227,17 +240,17 @@ def _data_hash(
     phase: str,
     now: datetime,
 ) -> str:
-    parts = [RECAP_VERSION, recap_lexicon.fingerprint(), str(service_data_dir), phase]
+    parts = [
+        str(PAYLOAD_VERSION),
+        str(RULES_VERSION),
+        recap_lexicon.fingerprint(),
+        str(service_data_dir),
+        phase,
+    ]
     parts.append(now.astimezone(JST).date().isoformat())
     parts.append(_subscriptions_stat(service_data_dir))
     for rel in sorted(rooms):
-        d = service_data_dir / rel
-        parts += [
-            rel,
-            rooms[rel].data_hash,
-            _stat(d / "letters.json"),
-            _stat(d / "transcriptions.json"),
-        ]
+        parts += [rel, rooms[rel].data_hash]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -294,7 +307,7 @@ async def _scan_key(
     *extra: object,
 ) -> str | None:
     """Cache key of a service-wide scan, or ``None`` when a room has no index."""
-    parts = [RECAP_VERSION, kind, str(service_data_dir)]
+    parts = [str(PAYLOAD_VERSION), str(RULES_VERSION), kind, str(service_data_dir)]
     parts.append(now.astimezone(JST).date().isoformat())
     parts += [str(x) for x in extra]
     for s in sorted(summaries, key=people.person_key):

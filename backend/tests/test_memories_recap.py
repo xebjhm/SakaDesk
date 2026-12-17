@@ -421,7 +421,8 @@ FULL_SLIDES = [
 async def test_full_member_payload_v7(full):
     p = await build(full, "空野ひかり", PARTIAL)
     assert set(p) == PAYLOAD_KEYS
-    assert p["version"] == 7 and recap.RECAP_VERSION == "7"
+    assert p["version"] == recap.PAYLOAD_VERSION == 7
+    assert not hasattr(recap, "RECAP_VERSION")
     assert (p["year"], p["phase"], p["tier"]) == (2026, "partial", "full")
     assert p["faces"] == "unavailable"
     assert p["member"] == {
@@ -770,13 +771,25 @@ async def test_broken_recap_cache_rows_are_rebuilt(full):
 
 
 @pytest.mark.asyncio
-async def test_recap_version_is_part_of_the_cache_key(full, monkeypatch):
-    monkeypatch.setattr(recap, "RECAP_VERSION", "1")
+@pytest.mark.parametrize("name", ["PAYLOAD_VERSION", "RULES_VERSION"])
+async def test_both_versions_are_part_of_the_cache_key(full, monkeypatch, name):
+    monkeypatch.setattr(recap, name, getattr(recap, name) + 100)
     await build(full, "空野ひかり", PARTIAL)
     monkeypatch.undo()
     with capture_logs() as logs:
         await build(full, "空野ひかり", PARTIAL)
     assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_letters_and_transcriptions_do_not_touch_the_cache(full):
+    await build(full, "空野ひかり", PARTIAL)
+    room = full / "messages" / HIKARI[0] / HIKARI[1]
+    (room / "letters.json").write_text('{"letters": []}', encoding="utf-8")
+    (room / "transcriptions.json").write_text("{}", encoding="utf-8")
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
 
 
 @pytest.mark.asyncio
