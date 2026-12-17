@@ -30,7 +30,9 @@ function keyIsOurs(e: KeyboardEvent, root: Element | null): boolean {
         if (!atPage && !root?.contains(el)) return false;
         if ((el as HTMLElement).isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return false;
         if (el.closest('[role="dialog"], [role="menu"]')) return false;
-        if ((e.key === ' ' || e.key === 'Spacebar') && el.closest('button, [data-recap-scroll]')) return false;
+        // Space presses a focused button, unless the button is blocked (`aria-disabled`: a slide's
+        // call button while the recap is paused), where it still pauses and resumes the recap.
+        if ((e.key === ' ' || e.key === 'Spacebar') && el.closest('button:not([aria-disabled="true"]), [data-recap-scroll]')) return false;
     }
     if (e.key === 'Escape' && document.querySelector('[role="menu"]') !== null) return false;
     return document.querySelector('[aria-modal="true"]') === null;

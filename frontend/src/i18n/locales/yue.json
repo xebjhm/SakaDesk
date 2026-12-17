@@ -1423,6 +1423,9 @@
       "minutesUnit": "分鐘",
       "title": "<c>呢一年，</c><c>佢打俾你 {{count, number}} 次。</c>",
       "night": "其中 {{count, number}} 次，喺夜晚 {{from}} 點到凌晨 {{to}} 點之間。",
+      "nightAll": "每一通，都係喺夜晚 {{from}} 點到凌晨 {{to}} 點之間。",
+      "reject": "拒接",
+      "reasonPaused": "回顧暫停咗。",
       "longest": "最長嘅一通：{{date}}，{{duration}}。",
       "status": "來電 ・ {{date}} {{time}} ・ {{duration}}",
       "statusNoTime": "來電 ・ {{date}} ・ {{duration}}",
@@ -1441,14 +1444,14 @@
       "decline": "收線",
       "duration": {
         "hours": "{{count, number}} 個鐘",
-        "minutes": "{{mm}} 分",
-        "seconds": "{{ss}} 秒",
+        "minutes": "{{count, number}} 分",
+        "seconds": "{{count, number}} 秒",
         "join": "{{a}} {{b}}"
       },
       "durationShort": {
         "hours": "{{count, number}} 個鐘",
-        "minutes": "{{mm}} 分",
-        "seconds": "{{ss}} 秒"
+        "minutes": "{{count, number}} 分",
+        "seconds": "{{count, number}} 秒"
       }
     },
     "letter": {

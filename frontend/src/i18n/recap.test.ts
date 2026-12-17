@@ -50,9 +50,9 @@ const STARS_KEYS: readonly string[] = [
 ].map((k) => `recap.stars.${k}`);
 /** The voice slide's narration, labels and duration parts (Ref §B.8). */
 const VOICE_KEYS: readonly string[] = [
-    'eyebrow', 'minutesUnit', 'title', 'night', 'longest', 'status', 'statusNoTime', 'statusNoDuration', 'statusDateOnly',
+    'eyebrow', 'minutesUnit', 'title', 'night', 'nightAll', 'longest', 'status', 'statusNoTime', 'statusNoDuration', 'statusDateOnly',
     'hintStar', 'hintLongest', 'hintPlain', 'hintPlaying', 'hintPaused', 'hintEnded', 'hintUnavailable',
-    'answer', 'pause', 'resume', 'decline',
+    'answer', 'pause', 'resume', 'decline', 'reject', 'reasonPaused',
     ...['hours', 'minutes', 'seconds', 'join'].map((k) => `duration.${k}`),
     ...['hours', 'minutes', 'seconds'].map((k) => `durationShort.${k}`),
 ].map((k) => `recap.voice.${k}`);
@@ -506,7 +506,15 @@ describe('recap strings', () => {
             for (const dotted of ['recap.voice.title', 'recap.voice.night']) {
                 expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
             }
-            expect(String(lookup(data, 'recap.voice.night')), code).toMatch(/\{\{from\}\}[\s\S]*\{\{to\}\}/);
+            for (const dotted of ['recap.voice.night', 'recap.voice.nightAll']) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/\{\{from\}\}[\s\S]*\{\{to\}\}/);
+            }
+            // Durations in words are plain numbers (no timer padding): every part is a counted number.
+            for (const k of ['hours', 'minutes', 'seconds']) {
+                for (const form of ['duration', 'durationShort']) {
+                    expect(String(lookup(data, `recap.voice.${form}.${k}`)), `${code} ${form}.${k}`).toContain('{{count, number}}');
+                }
+            }
             const title = String(lookup(data, 'recap.voice.title'));
             expect(title.replace(/<c>[\s\S]*?<\/c>/g, ''), code).toMatch(/^ ?$/);
             expect(title.match(/<c>/g), code).toHaveLength(2);

@@ -1423,6 +1423,9 @@
       "minutesUnit": "分",
       "title": "<c>この一年、</c><c>{{count, number}}回の電話がありました。</c>",
       "night": "そのうち{{count, number}}回は、夜{{from}}時から深夜{{to}}時のあいだでした。",
+      "nightAll": "どの電話も、夜{{from}}時から深夜{{to}}時のあいだでした。",
+      "reject": "拒否",
+      "reasonPaused": "振り返りは一時停止中です。",
       "longest": "最長の電話は{{date}}、{{duration}}でした。",
       "status": "着信 ・ {{date}} {{time}} ・ {{duration}}",
       "statusNoTime": "着信 ・ {{date}} ・ {{duration}}",
@@ -1441,14 +1444,14 @@
       "decline": "終了",
       "duration": {
         "hours": "{{count, number}}時間",
-        "minutes": "{{mm}}分",
-        "seconds": "{{ss}}秒",
+        "minutes": "{{count, number}}分",
+        "seconds": "{{count, number}}秒",
         "join": "{{a}}{{b}}"
       },
       "durationShort": {
         "hours": "{{count, number}}時間",
-        "minutes": "{{mm}}分",
-        "seconds": "{{ss}}秒"
+        "minutes": "{{count, number}}分",
+        "seconds": "{{count, number}}秒"
       }
     },
     "letter": {

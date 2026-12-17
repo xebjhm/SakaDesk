@@ -12,8 +12,13 @@
  * the player. The player's Pause pauses the audio and the buttons; the reader's own pause keeps
  * the call held and paused through the player's Pause and resume. Unanswered, the slide plays its
  * eight seconds like any other.
+ *
+ * A button that does nothing right now says why (the design system's disabled rule): it stays
+ * focusable, is `aria-disabled`, and is described by the hint on screen (the call is over or cannot
+ * play) or by a sentence of its own (the recap is paused). Drawn `still` (the gallery, a picture),
+ * the buttons are inert: no press, out of the Tab order, no pulse.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pause, Phone, PhoneOff, Play } from 'lucide-react';
 import { Trans, useTranslation } from '../../../../i18n';
 import { Avatar } from '../../../../design/primitives';
@@ -40,17 +45,59 @@ export const FAILED_LINGER_MS = 3000;
 /** Where the gallery's fixed playing / paused states draw the quiet bar. */
 const SHOT_PROGRESS = 1 / 3;
 
-const MINUTES_TEXT: Record<VoiceMinutesSize, string> = {
-    170: 'text-stage-170', 132: 'text-stage-132', 84: 'text-stage-84', 72: 'text-stage-72', 60: 'text-stage-60',
-};
+const MINUTES_TEXT: Record<VoiceMinutesSize, string> = { 170: 'text-stage-170', 132: 'text-stage-132', 84: 'text-stage-84' };
 
 /** The design system's focus ring, which also reads on the night ground (its offset is light). */
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface';
-/** The call buttons: 72 design px circles (about 54 CSS px at the smallest window), above the step zones. */
+/**
+ * The call buttons: 72 design px circles (about 54 CSS px at the smallest window), above the step
+ * zones. The design system's button states: hover brightens and lifts, a press shrinks and darkens
+ * (no lift or shrink under reduced motion); blocked keeps its colour at 40 % with no feedback.
+ */
 const CALL_BUTTON = cn(
-    'pointer-events-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-full text-inverse',
-    'transition-opacity duration-base ease-standard disabled:cursor-not-allowed disabled:opacity-40',
+    'inline-flex h-[72px] w-[72px] items-center justify-center rounded-full text-inverse transition duration-fast ease-standard',
+    'hover:-translate-y-px hover:brightness-106 active:scale-97 active:brightness-94',
+    'motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100',
+    'aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
+    'aria-disabled:hover:translate-y-0 aria-disabled:hover:brightness-100 aria-disabled:active:scale-100 aria-disabled:active:brightness-100',
     FOCUS,
+);
+
+/** Why a call button does nothing now: the id of the text that says so, and that text as its title. */
+interface Blocked {
+    describedBy: string;
+    title: string;
+}
+
+interface CallButtonProps {
+    testId: string;
+    label: string;
+    onPress: () => void;
+    /** Null when it acts. */
+    blocked: Blocked | null;
+    /** Drawn still: no press, out of the Tab order, not a pointer target. */
+    inert: boolean;
+    className?: string;
+    style?: React.CSSProperties;
+    children: React.ReactNode;
+}
+
+/** A round call button on the design system's disabled contract (as `IconButton`'s `disabledReason`). */
+const CallButton: React.FC<CallButtonProps> = ({ testId, label, onPress, blocked, inert, className, style, children }) => (
+    <button
+        type="button"
+        data-testid={testId}
+        aria-label={label}
+        aria-disabled={blocked ? true : undefined}
+        aria-describedby={blocked?.describedBy}
+        title={blocked?.title}
+        tabIndex={inert ? -1 : undefined}
+        onClick={blocked || inert ? undefined : onPress}
+        className={cn(CALL_BUTTON, !inert && 'pointer-events-auto', className)}
+        style={style}
+    >
+        {children}
+    </button>
 );
 
 /** A title's clause (`<c>`): kept whole on its line, so a line breaks between clauses. */
@@ -83,6 +130,10 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     const url = voiceMediaUrl(data.pick);
     const [own, setOwn] = useState<VoiceCallState>(url ? 'ringing' : 'unavailable');
     const [progress, setProgress] = useState(0);
+    // Answered at least once: the left button hangs up from then on, before that it declines.
+    const [answered, setAnswered] = useState(false);
+    const hintId = useId();
+    const pausedId = useId();
     // The gallery may hold the call at a state (dev only): drawn, never played.
     const shot = useCallShot();
     const call: VoiceCallState = shot ?? own;
@@ -165,7 +216,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     }, [fail]);
 
     const answer = () => {
-        if (shot || paused) return;
+        if (shot || paused || still) return;
         if (own === 'playing') setOwn('paused');
         else if (own === 'paused') setOwn('playing');
         else if (own === 'ringing' && url && !session.current) {
@@ -202,6 +253,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
             });
             audio.src = url;
             sounding.current = true;
+            setAnswered(true);
             setOwn('playing');
             // Played in the press itself, so the browser sees the reader's gesture.
             playNow(s);
@@ -209,7 +261,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     };
 
     const decline = () => {
-        if (shot || paused) return;
+        if (shot || paused || still) return;
         if (session.current) {
             finish('declined');
             return;
@@ -262,6 +314,14 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     const shown = shot ? SHOT_PROGRESS : progress;
     const answerLabel = call === 'playing' ? t('recap.voice.pause') : call === 'paused' ? t('recap.voice.resume') : t('recap.voice.answer');
     const AnswerIcon = call === 'playing' ? Pause : call === 'paused' ? Play : Phone;
+    const declineLabel = shot || answered ? t('recap.voice.decline') : t('recap.voice.reject');
+    const hintText = t(hint.key);
+    // Why a button does nothing: the call is over or cannot play (the hint says so), else the recap is paused.
+    const overReason: Blocked = { describedBy: hintId, title: hintText };
+    const pausedReason: Blocked = { describedBy: pausedId, title: t('recap.voice.reasonPaused') };
+    const answerBlocked = canAnswer ? null : live ? pausedReason : overReason;
+    const declineBlocked = canDecline ? null : call === 'ended' || call === 'declined' ? overReason : pausedReason;
+    const inert = still || shot !== null;
 
     return (
         <SlideFrame variant="night" slideKey={KEY}>
@@ -311,7 +371,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
                 <p data-testid="voice-name" lang="ja" className="mt-4 max-w-full break-words font-display text-stage-30 font-semibold text-recap-on-dark">
                     {recap.member.name}
                 </p>
-                <p data-testid="voice-status" className="max-w-full text-balance font-sans text-stage-14 tracking-stage-meta text-recap-on-dark">
+                <p data-testid="voice-status" className="max-w-full text-balance font-sans text-stage-15 tracking-stage-meta text-recap-on-dark">
                     {t(status.key, status.params)}
                 </p>
                 {/* A quiet bar while on the call; its room is kept, so the buttons never move. */}
@@ -323,30 +383,24 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
                     <div className="h-full bg-recap-on-dark" style={{ width: `${Math.round(shown * 100)}%` }} />
                 </div>
                 <div className="mt-6 flex w-[216px] justify-between">
-                    <button
-                        type="button"
-                        data-testid="voice-decline"
-                        aria-label={t('recap.voice.decline')}
-                        disabled={!canDecline}
-                        onClick={decline}
-                        className={cn(CALL_BUTTON, 'bg-status-danger')}
-                    >
+                    <CallButton testId="voice-decline" label={declineLabel} onPress={decline} blocked={declineBlocked} inert={inert} className="bg-status-danger">
                         <PhoneOff aria-hidden="true" strokeWidth={1.75} className="h-8 w-8" />
-                    </button>
-                    <button
-                        type="button"
-                        data-testid="voice-answer"
-                        aria-label={answerLabel}
-                        disabled={!canAnswer}
-                        onClick={answer}
-                        className={cn(CALL_BUTTON, 'bg-status-success', moving && 'animate-recap-pulse motion-reduce:animate-none')}
+                    </CallButton>
+                    <CallButton
+                        testId="voice-answer"
+                        label={answerLabel}
+                        onPress={answer}
+                        blocked={answerBlocked}
+                        inert={inert}
+                        className={cn('bg-status-success', moving && 'animate-recap-pulse motion-reduce:animate-none')}
                         style={moving ? playState(paused) : undefined}
                     >
                         <AnswerIcon aria-hidden="true" strokeWidth={1.75} className="h-8 w-8" />
-                    </button>
+                    </CallButton>
                 </div>
-                <p data-testid="voice-hint" className="mt-4 max-w-full text-balance font-sans text-stage-13 text-recap-on-dark">
-                    {t(hint.key)}
+                {paused && <span id={pausedId} data-testid="voice-paused-reason" aria-hidden="true" className="sr-only">{t('recap.voice.reasonPaused')}</span>}
+                <p id={hintId} data-testid="voice-hint" className="mt-4 max-w-full text-balance font-sans text-stage-14 text-recap-on-dark">
+                    {hintText}
                 </p>
             </div>
         </SlideFrame>

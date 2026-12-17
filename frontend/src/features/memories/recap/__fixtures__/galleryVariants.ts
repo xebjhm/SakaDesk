@@ -330,8 +330,25 @@ function voice(patch: Partial<Omit<VoiceData, 'pick'>> & { pick?: Partial<VoiceD
     return avatar ? withRecap(next, { member: { ...next.member, avatar_url: AVATAR_URL } }) : next;
 }
 
-/** The pick as the reader's newest ★ voice (a different call from the longest). */
-const STAR_PICK: Partial<VoiceData['pick']> = { why: 'star', date: '2026-09-30', time: '21:45', seconds: 94, message_id: 3412 };
+/**
+ * A year of twelve calls whose numbers agree (the base case's six all came at night): 9 minutes in
+ * all, five of them at night, the longest 65 s; the pick is that longest call.
+ */
+const PLAIN: Partial<Omit<VoiceData, 'pick'>> = { count: 12, minutes: 9, night_count: 5 };
+
+/** The pick as the reader's newest ★ voice: a different, shorter call than the longest. */
+const STAR_PICK: Partial<VoiceData['pick']> = { why: 'star', date: '2026-09-30', time: '21:45', seconds: 52, message_id: 3412 };
+
+/**
+ * A year whose longest call is also the pick (`why: longest`: the same call, so the same date,
+ * time and length), with `count`, `minutes` and `night_count` chosen to agree with it.
+ */
+function voiceYear(count: number, minutes: number, night: number | null, longest: VoiceData['longest']): RecapPayload {
+    return voice({
+        count, minutes, night_count: night, longest,
+        pick: { why: 'longest', date: longest.date, time: longest.time, seconds: longest.seconds },
+    });
+}
 
 // ---------------------------------------------------------------------------------------------
 // letter (Ref §B.9)
@@ -628,21 +645,23 @@ export const GALLERY_VARIANTS = {
     'v-stars-text-15': () => stars(2, STAR_TEXTS_15, { picture: 4, text: 3 }),
     // Ref §B.8: the pick by star and by longest; with and without the night line; no audio; no
     // avatar (the contract always serves the pick's time, so a call without one is not a variant:
-    // `Voice.test.tsx` covers it); the minutes numeral at each step's largest value (170 to 999 in
-    // English, to 9,999 with 分鐘; 132 to 9,999 / 99,999; 84 to 9,999,999); a longest call over
-    // an hour and one under a minute; the fullest (the longest lines in every language).
-    'v-voice-pick-star': () => voice({ pick: STAR_PICK }),
-    'v-voice-pick-longest': () => voice(),
-    'v-voice-no-night': () => voice({ night_count: null }),
-    'v-voice-no-media': () => voice({ pick: { media_url: '' } }),
-    'v-voice-no-avatar': () => voice({}, false),
-    'v-voice-minutes-999': () => voice({ minutes: 999, count: 412 }),
-    'v-voice-minutes-9999': () => voice({ minutes: 9999, count: 1240 }),
-    'v-voice-minutes-99999': () => voice({ minutes: 99_999, count: 9_812 }),
-    'v-voice-minutes-999999': () => voice({ minutes: 999_999, count: 98_120 }),
-    'v-voice-minutes-9999999': () => voice({ minutes: 9_999_999, count: 981_200 }),
-    'v-voice-longest-hour': () => voice({ longest: { date: '2026-03-20', time: '23:30', seconds: 3725 }, pick: { seconds: 3725 } }),
-    'v-voice-longest-short': () => voice({ longest: { date: '2026-03-20', time: '23:30', seconds: 48 }, pick: { seconds: 48 } }),
+    // `Voice.test.tsx` covers it); the minutes numeral at each step's largest real value (170 to
+    // 999 in English, to 9,999 with 分鐘; 132 to 9,999 / 99,999; 84 to a year's 527,040); a longest
+    // call over an hour and one under a minute; the fullest (the longest lines in every language).
+    // Every variant's numbers agree: the calls can make the minutes, the longest fits in them, the
+    // night calls are among the calls, and a `longest` pick is the longest call.
+    'v-voice-pick-star': () => voice({ ...PLAIN, pick: STAR_PICK }),
+    'v-voice-pick-longest': () => voice(PLAIN),
+    'v-voice-no-night': () => voice({ ...PLAIN, night_count: null }),
+    'v-voice-no-media': () => voice({ ...PLAIN, pick: { media_url: '' } }),
+    'v-voice-no-avatar': () => voice(PLAIN, false),
+    'v-voice-minutes-999': () => voiceYear(412, 999, 138, { date: '2026-08-14', time: '00:12', seconds: 312 }),
+    'v-voice-minutes-9999': () => voiceYear(1240, 9999, 402, { date: '2026-08-14', time: '00:12', seconds: 1980 }),
+    'v-voice-minutes-99999': () => voiceYear(9812, 99_999, 3120, { date: '2026-08-14', time: '00:12', seconds: 3725 }),
+    // A whole leap year of calls back to back, one an hour: the most minutes any year holds.
+    'v-voice-minutes-527040': () => voiceYear(8784, 527_040, 2196, { date: '2026-12-31', time: '23:00', seconds: 3600 }),
+    'v-voice-longest-hour': () => voiceYear(12, 75, 5, { date: '2026-03-20', time: '23:30', seconds: 3725 }),
+    'v-voice-longest-short': () => voiceYear(12, 8, 5, { date: '2026-03-20', time: '23:30', seconds: 48 }),
     'v-voice-fullest': () => voice({
         count: 1234, minutes: 999, night_count: 456,
         longest: { date: '2026-09-30', time: '23:58', seconds: 7325 },
