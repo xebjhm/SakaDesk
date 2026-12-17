@@ -6,6 +6,7 @@ import contextlib
 
 import numpy as np
 import pytest
+from structlog.testing import capture_logs
 
 from backend.services.memories import index as mi
 from backend.services.memories.faces import store
@@ -344,6 +345,30 @@ def test_embeddings_read_only_the_current_output_folder(tmp_path):
     assert store.embeddings(M)[0] is every
     store.put_photo(now, "a", "a/2.jpg", (1, 1), M, f)
     assert store.embeddings(M, parent=str(tmp_path / "出力"))[0].shape == (3, 128)
+
+
+def test_rows_under_another_output_folder_leave_one_count(tmp_path):
+    f = photo_result(faces=[face_at(0, 0, 9, 9, emb=unit_vec(1))])
+    now = str(tmp_path / "出力" / "日向坂46")
+    moved = str(tmp_path / "前の出力" / "日向坂46")
+    store.put_photo(now, "a", "a/1.jpg", (1, 1), M, f)
+    for i in range(3):
+        store.put_photo(moved, "a", f"a/{i}.jpg", (1, 1), M, f)
+    with capture_logs() as logs:
+        store.embeddings(M, parent=str(tmp_path / "出力"))
+        store.embeddings(M, parent=str(tmp_path / "出力"))  # memo hit: no second line
+    assert [e for e in logs if e["event"] == "faces.store_other_folder"] == [
+        {"event": "faces.store_other_folder", "rows": 3, "log_level": "info"}
+    ]
+
+
+def test_no_line_when_every_row_is_under_the_current_output_folder(tmp_path):
+    f = photo_result(faces=[face_at(0, 0, 9, 9, emb=unit_vec(1))])
+    store.put_photo(str(tmp_path / "出力" / "日向坂46"), "a", "a/1.jpg", (1, 1), M, f)
+    with capture_logs() as logs:
+        store.embeddings(M, parent=str(tmp_path / "出力"))
+        store.embeddings(M)  # no filter: nothing is left out
+    assert not any(e["event"] == "faces.store_other_folder" for e in logs)
 
 
 def test_readers_return_rows_in_file_order_whatever_order_sqlite_scans(monkeypatch):
