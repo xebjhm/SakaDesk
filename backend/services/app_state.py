@@ -1,7 +1,8 @@
 # backend/services/app_state.py
 """Port-independent app state (SQLite, WAL). Source of truth for state the
 frontend used to keep in origin-scoped localStorage, and for the fan's own
-Memories state (capsule notes, cover overrides, gacha pulls). None of it ever
+Memories state (capsule notes, cover overrides, gacha pulls, the recap poster
+choice). None of it ever
 goes into the archive.
 
 Schema versions (``PRAGMA user_version``):
@@ -15,6 +16,7 @@ Version Change
         ``memories_cover_overrides``, ``memories_gacha_pulls``.
 2       Memories notifications: ``memories_notify_log`` (the at-most-once
         ledger) and ``memories_card_baseline`` (foil-card diff baseline).
+3       Memories recap poster choice: ``memories_recap_choice``.
 ======= =================================================================
 
 Rule: **append a step, never edit one.** A new schema change is a new
@@ -166,9 +168,30 @@ def _step2_memories_notify(c: sqlite3.Connection) -> None:
 
 
 # Append-only: step N (1-based) brings the DB from version N-1 to N.
+def _step3_memories_recap_choice(c: sqlite3.Connection) -> None:
+    """Version 3: the fan's recap poster choice (one row per person-year).
+
+    The photo and the sentence are independent parts; a part is all-null when
+    the fan kept the app's pick. ``person_key`` is ``people.person_key``.
+    """
+    c.execute(
+        """
+        CREATE TABLE IF NOT EXISTS memories_recap_choice (
+          service TEXT NOT NULL, person_key TEXT NOT NULL, year INTEGER NOT NULL,
+          photo_path TEXT NULL, photo_message_id INTEGER NULL,
+          sentence_path TEXT NULL, sentence_message_id INTEGER NULL,
+          sentence_text TEXT NULL,
+          set_at TEXT NOT NULL,
+          PRIMARY KEY (service, person_key, year)
+        ) WITHOUT ROWID
+        """
+    )
+
+
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _step1_memories_user_state,
     _step2_memories_notify,
+    _step3_memories_recap_choice,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
 # Tables and indexes the migration steps create; a missing one after the
@@ -182,6 +205,7 @@ _REQUIRED_SCHEMA: frozenset[str] = frozenset(
         "memories_capsule_by_created",
         "memories_notify_log",
         "memories_card_baseline",
+        "memories_recap_choice",
     }
 )
 

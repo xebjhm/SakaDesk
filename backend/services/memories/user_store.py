@@ -2,7 +2,8 @@
 
 The only module that touches ``memories_capsule_notes``,
 ``memories_cover_overrides`` and ``memories_gacha_pulls`` (created by
-``app_state`` migration step 1), plus the ``memories_gacha_salt`` pref.
+``app_state`` migration step 1) and ``memories_recap_choice`` (step 3), plus
+the ``memories_gacha_salt`` pref.
 
 - Functions here are blocking; async callers use the ``a*`` wrappers, which
   hop to a worker thread via ``asyncio.to_thread``.
@@ -332,6 +333,101 @@ def clear_cover_override(service_dir: str, scope: str, month: str) -> bool:
     return cleared
 
 
+# ----------------------------------------------------------------- recap choice
+
+
+@dataclass(frozen=True)
+class RecapChoice:
+    """The fan's poster choice for one person-year (``memories_recap_choice``).
+
+    ``photo`` is ``(member_path, message_id)``; ``sentence`` is
+    ``(member_path, message_id, text)``. A part is ``None`` when the fan kept
+    the app's pick for it.
+    """
+
+    photo: tuple[str, int] | None
+    sentence: tuple[str, int, str] | None
+    set_at: datetime
+
+
+def recap_choice(service: str, person_key: str, year: int) -> RecapChoice | None:
+    """The stored choice of one person-year, or ``None``."""
+    with _db("choice_read") as c:
+        row = c.execute(
+            "SELECT photo_path, photo_message_id, sentence_path, sentence_message_id, "
+            "sentence_text, set_at FROM memories_recap_choice "
+            "WHERE service=? AND person_key=? AND year=?",
+            (service, person_key, year),
+        ).fetchone()
+    if row is None:
+        return None
+    p_path, p_mid, s_path, s_mid, s_text, set_at = row
+    photo = (p_path, p_mid) if p_path is not None and p_mid is not None else None
+    sentence = (
+        (s_path, s_mid, s_text)
+        if s_path is not None and s_mid is not None and s_text is not None
+        else None
+    )
+    return RecapChoice(photo=photo, sentence=sentence, set_at=_from_iso(set_at))
+
+
+def set_recap_choice(
+    service: str,
+    person_key: str,
+    year: int,
+    *,
+    photo: tuple[str, int] | None,
+    sentence: tuple[str, int, str] | None,
+    now: datetime,
+) -> None:
+    """Replace the person-year's row; both parts ``None`` deletes it."""
+    if photo is None and sentence is None:
+        clear_recap_choice(service, person_key, year)
+        return
+    ts = _utc_iso(now)
+    p_path, p_mid = photo if photo is not None else (None, None)
+    s_path, s_mid, s_text = sentence if sentence is not None else (None, None, None)
+    with _db("choice_set") as c:
+        c.execute(
+            "INSERT INTO memories_recap_choice(service, person_key, year, photo_path, "
+            "photo_message_id, sentence_path, sentence_message_id, sentence_text, set_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(service, person_key, year) DO UPDATE SET "
+            "photo_path=excluded.photo_path, photo_message_id=excluded.photo_message_id, "
+            "sentence_path=excluded.sentence_path, "
+            "sentence_message_id=excluded.sentence_message_id, "
+            "sentence_text=excluded.sentence_text, set_at=excluded.set_at",
+            (service, person_key, year, p_path, p_mid, s_path, s_mid, s_text, ts),
+        )
+    # The person key holds room folder names and the text is hers: never logged.
+    logger.info(
+        _EVENT,
+        op="choice_set",
+        service=service,
+        year=year,
+        photo=photo is not None,
+        sentence=sentence is not None,
+    )
+
+
+def clear_recap_choice(service: str, person_key: str, year: int) -> bool:
+    """Delete the person-year's row; ``True`` if there was one."""
+    with _db("choice_clear") as c:
+        cur = c.execute(
+            "DELETE FROM memories_recap_choice WHERE service=? AND person_key=? AND year=?",
+            (service, person_key, year),
+        )
+        cleared = cur.rowcount > 0
+    logger.info(
+        _EVENT,
+        op="choice_clear",
+        service=service,
+        year=year,
+        outcome="cleared" if cleared else "not_found",
+    )
+    return cleared
+
+
 # ----------------------------------------------------------------- gacha
 
 
@@ -550,6 +646,30 @@ async def aset_cover_override(
 
 async def aclear_cover_override(service_dir: str, scope: str, month: str) -> bool:
     return await asyncio.to_thread(clear_cover_override, service_dir, scope, month)
+
+
+async def arecap_choice(service: str, person_key: str, year: int) -> RecapChoice | None:
+    return await asyncio.to_thread(recap_choice, service, person_key, year)
+
+
+async def aset_recap_choice(
+    service: str,
+    person_key: str,
+    year: int,
+    *,
+    photo: tuple[str, int] | None,
+    sentence: tuple[str, int, str] | None,
+    now: datetime,
+) -> None:
+    await asyncio.to_thread(
+        lambda: set_recap_choice(
+            service, person_key, year, photo=photo, sentence=sentence, now=now
+        )
+    )
+
+
+async def aclear_recap_choice(service: str, person_key: str, year: int) -> bool:
+    return await asyncio.to_thread(clear_recap_choice, service, person_key, year)
 
 
 async def agacha_salt() -> str:
