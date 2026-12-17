@@ -45,7 +45,8 @@ CTX_START: re.Pattern[str] = re.compile(
 # 大好きみんな, きみどり and ゆきみだいふく are not the fan. Nothing is required
 # before it: a verb or adjective may modify it (がんばるきみを). A bare 君 also
 # needs no name character before it (山田君, ユウ君: an honorific for someone
-# else) and the same end, or 達; ``(?!は0)`` keeps out a song title.
+# else; %%%君: her name form for the fan, counted as the name, not the pronoun)
+# and the same end, or 達; ``(?!は0)`` keeps out a song title.
 _WORD_CHAR = r"\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
 _YOU_END = (
     r"(?=[はがをにのもへとでや]|って|たち|だけ|こそ|より|から|しか|じゃ|なら"
@@ -53,7 +54,7 @@ _YOU_END = (
 )
 _KIMI = r"きみ" + _YOU_END
 _KUN = (
-    r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9])"
+    r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9%％])"
     r"君(?!は0)(?:" + _YOU_END + r"|(?=達))"
 )
 ADDR_YOU: re.Pattern[str] = re.compile(r"%%%|あなた|" + _KIMI + "|" + _KUN)

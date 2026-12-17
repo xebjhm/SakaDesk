@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import pytest
 
@@ -167,3 +168,14 @@ def test_a_gift_caption_takes_a_bare_kanji_you_only_with_its_guard() -> None:
     assert not rl.G_MED.search("山田君に送るね")
     assert rl.G_STRONG.search("君にだけ見せるね")
     assert rl.G_STRONG.search("きみにだけ見せるね")
+
+
+def test_her_name_form_with_kun_is_not_the_pronoun() -> None:
+    # Invented lines: %%%君 is the fan's name with a suffix, not the pronoun 君.
+    # The patterns run on NFKC text; the raw full-width form is checked too.
+    for raw in ("%%%君がいてくれて", "％％％君がいてくれて"):
+        text = unicodedata.normalize("NFKC", raw)
+        assert not rl.PRONOUN.search(text), raw
+        assert not rl.PRONOUN.search(raw), raw
+        assert rl.ADDR_YOU.search(text), raw
+    assert rl.PRONOUN.search("君がいてくれて")
