@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GROUP_IDS, color, groupTokens, memories, recap } from './tokens';
 import { groupTokenVars, staticTokenVars } from './cssVars';
@@ -195,6 +195,7 @@ describe('recap stage utilities (tailwind.config.js)', () => {
             ['backgroundColor', 'textColor', 'borderColor'].map((section): [string, string, string] => [section, key, `--ds-${key}`])),
         ['borderColor', 'recap-on-dark-soft', '--ds-recap-on-dark-soft'],
         ['borderColor', 'recap-on-dark-mid', '--ds-recap-on-dark-mid'],
+        ['borderColor', 'recap-on-dark-strong', '--ds-recap-on-dark-strong'],
         // The stage ink as a fill reads the app's primary text colour, not a recap copy of it.
         ['backgroundColor', 'recap-ink', '--ds-text-primary'],
         ['backgroundImage', 'recap-warm', '--ds-recap-warm'],
@@ -442,5 +443,50 @@ describe('recap stage documentation', () => {
         'bg-recap-ink', 'animate-recap-grow', 'animate-recap-mark', 'animate-recap-push',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
+    });
+});
+
+describe('recap classes resolve in the config', () => {
+    // Every `*-recap-*` and `*-stage-*` utility the recap code writes must be a key of the config
+    // section its prefix reads; a missing key draws nothing and fails silently (final review M1).
+    const SECTIONS: Record<string, string[]> = {
+        bg: ['backgroundColor', 'backgroundImage'],
+        text: ['textColor', 'fontSize'],
+        border: ['borderColor'],
+        from: ['gradientColorStops'],
+        shadow: ['boxShadow'],
+        rounded: ['borderRadius'],
+        animate: ['animation'],
+        blur: ['blur'],
+        ring: ['ringColor'],
+        leading: ['lineHeight'],
+        tracking: ['letterSpacing'],
+    };
+    /** The body of a theme section, braces matched, so a one-line section ends on its own line. */
+    const section = (name: string): string => {
+        const start = config.indexOf(`            ${name}: {`);
+        if (start < 0) return '';
+        let depth = 0;
+        for (let i = config.indexOf('{', start); i < config.length; i += 1) {
+            if (config[i] === '{') depth += 1;
+            if (config[i] === '}' && (depth -= 1) === 0) return config.slice(start, i + 1);
+        }
+        return '';
+    };
+    const root = resolve(__dirname, '../features/memories/recap');
+    const sources = (readdirSync(root, { recursive: true }) as string[])
+        .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.includes('__fixtures__'));
+    const CLASS = new RegExp(`(?<![\\w-])(${Object.keys(SECTIONS).join('|')})-((?:recap|stage)-[a-z0-9-]*[a-z0-9])(?![\\w-])`, 'g');
+
+    it('finds the recap sources', () => {
+        expect(sources.length).toBeGreaterThan(20);
+    });
+
+    it.each(sources)('%s', (file) => {
+        const text = readFileSync(resolve(root, file), 'utf-8');
+        for (const [, prefix, key] of text.matchAll(CLASS)) {
+            const found = SECTIONS[prefix].some((name) => section(name).includes(`'${key}':`));
+            expect(found, `${prefix}-${key} in ${file}`).toBe(true);
+        }
     });
 });

@@ -262,6 +262,7 @@ export default {
                 'recap-cell-line': 'var(--ds-recap-cell-line)',
                 'recap-on-dark-soft': 'var(--ds-recap-on-dark-soft)',
                 'recap-on-dark-mid': 'var(--ds-recap-on-dark-mid)',
+                'recap-on-dark-strong': 'var(--ds-recap-on-dark-strong)',
                 'recap-on-dark': 'var(--ds-recap-on-dark)',
                 'recap-ink-faint': 'var(--ds-recap-ink-faint)',
                 'recap-ink-mid': 'var(--ds-recap-ink-mid)',
