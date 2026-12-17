@@ -86,6 +86,7 @@ describe('Sentence: sentence mode', () => {
     it('names her and the message\'s date under it; narration is never marked as hers', () => {
         renderSentence(recapCase('full_final'));
         expect(screen.getByTestId('sentence-name')).toHaveTextContent(recapCase('full_final').member.name);
+        expect(screen.getByTestId('sentence-name')).toHaveAttribute('lang', 'ja');
         expect(screen.getByTestId('sentence-date')).toHaveTextContent('2026 . 08 . 25');
         expect(screen.getByTestId('sentence-date')).not.toHaveAttribute('lang');
         expect(screen.queryByTestId('sentence-count')).toBeNull();

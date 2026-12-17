@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { Play } from 'lucide-react';
-import { useTranslation } from '../../../../i18n';
+import { Trans, useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
 import { getServiceDisplayName } from '../../../../data/services';
 import { Button } from '../../../../design/primitives';
@@ -26,6 +26,17 @@ const FILM_MAX = 100;
 /** The reveal stagger of the text column (eyebrow → year → title → meta → button) and of the film. */
 const STEP_MS = 90;
 const FILM_STEP_MS = 60;
+
+/**
+ * Her name in the title (`<name></name>` in the string): Japanese text, so its kanji keep their
+ * Japanese forms in a Chinese UI. The name is this component's own prop, never a value the
+ * string interpolates, so `<Trans>` never parses it as markup; the tag's children are ignored.
+ */
+const HerName: React.FC<{ name: string; children?: React.ReactNode }> = ({ name }) => (
+    // `font-display` again on the span: a lang rule sets its own face, and only a face class on the
+    // same element brings the title's serif back (index.css), in its Japanese forms.
+    <span data-testid="cover-name" lang="ja" className="font-display">{name}</span>
+);
 
 export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart, showMs }) => {
     const { t } = useTranslation();
@@ -74,7 +85,9 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
                     {t('recap.cover.year', { year: recap.year })}
                 </p>
                 <div className={cn('mt-5', title.className)} style={title.style}>
-                    <SlideTitle size={46}>{t('recap.cover.title', { name: recap.member.name })}</SlideTitle>
+                    <SlideTitle size={46}>
+                        <Trans i18nKey="recap.cover.title" components={{ name: <HerName name={recap.member.name} /> }} />
+                    </SlideTitle>
                 </div>
                 {(periodLine || tail) && (
                     <div className={cn('mt-4 font-display text-stage-16 text-secondary', meta.className)} style={meta.style}>

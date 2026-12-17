@@ -132,7 +132,8 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
                             <span data-testid="sentence-starred-text" className="min-w-0 truncate">{t('recap.sentence.starred')}</span>
                         </p>
                     )}
-                    <p data-testid="sentence-name" className="truncate font-display text-stage-25 font-semibold">{recap.member.name}</p>
+                    {/* Her name is Japanese text: in a Chinese UI its kanji keep their Japanese forms. */}
+                    <p data-testid="sentence-name" lang="ja" className="truncate font-display text-stage-25 font-semibold">{recap.member.name}</p>
                     {meta.date && (
                         <p data-testid="sentence-date" className="mt-1 truncate font-sans text-stage-15 tracking-stage-meta">{meta.date}</p>
                     )}

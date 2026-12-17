@@ -200,6 +200,15 @@ describe('recap strings', () => {
             for (const dotted of COUNTED_KEYS) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
         });
 
+        it('the cover\'s title places her name with an empty <name></name> tag, never a {{name}} value', () => {
+            // Her name is drawn by the slide as a lang="ja" span (Cover.tsx): never parsed as markup.
+            for (const [code, data] of Object.entries(locales)) {
+                const text = String(lookup(data, 'recap.cover.title'));
+                expect(text.match(/<name><\/name>/g), code).toHaveLength(1);
+                expect(text, code).not.toContain('{{name}}');
+            }
+        });
+
         it('the cover\'s title and the first-words title break lines with \\n, never HTML', () => {
             for (const [code, data] of Object.entries(locales)) {
                 for (const dotted of ['recap.cover.title', 'recap.firstWords.title', 'recap.firstWords.titleNewYear', 'recap.firstWords.sub']) {
