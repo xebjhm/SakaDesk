@@ -1235,8 +1235,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-cell-line` / `border-recap-cell-line` | `--ds-recap-cell-line` | Year-map cell borders (empty, future, the hatch). |
 | `text-recap-letter-ink` | `--ds-recap-letter-ink` | The letter sheet's warm ink. |
 | `text-recap-letter-sepia` | `--ds-recap-letter-sepia` | The letter slide's eyebrow on the tan paper (both modes): sepia, 4.84 : 1 on the paper's darkest tone. |
-| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` / `border-recap-on-dark-strong` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide: chips, segments, hour bars, hairlines. |
-| `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide, the step above `-strong`: the current progress segment, numerals. |
+| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` / `border-recap-on-dark-strong` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide (or a dark span of a paper slide, `darkSpan`): chips, segments, hour bars, hairlines. |
+| `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide (or a dark span of a paper slide, `darkSpan`), the step above `-strong`: the current progress segment, numerals. |
 | `bg-recap-ink-faint` / `text-recap-ink-faint` / `border-recap-ink-faint` | `--ds-recap-ink-faint` | The stage ink (`text-primary`'s value) at .14: progress segments still to come, on paper. |
 | `bg-recap-ink-mid` / `text-recap-ink-mid` / `border-recap-ink-mid` | `--ds-recap-ink-mid` | The stage ink at .5: progress segments already played, on paper. |
 | `bg-recap-ink` | `--ds-text-primary` | The stage ink itself as a fill (no copy of it): a pinned year-map cell and a pin card's number disc, with `text-inverse` on it. |
@@ -1255,7 +1255,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `shadow-recap-print` | `--ds-recap-shadow-print` | Prints on a surface: photos, tiles, notes, the polaroid, the letter sheet. |
 | `shadow-recap-ask` | `--ds-recap-shadow-ask` (group) | The ask bubble: a drop tinted with the accent's strong step. |
 | `shadow-recap-ring` | `--ds-recap-shadow-ring` | Avatar and pinned-cell rings: a paper gap, an ink ring and a drop that only a large element casts. |
-| `shadow-recap-segment-edge` | `--ds-recap-shadow-segment-edge` | The player's progress segments on a dark slide (not a slide's shadow): a 1 px navy ring at .55, so a white segment reads at 4.08 : 1 against it on a white photo, with no band over the photo (`SEGMENT_EDGE` in `tokens/recap.ts`). |
+| `shadow-recap-segment-edge` | `--ds-recap-shadow-segment-edge` | The player's progress segments on a dark slide (or a dark span of a paper slide, `darkSpan`; not a slide's shadow): a 1 px navy ring at .55, so a white segment reads at 4.08 : 1 against it on a white photo, with no band over the photo (`SEGMENT_EDGE` in `tokens/recap.ts`). |
 | `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
@@ -1417,7 +1417,7 @@ hands focus back to the top-most dialog itself (breadcrumb `call_layer`, `phase`
 
 Windows High Contrast replaces colours with system colours and drops shadows and gradients. One
 `@media (forced-colors: active)` block in `frontend/src/index.css` redraws what would vanish:
-surface edges (`shadow-sheet`/`card`/`pill`, dialogs except the full-screen dark viewer, menus,
+surface edges (`shadow-sheet`/`card`/`pill`, `accent-glow` (primary and accent buttons), dialogs except the full-screen dark viewer, menus,
 list boxes) get an inset 1 px `CanvasText` outline; the `Switch` gets an inset 1 px `ButtonText`
 outline (not a border: a border would shrink the padding box and move the thumb), a `ButtonText`
 thumb and a `Highlight` track when on (the only `forced-color-adjust: none`), and its own
