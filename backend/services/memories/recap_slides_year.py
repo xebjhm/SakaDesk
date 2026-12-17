@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
+import structlog
+
 from backend.services.memories import heart
 from backend.services.memories.people import media_url_of
 from backend.services.memories.recap_photos import Photo, base_score
@@ -33,6 +35,8 @@ from backend.services.memories.recap_slides_base import (
     text_of,
 )
 from backend.services.memories.recap_text import Line, clip_text
+
+logger = structlog.get_logger(__name__)
 
 DAY_START_MIN = 5 * 60  # her day runs from 05:00 to 04:59
 LATE_FROM_MIN = 30  # the latest-night pin: 00:30 …
@@ -284,22 +288,33 @@ def slide_months(
     A month's line is the first of ``year_text.month_lines`` of at most 30
     display columns that ``reserved`` (and an earlier month) does not hold. A
     month with neither is dropped. Shown with at least four cells and three
-    lines; only then are its lines reserved.
+    lines; only then are its lines reserved. Each month of the range that
+    ends without a line logs ``recap.month_line`` (``month``,
+    ``candidates``, ``too_wide``, ``taken``).
     """
     local = Reserved()
     cells: list[tuple[int, Photo | None, Line | None]] = []
     for m in month_range(inp.period):
         photo = months.get(m)
-        line = next(
-            (
-                ln
-                for ln in inp.year_text.month_lines.get(m, [])
-                if heart.display_cols(ln.text) <= MONTH_LINE_COLS
-                and not reserved.taken(ln.text)
-                and not local.taken(ln.text)
-            ),
-            None,
-        )
+        candidates = inp.year_text.month_lines.get(m, [])
+        line = None
+        too_wide = taken = 0
+        for ln in candidates:
+            if heart.display_cols(ln.text) > MONTH_LINE_COLS:
+                too_wide += 1
+            elif reserved.taken(ln.text) or local.taken(ln.text):
+                taken += 1
+            else:
+                line = ln
+                break
+        if line is None:
+            logger.info(
+                "recap.month_line",
+                month=m,
+                candidates=len(candidates),
+                too_wide=too_wide,
+                taken=taken,
+            )
         if photo is None and line is None:
             continue
         if line is not None:
