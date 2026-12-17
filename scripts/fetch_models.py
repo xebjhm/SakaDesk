@@ -5,12 +5,16 @@
 
 Exit 0 when both files are present and match ``model_files.SHA256``, else 1.
 A download is written to ``<name>.part`` and renamed only after its hash
-matches, so a broken download never leaves a file that looks complete.
+matches, so a broken download never leaves a file that looks complete; a
+failed download (network error or wrong bytes) deletes its ``.part``, logs
+one line and goes on with the other file. ``--check`` writes nothing and
+opens no connection.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import logging
 import sys
 import urllib.request
@@ -31,9 +35,14 @@ TIMEOUT_S = 120.0
 def _fetch(name: str, dest: Path, opener: Callable[..., Any]) -> bool:
     target = dest / name
     part = dest / (name + ".part")
-    with opener(mf.url(name), timeout=TIMEOUT_S) as resp, part.open("wb") as out:
-        while chunk := resp.read(1 << 20):
-            out.write(chunk)
+    try:
+        with opener(mf.url(name), timeout=TIMEOUT_S) as resp, part.open("wb") as out:
+            while chunk := resp.read(1 << 20):
+                out.write(chunk)
+    except (OSError, http.client.HTTPException) as exc:  # URLError, timeouts, resets
+        part.unlink(missing_ok=True)
+        log.error("%s: download failed (%s)", name, type(exc).__name__)
+        return False
     if mf.sha256_of(part) != mf.SHA256[name]:
         part.unlink()
         log.error("%s: downloaded bytes do not match the pinned SHA-256", name)
@@ -54,7 +63,6 @@ def main(
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     dest: Path = args.dest if args.dest is not None else mf.model_dir()
-    dest.mkdir(parents=True, exist_ok=True)
     ok = True
     for name, want in mf.SHA256.items():
         path = dest / name
@@ -64,6 +72,7 @@ def main(
             log.error("%s: missing or not the pinned file", name)
             ok = False
             continue
+        dest.mkdir(parents=True, exist_ok=True)  # only when a download starts
         ok = _fetch(name, dest, opener) and ok
     return 0 if ok else 1
 

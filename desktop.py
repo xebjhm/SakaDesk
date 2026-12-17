@@ -29,7 +29,35 @@ def _run_updater_self_check(argv: list[str]) -> None:
     os._exit(0)
 
 
+def _run_faces_self_check(argv: list[str]) -> None:
+    """Exit 0 / 1 after checking the bundled face stack, if asked to.
+
+    Does nothing unless ``--self-check-faces`` is in ``argv``. With the flag,
+    runs ``faces.selfcheck.run()`` (load the bundled models, detect on a
+    generated photo, write and read back a generated MP4, all in a temporary
+    folder it removes) and ends the process (``os._exit``) with code 0 when it
+    passes and 1 on any exception. The Windows build runs the frozen app this
+    way (tooling/windows/build_windows.py). The call sits right after the
+    updater check, before the pywebview and backend imports and before
+    ``main()``: no window, tray, single-instance mutex, socket, server, log
+    file, network or user data is touched. Writes nothing to stdout or stderr
+    itself (a windowed executable has none): the exit code is the result.
+    """
+    if "--self-check-faces" not in argv:
+        return
+    import os
+
+    try:
+        from backend.services.memories.faces import selfcheck
+
+        selfcheck.run()
+    except Exception:
+        os._exit(1)
+    os._exit(0)
+
+
 _run_updater_self_check(_argv)
+_run_faces_self_check(_argv)
 
 import webview  # noqa: E402
 
