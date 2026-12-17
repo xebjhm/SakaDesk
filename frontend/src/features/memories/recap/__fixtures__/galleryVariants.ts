@@ -757,6 +757,14 @@ export const GALLERY_VARIANTS = {
         return letter(text, { highlights: [first, [first[1], first[1] + LETTER_LINES[10].length]] });
     },
     'v-letter-mark-wrapping': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[8])] }),
+    // Her own run of empty lines (one a line of ideographic spaces) before the last line, and two
+    // at the very start: drawn as one empty line, none at the start, so it stays one column.
+    'v-letter-blank-runs': () => {
+        const last = LETTER_LINES[11];
+        const body = SHORT_LETTER.slice(0, SHORT_LETTER.length - last.length).replace(/\n+$/, '');
+        const text = `\n\u3000\n${body}${'\n'.repeat(10)}\u3000\u3000${'\n'.repeat(9)}${last}`;
+        return letter(text, { highlights: [spanOf(text, LETTER_LINES[8])] });
+    },
     // A mark over a served line break: drawn as one mark per line, in order.
     'v-letter-mark-two-lines': () => {
         const [start] = spanOf(SHORT_LETTER, LETTER_LINES[9]);

@@ -115,10 +115,37 @@ export function letterPieces(text: string, highlights: ReadonlyArray<readonly [n
     return { pieces, fallbacks };
 }
 
+/** A line of only white space (ASCII space, tab, U+3000) is an empty line. */
+export const isBlankLine = (line: string): boolean => /^[ \t\u3000]*$/.test(line);
+
+/**
+ * Her lines as the sheet draws them: the empty lines at the very start and the very end dropped,
+ * and every run of two or more empty lines kept as one (a real letter had eighteen in a row before
+ * its last line). Works on lines of any kind, so the drawn lines (`letterLines`) and the fit
+ * estimate (`fitLetter`) collapse the same way and the estimate counts what is drawn. The served
+ * text, its `chars` figure and the highlights' offsets are never touched: this runs on lines,
+ * after the text is cut.
+ */
+export function collapseBlankRuns<T>(lines: readonly T[], blank: (line: T) => boolean): T[] {
+    const out: T[] = [];
+    let pending: T | null = null;
+    for (const line of lines) {
+        if (blank(line)) {
+            if (out.length) pending ??= line;
+            continue;
+        }
+        if (pending !== null) out.push(pending);
+        pending = null;
+        out.push(line);
+    }
+    return out;
+}
+
 /**
  * The pieces cut at each served line break (`\n`): one array per line of her letter, drawn as its
- * own block; an empty line is an empty array, except at the very end, where none is kept. A mark
- * over a line break becomes one mark per line.
+ * own block. Empty lines (white space only) are collapsed by `collapseBlankRuns`: none at the start
+ * or the end, one for each run, drawn as an empty array. A mark over a line break becomes one mark
+ * per line, also over a collapsed run.
  */
 export function letterLines(pieces: readonly LetterPiece[]): LetterPiece[][] {
     if (!pieces.length) return [];
@@ -129,7 +156,6 @@ export function letterLines(pieces: readonly LetterPiece[]): LetterPiece[][] {
             if (part) lines[lines.length - 1].push({ kind: piece.kind, text: part });
         });
     }
-    // Line breaks at the very end draw nothing (`fitLetter` does not count them either).
-    while (lines.length > 1 && lines[lines.length - 1].length === 0) lines.pop();
-    return lines;
+    const blank = (line: LetterPiece[]) => line.every((p) => p.kind !== 'elided' && isBlankLine(p.text));
+    return collapseBlankRuns(lines, blank).map((line) => (blank(line) ? [] : line));
 }

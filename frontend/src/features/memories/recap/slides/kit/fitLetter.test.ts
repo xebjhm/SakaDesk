@@ -35,9 +35,10 @@ describe('fitLetter (Ref §B.9.2, on the ladder 16 / 15 / 14 / 13)', () => {
     it('counts every line, an empty one as one', () => {
         // 30 short lines: more than 24 rows at 14, but 30 <= 42 balanced lines at 15.
         expect(fitLetter(Array(30).fill('ね').join('\n'), '')).toEqual({ columns: 2, size: 15 });
-        // 21 lines (two written, 19 empty between) fit 21 rows at 16; 22 do not.
-        expect(fitLetter(`あ${'\n'.repeat(20)}い`, '')).toEqual({ columns: 1, size: 16 });
-        expect(fitLetter(`あ${'\n'.repeat(21)}い`, '')).toEqual({ columns: 1, size: 15 });
+        // 21 lines (single empty lines between short ones) fit 21 rows at 16; 22 do not.
+        const lines = (n: number) => Array.from({ length: n }, (_, i) => (i % 2 ? '' : 'ね')).join('\n');
+        expect(fitLetter(lines(21), '')).toEqual({ columns: 1, size: 16 });
+        expect(fitLetter(`${lines(21)}\nね`, '')).toEqual({ columns: 1, size: 15 });
     });
 
     it('does not count line breaks at the very end: the letter draws no empty block there', () => {
@@ -65,5 +66,19 @@ describe('nextLetterFit', () => {
         ];
         for (let i = 0; i < order.length - 1; i++) expect(nextLetterFit(order[i])).toEqual(order[i + 1]);
         expect(nextLetterFit({ columns: 'scroll', size: 14 })).toEqual({ columns: 'scroll', size: 14 });
+    });
+});
+
+describe('fitLetter counts what the sheet draws (Ref §B.9.2)', () => {
+    // Invented letter: twenty short lines, one empty line before the last.
+    const body = Array.from({ length: 19 }, (_, i) => `きょうの${i}ばんめ`).join('\n');
+
+    it('estimates a letter with a long run of empty lines like the same letter with one', () => {
+        const single = `${body}\n\nまたね`;
+        const longRun = `${body}${'\n'.repeat(19)}またね`;
+        const spaces = `\n\u3000\n${body}\n \n\t\n\n\u3000\nまたね`;
+        expect(fitLetter(single, '')).toEqual({ columns: 1, size: 16 });
+        expect(fitLetter(longRun, '')).toEqual(fitLetter(single, ''));
+        expect(fitLetter(spaces, '')).toEqual(fitLetter(single, ''));
     });
 });
