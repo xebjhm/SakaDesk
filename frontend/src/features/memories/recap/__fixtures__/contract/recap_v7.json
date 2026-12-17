@@ -840,6 +840,17 @@
        },
        {
         "line": {
+         "date": "2026-09-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3108,
+         "text": "%%%は元気にしてる？"
+        },
+        "month": 9,
+        "photo": null
+       },
+       {
+        "line": {
          "date": "2026-10-05",
          "favorited": false,
          "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
@@ -1979,6 +1990,17 @@
          "message_id": 3302,
          "w": 30
         }
+       },
+       {
+        "line": {
+         "date": "2026-09-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3108,
+         "text": "%%%は元気にしてる？"
+        },
+        "month": 9,
+        "photo": null
        },
        {
         "line": {
