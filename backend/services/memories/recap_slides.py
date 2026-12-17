@@ -9,7 +9,8 @@ tie-break and no ``set`` is iterated to choose.
 
 Logs carry slide keys, rule codes, counts, scores and message ids only, never
 her text, a name or a path: ``recap.slide_skipped`` (``slide``, ``reason``),
-``recap.select`` (``slide``, ``rule``, ``score``, ``message_id``).
+``recap.select`` (``slide``, ``rule``, ``score``, ``message_id``) and
+``recap.slide_floor`` (``count``).
 """
 
 from __future__ import annotations
@@ -28,16 +29,26 @@ from backend.services.memories import heart
 from backend.services.memories.facts import Fact
 from backend.services.memories.people import media_url_of
 from backend.services.memories.recap_period import Period
-from backend.services.memories.recap_photos import HER, Photo, base_score
+from backend.services.memories.recap_photos import (
+    HER,
+    Photo,
+    base_score,
+    month_best,
+    pick_cover,
+    pick_hero,
+    poster_photos,
+)
 from backend.services.memories.recap_text import (
     Address,
     Line,
+    Phrase,
     YearText,
     address_mode,
     ask_summary,
     clip_text,
     gift_weight,
     reminders,
+    shorten_letter,
 )
 
 logger = structlog.get_logger(__name__)
@@ -62,6 +73,38 @@ MIN_ASK_TOPICS_SHOWN = 2
 MIN_REMINDERS = 3
 GIFTS = 3
 MIN_GIFTS = 2
+VOICE_MIN = 5
+VOICE_MIN_SECONDS = 300.0
+NIGHT_MIN = 3
+LETTER_PHOTO_DAYS = 10
+NOTES = 3
+MIN_NOTES = 2
+NOTE_COLS = 40.0
+STARS_MIN = 5
+STAR_TILES = 6
+MIN_STAR_TILES = 3
+STAR_TEXT_LIMIT = 60
+STAR_TEXT_LINES = 3
+POSTER_SENTENCES = 8
+WEEKS = 53
+
+SLIDE_KEYS = (
+    "cover",
+    "first_words",
+    "her_day",
+    "year_map",
+    "months",
+    "you",
+    "reminders",
+    "for_you",
+    "voice",
+    "letter",
+    "stars",
+    "sentence",
+)
+MIN_SLIDES = 4  # after the cover
+SENTENCE_MIN_SCORE = 6.0
+LETTER_LIMIT_COLS = 520.0  # display columns the letter slide can show before （中略）
 _BLANK_LINES = re.compile(r"\n{2,}")
 
 
@@ -692,3 +735,314 @@ def slide_for_you(inp: SlideInputs) -> dict[str, Any] | None:
         ],
         "total": len(gifts),
     }
+
+
+# --- 8 voice ------------------------------------------------------------------------------------
+
+
+def slide_voice(inp: SlideInputs) -> dict[str, Any] | None:
+    """§7.8: her voice messages with a media file; at least five and five minutes.
+
+    ``night_count`` (22:00–03:59) is reported only from three, else 0. The
+    longest call ties to the earlier; the pick is the newest ★ voice, else
+    the longest.
+    """
+    voices = [it for it in inp.items if it[1].type == "voice" and it[1].media_file]
+    seconds = sum(f.duration_s or 0.0 for _, f in voices)
+    if len(voices) < VOICE_MIN:
+        _skip("voice", "too_few_calls")
+        return None
+    if seconds < VOICE_MIN_SECONDS:
+        _skip("voice", "too_short")
+        return None
+    night = sum(1 for _, f in voices if f.hour >= 22 or f.hour < 4)
+    longest = max(voices, key=lambda it: it[1].duration_s or 0.0)
+    starred = [it for it in voices if it[1].favorited]
+    pick, why = (starred[-1], "star") if starred else (longest, "longest")
+    member_dir, f = pick
+    _select("voice", why, f.duration_s or 0.0, f.id)
+    return {
+        "count": len(voices),
+        "minutes": round(seconds / 60),
+        "night_count": night if night >= NIGHT_MIN else 0,
+        "longest": {
+            "date": longest[1].jst_date.isoformat(),
+            "seconds": round(longest[1].duration_s or 0.0),
+        },
+        "pick": {
+            "message": {
+                "id": f.id,
+                "member_path": inp.paths[member_dir],
+                "media_url": media_url_of(inp.service, f.media_file),
+                "date": f.jst_date.isoformat(),
+                "seconds": round(f.duration_s or 0.0),
+            },
+            "why": why,
+        },
+    }
+
+
+# --- 9 letter -----------------------------------------------------------------------------------
+
+
+def _letter_photo(
+    inp: SlideInputs,
+    day: date,
+    hero: Photo | None,
+    months: Mapping[int, Photo],
+    cover: Photo | None,
+) -> Photo | None:
+    """The best ``base_score`` photo within ten days of ``day`` that is not the hero.
+
+    Else that month's best, else the cover. Ties: the newer ``ts``, then the
+    higher key.
+    """
+    near = [
+        p
+        for p in inp.photos
+        if abs((p.date - day).days) <= LETTER_PHOTO_DAYS
+        and (hero is None or p.key != hero.key)
+    ]
+    if near:
+        return max(near, key=lambda p: (base_score(p), p.ts, p.key))
+    return months.get(day.month) or cover
+
+
+def slide_letter(
+    inp: SlideInputs,
+    reserved: Reserved,
+    hero: Photo | None,
+    months: Mapping[int, Photo],
+    cover: Photo | None,
+) -> dict[str, Any] | None:
+    """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
+
+    Without a letter: up to three ``year_text.notes`` (score order) that are
+    not reserved, at most 40 display columns, one per date; ``None`` below
+    two, else the notes are reserved.
+    """
+    letter = inp.year_text.letter
+    if letter is not None:
+        text, spans = shorten_letter(
+            letter.text, letter.highlights, limit=int(LETTER_LIMIT_COLS)
+        )
+        photo = _letter_photo(inp, letter.date, hero, months, cover)
+        _select("letter", "letter", letter.score, letter.key[1])
+        return {
+            "mode": "letter",
+            "text": text,
+            "date": letter.date.isoformat(),
+            "chars": letter.chars,
+            "highlights": [[a, b] for a, b in spans],
+            "favorited": letter.favorited,
+            "photo": None if photo is None else photo_json(inp, photo),
+        }
+    local = Reserved()
+    notes: list[Line] = []
+    for ln in inp.year_text.notes:
+        if (
+            heart.display_cols(ln.text) > NOTE_COLS
+            or reserved.taken(ln.text)
+            or local.taken(ln.text)
+            or any(n.date == ln.date for n in notes)
+        ):
+            continue
+        local.take(ln.text)
+        notes.append(ln)
+        if len(notes) >= NOTES:
+            break
+    if len(notes) < MIN_NOTES:
+        _skip("letter", "too_few_notes")
+        return None
+    for ln in notes:
+        reserved.take(ln.text)
+        _select("letter", "note", ln.score, ln.key[1])
+    return {
+        "mode": "notes",
+        "notes": [{"text": ln.text, "date": ln.date.isoformat()} for ln in notes],
+    }
+
+
+# --- 10 stars ------------------------------------------------------------------------------------
+
+
+def slide_stars(inp: SlideInputs) -> dict[str, Any] | None:
+    """§7.10: the fan's ★ of the period by type, and up to six tiles.
+
+    Tiles: ★ pictures with a media file, one per date first, best
+    ``base_score`` first (ties: newer ``ts``, then higher key), shown in date
+    order; then ★ texts in item order, clipped to 60 characters / three
+    lines. Shown from five ★ and three tiles.
+    """
+    starred = [it for it in inp.items if it[1].favorited]
+    photos: list[Photo] = []
+    for it in starred:
+        p = _photo_of(inp, it) if it[1].type == "picture" else None
+        if p is not None:
+            photos.append(p)
+    ranked = sorted(photos, key=lambda p: (base_score(p), p.ts, p.key), reverse=True)
+    days: set[date] = set()
+    first: list[Photo] = []
+    rest: list[Photo] = []
+    for p in ranked:
+        (rest if p.date in days else first).append(p)
+        days.add(p.date)
+    wall = sorted((first + rest)[:STAR_TILES], key=lambda p: (p.date, p.ts, p.key))
+    texts: list[dict[str, Any]] = []
+    for member_dir, f in starred:
+        if len(wall) + len(texts) >= STAR_TILES:
+            break
+        text = inp.texts(member_dir, f.id)
+        if f.type == "text" and text.strip():
+            clipped = clip_text(text, limit=STAR_TEXT_LIMIT, lines=STAR_TEXT_LINES)
+            texts.append({"text": clipped, "date": f.jst_date.isoformat()})
+    if len(starred) < STARS_MIN:
+        _skip("stars", "too_few_stars")
+        return None
+    if len(wall) + len(texts) < MIN_STAR_TILES:
+        _skip("stars", "too_few_tiles")
+        return None
+    return {
+        "total": len(starred),
+        "by_type": dict(Counter(f.type for _, f in starred)),
+        "photos": [photo_json(inp, p) for p in wall],
+        "texts": texts,
+    }
+
+
+# --- 11 sentence ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Pick:
+    """The sentence of the year: her top line, or her most-said phrase."""
+
+    mode: str  # "sentence" | "phrase"
+    text: str
+    line: Line | None
+    phrase: Phrase | None
+
+
+def _the_sentence(inp: SlideInputs) -> _Pick | None:
+    """The top sentence when it scores >= 6, else the top phrase, else ``None``."""
+    yt = inp.year_text
+    if yt.sentences and yt.sentences[0].score >= SENTENCE_MIN_SCORE:
+        top = yt.sentences[0]
+        return _Pick("sentence", top.text, top, None)
+    if yt.top_phrase is not None:
+        return _Pick("phrase", yt.top_phrase.text, None, yt.top_phrase)
+    return None
+
+
+def _pick_json(inp: SlideInputs, pick: _Pick) -> dict[str, Any]:
+    """The pick as a ``Sentence``; a phrase has no date, message or path."""
+    if pick.line is not None:
+        return line_json(inp, pick.line)
+    return {
+        "text": pick.text,
+        "date": None,
+        "message_id": None,
+        "member_path": None,
+        "favorited": False,
+    }
+
+
+def slide_sentence(inp: SlideInputs, hero: Photo | None) -> dict[str, Any] | None:
+    """§7.11: the sentence (below a score of 6, the top phrase) on the hero photo."""
+    pick = _the_sentence(inp)
+    if pick is None:
+        _skip("sentence", "no_sentence")
+        return None
+    if hero is None:
+        _skip("sentence", "no_hero")
+        return None
+    if pick.line is not None:
+        _select("sentence", pick.mode, pick.line.score, pick.line.key[1])
+    else:
+        _select("sentence", pick.mode, 0.0, None)
+    data: dict[str, Any] = {"mode": pick.mode, "sentence": _pick_json(inp, pick)}
+    if pick.phrase is not None:
+        data["phrase_count"] = pick.phrase.count
+    data["photo"] = photo_json(inp, hero)
+    data["chosen_by_fan"] = False
+    return data
+
+
+# --- poster and composition ---------------------------------------------------------------------
+
+
+def poster_block(
+    inp: SlideInputs, hero: Photo | None, sentence_day: date | None
+) -> dict[str, Any] | None:
+    """§8.3 / §9 poster: alternative sentences and photos, and the weekly counts.
+
+    ``sentences``: in ``phrase`` mode the phrase first, then
+    ``year_text.sentences``; eight at most. ``photos``:
+    ``recap_photos.poster_photos`` (the hero first). ``weekly[i]`` counts the
+    messages of days ``7i … 7i+6`` from January 1 (the 53rd week also takes
+    the year's last day). ``None`` without a sentence or a photo.
+    """
+    pick = _the_sentence(inp)
+    if pick is None:
+        _skip("poster", "no_sentence")
+        return None
+    photos = poster_photos(inp.photos, hero, sentence_day)
+    if not photos:
+        _skip("poster", "no_photo")
+        return None
+    sentences = [] if pick.line is not None else [_pick_json(inp, pick)]
+    sentences += [line_json(inp, ln) for ln in inp.year_text.sentences]
+    jan_1 = date(inp.year, 1, 1)
+    weekly = [0] * WEEKS
+    for _, f in inp.items:
+        weekly[min(WEEKS - 1, max(0, (f.jst_date - jan_1).days // 7))] += 1
+    return {
+        "sentences": sentences[:POSTER_SENTENCES],
+        "photos": [photo_json(inp, p) for p in photos],
+        "weekly": weekly,
+    }
+
+
+def build_slides(
+    inp: SlideInputs,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Every shown slide as ``{key, data}`` in ``SLIDE_KEYS`` order, and the poster.
+
+    The sentence is decided first (its date steers the hero photo), then the
+    photos (hero, cover, month best). Slides that reserve lines are built in
+    the order of §5.4 — sentence, you, reminders, months, letter notes — the
+    sentence reserving its text only when its slide is shown. Fewer than
+    ``MIN_SLIDES`` slides besides the cover gives ``([], None)`` and logs
+    ``recap.slide_floor``.
+    """
+    pick = _the_sentence(inp)
+    sentence_day = None if pick is None or pick.line is None else pick.line.date
+    hero = pick_hero(inp.photos, sentence_day)
+    cover = pick_cover(inp.photos, hero)
+    months = month_best(inp.photos)
+    reserved = Reserved()
+    built: dict[str, dict[str, Any] | None] = {}
+    built["sentence"] = slide_sentence(inp, hero)
+    if pick is not None and built["sentence"] is not None:
+        reserved.take(pick.text)
+    built["you"] = slide_you(inp, reserved)
+    built["reminders"] = slide_reminders(inp, reserved)
+    built["months"] = slide_months(inp, months, reserved)
+    built["letter"] = slide_letter(inp, reserved, hero, months, cover)
+    letter = inp.year_text.letter
+    built["cover"] = slide_cover(inp, cover, months)
+    built["first_words"] = slide_first_words(inp)
+    built["her_day"] = slide_her_day(inp)
+    built["year_map"] = slide_year_map(inp, None if letter is None else letter.date)
+    built["for_you"] = slide_for_you(inp)
+    built["voice"] = slide_voice(inp)
+    built["stars"] = slide_stars(inp)
+    slides: list[dict[str, Any]] = []
+    for key in SLIDE_KEYS:
+        data = built[key]
+        if data is not None:
+            slides.append({"key": key, "data": data})
+    if len(slides) - 1 < MIN_SLIDES:
+        logger.info("recap.slide_floor", count=len(slides) - 1)
+        return [], None
+    return slides, poster_block(inp, hero, sentence_day)
