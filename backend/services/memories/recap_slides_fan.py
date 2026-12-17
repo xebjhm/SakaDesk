@@ -161,7 +161,8 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     two fit. ``None`` without an address or with fewer than two bubbles;
     otherwise the bubbles are reserved. A bubble's ``kind`` is ``form``
     (with the ``form`` it illustrates), ``ask`` or ``note`` (``form``
-    ``None``). ``form_counts`` are ``Address.counts``: how often she wrote
+    ``None``). ``only_name``: see ``_only_name`` (its example is never a
+    line shown already). ``form_counts`` are ``Address.counts``: how often she wrote
     each shown form.
     """
     yt = inp.year_text
@@ -234,16 +235,7 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
             else [],
         }
     )
-    first = yt.only_name[0] if len(yt.only_name) >= MIN_ONLY_NAME else None
-    data["only_name"] = (
-        None
-        if first is None
-        else {
-            "n": len(yt.only_name),
-            "text": first.text,
-            "date": first.date.isoformat(),
-        }
-    )
+    data["only_name"] = _only_name(yt, reserved)
     data["bubbles"] = [
         {
             "text": ln.text,
@@ -254,6 +246,26 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         for ln, kind in picked
     ]
     return data
+
+
+def _only_name(yt: YearText, reserved: Reserved) -> dict[str, Any] | None:
+    """§7.5 name-only messages: the count and the first one not shown already.
+
+    ``None`` below ``MIN_ONLY_NAME``. The example is the first of
+    ``year_text.only_name`` that is not ``reserved``; when every one is,
+    ``text`` and ``date`` are ``None`` and ``n`` is unchanged. Skipping the
+    first one is logged as a ``recap.reserved_drop``.
+    """
+    if len(yt.only_name) < MIN_ONLY_NAME:
+        return None
+    example = next((o for o in yt.only_name if not reserved.taken(o.text)), None)
+    if example is not yt.only_name[0]:
+        reserved_drop("you", "only_name", yt.only_name[0].key[1])
+    return {
+        "n": len(yt.only_name),
+        "text": None if example is None else example.text,
+        "date": None if example is None else example.date.isoformat(),
+    }
 
 
 def slide_reminders(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:

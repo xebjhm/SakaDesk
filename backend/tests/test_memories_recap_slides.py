@@ -1985,3 +1985,28 @@ def test_a_cover_without_a_photo_and_placeholder_scores_are_not_logged() -> None
         ("cover", "cover"),
     ]
     assert all("score" not in e for e in crumbs)
+
+
+def test_the_name_only_example_is_not_one_shown_already() -> None:
+    n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
+    n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
+    a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
+    b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ちゃーん")
+    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a, b])
+    reserved = rs.Reserved()
+    reserved.take_all("%%%〜！")  # her first words
+    with capture_logs() as logs:
+        out = rs.slide_you(inputs(yt=yt), reserved)
+    assert out is not None
+    assert out["only_name"] == {"n": 2, "text": "%%%ちゃーん", "date": "2026-02-09"}
+    drops = [
+        (e["slide"], e["item"], e["message_id"])
+        for e in _events(logs, "recap.reserved_drop")
+    ]
+    assert drops == [("you", "only_name", 301)]
+    both = rs.Reserved()  # every name-only message is shown already
+    both.take("%%%〜！")
+    both.take("%%%ちゃーん")
+    out = rs.slide_you(inputs(yt=yt), both)
+    assert out is not None
+    assert out["only_name"] == {"n": 2, "text": None, "date": None}
