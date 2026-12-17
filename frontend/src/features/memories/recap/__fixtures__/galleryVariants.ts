@@ -22,10 +22,12 @@
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
 import type {
-    ForYouData, HerDayData, LetterData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin,
-    YouBubble, YouData,
+    ForYouData, HerDayData, LetterData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, SentenceData, StarsData, VoiceData, YearMapData,
+    YearMapPin, YouBubble, YouData,
 } from '../api';
-import { pictureFor } from '../gallery';
+import { color } from '../../../../design/tokens/color';
+import { recap as recapTokens } from '../../../../design/tokens/recap';
+import { flatPicture, pictureFor } from '../gallery';
 import { fitLetter, type LetterFit } from '../slides/kit/fitLetter';
 import { recapCase, slideOf, withSlide } from './v7';
 
@@ -458,6 +460,50 @@ const notes = (list: ReadonlyArray<{ text: string; date: string }>): RecapPayloa
     return recap;
 };
 
+type SentenceMode = Extract<SentenceData, { mode: 'sentence' }>;
+
+/**
+ * Her closing sentence as the backend could serve it: one sentence (`heart.sentence_spans` cuts at
+ * 。！？, so none of these holds one inside), 10 – 64 kept characters (`_sentences`), synthetic.
+ * Widths are `dlen` with the gallery's two-character nickname; each sits at the widest text that
+ * still takes its column count (Ref §B.11.2: 9, 20, 34, 50), and `longest` at the backend's
+ * practical most (64 kept characters and the punctuation between them).
+ */
+const SENTENCES = {
+    // Ten kept characters at nine widths: only a short nickname (three kept, two drawn) gets one column.
+    cols1: 'ずっとすきだよ%%%',
+    cols2: '%%%がいてくれたから、ここまで来られたよ',
+    cols3: 'いつも見つけてくれてありがとう、%%%のおかげで、毎日がんばれたよね🌸',
+    cols4: '%%%、今年もたくさんのメッセージをありがとう、うれしい日もさみしい日も、そばにいてくれて救われたよね',
+    longest: '%%%、今年もたくさんのメッセージをありがとう〜、うれしい日も、さみしい日も、%%%がそばにいてくれたから、'
+        + 'わたしは最後まで笑顔でいられたよ♡🌸✨',
+    nickname: '%%%、いつもとなりで笑ってくれてありがとう、来年もよろしくね',
+    nicknameStart: 'きょうもありがとう、%%%のおかげだよ',
+    nicknameEnd: '一日おつかれさま%%%、ゆっくり休んでね',
+    digits: '12月25日は%%%と過ごせて、本当にうれしかったよ',
+    ascii: 'きょうのLIVE、%%%の声がちゃんと届いてたよ',
+    // A presentation selector (☺️), a joined family, a flag and a keycap, written as escapes.
+    emoji: '%%%と見た花火\u263A\uFE0F、家族みんな\u{1F468}\u200D\u{1F469}\u200D\u{1F467}で\u{1F1EF}\u{1F1F5}の夏を楽しんだよ#\uFE0F\u20E3',
+    marks: '%%%、きょうも来てくれてありがとう♡ また明日ね。',
+} as const;
+
+/** The base's sentence slide (a starred line on a landscape photo) with `patch` on its sentence. */
+const sentenceSlide = (patch: Partial<SentenceMode['sentence']> = {}, photo: Partial<RecapPhoto> = {}): RecapPayload => {
+    const data = slideOf(base(), 'sentence') as SentenceMode;
+    return withSlide(base(), 'sentence', { sentence: { ...data.sentence, ...patch }, photo: { ...data.photo, ...photo } });
+};
+
+/** A phrase-mode slide as the backend serves one: no date, no message, not starred, with its count. */
+const phraseSlide = (text: string, count: number): RecapPayload => {
+    const data = slideOf(base(), 'sentence') as SentenceMode;
+    return withSlide(base(), 'sentence', {
+        mode: 'phrase',
+        sentence: { text, date: null, message_id: null, member_path: null, favorited: false },
+        phrase_count: count,
+        photo: data.photo,
+    } as Partial<SentenceData>);
+};
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -719,6 +765,31 @@ export const GALLERY_VARIANTS = {
     'v-letter-notes-three': () => notes(NOTES),
     'v-letter-notes-longest': () => notes(LONGEST_NOTES),
     'v-letter-notes-nickname': () => notes([NOTES[0], LONGEST_NOTES[0], NOTES[2]]),
+    'v-sentence-cols-1': () => sentenceSlide({ text: SENTENCES.cols1 }),
+    'v-sentence-cols-2': () => sentenceSlide({ text: SENTENCES.cols2 }),
+    'v-sentence-cols-3': () => sentenceSlide({ text: SENTENCES.cols3 }),
+    'v-sentence-cols-4': () => sentenceSlide({ text: SENTENCES.cols4 }),
+    'v-sentence-longest': () => sentenceSlide({ text: SENTENCES.longest }),
+    'v-sentence-fullest': () => sentenceSlide({ text: SENTENCES.longest, favorited: true }),
+    'v-sentence-not-starred': () => sentenceSlide({ favorited: false }),
+    'v-sentence-phrase': () => phraseSlide('今日もおつかれさまでした🌙', 36),
+    'v-sentence-phrase-longest': () => phraseSlide('きょうも一日おつかれさま、ゆっくり休んでね🌙', 1234),
+    'v-sentence-nickname-latin': () => sentenceSlide({ text: SENTENCES.nickname }),
+    'v-sentence-nickname-blank': () => sentenceSlide({ text: SENTENCES.nickname }),
+    'v-sentence-nickname-start': () => sentenceSlide({ text: SENTENCES.nicknameStart }),
+    'v-sentence-nickname-end': () => sentenceSlide({ text: SENTENCES.nicknameEnd }),
+    'v-sentence-digits': () => sentenceSlide({ text: SENTENCES.digits, date: '2026-12-25' }),
+    'v-sentence-ascii': () => sentenceSlide({ text: SENTENCES.ascii }),
+    'v-sentence-emoji': () => sentenceSlide({ text: SENTENCES.emoji }),
+    'v-sentence-marks': () => sentenceSlide({ text: SENTENCES.marks }),
+    'v-sentence-portrait': () => sentenceSlide({ text: SENTENCES.cols4 }, { w: 30, h: 40 }),
+    'v-sentence-portrait-tall': () => sentenceSlide({ text: SENTENCES.longest }, { w: 600, h: 1800 }),
+    'v-sentence-panorama': () => sentenceSlide({}, { w: 3000, h: 1000 }),
+    'v-sentence-unknown-size': () => sentenceSlide({}, { w: null, h: null }),
+    'v-sentence-white-photo': () => sentenceSlide({ text: SENTENCES.longest }, { media_url: flatPicture(recapTokens.color.onDark, 40, 30) }),
+    'v-sentence-white-portrait': () => sentenceSlide({ text: SENTENCES.longest }, { w: 30, h: 40, media_url: flatPicture(recapTokens.color.onDark, 30, 40) }),
+    'v-sentence-black-photo': () => sentenceSlide({ text: SENTENCES.longest }, { media_url: flatPicture(color.viewer.stage, 40, 30) }),
+    'v-sentence-photo-fails': () => sentenceSlide({}, { media_url: '' }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
@@ -732,6 +803,8 @@ export const GALLERY_VARIANT_NICKNAMES: Partial<Record<GalleryVariantName, strin
     'v-stars-nickname': 'Alexandria Rose',
     'v-letter-nickname-latin': 'Alexandria Rose',
     'v-letter-notes-nickname': 'Alexandria Rose',
+    'v-sentence-nickname-latin': 'Alexandria Rose',
+    'v-sentence-nickname-blank': '',
 };
 
 /** The nickname a gallery case is drawn with: its own when it names one, else `fallback`. */

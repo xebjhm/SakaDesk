@@ -102,6 +102,14 @@ export function pictureFor(photo: RecapPhoto): string {
     return `data:image/svg+xml,${encodeURIComponent(parts.join(''))}`;
 }
 
+/**
+ * A picture of one flat colour at `w` × `h` (an SVG data URI), for a variant that shows text over
+ * the worst photo there is (all white) or the darkest. `galleryRecap` leaves it in place.
+ */
+export function flatPicture(fill: string, w: number, h: number): string {
+    return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${fill}"/></svg>`)}`;
+}
+
 /** A photo: the payload's picture objects carry `media_url` with `face` (a voice clip has no `face`). */
 function isPhoto(node: Record<string, unknown>): boolean {
     return typeof node.media_url === 'string' && 'face' in node && 'w' in node && 'h' in node;
@@ -117,8 +125,9 @@ export function galleryRecap(recap: RecapPayload): RecapPayload {
         }
         if (!node || typeof node !== 'object') return;
         const o = node as Record<string, unknown>;
-        // A photo served without a URL keeps none, so a variant can show one that fails to load.
-        if (isPhoto(o) && o.media_url !== '') o.media_url = pictureFor(o as unknown as RecapPhoto);
+        // A photo served without a URL keeps none, so a variant can show one that fails to load; one
+        // that is already a picture (`flatPicture`) keeps it, so a variant can show a worst-case photo.
+        if (isPhoto(o) && o.media_url !== '' && !String(o.media_url).startsWith('data:')) o.media_url = pictureFor(o as unknown as RecapPhoto);
         Object.values(o).forEach(walk);
     };
     walk(copy);

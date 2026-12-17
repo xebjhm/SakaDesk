@@ -92,6 +92,13 @@ describe('HerVertical', () => {
         expect(root).not.toHaveClass('text-stage-46');
     });
 
+    it('gives each column its own class and style when asked (an entrance per column)', () => {
+        render(<HerVertical lines={['きょうも', 'ありがとう']} nickname="ゆき" size={46} line={(i) => ({ className: 'animate-reveal', style: { animationDelay: `${i * 250}ms` } })} />);
+        const cols = screen.getAllByTestId('her-vertical-line');
+        expect(cols.map((c) => c.className)).toEqual(['block animate-reveal', 'block animate-reveal']);
+        expect(cols.map((c) => c.style.animationDelay)).toEqual(['0ms', '250ms']);
+    });
+
     it('masks a blank nickname', () => {
         render(<HerVertical lines={['%%%']} nickname="" size={46} />);
         expect(screen.getByTestId('her-vertical-nickname')).toHaveTextContent(NICKNAME_MASK);

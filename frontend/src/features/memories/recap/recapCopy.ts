@@ -8,7 +8,7 @@ import type { TFunction } from 'i18next';
 import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
 import type {
     FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
-    RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
+    RecapPhoto, RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { dlen } from './slides/kit/text';
 
@@ -984,4 +984,75 @@ export function letterNotes(data: Extract<LetterData, { mode: 'notes' }>): { not
     const served = Array.isArray(data.notes) ? data.notes : [];
     const fallback = served.length > MAX_NOTES ? 'bad_notes' : served.length < MIN_NOTES ? 'few_notes' : null;
     return { notes: served.slice(0, MAX_NOTES), fallback };
+}
+
+// ---------------------------------------------------------------------------------------------
+// sentence (Ref §B.11)
+
+/**
+ * The day under her name: the message's own JST date as served (`recap_slides_base.line_json`).
+ * zh / ja / yue the reference's stamp `2026 . 08 . 25` (year first, so it reads only one way);
+ * English the written date (`August 25, 2026`), since a dotted numeric stamp reads as a version
+ * there. Null for a date that does not parse.
+ */
+export function sentenceDate(date: string, t: TFunction): string | null {
+    const m = DAY.exec(date);
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    return t('recap.sentence.date', {
+        year, mm: m[2], dd: m[3], date: new Date(Date.UTC(year, month - 1, day)),
+        formatParams: { date: { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' } },
+    });
+}
+
+/**
+ * What the slide draws under her name, and what it could not draw as served (codes, for
+ * `data_fallback`). Sentence mode: the date (none when it is null; `bad_date` when it does not
+ * parse) and the ★ label when its message is starred (`favorited`). Phrase mode: how many times
+ * she wrote the phrase (`phrase_count`: her sentences of the year with the phrase's key,
+ * `recap_text._read_message` / `_phrases`), plain without a number when it is not a whole number
+ * above 0 (`bad_count`); a phrase belongs to no message, so no date and no ★ label.
+ */
+export function sentenceMeta(data: SentenceData, t: TFunction): {
+    date: string | null; count: CopyLine | null; starred: boolean; fallbacks: string[];
+} {
+    if (data.mode === 'phrase') {
+        const n = data.phrase_count;
+        const ok = typeof n === 'number' && Number.isInteger(n) && n > 0;
+        return {
+            date: null,
+            count: ok ? { key: 'recap.sentence.times', params: { count: n } } : { key: 'recap.sentence.timesPlain' },
+            starred: false,
+            fallbacks: ok ? [] : ['bad_count'],
+        };
+    }
+    const served = data.sentence.date;
+    const date = typeof served === 'string' ? sentenceDate(served, t) : null;
+    return {
+        date,
+        count: null,
+        starred: data.sentence.favorited === true,
+        fallbacks: typeof served === 'string' && date === null ? ['bad_date'] : [],
+    };
+}
+
+/** The vertical sentence's block (Ref §B.11.1): top 84, at most 650 tall, right 84. */
+export const SENTENCE_BLOCK_H = 650;
+export const SENTENCE_RIGHT = 84;
+/** Column pitch (`leading-stage-vertical`) and a glyph's advance with `tracking-stage-vertical`, in ems. */
+export const SENTENCE_PITCH = 1.9;
+export const SENTENCE_ADVANCE = 1.08;
+
+/**
+ * How much room `lines` (from `vsplit`, set at `size`) take: the block's width (one pitch per
+ * column) and its longest column, measured as drawn (`dlen` with the nickname). `tall` when the
+ * longest column would pass the block's 650 px: `vsplit` floors its size at 25, so a sentence far
+ * longer than the backend serves can (the block then wraps the column; `long_sentence`).
+ */
+export function sentenceBlock(lines: readonly string[], size: number, nickname: string): { width: number; height: number; tall: boolean } {
+    const widest = Math.max(0, ...lines.map((line) => dlen(line, nickname)));
+    const height = widest * size * SENTENCE_ADVANCE;
+    return { width: lines.length * SENTENCE_PITCH * size, height, tall: height > SENTENCE_BLOCK_H };
 }

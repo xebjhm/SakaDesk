@@ -38,6 +38,8 @@ interface HerVerticalProps {
     size: VerticalSize;
     /** Placement, weight and effects (`font-semibold text-shadow-recap`…). */
     className?: string;
+    /** A column's own class and style by its index (first column 0): an entrance per column. */
+    line?: (index: number) => { className?: string; style?: React.CSSProperties };
 }
 
 /**
@@ -46,7 +48,7 @@ interface HerVerticalProps {
  * 1.9 em apart and glyphs .08 em apart (`leading-stage-vertical`, `tracking-stage-vertical`). Written out
  * here rather than through `MemoryText`, which cannot set digits upright.
  */
-export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size, className }) => {
+export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size, className, line }) => {
     const { t } = useTranslation();
     const dark = useSlideDark();
     // The same rule the measuring helpers use (`dlen`), so the drawn name is the measured one.
@@ -74,9 +76,10 @@ export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size,
             // otherwise drop the column pitch in `cn`.
             className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], className, 'leading-stage-vertical tracking-stage-vertical')}
         >
-            {lines.map((line, i) => (
-                <span key={i} data-testid="her-vertical-line" className="block">{renderLine(line)}</span>
-            ))}
+            {lines.map((text, i) => {
+                const own = line?.(i);
+                return <span key={i} data-testid="her-vertical-line" className={cn('block', own?.className)} style={own?.style}>{renderLine(text)}</span>;
+            })}
         </div>
     );
 };
