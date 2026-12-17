@@ -54,6 +54,9 @@ describe('recap stage static variables', () => {
         ['--ds-recap-on-dark-soft', 'rgba(255, 255, 255, 0.28)'],
         ['--ds-recap-on-dark-mid', 'rgba(255, 255, 255, 0.55)'],
         ['--ds-recap-on-dark-strong', 'rgba(255, 255, 255, 0.75)'],
+        ['--ds-recap-on-dark', '#ffffff'],
+        ['--ds-recap-ink-faint', 'rgba(31, 41, 55, 0.14)'],
+        ['--ds-recap-ink-mid', 'rgba(31, 41, 55, 0.5)'],
         ['--ds-recap-radius-bubble', '30px 30px 30px 8px'],
         ['--ds-recap-radius-ask', '20px 20px 20px 6px'],
         ['--ds-recap-radius-bar', '10px 10px 4px 4px'],
@@ -81,6 +84,16 @@ describe('recap stage static variables', () => {
         expect(v['--ds-recap-mask-fade']).toBe(recap.maskFade);
     });
 
+    it('pins the shadow, scrim and text-shadow values (a drifted value fails)', () => {
+        const v = staticTokenVars();
+        expect(v['--ds-recap-shadow-card']).toBe('0 2px 4px rgba(41, 51, 69, 0.05), 0 20px 36px -22px rgba(13, 60, 100, 0.4)');
+        expect(v['--ds-recap-shadow-print']).toBe('0 1px 2px rgba(0, 0, 0, 0.08), 0 16px 28px -14px rgba(41, 51, 69, 0.5)');
+        expect(v['--ds-recap-text-shadow']).toBe('0 2px 18px rgba(0, 0, 0, 0.45)');
+        expect(v['--ds-recap-scrim-bottom']).toBe('linear-gradient(0deg, rgba(10, 20, 40, 0.45), transparent 30%)');
+        expect(v['--ds-recap-scrim-top']).toBe('linear-gradient(180deg, rgba(20, 27, 43, 0.46), transparent)');
+        expect(v['--ds-recap-shadow-ring']).toMatch(/, 0 24px 50px -10px rgba\(0, 0, 0, 0\.6\)$/);
+    });
+
     it('builds the reference values (Ref §A.7 and §B)', () => {
         expect(recap.background.letter).toBe('linear-gradient(135deg, #f3e7d3, #ead9bf)');
         expect(recap.background.mark).toBe('linear-gradient(transparent 58%, #ffe08a 58% 94%, transparent 94%)');
@@ -89,6 +102,10 @@ describe('recap stage static variables', () => {
         expect(recap.background.day).toContain('#141b33 100%');
         expect(recap.background.scrimSide).toContain('rgba(10, 20, 40, 0.78) 100%');
         expect(recap.maskFade).toBe('linear-gradient(90deg, #000 78%, transparent)');
+    });
+
+    it('draws the progress inks from the stage ink (text-primary)', () => {
+        expect(color.text.primary).toBe('#1f2937');
     });
 
     it('rings a pinned cell in paper then ink (Ref §B.3)', () => {
@@ -116,13 +133,22 @@ describe('recap stage group-scoped variables', () => {
         }
     });
 
+    it('pins the group composites in full (hinatazaka)', () => {
+        const v = groupTokenVars('hinatazaka');
+        expect(v['--ds-recap-warm']).toBe('radial-gradient(900px 600px at 100% 0%, var(--ds-recap-tint), transparent 60%), radial-gradient(700px 500px at 0% 100%, #fff0dc, transparent 60%), linear-gradient(#fffdf8, #fffdf8)');
+        expect(v['--ds-recap-you']).toBe('radial-gradient(800px 520px at 0% 0%, #ffeef4, transparent 60%), radial-gradient(900px 600px at 100% 100%, var(--ds-recap-tint), transparent 62%), linear-gradient(#fffdf8, #fffdf8)');
+        expect(v['--ds-recap-night']).toBe('radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, var(--ds-recap-heat-3) 60%, transparent), transparent 70%), linear-gradient(160deg, #18203c, #0b1022)');
+        expect(v['--ds-recap-shadow-ask']).toBe('0 12px 26px -14px color-mix(in srgb, var(--ds-accent-strong) 45%, transparent)');
+    });
+
     it('declares the group-coloured composites in the same scope as the colour they read', () => {
         // A custom property's var() resolves where it is declared: a composite declared on :root
         // would keep the root group's colour inside a groupScopeStyle() subtree.
         const v = groupTokenVars('nogizaka');
         expect(v['--ds-recap-warm']).toContain('var(--ds-recap-tint)');
         expect(v['--ds-recap-you']).toContain('var(--ds-recap-tint)');
-        expect(v['--ds-recap-night']).toContain('var(--ds-accent)');
+        // The preview's glow is step 500 (heat-3), not the accent (step 600).
+        expect(v['--ds-recap-night']).toContain('var(--ds-recap-heat-3)');
         expect(v['--ds-recap-shadow-ask']).toContain('var(--ds-accent-strong)');
         for (const name of ['--ds-recap-warm', '--ds-recap-you', '--ds-recap-night', '--ds-recap-shadow-ask']) {
             expect(staticTokenVars()[name], name).toBeUndefined();
@@ -154,6 +180,8 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['backgroundColor', 'recap-on-dark-strong', '--ds-recap-on-dark-strong'],
         ['textColor', 'recap-on-dark-mid', '--ds-recap-on-dark-mid'],
         ['textColor', 'recap-on-dark-strong', '--ds-recap-on-dark-strong'],
+        ...(['recap-ink-faint', 'recap-ink-mid', 'recap-on-dark'] as const).flatMap((key) =>
+            ['backgroundColor', 'textColor', 'borderColor'].map((section): [string, string, string] => [section, key, `--ds-${key}`])),
         ['borderColor', 'recap-on-dark-soft', '--ds-recap-on-dark-soft'],
         ['borderColor', 'recap-on-dark-mid', '--ds-recap-on-dark-mid'],
         ['backgroundImage', 'recap-warm', '--ds-recap-warm'],
@@ -175,7 +203,7 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['boxShadow', 'recap-ask', '--ds-recap-shadow-ask'],
         ['boxShadow', 'recap-ring', '--ds-recap-shadow-ring'],
         ['blur', 'recap-hero', '--ds-recap-blur-hero'],
-    ])('%s has %s -> var(%s)', (section, key, variable) => {
+    ] as Array<[string, string, string]>)('%s has %s -> var(%s)', (section, key, variable) => {
         expect(sectionBody(section)).toContain(`'${key}': 'var(${variable})'`);
     });
 
@@ -232,7 +260,8 @@ describe('recap stage documentation', () => {
     it.each([
         'text-stage-11', 'text-stage-170', 'tracking-stage-eyebrow', 'tracking-stage-meta', 'tracking-stage-tight',
         'bg-recap-tint', 'from-recap-tint', 'bg-recap-heat-1', 'border-recap-heat-2', 'recap-black', 'recap-highlight',
-        'recap-cell-line', 'recap-letter-ink', 'recap-on-dark-faint', 'bg-recap-warm', 'bg-recap-you', 'bg-recap-day',
+        'recap-cell-line', 'recap-letter-ink', 'recap-on-dark-faint', 'bg-recap-ink-faint', 'text-recap-ink-mid',
+        'border-recap-on-dark', '--ds-recap-shadow-ask', 'var(--ds-recap-heat-3)', 'bg-recap-warm', 'bg-recap-you', 'bg-recap-day',
         'bg-recap-night', 'bg-recap-letter', 'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top',
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',

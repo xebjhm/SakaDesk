@@ -44,7 +44,7 @@ describe('DesignPage', () => {
         }
         for (const cls of [
             'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
-            'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-mid',
+            'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-mid', 'bg-recap-on-dark', 'bg-recap-ink-faint', 'bg-recap-ink-mid',
             'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
             'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
             'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card',

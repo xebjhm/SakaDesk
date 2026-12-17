@@ -19,6 +19,8 @@ const PAPER = memories.paper;
 const flat = (c: string) => `linear-gradient(${c}, ${c})`;
 /** White on a dark slide (voice, sentence): the four steps of Ref §A.5 / §B.2 / §B.11. */
 const onDark = (alpha: number) => `rgba(255, 255, 255, ${alpha})`;
+/** The stage ink at an alpha (`#rrggbb` → `rgba()`): the progress segments on paper (Ref §A.5). */
+const ink = (alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(INK.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
 /** The scrim navy of the sentence slide (Ref §B.11). */
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
 
@@ -54,6 +56,11 @@ export const recap = {
         onDarkSoft: onDark(0.28),
         onDarkMid: onDark(0.55),
         onDarkStrong: onDark(0.75),
+        /** Full white on a dark slide: the current progress segment, the big numerals. */
+        onDark: '#ffffff',
+        /** Progress segments on paper: the stage ink at .14 (to come) and .5 (done). */
+        inkFaint: ink(0.14),
+        inkMid: ink(0.5),
     },
     background: {
         /** her_day: a white haze over the day sky (dawn → day → dusk → night, left to right). */
@@ -122,7 +129,8 @@ export function recapGroupVars(scale: GroupTokens['scale']): Record<string, stri
             + `radial-gradient(700px 500px at 0% 100%, ${recap.peach}, transparent 60%), ${flat(PAPER)}`,
         '--ds-recap-you': `radial-gradient(800px 520px at 0% 0%, ${recap.blush}, transparent 60%), `
             + `radial-gradient(900px 600px at 100% 100%, ${tint}, transparent 62%), ${flat(PAPER)}`,
-        '--ds-recap-night': 'radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, var(--ds-accent) 60%, transparent), transparent 70%), '
+        // The preview's glow is the group's step 500 (heat-3), one step lighter than the accent (600).
+        '--ds-recap-night': 'radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, var(--ds-recap-heat-3) 60%, transparent), transparent 70%), '
             + 'linear-gradient(160deg, #18203c, #0b1022)',
         '--ds-recap-shadow-ask': '0 12px 26px -14px color-mix(in srgb, var(--ds-accent-strong) 45%, transparent)',
     };
