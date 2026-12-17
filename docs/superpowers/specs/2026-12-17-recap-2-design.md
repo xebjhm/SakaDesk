@@ -437,6 +437,17 @@ G_STRONG  = (rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|�
 G_MED     = (rf"{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:送っちゃ|送るね|あげる)|特別に.{{0,3}}{_N}"
              rf"|{_N}に{_MID}{{0,12}}?(?:見て|みて)もらいた|似合って(?:る|ます)?(?:かな|？|\?)")
 G_NOT     = r"あとで|いつか|できたら|よく|成長|見せられる|みせられる|ように"
+
+# helpers added by recap_lexicon.py (not in the 18 previews' set)
+WORDY     = r"[぀-ヿ㐀-鿿A-Za-z0-9%％]"
+QUOTE_BLOCK = r"[「『][^」』]*?(?:[」』]|\n\s*\n|\Z)"
+NICK      = r"%%%"
+PHRASE_STOP = r"https?://|ご覧ください|ありがとうございました|よろしくお願い|お知らせ"
+NAME_SUFFIX = r"%%%(?:さん|ちゃん|くん)?"
+ONLY_NAME_FILLER = r"(ねぇ|ねえ|ねー|ねね|ね|おーい|おい|ー|っ|よ|や|な|あ|の)+"
+URL       = r"https?://|www\."
+CARE_WEIGHTS = {"umbrella": 3.0, "water": 3.0, "warm": 2.5, "monday": 2.0, "easy": 2.0, "sleep": 1.5, "health": 1.2, "side": 1.0}
+SYSTEM_LINE = "入室しました"   # the room-entry system message, never her words
 ```
 
 All matching is on NFKC text, so the full-width `％％％` is covered.
