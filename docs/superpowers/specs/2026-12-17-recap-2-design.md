@@ -38,7 +38,7 @@ Binding principles (in addition to §1 of the Memories spec):
 - **Stage.** A 16:10 box as large as fits the content pane, on the existing `Atmosphere`. Slides are composed on a 1280 × 800 design grid and scaled uniformly, so a composition looks the same at every pane size. The plan verifies legibility at the app's minimum window size and at 100 / 125 / 150 % Windows scaling.
 - **Cover.** The first slide (`cover`) does not auto-advance: the player waits for ▶ (button, Space or →). It has no progress bar.
 - **Progress.** One segment per slide after the cover. Keyboard, pointer zones, pause, `still` frames and reduced-motion behaviour stay as in `RecapPlayer.tsx`.
-- **Duration.** `AUTO_ADVANCE_MS` becomes a per-slide value in the registry: default 8 s; `letter` 14 s; `months` 1.5 s per month + 2 s; `voice` 8 s unless the fan presses the call button, then it waits for the audio (`waitsForMedia`).
+- **Duration.** `AUTO_ADVANCE_MS` becomes a per-slide value in the registry: default 8 s; `letter` 14 s; `months` 1.5 s per month + 2 s; `voice` 8 s unless the fan presses the call button, then it waits for the audio (the slide calls `onHoldForMedia`, then `onMediaEnd`).
 - **`months` playback.** While playing, the slide shows one month at a time (photo, month numeral, her line) with a 12-thumbnail strip marking progress. Paused, stepped to manually, or with reduced motion, it shows the whole grid at once (the composition reviewed in the previews).
 - **End.** After the last slide the player hands over to the poster view, as today.
 - **Opening.** The two multi-member opening slides (`o1_stars`, `o2_titles`) keep their content and are re-laid in a centred column inside the new stage.

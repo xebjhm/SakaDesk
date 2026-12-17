@@ -6,12 +6,11 @@ import { cn } from '../../../utils/classnames';
 import { logRecapPlay } from '../memoriesLog';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
-import { SLIDE_REGISTRY, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { RecapStage } from './RecapStage';
+import { SLIDE_REGISTRY, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 
-/** Each slide shows this long before the player moves on. */
-export const AUTO_ADVANCE_MS = 7000;
-
-type StepReason = 'auto' | 'key' | 'click' | 'media';
+/** `start`: a gate's own ▶. */
+type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
 
 /**
  * Keys belong to the player only when nothing else wants them: the key is aimed at the page body
@@ -44,10 +43,20 @@ interface SegmentProps {
     reducedMotion: boolean;
     /** Bumped when the current slide restarts, so the fill starts over even if `from` and `remainingMs` match. */
     run: number;
+    dark: boolean;
 }
 
-/** One IG-style progress segment; the current one fills linearly over the remaining time. */
-const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMotion, run }) => {
+/**
+ * Track and fill per state (Ref §A.5): on paper an ink veil, done segments darker, the current
+ * one in the group colour (data state); on a dark slide white at .28 / .75 / full.
+ */
+const SEGMENT_TONE = {
+    light: { track: 'bg-skeleton-veil', done: 'bg-scrim', current: 'bg-accent' },
+    dark: { track: 'bg-recap-on-dark-soft', done: 'bg-recap-on-dark-strong', current: 'bg-sheet' },
+} as const;
+
+/** One progress segment on the layer (3 design px); the current one fills linearly over the remaining time. */
+const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMotion, run, dark }) => {
     const [armed, setArmed] = useState(false);
     const counting = state === 'current' && remainingMs !== null && !reducedMotion;
     useEffect(() => {
@@ -59,10 +68,11 @@ const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMoti
     let width = 0;
     if (state === 'done') width = 1;
     else if (state === 'current') width = reducedMotion ? 1 : counting && armed ? 1 : from;
+    const tone = SEGMENT_TONE[dark ? 'dark' : 'light'];
     return (
-        <div data-testid="recap-progress-segment" data-state={state} className="h-1 flex-1 overflow-hidden rounded-full bg-sheet">
+        <div data-testid="recap-progress-segment" data-state={state} className={cn('h-[3px] flex-1 overflow-hidden rounded-xs', tone.track)}>
             <div
-                className="h-full bg-accent"
+                className={cn('h-full', state === 'done' ? tone.done : tone.current)}
                 style={{
                     width: `${width * 100}%`,
                     transitionProperty: counting && armed ? 'width' : 'none',
@@ -78,6 +88,8 @@ export interface RecapPlayerProps {
     recap: RecapPayload;
     /** The fan's nickname, already resolved (never empty). */
     nickname: string;
+    /** The service the recap belongs to (handed to every slide; empty for the opening). */
+    serviceId: string;
     onClose: () => void;
     /** The last slide finished (called once); the entry returns to the member list. */
     onEnd?: () => void;
@@ -90,14 +102,15 @@ export interface RecapPlayerProps {
 }
 
 /**
- * The year recap story player: a 9:16 stage centred in the pane on the context's
- * orbs, IG-style progress segments, → / click right for the next slide, ← / click
- * left for the previous one, Space to pause, Esc to close. Slides advance after
- * {@link AUTO_ADVANCE_MS}; a slide that waits for media advances when its
- * playback ends. The pause reaches the slide (`paused`), so media holds too, and
- * playback that ends while paused advances only on resume. The player takes
- * focus when it opens. With prefers-reduced-motion nothing animates. The
- * multi-member opening plays through it too, with its own `slides` and `registry`.
+ * The year recap story player: the landscape `RecapStage` centred in the pane on the context's
+ * orbs, progress segments on the stage's layer, → / click right for the next slide, ← / click
+ * left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
+ * duration (`slideDurationMs`). A gate slide (the cover) waits for its ▶, Space or → and has no
+ * timer, progress bar or step zones. A slide that calls `onHoldForMedia` stops its timer and
+ * moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
+ * playback that ends while paused advances only on resume. The player takes focus when it
+ * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
+ * it too, with its own `slides` and `registry`.
  */
 /**
  * A slide shown at its final frame: every animation inside it starts far in the past, so a reveal
@@ -106,13 +119,16 @@ export interface RecapPlayerProps {
  */
 export const STILL_CLASS = '[&_*]:![animation-delay:-1000s]';
 
-export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClose, onEnd, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
+
+export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
     const { t } = useTranslation();
     const reducedMotion = useReducedMotion();
     const memberId = /^[a-z0-9_]{1,40}$/.test(recap.member.id) ? recap.member.id : undefined;
 
     const source: readonly PlayerSlide[] = slidesProp ?? recap.slides;
     const slides = useMemo(() => source.filter((s) => registry[s.key]), [source, registry]);
+    // The slides that have a progress segment: every one but a gate. Index into `slides`.
+    const segmented = useMemo(() => slides.flatMap((s, i) => (registry[s.key]?.gate ? [] : [i])), [slides, registry]);
     const [index, setIndex] = useState(0);
     const [paused, setPaused] = useState(false);
     const [ended, setEnded] = useState(false);
@@ -126,6 +142,10 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
     const endedRef = useRef(false);
     // A media slide that finished while the player was paused: its index, stepped past on resume.
     const mediaHeld = useRef<number | null>(null);
+    // The slide (index) that asked to hold for its media on this visit: its timer is off until
+    // the media ends. A ref too, so a hold and an end in one tick see each other.
+    const [holding, setHolding] = useState<number | null>(null);
+    const holdingRef = useRef<number | null>(null);
     // The slide reached by a manual step while paused: shown at its final frame (fully revealed),
     // never frozen at frame 0. The pause hold is for a slide that was mid-animation when paused.
     const [still, setStill] = useState<number | null>(null);
@@ -148,7 +168,10 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
 
     const slide: PlayerSlide | undefined = slides[index];
     const entry = slide ? registry[slide.key] : undefined;
-    const waits = !!entry?.waitsForMedia;
+    const gate = !!entry?.gate;
+    const durationMs = slide ? slideDurationMs(slide, registry) : null;
+    const dark = slide ? slideIsDark(slide, registry) : false;
+    const held = holding === index;
 
     const finish = useCallback(() => {
         if (endedRef.current) return;
@@ -165,6 +188,8 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
             return;
         }
         mediaHeld.current = null;
+        holdingRef.current = null;
+        setHolding(null);
         const target = Math.max(0, next);
         elapsed.current = { index: target, ms: 0, gen: elapsed.current.gen + 1 };
         setPausedAt(0);
@@ -195,38 +220,43 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
     const goRef = useRef(go);
     goRef.current = go;
 
-    // Auto-advance: count down what is left of this slide; a pause banks the time shown.
+    // Auto-advance: count down what is left of this slide; a pause banks the time shown. A gate
+    // (no duration) and a slide holding for its media have no countdown.
     useEffect(() => {
-        if (paused || ended || waits || !slide) return;
+        if (paused || ended || held || durationMs === null || !slide) return;
         const at = index;
         const { gen } = elapsed.current;
         const shown = elapsed.current.index === at ? elapsed.current.ms : 0;
         const started = Date.now();
-        const timer = setTimeout(() => goRef.current(1, 'auto'), Math.max(0, AUTO_ADVANCE_MS - shown));
+        const timer = setTimeout(() => goRef.current(1, 'auto'), Math.max(0, durationMs - shown));
         return () => {
             clearTimeout(timer);
-            // Bank only while this countdown is still the live one (a pause); a step or a
-            // restart already reset the clock and must not be overwritten.
+            // Bank only while this countdown is still the live one (a pause or a hold); a step
+            // or a restart already reset the clock and must not be overwritten.
             if (elapsed.current.index === at && elapsed.current.gen === gen) {
                 elapsed.current = { index: at, ms: shown + (Date.now() - started), gen };
-                setPausedAt(Math.min(1, elapsed.current.ms / AUTO_ADVANCE_MS));
+                setPausedAt(Math.min(1, elapsed.current.ms / durationMs));
             }
         };
-    }, [index, paused, ended, waits, slide, restart]);
+    }, [index, paused, ended, held, durationMs, slide, restart]);
 
     // Window, capture phase, so the player sees its keys before any element handler. A handled
     // key is claimed (preventDefault) and stopped here: stopPropagation keeps it from reaching
     // document listeners, element handlers and window bubble-phase listeners, so Esc closes only
     // the player. Other window capture-phase listeners still fire. Keys aimed at a widget outside
-    // the player, a dialog or a menu are left alone (`keyIsOurs`).
+    // the player, a dialog or a menu are left alone (`keyIsOurs`). On a gate, Space starts
+    // (there is nothing to pause yet) and ← is claimed but does nothing.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (!keyIsOurs(e, rootRef.current)) return;
             let handled = true;
             if (e.key === 'ArrowRight') go(1, 'key');
-            else if (e.key === 'ArrowLeft') go(-1, 'key');
-            else if (e.key === ' ' || e.key === 'Spacebar') togglePause();
-            else if (e.key === 'Escape') close();
+            else if (e.key === 'ArrowLeft') {
+                if (!gate) go(-1, 'key');
+            } else if (e.key === ' ' || e.key === 'Spacebar') {
+                if (gate) go(1, 'key');
+                else togglePause();
+            } else if (e.key === 'Escape') close();
             else handled = false;
             if (!handled) return;
             e.preventDefault();
@@ -234,7 +264,16 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
         };
         window.addEventListener('keydown', onKey, true);
         return () => window.removeEventListener('keydown', onKey, true);
-    }, [go, togglePause, close]);
+    }, [go, togglePause, close, gate]);
+
+    const onStart = useCallback(() => go(1, 'start'), [go]);
+
+    const onHoldForMedia = useCallback(() => {
+        if (holdingRef.current === index) return;
+        holdingRef.current = index;
+        setHolding(index);
+        logRecapPlay('media_hold', { index, key: slides[index]?.key, member_id: memberId });
+    }, [index, slides, memberId]);
 
     // A paused story never moves: playback that ends while paused (a clip error, or a slide with
     // nothing to play reached by a manual step) is held and taken on resume.
@@ -250,42 +289,16 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
 
     if (!slide || !entry) return null;
     const Slide = entry.component;
-    const counting = !paused && !ended && !waits;
-    const remaining = counting ? Math.max(0, AUTO_ADVANCE_MS - (elapsed.current.index === index ? elapsed.current.ms : 0)) : null;
+    const counting = !paused && !ended && !held && durationMs !== null;
+    const remaining = counting ? Math.max(0, durationMs - (elapsed.current.index === index ? elapsed.current.ms : 0)) : null;
     const isStill = still === index;
     const enter = reducedMotion || isStill ? '' : 'animate-reveal motion-reduce:animate-none';
+    const position = segmented.indexOf(index);
 
-    return (
-        <Atmosphere className="flex h-full min-h-0 flex-1">
-            <div ref={rootRef} data-testid="recap-root" tabIndex={-1} className="flex h-full w-full min-w-0 flex-1 items-center justify-center p-6 outline-none">
-                <section
-                    data-testid="recap-stage"
-                    data-slide={slide.key}
-                    data-paused={paused ? 'true' : 'false'}
-                    data-reduced-motion={reducedMotion ? 'true' : 'false'}
-                    aria-label={label ?? t('recap.player.label')}
-                    aria-roledescription="carousel"
-                    className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-xl bg-aurora shadow-sheet"
-                >
-                    {/* The slide sits above the step zones but lets clicks through, so a slide's own
-                        control (`pointer-events-auto`) is clickable and a click
-                        anywhere else still steps. */}
-                    <div
-                        key={`${index}:${restart}`}
-                        data-testid={`slide-${slide.key}`}
-                        data-still={isStill ? 'true' : undefined}
-                        className={cn('pointer-events-none absolute inset-0 z-20', enter, isStill && STILL_CLASS)}
-                        aria-live="polite"
-                    >
-                        <Slide
-                            data={slide.data}
-                            recap={recap}
-                            nickname={nickname}
-                            reducedMotion={reducedMotion}
-                            paused={paused}
-                            onMediaEnd={onMediaEnd}
-                        />
-                    </div>
+    const chrome = (
+        <>
+            {!gate && (
+                <>
                     <button
                         type="button"
                         aria-label={t('recap.player.prev')}
@@ -298,37 +311,82 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
                         onClick={() => go(1, 'click')}
                         className="absolute bottom-0 right-0 top-12 z-10 w-2/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                     />
-                    <div className="absolute inset-x-0 top-0 z-30 flex flex-col gap-2 px-4 pt-4">
+                </>
+            )}
+            {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). */}
+            <div className="absolute right-[calc(40px*var(--recap-scale))] top-[calc(36px*var(--recap-scale))] z-30 flex gap-1">
+                {!gate && (
+                    <IconButton
+                        size="sm"
+                        variant={dark ? 'overlay' : 'ghost'}
+                        aria-label={paused ? t('recap.player.play') : t('recap.player.pause')}
+                        icon={paused ? <Play /> : <Pause />}
+                        onClick={togglePause}
+                    />
+                )}
+                <IconButton size="sm" variant={dark ? 'overlay' : 'ghost'} aria-label={t('common.close')} icon={<X />} onClick={close} />
+            </div>
+        </>
+    );
+
+    return (
+        <Atmosphere className="flex h-full min-h-0 flex-1">
+            <div ref={rootRef} data-testid="recap-root" tabIndex={-1} className="flex h-full w-full min-w-0 flex-1 items-center justify-center p-6 outline-none">
+                <RecapStage
+                    slideKey={slide.key}
+                    paused={paused}
+                    reducedMotion={reducedMotion}
+                    dark={dark}
+                    label={label ?? t('recap.player.label')}
+                    chrome={chrome}
+                >
+                    {/* The slide lets clicks through to the step zones under the layer, so a
+                        slide's own control (`pointer-events-auto`) is clickable and a click
+                        anywhere else still steps. */}
+                    <div
+                        key={`${index}:${restart}`}
+                        data-testid={`slide-${slide.key}`}
+                        data-still={isStill ? 'true' : undefined}
+                        className={cn('pointer-events-none absolute inset-0', enter, isStill && STILL_CLASS)}
+                        aria-live="polite"
+                    >
+                        <Slide
+                            data={slide.data}
+                            recap={recap}
+                            nickname={nickname}
+                            serviceId={serviceId}
+                            reducedMotion={reducedMotion}
+                            paused={paused}
+                            still={isStill}
+                            onStart={gate ? onStart : undefined}
+                            onHoldForMedia={gate ? undefined : onHoldForMedia}
+                            onMediaEnd={onMediaEnd}
+                        />
+                    </div>
+                    {!gate && position >= 0 && (
                         <div
                             role="progressbar"
-                            aria-label={t('recap.player.progress', { current: index + 1, total: slides.length })}
+                            aria-label={t('recap.player.progress', { current: position + 1, total: segmented.length })}
                             aria-valuemin={1}
-                            aria-valuemax={slides.length}
-                            aria-valuenow={index + 1}
-                            className="flex gap-1"
+                            aria-valuemax={segmented.length}
+                            aria-valuenow={position + 1}
+                            data-tone={dark ? 'dark' : 'light'}
+                            className="absolute inset-x-[40px] top-[22px] flex gap-1.5"
                         >
-                            {slides.map((s, i) => (
+                            {segmented.map((i) => (
                                 <Segment
-                                    key={`${s.key}:${i}`}
+                                    key={`${slides[i].key}:${i}`}
                                     state={i < index || (ended && i === index) ? 'done' : i > index ? 'todo' : 'current'}
                                     from={i === index ? pausedAt : 0}
                                     remainingMs={i === index ? remaining : null}
                                     reducedMotion={reducedMotion}
                                     run={i === index ? restart : 0}
+                                    dark={dark}
                                 />
                             ))}
                         </div>
-                        <div className="flex justify-end gap-1">
-                            <IconButton
-                                size="sm"
-                                aria-label={paused ? t('recap.player.play') : t('recap.player.pause')}
-                                icon={paused ? <Play /> : <Pause />}
-                                onClick={togglePause}
-                            />
-                            <IconButton size="sm" aria-label={t('common.close')} icon={<X />} onClick={close} />
-                        </div>
-                    </div>
-                </section>
+                    )}
+                </RecapStage>
             </div>
         </Atmosphere>
     );

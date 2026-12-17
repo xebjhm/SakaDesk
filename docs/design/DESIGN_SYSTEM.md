@@ -1262,6 +1262,15 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   its own.
 - **Motion** holds on Pause and is static in `still` and under reduced motion (`playState`,
   `heldReveal` in `recap/slides/style.ts`).
+- **Stage and chrome** (`recap/RecapStage.tsx`, `useStageScale.ts`). The stage box is a
+  clipped `rounded-xl` 16:10 `section` on paper (`bg-memories-paper`, `shadow-sheet`) as large as
+  fits the pane; the scale `min(W / 1280, H / 800)` is written as `--recap-scale` on it. The
+  progress bar is drawn on the layer (`top-[22px] inset-x-[40px]`, 3 px `rounded-xs` segments,
+  `gap-1.5`): on paper an ink veil track (`bg-skeleton-veil`), done `bg-scrim`, current `bg-accent`;
+  on a dark slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / white (`bg-sheet`). The step
+  zones, Pause and Close stay off the layer at app size (`overlay` icon buttons on a dark slide),
+  placed on the grid with `calc(<px> * var(--recap-scale))`. The cover (a gate) has no bar, zones
+  or Pause.
 
 ### The group rail and the profile card
 
