@@ -444,6 +444,7 @@ QUOTE_BLOCK = r"[「『][^」』]*?(?:[」』]|\n\s*\n|\Z)"
 NICK      = r"%%%"
 PHRASE_STOP = r"https?://|ご覧ください|ありがとうございました|よろしくお願い|お知らせ"
 NAME_SUFFIX = r"%%%(?:さん|ちゃん|くん)?"
+ONLY_NAME_NICK = r"%%%(?:さん|ちゃん|くん|たん)?"   # removed first, then ONLY_NAME_FILLER
 ONLY_NAME_FILLER = r"(ねぇ|ねえ|ねー|ねね|ね|おーい|おい|ー|っ|よ|や|な|あ|の)+"
 URL       = r"https?://|www\."
 KANA_KANJI = r"[぀-ヿ㐀-鿿]"   # signature phrases: kana / kanji besides the name

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from backend.services.memories import recap_text as rt
 
 ROOM = "1 テスト 花子/2 テスト 花子"
@@ -392,3 +394,249 @@ def test_shorten_letter_stops_when_nothing_is_left_to_cut() -> None:
 def test_shorten_letter_leaves_a_text_within_the_limit() -> None:
     hl = ((0, 5),)
     assert rt.shorten_letter(LETTER, hl, limit=1000) == (LETTER, hl)
+
+
+# ---- how she addresses and looks after the fan (Task 6) -------------------
+
+SHIFT_MONTHS = {
+    "きみ": {1: 6, 2: 9, 3: 10, 5: 3, 8: 4},
+    "あなた": {2: 3, 4: 5, 5: 12, 6: 10, 9: 20},
+}
+
+
+def by_month(months: dict[str, dict[int, int]]) -> list[rt.TextMessage]:
+    """One message per pronoun use, on distinct days of each month."""
+    out: list[rt.TextMessage] = []
+    for form, per in months.items():
+        for month, n in per.items():
+            for k in range(n):
+                day = f"2026-{month:02d}-{1 + k:02d}"
+                text = f"{form}に今日も会えてうれしい🌷"
+                out.append(tm(len(out) + 1, day, text))
+    return out
+
+
+def test_pronoun_shift_finds_the_best_cut() -> None:
+    assert rt.pronoun_shift(SHIFT_MONTHS, "あなた", "きみ") == ("きみ", "あなた", 4)
+    steady = {
+        "きみ": dict.fromkeys(range(1, 13), 5),
+        "あなた": dict.fromkeys(range(1, 13), 5),
+    }
+    assert rt.pronoun_shift(steady, "きみ", "あなた") is None
+    thin = {"きみ": {1: 5, 2: 2}, "あなた": {3: 20, 4: 20}}
+    assert rt.pronoun_shift(thin, "あなた", "きみ") is None
+    assert rt.pronoun_shift({"きみ": {1: 9}}, "きみ", "あなた") is None
+
+
+def test_address_mode_nickname() -> None:
+    msgs = [tm(i, "2026-03-01", "%%%さん、おはよう☀️") for i in range(40)]
+    msgs += [tm(100 + i, "2026-03-02", "ねぇ%%%、おやすみ🌙") for i in range(5)]
+    yt = rt.analyse_year(msgs)
+    assert yt.name_forms["%%%さん"] == 40 and yt.name_forms["ねぇ%%%"] == 5
+    mode = rt.address_mode(yt, nickname_messages=45)
+    assert mode == rt.Address("nickname", ("%%%さん",), None, (40,))
+
+
+def test_address_mode_nickname_by_share_without_a_counted_form() -> None:
+    yt = rt.YearText(you_sentences=8)
+    mode = rt.address_mode(yt, nickname_messages=5)
+    assert mode == rt.Address("nickname", ("%%%",), None, (0,))
+    assert rt.address_mode(rt.YearText(you_sentences=9), nickname_messages=5) is None
+
+
+def test_address_mode_pronoun_two_and_shift() -> None:
+    nick = [tm(900 + i, "2026-01-05", "%%%、いってきます🚃") for i in range(3)]
+    one = rt.analyse_year(nick + by_month({"あなた": {1: 10, 2: 10, 3: 10}}))
+    assert rt.address_mode(one, nickname_messages=3) == rt.Address(
+        "pronoun", ("あなた",), None, (30,)
+    )
+    two = rt.analyse_year(
+        by_month(
+            {
+                "あなた": dict.fromkeys(range(1, 11), 3),
+                "きみ": dict.fromkeys(range(1, 13), 1),
+            }
+        )
+    )
+    assert rt.address_mode(two, nickname_messages=0) == rt.Address(
+        "two", ("あなた", "きみ"), None, (30, 12)
+    )
+    shift = rt.analyse_year(by_month(SHIFT_MONTHS))
+    assert shift.pronouns == {"あなた": 50, "きみ": 32}
+    assert rt.address_mode(shift, nickname_messages=0) == rt.Address(
+        "shift", ("きみ", "あなた"), 4, (32, 50)
+    )
+    assert (
+        rt.address_mode(
+            rt.analyse_year([tm(1, "2026-01-01", "雨だね☔")]), nickname_messages=0
+        )
+        is None
+    )
+
+
+def test_pronouns_outside_quotes_once_a_month_per_message() -> None:
+    yt = rt.analyse_year(
+        [
+            tm(1, "2026-02-01", "「きみに会いたい」って曲が好き🎵"),
+            tm(2, "2026-02-02", "君は0から1になれって歌詞🎶"),
+            tm(3, "2026-02-03", "君ときみと、ずっと一緒だよ💫"),
+        ]
+    )
+    assert yt.pronouns == {"きみ": 2}
+    assert yt.pronoun_months == {"きみ": {2: 1}}
+
+
+def test_only_name_and_mata_ashita() -> None:
+    qa = "✉ 好きな色は？\n→ 青！\n✉ 明日の予定は？\n→ また明日ね"
+    yt = rt.analyse_year(
+        [
+            tm(1, "2026-02-01", "ねぇねぇ%%%〜", hour=22, minute=5),
+            tm(2, "2026-02-01", "%%%おはよう"),
+            tm(3, "2026-02-02", "  %%%" + "ー" * 30),
+            tm(4, "2026-02-03", "また明日ね👋"),
+            tm(5, "2026-02-03", "またあした！"),
+            tm(6, "2026-02-04", qa),  # a Q&A post still counts for these
+        ]
+    )
+    assert [o.key[1] for o in yt.only_name] == [1, 3]
+    first = yt.only_name[0]
+    assert (first.date, first.hour, first.minute, first.text) == (
+        date(2026, 2, 1),
+        22,
+        5,
+        "ねぇねぇ%%%〜",
+    )
+    assert yt.only_name[1].text == "%%%" + "ー" * 21
+    assert yt.mata_ashita_days == 2
+
+
+ASKS = [
+    "%%%は今日なに食べたの？",
+    "%%%は今日なに食べたの？",
+    "あなたはお昼ごはん食べた？",
+    "あなたはお昼ごはん食べた？",
+    "きみは朝ごはん何食べた？",
+    "きみは朝ごはん何食べた？",
+    "きみはどっち派？",  # like
+    "きみはどっち派？",
+    "きみはどっち派？",
+    "あなたの一日はどうだった？",  # day
+    "あなたの一日はどうだった？",
+    "あなたの一日はどうだった？",
+]
+
+
+def test_ask_summary() -> None:
+    msgs = [tm(i, "2026-04-01", s) for i, s in enumerate(ASKS)]
+    yt = rt.analyse_year(msgs)
+    assert yt.ask_total == 12
+    # Equal counts follow the order of ASK_TOPICS: day before like.
+    assert rt.ask_summary(yt) == (12, [("eat", 6), ("day", 3), ("like", 3)])
+    assert [ln.key[1] for ln in yt.ask_examples["day"]] == [9, 10, 11]
+    assert rt.ask_summary(rt.analyse_year(msgs[:9])) is None
+
+
+def test_asks_need_a_topic_and_skip_qa_posts() -> None:
+    msgs = [tm(i, "2026-04-01", "%%%はどう思う？") for i in range(12)]
+    msgs.append(tm(50, "2026-04-02", "%%%は何食べた？", qa=True))
+    yt = rt.analyse_year(msgs)
+    assert yt.ask_total == 12 and not yt.ask_topics
+    assert rt.ask_summary(yt) is None
+
+
+def test_ask_examples_cap_at_forty_and_need_a_short_key() -> None:
+    msgs = [tm(i, "2026-04-01", "%%%は今日なに食べたの？") for i in range(45)]
+    msgs.append(tm(99, "2026-04-02", "%%%ご飯？"))  # key of 5 characters
+    yt = rt.analyse_year(msgs)
+    assert yt.ask_topics["eat"] == 46 and len(yt.ask_examples["eat"]) == 40
+
+
+def care(start: int, n: int, text: str) -> list[rt.TextMessage]:
+    return [tm(start + k, f"2026-06-{1 + k:02d}", text) for k in range(n)]
+
+
+def test_reminders_rank_by_count_times_weight() -> None:
+    msgs = (
+        care(100, 3, "%%%、明日は傘を持っていってね☔")
+        + care(200, 5, "あなたも今日は早く寝てね🌙")
+        + care(300, 3, "%%%、水分をこまめにとってね💧")
+    )
+    yt = rt.analyse_year(msgs)
+    got = rt.reminders(yt)
+    assert [(r.topic, r.count) for r in got] == [
+        ("umbrella", 3),
+        ("water", 3),
+        ("sleep", 5),
+    ]
+    assert got[0].line.text == "%%%、明日は傘を持っていってね☔"
+    assert rt.reminders(rt.analyse_year(msgs[:8])) == []  # two topics only
+
+
+def test_reminders_requests_promo_ties_and_examples() -> None:
+    msgs = (
+        care(100, 2, "%%%、明日は傘を持っていってね☔")
+        + care(110, 1, "明日は雨だから傘を忘れないようにね")  # a request: counts
+        + care(120, 1, "傘を持ったグッズの発売が決まったよ、%%%もチェックしてね")
+        + care(200, 5, "あなたも今日は早く寝てね🌙")
+        + care(300, 3, "%%%、温かくして過ごしてね🧣")
+        + care(400, 3, "水分をちゃんととってね")  # requests only: no example
+    )
+    yt = rt.analyse_year(msgs)
+    assert yt.care_counts["umbrella"] == 3 and yt.care_counts["water"] == 3
+    assert [ln.key[1] for ln in yt.care_examples["umbrella"]] == [100, 101]
+    got = rt.reminders(yt)
+    # sleep and warm tie at 7.5: the higher count goes first.
+    assert [r.topic for r in got] == ["umbrella", "sleep", "warm"]
+
+
+def test_reminders_skip_an_example_like_one_already_used() -> None:
+    msgs = (
+        care(100, 3, "%%%、傘を持って温かくしてね☔")  # umbrella and warm
+        + care(200, 3, "%%%、水分をこまめにとってね💧")
+        + care(400, 3, "%%%、無理しないで休んでね🍵")  # easy and sleep
+    )
+    yt = rt.analyse_year(msgs)
+    assert yt.care_counts["warm"] == 3 and yt.care_counts["sleep"] == 3
+    # warm and sleep only have lines already shown for umbrella and easy.
+    got = rt.reminders(yt)
+    assert [r.topic for r in got] == ["umbrella", "water", "easy"]
+
+
+@pytest.mark.parametrize(
+    ("caption", "weight"),
+    [
+        ("%%%にだけ見せるね", 2),
+        ("%%%に送るね", 1),
+        ("いつか%%%に見せられるように", 0),
+        ("%%%に見せるね" + "あ" * 62, 0),
+        ("みんなに見せるね", 0),
+        ("%%%にだけ見せるね、写真集の特典です", 0),
+        ("%%%どうかな", 0),
+        ("％％％にだけ見せるね", 2),
+    ],
+)
+def test_gift_weight(caption: str, weight: int) -> None:
+    assert rt.gift_weight(caption) == weight
+
+
+def test_clip_text() -> None:
+    assert rt.clip_text("おはよう\n\n今日も晴れ☀️\nいってきます") == (
+        "おはよう\n今日も晴れ☀️\nいってきます"
+    )
+    five = "いち\nに\nさん\nよん\nご"
+    assert rt.clip_text(five) == "いち\nに\nさん\nよん…"
+    assert rt.clip_text("あ" * 100) == "あ" * 84 + "…"
+    assert rt.clip_text("い" * 50 + "\n" + "う" * 50) == "い" * 50 + "…"
+    assert rt.clip_text("え\r\nお", limit=10, lines=1) == "え…"
+
+
+def test_reminders_cap_at_four() -> None:
+    msgs = (
+        care(100, 3, "%%%、明日は傘を持っていってね☔")
+        + care(200, 3, "%%%、水分をこまめにとってね💧")
+        + care(300, 3, "%%%、温かくして過ごしてね🧣")
+        + care(400, 3, "あなたは頑張りすぎないでね🍀")
+        + care(500, 3, "あなたも今日は早く寝てね🌙")
+    )
+    got = rt.reminders(rt.analyse_year(msgs))
+    assert [r.topic for r in got] == ["umbrella", "water", "warm", "easy"]
