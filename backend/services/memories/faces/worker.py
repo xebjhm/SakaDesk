@@ -26,6 +26,9 @@
   member the fan opened last is not stuck behind an earlier one. A file
   asked for again at the same urgent priority while it waits moves to the
   newest batch (``faces.queued`` ``moved``; not counted as queued again).
+  A job moved while the worker is already taking it (before it is marked
+  in progress, e.g. during the model load) runs once more and finds its row
+  fresh: one ``queued``, two outcomes (the second ``skipped``).
   :data:`P_OSHI` and :data:`P_BACKGROUND` stay first queued, first served.
   A file queued again keeps its better priority (a worse one never demotes
   it), and nothing is queued twice; a file queued again while it is the job
@@ -50,8 +53,9 @@
   stored; ``faces.item_missing``, ``stage`` = ``before`` / ``during``);
   ``failed_before`` (the same unchanged file's analysis already raised since
   the last idle unload; ``faces.item_failed_before``); ``skipped`` (a fresh
-  store row: ``faces.item`` ``reason="fresh_row"``); ``done`` or ``unreadable`` (analysed and stored; an unreadable
-  file is stored as such, so it is not retried until it changes); ``failed``
+  store row: ``faces.item`` ``reason="fresh_row"``); ``done`` or
+  ``unreadable`` (analysed and stored; an unreadable file is stored as
+  such, so it is not retried until it changes); ``failed``
   (the analysis raised; ``faces.item_failed``, ``stage="analyse"``,
   ``error_type``; nothing stored, and remembered as above);
   ``store_failed`` (the store raised, e.g. a locked database;
@@ -62,13 +66,16 @@
   ``faces.item`` (debug) records every job.
 - **Progress**: :meth:`FaceWorker.snapshot`. When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
-- **Waiting**: :meth:`FaceWorker.wait_for` returns ``True`` when none of the
-  given jobs is pending, and ``False`` when the worker is unavailable,
-  stopped or stopping (``stop()`` begun or the app's shutdown flag set),
-  when one of the jobs ended ``store_failed`` or ``cancelled`` since it was
-  last queued (per job: such a job is not settled until it is queued again
-  and ends otherwise), or when the timeout passes. It polls every :data:`WAIT_POLL_S` and
-  stops at whichever comes first: the polls the timeout allows, or the
+- **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
+  the worker is unavailable, stopped or stopping (``stop()`` begun or the
+  app's shutdown flag set). Otherwise it waits while any of the given jobs
+  is pending; once none is, it returns ``False`` when one of them ended
+  ``store_failed`` or ``cancelled`` since it was last queued, else ``True``.
+  So a job that fails its store write early does not cut short the wait
+  for the others, and a job queued again during a pass that ended
+  ``store_failed`` is waited for until its next pass, whose outcome
+  decides. It also returns ``False`` when the timeout passes. It polls
+  every :data:`WAIT_POLL_S` and stops at whichever comes first: the polls the timeout allows, or the
   deadline ``timeout_s`` after the call on the event loop's clock, so a slow
   loop never stretches the caller's budget (``math.inf`` waits for the
   jobs; a negative or NaN timeout checks once).
@@ -348,20 +355,18 @@ class FaceWorker:
             await asyncio.sleep(min(WAIT_POLL_S, left))
 
     def _settled(self, jobs: Sequence[FaceJob]) -> bool | None:
-        """``False`` when off or stopping or a job is unsettled, ``True`` when done.
+        """``None`` while one is pending; then ``False`` if one is unsettled, else ``True``.
 
-        ``None`` while one is pending. One lock for all checks: turning off
-        also empties the queue, so separate checks could take dropped jobs
-        for done ones.
+        ``False`` at once when off or stopping. One lock for all checks:
+        turning off also empties the queue, so separate checks could take
+        dropped jobs for done ones.
         """
         with self._cv:
             if self._state in _FINAL or self._stopping():
                 return False
-            if any(j.key in self._unsettled for j in jobs):
-                return False
             if any(j.key in self._pending for j in jobs):
                 return None
-            return True
+            return not any(j.key in self._unsettled for j in jobs)
 
     def snapshot(self) -> dict[str, Any]:
         with self._cv:
