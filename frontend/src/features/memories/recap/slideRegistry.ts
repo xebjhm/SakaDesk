@@ -4,6 +4,8 @@ import type { SlideProps } from './slides/common';
 import { Cover } from './slides/Cover';
 import { FirstWords } from './slides/FirstWords';
 import { HerDay } from './slides/HerDay';
+import { Months } from './slides/Months';
+import { monthsDurationMs } from './slides/kit/monthsClock';
 import { YearMap } from './slides/YearMap';
 
 /** How long a slide shows when its entry names no duration (spec §3). */
@@ -85,4 +87,6 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     first_words: { component: FirstWords },
     her_day: { component: HerDay },
     year_map: { component: YearMap },
+    // Each month in turn, then the grid: the slide's own clock reads the same constants.
+    months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
 };

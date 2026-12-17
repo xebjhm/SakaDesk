@@ -54,13 +54,20 @@ describe('galleryRecap', () => {
 
 describe('galleryQuery', () => {
     it('reads one slide of one case, bare or fitted to the stage', () => {
-        expect(galleryQuery('?view=design&recap=standard&slide=months')).toEqual({ recapCase: 'standard', slide: 'months', fit: false });
-        expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit')).toEqual({ recapCase: 'standard', slide: 'months', fit: true });
+        expect(galleryQuery('?view=design&recap=standard&slide=months')).toEqual({ recapCase: 'standard', slide: 'months', fit: false, atMs: null });
+        expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit')).toEqual({ recapCase: 'standard', slide: 'months', fit: true, atMs: null });
     });
 
     it('reads a whole case, which is never fitted', () => {
-        expect(galleryQuery('?view=design&recap=standard')).toEqual({ recapCase: 'standard', slide: null, fit: false });
-        expect(galleryQuery('?view=design&recap=standard&slide=&stage=fit')).toEqual({ recapCase: 'standard', slide: null, fit: false });
+        expect(galleryQuery('?view=design&recap=standard')).toEqual({ recapCase: 'standard', slide: null, fit: false, atMs: null });
+        expect(galleryQuery('?view=design&recap=standard&slide=&stage=fit')).toEqual({ recapCase: 'standard', slide: null, fit: false, atMs: null });
+    });
+
+    it('reads a fixed time on a slide\'s own clock, for one slide only, in whole milliseconds', () => {
+        expect(galleryQuery('?view=design&recap=standard&slide=months&at=4500')).toEqual({ recapCase: 'standard', slide: 'months', fit: false, atMs: 4500 });
+        expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit&at=0')?.atMs).toBe(0);
+        expect(galleryQuery('?view=design&recap=standard&at=4500')?.atMs).toBeNull();
+        for (const bad of ['-5', '1.5', 'soon', '']) expect(galleryQuery(`?view=design&recap=standard&slide=months&at=${bad}`)?.atMs).toBeNull();
     });
 
     it('is null without a case (the design page and its index)', () => {

@@ -1359,6 +1359,14 @@
         "first": "第一条消息",
         "join": "・"
       }
+    },
+    "months": {
+      "eyebrow": "第一章 ・ 十二个月",
+      "eyebrowCount": "第一章 ・ {{count, number}} 个月",
+      "title": "一个月一个月地，再走一次。",
+      "month": "{{month}}",
+      "monthSuffix": "月",
+      "summary": "这一年的 {{count, number}} 个月：{{months}}"
     }
   },
   "a11y": {

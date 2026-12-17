@@ -484,6 +484,40 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    held-reveal technique).
 6. **Thin data.** Shown only with ≥ 4 cells and ≥ 3 lines. 4 cells → one row of 4 (figures grow;
    cap figure width at 180 so it does not become huge — prototype grows; keep a `max-w` of 180).
+7. **As built (R2 Task 7).**
+   - **Clock.** `slides/kit/monthsClock.ts` (pure): `MONTH_STEP_MS` 1500, `MONTHS_GRID_MS` 2000,
+     `monthsDurationMs(n)` (the registry's `durationMs`, so both clocks read the same constants),
+     `monthsPhaseAt(ms, n)` → `{ month, index }` for `[i × 1500, (i + 1) × 1500)`, else `grid`.
+     `slides/kit/useSlideClock.ts` feeds it time: wall time from mount (`Date.now()`, as the
+     player's timer), banked while not running, a timeout only at the next phase change; a remount
+     (the player's restart) starts at 0. It runs only when not `paused`, not `still` and not reduced
+     motion. Pause shows the grid and holds the clock; resume returns to the month it stopped at.
+     Tested: for 1, 6, 7 and 12 months the grid begins exactly 2000 ms before the registry's
+     duration with and without a pause, also through `RecapPlayer`.
+   - **Layers.** The grid is always in the DOM, over the playing view on `bg-memories-paper`; the
+     two crossfade (`transition-opacity duration-glide ease-standard`, 400 ms), and each month's
+     photo and text crossfade the same way. Nothing moves when Pause shows the grid. The playing
+     view is `aria-hidden`; the grid is an `ol` labelled by `recap.months.summary` (the months it
+     shows, listed by `Intl.ListFormat`), her lines readable in it.
+   - **Grid.** Ref padding 60 56 36 as the column's position; `mt-6` (22); columns
+     `repeat(min(n, 6), minmax(0, 180px))`, centred. Figure `aspect-[1/1.18] rounded-sm
+     bg-recap-tint shadow-recap-print`; numeral 26 → `text-stage-25` with the suffix at 12. A month
+     with a photo has the top scrim and a white numeral (`text-shadow-recap`); a month without one is
+     the plain tint with the numeral in `text-accent-strong` and no scrim (the scrim greyed the light
+     tile). Her line `text-stage-12` (12.5 → 12), `line-clamp-2`, broken by phrase. A month without
+     a line has no caption at all.
+   - **Playing.** The photo in the cover's column (`560 × 800`, `mask-recap-fade`, face at
+     `(0.5, 0.4)`; a month without a photo the cover's tinted panel with its two orbs); the eyebrow
+     at 600 / 92; the numeral `text-stage-132 font-light text-accent-strong` with the suffix at 34,
+     top 180; her line `text-stage-30` (29 → 30), `line-clamp-4`. The strip uses the cover film's
+     geometry (left 600, right 48, bottom 44, thumbs ≤ 100 px, month captions): past months whole,
+     the current one raised 8 px, ringed (`ring-2 ring-accent`: there is no `ring-accent-strong`
+     utility) and its caption semibold, the months to come at 40 %.
+   - **Strings.** `recap.months.eyebrow` (`第一章 ・ 十二個月`) only with twelve months; otherwise
+     `eyebrowCount` (`第一章 ・ {{count, number}} 個月`), so a part year never reads "twelve".
+     `month` is `{{month}}`; `monthSuffix` is `月` in zh / ja / yue and the short month name in
+     English (`3 Mar`). A month outside 1–12 draws its bare number and logs `recap_play`
+     `data_fallback` / `bad_month`.
 
 ### B.5 you (`f4`, `.name`)
 1. **Composition.** Bg `name` (A.7). `.l` left 72, top 96, width 470. Bubbles `.asks` left 570,

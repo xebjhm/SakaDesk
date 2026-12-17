@@ -16,8 +16,12 @@
  *   slide must change, such as `period`), and change only the fields the variant is about.
  * - Synthetic text only: never a real name, real message text or a real nickname. Put the
  *   placeholder `%%%` in where the nickname matters.
+ *
+ * A slide with its own clock (months) is drawn here at its final frame; to look at a played-out
+ * state, add `&at=<ms>` to its single-slide page (`npm run shoot:recap -- --case v-months-twelve
+ * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
-import type { HerDayData, RecapPayload, YearMapData, YearMapPin } from '../api';
+import type { HerDayData, MonthsData, RecapPayload, RecapPhoto, YearMapData, YearMapPin } from '../api';
 import { recapCase, slideOf, withSlide } from './v7';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
@@ -114,6 +118,43 @@ const LONG_QUOTES = [
     'こんな時間までおきててごめんね、%%%。でもどうしても今日のうちに伝えたかったんだ、ほんとうにありがとう',
 ] as const;
 
+type MonthCell = MonthsData['cells'][number];
+
+/** Synthetic month lines, one per month (the placeholder in a few). */
+const MONTH_LINES = [
+    '%%%、あけましておめでとう🎍', 'チョコ作りに挑戦したよ🍫', '桜がさきはじめたね🌸', '新しいドラマの撮影がはじまりました',
+    '%%%はゴールデンウィークどこか行った？', '雨の日はおうちで映画🎬', '夏祭りの浴衣、どうかな👘', '海に行ってきたよ🌊',
+    'お月見だんごを作りました🎑', '%%%、秋といえば何の秋？🍂', 'ツアーおつかれさまでした', '今年もありがとう%%%⛄',
+] as const;
+
+/** A month line that runs past the grid's two-line clamp (and the playing view's four). */
+const LONG_MONTH_LINE =
+    'きょうはひさしぶりにメンバーみんなでごはんを食べに行ったよ、%%%にも見せたかったなあ。'
+    + 'デザートまでぜんぶおいしくて、帰り道はずっと笑ってた🍰 また行こうねって約束したの、たのしみ';
+
+/** The base's month photos of one shape (landscape is w > h, portrait h > w), in turn. */
+function monthPhotos(shape: 'landscape' | 'portrait' | 'mixed'): RecapPhoto[] {
+    const photos = [
+        ...slideOf(base(), 'months').cells, ...slideOf(recapCase('shift_resubscribed'), 'months').cells,
+    ].flatMap((c) => (c.photo && c.photo.w !== null && c.photo.h !== null ? [c.photo] : []));
+    if (shape === 'mixed') return photos;
+    return photos.filter((p) => (shape === 'landscape' ? p.w! > p.h! : p.h! > p.w!));
+}
+
+/** `n` months from January, each with a photo of `shape` and a synthetic line; `edit` changes single cells. */
+function monthsOf(n: number, shape: 'landscape' | 'portrait' | 'mixed' = 'mixed', edit: (cells: MonthCell[]) => void = () => {}): RecapPayload {
+    const recap = base();
+    const photos = monthPhotos(shape);
+    const line = slideOf(recap, 'months').cells.find((c) => c.line)!.line!;
+    const cells: MonthCell[] = Array.from({ length: n }, (_, i) => ({
+        month: i + 1,
+        photo: { ...structuredClone(photos[i % photos.length]), message_id: 9100 + i, date: `2026-${String(i + 1).padStart(2, '0')}-15` },
+        line: { ...structuredClone(line), text: MONTH_LINES[i], date: `2026-${String(i + 1).padStart(2, '0')}-15`, message_id: 9200 + i },
+    }));
+    edit(cells);
+    return withSlide(recap, 'months', { cells });
+}
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -199,6 +240,21 @@ export const GALLERY_VARIANTS = {
             { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
         ],
     }),
+    // Ref §B.4: one month; one row (six); the second row beginning (seven); the whole year; a month
+    // without a photo, one without a line, a line past the clamp, the nickname in a line; all
+    // landscape and all portrait photos.
+    'v-months-one': () => monthsOf(1),
+    'v-months-six': () => monthsOf(6),
+    'v-months-seven': () => monthsOf(7),
+    'v-months-twelve': () => monthsOf(12),
+    'v-months-no-photo': () => monthsOf(6, 'mixed', (cells) => { cells[2].photo = null; }),
+    'v-months-no-line': () => monthsOf(6, 'mixed', (cells) => { cells[3].line = null; }),
+    'v-months-long-line': () => monthsOf(6, 'mixed', (cells) => { cells[1].line!.text = LONG_MONTH_LINE; }),
+    'v-months-nickname': () => monthsOf(6, 'mixed', (cells) => {
+        cells[0].line!.text = '%%%、%%%って呼んでもいい？いつもありがとう%%%';
+    }),
+    'v-months-landscape': () => monthsOf(12, 'landscape'),
+    'v-months-portrait': () => monthsOf(12, 'portrait'),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;

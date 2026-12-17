@@ -6,7 +6,7 @@
  */
 import type { TFunction } from 'i18next';
 import { replaceNickname } from '../../messages/utils/nickname';
-import type { FirstWordsData, HerDayData, RecapPeriod, RecapPhase, YearMapData, YearMapPin } from './api';
+import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, RecapPhase, YearMapData, YearMapPin } from './api';
 import { dlen } from './slides/kit/text';
 
 /** An i18n key and its parameters, for the slide to pass to `t`. */
@@ -285,4 +285,56 @@ export function yearMapPinCards(pins: readonly YearMapPin[]): PinCard[] {
         if (pin.kind === 'quiet') card.quiet = true;
     }
     return cards;
+}
+
+// ---------------------------------------------------------------------------------------------
+// months (Ref §B.4)
+
+/** A whole year of months: the chapter is named "twelve months" only then. */
+const FULL_YEAR_MONTHS = 12;
+
+/** A month number the slide can name (1–12). */
+export function isMonth(month: number): boolean {
+    return Number.isInteger(month) && month >= 1 && month <= FULL_YEAR_MONTHS;
+}
+
+/** The months slide's chapter line: "twelve months" for a full year, else the number of months shown. */
+export function monthsEyebrowCopy(data: MonthsData): CopyLine {
+    const count = data.cells.length;
+    return count === FULL_YEAR_MONTHS ? { key: 'recap.months.eyebrow' } : { key: 'recap.months.eyebrowCount', params: { count } };
+}
+
+/** A month's big numeral (`recap.months.month`): the month's number in every language. */
+export function monthsNumeral(month: number, t: TFunction): string {
+    return t('recap.months.month', { month });
+}
+
+/**
+ * The small word after the numeral (`recap.months.monthSuffix`): zh / ja `月`, en the month's short
+ * name (`3 Mar`). Null for a month that is not 1–12 (the numeral stands alone).
+ */
+export function monthsSuffix(month: number, year: number, t: TFunction): string | null {
+    if (!isMonth(month)) return null;
+    return t('recap.months.monthSuffix', {
+        month, date: new Date(Date.UTC(year, month - 1, 1)),
+        formatParams: { date: { month: 'short', timeZone: 'UTC' } },
+    });
+}
+
+/** `Intl.ListFormat` (ES2021; the app's TypeScript lib stops at ES2020, its Chromium has it). */
+const ListFormat = (Intl as unknown as {
+    ListFormat: new (lang: string, options: { type: 'conjunction' }) => { format(items: string[]): string };
+}).ListFormat;
+
+/**
+ * The slide's one accessible summary: which months it shows, named in full and listed in the UI
+ * language (`recap.months.summary`). A month that is not 1–12 cannot be named and is left out.
+ */
+export function monthsSummaryCopy(data: MonthsData, year: number, lang: string): CopyLine {
+    const name = new Intl.DateTimeFormat(lang, { month: 'long', timeZone: 'UTC' });
+    const named = data.cells.filter((c) => isMonth(c.month)).map((c) => name.format(new Date(Date.UTC(year, c.month - 1, 1))));
+    return {
+        key: 'recap.months.summary',
+        params: { count: named.length, months: new ListFormat(lang, { type: 'conjunction' }).format(named) },
+    };
 }

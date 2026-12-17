@@ -1403,6 +1403,16 @@
         "first": "The first message",
         "join": " · "
       }
+    },
+    "months": {
+      "eyebrow": "CHAPTER ONE · TWELVE MONTHS",
+      "eyebrowCount": "CHAPTER ONE · {{count, number}} MONTH",
+      "eyebrowCount_other": "CHAPTER ONE · {{count, number}} MONTHS",
+      "title": "Month by month, once more.",
+      "month": "{{month}}",
+      "monthSuffix": "{{date, datetime}}",
+      "summary": "{{count, number}} month of the year: {{months}}",
+      "summary_other": "{{count, number}} months of the year: {{months}}"
     }
   },
   "a11y": {

@@ -5,8 +5,9 @@ import {
     filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash, withNickname,
     HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
     pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
+    isMonth, monthsEyebrowCopy, monthsNumeral, monthsSuffix, monthsSummaryCopy,
 } from './recapCopy';
-import type { FirstWordsData, HerDayData, RecapPeriod, YearMapData, YearMapPin } from './api';
+import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, YearMapData, YearMapPin } from './api';
 
 const tOf = (lng: string) => i18n.getFixedT(lng);
 
@@ -311,5 +312,45 @@ describe('year_map copy', () => {
             { date: '2026-07-28', number: 3, labels: [{ key: 'recap.yearMap.pin.quiet' }], quote: null, quiet: true },
         ]);
         expect(yearMapPinCards([])).toEqual([]);
+    });
+});
+
+describe('months copy', () => {
+    const cells = (months: number[]): MonthsData['cells'] => months.map((month) => ({ month, photo: null, line: null }));
+
+    it('names the chapter "twelve months" for a full year, and counts the months otherwise', () => {
+        expect(monthsEyebrowCopy({ cells: cells([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) })).toEqual({ key: 'recap.months.eyebrow' });
+        expect(monthsEyebrowCopy({ cells: cells([2, 3, 4, 6, 7, 8, 9, 10, 11]) })).toEqual({ key: 'recap.months.eyebrowCount', params: { count: 9 } });
+        expect(monthsEyebrowCopy({ cells: cells([5]) })).toEqual({ key: 'recap.months.eyebrowCount', params: { count: 1 } });
+    });
+
+    it('knows a month of the year', () => {
+        expect([0, 1, 12, 13, 2.5, Number.NaN].map(isMonth)).toEqual([false, true, true, false, false, false]);
+    });
+
+    it.each([
+        ['zh-TW', '3', '月'], ['ja', '3', '月'], ['en', '3', 'Mar'], ['zh-CN', '3', '月'], ['yue', '3', '月'],
+    ])('%s: draws a month as its number and a small suffix', (lng, numeral, suffix) => {
+        expect(monthsNumeral(3, tOf(lng))).toBe(numeral);
+        expect(monthsSuffix(3, 2026, tOf(lng))).toBe(suffix);
+    });
+
+    it('gives a month it cannot name no suffix', () => {
+        expect(monthsSuffix(13, 2026, tOf('en'))).toBeNull();
+        expect(monthsSuffix(0, 2026, tOf('zh-TW'))).toBeNull();
+    });
+
+    it.each([
+        ['zh-TW', '這一年的 3 個月：1月、2月和10月'],
+        ['en', '3 months of the year: January, February, and October'],
+        ['ja', 'この一年の 3 か月：1月、2月、10月'],
+    ])('%s: sums the slide up as the months it shows', (lng, want) => {
+        const line = monthsSummaryCopy({ cells: cells([1, 2, 10]) }, 2026, lng);
+        expect(line.key).toBe('recap.months.summary');
+        expect(tOf(lng)(line.key, line.params)).toBe(want);
+    });
+
+    it('leaves a month it cannot name out of the summary', () => {
+        expect(monthsSummaryCopy({ cells: cells([1, 14]) }, 2026, 'en').params).toEqual({ count: 1, months: 'January' });
     });
 });

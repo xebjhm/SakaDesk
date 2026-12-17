@@ -2,13 +2,14 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import i18n from '../../../i18n';
-import type { CoverData } from './api';
+import type { CoverData, MonthsData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
 import { GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
 import { SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { useSlideClock } from './slides/kit/useSlideClock';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
@@ -19,6 +20,12 @@ const PhotoCover: React.FC<SlideProps<CoverData>> = ({ data, nickname, still, pa
         <span>{nickname}</span>
     </div>
 );
+
+/** A stand-in slide with its own clock: shows the time the clock reads and whether it was drawn still. */
+const ClockSlide: React.FC<SlideProps<MonthsData>> = ({ still, paused }) => {
+    const at = useSlideClock(!still && !paused, () => null);
+    return <p data-testid="clock-slide" data-still={String(still)} data-paused={String(paused)} data-clock-at={String(at)} />;
+};
 
 const REGISTRY: SlideRegistry = {
     cover: { component: PhotoCover, gate: true },
@@ -65,8 +72,8 @@ describe('SlideGallery variants', () => {
         const firstVariant = rows.findIndex((r) => r.getAttribute('data-variant') === 'true');
         expect(firstVariant).toBeGreaterThan(0);
         expect(names.slice(0, firstVariant).every((n) => (RECAP_CASES as string[]).includes(n ?? ''))).toBe(true);
-        // Only the variants about a slide this registry has (here the cover's).
-        expect(names.slice(firstVariant)).toEqual(GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-cover-')));
+        // Only the variants about a slide this registry has (here the cover's and the months').
+        expect(names.slice(firstVariant)).toEqual(GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-cover-') || n.startsWith('v-months-')));
         expect(rows[firstVariant]).toHaveTextContent('variant');
         expect(document.querySelector('a[data-recap-shot="v-cover-no-photo-cover"]')).toHaveAttribute('href', '?view=design&recap=v-cover-no-photo&slide=cover');
     });
@@ -133,6 +140,15 @@ describe('SlideGalleryPage', () => {
         expect(root).toHaveAttribute('data-recap-shot', 'standard-months');
         expect(screen.getByTestId('fake-months')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
+    });
+
+    it('with at=<ms> draws the slide playing, its own clock held at that time', () => {
+        const registry: SlideRegistry = { ...REGISTRY, months: { component: ClockSlide } };
+        render(<SlideGalleryPage query={{ recapCase: 'standard', slide: 'months', fit: false, atMs: 4500 }} registry={registry} serviceId="hinatazaka46" />);
+        const months = screen.getByTestId('clock-slide');
+        expect(months).toHaveAttribute('data-still', 'false');
+        expect(months).toHaveAttribute('data-paused', 'false');
+        expect(months).toHaveAttribute('data-clock-at', '4500');
     });
 
     it('with stage=fit renders it through RecapStage filling the window, with the entry\'s dark flag', () => {
