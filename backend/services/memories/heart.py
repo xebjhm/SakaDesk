@@ -11,10 +11,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 
 from backend.services.memories import recap_lexicon as rl
 
 Span = tuple[int, int]
+
+REJECTED = -99.0
+_ASK_TAIL = re.compile(r"[?？][^?？]{0,3}$")
 
 # Private character classes of ``sig_key``.
 _KEEP = re.compile(r"[぀-ヿ㐀-鿿A-Za-z0-9%]")
@@ -161,3 +165,104 @@ def is_qa_like(text: str) -> bool:
 def normalise_newlines(text: str) -> str:
     """Turn ``\\r\\n`` and ``\\r`` into ``\\n``."""
     return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+@dataclass(frozen=True)
+class Scored:
+    """A sentence score with the rule tags that produced it."""
+
+    score: float
+    tags: frozenset[str]
+
+    @property
+    def rejected(self) -> bool:
+        """True when a hard reject (fan line, URL, system line) set the score."""
+        return self.score == REJECTED
+
+
+def _rejected(tag: str) -> Scored:
+    return Scored(REJECTED, frozenset({tag}))
+
+
+def score_sentence(
+    sentence: str, *, favorited: bool = False, special: bool = False
+) -> Scored:
+    """Score how much ``sentence`` speaks to the fan; hard rejects return ``REJECTED``."""
+    t = nfkc(sentence)
+    n = len(t)
+    if rl.FAN_LINE.match(t):
+        return _rejected("fanline")
+    if rl.URL.search(t):
+        return _rejected("url")
+    if rl.SYSTEM_LINE in t:
+        return _rejected("system")
+    tags: set[str] = set()
+    bare = rl.QUOTED.sub("", t)  # a title or quoted speech does not address the fan
+    you = bool(rl.ADDR_YOU.search(bare))
+    allf = bool(rl.ADDR_ALL.search(bare))
+    sc = 0.0
+    if you:
+        sc += 5
+        tags.add("you")
+    elif allf:
+        sc += 1.5
+        tags.add("all")
+    if rl.NICK.search(bare):
+        tags.add("nick")
+    if rl.LOVE.search(t) and not rl.THIRD.search(t) and (you or allf or n <= 24):
+        sc += 3
+        tags.add("love")
+    if rl.THANK_REL.search(t):
+        sc += 4
+        tags.add("thank_rel")
+    elif rl.OKAGE.search(t):
+        sc += 3
+        tags.add("okage")
+    elif rl.THANKS.search(t):
+        if rl.EVENT.search(t) and not you:
+            sc -= 1
+            tags.add("event_thanks")
+        else:
+            sc += 1
+            tags.add("thanks")
+    presence = len(set(rl.PRESENCE.findall(t)))
+    if presence:
+        sc += min(presence, 2) * 2
+        tags.add("presence")
+    if rl.WISH.search(t):
+        sc += 2.5
+        tags.add("wish")
+    if rl.CARE.search(t):
+        sc += 1.5
+        tags.add("care")
+    if rl.VOW.search(t):
+        sc += 3
+        tags.add("vow")
+    if rl.VULN.search(t):
+        sc += 1.5
+        tags.add("vuln")
+    if rl.JOY.search(t) and (you or allf):
+        sc += 1.5
+        tags.add("joy")
+    if rl.PROMO.search(t):
+        sc -= 5
+        tags.add("promo")
+    if rl.CTX_START.match(t):
+        sc -= 2
+        tags.add("ctx")
+    if t.rstrip().endswith("?") or _ASK_TAIL.search(t):
+        sc -= 2
+        tags.add("ask")
+    if n < 8:
+        sc -= 6
+    elif n > 120:
+        sc -= 8
+    elif n > 70:
+        sc -= 2
+    if favorited:
+        sc += 4
+        tags.add("star")
+    if special:
+        sc += 1.5
+        tags.add("special")
+    return Scored(sc, frozenset(tags))
