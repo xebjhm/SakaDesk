@@ -447,6 +447,40 @@ describe('RecapPlayer: stepping', () => {
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'false');
     });
 
+    it('a click on a step zone does not take focus, so Space then pauses instead of stepping again', () => {
+        render(player());
+        right();
+        const at = current();
+        const next = screen.getByRole('button', { name: '次へ' });
+        const prev = screen.getByRole('button', { name: '前へ' });
+        // The mouse-down's default (moving focus to the zone) is prevented; Tab can still focus it.
+        expect(fireEvent.mouseDown(next)).toBe(false);
+        expect(fireEvent.mouseDown(prev)).toBe(false);
+        fireEvent.click(next);
+        const stepped = current();
+        expect(stepped).not.toBe(at);
+        expect(document.activeElement).not.toBe(next);
+        fireEvent.keyDown(document.activeElement ?? window, { key: ' ' });
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'true');
+        expect(current()).toBe(stepped);
+    });
+
+    it('draws each step zone\'s focus ring above the slide layer, by its own zone only', () => {
+        render(player());
+        right();
+        const layer = screen.getByTestId('recap-layer');
+        expect(layer).toHaveClass('z-20');
+        for (const [name, zone] of [['前へ', 'prev'], ['次へ', 'next']] as const) {
+            const button = screen.getByRole('button', { name });
+            expect(button).toHaveClass(`peer/${zone}`);
+            const ring = screen.getByTestId(`recap-zone-ring-${zone}`);
+            expect(ring).toHaveAttribute('aria-hidden', 'true');
+            expect(ring).toHaveClass('pointer-events-none', 'z-30', `peer-focus-visible/${zone}:ring-2`, 'ring-inset', 'ring-accent');
+            // The ring follows its zone in the DOM, so the peer selector (~) can reach it.
+            expect(button.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+    });
+
     it('a slide\'s scrolling letter keeps its scroll keys and wheel: no step, no pause; ← / → still step', () => {
         // The real letter slide with a letter too long for two columns: one scrolling column.
         const r = recapOf(['first_words', 'letter', 'her_day']);
