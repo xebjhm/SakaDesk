@@ -1299,8 +1299,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   from `top-12`), under the layer. A zone's focus ring cannot show there (each slide paints an
   opaque background), so it is drawn by a `pointer-events-none` sibling above the layer (`z-30`,
   `ring-inset ring-accent`, `peer-focus-visible/prev:ring-2` / `/next`: a named peer, so only its
-  own zone lights it). A mouse-down on a zone does not move focus (Tab still does), so Space after
-  a click pauses. The cover (a gate) has no bar, zones or Pause. Proof in pixels: the gallery's
+  own zone lights it). A mouse-down on a zone does not move focus (Tab still does) and drops a
+  zone's earlier Tab focus, so Space after a click pauses. The cover (a gate) has no bar, zones or Pause. Proof in pixels: the gallery's
   player case (`&player=<key>`, `npm run shoot:recap -- --player --slide <key> --focus next`).
 - **Slide kit** (`recap/slides/kit/`). A slide is built from these, never from the app's text
   roles: `SlideFrame` (the 1280 × 800 ground: `paper` `bg-memories-paper`, `warm`, `you`, `day`,

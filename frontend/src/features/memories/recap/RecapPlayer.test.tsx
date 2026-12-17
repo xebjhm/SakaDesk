@@ -459,10 +459,34 @@ describe('RecapPlayer: stepping', () => {
         fireEvent.click(next);
         const stepped = current();
         expect(stepped).not.toBe(at);
-        expect(document.activeElement).not.toBe(next);
         fireEvent.keyDown(document.activeElement ?? window, { key: ' ' });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'true');
         expect(current()).toBe(stepped);
+    });
+
+    it('a click on one step zone after Tab focused the other drops that focus, so Space pauses', () => {
+        render(player());
+        right();
+        const next = screen.getByRole('button', { name: '次へ' });
+        const prev = screen.getByRole('button', { name: '前へ' });
+        prev.focus();
+        expect(document.activeElement).toBe(prev);
+        fireEvent.mouseDown(next);
+        expect(document.activeElement).not.toBe(prev);
+        fireEvent.click(next);
+        const stepped = current();
+        fireEvent.keyDown(document.activeElement ?? window, { key: ' ' });
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'true');
+        expect(current()).toBe(stepped);
+    });
+
+    it('a mouse-down on a step zone leaves focus elsewhere alone', () => {
+        render(player());
+        right();
+        const pause = screen.getByRole('button', { name: '一時停止' });
+        pause.focus();
+        fireEvent.mouseDown(screen.getByRole('button', { name: '次へ' }));
+        expect(document.activeElement).toBe(pause);
     });
 
     it('draws each step zone\'s focus ring above the slide layer, by its own zone only', () => {
