@@ -145,6 +145,8 @@ ONLY_NAME_FILLER: re.Pattern[str] = re.compile(
     r"(ねぇ|ねえ|ねー|ねね|ね|おーい|おい|ー|っ|よ|や|な|あ|の)+"
 )
 URL: re.Pattern[str] = re.compile(r"https?://|www\.")
+# One kana or kanji character (a phrase needs three besides the name).
+KANA_KANJI: re.Pattern[str] = re.compile(r"[぀-ヿ㐀-鿿]")
 
 # Weight of each ``CARE_TOPICS`` key when scoring a reminder (keys match).
 CARE_WEIGHTS: dict[str, float] = {

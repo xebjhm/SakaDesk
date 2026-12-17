@@ -446,6 +446,7 @@ PHRASE_STOP = r"https?://|ご覧ください|ありがとうございました|�
 NAME_SUFFIX = r"%%%(?:さん|ちゃん|くん)?"
 ONLY_NAME_FILLER = r"(ねぇ|ねえ|ねー|ねね|ね|おーい|おい|ー|っ|よ|や|な|あ|の)+"
 URL       = r"https?://|www\."
+KANA_KANJI = r"[぀-ヿ㐀-鿿]"   # signature phrases: kana / kanji besides the name
 CARE_WEIGHTS = {"umbrella": 3.0, "water": 3.0, "warm": 2.5, "monday": 2.0, "easy": 2.0, "sleep": 1.5, "health": 1.2, "side": 1.0}
 SYSTEM_LINE = "入室しました"   # the room-entry system message, never her words
 ```
