@@ -826,7 +826,8 @@
     "displaySample": "留住每一条消息",
     "loading": "加载状态",
     "playWait": "模拟等待",
-    "postcards": "回忆明信片（示例数据）"
+    "postcards": "回忆明信片（示例数据）",
+    "recapStage": "回顾舞台"
   },
   "letters": {
     "openImage": "打开信件",

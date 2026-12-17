@@ -48,6 +48,8 @@ describe('tailwind-merge registry (UI health H-T8)', () => {
         ['maxHeight', 'max-h', 'max-h'],
         ['blur', 'blur', 'blur'],
         ['backdropBlur', 'backdrop-blur', 'backdrop-blur'],
+        ['letterSpacing', 'tracking', 'tracking'],
+        ['gradientColorStops', 'gradient-from', 'from'],
     ] as const)('registers every %s key', (section, group, prefix) => {
         const keys = keysOf(section);
         expect(keys.length).toBeGreaterThan(0);
