@@ -328,17 +328,35 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         <>
             {!gate && (
                 <>
+                    {/* The step zones sit under the slide layer (z-20), which paints an opaque slide, so
+                        each zone's focus ring is drawn by a sibling above the layer (z-30) that lights
+                        only for its own zone (a named peer). A mouse-down never moves focus to a zone
+                        (Tab still can), so Space after a click pauses instead of pressing the zone. */}
                     <button
                         type="button"
                         aria-label={t('recap.player.prev')}
+                        data-recap-zone="prev"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => go(-1, 'click')}
-                        className="absolute bottom-0 left-0 top-12 z-10 w-1/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                        className="peer/prev absolute bottom-0 left-0 top-12 z-10 w-1/3 focus-visible:outline-none"
+                    />
+                    <span
+                        aria-hidden="true"
+                        data-testid="recap-zone-ring-prev"
+                        className="pointer-events-none absolute bottom-0 left-0 top-12 z-30 w-1/3 ring-inset ring-accent peer-focus-visible/prev:ring-2"
                     />
                     <button
                         type="button"
                         aria-label={t('recap.player.next')}
+                        data-recap-zone="next"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => go(1, 'click')}
-                        className="absolute bottom-0 right-0 top-12 z-10 w-2/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                        className="peer/next absolute bottom-0 right-0 top-12 z-10 w-2/3 focus-visible:outline-none"
+                    />
+                    <span
+                        aria-hidden="true"
+                        data-testid="recap-zone-ring-next"
+                        className="pointer-events-none absolute bottom-0 right-0 top-12 z-30 w-2/3 ring-inset ring-accent peer-focus-visible/next:ring-2"
                     />
                 </>
             )}

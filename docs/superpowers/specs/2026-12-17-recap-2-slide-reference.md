@@ -1205,7 +1205,7 @@ on loop; there is no timer and no progress bar on the cover. Each other frame dr
 | l.259–260 wrapper `p-6` | | keep `Atmosphere`; stage centred |
 | l.268 stage | `aspect-[9/16] h-full max-w-full rounded-xl bg-aurora shadow-sheet` | 16:10 fit box (C.3) |
 | l.273–289 slide layer `pointer-events-none absolute inset-0 z-20` | | inside the scaled 1280 × 800 layer; interactive children opt in with `pointer-events-auto` |
-| l.290–301 zones `top-12 z-10 w-1/3 / w-2/3` | | unchanged; hidden on the cover (cover has only ▶) |
+| l.290–301 zones `top-12 z-10 w-1/3 / w-2/3` | | unchanged; hidden on the cover (cover has only ▶). As built (final round): the focus ring is a `z-30` `pointer-events-none` sibling (named `peer`), above the opaque slide layer; a mouse-down never focuses a zone, so Space after a click pauses |
 | l.302–331 progress + IconButtons `z-30`; `Segment` l.50–75 | segment per slide | segments for `slides.slice(1)`; hidden on cover; restyle to A.5 (3 px track, 6 gap, `top 22`, inset 40, white variant on dark slides) — the bar becomes part of the scaled layer or keeps its own layer with the same geometry ×scale |
 | `slideRegistry.ts` `SlideEntry` l.18–23 | `{component, waitsForMedia?}` | add `durationMs: number \| ((data) => number)`, `dark?: boolean` (segment colour), `gate?: true` (cover) |
 | `SLIDE_REGISTRY` l.40–54 | `s01…s13` | `cover, first_words, her_day, year_map, months, you, reminders, for_you, voice (waitsForMedia), letter, stars, sentence` |
