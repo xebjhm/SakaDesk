@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import structlog.testing
 
 from backend.services.memories.faces import identity as idn
 from backend.services.memories.faces.store import (
@@ -64,21 +65,9 @@ def test_reference_is_the_dense_cluster():
     assert float(ref @ HER_DIR) > 0.95
 
 
-def test_identity_needs_ten_faces_and_prefers_solo_photos():
-    few = idn.identity_for([row([sf(emb=her(i))]) for i in range(9)], RAW)
-    assert not few.known and few.faces == 9 and few.mode == "raw"
-    # five solo photos of her, plus group photos dominated by someone else
-    rows = [row([sf(emb=her(i))]) for i in range(5)]
-    rows += [
-        row(
-            [sf(emb=unit_vec(400 + i, near=OTHER_DIR, noise=0.04)), sf(emb=her(50 + i))]
-        )
-        for i in range(4)
-    ]
-    ident = idn.identity_for(rows, RAW)
-    assert ident.known and ident.faces == 13
-    assert float(ident.ref @ HER_DIR) > 0.95
-    assert (ident.her_min, ident.her_sure) == (idn.HER_RAW, None)
+def test_identity_modes_and_thresholds_are_the_spec_ones():
+    ident = known_raw()
+    assert (ident.mode, ident.her_min, ident.her_sure) == ("raw", idn.HER_RAW, None)
     centred = idn.Identity(idn.Background(np.zeros(128), True, 60, 3), ident.ref, 13)
     assert (centred.mode, centred.her_min, centred.her_sure) == (
         "centred",
@@ -231,3 +220,344 @@ def test_inputs_are_never_written_and_results_repeat():
     before = E.copy()
     idn.reference(E)
     assert np.array_equal(E, before)
+
+
+# ---------------------------------------------------------------- helpers
+
+CENTRED = idn.Background(np.zeros(128), True, 60, 3)  # mu = 0: projection = unit
+
+
+def at_sim(ref: np.ndarray, s: float, seed: int = 1) -> np.ndarray:
+    """A float32 unit vector whose similarity to ``ref`` is ``s`` (to ~1e-7)."""
+    o = np.random.default_rng(seed).normal(size=ref.shape[0])
+    o = o - float(o @ ref) * ref
+    o /= np.linalg.norm(o)
+    return (s * ref + np.sqrt(1 - s * s) * o).astype(np.float32)
+
+
+def solo_rows(n: int, start: int = 0) -> list[PhotoRow]:
+    return [row([sf(emb=her(start + i))], name=f"s{start + i}.jpg") for i in range(n)]
+
+
+def group_rows(sizes: list[int], seed: int = 600) -> list[PhotoRow]:
+    out = []
+    for k, size in enumerate(sizes):
+        faces = [sf(emb=unit_vec(seed + 10 * k + j)) for j in range(size)]
+        out.append(row(faces, name=f"g{k}.jpg"))
+    return out
+
+
+def ref_pool(nh: int, noh: float, no: int, noo: float, base: int) -> np.ndarray:
+    e = [unit_vec(base + i, near=HER_DIR, noise=noh) for i in range(nh)]
+    e += [unit_vec(base + 50 + i, near=OTHER_DIR, noise=noo) for i in range(no)]
+    return idn.project(np.stack(e), RAW)
+
+
+def old_reference(E: np.ndarray) -> np.ndarray:
+    """The reference as it was computed before the review (same maths, inline)."""
+    S = E @ E.T
+    off = S[~np.eye(len(E), dtype=bool)]
+    thr = np.quantile(off, 0.6)
+    seed = int(np.argmax((S >= thr).sum(axis=1)))
+    ref = idn.unit(E[S[seed] >= thr].mean(axis=0))
+    for _ in range(5):
+        sims = E @ ref
+        ref = idn.unit(E[sims >= np.quantile(sims, 0.3)].mean(axis=0))
+    return ref
+
+
+# ------------------------------------------------- I-2: solo photos only
+
+
+def test_the_reference_comes_from_one_face_photos_only():
+    # four solo photos and many group faces: unknown, whoever the groups show
+    four = idn.identity_for(solo_rows(4) + group_rows([3, 3, 3, 3]), RAW)
+    assert not four.known and four.faces == 16
+    # five solo photos: known, and the group faces play no part in the reference
+    a = idn.identity_for(solo_rows(5) + group_rows([3, 3, 3, 3], seed=600), RAW)
+    b = idn.identity_for(solo_rows(5) + group_rows([3, 3, 3, 3], seed=900), RAW)
+    assert a.known and a.faces == 17 and float(a.ref @ HER_DIR) > 0.95
+    assert np.array_equal(a.ref, b.ref)
+    solo_only = idn.identity_for(solo_rows(5), RAW)  # ten faces are needed in all
+    assert not solo_only.known and solo_only.faces == 5
+
+
+def test_a_room_with_enough_solo_photos_keeps_the_reference_it_had():
+    rows = solo_rows(7) + group_rows([2, 3])
+    ident = idn.identity_for(rows, RAW)
+    solo = np.stack([r.faces[0].emb for r in rows if len(r.faces) == 1])
+    assert np.array_equal(ident.ref, old_reference(idn.project(solo, RAW)))
+
+
+def test_her_at_a_third_of_the_faces_is_unknown_not_the_companion():
+    companion = [unit_vec(700 + i, near=OTHER_DIR, noise=0.04) for i in range(8)]
+    rows = solo_rows(4)  # her alone four times
+    rows += [  # then pairs: the companion twice as often as her
+        row([sf(emb=companion[i]), sf(emb=her(40 + i))], name=f"d{i}.jpg")
+        for i in range(8)
+    ]
+    ident = idn.identity_for(rows, RAW)
+    assert ident.faces == 20 and not ident.known
+    info = idn.face_info(rows[5], ident)
+    assert info.her is None and info.her_box is None
+
+
+@pytest.mark.parametrize("a_first", [True, False])
+def test_two_people_alone_equally_often_the_earlier_cluster_wins(a_first):
+    a = [unit_vec(i, near=HER_DIR, noise=0.04) for i in range(6)]
+    b = [unit_vec(50 + i, near=OTHER_DIR, noise=0.04) for i in range(6)]
+    order = [*a, *b] if a_first else [*b, *a]
+    rows = [row([sf(emb=f)], name=f"{i}.jpg") for i, f in enumerate(order)]
+    ident = idn.identity_for(rows, RAW)
+    first = HER_DIR if a_first else OTHER_DIR
+    second = OTHER_DIR if a_first else HER_DIR
+    assert float(ident.ref @ first) > 0.9 and float(ident.ref @ second) < 0.35
+
+
+@pytest.mark.parametrize(
+    ("solo", "groups", "known"),
+    [
+        (5, [2, 2], False),  # 9 faces: one short of REF_MIN_FACES
+        (5, [2, 3], True),  # exactly 10 faces
+        (4, [3, 3, 3], False),  # plenty of faces, one solo photo short
+        (5, [3, 3, 3], True),  # exactly REF_MIN_SOLO
+    ],
+)
+def test_reference_minimums(solo, groups, known):
+    assert idn.identity_for(solo_rows(solo) + group_rows(groups), RAW).known is known
+
+
+# ------------------------------------------- I-3: every threshold, both sides
+
+
+def _photo(info):
+    from datetime import date, datetime, timezone
+
+    from backend.services.memories.recap_photos import Photo
+
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return Photo(
+        ("room", 1), date(2026, 1, 1), when, "p.jpg", False, 0, 1000, 800, info
+    )
+
+
+def _identity_term(ident, s):
+    from backend.services.memories.recap_photos import base_score, quality
+
+    info = idn.face_info(row([sf(emb=at_sim(HER_DIR, s))]), ident)
+    p = _photo(info)
+    return info, base_score(p) - quality(p)
+
+
+@pytest.mark.parametrize(
+    ("centred", "s", "box", "term"),
+    [
+        (False, 0.599, False, -9),
+        (False, 0.601, True, 0),
+        (False, 0.99, True, 0),  # raw mode has no "clearly her"
+        (True, 0.299, False, -9),
+        (True, 0.301, True, 0),
+        (True, 0.449, True, 0),
+        (True, 0.451, True, 3),
+    ],
+)
+def test_her_thresholds_at_their_boundaries(centred, s, box, term):
+    bg = CENTRED if centred else RAW
+    ident = idn.Identity(bg, HER_DIR.astype(np.float64), 13)
+    info, got = _identity_term(ident, s)
+    assert (info.her_box is not None) is box and got == term
+    assert info.her == pytest.approx(s, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("per_room", "centred"),
+    [
+        ({"a": 20, "b": 20}, False),  # two full rooms
+        ({"a": 20, "b": 20, "c": 20}, True),  # three
+        ({"a": 20, "b": 20, "c": 19}, False),  # the third one face short
+    ],
+)
+def test_centred_mode_boundaries(per_room, centred):
+    emb = np.stack([unit_vec(i) for i in range(60)])
+    assert idn.background(emb, per_room).centred is centred
+
+
+@pytest.mark.parametrize(
+    ("name", "values", "args"),
+    [
+        ("REF_SEED_QUANTILE", (0.5, 0.7), (6, 0.04, 6, 0.04, 300)),
+        ("REF_KEEP_QUANTILE", (0.2, 0.4), (6, 0.04, 3, 0.04, 0)),
+        ("REF_ROUNDS", (0, 4), (10, 0.12, 10, 0.04, 700)),
+    ],
+)
+def test_reference_constants_each_change_the_reference(name, values, args, monkeypatch):
+    E = ref_pool(*args)
+    base = idn.reference(E)
+    for v in values:
+        with monkeypatch.context() as m:
+            m.setattr(idn, name, v)
+            assert not np.array_equal(idn.reference(E), base), (name, v)
+
+
+@pytest.mark.parametrize(
+    ("x", "inside"),
+    [(-19.9, True), (-20.1, False), (919.9, True), (920.1, False)],
+)
+def test_inside_tolerance_boundaries_horizontally(x, inside):
+    ident = idn.Identity(RAW, None, 0)
+    info = idn.face_info(row([sf(x, 0, 100, 100, emb=her(1))]), ident)
+    assert info.main_inside is inside
+
+
+@pytest.mark.parametrize(
+    ("y", "inside"),
+    [(-15.9, True), (-16.1, False), (715.9, True), (716.1, False)],
+)
+def test_inside_tolerance_boundaries_vertically(y, inside):
+    ident = idn.Identity(RAW, None, 0)  # 2 % of 800 = 16 px; the box is 100 high
+    info = idn.face_info(row([sf(0, y, 100, 100, emb=her(1))]), ident)
+    assert info.main_inside is inside
+
+
+@pytest.mark.parametrize(
+    ("n_faced", "n_her", "voted"),
+    [
+        (2, 1, False),  # one face frame short of VOTE_MIN_FRAMES (50 % her)
+        (3, 2, True),  # exactly VOTE_MIN_FRAMES
+        (20, 7, True),  # exactly VOTE_SHARE (35 %)
+        (20, 6, False),  # 30 %
+    ],
+)
+def test_vote_boundaries(n_faced, n_her, voted):
+    fr = frames([True] * n_faced, stranger_at=set(range(n_her, n_faced)))
+    v = idn.video_verdict(vrow(fr), known_raw())
+    assert v.voted is voted
+    assert v.her_frames == (n_faced if voted else n_her)
+
+
+@pytest.mark.parametrize(("n", "expected"), [(3, 0.0), (4, 2 / 6)])
+def test_run_min_boundary(n, expected):
+    v = idn.video_verdict(vrow(frames([True] * n)), known_raw())
+    assert v.score == pytest.approx(expected, abs=1e-4)
+
+
+@pytest.mark.parametrize(("n", "seconds"), [(11, 5.5), (12, 6.0), (13, 6.0)])
+def test_run_max_boundary(n, seconds):
+    v = idn.video_verdict(vrow(frames([True] * n)), known_raw())
+    assert v.end - v.start == pytest.approx(seconds)
+    assert v.score == pytest.approx(seconds / 6, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("side", "size"),
+    [(79, 0.6), (81, 1.0), (236, 1.0), (237, 0.6), (282, 0.6), (283, 0.3)],
+)
+def test_size_boundaries(side, size):
+    # 400 x 400 frame: 4 % = 80 px, 35 % = 236.7 px, 50 % = 282.8 px (square sides)
+    fr = frames([True] * 8, box=(0.0, 0.0, float(side), float(side)))
+    v = idn.video_verdict(vrow(fr), known_raw())
+    assert v.score == pytest.approx(4 / 6 * size, abs=1e-4)
+
+
+# ------------------------------------------------ I-1: not a number
+
+
+def _nan_face(seed=5) -> StoredFace:
+    e = unit_vec(seed).copy()
+    e[3] = np.nan
+    return sf(emb=e)
+
+
+def test_a_nan_row_in_the_background_is_dropped_and_logged():
+    emb = np.stack([unit_vec(i) for i in range(60)]).astype(np.float32)
+    emb[7, 0] = np.nan
+    with structlog.testing.capture_logs() as logs:
+        bg = idn.background(emb, {"a": 20, "b": 20, "c": 20})
+    assert bg.centred and bg.faces == 59 and np.isfinite(bg.mu).all()
+    assert np.allclose(bg.mu, np.delete(emb, 7, axis=0).mean(axis=0))
+    assert logs == [
+        {
+            "event": "faces.identity_skipped",
+            "log_level": "warning",
+            "where": "background",
+            "rows": 1,
+        }
+    ]
+    emb[:] = np.inf
+    gone = idn.background(emb, {})
+    assert gone.mu is None and gone.faces == 0 and not gone.centred
+
+
+def test_a_nan_face_in_her_pool_is_dropped_and_logged():
+    rows = solo_rows(12) + [row([_nan_face()], name="bad.jpg")]
+    with structlog.testing.capture_logs() as logs:
+        ident = idn.identity_for(rows, RAW)
+    assert ident.known and ident.faces == 12 and np.isfinite(ident.ref).all()
+    assert float(ident.ref @ HER_DIR) > 0.95
+    assert logs == [
+        {
+            "event": "faces.identity_skipped",
+            "log_level": "warning",
+            "where": "reference",
+            "rows": 1,
+        }
+    ]
+    # a NaN face does not make the photo a solo photo
+    pair = row([_nan_face(), sf(emb=her(90))])
+    mixed = idn.identity_for(solo_rows(5) + [pair] * 5, RAW)
+    assert mixed.faces == 10 and mixed.known
+    assert not idn.identity_for(solo_rows(4) + [pair] * 5, RAW).known
+
+
+def test_a_nan_face_is_never_her_and_never_scored_as_nan():
+    from backend.services.memories.recap_photos import base_score
+
+    ident = known_raw()
+    big_bad = sf(0, 0, 400, 400, emb=_nan_face().emb)
+    both = idn.face_info(row([big_bad, sf(600, 100, 150, 150, emb=her(77))]), ident)
+    assert both.her_box == (600.0, 100.0, 150.0, 150.0) and np.isfinite(both.her)
+    only = idn.face_info(row([_nan_face()]), ident)
+    assert only.her_box is None and np.isfinite(only.her) and only.her < idn.HER_RAW
+    assert np.isfinite(base_score(_photo(only)))
+    assert list(ident.sims([_nan_face()])) == [-1.0]
+    bad = tuple(StoredFrame(i * 0.5, 1, _nan_face()) for i in range(8))
+    v = idn.video_verdict(vrow(bad), known_raw())
+    assert not v.voted and v.her_frames == 0 and v.score == 0.0
+
+
+def test_a_reference_that_is_not_finite_means_unknown(monkeypatch):
+    monkeypatch.setattr(idn, "reference", lambda E: np.full(E.shape[1], np.nan))
+    assert not idn.identity_for(solo_rows(12), RAW).known
+
+
+# --------------------------------------- M-1 / M-2: a run is in seconds
+
+
+def timed(times, *, n=1):
+    box = (150.0, 100.0, 100.0, 100.0)
+    return tuple(
+        StoredFrame(t, n, StoredFace(box, 0.9, her(500 + i)))
+        for i, t in enumerate(times)
+    )
+
+
+def test_a_gap_in_the_samples_breaks_the_run():
+    v = idn.video_verdict(vrow(timed([0.0, 0.5, 3.0, 3.5])), known_raw())
+    assert v.score == 0.0  # two runs of 1.0 s, not one of 2.0 s
+
+
+def test_frames_out_of_order_give_the_same_verdict():
+    ts = [i * 0.5 for i in range(8)]
+    ordered = idn.video_verdict(vrow(timed(ts)), known_raw())
+    shuffled = idn.video_verdict(vrow(timed(ts[::-1])), known_raw())
+    assert (ordered.start, ordered.end) == (0.0, 4.0)
+    assert ordered.score == pytest.approx(4 / 6, abs=1e-4)
+    assert (shuffled.start, shuffled.end) == (ordered.start, ordered.end)
+
+
+def test_a_25_fps_step_is_still_one_run_and_end_stays_in_the_clip():
+    v = idn.video_verdict(vrow(timed([i * 0.48 for i in range(5)])), known_raw())
+    # 1.92 s between the first and last frame, plus one step
+    assert v.score > 0 and (v.start, v.end) == (0.0, 2.42)
+    assert v.end <= 4 * 0.48 + idn.FRAME_STEP_S
+    assert idn.RUN_GAP_S == 1.5 * idn.FRAME_STEP_S

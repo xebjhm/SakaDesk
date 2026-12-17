@@ -1,41 +1,57 @@
-"""Is it her, and where is her face (spec §6.2, §6.4). Numpy only; logs nothing.
+"""Is it her, and where is her face (spec §6.2, §6.4). Numpy only.
 
 - **Background** (:func:`background`): ``μ`` = the mean embedding of every
-  counted face in the store. **Centred mode** when at least
+  counted photo face in the store. **Centred mode** when at least
   :data:`CENTRED_MIN_ROOMS` rooms hold at least :data:`CENTRED_MIN_FACES`
   counted faces each: embeddings become ``normalise(e − μ)``; "her" at
   similarity ≥ :data:`HER_CENTRED`, "clearly her" ≥ :data:`HER_SURE_CENTRED`.
   **Raw mode** otherwise (``μ`` would be her own face): no centring, "her"
   ≥ :data:`HER_RAW`, no "clearly her".
-- **Her reference** (:func:`identity_for`, :func:`reference`): from the
-  counted faces of her pool photos. The faces of photos with exactly one
-  counted face when there are at least :data:`REF_MIN_SOLO` of them, else
-  every counted face. Pairwise similarities are thresholded at their 0.6
+- **Her reference** (:func:`identity_for`, :func:`reference`): built only
+  from the faces of her pool's photos that show exactly one counted face.
+  No reference is built from group photos: it can settle on a companion who
+  recurs in them. Pairwise similarities are thresholded at their 0.6
   quantile; the seed is the face with most neighbours above it; then the
   mean of its neighbours, then five rounds keeping the faces above the 0.3
-  quantile of similarity to the mean. Fewer than :data:`REF_MIN_FACES`
-  counted faces: identity unknown (``ref`` is ``None``).
+  quantile of similarity to the mean. Fewer than :data:`REF_MIN_SOLO` such
+  photos, or fewer than :data:`REF_MIN_FACES` counted faces in the pool in
+  all: identity unknown (``ref`` is ``None``). The limit that remains: when
+  another person is alone in as many of her one-face photos as she is, the
+  two cannot be told apart and the cluster that comes first in the order of
+  the rows is taken.
 - **Per photo** (:func:`face_info`): ``her`` = similarity of the largest
   counted face; when any face reaches the mode's threshold, that face is the
   **her-box** and ``her`` = the best similarity. "Fully inside" allows
   :data:`INSIDE_TOLERANCE` of the image on each side.
 - **Per video** (:func:`video_verdict`): the largest face of each sampled
-  frame. With at least :data:`VOTE_MIN_FRAMES` face frames of which at least
-  :data:`VOTE_SHARE` are her, every face frame counts as her. ``run`` = the
-  longest unbroken stretch of her frames (:data:`FRAME_STEP_S` each).
-  ``score = 0`` below :data:`RUN_MIN_S`, else ``min(run, 6) / 6 × (0.5 +
-  0.5 × share of her frames among all sampled frames) × size × (0.7 + 0.3 ×
-  share of single-face frames in the run)``. Size is 1.0 when the face's
-  mean share of the frame over the run is within 4–35 %, 0.6 up to 50 %,
-  else 0.3. ``focus`` = the mean face centre of the run in fractions of the
-  frame.
+  frame, the frames taken in ascending time. With at least
+  :data:`VOTE_MIN_FRAMES` face frames of which at least :data:`VOTE_SHARE`
+  are her, every face frame counts as her. ``run`` = the longest unbroken
+  stretch of her frames: two her frames belong to one run only when the
+  later is at most :data:`RUN_GAP_S` after the earlier, and a run lasts from
+  its first frame to its last plus one :data:`FRAME_STEP_S`. ``score = 0``
+  below :data:`RUN_MIN_S`, else ``min(run, 6) / 6 × (0.5 + 0.5 × share of
+  her frames among all sampled frames) × size × (0.7 + 0.3 × share of
+  single-face frames in the run)``. Size is 1.0 when the face's mean share
+  of the frame over the run is within 4–35 %, 0.6 below 4 % or from 35 to
+  50 %, 0.3 above. ``focus`` = the mean face centre of the run in fractions
+  of the frame.
+- **Not a number.** An embedding that is not finite (a damaged row) never
+  reaches a mean, a quantile or a score: :func:`background` and
+  :func:`identity_for` drop such rows and leave one warning
+  ``faces.identity_skipped`` (``where`` and a row count, nothing else); a
+  face whose embedding gives no finite similarity is "not her" (similarity
+  −1.0, so it is never a her-box); a reference that is not finite means
+  identity unknown.
 - **Ties and order.** Nothing here reads a clock or a random number, and
   nothing writes into its inputs. Means and quantiles run in float64 over
-  the rows in the order given. A tie goes to the lowest index: the seed of
-  the reference, the largest face of a photo (equal areas) and her best
-  face (equal similarities) are the first such face, and of two equally
-  long runs of her frames the earlier one wins. Frames are read in the
-  order the store gives them (earliest first).
+  the rows in the order given, so the same pool gives the same answer on
+  every run on one machine (matrix products may differ in the last bits on
+  another CPU). A tie goes to the lowest index: the seed of the reference,
+  the largest face of a photo (equal areas) and her best face (equal
+  similarities) are the first such face, and of two equally long runs of her
+  frames the earlier one wins. Frames are put in ascending ``t`` first (a
+  stable sort).
 """
 
 from __future__ import annotations
@@ -44,9 +60,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+import structlog
 
 from backend.services.memories.faces.store import PhotoRow, StoredFace, VideoRow
 from backend.services.memories.recap_photos import FaceInfo
+
+logger = structlog.get_logger(__name__)
 
 HER_CENTRED = 0.30
 HER_SURE_CENTRED = 0.45
@@ -60,6 +79,7 @@ REF_KEEP_QUANTILE = 0.3
 REF_ROUNDS = 5
 INSIDE_TOLERANCE = 0.02
 FRAME_STEP_S = 0.5
+RUN_GAP_S = 0.75  # 1.5 steps: the longest gap inside one run of her frames
 VOTE_MIN_FRAMES = 3
 VOTE_SHARE = 0.35
 RUN_MIN_S = 2.0
@@ -76,21 +96,40 @@ def unit(E: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Background:
-    mu: np.ndarray | None
-    centred: bool
-    faces: int
+    """The store-wide background: ``mu`` (None without a face) and the mode."""
+
+    mu: np.ndarray | None  # mean embedding of the finite counted photo faces
+    centred: bool  # centred mode (True) or raw mode (False)
+    faces: int  # finite counted photo faces behind ``mu``
     rooms: int  # rooms with at least CENTRED_MIN_FACES counted faces
 
 
+def _skipped(where: str, rows: int) -> None:
+    logger.warning("faces.identity_skipped", where=where, rows=rows)
+
+
 def background(emb: np.ndarray, per_room: Mapping[object, int]) -> Background:
+    """``μ`` and the mode from every counted photo face (``emb``) and the per-room counts.
+
+    Rows that are not finite are dropped (one ``faces.identity_skipped``
+    warning with their count). Centred mode needs ``CENTRED_MIN_ROOMS`` rooms
+    holding at least ``CENTRED_MIN_FACES`` counted faces each in ``per_room``.
+    """
     rooms = sum(1 for n in per_room.values() if n >= CENTRED_MIN_FACES)
     if len(emb) == 0:
         return Background(None, False, 0, rooms)
-    mu = np.asarray(emb, dtype=np.float64).mean(axis=0)
-    return Background(mu, rooms >= CENTRED_MIN_ROOMS, len(emb), rooms)
+    emb = np.asarray(emb, dtype=np.float64)
+    good = np.isfinite(emb).all(axis=1)
+    if not good.all():
+        _skipped("background", int((~good).sum()))
+        emb = emb[good]
+    if len(emb) == 0:
+        return Background(None, False, 0, rooms)
+    return Background(emb.mean(axis=0), rooms >= CENTRED_MIN_ROOMS, len(emb), rooms)
 
 
 def project(E: np.ndarray, bg: Background) -> np.ndarray:
+    """Rows of ``E`` as unit float64 vectors, centred on ``μ`` in centred mode."""
     E2 = np.atleast_2d(np.asarray(E, dtype=np.float64))
     if bg.centred and bg.mu is not None:
         return unit(E2 - bg.mu)
@@ -98,56 +137,85 @@ def project(E: np.ndarray, bg: Background) -> np.ndarray:
 
 
 def reference(E: np.ndarray) -> np.ndarray:
-    """Her reference vector from unit rows E (the densest cluster; ties: lowest index)."""
+    """Her reference vector from unit rows ``E`` (the densest cluster; ties: lowest index)."""
+    E = np.asarray(E, dtype=np.float64)
     S = E @ E.T
     off = S[~np.eye(len(E), dtype=bool)]
-    thr = np.quantile(off, REF_SEED_QUANTILE)
+    thr = np.quantile(off, REF_SEED_QUANTILE, method="linear")
     seed = int(np.argmax((S >= thr).sum(axis=1)))
     ref = unit(E[S[seed] >= thr].mean(axis=0))
     for _ in range(REF_ROUNDS):
         sims = E @ ref
-        ref = unit(E[sims >= np.quantile(sims, REF_KEEP_QUANTILE)].mean(axis=0))
+        keep = sims >= np.quantile(sims, REF_KEEP_QUANTILE, method="linear")
+        ref = unit(E[keep].mean(axis=0))
     return ref
 
 
 @dataclass(frozen=True)
 class Identity:
+    """Who "she" is for one room: the background and her reference vector."""
+
     bg: Background
-    ref: np.ndarray | None
-    faces: int  # counted faces in her pool
+    ref: np.ndarray | None  # unit vector, None when identity is unknown
+    faces: int  # finite counted faces in her pool
 
     @property
     def mode(self) -> str:
+        """``"centred"`` or ``"raw"``."""
         return "centred" if self.bg.centred else "raw"
 
     @property
     def known(self) -> bool:
+        """Whether a reference exists."""
         return self.ref is not None
 
     @property
     def her_min(self) -> float:
+        """Similarity from which a face is her, in this mode."""
         return HER_CENTRED if self.bg.centred else HER_RAW
 
     @property
     def her_sure(self) -> float | None:
+        """Similarity from which a face is clearly her (``None`` in raw mode)."""
         return HER_SURE_CENTRED if self.bg.centred else None
 
     def sims(self, faces: Sequence[StoredFace]) -> np.ndarray:
+        """Similarity of each face to her reference; −1.0 where it is not finite."""
         if self.ref is None:
             raise ValueError("identity unknown")
-        sims: np.ndarray = project(np.stack([f.emb for f in faces]), self.bg) @ self.ref
-        return sims
+        with np.errstate(all="ignore"):
+            raw: np.ndarray = (
+                project(np.stack([f.emb for f in faces]), self.bg) @ self.ref
+            )
+        return np.where(np.isfinite(raw), raw, -1.0)
 
 
 def identity_for(rows: Sequence[PhotoRow], bg: Background) -> Identity:
-    every = [f for r in rows for f in r.faces]
-    if len(every) < REF_MIN_FACES:
-        return Identity(bg, None, len(every))
-    solo = [r.faces[0] for r in rows if len(r.faces) == 1]
-    chosen = solo if len(solo) >= REF_MIN_SOLO else every
-    return Identity(
-        bg, reference(project(np.stack([f.emb for f in chosen]), bg)), len(every)
-    )
+    """Her identity from the photos of her pool.
+
+    The reference comes only from photos with exactly one counted face. It
+    exists when there are at least ``REF_MIN_SOLO`` of them and at least
+    ``REF_MIN_FACES`` counted faces in all. Faces whose embedding is not
+    finite are dropped (one ``faces.identity_skipped`` warning with their
+    count) and a photo with such a face is not a one-face photo.
+    """
+    total = 0
+    dropped = 0
+    solo: list[StoredFace] = []
+    for r in rows:
+        good = [f for f in r.faces if np.isfinite(f.emb).all()]
+        total += len(good)
+        dropped += len(r.faces) - len(good)
+        if len(r.faces) == 1 and good:
+            solo.append(good[0])
+    if dropped:
+        _skipped("reference", dropped)
+    if total < REF_MIN_FACES or len(solo) < REF_MIN_SOLO:
+        return Identity(bg, None, total)
+    ref = reference(project(np.stack([f.emb for f in solo]), bg))
+    if not np.isfinite(ref).all():
+        return Identity(bg, None, total)
+    return Identity(bg, ref, total)
 
 
 def _area(f: StoredFace) -> float:
@@ -206,26 +274,36 @@ def face_info(row: PhotoRow, ident: Identity) -> FaceInfo | None:
 
 @dataclass(frozen=True)
 class VideoVerdict:
-    score: float
-    start: float
-    end: float
-    focus: tuple[float, float] | None
-    frames: int
-    her_frames: int
-    voted: bool
+    """The §6.4 verdict of one video."""
+
+    score: float  # 0-1, rounded to 4 places; 0 when no run reaches RUN_MIN_S
+    start: float  # seconds of the clip: first frame of the run (0.0 without one)
+    end: float  # seconds of the clip: start + the run, at most RUN_MAX_S long
+    focus: (
+        tuple[float, float] | None
+    )  # mean face centre of the run, fractions of the frame
+    frames: int  # sampled frames
+    her_frames: int  # frames counted as her (every face frame after a vote)
+    voted: bool  # whether the vote counted every face frame as her
 
 
-def _longest(flags: Sequence[bool]) -> tuple[int, int]:
-    """(start, length) of the longest run of true flags; the earliest of equal runs."""
+def _longest(times: Sequence[float], flags: Sequence[bool]) -> tuple[int, int]:
+    """``(start, length)`` in frames of the longest run of true flags.
+
+    Two frames are in one run only when the later is at most ``RUN_GAP_S``
+    after the earlier. Of equal runs the earliest is returned.
+    """
     best = (0, 0)
     cur: int | None = None
-    for i, ok in enumerate([*flags, False]):
-        if ok and cur is None:
-            cur = i
-        elif not ok and cur is not None:
+    for i in range(len(flags)):
+        if cur is not None and (not flags[i] or times[i] - times[i - 1] > RUN_GAP_S):
             if i - cur > best[1]:
                 best = (cur, i - cur)
             cur = None
+        if flags[i] and cur is None:
+            cur = i
+    if cur is not None and len(flags) - cur > best[1]:
+        best = (cur, len(flags) - cur)
     return best
 
 
@@ -233,7 +311,9 @@ def video_verdict(row: VideoRow, ident: Identity) -> VideoVerdict | None:
     """§6.4 verdict of one video; ``None`` without frames or without a known identity."""
     if not row.frames or not ident.known:
         return None
-    frames = row.frames
+    frames = sorted(
+        row.frames, key=lambda f: f.t
+    )  # stable: equal times keep their order
     faced_idx = [i for i, f in enumerate(frames) if f.face is not None]
     her = [False] * len(frames)
     if faced_idx:
@@ -245,8 +325,8 @@ def video_verdict(row: VideoRow, ident: Identity) -> VideoVerdict | None:
     )
     if voted:
         her = [f.face is not None for f in frames]
-    a, n = _longest(her)
-    run_s = n * FRAME_STEP_S
+    a, n = _longest([f.t for f in frames], her)
+    run_s = frames[a + n - 1].t - frames[a].t + FRAME_STEP_S if n else 0.0
     if run_s < RUN_MIN_S:
         return VideoVerdict(0.0, 0.0, 0.0, None, len(frames), sum(her), voted)
     run = [f.face for f in frames[a : a + n] if f.face is not None]
@@ -257,7 +337,7 @@ def video_verdict(row: VideoRow, ident: Identity) -> VideoVerdict | None:
         1.0
         if SIZE_GOOD[0] <= ratio <= SIZE_GOOD[1]
         else 0.6
-        if ratio <= SIZE_OK_MAX
+        if ratio < SIZE_GOOD[0] or ratio <= SIZE_OK_MAX
         else 0.3
     )
     share = sum(her) / len(frames)
