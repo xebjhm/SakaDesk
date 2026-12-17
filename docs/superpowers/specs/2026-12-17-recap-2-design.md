@@ -48,7 +48,7 @@ Binding principles (in addition to §1 of the Memories spec):
 **Period.** All dates are JST.
 
 - `start = max(Jan 1, subscription_start)`; if her first non-promo message in the year is earlier, or more than 21 days later, `start` = the date of that first message. (A lapse at the start of the year is not her silence.)
-- `end` = the date of her last message in the window. `ended` = today − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended and "this recap keeps growing until Dec 31" otherwise.
+- `end` = the date of her last message in the window. `ended` = min(today, Dec 31 of the year) − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended and "this recap keeps growing until Dec 31" otherwise.
 
 **Unsubscribed days.** A day without a message is either her silence or a day the fan was not subscribed, and only the first is hers. The app tells them apart in three ways, in this order.
 

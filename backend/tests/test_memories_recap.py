@@ -295,19 +295,6 @@ def test_phase_flags(when, phase):
         assert recap.phase_flags(2026, datetime.now(timezone.utc)) == phase
 
 
-def test_recap_window():
-    start, end = recap.recap_window(2026, PARTIAL, "2026-03-05")
-    assert start == datetime(2026, 3, 5, tzinfo=JST) and end == PARTIAL
-    start, end = recap.recap_window(2026, FINAL, None)
-    assert start == datetime(2026, 1, 1, tzinfo=JST)
-    assert end == datetime(2026, 12, 31, 23, 59, 59, tzinfo=JST)
-    assert recap.recap_window(2026, FINAL, "not-a-date")[0] == datetime(
-        2026, 1, 1, tzinfo=JST
-    )
-    start, end = recap.recap_window(2026, PARTIAL, "2027-02-01")
-    assert start > end  # empty
-
-
 def _metrics(**vals):
     base = dict.fromkeys(recap.TITLE_ORDER, 0)
     base["first"] = None
@@ -903,7 +890,7 @@ def test_streak_inputs_and_period(svc):
         birthday=None,
         graduated=False,
     )
-    si = recap_inputs.streak_inputs(svc, summary)
+    si = recap_inputs.streak_inputs(recap_inputs.load_subscriptions(svc), summary)
     assert si.subscription_start is None
     assert si.known_starts == (date(2025, 2, 1), date(2026, 7, 20))
     assert [s.start for s in si.streaks] == [date(2026, 7, 20)]
@@ -1104,7 +1091,8 @@ async def test_recap_years_lists_years_with_a_recap(full):
         SHIZUKU,
         [m(k, f"2024-02-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 13)],
     )
-    # 12 messages in 2023, all before the subscription start: outside W(2023).
+    # 12 messages in 2023, all before the stored subscription start: the
+    # window is not cut by it, so 2023 is a short year on the shelf.
     write_room(
         svc,
         TSUMUGI,
@@ -1119,9 +1107,9 @@ async def test_recap_years_lists_years_with_a_recap(full):
     write_subs(svc, {"34": "2024-07-24", "40": "2024-01-10", "50": "2024-03-01"})
     with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
         years = await recap.recap_years(svc, now=datetime.now(timezone.utc))
-    assert years == [2024, 2026]
+    assert years == [2023, 2024, 2026]
     crumb = next(e for e in logs if e["event"] == "recap.years")
-    assert crumb["count"] == 2
+    assert crumb["count"] == 3
 
 
 @pytest.mark.asyncio
@@ -1353,3 +1341,108 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         pytest.fail(
             "recap v7 contract fixture regenerated: review the diff and commit it"
         )
+
+
+# --- one tier window everywhere (fix round 1) ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_tier_is_the_same_in_the_recap_overview_and_years(svc, monkeypatch):
+    _no_oshi(monkeypatch)
+    # 40 messages in Jan-Mar 2026; the stored start is later than all of them
+    write_room(
+        svc,
+        HIKARI,
+        [
+            m(k, f"2026-{1 + k // 14:02d}-{1 + k % 14:02d} 20:00", chatter(k))
+            for k in range(40)
+        ],
+    )
+    # 12 messages in 2025, all before her stored start
+    write_room(
+        svc,
+        SHIZUKU,
+        [m(k, f"2025-05-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(12)],
+    )
+    write_subs(svc, {"34": "2026-06-01", "40": "2026-01-01"})
+    p = await build(svc, "空野ひかり", PARTIAL)
+    with time_machine.travel(PARTIAL, tick=False):
+        now = datetime.now(timezone.utc)
+        o26 = await recap.build_members_overview(SERVICE, svc, 2026, now=now)
+        o25 = await recap.build_members_overview(SERVICE, svc, 2025, now=now)
+        years = await recap.recap_years(svc, now=now)
+    tiers26 = {x["name"]: x["tier"] for x in o26["members"]}
+    tiers25 = {x["name"]: x["tier"] for x in o25["members"]}
+    assert p["tier"] == tiers26["空野 ひかり"] == "standard"
+    assert tiers25 == {"海辺 しずく": "short"}  # listed although before her start
+    assert years == [2025, 2026]
+
+
+def test_facts_window_edges():
+    def at(i, jst):
+        ts = datetime.strptime(jst, "%Y-%m-%d %H:%M").replace(tzinfo=JST)
+        return (
+            "r",
+            _fact(
+                i,
+                ts.date(),
+                ts=ts.astimezone(timezone.utc),
+                hour=ts.hour,
+                minute=ts.minute,
+            ),
+        )
+
+    tagged = [
+        at(1, "2026-01-01 00:00"),
+        at(2, "2026-12-31 23:59"),
+        at(3, "2027-01-01 00:10"),
+    ]
+    window = recap_inputs.window_items(tagged, 2026, FINAL)
+    assert [f.id for _, f in window] == [1, 2]
+    assert [f.id for _, f in recap_inputs.window_items(tagged, 2027, FINAL)] == [3]
+
+
+@pytest.mark.asyncio
+async def test_short_member_reads_no_texts_and_no_image_sizes(svc, monkeypatch):
+    rows = [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(11)]
+    rows.append(pic(50, "2026-03-20 12:00"))
+    write_room(svc, HIKARI, rows)
+    write_images(svc, HIKARI, {50: (40, 30)})
+    calls = {"texts": 0, "sizes": 0}
+    real_texts, real_size = mf.load_texts, recap_inputs.image_size
+
+    def texts(*a, **k):
+        calls["texts"] += 1
+        return real_texts(*a, **k)
+
+    def size(*a, **k):
+        calls["sizes"] += 1
+        return real_size(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    monkeypatch.setattr(recap_inputs, "image_size", size)
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "short" and p["slides"] == []
+    assert calls == {"texts": 0, "sizes": 0}
+
+
+@pytest.mark.parametrize(
+    ("rooms", "expected"),
+    [
+        (((HIKARI, True),), {QUIET_DAY}),  # one eligible: one member is enough
+        (((HIKARI, True), (SHIZUKU, True)), {QUIET_DAY}),  # two: both needed
+        (((HIKARI, True), (SHIZUKU, False)), set()),
+    ],
+)
+@pytest.mark.asyncio
+async def test_quiet_day_threshold_follows_the_eligible_count(svc, rooms, expected):
+    for room, safe in rooms:
+        write_room(svc, room, daily_until_june(SAFE if safe else CALM))
+    write_room(
+        svc, AKARI, [m(k, f"2026-02-{1 + k:02d} 20:00", chatter(k)) for k in range(12)]
+    )
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == expected
+    [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
+    assert crumb["eligible"] == len(rooms)
