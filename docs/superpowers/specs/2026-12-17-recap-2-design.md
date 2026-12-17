@@ -419,7 +419,7 @@ _WORD_CHAR = r"\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff
 _YOU_END  = (r"(?=[はがをにのもへとでや]|って|たち|だけ|こそ|より|から|しか|じゃ|なら"
              r"|だよ|だね|だか|だっ|です|さえ|まで|とか|なの|[^" + _WORD_CHAR + r"]|$)")
 _KIMI     = r"きみ" + _YOU_END                       # not 好きみたい, 大好きみんな, きみどり
-_KUN      = (r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9])"
+_KUN      = (r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9%％])"  # %%%君 is her name form, not the pronoun
              r"君(?!は0)(?:" + _YOU_END + r"|(?=達))")   # not 山田君, ユウ君
 ADDR_YOU  = r"%%%|あなた|" + _KIMI + "|" + _KUN
 ADDR_ALL  = r"みんな|皆さん|みなさん|みなさま|皆様|おひさま|Buddies|ファンの"
