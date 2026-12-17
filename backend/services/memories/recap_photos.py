@@ -157,6 +157,7 @@ def _hero_score(
     sentence_day: date | None,
     text_overlap: Callable[[Photo], float] | None,
 ) -> float:
+    """Hero score: base + nearness (+ 1.5 - 10 * overlap when landscape)."""
     s = base_score(p) + nearness(p, sentence_day)
     if _is_landscape(p):
         s += 1.5 - 10 * (text_overlap(p) if text_overlap else 0.0)
@@ -164,6 +165,7 @@ def _hero_score(
 
 
 def _cover_score(p: Photo, hero: Photo | None) -> float:
+    """Cover score: base, +1.5 portrait, +1 one counted face, -2 on the hero's date."""
     s = base_score(p)
     if _is_portrait(p):
         s += 1.5

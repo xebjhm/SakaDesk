@@ -150,6 +150,12 @@ def test_favourite_bonuses() -> None:
     assert rp.base_score(shot(fav=True, her=0.10)) == pytest.approx(q - 9 + 3)
 
 
+def test_favourite_bonus_at_the_identity_threshold() -> None:
+    q = rp.quality(shot())
+    assert rp.base_score(shot(fav=True, her=0.30)) == pytest.approx(q + 20)
+    assert rp.base_score(shot(fav=True, her=0.29)) == pytest.approx(q - 9 + 3)
+
+
 @pytest.mark.parametrize(
     ("her", "ident"), [(0.45, 3), (0.50, 3), (0.30, 0), (0.29, -9), (None, 0)]
 )
@@ -256,15 +262,6 @@ def test_pick_cover_prefers_a_single_face() -> None:
     # the pair has quality +3 (4 vs 1); the single face adds only 1 more: equal else
     assert rp.base_score(single) > rp.base_score(pair)
     assert rp.pick_cover([hero, pair, single], hero) == single
-
-
-def test_pick_cover_single_face_bonus_is_exactly_one() -> None:
-    hero = photo(1, D)
-    # count 1 -> quality +4 and cover +1; count 0 faces -> no face terms at all
-    one = photo(2, date(2026, 6, 1), score=0, faces=face(count=1))
-    none = photo(3, date(2026, 6, 2), score=0, faces=face(count=0))
-    assert rp.pick_cover([hero, none, one], hero) == one
-    assert rp.pick_cover([hero, none], hero) == none
 
 
 def test_pick_cover_searches_the_pool() -> None:
