@@ -400,12 +400,16 @@ describe('RecapEntry status (StatusBlock)', () => {
 
 describe('RecapEntry: choosing photos (spec §6.5)', () => {
     /** Timers and the monotonic clock faked too: these tests drive the wait's stages by hand, without msw. */
-    const fakeAll = () => {
+    const fakeAll = (over: Partial<RecapOverview> = {}) => {
         vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
         vi.setSystemTime(new Date('2026-12-10T12:00:00+09:00'));
         // Once: the overview is fetched once per mount (Back to the list does not refetch it).
-        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026 }) });
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, ...over }) });
     };
+    /** The `recap_load` member lines, in order. */
+    const memberLogs = () => loadLogs().map(([, f]) => f as Record<string, unknown>).filter((f) => f.target === 'member');
+    /** The member page's HTML with React's generated ids taken out, to compare two renders. */
+    const shape = (html: string) => html.replace(/«[^»]*»|:r[0-9a-z]+:/g, 'ID');
     const pending = () => {
         let resolve!: (r: PollResult<RecapPayload>) => void;
         let signal: AbortSignal | undefined;
@@ -476,5 +480,111 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
         const member = loadLogs().map(([, f]) => f as Record<string, unknown>).find((f) => f.target === 'member')!;
         expect(member).toMatchObject({ outcome: 'ok', kind: 'partial', wait_ms: 1200 });
         expect(Object.values(member).every((v) => typeof v !== 'string' || /^[a-z0-9_]{1,40}$/.test(v))).toBe(true);
+    });
+
+    it('holds an error that arrives inside the hold, as it holds a recap', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(250);
+        await act(async () => { load.resolve({ status: 'failed', error: new Error('x') }); });
+        await advance(349);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await advance(1);
+        expect(screen.getByRole('alert')).toHaveAttribute('data-kind', 'error');
+    });
+
+    it('logs a failure with its real wait and without kind', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(1500);
+        await act(async () => { load.resolve({ status: 'rejected', httpStatus: 503 }); });
+        expect(memberLogs()).toEqual([{ target: 'member', outcome: 'rejected', wait_ms: 1500, error_code: 503 }]);
+    });
+
+    it('logs kind only when faces is a known value', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+        await advance(100);
+        const odd = { ...recapCase('standard'), faces: 'Some Value' } as unknown as RecapPayload;
+        await act(async () => { load.resolve({ status: 'ok', data: odd }); });
+        const [line] = memberLogs();
+        expect(line).toMatchObject({ outcome: 'ok', wait_ms: 100 });
+        expect(line).not.toHaveProperty('kind');
+        expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
+    });
+
+    it('renders a partial or unavailable recap exactly as a ready one', async () => {
+        const html: Record<string, string> = {};
+        for (const faces of ['ready', 'partial', 'unavailable'] as const) {
+            fakeAll();
+            const load = pending();
+            const { container, unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            await act(async () => { load.resolve({ status: 'ok', data: { ...recapCase('standard'), faces } }); });
+            expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
+            html[faces] = shape(container.innerHTML);
+            unmount();
+            vi.useRealTimers();
+        }
+        expect(html.partial).toBe(html.ready);
+        expect(html.unavailable).toBe(html.ready);
+    });
+
+    it('unmounting inside the hold leaves no timer and no aborted line', async () => {
+        fakeAll();
+        const load = pending();
+        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(250);
+        await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
+        unmount();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(memberLogs().map((f) => f.outcome)).toEqual(['ok']);
+    });
+
+    it('Back at 10 s ends the load with one aborted line beside the ui_wait one', async () => {
+        fakeAll();
+        pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(10000);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        await act(async () => {});
+        expect(memberLogs()).toEqual([{ target: 'member', outcome: 'aborted', wait_ms: 10000 }]);
+        expect(vi.mocked(clientLog).mock.calls).toContainEqual(['ui_wait', expect.objectContaining({ surface: 'memories_recap_member', phase: 'cancelled' })]);
+    });
+
+    it('leaving at 1 s logs aborted once, and a late answer adds nothing', async () => {
+        fakeAll();
+        const load = pending();
+        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(1000);
+        unmount();
+        await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
+        expect(memberLogs()).toEqual([{ target: 'member', outcome: 'aborted', wait_ms: 1000 }]);
+    });
+
+    it('another member opened mid-wait: one aborted line for the first, one outcome for the second', async () => {
+        fakeAll({ members: [A, OPEN_B] });
+        pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(10000);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        await act(async () => {});
+        const second = pending();
+        fireEvent.click(screen.getByRole('button', { name: NAME_B }));
+        await advance(700);
+        await act(async () => { second.resolve({ status: 'ok', data: recapCase('standard') }); });
+        expect(memberLogs().map((f) => [f.outcome, f.wait_ms])).toEqual([['aborted', 10000], ['ok', 700]]);
+    });
+
+    it('Back returns focus to the row of the member just left', async () => {
+        fakeAll();
+        pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(10000);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        await act(async () => {});
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: NAME_A }));
     });
 });

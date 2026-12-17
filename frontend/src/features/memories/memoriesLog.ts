@@ -252,17 +252,20 @@ export function logMemoriesCapsule(
 
 export const RECAP_LOAD_TARGETS = ['members', 'member', 'years'] as const;
 export type RecapLoadTarget = (typeof RECAP_LOAD_TARGETS)[number];
-export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped'] as const;
+export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted'] as const;
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
 
 /**
  * `recap_load`: a recap request finished. `outcome` `skipped`: the poll was refused because the
  * same request was already in flight (shown as the retry state, never an endless spinner).
+ * `aborted` (member only): the wait ended before its answer (Back, leaving, another member), so
+ * every member load ends with exactly one line.
  * `count` is the members with a recap
  * (overview), the playable slides (member) or the years on the shelf (years); `error_code` the HTTP status;
  * `fallback` is `no_nickname` when the fan's nickname is unset (a gentle word stands in).
- * On a member load, `wait_ms` is the time from request to answer (ms) and, when the recap came,
- * `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come).
+ * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
+ * the recap came, `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come;
+ * omitted when the value is not one of them).
  */
 export function logRecapLoad(
     target: RecapLoadTarget,

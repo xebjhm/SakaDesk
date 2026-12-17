@@ -1266,7 +1266,7 @@
       "emptyBody": "接下来的每一封，都会在这里等你。",
       "preparing": "正在为这份回顾挑选照片…",
       "preparingSlow": "挑选照片有时会多花几秒，请稍等。",
-      "preparingVerySlow": "还在挑选照片，准备好就会显示。"
+      "preparingVerySlow": "还在挑选照片。可以在这里等，或先返回，稍后再打开。"
     },
     "titles": {
       "morning": "最常对你说早安的晨光",

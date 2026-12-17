@@ -158,6 +158,17 @@ describe('recap strings', () => {
         }
     });
 
+    it('the very-slow wait promises no outcome and names the way back with the button\'s own word', () => {
+        // The 30 s timeout card can follow it, so it never says the recap will appear (review I1).
+        const PROMISE = /as soon as|will appear|appears|就會顯示|就会显示|すぐに表示|就會顯示/i;
+        for (const [code, data] of Object.entries(locales)) {
+            const text = String(lookup(data, 'recap.entry.preparingVerySlow'));
+            expect(text, code).not.toMatch(PROMISE);
+            const back = String(lookup(data, 'recap.entry.back'));
+            expect(text.toLowerCase(), code).toContain((back === '戻る' ? '戻' : back).toLowerCase());
+        }
+    });
+
     it('the past-year quiet title never speaks of "next year"', () => {
         const NEXT = /来年|next year|明年|下一年|出年/i;
         for (const [code, data] of Object.entries(locales)) {

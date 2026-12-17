@@ -5,7 +5,7 @@ import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../desi
 import { settleDelay } from '../../../design/loading';
 import { logRecapLoad, logRecapOpening, type RecapLoadOutcome } from '../memoriesLog';
 import type { PollResult } from '../../../utils/pollJson';
-import { fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
+import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
 import { RecapPlayer } from './RecapPlayer';
@@ -52,6 +52,10 @@ function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'emp
 
 /** The member id when it is a safe log code (`[a-z0-9_]{1,40}`), else undefined. */
 const safeMemberId = (id: string): string | undefined => (/^[a-z0-9_]{1,40}$/.test(id) ? id : undefined);
+
+/** The payload's `faces` when it is one of `RECAP_FACES` (a log code), else undefined. */
+const safeFaces = (faces: unknown): RecapFaces | undefined =>
+    (RECAP_FACES as readonly unknown[]).includes(faces) ? (faces as RecapFaces) : undefined;
 
 /** The overview's wait: the staged Memories loading state (`ui_wait` surface `memories_recap`). */
 const Status: React.FC = () => {
@@ -125,6 +129,7 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, onOpen }) => {
             <Card className="flex items-center p-0">
                 <button
                     type="button"
+                    data-member-path={member.member_path}
                     onClick={onOpen}
                     className="flex min-w-0 flex-1 items-center gap-3 rounded-card px-4 py-3 text-left transition-shadow hover:shadow-accent-glow-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -193,6 +198,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
+    // The member whose wait the fan left with Back: focus returns to her row (else the heading).
+    const returnFocus = useRef<string | null>(null);
+    const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -221,6 +229,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         const controller = new AbortController();
         const startedAt = performance.now();
         let hold: ReturnType<typeof setTimeout> | undefined;
+        // Every member load ends with exactly one `recap_load` line: its own outcome, or `aborted`
+        // when the wait ends first (Back, unmount, another member). Never both.
+        let ended = false;
         // A wait that was revealed stays at least `minVisible` (design/loading.ts); a fast one never shows.
         const commit = (load: Load<RecapPayload>) => {
             const wait = settleDelay(performance.now() - startedAt);
@@ -229,14 +240,17 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
         setMemberLoad({ path: selected, load: { status: 'loading' } });
         void fetchMemberRecap(service, year, selected, controller.signal).then((res) => {
+            if (ended) return; // the wait already ended (and logged `aborted`)
             const outcome = outcomeOf(res);
             if (outcome === null) return;
+            ended = true;
             const waitMs = Math.round(performance.now() - startedAt);
             if (res.status === 'ok') {
                 const count = res.data.slides.length;
                 const memberId = safeMemberId(res.data.member.id);
+                const kind = safeFaces(res.data.faces);
                 logRecapLoad('member', count ? 'ok' : 'empty', {
-                    count, member_id: memberId, kind: res.data.faces, wait_ms: waitMs,
+                    count, member_id: memberId, ...(kind ? { kind } : {}), wait_ms: waitMs,
                     ...(nickname?.trim() ? {} : { fallback: 'no_nickname' }),
                 });
                 commit({ status: 'ok', data: res.data });
@@ -246,6 +260,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             }
         });
         return () => {
+            if (!ended) {
+                ended = true;
+                logRecapLoad('member', 'aborted', { wait_ms: Math.round(performance.now() - startedAt) });
+            }
             controller.abort();
             clearTimeout(hold);
         };
@@ -260,9 +278,23 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         setSelected(path);
     };
     const backToList = () => openMember(null);
+    // The wait's Back: back to the list, with focus on the row the fan opened.
+    const leaveWait = () => {
+        returnFocus.current = selected;
+        backToList();
+    };
+
+    useEffect(() => {
+        const path = returnFocus.current;
+        const list = listRef.current;
+        if (path === null || list === null) return;
+        returnFocus.current = null;
+        const row = Array.from(list.querySelectorAll<HTMLElement>('[data-member-path]')).find((el) => el.dataset.memberPath === path);
+        (row ?? list.querySelector<HTMLElement>('h2'))?.focus();
+    }, [selected, overview]);
 
     if (selected) {
-        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={backToList} /></div>;
+        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={leaveWait} /></div>;
         if (recap.status === 'error') {
             return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} /></div>;
         }
@@ -294,7 +326,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
     return (
-        <div data-testid="recap-entry" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
+        <div ref={listRef} data-testid="recap-entry" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
             <div className="flex items-center gap-3">
                 <Button variant="ghost" size="sm" onClick={onBack}>
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" />
@@ -302,7 +334,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 </Button>
             </div>
             <header className="flex flex-col items-center gap-3 text-center">
-                <h2 className="font-display text-heading text-primary">{t('recap.entry.heading')}</h2>
+                <h2 tabIndex={-1} className="font-display text-heading text-primary">{t('recap.entry.heading')}</h2>
                 <div className="flex items-center gap-2">
                     <span className={olderYear !== undefined ? undefined : 'invisible'}>
                         <IconButton size="sm" aria-label={t('recap.entry.olderYear')} icon={<ChevronLeft />} onClick={() => { if (olderYear !== undefined) setYear(olderYear); }} />

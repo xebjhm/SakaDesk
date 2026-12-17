@@ -144,10 +144,10 @@ export function entryName(opts): string;  // `entry-<stage>[@<W>x<H>][.<lang>][.
 | Key | zh-TW (reference) | en | ja | zh-CN | yue |
 |---|---|---|---|---|---|
 | `preparing` (visible label, from 200 ms) | 正在為這份回顧挑選照片… | Choosing photos for your recap… | 振り返りに使う写真を選んでいます… | 正在为这份回顾挑选照片… | 揀緊呢份回顧用嘅相… |
-| `preparingSlow` (from 3 s) | 挑選照片有時會多花幾秒，請稍等。 | Choosing photos can take a few more seconds. | 写真選びに少し時間がかかることがあります。 | 挑选照片有时会多花几秒，请稍等。 | 揀相有時會多用幾秒，請等等。 |
-| `preparingVerySlow` (from 10 s, with Back) | 還在挑選照片，準備好就會顯示。 | Still choosing photos. The recap appears as soon as it is ready. | まだ写真を選んでいます。準備ができたらすぐに表示します。 | 还在挑选照片，准备好就会显示。 | 仲揀緊相，準備好就會顯示。 |
+| `preparingSlow` (from 3 s) | 挑選照片有時會多花幾秒，請稍等。 | Choosing photos can take a few more seconds. | 写真選びに少し時間がかかることがあります。 | 挑选照片有时会多花几秒，请稍等。 | 揀相有時要多幾秒，請等陣。 |
+| `preparingVerySlow` (from 10 s, with Back) | 還在挑選照片。可以在這裡等，或先返回，稍後再打開。 | Still choosing photos. You can wait here, or go back and open it again later. | まだ写真を選んでいます。このまま待つか、いったん戻ってあとで開いてください。 | 还在挑选照片。可以在这里等，或先返回，稍后再打开。 | 仲揀緊相。可以喺度等，或者先返回，遲啲再打開。 |
 
-The Back button reuses `recap.entry.back`.
+The Back button reuses `recap.entry.back`. (Amended after review, `.superpowers/sdd/r3b-task-1-fix.md`: the very-slow line no longer promises that the recap appears, because the 30 s timeout card can follow it; yue's slow line reads more naturally.)
 
 - [ ] **Step 1: Failing tests.**
 
@@ -178,7 +178,7 @@ describe('RecapPreparing', () => {
         expect(screen.getByText('挑選照片有時會多花幾秒，請稍等。')).toBeInTheDocument();
         expect(screen.queryByRole('button')).toBeNull();
         rerender(<RecapPreparing stage="verySlow" onCancel={back} />);
-        expect(screen.getByText('還在挑選照片，準備好就會顯示。')).toBeInTheDocument();
+        expect(screen.getByText('還在挑選照片。可以在這裡等，或先返回，稍後再打開。')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: '返回' }));
         expect(back).toHaveBeenCalledTimes(1);
     });

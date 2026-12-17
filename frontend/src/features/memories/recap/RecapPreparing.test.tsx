@@ -22,7 +22,7 @@ describe('RecapPreparing', () => {
         expect(screen.getByText('挑選照片有時會多花幾秒，請稍等。')).toBeInTheDocument();
         expect(screen.queryByRole('button')).toBeNull();
         rerender(<RecapPreparing stage="verySlow" onCancel={back} />);
-        expect(screen.getByText('還在挑選照片，準備好就會顯示。')).toBeInTheDocument();
+        expect(screen.getByText('還在挑選照片。可以在這裡等，或先返回，稍後再打開。')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: '返回' }));
         expect(back).toHaveBeenCalledTimes(1);
     });

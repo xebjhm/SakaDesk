@@ -191,7 +191,6 @@ const GalleryPlayer: React.FC<{ recap: RecapPayload; index: number; registry: Sl
     );
 };
 
-/** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
 /**
  * The recap's member wait held at a stage (`?view=design&recapEntry=<stage>`), for the shoot script.
  * `h-full`: the atmosphere's content box is not a flex row, and the wait centres in the full pane as
@@ -205,6 +204,7 @@ export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) =
     </Atmosphere>
 );
 
+/** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
 export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
     const recap = useMemo(() => {
         const payload = payloadOf(query.recapCase);
