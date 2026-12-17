@@ -74,8 +74,9 @@ class Reserved:
     late-night pin quote): it is true when a **picked** line (reserved
     through ``take``, core of at least ``RESERVE_NEAR_MIN`` characters)
     occurs whole in the text. Lines reserved through ``take_all`` (her first
-    words, gift captions and their sentences) are exempt, so a text that
-    merely contains one of her stock sentences is not held.
+    words, gift captions and their sentences) and her habit phrase
+    (``take_habit``) are exempt, so a text that merely contains one of her
+    stock sentences or her habit phrase is not held.
     """
 
     def __init__(self) -> None:
@@ -101,6 +102,15 @@ class Reserved:
         core = self._take(text)
         if len(core) >= RESERVE_NEAR_MIN:
             self._picked.append(core)
+
+    def take_habit(self, text: str) -> None:
+        """Reserve her habit phrase: ``taken`` sees it, ``holds`` does not.
+
+        A habit is a count, not a picked line (§5.4): a text that is the
+        phrase or a variant of it is a repeat, a text that merely ends with
+        it is not.
+        """
+        self._take(text)
 
     def _take(self, text: str) -> str:
         key = heart.sig_key(text)
