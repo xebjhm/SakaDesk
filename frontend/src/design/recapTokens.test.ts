@@ -219,6 +219,18 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['boxShadow', 'recap-ring', '--ds-recap-shadow-ring'],
         ['boxShadow', 'recap-segment-edge', '--ds-recap-shadow-segment-edge'],
         ['blur', 'recap-hero', '--ds-recap-blur-hero'],
+        ['letterSpacing', 'recap-poster-column', '--ds-recap-tracking-poster-column'],
+        ['letterSpacing', 'recap-poster-row', '--ds-recap-tracking-poster-row'],
+        ['letterSpacing', 'recap-poster-foot', '--ds-recap-tracking-poster-foot'],
+        ['letterSpacing', 'recap-poster-mark', '--ds-recap-tracking-poster-mark'],
+        ['lineHeight', 'recap-poster-column', '--ds-recap-leading-poster-column'],
+        ['lineHeight', 'recap-poster-row', '--ds-recap-leading-poster-row'],
+        ['fontSize', 'recap-poster-fit', '--ds-recap-poster-fit-size'],
+        ['backgroundImage', 'recap-poster-scrim-right', '--ds-recap-poster-scrim-right'],
+        ['backgroundImage', 'recap-poster-scrim-left', '--ds-recap-poster-scrim-left'],
+        ['backgroundImage', 'recap-poster-scrim-bottom', '--ds-recap-poster-scrim-bottom'],
+        ['borderRadius', 'recap-poster', '--ds-recap-radius-poster'],
+        ['borderRadius', 'recap-poster-photo', '--ds-recap-radius-poster-photo'],
     ] as Array<[string, string, string]>)('%s has %s -> var(%s)', (section, key, variable) => {
         expect(sectionBody(section)).toContain(`'${key}': 'var(${variable})'`);
     });
@@ -440,6 +452,48 @@ describe('recap stage utilities in cn()', () => {
     });
 });
 
+describe('recap poster tokens (R4)', () => {
+    it('keeps the poster grid and size steps as data', () => {
+        expect(recap.poster).toEqual({
+            width: 448, height: 560, exportWidth: 1080,
+            vertical: [30, 28, 26, 24, 22, 20, 18, 16], horizontal: [19, 17, 15],
+            paper: { max: 24, min: 13 }, measureAt: 20,
+        });
+        expect(recap.poster.exportWidth / recap.poster.width * recap.poster.height).toBe(1350);
+    });
+
+    it('writes the fit size as one variable with a default, and never adds ladder steps', () => {
+        const v = staticTokenVars();
+        expect(v['--ds-recap-poster-fit-size']).toBe('20px');
+        expect(Object.keys(recap.type)).toHaveLength(19);
+    });
+
+    it('writes the poster scrims, tracking, leading and radii (pinned values)', () => {
+        const v = staticTokenVars();
+        expect(v['--ds-recap-tracking-poster-column']).toBe('0.07em');
+        expect(v['--ds-recap-tracking-poster-row']).toBe('0.05em');
+        expect(v['--ds-recap-tracking-poster-foot']).toBe('0.28em');
+        expect(v['--ds-recap-tracking-poster-mark']).toBe('0.22em');
+        expect(v['--ds-recap-leading-poster-column']).toBe('1.8');
+        expect(v['--ds-recap-leading-poster-row']).toBe('1.75');
+        expect(v['--ds-recap-radius-poster']).toBe('10px');
+        expect(v['--ds-recap-radius-poster-photo']).toBe('3px');
+        expect(v['--ds-recap-poster-scrim-bottom']).toBe(
+            'linear-gradient(180deg, rgba(10, 14, 28, 0.18) 0%, rgba(10, 14, 28, 0) 20%, rgba(10, 14, 28, 0) 38%, rgba(10, 14, 28, 0.86) 100%)');
+        expect(v['--ds-recap-poster-scrim-right']).toContain('linear-gradient(270deg, rgba(10, 14, 28, 0.5) 0%, rgba(10, 14, 28, 0) 54%)');
+        expect(v['--ds-recap-poster-scrim-left']).toContain('linear-gradient(90deg, rgba(10, 14, 28, 0.5) 0%');
+        // the existing single-word names keep their variables (the loops now kebab-case)
+        expect(v['--ds-recap-tracking-eyebrow']).toBe('0.32em');
+    });
+
+    it('merges the fit size with a colour and replaces a ladder step in cn()', () => {
+        expect(cn('text-recap-on-dark text-recap-poster-fit')).toBe('text-recap-on-dark text-recap-poster-fit');
+        expect(cn('text-stage-30 text-recap-poster-fit')).toBe('text-recap-poster-fit');
+        expect(cn('tracking-stage-vertical tracking-recap-poster-column')).toBe('tracking-recap-poster-column');
+        expect(cn('leading-stage-vertical leading-recap-poster-row')).toBe('leading-recap-poster-row');
+    });
+});
+
 describe('recap stage documentation', () => {
     const section = doc.slice(doc.indexOf('### Recap stage'), doc.indexOf('\n### ', doc.indexOf('### Recap stage') + 1));
 
@@ -458,6 +512,10 @@ describe('recap stage documentation', () => {
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring', 'shadow-recap-segment-edge',
         'blur-recap-hero', 'text-shadow-recap', 'mask-recap-fade', 'animate-recap-ring', 'animate-recap-pulse',
         'bg-recap-ink', 'bg-recap-badge', 'animate-recap-grow', 'animate-recap-mark', 'animate-recap-push',
+        'text-recap-poster-fit', 'tracking-recap-poster-column', 'tracking-recap-poster-row', 'tracking-recap-poster-foot',
+        'tracking-recap-poster-mark', 'leading-recap-poster-column', 'leading-recap-poster-row', 'bg-recap-poster-scrim-right',
+        'bg-recap-poster-scrim-left', 'bg-recap-poster-scrim-bottom', 'rounded-recap-poster', 'rounded-recap-poster-photo',
+        '--ds-recap-poster-fit-size',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
     });

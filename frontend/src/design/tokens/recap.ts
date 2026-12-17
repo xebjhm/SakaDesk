@@ -25,6 +25,11 @@ const rgba = (hex: string, alpha: number) => `rgba(${[1, 3, 5].map((i) => parseI
 const ink = (alpha: number) => rgba(INK, alpha);
 /** The scrim navy of the sentence slide (Ref §B.11). */
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
+/** The poster's scrim navy (deeper than the slide scrim's {@link scrimNavy}). */
+const posterNavy = (alpha: number) => `rgba(10, 14, 28, ${alpha})`;
+/** The poster's side scrim: a horizontal fade from the text's edge plus a top and bottom shade. */
+const posterScrimSide = (angle: number) => `linear-gradient(${angle}deg, ${posterNavy(0.5)} 0%, ${posterNavy(0)} 54%), `
+    + `linear-gradient(180deg, ${posterNavy(0.3)} 0%, ${posterNavy(0)} 24%, ${posterNavy(0)} 52%, ${posterNavy(0.82)} 100%)`;
 
 /**
  * The sentence slide's scrims (Ref §B.11; R2 Task 12, eased after its review): a column scrim
@@ -150,13 +155,31 @@ export type StageStep = keyof typeof LADDER;
 export const recap = {
     /** The design grid every slide is laid out on (design px). */
     stage: { width: 1280, height: 800 },
+    /**
+     * The year poster (R4): its 448 × 560 design grid, the 1080 px export width (1080 / 448 × 560
+     * = 1350 px tall), and the font-size steps `features/memories/recap/poster/fitPoster.ts` picks
+     * from: the vertical sentence, the horizontal rows, the paper layout's range (every integer from
+     * `max` down to `min`) and the size at which the DOM measures a block (`measureAt`, written as
+     * `--ds-recap-poster-fit-size`; the fitted size is set inline over it). Not part of the stage ladder.
+     */
+    poster: {
+        width: 448, height: 560, exportWidth: 1080,
+        vertical: [30, 28, 26, 24, 22, 20, 18, 16],
+        horizontal: [19, 17, 15],
+        paper: { max: 24, min: 13 },
+        measureAt: 20,
+    },
     type: Object.fromEntries(
         Object.entries(LADDER).map(([px, leading]) => [px, { size: `${px}px`, leading }]),
     ) as Record<StageStep, { size: string; leading: string }>,
     /** Eyebrows, meta, large numerals, and the vertical sentence's glyph spacing (Ref §B.11). */
-    tracking: { eyebrow: '0.32em', meta: '0.14em', tight: '-0.02em', vertical: '0.08em' },
-    /** Line heights apart from the ladder's: the vertical sentence's column pitch (Ref §B.11). */
-    leading: { vertical: '1.9' },
+    tracking: {
+        eyebrow: '0.32em', meta: '0.14em', tight: '-0.02em', vertical: '0.08em',
+        /** The year poster (R4): its vertical column, its horizontal row, the foot line and the mark. */
+        posterColumn: '0.07em', posterRow: '0.05em', posterFoot: '0.28em', posterMark: '0.22em',
+    },
+    /** Line heights apart from the ladder's: the vertical sentence's column pitch (Ref §B.11), the poster's column and row pitch. */
+    leading: { vertical: '1.9', posterColumn: '1.8', posterRow: '1.75' },
     color: {
         /** Under the sentence slide's photo. */
         black: '#111111',
@@ -201,6 +224,12 @@ export const recap = {
         hatch: `repeating-linear-gradient(135deg, ${CELL_LINE} 0 2px, transparent 2px 5px)`,
         /** letter: the highlight band under a marked phrase. */
         mark: `linear-gradient(transparent 58%, ${HIGHLIGHT} 58% 94%, transparent 94%)`,
+        /** poster: full-bleed photo, text on the right (the fade starts at the right edge). */
+        posterScrimRight: posterScrimSide(270),
+        /** poster: full-bleed photo, text on the left. */
+        posterScrimLeft: posterScrimSide(90),
+        /** poster: full-bleed photo, horizontal text below (a shade at the top and a deep one at the foot). */
+        posterScrimBottom: `linear-gradient(180deg, ${posterNavy(0.18)} 0%, ${posterNavy(0)} 20%, ${posterNavy(0)} 38%, ${posterNavy(0.86)} 100%)`,
     },
     radius: {
         /** first_words bubble: the tail corner bottom left. */
@@ -211,6 +240,10 @@ export const recap = {
         bar: '10px 10px 4px 4px',
         /** Cards and the year-map grid. */
         card: '20px',
+        /** poster: the preview wrapper. */
+        poster: '10px',
+        /** poster: the paper layout's photo box. */
+        posterPhoto: '3px',
     },
     shadow: {
         /** White cards and bubbles: a hairline contact and a long cool drop. */

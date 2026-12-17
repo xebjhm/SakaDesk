@@ -21,11 +21,18 @@ export default {
                 'stage-meta': 'var(--ds-recap-tracking-meta)',
                 'stage-tight': 'var(--ds-recap-tracking-tight)',
                 'stage-vertical': 'var(--ds-recap-tracking-vertical)',
+                // The year poster's own spacing (tokens/recap.ts).
+                'recap-poster-column': 'var(--ds-recap-tracking-poster-column)',
+                'recap-poster-row': 'var(--ds-recap-tracking-poster-row)',
+                'recap-poster-foot': 'var(--ds-recap-tracking-poster-foot)',
+                'recap-poster-mark': 'var(--ds-recap-tracking-poster-mark)',
             },
             // The vertical sentence's column pitch (tokens/recap.ts); Tailwind emits line-height
             // after font-size, so it overrides a ladder step's own line height.
             lineHeight: {
                 'stage-vertical': 'var(--ds-recap-leading-vertical)',
+                'recap-poster-column': 'var(--ds-recap-leading-poster-column)',
+                'recap-poster-row': 'var(--ds-recap-leading-poster-row)',
             },
             // The recap stars slide's ★ text tile clamps at what it holds per text size: 7 lines
             // at 18, 8 at 16, 9 at 15 (Tailwind's own steps stop at 6, the clamp at 22).
@@ -82,6 +89,9 @@ export default {
                 'recap-scrim-top': 'var(--ds-recap-scrim-top)',
                 'recap-hatch': 'var(--ds-recap-hatch)',
                 'recap-mark': 'var(--ds-recap-mark)',
+                'recap-poster-scrim-right': 'var(--ds-recap-poster-scrim-right)',
+                'recap-poster-scrim-left': 'var(--ds-recap-poster-scrim-left)',
+                'recap-poster-scrim-bottom': 'var(--ds-recap-poster-scrim-bottom)',
                 'accent-lens': 'radial-gradient(ellipse 100% 30% at 50% var(--ds-rail-lens-y), color-mix(in srgb, var(--ds-accent-strong) 8%, transparent) 0%, transparent 70%)',
                 // Design system (docs/design/DESIGN_SYSTEM.md)
                 'group-canvas': 'var(--ds-group-canvas)',
@@ -314,6 +324,8 @@ export default {
                 'recap-ask': 'var(--ds-recap-radius-ask)',
                 'recap-bar': 'var(--ds-recap-radius-bar)',
                 'recap-card': 'var(--ds-recap-radius-card)',
+                'recap-poster': 'var(--ds-recap-radius-poster)',
+                'recap-poster-photo': 'var(--ds-recap-radius-poster-photo)',
             },
             boxShadow: {
                 'accent-glow': 'var(--ds-shadow-accent-glow)',
@@ -378,6 +390,8 @@ export default {
                 'stage-84': ['var(--ds-recap-font-84-size)', { lineHeight: 'var(--ds-recap-font-84-leading)' }],
                 'stage-132': ['var(--ds-recap-font-132-size)', { lineHeight: 'var(--ds-recap-font-132-leading)' }],
                 'stage-170': ['var(--ds-recap-font-170-size)', { lineHeight: 'var(--ds-recap-font-170-leading)' }],
+                // The poster's fitted size: one variable set per text block (fitPoster.ts).
+                'recap-poster-fit': 'var(--ds-recap-poster-fit-size)',
             },
             keyframes: {
                 landing: {

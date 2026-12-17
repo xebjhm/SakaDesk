@@ -1265,6 +1265,33 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
 | `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
 
+**Poster (R4).** The year poster is a 448 × 560 design-px card (exported at 1080 px wide, 1350 tall)
+laid out by `features/memories/recap/poster/fitPoster.ts` from `recap.poster` (token data, no
+variable): vertical sizes 30 / 28 / 26 / 24 / 22 / 20 / 18 / 16, horizontal 19 / 17 / 15, the paper
+layout's range 24 down to 13, and 20 px as the size at which the DOM measures a block. Its tokens:
+
+| Utility | Variable | Value | Use |
+|---|---|---|---|
+| `text-recap-poster-fit` | `--ds-recap-poster-fit-size` | default `20px` | The poster's text size: one variable set inline on the text block by `PosterView` to the size `fitPoster` picked; not a ladder step. |
+| `tracking-recap-poster-column` | `--ds-recap-tracking-poster-column` | .07em | The vertical sentence's glyph spacing. |
+| `tracking-recap-poster-row` | `--ds-recap-tracking-poster-row` | .05em | The horizontal sentence's letter spacing. |
+| `tracking-recap-poster-foot` | `--ds-recap-tracking-poster-foot` | .28em | The foot line (name, year). |
+| `tracking-recap-poster-mark` | `--ds-recap-tracking-poster-mark` | .22em | The small mark on the poster. |
+| `leading-recap-poster-column` | `--ds-recap-leading-poster-column` | 1.8 | The vertical sentence's column pitch (`POSTER.COLUMN_PITCH`). |
+| `leading-recap-poster-row` | `--ds-recap-leading-poster-row` | 1.75 | The horizontal sentence's row pitch (`POSTER.ROW_PITCH`). |
+| `bg-recap-poster-scrim-right` / `bg-recap-poster-scrim-left` | `--ds-recap-poster-scrim-right` / `-left` | navy (10, 14, 28) .5 → 0 over 54 % from the text's side, plus a top .30 → 0 (24 %) and a bottom 0 → .82 shade | Full-bleed photo with vertical text on that side. |
+| `bg-recap-poster-scrim-bottom` | `--ds-recap-poster-scrim-bottom` | navy .18 → 0 (20 %), 0 to 38 %, .86 at the foot | Full-bleed photo with horizontal text below. |
+| `rounded-recap-poster` | `--ds-recap-radius-poster` | 10px | The preview wrapper. |
+| `rounded-recap-poster-photo` | `--ds-recap-radius-poster-photo` | 3px | The paper layout's photo box. |
+
+The poster's navy is deeper than the slide scrim's (`posterNavy` against `scrimNavy` in
+`tokens/recap.ts`). It reuses `shadow-recap-card` (preview wrapper) and `shadow-recap-print` (the
+paper photo box), `bg-recap-black`, `bg-memories-paper`, `text-recap-on-dark`,
+`bg-recap-on-dark-strong` / `-soft` (bars on a full-bleed photo), `bg-recap-heat-3` / `-1` (bars on
+paper), `text-accent-strong` (the small line on paper), `text-primary` and `text-secondary`.
+
+- **Poster text size.** The poster's text takes its size from `--ds-recap-poster-fit-size`, set inline
+  on the text block by `PosterView`; it never adds a stage-ladder step.
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data
