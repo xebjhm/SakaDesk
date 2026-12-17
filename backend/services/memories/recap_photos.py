@@ -152,6 +152,28 @@ def nearness(p: Photo, day: date | None) -> float:
     return 3 if n == 0 else 2 if n <= 3 else 1 if n <= 10 else 0
 
 
+def _hero_score(
+    p: Photo,
+    sentence_day: date | None,
+    text_overlap: Callable[[Photo], float] | None,
+) -> float:
+    s = base_score(p) + nearness(p, sentence_day)
+    if _is_landscape(p):
+        s += 1.5 - 10 * (text_overlap(p) if text_overlap else 0.0)
+    return s
+
+
+def _cover_score(p: Photo, hero: Photo | None) -> float:
+    s = base_score(p)
+    if _is_portrait(p):
+        s += 1.5
+    if p.faces is not None and p.faces.count == 1:
+        s += 1
+    if hero is not None and p.date == hero.date:
+        s -= 2
+    return s
+
+
 def pick_hero(
     photos: Sequence[Photo],
     sentence_day: date | None,
@@ -159,32 +181,18 @@ def pick_hero(
     text_overlap: Callable[[Photo], float] | None = None,
 ) -> Photo | None:
     """The sentence's photo: base, landscape bonus less text overlap, nearness."""
-
-    def score(p: Photo) -> float:
-        s = base_score(p) + nearness(p, sentence_day)
-        if _is_landscape(p):
-            s += 1.5 - 10 * (text_overlap(p) if text_overlap else 0.0)
-        return s
-
     pool = pick_pool(photos)
-    return max(pool, key=lambda p: _rank(p, score(p)), default=None)
+    return max(
+        pool,
+        key=lambda p: _rank(p, _hero_score(p, sentence_day, text_overlap)),
+        default=None,
+    )
 
 
 def pick_cover(photos: Sequence[Photo], hero: Photo | None) -> Photo | None:
     """The cover: the pool minus the hero; portrait, single face, other day."""
-
-    def score(p: Photo) -> float:
-        s = base_score(p)
-        if _is_portrait(p):
-            s += 1.5
-        if p.faces is not None and p.faces.count == 1:
-            s += 1
-        if hero is not None and p.date == hero.date:
-            s -= 2
-        return s
-
     rest = [p for p in pick_pool(photos) if hero is None or p.key != hero.key]
-    return max(rest, key=lambda p: _rank(p, score(p)), default=None)
+    return max(rest, key=lambda p: _rank(p, _cover_score(p, hero)), default=None)
 
 
 def month_best(photos: Sequence[Photo]) -> dict[int, Photo]:
@@ -206,15 +214,19 @@ def poster_photos(
     *,
     limit: int = 12,
 ) -> list[Photo]:
-    """Poster candidates: the hero first, then by base and nearness, one per date."""
-    pool = pick_pool(photos)
+    """Poster candidates: the hero first, then by base and nearness, one per date.
+
+    A given hero always comes first and takes its date, even when it is not in
+    ``pick_pool(photos)`` (the fan may choose a photo outside the pool). The
+    rest come from ``pick_pool(photos)``.
+    """
     out: list[Photo] = []
     taken: set[date] = set()
-    if hero is not None and any(p.key == hero.key for p in pool):
+    if hero is not None:
         out.append(hero)
         taken.add(hero.date)
     ordered = sorted(
-        pool,
+        pick_pool(photos),
         key=lambda p: _rank(p, base_score(p) + nearness(p, sentence_day)),
         reverse=True,
     )
