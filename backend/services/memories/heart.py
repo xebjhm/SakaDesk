@@ -59,7 +59,7 @@ def near_duplicate(a: str, b: str) -> bool:
 def _token_cols(t: str) -> float:
     if t == "%%%":
         return 4.0
-    if t in ("️", "‍") or 0x1F3FB <= ord(t) <= 0x1F3FF:
+    if t in ("\ufe0f", "\u200d") or 0x1F3FB <= ord(t) <= 0x1F3FF:
         return 0.0
     return 0.55 if ord(t) < 128 else 1.0
 

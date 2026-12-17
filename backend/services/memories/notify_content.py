@@ -486,7 +486,7 @@ async def anniversary_plans(
 
 async def recap_plan(
     ctx: Context, service: str, sdir: Path, occasion: Occasion
-) -> MemoryToastPlan | Skipped | None:
+) -> MemoryToastPlan | Skipped:
     """The recap toast (``open`` / ``ready``).
 
     :class:`Skipped` (``no_recap``) when that year has no recap

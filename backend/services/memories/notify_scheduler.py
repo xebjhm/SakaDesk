@@ -626,7 +626,7 @@ class MemoriesNotifyScheduler:
         got = await nc.recap_plan(ctx, service, sd.sdir, occ)
         if isinstance(got, nc.Skipped):
             await self._record_skipped([got])
-        elif got is not None:
+        else:
             counts.units.append(_Unit(got, [_key(occ)]))
 
     async def _check_cards(

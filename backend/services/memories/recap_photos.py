@@ -1,7 +1,8 @@
 """Photo model, quality score and picks of the year recap (spec 6.3, 6.5).
 
-Pure functions on plain data: no model, no network, no randomness. Face data
-(``Photo.faces``) is optional; without it a photo is scored on its
+Functions on plain data: no model, no network, no randomness. All are pure
+except ``image_size``, which reads an image file's header and logs when it
+cannot. Face data (``Photo.faces``) is optional; without it a photo is scored on its
 ``photo_score`` alone, with it the full face-aware formula applies.
 
 Tie-break for every pick and every ordering in this module (``_rank``): the
