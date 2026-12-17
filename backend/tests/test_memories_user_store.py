@@ -459,3 +459,70 @@ def test_record_gacha_pull_refuses_a_stale_expected_index():
         100,
         101,
     ]
+
+
+PERSON = "34 空野 ひかり|58 空野 ひかり"
+PHOTO = ("日向坂46/messages/34 空野 ひかり/58 空野 ひかり", 3503)
+LINE = (
+    "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+    3001,
+    "%%%と見た夕焼け、ずっと覚えてるね",
+)
+
+
+def test_recap_choice_round_trip_and_parts_are_independent():
+    assert us.recap_choice(SVC, PERSON, 2026) is None
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+    got = us.recap_choice(SVC, PERSON, 2026)
+    assert got == us.RecapChoice(photo=PHOTO, sentence=None, set_at=NOW)
+    later = NOW + timedelta(minutes=5)
+    us.set_recap_choice(SVC, PERSON, 2026, photo=None, sentence=LINE, now=later)
+    assert us.recap_choice(SVC, PERSON, 2026) == us.RecapChoice(
+        photo=None, sentence=LINE, set_at=later
+    )  # the PUT replaces the whole row
+    assert us.recap_choice(SVC, PERSON, 2025) is None
+    assert us.recap_choice(OTHER, PERSON, 2026) is None
+
+
+def test_recap_choice_both_null_deletes_and_clear_is_idempotent():
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=LINE, now=NOW)
+    us.set_recap_choice(SVC, PERSON, 2026, photo=None, sentence=None, now=NOW)
+    assert us.recap_choice(SVC, PERSON, 2026) is None
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+    assert us.clear_recap_choice(SVC, PERSON, 2026) is True
+    assert us.clear_recap_choice(SVC, PERSON, 2026) is False
+
+
+def test_recap_choice_logs_ids_and_outcomes_only():
+    with capture_logs() as logs:
+        us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=LINE, now=NOW)
+        us.set_recap_choice(SVC, PERSON, 2026, photo=None, sentence=None, now=NOW)
+        us.clear_recap_choice(SVC, PERSON, 2026)
+    events = [e for e in logs if e.get("event") == "memories_user_store"]
+    assert [(e["op"], e.get("outcome")) for e in events] == [
+        ("choice_set", None),
+        ("choice_clear", "cleared"),
+        ("choice_clear", "not_found"),
+    ]
+    assert events[0]["photo"] is True and events[0]["sentence"] is True
+    text = repr(events)
+    for secret in (PERSON, PHOTO[0], LINE[2], "空野"):
+        assert secret not in text
+
+
+@pytest.mark.asyncio
+async def test_recap_choice_async_wrappers():
+    await us.aset_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+    assert (await us.arecap_choice(SVC, PERSON, 2026)).photo == PHOTO
+    assert await us.aclear_recap_choice(SVC, PERSON, 2026) is True
+
+
+def test_recap_choice_read_error_is_logged_and_reraised(db):
+    with closing(sqlite3.connect(db)) as c, c:
+        c.execute("DROP TABLE memories_recap_choice")
+    with capture_logs() as logs, pytest.raises(sqlite3.OperationalError):
+        us.recap_choice(SVC, PERSON, 2026)
+    [e] = [e for e in logs if e.get("outcome") == "error"]
+    assert e["event"] == "memories_user_store"
+    assert e["op"] == "choice_read" and e["error_type"] == "OperationalError"
+    assert PERSON not in json.dumps(e, ensure_ascii=False, default=str)
