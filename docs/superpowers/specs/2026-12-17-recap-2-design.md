@@ -140,13 +140,13 @@ For a photo with counted faces (`m` = the largest, `r` = its share of the image)
 
 `base = q + identity(unknown: 0, ≥ 0.45: +3, ≥ 0.30: 0, face present but < 0.30: −9) + favourite(+20 when ★ and a face and (identity unknown or her); otherwise +3 when ★)`.
 
-When at least six photos are "her", every pick below is made among those; otherwise among all.
+When at least six photos are "her", every pick below prefers those (subject to the brightness floor below); otherwise it takes any photo.
 
 - **Hero** (the sentence's photo): max of `base` + (landscape: wide enough to fill the stage, `w ≥ 1.15 h`: 1.5 − 10 × the share of her face the text would cover) + nearness to the sentence's date (same day +3, ≤ 3 days +2, ≤ 10 days +1).
 - **Cover**: max over the rest of `base` + portrait 1.5 + single face 1 − 2 if taken the same day as the hero.
 - **Month best**: the best `base` of each month ("her" photos first, any photo if a month has none).
 
-**Brightness floor.** With face data, a photo is *dim* when the mean luma of its 320 px detection image is below 40 (near-black) or the standard deviation is below 18 (near-blank), on 0–255. Each pick applies the floor to its own candidates, after its own exclusions (the cover without the hero, the poster without the hero and its date, the letter polaroid without the hero), in this order: (1) when the room has at least six "her" photos (a month's pick: any "her" photo), the candidates that are "her" and not dim; else (2) the candidates that are not dim; else (3) every candidate. A pick is therefore empty only when no photo is left, and a dim photo that is clearly her is not exempt.
+**Brightness floor.** With face data, a photo is *dim* when the mean luma of its 320 px detection image is below 40 (near-black) or the standard deviation is below 18 (near-blank), on 0–255. Each pick applies the floor to its own candidates, after its own exclusions (the cover without the hero, the poster without the hero and its date, the letter polaroid without the hero), in this order: (1) when the room has at least six "her" photos (a month's pick: always), the candidates that are "her" and not dim; else (2) the candidates that are not dim; else (3) when "her" photos are preferred, the candidates that are "her"; else (4) every candidate. A pick is therefore empty only when no photo is left, a dim photo that is clearly her is not exempt, and when no candidate is bright the floor changes nothing. The letter polaroid has no "her" step (§7.9 has none): it takes the candidates that are not dim, else all of them.
 
 On the 18 previews identity changed 3 of 36 cover / hero picks; it matters more for the 12-month grid and the poster's candidates.
 

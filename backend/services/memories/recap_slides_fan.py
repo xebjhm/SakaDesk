@@ -377,7 +377,7 @@ def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None
     return {"items": items, "total": len(gifts)}
 
 
-def _letter_photo(
+def letter_photo(
     inp: SlideInputs,
     day: date,
     hero: Photo | None,
@@ -387,7 +387,8 @@ def _letter_photo(
     """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
 
     Dim photos (near-black or near-blank) are dropped first (after the hero
-    is excluded) unless every one is dim. Among those with a counted face when any has one, else all of them, by
+    is excluded) unless every one is dim; this pick has no "her" step.
+    Among those with a counted face when any has one, else all of them, by
     ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
     Else that month's best, else the cover; never the hero, so possibly
     ``None``. Returns the photo and the rule that supplied it: ``near_face``,
@@ -450,7 +451,7 @@ def slide_letter(
                 reserved_drop("letter", "highlight", letter.key[1])
             else:
                 spans.append((a, b))
-        photo, rule = _letter_photo(inp, letter.date, hero, months, cover)
+        photo, rule = letter_photo(inp, letter.date, hero, months, cover)
         select("letter", "letter", letter.score, letter.key[1])
         select("letter_photo", rule, message_id=None if photo is None else photo.key[1])
         return {

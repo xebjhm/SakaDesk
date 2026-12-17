@@ -55,7 +55,7 @@ from backend.services.memories.recap_slides_base import (
     skip,
 )
 from backend.services.memories.recap_slides_fan import (
-    _letter_photo,
+    letter_photo,
     LETTER_LIMIT_COLS,
     SENTENCE_MIN_SCORE,
     SentencePick,
@@ -233,11 +233,10 @@ def build_slides(
     built["year_map"] = slide_year_map(inp, letter_day, reserved)
     built["stars"] = slide_stars(inp, reserved)
     built["cover"] = slide_cover(inp, cover, months)
-    letter = inp.year_text.letter
-    letter_photo = None
+    polaroid = None
     if letter is not None and built["letter"] is not None:
-        letter_photo = _letter_photo(inp, letter.date, hero, months, cover)[0]
-    _log_floor(inp, hero, cover, letter_photo)
+        polaroid = letter_photo(inp, letter.date, hero, months, cover)[0]
+    _log_floor(inp, hero, cover, polaroid)
     built["her_day"] = slide_her_day(inp)
     built["voice"] = slide_voice(inp)
     slides: list[dict[str, Any]] = []
