@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize, formatCount, starTextSize, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
+import { bubbleSize, formatCount, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
 import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
@@ -273,9 +273,15 @@ describe('gallery variants', () => {
         expect(totalSize('v-stars-total-1000000')).toBe(72);
         expect(totalSize('v-stars-total-9999999')).toBe(72);
         // Her lines at each text size; every served-shape line within 60 characters / three lines.
-        for (const [name, size] of [['v-stars-text-22', 22], ['v-stars-text-18', 18], ['v-stars-text-15', 15]] as const) {
+        const steps = [['v-stars-text-22', 22], ['v-stars-text-18', 18], ['v-stars-text-16', 16], ['v-stars-text-15', 15]] as const;
+        for (const [name, size] of steps) {
+            // Each step's variant holds a line exactly as wide as the step takes whole.
+            if (size !== 15) {
+                const widest = Math.max(...data(name).texts.flatMap((t) => t.text.split('\n').map((l) => dlen(l, NICK))));
+                expect(widest, name).toBe(starTextColumns(size));
+            }
             for (const t of data(name).texts) {
-                expect(starTextSize(t.text, NICK), `${name} ${t.text}`).toBe(size);
+                expect(starTextStep(t.text, NICK).size, `${name} ${t.text}`).toBe(size);
                 expect(Array.from(t.text).length).toBeLessThanOrEqual(60);
                 expect(t.text.split('\n').length).toBeLessThanOrEqual(3);
             }

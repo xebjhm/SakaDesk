@@ -1224,7 +1224,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 |---|---|---|
 | `tracking-stage-eyebrow` / `tracking-stage-meta` / `tracking-stage-tight` / `tracking-stage-vertical` | `--ds-recap-tracking-*` | .32em eyebrows; .14em meta (dates, hour labels); −.02em large serif numerals; .08em the vertical sentence. The only letter-spacing on the stage. |
 | `leading-stage-vertical` | `--ds-recap-leading-vertical` | 1.9: the vertical sentence's column pitch. Put it after the `text-stage-N` class (`cn` drops a line height that comes before a size); Tailwind emits it after the size, so it wins over the step's own line height. |
-| `line-clamp-8` | `theme.extend.lineClamp` | Eight lines (Tailwind's own steps stop at 6): the stars slide's ★ text tile, which must hold the longest served ★ line (60 characters or three lines). |
+| `line-clamp-7` / `line-clamp-8` / `line-clamp-9` | `theme.extend.lineClamp` | Tailwind's own steps stop at 6. The stars slide's ★ text tile clamps at the lines its text room holds per size (6 at 22, 7 at 18, 8 at 16, 9 at 15), so any overflow ends in an ellipsis inside the tile. |
 | `bg-recap-tint` / `from-recap-tint` | `--ds-recap-tint` (group step 100) | The group wash: the no-photo tile, the warm and you washes. |
 | `bg-recap-heat-1` / `bg-recap-heat-2` / `bg-recap-heat-3` / `bg-recap-heat-4`, `border-recap-heat-2` | `--ds-recap-heat-1..4` (group steps 200 / 300 / 500 / 700) | Year-map heat cells (data state); heat-2 is also the ask bubble's border. |
 | `bg-recap-black` | `--ds-recap-black` | Under the sentence slide's photo. |

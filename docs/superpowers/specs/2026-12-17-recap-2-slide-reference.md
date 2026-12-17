@@ -865,7 +865,7 @@ only, 8 s for notes; §E).
      `bad_tiles`), `starsTotalSize` (fit-based: the largest of 170, 132, 84, 72, 60 at which the grouped
      total, at `TOTAL_DIGIT_EM` .55 em a digit and `TOTAL_SEPARATOR_EM` .3 em a separator, plus the 12 px
      gap and 64 px ★, stays inside the 420 px column: 170 to "999", 132 to "9,999", 84 to "999,999",
-     72 to "9,999,999"; review I1 found 132 overflowing from 10,000) and `starTextSize` (below).
+     72 to "9,999,999"; review I1 found 132 overflowing from 10,000) and `starTextStep` (below).
    - **Left column** left 72, top 118, width 420: the eyebrow with the ★ as a `<star>` tag (the `Star`
      icon in `text-semantic-star`, never the accent the eyebrow is set in); the total grouped
      (`formatCount`), serif light `text-accent-strong`, with a filled `Star` 64 px; the title at 30
@@ -874,17 +874,19 @@ only, 8 s for notes; §E).
      parameter (English pluralises the word). There is no `recap.stars.kindJoin`: each kind leads
      with its icon and a `gap-x-4` parts them (a joining dot dangled at the English wrap).
    - **Tiles.** Four to six: two rows of 224 × 329, each row centred (owner decision D1, replacing
-     "gaps at the end" above): 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3, by `flex flex-wrap justify-center
-     content-center gap-4` in left 520, right 56, top 70, bottom 56 (four tiles narrow the area to
-     left 640, right 176, two tiles wide, so they wrap two and two). One to three: one row centred
-     both ways, each tile 224 × 280 (4 : 5). Tile `bg-memories-paper shadow-recap-print`;
+     "gaps at the end" above): 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3, in left 520, right 56, top 70,
+     bottom 56: one centred `ol` per entry of `rowsOf`, stacked and centred, so the rows drawn are
+     the rows tested. One to three: one row
+     centred both ways, each tile 224 × 280 (4 : 5). Tile `bg-memories-paper shadow-recap-print`;
      photo tiles `p-2` with `StagePhoto` (the default crop) on `bg-memories-washi`; text tiles
-     `px-4 pt-8 pb-4`, her line `HerText` `leading-relaxed`, vertically centred, phrase-broken,
-     `line-clamp-8` (a theme step; a served line, 60 characters or three lines, takes up to seven at
-     15). Its size is `starTextSize` (owner decision D2): 22 when it takes at most four lines of the
-     192 px text column, 18 at most six, else 15, lines counted per served line by `dlen` after the
-     nickname at `floor(192 / size) − 1` columns (7 at 22, 9 at 18), and a step is skipped when the
-     nickname alone would not fit one line there (it is never split). The ★ sits
+     `px-4 pt-8 pb-4`, her line `HerText` `leading-relaxed` `text-pretty`, vertically centred,
+     phrase-broken. Its size is `starTextStep` (owner decision D2, then the re-review): the largest of
+     22 / 18 / 16 / 15 at which every served line, by `dlen` after the nickname, sits whole on one
+     line (`floor(192 / size) − 1` ems: 7, 9, 11) and the lines fit the clamp; else 15. With phrase
+     breaking a phrase wider than the line is cut anywhere, so a larger size never wraps a served line
+     (「あしたもがんばろうね☀️」, 11 ems, is whole at 16). The clamp per size is what the row tile's text
+     room (232 px) holds at 1.625: 6 at 22, 7 at 18, 8 at 16, 9 at 15 (`line-clamp-7` … `-9` are
+     theme steps). The ★ sits
      top-right on a small paper disc (`rounded-pill bg-memories-paper p-1 shadow-recap-print`) so it
      reads over a photo. Tilts on the outer `li` (odd `-rotate-[1.4deg]`, even `rotate-[1.2deg]`);
      `animate-fan-in` on the inner box, 300 ms + 80 ms apart (there is no `star-fall` utility),
