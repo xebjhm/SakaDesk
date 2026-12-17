@@ -10,7 +10,8 @@ the ``memories_gacha_salt`` pref.
 - Times are stored as UTC ISO strings and returned as aware UTC datetimes.
   ``now`` arguments must be aware.
 - Every write logs ``memories_user_store`` with ``op`` and ids / counts only.
-  Note bodies, paths, rooms, scopes and the salt are never logged.
+  Note bodies, paths, rooms, scopes, person keys, sentence texts and the salt
+  are never logged.
 - A ``sqlite3.Error`` is logged (``outcome=error``, ``error_type``) and
   re-raised: user data is never silently dropped.
 """
