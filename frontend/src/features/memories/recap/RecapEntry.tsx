@@ -4,7 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { logRecapLoad, logRecapOpening, type RecapLoadOutcome } from '../memoriesLog';
 import type { PollResult } from '../../../utils/pollJson';
-import { fetchMemberRecap, fetchRecapMembers, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
+import { fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
 import { RecapPlayer } from './RecapPlayer';
@@ -154,12 +154,15 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
 
 /**
  * The year recap entry: a year chooser over the offered years and the members who
- * have a recap that year (with their role-title chips), then the members without
- * one as quiet 来年のあなたへ cards (a wording true in any year for past years). When two or more members have a recap, the
- * multi-member opening plays first (once per year in this visit; not when a
- * member was opened straight away). Choosing a member plays her recap; a member
- * whose recap has no slides gets the quiet card instead (spec §9 Semantics: `slides`
- * empty, whatever the tier). The end of the story returns to the member list.
+ * have a recap that year (`hasRecap`: tier `full` or `standard`, with their role-title
+ * chips), then the others (`short`, `none`) as quiet 来年のあなたへ cards in the overview's
+ * order (a wording true in any year for past years). The opening, its single-member skip,
+ * the partial-year note, the empty state and the members breadcrumb all count the same
+ * `hasRecap` list. When two or more members have a recap, the multi-member opening plays
+ * first (once per year in this visit; not when a member was opened straight away).
+ * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
+ * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of
+ * the story returns to the member list.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -195,7 +198,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
-                const count = res.data.members.filter((m) => m.tier !== 'none').length;
+                const count = res.data.members.filter(hasRecap).length;
                 logRecapLoad('members', count ? 'ok' : 'empty', { count });
                 if (count === 1 && !skipLogged.current.has(year)) {
                     skipLogged.current.add(year);
@@ -261,8 +264,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
 
-    const members = overview.status === 'ok' ? overview.data.members.filter((m) => m.tier !== 'none') : [];
-    const quiet = overview.status === 'ok' && members.length > 0 ? overview.data.members.filter((m) => m.tier === 'none') : [];
+    const members = overview.status === 'ok' ? overview.data.members.filter(hasRecap) : [];
+    const quiet = overview.status === 'ok' && members.length > 0 ? overview.data.members.filter((m) => !hasRecap(m)) : [];
     if (overview.status === 'ok' && overview.data.year === year && members.length >= 2 && !openingSeen.has(year)) {
         const seenYear = year;
         return (

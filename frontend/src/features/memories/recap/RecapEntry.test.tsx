@@ -27,17 +27,22 @@ const loadLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 're
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play');
 const opens = () => playLogs().filter(([, f]) => (f as { phase?: string }).phase === 'open');
 
-/** The fixture's two members: A (full, oshi, titled) and B. */
+/** The fixture's two members: A (full, oshi, titled) and B (short: no recap to open). */
 const [A, B] = overviewFixture().members;
 const MEMBER_PATH = A.member_path;
 const PATH_B = B.member_path;
 const NAME_A = new RegExp(A.name);
 const NAME_B = new RegExp(B.name);
-/** B without a recap this year: a quiet card. */
-const QUIET_B: RecapOverviewMember = { ...B, tier: 'none', title_key: null };
+/** B with a recap of her own (the fixture's B is `short`), for the tests that need two to open. */
+const OPEN_B: RecapOverviewMember = { ...B, tier: 'standard' };
+/** A third member with no recap at all. */
+const QUIET_C: RecapOverviewMember = {
+    member_path: '日向坂46/messages/12 月丘 みのり/12 月丘 みのり', member_id: '12', name: '月丘 みのり',
+    tier: 'none', oshi: false, title_key: null,
+};
 
-/** The fixture overview with one member to open (A) and one quiet member (B). */
-const overview = (over: Partial<RecapOverview> = {}): RecapOverview => ({ ...overviewFixture(), members: [A, QUIET_B], ...over });
+/** The fixture overview as it is (A `full`, B `short`): one member to open, one quiet card. */
+const overview = (over: Partial<RecapOverview> = {}): RecapOverview => ({ ...overviewFixture(), ...over });
 /** A's recap: the fixture's `standard` case (six slides). */
 const SLIDES = recapCase('standard').slides.length;
 
@@ -73,11 +78,32 @@ describe('RecapEntry', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
         const row = await screen.findByRole('button', { name: NAME_A });
         expect(row).toHaveTextContent(i18n.t('recap.titles.nickname'));
-        // A member without a recap is a quiet 来年のあなたへ card, not a recap to open.
+        // A `short` member has no recap to open: a quiet 来年のあなたへ card, and no opening.
         expect(screen.queryByRole('button', { name: NAME_B })).toBeNull();
         expect(screen.getByTestId('recap-quiet-member')).toHaveTextContent(B.name);
         expect(screen.getByTestId('recap-quiet-member')).toHaveTextContent('来年のあなたへ');
+        expect(screen.queryByTestId('opening-star')).toBeNull();
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'members', outcome: 'ok', count: 1 })]);
+    });
+
+    it('shows short and none members alike as quiet cards, in the overview\'s order', async () => {
+        serve({ overview: (year) => overview({ year, members: [QUIET_C, A, B] }) });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await screen.findByRole('button', { name: NAME_A });
+        expect(screen.getAllByTestId('recap-quiet-member').map((el) => el.textContent)).toEqual([
+            expect.stringContaining(QUIET_C.name), expect.stringContaining(B.name),
+        ]);
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'members', outcome: 'ok', count: 1 })]);
+    });
+
+    it('a year whose members are all short or none shows the empty state, never a row to open', async () => {
+        serve({ overview: (year) => overview({ year, members: [B, QUIET_C] }) });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: NAME_B })).toBeNull();
+        expect(screen.queryByText(i18n.t('recap.entry.partial', { year: 2026 }))).toBeNull();
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'members', outcome: 'empty', count: 0 })]);
     });
 
     it('steps the year with the chooser', async () => {
@@ -116,7 +142,7 @@ describe('RecapEntry', () => {
         const bReady = new Promise<void>((resolve) => { releaseB = resolve; });
         server.use(
             http.get('/api/memories/:service/recap/:year/members', () => HttpResponse.json(overview({
-                members: [{ ...A, title_key: null }, { ...B, tier: 'full', title_key: null }],
+                members: [{ ...A, title_key: null }, { ...OPEN_B, title_key: null }],
             }))),
             http.get('/api/memories/:service/recap/:year', async ({ request }) => {
                 const member = new URL(request.url).searchParams.get('member');
@@ -254,12 +280,8 @@ describe('RecapEntry', () => {
     });
 
     describe('multi-member opening', () => {
-        const QUIET_C: RecapOverviewMember = {
-            member_path: '日向坂46/messages/12 月丘 みのり/12 月丘 みのり', member_id: '12', name: '月丘 みのり',
-            tier: 'none', oshi: false, title_key: null,
-        };
         const TWO = () => overview({
-            members: [{ ...A, title_key: 'recap.titles.first' }, B, QUIET_C],
+            members: [{ ...A, title_key: 'recap.titles.first' }, OPEN_B, QUIET_C],
             opening: { star_order: [A.member_id, B.member_id, '12'], first_message: null, oyasumi_total: 120 },
         });
         const openingLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_opening');

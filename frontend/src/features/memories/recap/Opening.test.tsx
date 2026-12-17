@@ -19,7 +19,7 @@ const P = (gid: string, mid: string, name: string) => `日向坂46/messages/${gi
 const multi = (over: Partial<RecapOverview> = {}): RecapOverview => ({
     ...overviewFixture(),
     members: [
-        { member_path: P('40', '64', '海辺 しずく'), member_id: '64', name: '海辺 しずく', tier: 'short', oshi: false, title_key: 'recap.titles.morning' },
+        { member_path: P('40', '64', '海辺 しずく'), member_id: '64', name: '海辺 しずく', tier: 'standard', oshi: false, title_key: 'recap.titles.morning' },
         { member_path: P('34', '58', '空野 ひかり'), member_id: '58', name: '空野 ひかり', tier: 'full', oshi: true, title_key: 'recap.titles.first' },
         { member_path: P('50', '70', '月丘 みのり'), member_id: '70', name: '月丘 みのり', tier: 'none', oshi: false, title_key: null },
         { member_path: P('60', '80', '雲井 つばさ'), member_id: '80', name: '雲井 つばさ', tier: 'standard', oshi: false, title_key: null },
