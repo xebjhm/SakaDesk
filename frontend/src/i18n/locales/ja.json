@@ -1411,6 +1411,20 @@
         "health": "体を大切に",
         "side": "あなたの味方"
       }
+    },
+    "forYou": {
+      "eyebrow": "第二章 ・ あなたへの写真",
+      "title": "あなたに、と届いた写真。"
+    },
+    "stars": {
+      "eyebrow": "第三章 ・ あなたの <star></star>",
+      "title": "この一年、あなたが残した\n{{count, number}}の瞬間。",
+      "kind": {
+        "picture": "写真 {{count, number}}",
+        "video": "動画 {{count, number}}",
+        "voice": "ボイス {{count, number}}",
+        "text": "テキスト {{count, number}}"
+      }
     }
   },
   "a11y": {

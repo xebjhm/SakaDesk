@@ -1411,6 +1411,20 @@
         "health": "保重身體",
         "side": "站在你這邊"
       }
+    },
+    "forYou": {
+      "eyebrow": "第二章 ・ 給你的照片",
+      "title": "有些照片，她說是給你的。"
+    },
+    "stars": {
+      "eyebrow": "第三章 ・ 你的 <star></star>",
+      "title": "這一年，你留下了\n{{count, number}} 個瞬間。",
+      "kind": {
+        "picture": "照片 {{count, number}}",
+        "video": "影片 {{count, number}}",
+        "voice": "語音 {{count, number}}",
+        "text": "文字 {{count, number}}"
+      }
     }
   },
   "a11y": {

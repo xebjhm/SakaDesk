@@ -692,6 +692,22 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    `fan-in` animation is a precedent). Images: `MemoryThumb large` style loading; broken image →
    paper with `ImageOff` icon.
 5. **Thin data.** 2 items → centred pair (screenshot); rotations of cards 1 and 2 only.
+6. **As built (R2 Task 9).**
+   - **Selector** `forYouItems` (`recapCopy.ts`): the served gifts in served order, at most three
+     (`MAX_FOR_YOU_PRINTS`); more log `data_fallback` / `bad_items`.
+   - **Head** left 72, right 72, top 66: the eyebrow, then the title at 34 `mt-3`.
+   - **Prints** in a row centred in left 72, right 72, top 196, bottom 44, `gap-10` (40). Print
+     `w-[328px] bg-memories-paper px-3 pt-3 pb-4 shadow-recap-print` (330 and padding 13 snapped to 12;
+     the print shadow, not a stronger one). Tilts on the outer `li`: `-rotate-2`, `translate-y-2.5
+     rotate-[0.8deg]`, `rotate-2`; `animate-fan-in` (`origin-bottom`) on the inner `figure`, 120 ms
+     apart, held by Pause, none when still or reduced. Photo `StagePhoto` 304 × 380, focus (.5, .4)
+     (R2: the default crop), on `bg-memories-washi`, so a photo that fails leaves a cream window with
+     `ImageOff` inside the print. Her caption `HerText` 16 (16.5 snapped) `leading-relaxed`,
+     phrase-broken, the nickname unsplit, `line-clamp-3` with its ellipsis and `min-h-[78px]` (three
+     lines), so the prints of a row stand at one height; the date `monthDay` at 12 `mt-2`.
+   - **Strings.** zh-TW as above. The title keeps within the rule: the backend picks a photo because
+     her caption names the fan and gives the photo to them, so 她說是給你的 is what the caption says;
+     nothing about why she took it or that it is her best. ja `あなたに、と届いた写真。` (no subject).
 
 ### B.8 voice (`f7`, `.voice.dark`)
 1. **Composition.** Bg `radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, sky500 60%,
@@ -813,6 +829,32 @@ only, 8 s for notes; §E).
 6. **Thin data.** ≥ 3 tiles: 3 → one row (rows `1fr` → one tall row; cap tile height with
    `aspect-[4/5]` and centre vertically, else a 3-tile row becomes 674 px tall). 4–5 → 2 rows with
    gaps at the end.
+7. **As built (R2 Task 9).**
+   - **Selectors** (`recapCopy.ts`): `starKinds` (the kinds served above 0 in the order picture, video,
+     voice, text; an unknown key is left out and logs `data_fallback` / `unknown_type`), `starKindCopy`,
+     `starsTitleCopy` (the served `total`), `starTiles` (photos then texts as served, at most six,
+     `MAX_STAR_TILES`; more log `bad_tiles`), `starsTotalSize` (170 below 1,000, 132 below 100,000,
+     else 84, so the numeral and its ★ stay in the 420 px column).
+   - **Left column** left 72, top 118, width 420: the eyebrow with the ★ as a `<star>` tag (the `Star`
+     icon in `text-semantic-star`, never the accent the eyebrow is set in); the total grouped
+     (`formatCount`), serif light `text-accent-strong`, with a filled `Star` 64 px; the title at 30
+     (32 snapped) `mt-5`; the kinds at sans 15 `text-secondary`, each its lucide icon (`Image`, `Video`,
+     `Mic`, `MessageSquare`; §D.3 names none for them) and `recap.stars.kind.*` with the count as a
+     parameter (English pluralises the word). There is no `recap.stars.kindJoin`: each kind leads
+     with its icon and a `gap-x-4` parts them (a joining dot dangled at the English wrap).
+   - **Tiles.** Four to six: `grid grid-cols-3 grid-rows-2 gap-4` in left 520, right 56, top 70,
+     bottom 56 (224 × 329 each, the last row left-aligned with gaps at the end). One to three: one
+     row centred both ways, each tile 224 × 280 (4 : 5). Tile `bg-memories-paper shadow-recap-print`;
+     photo tiles `p-2` with `StagePhoto` (the default crop) on `bg-memories-washi`; text tiles
+     `px-4 pt-8 pb-4`, her line `HerText` 15 `leading-relaxed`, vertically centred, phrase-broken,
+     `line-clamp-[8]` (a served line, 60 characters or three lines, takes up to seven). The ★ sits
+     top-right on a small paper disc (`rounded-pill bg-memories-paper p-1 shadow-recap-print`) so it
+     reads over a photo. Tilts on the outer `li` (odd `-rotate-[1.4deg]`, even `rotate-[1.2deg]`);
+     `animate-fan-in` on the inner box, 300 ms + 80 ms apart (there is no `star-fall` utility),
+     held by Pause, none when still or reduced. Tiles show no dates.
+   - **Strings.** zh-TW as above, the eyebrow `第三章 ・ 你的 <star></star>`. The title speaks of what
+     the reader kept (the ★ are theirs) and the count is the served total, so the six tiles are never
+     said to be all of them; nothing ranks them.
 
 ### B.11 sentence (`f10`, `.one.dark`)
 1. **Composition — landscape hero** (`is_land(photo)`).

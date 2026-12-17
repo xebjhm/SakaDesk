@@ -8,8 +8,11 @@ import {
     isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy,
     youAskPills, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youOnlyNameCopy, youSubCopy, youTitleCopy,
     reminderCards, reminderLineSize,
+    forYouItems, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, MAX_FOR_YOU_PRINTS, MAX_STAR_TILES, STAR_KINDS,
 } from './recapCopy';
-import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, RemindersData, YearMapData, YearMapPin, YouData } from './api';
+import type {
+    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
+} from './api';
 import { recapCase, slideOf } from './__fixtures__/v7';
 
 const tOf = (lng: string) => i18n.getFixedT(lng);
@@ -489,4 +492,76 @@ describe('reminders copy', () => {
         expect(reminderLineSize(text, 'ゆき')).toBe(25);
         expect(reminderLineSize(text, '')).toBe(22);
     });
+});
+
+describe('for_you selectors', () => {
+    const served = () => slideOf(recapCase('full_final'), 'for_you');
+
+    it('draws the served gifts in the served order', () => {
+        const data = served();
+        expect(forYouItems(data)).toEqual({ items: data.items, fallback: null });
+    });
+
+    it('caps more than three at three and says so', () => {
+        const data = served();
+        const items = [...data.items, ...data.items];
+        const out = forYouItems({ ...data, items } as ForYouData);
+        expect(MAX_FOR_YOU_PRINTS).toBe(3);
+        expect(out.items).toEqual(items.slice(0, 3));
+        expect(out.fallback).toBe('bad_items');
+    });
+});
+
+describe('stars selectors', () => {
+    const served = () => slideOf(recapCase('shift_resubscribed'), 'stars');
+    const stars = (patch: Partial<StarsData>): StarsData => ({ ...served(), ...patch });
+
+    it('names the kinds present, in the order picture, video, voice, text', () => {
+        expect(STAR_KINDS).toEqual(['picture', 'video', 'voice', 'text']);
+        // Served as {picture, text, voice}: drawn picture, voice, text.
+        expect(starKinds(served())).toEqual({ kinds: [{ type: 'picture', n: 2 }, { type: 'voice', n: 1 }, { type: 'text', n: 3 }], unknown: false });
+        expect(starKinds(stars({ by_type: { text: 4, video: 1, voice: 2, picture: 9 } })).kinds.map((k) => k.type))
+            .toEqual(['picture', 'video', 'voice', 'text']);
+    });
+
+    it('leaves out a kind served as zero, and an unknown kind (flagged)', () => {
+        expect(starKinds(stars({ by_type: { picture: 5, video: 0 } }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: false });
+        const odd = { picture: 5, sticker: 2 } as unknown as StarsData['by_type'];
+        expect(starKinds(stars({ by_type: odd }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: true });
+    });
+
+    it('says each kind with its count as a parameter', () => {
+        expect(starKindCopy({ type: 'voice', n: 3 })).toEqual({ key: 'recap.stars.kind.voice', params: { count: 3 } });
+        expect(tOf('zh-TW')('recap.stars.kind.picture', { count: 1240 })).toBe('照片 1,240');
+        expect(tOf('en')('recap.stars.kind.picture', { count: 1 })).toBe('1 photo');
+        expect(tOf('en')('recap.stars.kind.text', { count: 4 })).toBe('4 messages');
+    });
+
+    it('titles the slide with the served total', () => {
+        expect(starsTitleCopy(served())).toEqual({ key: 'recap.stars.title', params: { count: 6 } });
+        expect(tOf('zh-TW')('recap.stars.title', { count: 1240 })).toBe('這一年，你留下了\n1,240 個瞬間。');
+    });
+
+    it('lays the tiles out as served: the photos, then her texts', () => {
+        const data = served();
+        const { tiles, fallback } = starTiles(data);
+        expect(fallback).toBeNull();
+        expect(tiles.map((t) => t.kind)).toEqual(['photo', 'photo', 'text', 'text', 'text']);
+        expect(tiles[0]).toEqual({ kind: 'photo', photo: data.photos[0] });
+        expect(tiles[2]).toEqual({ kind: 'text', text: data.texts[0].text, date: data.texts[0].date });
+    });
+
+    it('caps the tiles at six and says so', () => {
+        const data = served();
+        const out = starTiles({ ...data, photos: [...data.photos, ...data.photos, ...data.photos] });
+        expect(MAX_STAR_TILES).toBe(6);
+        expect(out.tiles.map((t) => t.kind)).toEqual(['photo', 'photo', 'photo', 'photo', 'photo', 'photo']);
+        expect(out.fallback).toBe('bad_tiles');
+    });
+
+    it.each([[5, 170], [999, 170], [1000, 132], [99_999, 132], [100_000, 84]] as const)(
+        'sizes a total of %i at %i so it fits its column', (total, size) => {
+            expect(starsTotalSize(total)).toBe(size);
+        },
+    );
 });

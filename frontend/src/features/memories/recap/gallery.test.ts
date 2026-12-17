@@ -50,6 +50,14 @@ describe('galleryRecap', () => {
         for (const p of photos) expect(p.media_url).toMatch(/^data:image\/svg\+xml,/);
         expect(slideOf(out, 'voice').pick.media_url).toBe(slideOf(recap, 'voice').pick.media_url);
     });
+
+    it('leaves a photo served without a URL without one, so a variant can show a photo that fails to load', () => {
+        const recap = recapCase('full_final');
+        slideOf(recap, 'for_you').items[0].photo.media_url = '';
+        const out = galleryRecap(recap);
+        expect(slideOf(out, 'for_you').items[0].photo.media_url).toBe('');
+        expect(slideOf(out, 'for_you').items[1].photo.media_url).toMatch(/^data:image\/svg\+xml,/);
+    });
 });
 
 describe('galleryQuery', () => {

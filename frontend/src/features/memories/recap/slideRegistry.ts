@@ -3,10 +3,12 @@ import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './ap
 import type { SlideProps } from './slides/common';
 import { Cover } from './slides/Cover';
 import { FirstWords } from './slides/FirstWords';
+import { ForYou } from './slides/ForYou';
 import { HerDay } from './slides/HerDay';
 import { Months } from './slides/Months';
 import { monthsDurationMs } from './slides/kit/monthsClock';
 import { Reminders } from './slides/Reminders';
+import { Stars } from './slides/Stars';
 import { YearMap } from './slides/YearMap';
 import { You } from './slides/You';
 
@@ -93,4 +95,6 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
     you: { component: You },
     reminders: { component: Reminders },
+    for_you: { component: ForYou },
+    stars: { component: Stars },
 };

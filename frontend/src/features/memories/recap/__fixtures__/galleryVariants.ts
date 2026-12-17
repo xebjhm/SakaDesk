@@ -21,7 +21,10 @@
  * state, add `&at=<ms>` to its single-slide page (`npm run shoot:recap -- --case v-months-twelve
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
-import type { HerDayData, MonthsData, RecapPayload, RecapPhoto, RemindersData, YearMapData, YearMapPin, YouBubble, YouData } from '../api';
+import type {
+    ForYouData, HerDayData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, YearMapData, YearMapPin,
+    YouBubble, YouData,
+} from '../api';
 import { recapCase, slideOf, withSlide } from './v7';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
@@ -214,6 +217,69 @@ const careCards = (topics: CareCard['topic'][], lines: string[] = []): CareCard[
 
 const reminders = (cards: CareCard[]) => withSlide(base(), 'reminders', { cards });
 
+/** One of the base's photos as a new picture: its own id (so its stand-in differs) and shape. */
+function photoAs(id: number, shape: 'landscape' | 'portrait'): RecapPhoto {
+    const photo = structuredClone(slideOf(base(), 'for_you').items[0].photo);
+    return { ...photo, message_id: photo.message_id + 100 + id, w: shape === 'landscape' ? 40 : 30, h: shape === 'landscape' ? 30 : 40 };
+}
+
+/** Synthetic gift captions (each within the served 60 characters), the placeholder in each. */
+const GIFT_CAPTIONS = {
+    short: '%%%にだけ見せちゃう📸',
+    sunset: '%%%に見せたかった夕焼け🌅',
+    sky: '%%%へ、きょうの空のおすそわけ☁️',
+    // Three lines at 304 px: 47 columns with a two-letter nickname.
+    full: 'きょうのレッスンのあとに撮ったよ。%%%に見せたくて、夕方の光がきれいに写ったのを選んでみたの🌸',
+    // Past three lines (58 characters and the nickname): the clamp's ellipsis.
+    clamped: 'ロケでうみにいってきたよ。%%%にも見せたくて、波がきらきらしているところをたくさん撮ったの。あとでぜんぶまとめて送るね🌊',
+    // The nickname in the middle of a line, where a long one must not split.
+    nickname: 'きょうの衣装、%%%に見てほしくて撮ったよ👗',
+} as const;
+
+const GIFT_DATES = ['2026-05-05', '2026-08-08', '2026-11-03'] as const;
+
+/** The base with its for_you slide drawn from `captions`, one photo of each `shapes` in turn. */
+function forYou(captions: readonly string[], shapes: ReadonlyArray<'landscape' | 'portrait'> = ['landscape', 'portrait', 'landscape']): RecapPayload {
+    const items: ForYouData['items'] = captions.map((caption, i) => ({
+        photo: { ...photoAs(i, shapes[i % shapes.length]), date: GIFT_DATES[i] }, caption, date: GIFT_DATES[i],
+    }));
+    return withSlide(base(), 'for_you', { items, total: items.length + 2 });
+}
+
+const THREE_GIFTS = [GIFT_CAPTIONS.short, GIFT_CAPTIONS.sunset, GIFT_CAPTIONS.sky];
+
+/** Synthetic ★ lines (a served one is clipped to 60 characters or three lines), the placeholder in one. */
+const STAR_TEXTS: RecapDatedText[] = [
+    { text: 'あしたもがんばろうね☀️', date: '2026-02-14' },
+    { text: '新しいふりつけ、やっと覚えたよ💃\nはやく見てほしいな', date: '2026-04-02' },
+    { text: 'おやつはプリンにしました🍮', date: '2026-06-21' },
+    { text: 'きょうは雨だったけど、帰りに虹が出たよ🌈', date: '2026-07-09' },
+    { text: 'さむくなってきたから、あったかくしてね🧣', date: '2026-11-18' },
+    { text: 'ことしもありがとう、またね', date: '2026-12-24' },
+];
+/** As long as a served ★ line gets: three lines, 60 characters. */
+const LONG_STAR_TEXT: RecapDatedText = {
+    text: 'きょうはロケでとおくの海まで行ってきたよ。\n波の音がずっときこえていて、ねむくなっちゃった🌊\nまたゆっくり行けたらいいな',
+    date: '2026-09-12',
+};
+const NICKNAME_STAR_TEXT: RecapDatedText = { text: '%%%、きょうもおつかれさま🌙 ゆっくり休んでね', date: '2026-10-05' };
+
+/**
+ * The base with its stars slide: `photos` ★ photos (portrait every third), then `texts`, and the
+ * kinds served; the total is their sum.
+ */
+function stars(photos: number, texts: RecapDatedText[], byType: StarsData['by_type']): RecapPayload {
+    const total = Object.values(byType).reduce((a, b) => a + (b ?? 0), 0);
+    return withSlide(base(), 'stars', {
+        total,
+        by_type: byType,
+        photos: Array.from({ length: photos }, (_, i) => ({ ...photoAs(20 + i, i % 3 === 1 ? 'portrait' : 'landscape'), favorited: true })),
+        texts,
+    });
+}
+
+const MANY_STARS: StarsData['by_type'] = { picture: 812, video: 36, voice: 54, text: 338 };
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -348,6 +414,39 @@ export const GALLERY_VARIANTS = {
     'v-reminders-three': () => reminders(careCards(['umbrella', 'water', 'warm'], [CARE_LINES.short, CARE_LINES.mid, CARE_LINES.long])),
     'v-reminders-four': () => reminders(careCards(['umbrella', 'water', 'sleep', 'side'], [CARE_LINES.short, CARE_LINES.mid, CARE_LINES.long, CARE_LINES.longest])),
     'v-reminders-long-labels': () => reminders(careCards(['warm', 'easy', 'sleep', 'monday'], [CARE_LINES.longest, CARE_LINES.long, CARE_LINES.longest, CARE_LINES.mid])),
+    // Ref §B.7: two prints and three; a caption that fills three lines and one past them; the
+    // nickname mid-caption (a long one); every photo portrait, every one landscape; a photo that
+    // does not load; the fullest (three prints, the longest captions).
+    'v-for-you-two': () => forYou([GIFT_CAPTIONS.short, GIFT_CAPTIONS.sunset]),
+    'v-for-you-three': () => forYou(THREE_GIFTS),
+    'v-for-you-caption-full': () => forYou([GIFT_CAPTIONS.full, GIFT_CAPTIONS.sunset, GIFT_CAPTIONS.sky]),
+    'v-for-you-caption-clamped': () => forYou([GIFT_CAPTIONS.clamped, GIFT_CAPTIONS.sunset, GIFT_CAPTIONS.sky]),
+    'v-for-you-nickname': () => forYou([GIFT_CAPTIONS.nickname, GIFT_CAPTIONS.sunset, GIFT_CAPTIONS.short]),
+    'v-for-you-portrait': () => forYou(THREE_GIFTS, ['portrait']),
+    'v-for-you-landscape': () => forYou(THREE_GIFTS, ['landscape']),
+    'v-for-you-missing-photo': () => {
+        const recap = forYou(THREE_GIFTS);
+        slideOf(recap, 'for_you').items[1].photo.media_url = '';
+        return recap;
+    },
+    'v-for-you-fullest': () => forYou([GIFT_CAPTIONS.clamped, GIFT_CAPTIONS.full, GIFT_CAPTIONS.nickname]),
+    // Ref §B.10: one to six tiles (three and fewer in one capped row); only photos, only her
+    // lines; one kind and every kind; the longest line; the nickname in a line (a long one); a
+    // total far above the tiles; the fullest (six tiles, every kind, a large total, the longest line).
+    'v-stars-one': () => stars(1, [], { picture: 5 }),
+    'v-stars-two': () => stars(1, STAR_TEXTS.slice(0, 1), { picture: 3, text: 2 }),
+    'v-stars-three': () => stars(2, STAR_TEXTS.slice(0, 1), { picture: 4, text: 2 }),
+    'v-stars-four': () => stars(3, STAR_TEXTS.slice(0, 1), { picture: 5, text: 3 }),
+    'v-stars-five': () => stars(3, STAR_TEXTS.slice(0, 2), { picture: 5, voice: 1, text: 4 }),
+    'v-stars-six': () => stars(4, STAR_TEXTS.slice(0, 2), { picture: 6, voice: 2, text: 5 }),
+    'v-stars-photos-only': () => stars(6, [], { picture: 9 }),
+    'v-stars-texts-only': () => stars(0, STAR_TEXTS, { text: 8 }),
+    'v-stars-one-type': () => stars(3, [], { picture: 7 }),
+    'v-stars-all-types': () => stars(3, STAR_TEXTS.slice(0, 3), { picture: 4, video: 2, voice: 1, text: 5 }),
+    'v-stars-long-text': () => stars(2, [LONG_STAR_TEXT, STAR_TEXTS[2]], { picture: 4, text: 3 }),
+    'v-stars-nickname': () => stars(2, [NICKNAME_STAR_TEXT, STAR_TEXTS[2]], { picture: 4, text: 3 }),
+    'v-stars-many': () => stars(4, STAR_TEXTS.slice(0, 2), MANY_STARS),
+    'v-stars-fullest': () => stars(4, [LONG_STAR_TEXT, NICKNAME_STAR_TEXT], MANY_STARS),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
@@ -356,6 +455,8 @@ export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
 export const GALLERY_VARIANT_NICKNAMES: Partial<Record<GalleryVariantName, string>> = {
     'v-you-nickname-latin': 'Alexandria Rose',
     'v-you-nickname-blank': '',
+    'v-for-you-nickname': 'Alexandria Rose',
+    'v-stars-nickname': 'Alexandria Rose',
 };
 
 /** The nickname a gallery case is drawn with: its own when it names one, else `fallback`. */

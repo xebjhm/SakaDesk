@@ -211,6 +211,56 @@ describe('gallery variants', () => {
         expect(cards('v-reminders-long-labels').map((c) => c.topic)).toEqual(['warm', 'easy', 'sleep', 'monday']);
     });
 
+    it('for_you variants: two and three prints, a full and a clamped caption, the nickname, each photo shape, a missing photo', () => {
+        const items = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'for_you').items;
+        expect(items('v-for-you-two')).toHaveLength(2);
+        expect(items('v-for-you-three')).toHaveLength(3);
+        // Every caption is within the served 60 characters.
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-for-you-'))) {
+            for (const item of items(name)) expect(Array.from(item.caption.replace(/%%%/g, '')).length, name).toBeLessThanOrEqual(60);
+        }
+        // Three lines at 19 columns (304 px at 16): one caption fills them, one runs past them.
+        const full = dlen(items('v-for-you-caption-full')[0].caption, NICK);
+        expect(full).toBeGreaterThan(38);
+        expect(full).toBeLessThanOrEqual(56);
+        expect(dlen(items('v-for-you-caption-clamped')[0].caption, NICK)).toBeGreaterThan(57);
+        expect(items('v-for-you-nickname')[0].caption).toContain('%%%');
+        expect(galleryNickname('v-for-you-nickname', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
+        expect(items('v-for-you-portrait').every((i) => i.photo.h! > i.photo.w!)).toBe(true);
+        expect(items('v-for-you-landscape').every((i) => i.photo.w! > i.photo.h!)).toBe(true);
+        expect(items('v-for-you-missing-photo')[1].photo.media_url).toBe('');
+        expect(items('v-for-you-fullest')).toHaveLength(3);
+    });
+
+    it('stars variants: one to six tiles, only photos, only texts, one and every kind, a long text, the nickname, a large total', () => {
+        const data = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'stars');
+        const count = (name: keyof typeof GALLERY_VARIANTS) => data(name).photos.length + data(name).texts.length;
+        (['one', 'two', 'three', 'four', 'five', 'six'] as const).forEach((n, i) => {
+            expect(count(`v-stars-${n}`)).toBe(i + 1);
+            if (i > 0) expect(data(`v-stars-${n}`).texts.length, n).toBeGreaterThan(0);
+        });
+        expect(data('v-stars-photos-only').texts).toHaveLength(0);
+        expect(data('v-stars-photos-only').photos).toHaveLength(6);
+        expect(data('v-stars-texts-only').photos).toHaveLength(0);
+        expect(data('v-stars-texts-only').texts).toHaveLength(6);
+        expect(Object.keys(data('v-stars-one-type').by_type)).toEqual(['picture']);
+        expect(Object.keys(data('v-stars-all-types').by_type).sort()).toEqual(['picture', 'text', 'video', 'voice']);
+        // A served ★ text is clipped to 60 characters or three lines.
+        const long = data('v-stars-long-text').texts[0].text;
+        expect(Array.from(long).length).toBeLessThanOrEqual(60);
+        expect(long.split('\n').length).toBeLessThanOrEqual(3);
+        expect(data('v-stars-nickname').texts.some((t) => t.text.includes('%%%'))).toBe(true);
+        expect(galleryNickname('v-stars-nickname', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
+        expect(data('v-stars-many').total).toBe(1240);
+        expect(count('v-stars-fullest')).toBe(6);
+        // The total is the sum of its kinds, and never below the five the backend shows the slide from.
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-stars-'))) {
+            const d = data(name);
+            expect(Object.values(d.by_type).reduce((a, b) => a + (b ?? 0), 0), name).toBe(d.total);
+            expect(d.total, name).toBeGreaterThanOrEqual(5);
+        }
+    });
+
     it('a variant changes only the slide it is about (and the period its map counts)', () => {
         const base = recapCase('full_final');
         // These narrow or reshape the map, so the period's counts are rewritten with it (withRecap).

@@ -1296,7 +1296,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 - **Gallery** (dev only). `?view=design` holds an index (`#recap-gallery`): a row per
   contract-fixture case with a link per registered slide; it draws no stage.
   `&recap=<case>` draws that case's registered slides in play order, each labelled, photos drawn
-  as generated pictures; `&recap=<case>&slide=<key>` shows one alone on the bare layer,
+  as generated pictures (a photo served with an empty URL keeps it, so a variant can show a failed
+  load); `&recap=<case>&slide=<key>` shows one alone on the bare layer,
   `&stage=fit` through `RecapStage` filling the window. `npm run shoot:recap`
   (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
   `frontend/.recap-shots/` (`--lang`, zh-TW by default). Named variants
