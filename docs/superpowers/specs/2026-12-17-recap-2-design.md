@@ -1,0 +1,451 @@
+# Year recap 2.0 — design
+
+Date: 2026-12-17. Status: **approved (owner, 2026-12-17)**, including the eight proposals of §15. Designed with the owner over three preview rounds on 2026-12-17 (18 members of the owner's archive, every slide screenshot-checked).
+Branch: SakaDesk `feat/recap-2` (worktree `../SakaDesk-recap2`), cut from `origin/dev` at `0de2ea94`.
+Release: SakaDesk 0.5.0. The Memories feature (and with it the first recap) is on `dev` but has never been released, so nothing here is a migration for users.
+Supersedes: §9 of `2026-11-10-memories-design.md` (slides, poster, share export) and the recap part of its §3.3 (importance-driven picks). Everything else in that spec stands.
+
+## 1. Goal and principles
+
+The first recap works, but it reads as statistics: its picks come from `importance` (mostly length and keywords) and its headline numbers ("N days", "N times she said your name") are almost the same for every member, because members post nearly every day. The owner wants the recap to be the signature of the 0.5.0 release: it has to feel like *this* member and *this* year.
+
+Recap 2.0 keeps the entry, the unlock calendar and the cache, and replaces what is shown and how it is chosen.
+
+Binding principles (in addition to §1 of the Memories spec):
+
+1. **Her words lead, numbers follow.** A slide opens with something she wrote, sent or said. A count appears only as a footnote or as the consequence of a quote ("from this sentence on, 6,270 messages").
+2. **Rule-based only (owner, 2026-12-17: "the app has no AI").** Every statement on screen is produced by a deterministic rule the app computes itself: counts, word lists, thresholds. Nothing is written or interpreted by a language model. Each rule in this spec names its inputs and thresholds so it can be unit-tested. The two face models (§6) are small fixed-weight networks that run locally and are used only to *choose and crop photos*; they never produce text and never decide what a slide says.
+3. **Thin data changes the presentation, it does not leave a hole.** Every slide has a show condition; a slide that cannot be filled honestly is skipped, never padded.
+4. **Truthful.** Messages are broadcast to all subscribers. Counts of days exclude days the fan was not subscribed (§4). Clarification of principle 5 of the Memories spec: `%%%` is the fan's own nickname and is never presented as changing, but the pronoun she writes (きみ / あなた) is her own wording, so a real change in it may be stated (§7.5).
+5. **One line, one place.** A sentence of hers is shown on at most one slide (§5.4).
+
+## 2. What changes at a glance
+
+| Area | 1.0 (on `dev`) | 2.0 |
+|---|---|---|
+| Stage | 9:16 portrait, centred in the pane | 16:10 landscape filling the content pane (§3) |
+| Slides | 13 fixed slides `s01`–`s13` | 1 cover + up to 11 conditional slides (§7) |
+| Text picks | `importance` per message | sentence-level "heart score" (§5) |
+| Photo picks | metadata `photo_score` | face detection + "is it her" + quality (§6) |
+| Period | max(Jan 1, earliest subscription start) → now | first message received → last message, unsubscribed days excluded (§4) |
+| Poster | 9:16, polaroid, three numbers, stubs, avatars | 4:5, one photo + one sentence, two layouts, text never covers her face, swap / pick (§8) |
+| Share | frosted collage or colour rings; PNG / GIF / WebM | the poster with a frosted photo and the nickname masked; PNG only (§8.4) |
+| Kept as is | year chooser, member list, tiers' thresholds, Dec 1 / Jan 1 unlocks, multi-member opening, `recap_cache`, export token flow | |
+| Removed | star clock, greetings slide, burst slide, three-voice montage, 去年の同じ日, special-day stubs (with the sealed Christmas stub and its 12/25 notification), fan-letter counts, 大好き petals, last-おやすみ ending, GIF / WebM export | |
+
+## 3. Stage and player
+
+- **Stage.** A 16:10 box as large as fits the content pane, on the existing `Atmosphere`. Slides are composed on a 1280 × 800 design grid and scaled uniformly, so a composition looks the same at every pane size. The plan verifies legibility at the app's minimum window size and at 100 / 125 / 150 % Windows scaling.
+- **Cover.** The first slide (`cover`) does not auto-advance: the player waits for ▶ (button, Space or →). It has no progress bar.
+- **Progress.** One segment per slide after the cover. Keyboard, pointer zones, pause, `still` frames and reduced-motion behaviour stay as in `RecapPlayer.tsx`.
+- **Duration.** `AUTO_ADVANCE_MS` becomes a per-slide value in the registry: default 8 s; `letter` 14 s; `months` 1.5 s per month + 2 s; `voice` 8 s unless the fan presses the call button, then it waits for the audio (`waitsForMedia`).
+- **`months` playback.** While playing, the slide shows one month at a time (photo, month numeral, her line) with a 12-thumbnail strip marking progress. Paused, stepped to manually, or with reduced motion, it shows the whole grid at once (the composition reviewed in the previews).
+- **End.** After the last slide the player hands over to the poster view, as today.
+- **Opening.** The two multi-member opening slides (`o1_stars`, `o2_titles`) keep their content and are re-laid in a centred column inside the new stage.
+
+## 4. Period, subscription history, tiers
+
+**Period.** All dates are JST.
+
+- `start = max(Jan 1, subscription_start)`; if her first non-promo message in the year is earlier, or more than 21 days later, `start` = the date of that first message. (A lapse at the start of the year is not her silence.)
+- `end` = the date of her last message in the window. `ended` = today − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended and "this recap keeps growing until Dec 31" otherwise.
+
+**Unsubscribed days.** A day without a message is either her silence or a day the fan was not subscribed, and only the first is hers. The app tells them apart in three ways, in this order.
+
+1. *Recorded.* `subscriptions.json` today keeps only `earliest_start`. From 0.5.0 each daily check also appends to `streaks`: `{start, seen_from, seen_to}` — the current streak start the API reported, and the first and last day the app saw it. A new `start` opens a new entry. Days between one entry's `seen_to` and the next entry's `start` in which no message arrived are **not subscribed**.
+2. *Evidence in existing data.* If the current streak starts inside the year, the unbroken run of message-less days ending the day before that start is not subscribed (verified on the owner's archive: three members share a hole 08-15..08-28 and a streak start of 08-29).
+3. *Inferred* (history before 0.5.0 only). A run of ≥ 7 message-less days is treated as not subscribed when her own rhythm cannot explain it: with `n` = days in the period outside such runs and `r` = share of those days that have a message, the run of length `L` is "not subscribed" when `n · r · (1 − r)^L < 0.01`. Sparse posters keep their real 3–9 day gaps.
+
+Everything else without a message stays neutral: "no message received". `days_subscribed` = period days − not-subscribed days.
+
+**Tiers.** `tier_for` is unchanged (full ≥ 150, standard ≥ 30, short ≥ 10 non-promo messages). 2.0 builds a recap for `full` and `standard`; `short` and `none` show the existing quiet-member card. A recap with fewer than four slides after the cover also falls back to that card. The previews validated `full` only (every member with ≥ 150 messages); `standard` is covered by synthetic tests and checked on real data in acceptance.
+
+**Unlocks.** Unchanged: open from Dec 1 as `partial`, `final` after Dec 31, notification on the first launch after Jan 1. `christmas_open`, `has_christmas_stub` and the 12/25 notification kind are removed.
+
+## 5. Text engine
+
+One pass over the member's non-promo, non-welcome messages in the period produces everything text-based. It runs at recap-build time in a worker thread (texts come from `facts.load_texts`); nothing new is stored in the index, so the lexicon below does not touch `INDEX_VERSION`.
+
+### 5.1 Sentences
+
+- A message is skipped whole when it is a Q&A post (`is_qa`, or `is_qa_like`: ≥ 4 non-empty lines with ≥ 3 lines sharing a lead mark and ≥ 3 ending in `?`, or ≥ 2 answer-arrow lines, or ≥ 4 lines sharing a lead mark).
+- Lines are joined across soft wraps (a line ≤ 28 chars ending in a particle or connective continues), then split at sentence enders; a trailing emoji run stays with its sentence. Lines inside a multi-line 「…」 quote are dropped.
+- Lengths: "chars" are NFKC characters. "Display columns" count a full-width character as 1, an ASCII character as 0.55, and `%%%` as 4 (the backend does not depend on the fan's nickname; the frontend does the final fitting with the real one).
+- `sig_key(sentence)`: NFKC, keep kana / kanji / alphanumerics / `%`, collapse `ー` runs, strip trailing `ー っ` and small vowels. `sig[key]` = how often she said it in the year. A sentence with `sig ≥ 3` is a habit, not a moment, and is never a pick.
+
+### 5.2 Heart score (per sentence)
+
+Hard rejects: fan-question lines (`✉ 📩 💌 Q`), URLs, the room-entry system line.
+
+| Signal (patterns in Appendix A) | Score |
+|---|---|
+| Addresses the fan — `%%%`, あなた, きみ / 君, outside quotes (`you`) | +5 |
+| Otherwise addresses everyone — みんな, 皆さん, おひさま, Buddies… (`all`) | +1.5 |
+| Love words, not about a third thing, and (`you` or `all` or ≤ 24 chars) | +3 |
+| Thanks for a relation ("いてくれて", "出会えて"…) | +4 |
+| else おかげ | +3 |
+| else plain thanks: +1; −1 when it is thanks for an event and not `you` | ±1 |
+| Presence words (そばに, 一緒に, 味方, ずっと, これからも…) | +2 per distinct word, max +4 |
+| Wish (会いたい, 待ってて, 見ててね…) | +2.5 |
+| Care (無理しないで, 体調, えらい, お疲れ様…) | +1.5 |
+| Vow (幸せにする, 恩返し, 約束, 届けたい…) | +3 |
+| Vulnerability (悔し, 不安, 涙, 寂し, 本音…) | +1.5 |
+| Joy, and (`you` or `all`) | +1.5 |
+| Promo / announcement words | −5 |
+| Starts with a connective (ということで, でも, その…) | −2 |
+| A question | −2, tag `ask` |
+| Length < 8 / > 70 / > 120 chars | −6 / −2 / −8 |
+| The message is a ★ favourite | +4 |
+| Sent on a special date (`selection.special_dates`) | +1.5 |
+
+### 5.3 Outputs of the pass
+
+- **Candidates**: every sentence with score > 0, with date, tags, key, message id, favourite flag.
+- **The sentence** (§7.11): candidates sorted by score (ties: nickname-tagged first, then longer), `sig < 3`, key length 10–64, no two with bigram Jaccard > 0.5; the top 8 are kept as alternatives.
+- **Signature phrases** (§7.2): keys said ≥ 5 times, key length 3–22, at least three kana / kanji besides the name, no promo, hashtags or formal closers.
+- **Per-day best line** (map pins): best candidate of each day with score ≥ 4 and key length 6–34.
+- **Per-month lines** (§7.4): candidates with `sig < 3`, key length 8–34, score +1.5 if `you`, +1 if nickname; deduplicated; four per month.
+- **Letter candidates** (§7.9), **asks** and **forms of "you"** (§7.5), and **reminders** (§7.6).
+
+### 5.4 One line, one place
+
+Slides reserve lines in this order: `sentence` → `you` → `reminders` → `months` → `letter` notes. A later slide skips any candidate that is a near duplicate (bigram overlap ≥ 0.5 of the smaller set, nickname removed) of a reserved line. The previews did not enforce this across `you` and `months` (one member showed the same line twice); 2.0 does.
+
+## 6. Faces: is it her, and where is her face
+
+Owner decision (2026-12-17): bundle the full stack. Measured on the owner's PC (i7-12700): CPU only, no GPU involved, ≈ 0.11 s per photo on one thread, ≈ 145 MB peak memory. Installer grows from ≈ 110 MB to ≈ 200 MB (estimate from wheel sizes; to be measured on the first packaged build).
+
+### 6.1 Models and detection
+
+- `opencv-python-headless` (`>=4.10,<5`, validated on 4.14) and `numpy`. YuNet `face_detection_yunet_2023mar.onnx` (0.2 MB, MIT) and SFace `face_recognition_sface_2021dec.onnx` (38.7 MB, Apache-2.0), both from the OpenCV model zoo.
+- Detection on the photo scaled to a 320 px long side (`score_threshold 0.6`, `nms 0.3`, `top_k 50`). A face **counts** when its score ≥ 0.75 and its box covers ≥ 1.2 % of the image.
+- Each counted face gets a 128-float SFace embedding (`alignCrop` on the full-resolution image, L2-normalised).
+
+### 6.2 Identity
+
+Raw SFace similarity cannot separate members of the same group at its published threshold (62 % of other members' faces pass 0.363 in the owner's archive). Centring fixes that.
+
+- `μ` = mean embedding of every counted face in the store. **Centred mode** (at least three rooms with ≥ 20 counted faces each): `e' = normalise(e − μ)`, "her" when similarity ≥ **0.30**, "clearly her" ≥ 0.45. Measured on 3,564 photos of 19 members: ≈ 1 % of other members' faces pass, ≈ 16 % of faces in her own room are rejected (covered, tilted or laughing faces, and real strangers). That is the right trade for *choosing* photos: a wrong person on the cover is worse than a skipped good photo.
+- **Raw mode** (fewer rooms, so `μ` would be her own face): no centring, "her" when similarity ≥ **0.60** (measured: 4.4 % pass, 19 % rejected); no "clearly her" bonus.
+- **Her reference** = the densest cluster among her room's photos that show exactly one counted face (all counted faces when there are fewer than five such photos): pairwise similarities → threshold at their 0.6 quantile → seed = the face with most neighbours above it → mean of its neighbours → five refinement rounds keeping the faces above the 0.3 quantile of similarity to the mean. Fewer than ten faces → identity unknown for this member; picks fall back to quality only.
+- Per photo: `her` = similarity of the largest counted face; if any face reaches the threshold, that face becomes the photo's **her-box** (used for every crop and for the poster) and `her` = the best similarity.
+
+### 6.3 Photo score
+
+For a photo with counted faces (`m` = the largest, `r` = its share of the image):
+
+`q = 10 + faces(1: +4, 2: +1, more: −2) + size(r < 2.5 %: 0, < 4 %: +1, ≤ 30 %: +3, ≤ 45 %: +1, else −3) + (fully inside the frame: +1, else −2) + 4·(score − 0.75) + (short side ≥ 700 px: +1, < 480 px: −3) + min(photo_score, 400)/400`. Without a counted face `q = min(photo_score, 400)/400`.
+
+`base = q + identity(unknown: 0, ≥ 0.45: +3, ≥ 0.30: 0, face present but < 0.30: −9) + favourite(+20 when ★ and a face and (identity unknown or her); otherwise +3 when ★)`.
+
+When at least six photos are "her", every pick below is made among those; otherwise among all.
+
+- **Hero** (the sentence's photo): max of `base` + (landscape: 1.5 − 10 × the share of her face the text would cover) + nearness to the sentence's date (same day +3, ≤ 3 days +2, ≤ 10 days +1).
+- **Cover**: max over the rest of `base` + portrait 1.5 + single face 1 − 2 if taken the same day as the hero.
+- **Month best**: the best `base` of each month ("her" photos first, any photo if a month has none).
+
+On the 18 previews identity changed 3 of 36 cover / hero picks; it matters more for the 12-month grid and the poster's candidates.
+
+### 6.4 Cover video
+
+Only the fan's ★ videos of the year (newest six). Two frames per second of the first 12 s; the largest counted face of each frame is embedded. Frame-by-frame identity is noisy on tilted close-ups, so the clip votes: with ≥ 3 face frames of which ≥ 35 % are "her", every face frame counts as her. `run` = the longest unbroken stretch of her frames.
+
+`score = 0 if run < 2 s, else min(run, 6)/6 × (0.5 + 0.5 × share of her frames) × size(face 4–35 % of the frame: 1.0, ≤ 50 %: 0.6, else 0.3) × (0.7 + 0.3 × share of single-face frames)`.
+
+The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (Previews: of six members with ★ videos one pick changed and one member — whose only ★ video shows a plush toy — got the photo cover.)
+
+### 6.5 Store, worker, fallback
+
+- **Store** — derived data in `memories_index.db`: `photo_faces(service_dir, member_dir, media_file, size, mtime_ns, model, w, h, n, faces BLOB)` (one packed float32 row per counted face: box, score, embedding) and `video_faces` (per sampled frame: time, face count, box, embedding). A row is recomputed when size, mtime or `model` changes. About 0.5 KB per face.
+- **Pool per member and year**: every ★ photo, per month the 10 best by `photo_score` plus 20 spread evenly over the month, the photos of §7.7, and the ★ videos of §6.4. Typically 100–400 photos.
+- **Worker** — modelled on `media_pregen.py`: one daemon thread owns the two models (they are not thread-safe) and takes jobs from a priority queue; it yields to sync, foreground work and shutdown through the same pause predicate and runs at background priority. It is fed (a) after each sync's `build_all` and at start-up while a recap is open (Dec 1 – Jan 31), oshi first; (b) with priority when a member's recap is requested; (c) with top priority when the poster picker asks for one photo outside the pool.
+- **Recap build never blocks on it.** `build_member_recap` waits at most 12 s for the member's pool, then builds with what is there; photos without a row are scored without faces. The payload says `faces: "ready" | "partial" | "unavailable"`; only `ready` payloads are cached. The entry screen shows a "choosing photos" stage while it waits.
+- **Unavailable** — a missing model file, an OpenCV import error or an unreadable image disables the feature for that item, leaves a breadcrumb and falls back to quality-only picks and the paper poster layout. The recap must work end to end with faces switched off.
+- **Privacy.** Embeddings are derived, local, never logged and never uploaded; they live in the rebuildable cache database.
+
+## 7. Slides
+
+Keys are new (`RECAP_VERSION = "7"`); the 1.0 slide components, copy functions, fixtures and tests are removed. Narration is in the UI language; her words are never translated (`lang="ja"`, nickname substituted).
+
+| # | Key | Shows | Show condition |
+|---|---|---|---|
+| 0 | `cover` | Year, member, period, cover photo or ★ video, a film strip of month-best photos | always |
+| 1 | `first_words` | Her first message of the period as a chat bubble | a self-written text exists |
+| 2 | `her_day` | When she appears, her greetings, her signature phrases | always |
+| 3 | `year_map` | One cell per day; up to five pinned days with her line | always |
+| 4 | `months` | One photo and one line per month | ≥ 4 months with a photo or line, and ≥ 3 lines |
+| 5 | `you` | How she addresses the fan and what she asks | ≥ 2 example lines |
+| 6 | `reminders` | Things she kept reminding the fan of | ≥ 3 topics |
+| 7 | `for_you` | Photos she said were for the fan, with her caption | ≥ 2 photos |
+| 8 | `voice` | Her voice as an incoming call that can be answered again | ≥ 5 voice messages and ≥ 5 minutes |
+| 9 | `letter` | Her most heartfelt long message, or three short notes | a letter, or ≥ 2 notes |
+| 10 | `stars` | What the fan starred this year | ≥ 5 ★ and ≥ 3 showable items |
+| 11 | `sentence` | The one sentence, vertical, on the hero photo | a sentence and a hero photo |
+
+### 7.1 `first_words`
+The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading "the first thing she said to you in {year}" when it falls on Jan 1–3, otherwise "the first message you received this year". Sub-line: "from this one until {end}, she sent {n} messages".
+
+### 7.2 `her_day`
+- Hour histogram (5:00 → 4:00), the peak hour as the heading.
+- Median time of her first and last message of a day (messages before 5:00 belong to the previous day); shown as a range when they are ≥ 90 min apart.
+- Days with おはよう / おやすみ (each shown when ≥ 10); evenings with また明日 (shown when ≥ 30).
+- Up to three signature phrases with their counts: among phrases said at least 40 % as often as the top one, the best of each time of day (5–11, 12–17, 18–21, night) that is not a prefix variant of another; then the most said; ordered through the day. None → "she has no fixed greeting; every day is different".
+
+### 7.3 `year_map`
+- A row per month from the period's first month to December (to the last month when ended), 31 cells. Cell states: four intensity levels (quartiles of her daily counts), ★ day, no message, **not subscribed** (hatched), before the period, not yet, pinned.
+- Footnote: "of {days_subscribed} days, {days_with_messages} had a message from her · {n} messages".
+- Pins, collected in this order and then shown in date order, at most five: the day she wrote most (with the day's best line); her birthday if she posted; the letter's day; the latest message of the year (0:30–4:59); a collective quiet day; then, if fewer than four and she sent that many, the day of her 1,000th message; if fewer than three, the first message.
+- **Collective quiet day**: only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, mentions a disaster word (地震, 台風, 豪雨, 被災…). The day is pinned when it counts for at least min(3, recap-eligible members of the service). Copy: "no messages that day; the next day the members' first words were asking if everyone was safe". (2026-07-29 in the owner's archive.)
+
+### 7.4 `months`
+For each month in range: the month-best photo (§6.3) and the first per-month line (§5.3) of ≤ 30 display columns that §5.4 allows. A month with neither is skipped; a month with only one of them still shows.
+
+### 7.5 `you`
+- **Nickname member** — she uses `%%%` ≥ 30 times, or ≥ 5 times and in ≥ 60 % of her sentences to the fan: the headline is her most common form of the name (with ねぇ / さん / ちゃん… as she writes it) and its count as a sentence.
+- **Pronoun member** — otherwise the headline is the pronoun she writes (きみ, with 君 folded in, or あなた; occurrences outside quotes).
+  - **Two forms**: the second is used ≥ 30 % as often as the first → both are shown.
+  - **Shift**: count, per month, the messages using each form. A cut month exists when before it one form has ≥ 8 messages and ≥ 1.5× the other, and from it on the other has ≥ 8 and ≥ 3× the first; the best-separating cut wins. Copy: "early in the year she called you 「A」; from {month} on, 「B」". (Fires for one of 18 members: きみ 25 : 8 before May, あなた 42 : 7 after.)
+  - Example lines follow the headline: with two forms the examples are split in proportion to the forms; with a shift each form's examples come from its own side of the cut; never two from the same day.
+- **Asks** — sentences tagged `you` and `ask`, sorted into the first matching topic (eating, how the day was, what you are doing, sleep, watched / listened, which do you like). Shown when she asked ≥ 10 times and a topic has ≥ 3: "of these, {n} were questions about you", topic pills when there are ≥ 2 topics, and up to four example questions spread over the year.
+- **Only your name** — messages that contain nothing but the name and filler; mentioned with one example when there are ≥ 2.
+- Up to six bubbles in date order, at most 26 display columns each (40 when too few fit).
+
+### 7.6 `reminders`
+A sentence counts for a topic when it matches the topic's pattern and is either addressed to the fan or phrased as a request (てね, なさい, ように…), and is not promo. Topics and weights: umbrella 3.0, water 3.0, keep warm 2.5, Monday cheer 2.0, don't overdo it 2.0, sleep 1.5, take care 1.2, on your side 1.0. Topics with ≥ 3 sentences are ranked by count × weight; the top four are shown, each with its count and her highest-scored example (key length 8–34).
+
+### 7.7 `for_you`
+A photo whose paired caption (≤ 60 chars, not promo) names the fan and says the photo is for them. Two stages, patterns in Appendix A: a prefilter (a "you" word and a giving word), then a weight — 2 for strong phrasing ("only for you", "wanted to show you", 壁紙…), 1 for medium ("I'll send you", "does it suit me?"), 0 when hedged (いつか, できたら, ように…). Chosen by weight, then photo quality, then date; one per month; three at most.
+
+### 7.8 `voice`
+"She called you {n} times" with total minutes; "{k} of them after 10 pm" when ≥ 3; the longest call. The call card replays the fan's newest ★ voice, or the longest one, when the fan presses the green button. Voice has no transcript and none is requested.
+
+### 7.9 `letter`
+- Candidates: text messages ≥ 150 chars, not Q&A, with fewer than two list-marked lines.
+- `heart` = sum of the five best sentence scores (favourite and special-date bonuses excluded). `letter score = heart + 1.5·min(sentences to the fan, 4) + 1.5·min(vulnerability words, 3) + min(reflection words, 6) + min(chars, 600)/150 − 2·list lines − 1.5·promo words − min(event words, 4) − 1.5·min(third-person honorifics, 4) + 4 if ★`.
+- The best candidate is the letter when its `heart` ≥ 8. Highlighted: up to two sentences scoring ≥ 7 (else one ≥ 5, else one ≥ 3), each ≤ 90 chars.
+- A letter that does not fit is shortened by replacing middle paragraphs that hold no highlight with （中略）, longest first.
+- Polaroid: the best face photo within ± 10 days (not the hero), else that month's best, else the cover.
+- **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns).
+
+### 7.10 `stars`
+Total ★ in the period by type; up to six tiles: ★ photos (one per day first, best quality first), then ★ texts clipped to 60 chars. Hidden below five ★.
+
+### 7.11 `sentence`
+- The top candidate of §5.3; when there is none or its score is < 6, the fallback is her most-said signature phrase, labelled "she said this {n} times this year" instead of a date.
+- Vertical serif text in 1–5 columns (by length; the nickname is never split; one- or two-digit numbers are set upright), on the side of the hero photo away from her face; a portrait hero is shown beside a blurred copy of itself.
+- Chips: "★ you starred this one" when it is, **another sentence**, **another photo**. A change made here is the fan's choice (§8.3) and is remembered.
+
+## 8. Poster, pickers, share version
+
+### 8.1 Layouts (4:5, exported at 1080 × 1350)
+
+- **Full-bleed** — the photo fills the poster; the sentence is placed where it does not touch her face.
+- **Paper** — the photo is inset on paper and the sentence stands in the margin; nothing can overlap.
+- Footer, both layouts: "{year} ・ {group}" and, when the nickname is shown, "with {nickname}"; her name; the sentence's date; 53 bars for the weekly message count; the tagline and "SakaDesk". No statistics tiles, no emoji.
+
+### 8.2 Text placement (full-bleed)
+
+A pure function of the photo size, the her-box and the measured text block, in poster units (448 × 560, margin 26, footer zone from y = 430):
+
+1. Vertical text at 30, 28, … 16 px: skip a size whose block is taller than the area above the footer or wider than 44 % of the poster. For the right side, then the left: crop the photo so her face centre sits in the middle of the remaining width (40 % from the top), expand the her-box (14 % each side, 32 % above, 12 % below) and accept the first placement with no overlap.
+2. Otherwise horizontal text at 19, 17, 15 px directly above the footer, face centred at 33 % from the top; accept if no overlap.
+3. Otherwise keep the least-overlapping placement, mark it `covers_face`, and the UI recommends the paper layout.
+
+The poster opens on the first candidate photo that passes step 1 (else step 2, else the first). A photo without a her-box is centred at 25 % from the top and never marked.
+
+### 8.3 Swap and pick
+
+- **Another sentence / another photo** cycle through the payload's alternatives (8 sentences, 12 photos: the hero, then the best `base` + nearness, one per day).
+- **Pick…** opens two lists:
+  - *Photos*: all her photos of the period, ★ first, then "her" photos by score, then the rest (paged). Picking one outside the pool asks the face worker for that photo (§6.5).
+  - *Sentences*: every candidate of §5.3 plus the sentences of ★ messages, ★ first, with a text filter. (Not every message: a line the engine scored ≤ 0 — a greeting, an announcement — is not offered unless its message is starred.)
+- The choice is stored per service, member and year (`memories_recap_choice` in `app_state.db`, migration step 3) and is used by the `sentence` slide and the poster from then on. "Reset to the app's pick" removes it.
+
+### 8.4 Saving and the share version
+
+- Toggles: **Blur the photo** (default off) and **Show my nickname** (default on). One **Save** button writes what is shown through the existing export token flow.
+- **Share version** is a preset: blur on, nickname off. Off means the sentence shows 『＊＊＊』 (`NICKNAME_MASK`) and the "with …" line disappears.
+- The blurred photo is produced by the existing `frostImage` pipeline (a 32 px copy, blurred), so the saved file holds no recoverable photo; the rule of the Memories spec — no raw member photo in a share export — still holds for the share version.
+- With blur off, a line under the buttons says the image contains her original photo and is meant for the fan's own keeping.
+- Removed: `ShareDialog`, `ShareRenderer`, the collage and colour styles, GIF / WebM export, `share_gif.py` and `POST /api/memories/share/gif`.
+
+## 9. Payload and API
+
+`GET /api/memories/{service}/recap/{year}?member=` returns:
+
+```
+{ year, phase, tier, version: 7,
+  member: { id, name, avatar_url, graduated },
+  period: { start, end, ended, days_subscribed, days_with_messages, messages },
+  faces: "ready" | "partial" | "unavailable",
+  slides: [ { key, data } ],
+  poster: { sentences: [Sentence × ≤8], photos: [Photo × ≤12], weekly: [int × 53] } | null }
+
+Photo    = { message_id, member_path, media_url, date, w, h, face: {x, y, w, h} | null, is_her: bool | null, favorited }
+Sentence = { text, date, message_id, member_path, favorited }
+```
+
+`slides[].data` per key (her text always carries the `%%%` placeholder):
+
+- `cover`: `{ photo, video: {media_url, start, end, focus: {x, y}} | null, film: [{month, photo}] }`
+- `first_words`: `{ text, date, time, new_year }`
+- `her_day`: `{ hours: [int × 24], peak_hour, first_median_min, last_median_min, ohayo_days, oyasumi_days, mata_ashita_days, phrases: [{text, count, hour}] }`
+- `year_map`: `{ month_from, month_to, counts: {date: n}, quartiles: [3], off: [date], star_days: [date], pins: [{date, kind, quote, n?, time?, chars?}] }`
+- `months`: `{ cells: [{month, photo | null, line: Sentence | null}] }`
+- `you`: `{ mode: "nickname" | "pronoun" | "two" | "shift", forms: [str], shift_month?, nickname_count, you_sentences, asks: {n, topics: [{key, n}]} | null, only_name: {n, text, date} | null, bubbles: [{text, date, kind}] }`
+- `reminders`: `{ cards: [{topic, n, text, date}] }`
+- `for_you`: `{ items: [{photo, caption, date}], total }`
+- `voice`: `{ count, minutes, night_count, longest: {date, seconds}, pick: {message, why: "star" | "longest"} }`
+- `letter`: `{ mode: "letter", text, date, chars, highlights: [[start, end]], favorited, photo }` or `{ mode: "notes", notes: [{text, date}] }`
+- `stars`: `{ total, by_type, photos: [Photo], texts: [{text, date}] }`
+- `sentence`: `{ mode: "sentence" | "phrase", sentence: Sentence, phrase_count?, photo, chosen_by_fan }`
+
+New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}/sentences?member=&q=&offset=`, `GET …/recap/{year}/photo-face?member=&message_id=`, `PUT` / `DELETE …/recap/{year}/choice?member=`. `…/recap/{year}/members` loses `christmas_open`; `…/recap/years` is unchanged.
+
+The backend contract test keeps writing `recap_payloads.json` for `contract.test.ts`; both are rewritten for v7.
+
+## 10. Architecture
+
+Backend, under `backend/services/memories/` — each unit has one job and is testable on synthetic input:
+
+| Module | Job | Depends on |
+|---|---|---|
+| `recap_lexicon.py` | Appendix A patterns, topic tables, `fingerprint()` | — |
+| `heart.py` | sentence splitting, Q&A-like test, `sig_key`, similarity, `score_sentence` | `recap_lexicon` |
+| `recap_text.py` | the single pass of §5: `analyse_year(facts, texts, …) -> YearText` | `heart` |
+| `recap_period.py` | period, not-subscribed days, collective quiet days | `subscriptions` |
+| `faces/detector.py` | loads the models, `faces_in(image)`, `sample_video(path)`; the only importer of `cv2` (lazy) | OpenCV |
+| `faces/store.py` | the two tables of §6.5 | `index` (connection) |
+| `faces/worker.py` | queue, priorities, pause, progress snapshot | `detector`, `store` |
+| `faces/identity.py` | `μ`, mode, reference, per-photo and per-video verdicts (numpy only) | `store` |
+| `recap_photos.py` | pool, `q`, `base`, hero / cover / month picks, video pick | `identity` |
+| `recap_slides.py` | one pure builder per slide from `YearText` + photos + period, and the §5.4 reservations | the above |
+| `recap.py` | window, tiers, phase, cache, composition, overview, years (kept API: `build_member_recap`, `build_members_overview`, `recap_years`) | all |
+| `subscriptions.py` | + `streaks` | — |
+| `user_store.py` | + recap choices | `app_state` |
+
+- **Cache.** `recap_cache` stays; `_data_hash` additionally folds in `recap_lexicon.fingerprint()`, the member's face-store state (rows present for the pool, model id), the stat of `subscriptions.json` and the fan's choice row.
+- **Packaging.** `cv2` and `numpy` join `packages_to_collect` in `tooling/build_windows.spec`; the two model files are added to `datas`. Models are **not committed**: `scripts/fetch_models.py` downloads them from the OpenCV model zoo and verifies pinned SHA-256 hashes; the Windows build and CI run it, and a developer runs it once. Third-party notices gain OpenCV (Apache-2.0), numpy (BSD-3) and the two models. The first packaged build must prove that photo detection *and* video decoding work inside the PyInstaller bundle.
+- **Frontend**, under `frontend/src/features/memories/recap/`: `slides/` is replaced by one component per key plus `slideRegistry.ts`; `poster/` holds `PosterView`, `fitPoster.ts` (the pure function of §8.2 with an injected text measurer), `PosterPicker`, and the reuse of `posterImage.ts` and `sharePhotos.frostImage`; `share/` is deleted except what `poster/` reuses; `recapCopy.ts` is rewritten for the new keys. `RecapEntry`, `availability.ts`, `Opening*` keep their roles.
+
+## 11. Other Memories pages
+
+- **Gacha** is parked: its hub card stays visible but disabled with a "coming soon" label, the `gacha` route and deep link fall back to the hub, backend code and stored pulls are untouched.
+- **Hub**: from Dec 1 to Jan 31 the recap card is first and full-width.
+- Album, member memoir, favourites, calendar, On This Day and radio are unchanged by this spec.
+
+## 12. Logging, i18n, design system
+
+- **Logs** carry ids, codes, counts, scores and durations only. Every pick writes `recap.select` (slide, rule, score, fallback, message id); every skipped slide writes its reason; the text pass, the identity step (mode, faces, "her" / not), the worker (queued, done, skipped, failed, paused, seconds) and each fallback of §6.5 leave breadcrumbs. Frontend decisions (poster placement side / size / `covers_face`, picker actions, save, choice set / reset) go through `memoriesLog` and are added to `memories_log_codes.json`.
+- **i18n.** Every UI string is a key in en, ja, zh-TW, zh-CN and yue; the zh-TW wording of the previews is the reference. Topic labels of §7.5 and §7.6 are keys. Keys that 2.0 no longer uses (`recap.s01…s13`, most of `recap.share.*`, the old poster numbers and stubs) are deleted in all five locales together with their tests.
+- **Design system.** Tokens and primitives of `frontend/src/design/` only; sizes that the recap needs outside the scale (the year numeral, the stepped sizes of fitted text) are added as named tokens, not arbitrary values. Group colour only for identity, state and the one primary action; ★ and danger keep their semantic colours. Topic icons come from the app's icon set, not emoji.
+
+## 13. Verification
+
+- **Backend unit tests** (synthetic archives via `memories_archive.py`, CJK and emoji throughout, `time-machine` for phases): sentence splitting and soft wraps; every row of the heart table; Q&A-like posts; signature phrases; the forms rule including a synthetic shift and a non-shift; asks, reminders, for-you weights (positive, hedged, promo); period and the three not-subscribed rules; pins and their order; months; letter and notes; §5.4 uniqueness; tiers and the four-slide floor.
+- **Faces**: identity maths on synthetic embeddings (centred vs raw switch, reference clustering, thresholds), the video vote and score, the worker's priority / pause / failure paths with a fake detector, the 12 s budget and the `partial` / `unavailable` payloads. One integration test runs the real models when the files are present and is skipped otherwise. New modules are covered line for line.
+- **Frontend** (vitest): each slide from fixtures including its thinnest valid data; the player's per-slide durations, cover gate and `months` still state; `fitPoster` cases (face left, right, centre, large, none; long and short text); pickers; choice persistence; share preset masking; i18n parity; the design guard; the v7 contract.
+- **Real data** on a Windows build against the read-only verify archive: all 18 previewed members compared slide by slide with the approved previews, one `standard`-tier member, one member with faces switched off, first-run timing of the worker, and the packaged build's installer size.
+
+## 14. Delivery plan
+
+Waves, each with its own plan and review; one acceptance at the end.
+
+1. **R1 — text and period (backend).** `recap_lexicon`, `heart`, `recap_text`, `recap_period`, streak recording, slide builders with quality-only photos, payload v7, contract fixture. The recap is complete end to end without OpenCV after this wave.
+2. **R2 — stage and slides (frontend).** Landscape stage, cover gate, the eleven slides, removal of the 1.0 slides. Runs in parallel with R3.
+3. **R3 — faces (backend + packaging).** Dependencies, model fetch, detector, store, worker, identity, photo and video picks, packaged-build proof.
+4. **R4 — poster.** Layouts, `fitPoster`, pickers, choices, share version, removal of the 1.0 share export.
+5. **R5 — the rest.** Gacha parking, hub hero, opening slides in the new stage, five-locale copy, acceptance.
+
+**If the schedule slips** (the owner decides), drop in this order: cover-video face scan (the cover stays a photo) → the all-photos picker (keep the 12 candidates) → the sentence filter → `months` playback (keep the static grid).
+
+## 15. Decisions and open points
+
+Decided by the owner on 2026-12-17: counts are not headlines; mine messages, photos, videos and voice for warm material; the poster's text must not cover her face; the share version is the blurred poster without the emoji card; keep the nickname toggle; poster text and photo can be swapped and picked; rule-based only, no AI; bundle the full face stack.
+
+Proposed in this spec and approved by the owner in the spec review (2026-12-17):
+
+1. The stage becomes landscape (every preview was landscape; the code on `dev` is 9:16).
+2. The 1.0 slides listed as removed in §2 are gone, including the sealed Christmas stub and its notification.
+3. GIF / WebM share export is removed; the share version is a PNG.
+4. Poster defaults: original photo and nickname shown (a private keepsake); the share preset blurs and masks. The services' terms forbid redistributing message content, so sharing the unblurred poster is the fan's own call and the app says so.
+5. Gacha is parked as "coming soon"; no other Memories page changes.
+6. Members below 30 messages get the quiet-member card instead of a recap.
+7. A real change in the pronoun she writes may be stated (§1, principle 4).
+8. Model files are fetched at build time rather than committed.
+
+Open: fictional demo data for public promotion (real messages and photos must not appear in marketing) is not part of this spec.
+
+## Appendix A. Patterns (the validated set)
+
+These are the patterns the 18 previews were built with; `recap_lexicon.py` starts from them verbatim. `PROMO` extends `selection.PROMO_WORDS_RE`.
+
+```python
+CONT_END  = r"(?:[にをがはでとのもへて、,]|から|けど|って|し|たり|ので|より|まで|など|とか|ような|という)$"
+SPLIT     = r"(?<=[。!?！？])(?![。!?！？])|(?<=[…‥])(?=[぀-ヿ㐀-鿿%％A-Za-z])|(?<=\.\.)(?=[぀-ヿ㐀-鿿%％A-Za-z])"
+LEAD_MARK = r"^\s*([✉📩💌🐱🍥🌸🌟⭐️☆★■□◆◇●○・▶▷❶-❿①-⑳Q]|[0-9]{1,2}[.)、:])"
+ANSWER    = r"^\s*(?:→|➡|⇨|⇒|A(?![a-zA-Z])|A[.:：])"
+FAN_LINE  = r"^\s*(?:✉|📩|💌|Q(?![a-zA-Z]))"
+PROMO_EXTRA = r"ブログ|更新しました|アーカイブ|見逃し|TVer|YouTube|インスタ|SHOWROOM|オンエア|お知らせ|出演|登場|掲載|配信"
+EVENT     = r"ミーグリ|リアミ|ライブ|配信|公演|イベント|サイン会|部|番組|さん(?:に|、)?出演|ひな誕祭|フェス|ツアー|収録|撮影"
+QUOTED    = r"[「『][^」』]*(?:[」』]|$)"
+CTX_START = r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
+
+ADDR_YOU  = r"%%%|あなた|きみ|君(?!は0)"
+ADDR_ALL  = r"みんな|皆さん|みなさん|みなさま|皆様|おひさま|Buddies|ファンの"
+LOVE      = r"大好き|だいすき|だ[ぁあー〜~]+いすき|大すき|愛してる|好きだよ|すきだよ|好きです|すきです"
+THIRD     = (r"(?:(?<!%%%)(?:ちゃん|くん|さん|先輩|(?<!疲れ)様)|「[^」]+」|[ァ-ヶー]{2,}|(?:ダンス|声|曲|歌|味|匂い|絵文字|時間|ところ|お菓子|ご飯|食べ物|フルーツ|ジュース))"
+             r"(?:の?こと)?(?:が|も|は)?[^。!?\n、,%]{0,6}?(?:大好き|だいすき|大すき|好き)"
+             r"|(?:大好き|だいすき|大すき|好き)な(?![のんよぁあー〜~])")
+THANK_REL = r"(?:いて|支えて|応援して|見つけて|出会って|選んで|待ってて|待って|そばにいて|見て|読んで|聞いて|褒めて|来て|会いに来て|好きでいて|味方でいて)(?:くれて|くださって|くださり|下さって)|出会えて|会えて"
+OKAGE     = r"おかげ|お陰"
+THANKS    = r"ありがとう|ありがと|感謝"
+PRESENCE  = r"そばに|傍に|隣に|となりに|一緒に|味方|ずっと|ずーっと|これからも|いつまでも|離れ|いなくなら"
+WISH      = r"会いたい|会いたす|あいたい|話したい|待ってて|待っててね|待ってる|忘れないで|見ててね|見守って|いてほしい|いて欲しい|いてね|来てね|甘えて"
+CARE      = r"無理しないで|無理せず|体調|ゆっくり休|温かくして|あったかくして|気をつけて|えらい|頑張ってる|頑張っている|お疲れ様|おつかれさま|自分のこと(?:を|も)?大切"
+VOW       = r"幸せにする|幸せにしたい|幸せにでき|恩返し|頑張るから|届けるね|届けたい|守る|約束|誓|笑顔にしたい|笑顔にする|楽しませ"
+VULN      = r"悔し|不安|泣い|涙|怖い|こわい|寂し|さみし|弱音|本音|正直|落ち込"
+JOY       = r"嬉しい|うれしい|幸せ|しあわせ|楽しかった|救われ|頑張れた|頑張れる|元気(?:が|を)?(?:出|もら)"
+REFLECT   = r"私は|私の|気持ち|思って|伝え|本当に|正直|これから|ここから"          # letter score
+LETTER_PROMO = r"完売|受付|申し込み|応募|当選"                                      # letter score, with PROMO
+THIRD_HON = r"(?<!%%%)(?<!みな)(?<!皆)(?<!お客)(?<!お母)(?<!お父)(?:さん|先輩)"     # letter score
+
+NAME_FORM = r"(ねぇねぇ|ねえねえ|ねーねー|ねぇ|ねえ|ねー|ねね)?[、,\s]*%%%(さん|ちゃん|くん|君|様|たん|氏)?"
+PRONOUN   = r"きみ|君(?!は0)|あなた"                                               # 君 is counted as きみ
+ASK_TOPICS = {  # first match wins, in this order
+    "eat": r"食べ|ご飯|ごはん|ランチ|朝ごはん|夜ご飯|お昼|夕飯", "day": r"どんな(一日|1日|日)|どうだった|元気|調子",
+    "doing": r"何して|なにして|何する|なにする|何をして|予定", "sleep": r"寝|ねむ|眠|起き",
+    "watch": r"見た|観た|みた|見てくれ|観てくれ|聴い|聞い|読ん", "like": r"好き|すき|派|どっち|どれ|どの"}
+CARE_TOPICS = {
+    "umbrella": r"傘(を|は|も|が)?(持|忘れ|さし|必要|いる)|折りたたみ傘",
+    "warm": r"(暖かく|あったかく|温かく)(して|する|ね)|風邪(ひか|引か|に気|には気)|冷え(ない|て)",
+    "water": r"水分|熱中症", "sleep": r"早く寝|ゆっくり休|休んでね|寝てね|寝なさい|いっぱい寝|よく寝",
+    "easy": r"無理しない|無理せず|無理は(しない|禁物)|頑張りすぎ|がんばりすぎ|頑張らなくて",
+    "monday": r"月曜.*(頑張|がんば|ファイト|偉い|えらい|お疲れ|憂鬱|味方)",
+    "side": r"味方|応援して(る|ます|いる)|そばにいる(よ|から|ね)", "health": r"体調.{0,8}気をつけ|お身体|ご自愛"}
+REQUEST   = r"てね|でね|なさい|ように|んだよ|なよ|ましょう|ください|からね"
+MATA_ASHITA = r"また明日|またあした"
+DISASTER  = r"地震|被災|災害|お見舞い|台風|豪雨|津波"
+
+# for_you: prefilter, then weight
+GIFT_YOU  = r"%%%|あなた|きみ"
+GIFT_GIVE = r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
+_N, _MID  = r"(?:%%%|あなた|きみ|君)(?:さん|ちゃん|くん)?", r"[^。！？!?\n]"
+G_STRONG  = (rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"
+             rf"|{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:見せたかった|みせたかった|お見せ|見せちゃう|みせちゃう|見せるね|みせる(?!ら)|プレゼント|おすそわけ|お裾分け|あげちゃう)"
+             rf"|{_N}に{_MID}{{0,12}}?(?:見て|みて)(?:ほし|欲し)")
+G_MED     = (rf"{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:送っちゃ|送るね|あげる)|特別に.{{0,3}}{_N}"
+             rf"|{_N}に{_MID}{{0,12}}?(?:見て|みて)もらいた|似合って(?:る|ます)?(?:かな|？|\?)")
+G_NOT     = r"あとで|いつか|できたら|よく|成長|見せられる|みせられる|ように"
+```
+
+All matching is on NFKC text, so the full-width `％％％` is covered.
+
+## Appendix B. Evidence from the preview rounds
+
+- 18 members (317 – 6,270 messages), three rounds, every slide rendered and checked; owner feedback after each round is folded into §§5–8.
+- Identity: 3,564 photos, 19 rooms. Raw SFace at 0.363: 62 % of other members pass. Centred at 0.30: 1.0 % pass, 16.1 % of own-room faces rejected. Raw at 0.60: 4.4 % / 19 %.
+- Videos: six members with ★ videos; with the clip vote one pick changed, one member has no usable ★ video.
+- Posters: all 18 default posters place the text without touching her face (16 vertical, sizes 16–30 px).
+- Cost: ≈ 0.11 s per photo on one thread (i7-12700), ≈ 145 MB peak; OpenCV wheel 40–48 MB (116 MB installed), numpy wheel 12.6 MB, SFace 38.7 MB; current installer 110 MB.
+- Baseline on `feat/recap-2` before any change: frontend 5,587 tests pass; backend 6,651 pass, 7 skipped.
