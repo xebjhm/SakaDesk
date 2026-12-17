@@ -1311,7 +1311,7 @@
       "period": "{{start}} — {{end}} ・ {{count, number}} 日",
       "periodSubscribed": "{{start}} — {{end}} ・ 訂閱 {{count, number}} 日",
       "tailEnded": "呢啲係到 {{end}} 為止，你哋一齊行過嘅日子。",
-      "tailOngoing": "到 {{yearEnd}} 嘅晚安為止，呢份回顧會繼續慢慢大。",
+      "tailOngoing": "到 {{yearEnd}}嘅晚安為止，呢份回顧會繼續慢慢大。",
       "play": "開始回顧",
       "hint": "大約 {{count}} 分鐘 ・ 隨時可以暫停",
       "filmMonth": "{{month}}月"

@@ -75,7 +75,7 @@ describe('Cover', () => {
 
     it('closes with "keeps growing" on a partial recap that has not ended', () => {
         cover('full_partial');
-        expect(screen.getByTestId('cover-tail')).toHaveTextContent(/^到 12 月 31 日 的晚安為止，這份回顧還會繼續長大。$/);
+        expect(screen.getByTestId('cover-tail')).toHaveTextContent(/^到 12 月 31 日的晚安為止，這份回顧還會繼續長大。$/);
     });
 
     it('has no closing line on a final recap that has not ended', () => {
