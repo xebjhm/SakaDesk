@@ -309,8 +309,8 @@ def build_inputs(
     if bday is not None:
         try:
             birthday = date(year, bday.month, bday.day)
-        except ValueError:  # Feb 29 in a common year
-            birthday = None
+        except ValueError:  # Feb 29 in a common year: Feb 28, as special_dates
+            birthday = date(year, bday.month, 28)
     inp = SlideInputs(
         service=service,
         year=year,

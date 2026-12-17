@@ -443,7 +443,7 @@ def test_year_map_full() -> None:
             {
                 "date": "2026-04-02",
                 "kind": "latest",
-                "quote": "まだ起きてる？🌙\n眠れないなぁ…",
+                "quote": "まだ起きてる？🌙 眠れないなぁ…",
                 "time": "3:10",
             },
             {
@@ -465,7 +465,7 @@ def test_year_map_quote_shown_elsewhere_is_dropped() -> None:
     assert quotes["top_day"] is None
     assert quotes["birthday"] == "誕生日を一緒に過ごせて嬉しい🎂"
     assert reserved.taken("誕生日を一緒に過ごせて嬉しい🎂")
-    assert reserved.taken("まだ起きてる？🌙\n眠れないなぁ…")
+    assert reserved.taken("まだ起きてる？🌙 眠れないなぁ…")
 
 
 def test_year_map_quartiles_follow_sorted_daily_counts() -> None:
@@ -531,8 +531,9 @@ def test_year_map_no_thousandth_with_four_pins() -> None:
     inp = inputs(
         facts,
         birthday=date(2026, 2, 1),
-        quiet=[date(2026, 3, 3)],
+        quiet=[date(2026, 4, 20)],  # a day she was silent too
         yt=base.year_text,
+        end=date(2026, 5, 1),
     )
     kinds = [
         p["kind"]
@@ -540,6 +541,29 @@ def test_year_map_no_thousandth_with_four_pins() -> None:
     ]
     assert "thousandth" not in kinds
     assert kinds == ["top_day", "letter", "birthday", "quiet"]
+
+
+def test_year_map_quiet_pin_only_where_she_was_silent_too() -> None:
+    quiet = date(2026, 4, 25)
+    silent = rs.slide_year_map(_map_case(), None, rs.Reserved())
+    assert {"date": "2026-04-25", "kind": "quiet", "quote": None} in silent["pins"]
+    # She posted that day: no quiet pin for her (the next quiet day is pinned).
+    posted = _map_case()
+    posted = replace(
+        posted,
+        items=(*posted.items, (MEMBER, fact(20, quiet, 9))),
+        quiet_days=frozenset({quiet}),
+    )
+    kinds = [p["kind"] for p in rs.slide_year_map(posted, None, rs.Reserved())["pins"]]
+    assert "quiet" not in kinds
+    # The day was not subscribed for her: no quiet pin either.
+    off = _map_case(off=[quiet], quiet=[quiet])
+    kinds = [p["kind"] for p in rs.slide_year_map(off, None, rs.Reserved())["pins"]]
+    assert "quiet" not in kinds
+    # The first qualifying day by date is taken.
+    later = _map_case(quiet=[date(2026, 3, 15), date(2026, 4, 28), date(2026, 4, 25)])
+    pins = rs.slide_year_map(later, None, rs.Reserved())["pins"]
+    assert [p["date"] for p in pins if p["kind"] == "quiet"] == ["2026-04-25"]
 
 
 # --- months ------------------------------------------------------------------------
