@@ -1012,3 +1012,14 @@ Rules:
 ## Out of scope for R1
 
 Face models and the face store (R3), the frontend (R2), the poster pickers, stored choices and the removal of the share-GIF route (R4), Gacha parking, hub and copy (R5). The CHANGELOG entry is written with the pull request at the end of the feature, because the change only becomes visible to users once R2 lands.
+
+## Execution notes
+
+Deviations decided while executing this plan (the tasks above are kept as written; the code and the spec are the reference):
+
+- **Four slide modules.** `recap_slides.py` was split by subject into `recap_slides_base.py` (inputs, `Reserved`, payload objects, log helpers), `recap_slides_year.py` (her year), `recap_slides_fan.py` (what she says to the fan) and `recap_slides.py` (entry point, reservation order, poster block, re-exports).
+- **`recap_inputs.py`.** The archive half of the composition (facts window, items, texts, the text pass, the photo pool with sizes, the streak inputs, one member's quiet days) moved out of `recap.py` into its own module.
+- **`recap_window` removed.** The tier, the overview, the years shelf and the quiet days all count in one facts window (`recap_inputs.facts_window`), not cut by the subscription start.
+- **`ended`** is judged on `min(today, Dec 31)`, so a past year does not end later just because it is viewed later.
+- **Extended reservation order (§5.4).** `sentence` → `first_words` → `for_you` → `you` → `reminders` → `months` → `letter` notes → `year_map` pin quotes → `stars` texts; `first_words` and `for_you` are always shown and reserve what they show; the sentence is decided once in `build_slides`.
+- **Proven subscription days (§4).** Every date in `[start, seen_to]` of a recorded streak is proven subscribed and never marked not subscribed; the inferred rule skips a run that holds a proven day.
