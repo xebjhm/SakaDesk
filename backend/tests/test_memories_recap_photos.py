@@ -734,3 +734,68 @@ def test_image_size_is_the_displayed_size(tmp_path: Path) -> None:
     assert rp.image_size(save("o6.jpg", 6)) == (4, 6)
     assert rp.image_size(save("o8.jpg", 8)) == (4, 6)
     assert rp.image_size(save("o5.jpg", 5)) == (4, 6)
+
+
+# --- Task 5, second review: nothing bright means no change --------------------
+
+
+def _dim_her(i: int, day: date, **kw: object) -> Photo:
+    f = FaceInfo(
+        3,
+        (0.0, 0.0, 20.0, 20.0),
+        0.6,
+        False,
+        0.35,
+        None,
+        luma_mean=5.0,
+        luma_std=2.0,
+    )
+    return photo(i, day, score=0, w=600, h=400, faces=f, **kw)  # type: ignore[arg-type]
+
+
+def test_when_every_photo_is_dim_her_photos_still_come_first():
+    hers = [_dim_her(i, D + timedelta(days=i)) for i in range(1, 7)]
+    toy = photo(9, D, fav=True, score=400, faces=blank(5.0, 2.0))
+    room = [*hers, toy]
+    assert rp.base_score(toy) > rp.base_score(hers[0])  # the toy would win unfloored
+    hero = rp.pick_hero(room, None)
+    assert hero in hers
+    assert rp.pick_cover(room, hero) in hers
+    assert all(p in hers for p in rp.poster_photos(room, hero, None))
+    assert rp.month_best(room)[D.month] in hers
+
+
+def test_an_all_dim_month_with_one_her_photo_picks_her():
+    hers = [_dim_her(i, date(2026, 6, i)) for i in range(1, 7)]
+    toy = photo(9, D, fav=True, score=400, faces=blank(5.0, 2.0))
+    month = rp.month_best([*hers, toy])
+    assert month[D.month] == toy  # May has only the toy: nothing else to take
+    assert month[6] in hers
+    mixed = [_dim_her(1, D), photo(9, D, fav=True, score=400, faces=blank(5.0, 2.0))]
+    assert rp.month_best(mixed)[D.month] == mixed[0]
+    assert rp.pick_pool([*hers, toy]) == hers  # six "her" photos: the room prefers them
+
+
+@pytest.mark.filterwarnings("ignore:Corrupt EXIF")
+def test_image_size_survives_a_corrupt_exif_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import struct
+
+    buf = io.BytesIO()
+    Image.new("RGB", (6, 4)).save(buf, "JPEG")
+    data = buf.getvalue()
+    payload = b"Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x05"
+    seg = b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
+    path = tmp_path / "bad-exif.jpg"
+    path.write_bytes(data[:2] + seg + data[2:])
+    assert rp.image_size(path) == (6, 4)  # Pillow skips the block: the header size
+
+    def broken(self: Image.Image) -> None:
+        raise struct.error("bad exif")
+
+    monkeypatch.setattr(Image.Image, "getexif", broken)
+    with structlog.testing.capture_logs() as logs:
+        assert rp.image_size(path) is None
+    assert logs[0]["error"] == "error"

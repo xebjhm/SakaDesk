@@ -13,9 +13,10 @@ Brightness floor (``_floor``, applied by each pick to its own candidates
 after that pick's exclusions): a photo whose stored luma says near-black (mean below
 ``LUMA_MEAN_MIN``) or near-blank (standard deviation below ``LUMA_STD_MIN``)
 is *dim*. A pick takes, in this order: the candidates that are "her" and
-not dim (only where the pick prefers "her" photos), else the candidates that
-are not dim, else every candidate; so a pick is ``None`` only when no
-candidate is left. A photo without a store row is never dim.
+not dim, else those that are not dim, else those that are "her", else every
+candidate (the first and third steps only where the pick prefers "her"
+photos); so a pick is ``None`` only when no candidate is left, and when no
+candidate is bright the floor changes nothing. A photo without a store row is never dim.
 
 Text overlap: ``text_overlap`` is the share of her face the closing
 sentence would cover when the hero fills the 1280 x 800 stage (the
@@ -214,17 +215,23 @@ def _her_room(photos: Sequence[Photo]) -> bool:
 
 
 def _floor(candidates: Sequence[Photo], her_first: bool) -> list[Photo]:
-    """What a pick may choose from: bright "her" photos, else bright ones, else all.
+    """What a pick may choose from: bright "her", bright, "her", else all.
 
-    The first step applies only when ``her_first``; the second is ``lit``.
-    A pick calls this on its own candidates after its exclusions, so the
+    The "her" steps apply only when ``her_first``. A pick calls this on its own candidates after its exclusions, so the
     result is empty only when ``candidates`` is.
     """
     if her_first:
         mine = [p for p in candidates if _is_her(p) and not is_dim(p)]
         if mine:
             return mine
-    return lit(candidates)
+    bright = [p for p in candidates if not is_dim(p)]
+    if bright:
+        return bright
+    if her_first:
+        mine = [p for p in candidates if _is_her(p)]
+        if mine:
+            return mine
+    return list(candidates)
 
 
 def pick_pool(photos: Sequence[Photo]) -> list[Photo]:
@@ -283,7 +290,7 @@ def pick_hero(
 
 
 def pick_cover(photos: Sequence[Photo], hero: Photo | None) -> Photo | None:
-    """The cover: the pool minus the hero; portrait, single face, other day."""
+    """The cover: the room minus the hero, through the floor; portrait, single face, other day."""
     rest = [p for p in photos if hero is None or p.key != hero.key]
     rest = _floor(rest, _her_room(photos))
     return max(rest, key=lambda p: _rank(p, _cover_score(p, hero)), default=None)

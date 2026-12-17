@@ -2452,7 +2452,7 @@ def test_letter_photo_skips_a_dim_neighbour() -> None:
         ),
     )
     ok = pic(2, date(2026, 9, 20))
-    photo_, rule = rsf._letter_photo(
+    photo_, rule = rsf.letter_photo(
         inputs(photos=[dark, ok]), date(2026, 9, 15), None, {}, None
     )
     assert photo_ == ok and rule == "near"
