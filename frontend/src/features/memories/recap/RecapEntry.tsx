@@ -73,16 +73,27 @@ const Status: React.FC = () => {
 
 /**
  * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. A
- * member's load also offers Back (`onBack`) under it, so the card is never a dead end.
+ * member's load also offers Back (`onBack`) right under it, so the card is never a dead end;
+ * when that card replaces the wait while focus has fallen to `<body>` (the wait's Back was
+ * focused), Retry takes focus. Exported for the gallery's `failed` entry shot.
  */
-const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBack?: () => void }> = ({ failure, onRetry, onBack }) => {
+export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBack?: () => void }> = ({ failure, onRetry, onBack }) => {
     const { t } = useTranslation();
+    const cardRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (onBack && document.activeElement === document.body) cardRef.current?.querySelector<HTMLElement>('button')?.focus();
+    // On mount only: the card that replaced the wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     const variant = onBack ? 'dialog' : 'pane';
+    // Under Back, the dialog variant's bottom padding would set Back apart from the card.
+    const fit = onBack ? 'pb-3' : undefined;
     const block = failure === 'timeout' ? (
         <StatusBlock
             kind="timeout"
             surface="memories_recap"
             variant={variant}
+            className={fit}
             title={t('memories.common.timeout')}
             hint={t('memories.common.timeoutHint')}
             onRetry={onRetry}
@@ -93,6 +104,7 @@ const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBa
             kind="error"
             surface="memories_recap"
             variant={variant}
+            className={fit}
             title={t('recap.entry.loadFailed')}
             onRetry={onRetry}
             retryLabel={t('common.retry')}
@@ -100,7 +112,7 @@ const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBa
     );
     if (!onBack) return block;
     return (
-        <div className="flex flex-1 flex-col items-center justify-center p-6">
+        <div ref={cardRef} className="flex flex-1 flex-col items-center justify-center p-6">
             {block}
             <Button variant="ghost" size="sm" onClick={onBack}>{t('recap.entry.back')}</Button>
         </div>
@@ -301,6 +313,15 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         const path = returnFocus.current;
         const list = listRef.current;
         if (path === null || list === null) return;
+        // The fan moved focus elsewhere meanwhile (the app's navigation, the year chevrons, another
+        // row): leave it there and forget the row. Only `<body>` and the heading the effect focused
+        // itself hold focus for her row.
+        const heading = list.querySelector<HTMLElement>('h2');
+        const active = document.activeElement;
+        if (active && active !== document.body && active !== heading) {
+            returnFocus.current = null;
+            return;
+        }
         const row = Array.from(list.querySelectorAll<HTMLElement>('[data-member-path]')).find((el) => el.dataset.memberPath === path);
         if (row) {
             row.focus();
@@ -309,7 +330,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         }
         // No row yet: the heading holds focus meanwhile. The row is remembered until the overview
         // has loaded (a list without her row lets it go).
-        list.querySelector<HTMLElement>('h2')?.focus();
+        heading?.focus();
         if (overview.status !== 'loading') returnFocus.current = null;
     }, [selected, overview]);
 

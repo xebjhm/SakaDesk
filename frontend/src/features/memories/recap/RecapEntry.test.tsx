@@ -158,6 +158,44 @@ describe('RecapEntry', () => {
         await waitFor(() => expect(document.activeElement).toBe(row));
     });
 
+    it('a row remembered through the overview load takes focus once the overview answers', async () => {
+        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+    });
+
+    it('a row remembered through the overview load leaves focus the fan moved elsewhere', async () => {
+        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        render(
+            <>
+                <button type="button">elsewhere</button>
+                <RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />
+            </>,
+        );
+        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+        elsewhere.focus();
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await screen.findByRole('button', { name: NAME_A });
+        expect(document.activeElement).toBe(elsewhere);
+    });
+
+    it('the failed card of a member load takes focus on Retry when focus had fallen to the page', async () => {
+        serve();
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await screen.findByRole('alert');
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' }));
+    });
+
     it('reopening the same member logs open exactly once per opening', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
