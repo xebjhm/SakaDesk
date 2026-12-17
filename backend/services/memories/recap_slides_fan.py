@@ -1,0 +1,474 @@
+"""The recap slides about what she says to the fan (spec §7.5–§7.7, §7.9, §7.11).
+
+How she addresses the fan, her reminders, the photos she gave, her letter
+(or short notes) and the sentence of the year, with the decision between
+her top sentence and her most-said phrase (``the_sentence``). Pure
+builders: each returns its slide's ``data`` dict as spec §9 lists it, or
+``None`` when its show condition fails; the slides that show lines reserve
+them (§5.4).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from backend.services.memories import heart
+from backend.services.memories.recap_photos import Photo, base_score, nearness
+from backend.services.memories.recap_slides_base import (
+    Reserved,
+    SlideInputs,
+    line_json,
+    photo_json,
+    photo_of,
+    select,
+    skip,
+)
+from backend.services.memories.recap_text import (
+    Address,
+    Line,
+    Phrase,
+    YearText,
+    address_mode,
+    ask_summary,
+    gift_weight,
+    reminders,
+    shorten_letter,
+)
+
+BUBBLES = 6
+BUBBLE_COLS = (26.0, 40.0)  # the second only when fewer than two bubbles fit
+MIN_BUBBLES = 2
+ASK_BUBBLES = 4
+MIN_ONLY_NAME = 2
+MIN_ASK_TOPICS_SHOWN = 2
+MAX_ASK_TOPICS = 4
+MIN_REMINDERS = 3
+GIFTS = 3
+MIN_GIFTS = 2
+LETTER_PHOTO_DAYS = 10
+NOTES = 3
+MIN_NOTES = 2
+NOTE_COLS = 40.0
+SENTENCE_MIN_SCORE = 6.0
+LETTER_LIMIT_COLS = 520.0  # display columns the letter slide can show before （中略）
+_BLANK_LINES = re.compile(r"\n{2,}")
+
+
+@dataclass
+class _Bubbles:
+    """The ``you`` slide's bubbles being picked: one per date, none reserved."""
+
+    reserved: Reserved
+    picked: list[tuple[Line, str]] = field(default_factory=list)  # (line, kind)
+    local: Reserved = field(default_factory=Reserved)
+
+    def add(self, line: Line, kind: str, limit: float) -> bool:
+        if (
+            len(self.picked) >= BUBBLES
+            or heart.display_cols(line.text) > limit
+            or self.reserved.taken(line.text)
+            or self.local.taken(line.text)
+            or any(ln.date == line.date for ln, _ in self.picked)
+        ):
+            return False
+        self.picked.append((line, kind))
+        self.local.take(line.text)
+        return True
+
+
+def _form_of(text: str, forms: Sequence[str]) -> str | None:
+    """The first form of ``forms`` in ``text`` (NFKC; 君 also read as きみ)."""
+    norm = heart.nfkc(text)
+    folded = norm.replace("君", "きみ")
+    return next((f for f in forms if f in norm or f in folded), None)
+
+
+def _ask_bubbles(
+    yt: YearText, topics: Sequence[str], bubbles: _Bubbles, limit: float
+) -> None:
+    """Up to four questions, one per topic first, spread over the year.
+
+    The four slots go round the topics in order (capped by each topic's
+    examples); a topic with ``w`` slots tries the examples at the centres of
+    ``w`` equal parts of its date-ordered list first, then the rest in date
+    order. Called once per column limit; questions already picked count.
+    """
+    exs = {
+        t: sorted(yt.ask_examples.get(t, []), key=lambda ln: (ln.date, ln.key))
+        for t in topics
+    }
+    want = dict.fromkeys(exs, 0)
+    slots = ASK_BUBBLES
+    while slots:
+        grew = False
+        for t, lines in exs.items():
+            if slots and want[t] < len(lines):
+                want[t] += 1
+                slots -= 1
+                grew = True
+        if not grew:
+            break
+    for t, lines in exs.items():
+        w, n = want[t], len(lines)
+        order = [(2 * q + 1) * n // (2 * w) for q in range(w)]
+        order += [i for i in range(n) if i not in order]
+        got = sum(1 for ln, kind in bubbles.picked if kind == "ask" and ln in lines)
+        for i in order:
+            if got >= w:
+                break
+            if bubbles.add(lines[i], "ask", limit):
+                got += 1
+
+
+def _quotas(address: Address, left: int) -> dict[str, int]:
+    """Bubbles per form: all for one form; for two, in proportion (each >= 1)."""
+    if address.mode in ("two", "shift"):
+        total = sum(address.counts) or 1
+        return {
+            f: max(1, round(left * n / total))
+            for f, n in zip(address.forms, address.counts)
+        }
+    return {address.forms[0]: left}
+
+
+def _on_side(address: Address, form: str, day: date) -> bool:
+    """With a shift, the early form only before ``shift_month``, the late from it on."""
+    if address.mode != "shift" or address.shift_month is None:
+        return True
+    return (day.month < address.shift_month) == (form == address.forms[0])
+
+
+def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
+    """§7.5: how she addresses the fan, what she asks, and up to six bubbles.
+
+    Bubbles, one per date and none ``reserved``: first up to four questions
+    (when ``ask_summary`` holds; from its four top topics), then per form the lines that show it — from
+    ``year_text.notes`` and her ``you`` candidates holding the form (best
+    score first) — within the forms' quotas and, with a shift, from the form's
+    own side; then notes that show no form. All at most 26 display columns,
+    retried at 40 when fewer than two fit. ``None`` without an address or with
+    fewer than two bubbles; otherwise the bubbles are reserved.
+    """
+    yt = inp.year_text
+    address = address_mode(yt, nickname_messages=inp.nickname_messages)
+    if address is None:
+        skip("you", "no_address")
+        return None
+    bubbles = _Bubbles(reserved)
+    summary = ask_summary(yt)
+    top = [] if summary is None else summary[1][:MAX_ASK_TOPICS]
+    quota: dict[str, int] | None = None
+    pool = list(yt.notes)
+    for wanted in address.forms:
+        pool += sorted(
+            (
+                c
+                for c in yt.candidates
+                if "you" in c.tags and _form_of(c.text, [wanted])
+            ),
+            key=lambda c: (-c.score, c.date, c.key),
+        )
+    for limit in BUBBLE_COLS:
+        if limit != BUBBLE_COLS[0] and len(bubbles.picked) >= MIN_BUBBLES:
+            break
+        _ask_bubbles(yt, [t for t, _ in top], bubbles, limit)
+        if quota is None:
+            quota = _quotas(address, BUBBLES - len(bubbles.picked))
+        for ln in pool:
+            form = _form_of(ln.text, address.forms)
+            if (
+                form is not None
+                and quota[form] > 0
+                and _on_side(address, form, ln.date)
+                and bubbles.add(ln, form, limit)
+            ):
+                quota[form] -= 1
+        for ln in pool:
+            if _form_of(ln.text, address.forms) is None:
+                bubbles.add(ln, "note", limit)
+    if len(bubbles.picked) < MIN_BUBBLES:
+        skip("you", "too_few_bubbles")
+        return None
+    picked = sorted(bubbles.picked, key=lambda b: (b[0].date, b[0].key))
+    for ln, kind in picked:
+        reserved.take(ln.text)
+        rule = kind if kind in ("ask", "note") else "form"
+        select("you", rule, ln.score, ln.key[1])
+    data: dict[str, Any] = {"mode": address.mode, "forms": list(address.forms)}
+    if address.mode == "shift":
+        data["shift_month"] = address.shift_month
+    data["nickname_count"] = inp.nickname_messages
+    data["you_sentences"] = yt.you_sentences
+    data["asks"] = (
+        None
+        if summary is None
+        else {
+            "n": summary[0],
+            "topics": [{"key": t, "n": n} for t, n in top]
+            if len(top) >= MIN_ASK_TOPICS_SHOWN
+            else [],
+        }
+    )
+    first = yt.only_name[0] if len(yt.only_name) >= MIN_ONLY_NAME else None
+    data["only_name"] = (
+        None
+        if first is None
+        else {
+            "n": len(yt.only_name),
+            "text": first.text,
+            "date": first.date.isoformat(),
+        }
+    )
+    data["bubbles"] = [
+        {"text": ln.text, "date": ln.date.isoformat(), "kind": kind}
+        for ln, kind in picked
+    ]
+    return data
+
+
+def slide_reminders(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
+    """§7.6: ``recap_text.reminders`` minus reserved lines; ``None`` below three cards.
+
+    A topic whose example is reserved takes its next example (best score
+    first, ties: the earlier); a topic with none left is dropped. Shown cards
+    reserve their lines.
+    """
+    yt = inp.year_text
+    local = Reserved()
+    cards: list[tuple[str, int, Line]] = []
+    for r in reminders(yt):
+        rest = sorted(
+            (ln for ln in yt.care_examples.get(r.topic, []) if ln != r.line),
+            key=lambda ln: -ln.score,
+        )
+        line = next(
+            (
+                ln
+                for ln in (r.line, *rest)
+                if not reserved.taken(ln.text) and not local.taken(ln.text)
+            ),
+            None,
+        )
+        if line is None:
+            continue
+        local.take(line.text)
+        cards.append((r.topic, r.count, line))
+    if len(cards) < MIN_REMINDERS:
+        skip("reminders", "too_few_topics")
+        return None
+    for _, _, ln in cards:
+        reserved.take(ln.text)
+        select("reminders", "care", ln.score, ln.key[1])
+    return {
+        "cards": [
+            {"topic": t, "n": n, "text": ln.text, "date": ln.date.isoformat()}
+            for t, n, ln in cards
+        ]
+    }
+
+
+def slide_for_you(inp: SlideInputs) -> dict[str, Any] | None:
+    """§7.7: pictures whose caption gives them to the fan, three at most.
+
+    Qualifying: a picture with a media file and a caption whose
+    ``gift_weight`` is above 0, one per ``(date, sig_key(caption))`` in item
+    order. Chosen by weight, then ``base_score``, then date, then key; one per
+    month; shown in date order. ``total`` counts every qualifying picture.
+    """
+    seen: set[tuple[date, str]] = set()
+    gifts: list[tuple[int, Photo, str]] = []
+    for item in inp.items:
+        member_dir, f = item
+        if f.type != "picture" or f.caption_id is None:
+            continue
+        caption = inp.texts(member_dir, f.caption_id)
+        weight = gift_weight(caption)
+        mark = (f.jst_date, heart.sig_key(caption))
+        if weight <= 0 or mark in seen:
+            continue
+        photo = photo_of(inp, item)
+        if photo is None:
+            continue
+        seen.add(mark)
+        gifts.append((weight, photo, caption))
+    chosen: list[tuple[int, Photo, str]] = []
+    months: set[int] = set()
+    ranked = sorted(
+        gifts, key=lambda g: (-g[0], -base_score(g[1]), g[1].date, g[1].key)
+    )
+    for gift in ranked:
+        if gift[1].date.month in months:
+            continue
+        months.add(gift[1].date.month)
+        chosen.append(gift)
+        select("for_you", f"weight_{gift[0]}", base_score(gift[1]), gift[1].key[1])
+        if len(chosen) >= GIFTS:
+            break
+    if len(chosen) < MIN_GIFTS:
+        skip("for_you", "too_few_gifts")
+        return None
+    return {
+        "items": [
+            {
+                "photo": photo_json(inp, p),
+                "caption": _BLANK_LINES.sub(
+                    "\n", heart.normalise_newlines(caption)
+                ).strip(),
+                "date": p.date.isoformat(),
+            }
+            for _, p, caption in sorted(chosen, key=lambda g: (g[1].date, g[1].key))
+        ],
+        "total": len(gifts),
+    }
+
+
+def _letter_photo(
+    inp: SlideInputs,
+    day: date,
+    hero: Photo | None,
+    months: Mapping[int, Photo],
+    cover: Photo | None,
+) -> Photo | None:
+    """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
+
+    Among those with a counted face when any has one, else all of them, by
+    ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
+    Else that month's best, else the cover; never the hero, so possibly
+    ``None``.
+    """
+
+    def free(p: Photo | None) -> bool:
+        return p is not None and (hero is None or p.key != hero.key)
+
+    near = [
+        p
+        for p in inp.photos
+        if abs((p.date - day).days) <= LETTER_PHOTO_DAYS and free(p)
+    ]
+    faced = [p for p in near if p.faces is not None and p.faces.count >= 1]
+    if near:
+        return max(
+            faced or near,
+            key=lambda p: (base_score(p) + nearness(p, day), p.ts, p.key),
+        )
+    month = months.get(day.month)
+    if free(month):
+        return month
+    return cover if free(cover) else None
+
+
+def slide_letter(
+    inp: SlideInputs,
+    reserved: Reserved,
+    hero: Photo | None,
+    months: Mapping[int, Photo],
+    cover: Photo | None,
+) -> dict[str, Any] | None:
+    """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
+
+    The letter's text is always shown whole (exempt from §5.4); a highlight
+    span whose sentence ``reserved`` holds is dropped. Without a letter: up to
+    three ``year_text.notes`` (score order) that are not reserved, at most 40
+    display columns, one per date; ``None`` below two, else the notes are
+    reserved.
+    """
+    letter = inp.year_text.letter
+    if letter is not None:
+        text, all_spans = shorten_letter(
+            letter.text, letter.highlights, limit=LETTER_LIMIT_COLS
+        )
+        spans = [(a, b) for a, b in all_spans if not reserved.taken(text[a:b])]
+        photo = _letter_photo(inp, letter.date, hero, months, cover)
+        select("letter", "letter", letter.score, letter.key[1])
+        return {
+            "mode": "letter",
+            "text": text,
+            "date": letter.date.isoformat(),
+            "chars": letter.chars,
+            "highlights": [[a, b] for a, b in spans],
+            "favorited": letter.favorited,
+            "photo": None if photo is None else photo_json(inp, photo),
+        }
+    local = Reserved()
+    notes: list[Line] = []
+    for ln in inp.year_text.notes:
+        if (
+            heart.display_cols(ln.text) > NOTE_COLS
+            or reserved.taken(ln.text)
+            or local.taken(ln.text)
+            or any(n.date == ln.date for n in notes)
+        ):
+            continue
+        local.take(ln.text)
+        notes.append(ln)
+        if len(notes) >= NOTES:
+            break
+    if len(notes) < MIN_NOTES:
+        skip("letter", "too_few_notes")
+        return None
+    for ln in notes:
+        reserved.take(ln.text)
+        select("letter", "note", ln.score, ln.key[1])
+    return {
+        "mode": "notes",
+        "notes": [{"text": ln.text, "date": ln.date.isoformat()} for ln in notes],
+    }
+
+
+@dataclass(frozen=True)
+class SentencePick:
+    """The sentence of the year: her top line, or her most-said phrase."""
+
+    mode: str  # "sentence" | "phrase"
+    text: str
+    line: Line | None
+    phrase: Phrase | None
+
+
+def the_sentence(inp: SlideInputs) -> SentencePick | None:
+    """The top sentence when it scores >= 6, else the top phrase, else ``None``."""
+    yt = inp.year_text
+    if yt.sentences and yt.sentences[0].score >= SENTENCE_MIN_SCORE:
+        top = yt.sentences[0]
+        return SentencePick("sentence", top.text, top, None)
+    if yt.top_phrase is not None:
+        return SentencePick("phrase", yt.top_phrase.text, None, yt.top_phrase)
+    return None
+
+
+def pick_json(inp: SlideInputs, pick: SentencePick) -> dict[str, Any]:
+    """The pick as a ``Sentence``; a phrase has no date, message or path."""
+    if pick.line is not None:
+        return line_json(inp, pick.line)
+    return {
+        "text": pick.text,
+        "date": None,
+        "message_id": None,
+        "member_path": None,
+        "favorited": False,
+    }
+
+
+def slide_sentence(inp: SlideInputs, hero: Photo | None) -> dict[str, Any] | None:
+    """§7.11: the sentence (below a score of 6, the top phrase) on the hero photo."""
+    pick = the_sentence(inp)
+    if pick is None:
+        skip("sentence", "no_sentence")
+        return None
+    if hero is None:
+        skip("sentence", "no_hero")
+        return None
+    if pick.line is not None:
+        select("sentence", pick.mode, pick.line.score, pick.line.key[1])
+    else:
+        select("sentence", pick.mode, 0.0, None)
+    data: dict[str, Any] = {"mode": pick.mode, "sentence": pick_json(inp, pick)}
+    if pick.phrase is not None:
+        data["phrase_count"] = pick.phrase.count
+    data["photo"] = photo_json(inp, hero)
+    data["chosen_by_fan"] = False
+    return data

@@ -321,7 +321,10 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `faces/worker.py` | queue, priorities, pause, progress snapshot | `detector`, `store` |
 | `faces/identity.py` | `μ`, mode, reference, per-photo and per-video verdicts (numpy only) | `store` |
 | `recap_photos.py` | pool, `q`, `base`, hero / cover / month picks, video pick | `identity` |
-| `recap_slides.py` | one pure builder per slide from `YearText` + photos + period, and the §5.4 reservations | the above |
+| `recap_slides_base.py` | slide inputs, the §5.4 `Reserved` lines, the §9 `Photo` / `Sentence` objects, log helpers | `recap_text`, `recap_photos`, `recap_period` |
+| `recap_slides_year.py` | her year: cover, first words, her day, year map, months, voice, stars | `recap_slides_base` |
+| `recap_slides_fan.py` | what she says to the fan: you, reminders, photos for you, letter, the sentence (and its decision) | `recap_slides_base` |
+| `recap_slides.py` | entry point: the §5.4 reservation order, slide order, poster block, `build_slides`; re-exports the builders | the three above |
 | `recap.py` | window, tiers, phase, cache, composition, overview, years (kept API: `build_member_recap`, `build_members_overview`, `recap_years`) | all |
 | `subscriptions.py` | + `streaks` | — |
 | `user_store.py` | + recap choices | `app_state` |
