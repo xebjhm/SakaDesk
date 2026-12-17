@@ -23,9 +23,11 @@ describe('vsplit (Ref §B.11.2)', () => {
         expect(vsplit('あ'.repeat(9), '')).toEqual({ lines: ['あ'.repeat(9)], size: 46 });
     });
 
+    // A run of あ has no reason to cut anywhere (follow-up 2, rule 3): at 10, 21 and 35 widths one
+    // column fewer sets it at the same size, so it is taken; elsewhere the size would drop.
     it.each([
-        [10, 2], [20, 2], [21, 3], [34, 3], [35, 4], [50, 4], [51, 5], [80, 5],
-    ])('a text %i widths wide takes %i columns', (n, cols) => {
+        [10, 1], [20, 2], [21, 2], [34, 3], [35, 3], [50, 4], [51, 5], [80, 5],
+    ])('a run of あ %i widths wide takes %i columns', (n, cols) => {
         expect(vsplit('あ'.repeat(n), '').lines).toHaveLength(cols);
     });
 
@@ -45,9 +47,9 @@ describe('vsplit (Ref §B.11.2)', () => {
     it('never breaks before a small kana or a closing bracket, nor after an opening one', () => {
         // The even cut (6) would put ょ / 」 at the top of a column; the first equal neighbour (5) wins.
         expect(vsplit('あいうえおきょうかくけこ', '').lines).toEqual(['あいうえお', 'きょうかくけこ']);
-        // After 」 (cum 7) and before お (cum 5) are both 1/6 off; the one inside the hiragana run costs.
-        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえお」', 'かきくけこ']);
-        expect(vsplit('かきくけこ「あいうえおさ', '').lines).toEqual(['かきくけこ', '「あいうえおさ']);
+        // These two have only reasonless cuts, and one column is as large (follow-up 2, rule 3).
+        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえお」かきくけこ']);
+        expect(vsplit('かきくけこ「あいうえおさ', '').lines).toEqual(['かきくけこ「あいうえおさ']);
     });
 
     it('takes the first allowed cut past the target when none is within the deviation limit', () => {
@@ -100,8 +102,9 @@ describe('vsplit (Ref §B.11.2)', () => {
     });
 
     it('splits a run of flags only between flags', () => {
-        const flags = '🇯🇵🇫🇷🇩🇪🇮🇹🇪🇸🇬🇧🇺🇸🇨🇦🇧🇷🇰🇷🇹🇼';
-        // Eleven flags: 22 indicators of .5 = 11 widths -> 2 columns.
+        // Twenty-two flags: 44 indicators of .5 = 22 widths -> 3 columns, then 2 (the cuts between
+        // flags have no reason and two columns are as large: follow-up 2, rule 3).
+        const flags = '🇯🇵🇫🇷🇩🇪🇮🇹🇪🇸🇬🇧🇺🇸🇨🇦🇧🇷🇰🇷🇹🇼'.repeat(2);
         const { lines } = vsplit(flags, '');
         expect(lines).toHaveLength(2);
         expect(lines.join('')).toBe(flags);
@@ -191,8 +194,8 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
     });
 
     it('rule 4: a particle counts only after a kanji or katakana', () => {
-        // Inside a hiragana run は earns nothing: the cut goes to the even point.
-        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえはお', 'かきくけこさ']);
+        // Inside a hiragana run は earns nothing: no cut has a reason, so one column (follow-up 2, rule 3).
+        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえはおかきくけこさ']);
         expect(vsplit('あいうカはおかきくけこさ', '').lines).toEqual(['あいうカは', 'おかきくけこさ']);
     });
 
@@ -220,7 +223,8 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
     it('rule 7: a reasonless cut inside a hiragana run costs more than a little balance', () => {
         // The even cut あ|い costs; so does 五|あ, a hiragana leaning on the kanji before it (glue,
         // rule 8); between two kanji has no reason and no cost.
-        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四', '五あいうえおかき']);
+        // No cut has a reason, so one column as large is taken (follow-up 2, rule 3).
+        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四五あいうえおかき']);
     });
 
     it('rule 7: a cut with a reason may stray up to .6 of a column', () => {
@@ -437,5 +441,27 @@ describe('vsplit: きみ ends like the pronoun, a real address, no reasonless cu
         const got = at(text, w);
         expect(got.lines[0]).toBe(first);
         expect(got.size).toBe(size);
+    });
+});
+
+// Invented sentences only.
+describe('vsplit: one column fewer over a reasonless cut, no column opens on a trailing emoji run (Ref §B.11.2, follow-up 2)', () => {
+    it.each([1, 2, 5] as const)('G3: a reasonless cut asks for one column fewer (width %i)', (w) => {
+        expect(at('ずっと前から好きみたいで、いまもときどききいてるよ', w)).toEqual({
+            size: 42, lines: ['ずっと前から好きみたいで、', 'いまもときどききいてるよ'],
+        });
+    });
+
+    it('G4: an emoji run that trails her words stays with them', () => {
+        expect(at('%%%ちゃんへ\u{1F338}きょうもいちにちがんばったね', 5)).toEqual({
+            size: 46, lines: ['%%%ちゃんへ\u{1F338}', 'きょうも', 'いちにちがんばったね'],
+        });
+    });
+
+    it('G4: a cut inside a long emoji run stays allowed', () => {
+        const run = '\u{1F338}'.repeat(30);
+        const { lines } = vsplit(run, '');
+        expect(lines.join('')).toBe(run);
+        expect(lines.length).toBeGreaterThan(1);
     });
 });

@@ -1132,7 +1132,13 @@ only, 8 s for notes; §E).
      first-allowed-cut fallback is unchanged.
    - *No stub column* (follow-up): when a column comes out narrower than .45 of the even width
      (and there is more than one), the sentence is laid out again with one column fewer, and that
-     layout is taken when its ladder size is not smaller.
+     layout is taken when its ladder size is not smaller. *One column fewer over a reasonless
+     cut* (follow-up 2): when the layout has a plain or last-resort cut (and no stub), one
+     column fewer is tried as well, and taken when its size is not smaller and it has fewer
+     reasonless cuts.
+   - *A trailing emoji run starts no column* (follow-up 2): no cut right before a pictograph or a
+     regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
+     pause mark (、。！？!?) or a space; a cut inside a long emoji run stays allowed.
    A rule cannot see every word: a hiragana word missing from the lists, or a kanji compound, can
    still be cut. Both lists grow only from cases seen on real sentences (the final round's four of
    seventeen real sentences cut inside a word; checked at four nickname widths), a word at a time,
