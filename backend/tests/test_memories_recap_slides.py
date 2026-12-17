@@ -678,6 +678,10 @@ def test_months_hidden_with_three_cells_or_two_lines() -> None:
 # --- you --------------------------------------------------------------------------------
 
 
+# Nine uses of きみ in nine messages: above the floor of five messages.
+KIMI_MONTHS = {"きみ": Counter({3: 9})}
+
+
 def test_you_nickname_mode() -> None:
     n1 = line("%%%ちゃんに会えて嬉しかった🌸", date(2026, 3, 1), 21)
     n2 = line("いつも応援ありがとうね✨", date(2026, 3, 1), 22)  # same day as n1
@@ -722,7 +726,9 @@ def test_you_nickname_mode() -> None:
 def test_you_skips_reserved_and_needs_two_bubbles() -> None:
     n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
     n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
-    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}))
+    yt = YearText(
+        notes=[n1, n2], pronouns=Counter({"きみ": 9}), pronoun_months=KIMI_MONTHS
+    )
     reserved = rs.Reserved()
     reserved.take(n2.text)
     assert rs.slide_you(inputs(yt=yt), reserved) is None
@@ -735,7 +741,12 @@ def test_you_pronoun_mode_folds_kanji_and_retries_at_forty() -> None:
     wide = "君と見た花火がずっと忘れられないくらい綺麗で本当に幸せだった🎆"
     c1 = line(wide, date(2026, 8, 1), 31)
     c2 = line("きみの毎日が楽しいものでありますように", date(2026, 9, 1), 32)
-    yt = YearText(candidates=[c1, c2], pronouns=Counter({"きみ": 9}), you_sentences=30)
+    yt = YearText(
+        candidates=[c1, c2],
+        pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
+        you_sentences=30,
+    )
     assert 26 < heart.display_cols(wide) <= 40
     out = rs.slide_you(inputs(yt=yt, nick=2), rs.Reserved())
     assert out is not None
@@ -833,6 +844,7 @@ def _asks_yt(total: int, topics: Mapping[str, int]) -> YearText:
         ask_topics=Counter(topics),
         ask_examples=examples,
         pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
     )
 
 
@@ -901,6 +913,7 @@ def test_you_asks_retry_at_forty() -> None:
         ask_topics=Counter({"eat": 4}),
         ask_examples={"eat": examples},
         pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
     )
     out = rs.slide_you(inputs(yt=yt), rs.Reserved())
     assert out is not None
@@ -912,7 +925,12 @@ def test_you_only_name_needs_two() -> None:
     n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
     a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
     b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ちゃーん")
-    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a])
+    yt = YearText(
+        notes=[n1, n2],
+        pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
+        only_name=[a],
+    )
     out = rs.slide_you(inputs(yt=yt), rs.Reserved())
     assert out is not None and out["only_name"] is None
     yt.only_name.append(b)
@@ -1991,7 +2009,12 @@ def test_the_name_only_example_is_not_one_shown_already() -> None:
     n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
     a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
     b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ちゃーん")
-    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a, b])
+    yt = YearText(
+        notes=[n1, n2],
+        pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
+        only_name=[a, b],
+    )
     reserved = rs.Reserved()
     reserved.take_all("%%%〜！")  # her first words
     with capture_logs() as logs:
@@ -2141,7 +2164,12 @@ def test_a_bare_name_sentence_in_first_words_keeps_the_name_only_example() -> No
     n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
     a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
     b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ー！")
-    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a, b])
+    yt = YearText(
+        notes=[n1, n2],
+        pronouns=Counter({"きみ": 9}),
+        pronoun_months=KIMI_MONTHS,
+        only_name=[a, b],
+    )
     reserved = rs.Reserved()
     reserved.take_all("%%%！\nあけましておめでとう🎍")  # the name is one sentence
     out = rs.slide_you(inputs(yt=yt), reserved)
@@ -2333,3 +2361,16 @@ def test_letter_notes_of_kun_only_lines_are_too_few() -> None:
         "reason": "too_few_notes",
         "log_level": "info",
     } in logs
+
+
+def test_a_bubble_form_is_found_with_the_pronoun_patterns() -> None:
+    from backend.services.memories import recap_slides_fan as fan
+
+    forms = ["きみ", "あなた"]
+    # Invented lines: きみ inside another word, or 君 after a name, is no form.
+    assert fan._form_of("最近この曲が好きみたい", forms) is None
+    assert fan._form_of("山田君と話したよ", forms) is None
+    assert fan._form_of("がんばるきみを見てるよ", forms) == "きみ"
+    assert fan._form_of("そんな君に会いたい", forms) == "きみ"
+    assert fan._form_of("あなたに会いたい", forms) == "あなた"
+    assert fan._form_of("%%%さん、おはよう", ["%%%さん"]) == "%%%さん"

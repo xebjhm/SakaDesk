@@ -15,7 +15,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from backend.services.memories import heart
@@ -34,6 +34,9 @@ ASK_EXAMPLES = 40  # examples kept per ask topic
 LETTER_MIN_CHARS = 150
 LETTER_MIN_HEART = 8.0
 ELIDED = "（中略）"
+PRONOUN_MIN_MESSAGES = 5  # a pronoun form is stated only from this many messages
+EVENING_FROM_HOUR = 17  # また明日 counts from 17:00 …
+DAY_START_HOUR = 5  # … to 04:59, which belongs to the day before
 _PARA_BREAK = re.compile(r"\n[ \t\u3000]*\n(?:[ \t\u3000]*\n)*")
 
 
@@ -182,7 +185,7 @@ def analyse_year(
     """Read a member-year's messages once and return its ``YearText``.
 
     A message whose text is blank is skipped. The fan's name forms, the
-    pronouns, only-name messages and また明日 days are counted over every
+    pronouns, only-name messages and また明日 evenings are counted over every
     other message, Q&A posts included; a Q&A post (``is_qa`` or
     ``heart.is_qa_like``) is then counted in ``qa_skipped`` and skipped for
     everything else. ``special`` holds the JST dates whose sentences get the
@@ -197,8 +200,12 @@ def analyse_year(
             continue
         yt.messages += 1
         _count_address(yt, msg, text)
-        if rl.MATA_ASHITA.search(text):
-            mata_days.add(msg.jst_date)
+        if rl.MATA_ASHITA.search(text) and (
+            msg.hour >= EVENING_FROM_HOUR or msg.hour < DAY_START_HOUR
+        ):
+            # an evening's また明日; before 05:00 it closes the day before
+            day = msg.jst_date
+            mata_days.add(day - timedelta(days=1) if msg.hour < DAY_START_HOUR else day)
         if msg.is_qa or heart.is_qa_like(text):
             yt.qa_skipped += 1
             continue
@@ -534,12 +541,14 @@ def _month_lines(yt: YearText) -> dict[int, list[Line]]:
 def _notes(yt: YearText, pool: list[Line]) -> list[Line]:
     """Short lines to the fan (score >= 5, ``you``, not a question, key 8–30).
 
-    Sorted by score, one per key, habits skipped, twelve at most.
+    Sorted by score, one per key, habits skipped, only lines that address the
+    fan plainly (``you_word`` is ``plain``; a bare 君 alone is left out before
+    the cap, so it never uses up a place), twelve at most.
     """
     seen: set[str] = set()
     out: list[Line] = []
     for c in sorted(pool, key=lambda c: -c.score):
-        if c.sig in seen or yt.sig[c.sig] >= HABIT:
+        if c.sig in seen or yt.sig[c.sig] >= HABIT or you_word(c.text) != "plain":
             continue
         seen.add(c.sig)
         out.append(c)
@@ -656,11 +665,13 @@ def address_mode(yt: YearText, *, nickname_messages: int) -> Address | None:
     ``nickname`` when she uses the nickname in >= 30 messages, or in >= 5 and
     at least 60 % as many as her sentences to the fan: the form is her most
     common name form; when no name form was counted, the form is ``%%%`` and
-    its count is ``nickname_messages`` (never a served 0). Otherwise
-    ``None`` without a pronoun; ``two`` when the second most used pronoun is
-    used >= 30 % as often as the first, or ``shift`` when ``pronoun_shift``
-    finds a cut between those two; else ``pronoun``. Equal counts keep the
-    form counted first.
+    its count is ``nickname_messages`` (never a served 0). Otherwise only
+    pronoun forms used in >= ``PRONOUN_MIN_MESSAGES`` messages count (one
+    match is not a form of address); ``None`` without one; ``two`` when the
+    second most used of them is used >= 30 % as often as the first, or
+    ``shift`` when ``pronoun_shift`` finds a cut between those two; else
+    ``pronoun``. Forms are ranked by uses; equal counts keep the form counted
+    first.
     """
     if nickname_messages >= 30 or (
         nickname_messages >= 5 and nickname_messages >= 0.6 * yt.you_sentences
@@ -668,9 +679,13 @@ def address_mode(yt: YearText, *, nickname_messages: int) -> Address | None:
         top = yt.name_forms.most_common(1)
         form, n = top[0] if top else ("%%%", nickname_messages)
         return Address("nickname", (form,), None, (n,))
-    if not yt.pronouns:
+    ranked = [
+        (form, n)
+        for form, n in yt.pronouns.most_common()
+        if sum(yt.pronoun_months.get(form, {}).values()) >= PRONOUN_MIN_MESSAGES
+    ][:2]
+    if not ranked:
         return None
-    ranked = yt.pronouns.most_common(2)
     first, n1 = ranked[0]
     if len(ranked) < 2 or ranked[1][1] < 0.3 * n1:
         return Address("pronoun", (first,), None, (n1,))

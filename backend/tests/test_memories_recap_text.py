@@ -706,3 +706,68 @@ def test_reminders_cap_at_four() -> None:
 )
 def test_you_word(text: str, kind: str) -> None:
     assert rt.you_word(text) == kind
+
+
+def test_a_pronoun_below_the_floor_is_not_stated() -> None:
+    # four messages of きみ: too few to say she calls the fan so
+    yt = rt.analyse_year(by_month({"きみ": {3: 4}}))
+    assert yt.pronouns == {"きみ": 4}
+    assert rt.address_mode(yt, nickname_messages=0) is None
+    five = rt.analyse_year(by_month({"きみ": {3: 5}}))
+    assert rt.address_mode(five, nickname_messages=0) == rt.Address(
+        "pronoun", ("きみ",), None, (5,)
+    )
+
+
+def test_a_second_form_below_the_floor_gives_pronoun_not_two() -> None:
+    yt = rt.analyse_year(by_month({"きみ": {3: 6}, "あなた": {4: 2}}))
+    assert rt.address_mode(yt, nickname_messages=0) == rt.Address(
+        "pronoun", ("きみ",), None, (6,)
+    )
+
+
+def test_the_floor_counts_messages_not_uses() -> None:
+    # three messages, each with the word twice: six uses, three messages
+    msgs = [tm(i, f"2026-03-0{i}", "きみと、きみの毎日に🌷") for i in (1, 2, 3)]
+    yt = rt.analyse_year(msgs)
+    assert yt.pronouns == {"きみ": 6}
+    assert rt.address_mode(yt, nickname_messages=0) is None
+
+
+def test_a_pronoun_inside_a_word_is_not_counted() -> None:
+    yt = rt.analyse_year(
+        [
+            tm(1, "2026-02-01", "最近この曲が好きみたい🎵"),
+            tm(2, "2026-02-02", "山田君と話したよ"),
+            tm(3, "2026-02-03", "がんばるきみを見てるよ"),
+        ]
+    )
+    assert yt.pronouns == {"きみ": 1}
+    assert yt.you_sentences == 1
+
+
+def test_notes_count_only_plain_lines_toward_the_cap() -> None:
+    kun = [
+        "君の笑顔を思い出してがんばれた",
+        "君に出会えて本当によかったと思う",
+        "君がいるから明日もがんばれるんだ🌸",
+    ]
+    msgs = [tm(200 + i, "2026-06-01", s) for i, s in enumerate(kun)]
+    msgs += [tm(i, "2026-07-01", s) for i, s in enumerate(TO_YOU)]
+    yt = rt.analyse_year(msgs)
+    assert all(rt.you_word(n.text) == "plain" for n in yt.notes)
+    assert len(yt.notes) == 12
+
+
+def test_mata_ashita_counts_evenings_only() -> None:
+    yt = rt.analyse_year(
+        [
+            tm(1, "2026-02-01", "また明日ね👋", hour=9),  # a morning: not counted
+            tm(2, "2026-02-02", "また明日ね👋", hour=16, minute=59),
+            tm(3, "2026-02-03", "また明日ね👋", hour=23, minute=10),
+            tm(4, "2026-02-05", "またあした！", hour=1, minute=30),  # Feb 4's night
+            tm(5, "2026-02-04", "またあした！", hour=17),  # the same evening
+            tm(6, "2026-02-06", "またあした！", hour=4, minute=59),  # Feb 5
+        ]
+    )
+    assert yt.mata_ashita_days == 3

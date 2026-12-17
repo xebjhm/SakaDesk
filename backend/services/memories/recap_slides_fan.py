@@ -19,6 +19,7 @@ from typing import Any
 import structlog
 
 from backend.services.memories import heart
+from backend.services.memories import recap_lexicon as rl
 from backend.services.memories.recap_photos import Photo, base_score, nearness
 from backend.services.memories.recap_slides_base import (
     Reserved,
@@ -89,10 +90,18 @@ class _Bubbles:
 
 
 def _form_of(text: str, forms: Sequence[str]) -> str | None:
-    """The first form of ``forms`` in ``text`` (NFKC; 君 also read as きみ)."""
+    """The first form of ``forms`` in ``text`` (NFKC).
+
+    The form きみ is found with ``YOU_KIMI`` (きみ or a bare 君, each with the
+    pronoun's end and 君's guard), the pattern that counted it, so a bubble is
+    never chosen for a きみ inside another word (好きみたい) or a 君 after a
+    name; any other form (あなた, a name form) is a plain substring.
+    """
     norm = heart.nfkc(text)
-    folded = norm.replace("君", "きみ")
-    return next((f for f in forms if f in norm or f in folded), None)
+    return next(
+        (f for f in forms if (rl.YOU_KIMI.search(norm) if f == "きみ" else f in norm)),
+        None,
+    )
 
 
 def _ask_bubbles(

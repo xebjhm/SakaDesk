@@ -79,7 +79,7 @@ Hard rejects: fan-question lines (`✉ 📩 💌 Q`), URLs, the room-entry syste
 
 | Signal (patterns in Appendix A) | Score |
 |---|---|
-| Addresses the fan — `%%%`, あなた, きみ / 君, outside quotes (`you`) | +5 |
+| Addresses the fan — `%%%`, あなた, きみ / 君 (each with a word end; 君 not after a name), outside quotes (`you`) | +5 |
 | Otherwise addresses everyone — みんな, 皆さん, おひさま, Buddies… (`all`) | +1.5 |
 | Love words, not about a third thing, and (`you` or `all` or ≤ 24 chars) | +3 |
 | Thanks for a relation ("いてくれて", "出会えて"…) | +4 |
@@ -188,7 +188,7 @@ The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading
 ### 7.2 `her_day`
 - Hour histogram (5:00 → 4:00), the peak hour as the heading.
 - Median time of her first and last message of a day (messages before 5:00 belong to the previous day); shown as a range when they are ≥ 90 min apart.
-- Days with おはよう / おやすみ (each shown when ≥ 10); evenings with また明日 (shown when ≥ 30).
+- Days with おはよう / おやすみ (each shown when ≥ 10); evenings with また明日 (a date counts when a message of it holding また明日 was sent from 17:00 to 04:59; before 05:00 it belongs to the day before; shown when ≥ 30).
 - Up to three signature phrases with their counts: among phrases said at least 40 % as often as the top one, the best of each time of day (5–11, 12–17, 18–21, night) that is not a prefix variant of another; then the most said; ordered through the day. None → "she has no fixed greeting; every day is different".
 
 ### 7.3 `year_map`
@@ -202,8 +202,8 @@ For each month in range: the month-best photo (§6.3) and the first of the month
 
 ### 7.5 `you`
 - **Nickname member** — she uses `%%%` ≥ 30 times, or ≥ 5 times and in ≥ 60 % of her sentences to the fan: the headline is her most common form of the name (with ねぇ / さん / ちゃん… as she writes it) and its count as a sentence.
-- **Pronoun member** — otherwise the headline is the pronoun she writes (きみ, with 君 folded in, or あなた; occurrences outside quotes).
-  - **Two forms**: the second is used ≥ 30 % as often as the first → both are shown.
+- **Pronoun member** — otherwise the headline is the pronoun she writes (きみ, with 君 folded in, or あなた; occurrences outside quotes). A form is stated only when she used it in ≥ 5 messages; with no form at that floor the slide is skipped (`no_address`). A きみ counts only with a word end after it, and a bare 君 only when no name character comes before it (Appendix A), so `好きみたい` or `山田君` is never her word for the fan.
+  - **Two forms**: the second (also at the floor of 5 messages) is used ≥ 30 % as often as the first → both are shown; a second form below the floor leaves the first alone (`pronoun`).
   - **Shift** (looked for only when two forms are shown): count, per month, the messages using each form. A cut month exists when before it one form has ≥ 8 messages and ≥ 1.5× the other, and from it on the other has ≥ 8 and ≥ 3× the first; the cut that separates best (share of the early form before + share of the late form after) wins. Copy: "early in the year she called you 「A」; from {month} on, 「B」".
   - Example lines follow the headline: with two forms the examples are split in proportion to the forms; with a shift each form's examples come from its own side of the cut; never two from the same day.
 - **Asks** — sentences tagged `you` and `ask`, sorted into the first matching topic (eating, how the day was, what you are doing, sleep, watched / listened, which do you like). Shown when she asked ≥ 10 times and a topic has ≥ 3: "of these, {n} were questions about you", topic pills when there are ≥ 2 topics, and up to four example questions spread over the year.
@@ -226,7 +226,7 @@ A photo whose paired caption (≤ 60 chars, not promo) names the fan and says th
 - A letter that does not fit is shortened by replacing middle paragraphs that hold no highlight with （中略）, longest first. Only a letter of more than three paragraphs is shortened; the first and the last paragraph are never replaced.
 - The slide (and the `letter` pin) states how long the letter is: the number of characters of the **whole** letter as she typed it — before shortening, without NFKC expansion (an ellipsis counts 1) — not counting whitespace (spaces, full-width spaces, tabs, line breaks) or the nickname placeholders `%%%` / `％％％`.
 - Polaroid: the best face photo within ± 10 days (not the hero), else that month's best, else the cover.
-- **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns). A note must address the fan plainly: outside quotes (`QUOTED` stripped) it holds her name slot (`%%%`) or a kana second-person word (あなた, きみ), `ADDR_YOU_PLAIN`. A line whose only second-person word is a bare 君 is not a note, because 君 is also an honorific for someone else and the "you" of song titles and lyrics; it still counts as `you` everywhere else (the heart score, the letter, the `you` slide).
+- **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns). A note must address the fan plainly: outside quotes (`QUOTED` stripped) it holds her name slot (`%%%`) or a kana second-person word (あなた, きみ), `ADDR_YOU_PLAIN`; the filter runs before the cap of twelve notes, so a filtered line never uses up a place. A line whose only second-person word is a bare 君 is not a note, because 君 is also an honorific for someone else and the "you" of song titles and lyrics; it still counts as `you` everywhere else (the heart score, the letter, the `you` slide).
 
 ### 7.10 `stars`
 Total ★ in the period by type; up to six tiles: ★ photos (one per day first, best quality first), then ★ texts clipped to 60 chars or three lines, whichever comes first (a tile whose clip repeats a shown line is skipped, §5.4). Hidden below five ★.
@@ -414,7 +414,14 @@ EVENT     = r"ミーグリ|リアミ|ライブ|配信|公演|イベント|サイ
 QUOTED    = r"[「『][^」』]*(?:[」』]|$)"
 CTX_START = r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
 
-ADDR_YOU  = r"%%%|あなた|きみ|君(?!は0)"
+# a second-person word needs an end; nothing is required before きみ (がんばるきみを)
+_WORD_CHAR = r"\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"  # kana, kanji, ー
+_YOU_END  = (r"(?=[はがをにのもへとでや]|って|たち|だけ|こそ|より|から|しか|じゃ|なら"
+             r"|だよ|だね|だか|だっ|です|さえ|まで|とか|なの|[^" + _WORD_CHAR + r"]|$)")
+_KIMI     = r"きみ" + _YOU_END                       # not 好きみたい, 大好きみんな, きみどり
+_KUN      = (r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9])"
+             r"君(?!は0)(?:" + _YOU_END + r"|(?=達))")   # not 山田君, ユウ君
+ADDR_YOU  = r"%%%|あなた|" + _KIMI + "|" + _KUN
 ADDR_ALL  = r"みんな|皆さん|みなさん|みなさま|皆様|おひさま|Buddies|ファンの"
 LOVE      = r"大好き|だいすき|だ[ぁあー〜~]+いすき|大すき|愛してる|好きだよ|すきだよ|好きです|すきです"
 THIRD     = (r"(?:(?<!%%%)(?:ちゃん|くん|さん|先輩|(?<!疲れ)様)|「[^」]+」|[ァ-ヶー]{2,}|(?:ダンス|声|曲|歌|味|匂い|絵文字|時間|ところ|お菓子|ご飯|食べ物|フルーツ|ジュース))"
@@ -434,7 +441,8 @@ LETTER_PROMO = r"完売|受付|申し込み|応募|当選"                      
 THIRD_HON = r"(?<!%%%)(?<!みな)(?<!皆)(?<!お客)(?<!お母)(?<!お父)(?:さん|先輩)"     # letter score
 
 NAME_FORM = r"(ねぇねぇ|ねえねえ|ねーねー|ねぇ|ねえ|ねー|ねね)?[、,\s]*%%%(さん|ちゃん|くん|君|様|たん|氏)?"
-PRONOUN   = r"きみ|君(?!は0)|あなた"                                               # 君 is counted as きみ
+PRONOUN   = _KIMI + "|" + _KUN + "|あなた"                                          # 君 is counted as きみ
+YOU_KIMI  = _KIMI + "|" + _KUN        # the form きみ inside a bubble line (``_form_of``)
 ASK_TOPICS = {  # first match wins, in this order
     "eat": r"食べ|ご飯|ごはん|ランチ|朝ごはん|夜ご飯|お昼|夕飯", "day": r"どんな(一日|1日|日)|どうだった|元気|調子",
     "doing": r"何して|なにして|何する|なにする|何をして|予定", "sleep": r"寝|ねむ|眠|起き",
@@ -447,7 +455,7 @@ CARE_TOPICS = {
     "monday": r"月曜.*(頑張|がんば|ファイト|偉い|えらい|お疲れ|憂鬱|味方)",
     "side": r"味方|応援して(る|ます|いる)|そばにいる(よ|から|ね)", "health": r"体調.{0,8}気をつけ|お身体|ご自愛"}
 REQUEST   = r"てね|でね|なさい|ように|んだよ|なよ|ましょう|ください|からね"
-MATA_ASHITA = r"また明日|またあした"
+MATA_ASHITA = r"また明日|またあした"                                # counted from 17:00 to 04:59 (§7.2)
 QUIET_CAUSE = r"地震|余震|震度|津波|台風|豪雨|洪水|噴火|災害|被災|避難"  # disaster
               r"|事故|事件|火災|墜落|爆発"                            # accident or incident
               r"|訃報|ご冥福|お悔やみ|追悼|哀悼|黙祷|黙とう|逝去|亡くなら"  # mourning
@@ -455,9 +463,9 @@ QUIET_CAUSE = r"地震|余震|震度|津波|台風|豪雨|洪水|噴火|災害|�
 # not cause words: 無事 心配 不安 祈 送れなくて 控え 大雨 大雪 停電
 
 # for_you: prefilter, then weight
-ADDR_YOU_PLAIN = r"%%%|あなた|きみ"   # gift captions and notes: 君 left out
+ADDR_YOU_PLAIN = r"%%%|あなた|" + _KIMI   # gift captions and notes: 君 left out
 GIFT_GIVE = r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
-_N, _MID  = r"(?:%%%|あなた|きみ|君)(?:さん|ちゃん|くん)?", r"[^。！？!?\n]"
+_N, _MID  = r"(?:(?:%%%|あなた|君)(?:さん|ちゃん|くん)?|" + _KIMI + ")", r"[^。！？!?\n]"  # きみ + suffix is a name
 G_STRONG  = (rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"
              rf"|{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:見せたかった|みせたかった|お見せ|見せちゃう|みせちゃう|見せるね|みせる(?!ら)|プレゼント|おすそわけ|お裾分け|あげちゃう)"
              rf"|{_N}に{_MID}{{0,12}}?(?:見て|みて)(?:ほし|欲し)")

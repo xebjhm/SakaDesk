@@ -61,7 +61,7 @@ describe('Cover', () => {
 
     it('says "subscribed" when the span holds unsubscribed days (days_subscribed < span)', () => {
         cover('pronoun_notes');
-        expect(screen.getByTestId('cover-period')).toHaveTextContent(/^1 月 1 日 — 10 月 11 日 ・ 訂閱 267 天$/);
+        expect(screen.getByTestId('cover-period')).toHaveTextContent(/^1 月 1 日 — 10 月 11 日 ・ 訂閱 270 天$/);
     });
 
     it('flips to the subscribed form by days_subscribed alone', () => {
