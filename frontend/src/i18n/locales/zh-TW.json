@@ -827,7 +827,10 @@
     "loading": "載入狀態",
     "playWait": "模擬等候",
     "postcards": "回憶明信片（範例資料）",
-    "recapStage": "回顧舞台"
+    "recapStage": "回顧舞台",
+    "recapGallery": "回顧投影片（契約測試資料）",
+    "recapGalleryEmpty": "尚未登錄任何回顧投影片。",
+    "recapGalleryMissing": "圖庫裡沒有這個案例或投影片：{{recapCase}} / {{slide}}"
   },
   "letters": {
     "openImage": "開啟信件",
@@ -1285,7 +1288,19 @@
       "play": "播放",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "你"
+    "youFallback": "你",
+    "common": {
+      "monthDay": "{{month}} 月 {{day}} 日",
+      "duration": "{{m}} 分 {{ss}} 秒",
+      "hour": {
+        "midnight": "深夜 {{h}} 點",
+        "lateNight": "深夜 {{h}} 點",
+        "morning": "早上 {{h}} 點",
+        "noon": "中午 {{h}} 點",
+        "afternoon": "下午 {{h}} 點",
+        "evening": "晚上 {{h}} 點"
+      }
+    }
   },
   "a11y": {
     "skipToContent": "跳至內容"

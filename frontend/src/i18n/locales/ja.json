@@ -827,7 +827,10 @@
     "loading": "読み込み表示",
     "playWait": "待ち時間を再生",
     "postcards": "思い出のはがき（サンプルデータ）",
-    "recapStage": "振り返りステージ"
+    "recapStage": "振り返りステージ",
+    "recapGallery": "振り返りのスライド（契約フィクスチャ）",
+    "recapGalleryEmpty": "登録済みの振り返りスライドはまだありません。",
+    "recapGalleryMissing": "このケースまたはスライドはギャラリーにありません：{{recapCase}} / {{slide}}"
   },
   "letters": {
     "openImage": "レターを開く",
@@ -1285,7 +1288,19 @@
       "play": "再生",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "あなた"
+    "youFallback": "あなた",
+    "common": {
+      "monthDay": "{{month}}月{{day}}日",
+      "duration": "{{m}}分{{ss}}秒",
+      "hour": {
+        "midnight": "夜中の{{h}}時",
+        "lateNight": "深夜{{h}}時",
+        "morning": "朝{{h}}時",
+        "noon": "お昼の{{h}}時",
+        "afternoon": "午後{{h}}時",
+        "evening": "夜{{h}}時"
+      }
+    }
   },
   "a11y": {
     "skipToContent": "コンテンツへスキップ"

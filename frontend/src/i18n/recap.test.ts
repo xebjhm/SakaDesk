@@ -7,6 +7,12 @@ import yue from './locales/yue.json';
 
 const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as const;
 
+/** The formatters' shared strings (`recapCopy.ts`). */
+const COMMON_KEYS: readonly string[] = [
+    'recap.common.monthDay', 'recap.common.duration',
+    ...['midnight', 'lateNight', 'morning', 'noon', 'afternoon', 'evening'].map((p) => `recap.common.hour.${p}`),
+];
+
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
@@ -19,6 +25,7 @@ const RECAP_KEYS: readonly string[] = [
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
+    ...COMMON_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -27,6 +34,16 @@ const lookup = (data: unknown, dotted: string): unknown =>
 describe('recap strings', () => {
     it.each(Object.entries(locales))('%s has every recap key', (_code, data) => {
         for (const dotted of RECAP_KEYS) expect(lookup(data, dotted), dotted).toBeTruthy();
+    });
+
+    it('the shared formatter strings take every number as a parameter', () => {
+        for (const [code, data] of Object.entries(locales)) {
+            for (const dotted of COMMON_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).toMatch(/\{\{/);
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9!！]/);
+            }
+        }
     });
 
     it('year copy takes the year as a parameter, never a hard-coded year', () => {

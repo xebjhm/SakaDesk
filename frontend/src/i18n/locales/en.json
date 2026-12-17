@@ -829,7 +829,10 @@
     "loading": "Loading states",
     "playWait": "Play a wait",
     "postcards": "Memories postcards (sample data)",
-    "recapStage": "Recap stage"
+    "recapStage": "Recap stage",
+    "recapGallery": "Recap slides (contract fixture)",
+    "recapGalleryEmpty": "No recap slide is registered yet.",
+    "recapGalleryMissing": "This fixture case or slide is not in the gallery: {{recapCase}} / {{slide}}"
   },
   "letters": {
     "openImage": "Open letter",
@@ -1316,7 +1319,19 @@
       "play": "Play",
       "progress": "{{current}} of {{total}}"
     },
-    "youFallback": "you"
+    "youFallback": "you",
+    "common": {
+      "monthDay": "{{date, datetime}}",
+      "duration": "{{m}} min {{ss}} sec",
+      "hour": {
+        "midnight": "{{h}} midnight",
+        "lateNight": "{{h}} a.m.",
+        "morning": "{{h}} a.m.",
+        "noon": "{{h}} noon",
+        "afternoon": "{{h}} p.m.",
+        "evening": "{{h}} p.m."
+      }
+    }
   },
   "a11y": {
     "skipToContent": "Skip to content"

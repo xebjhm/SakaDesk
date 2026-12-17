@@ -207,3 +207,23 @@ describe('DesignPage loading states', () => {
         expect(screen.queryByTestId('live-wait')).not.toBeInTheDocument();
     });
 });
+
+describe('DesignPage recap slide gallery (dev only)', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('has the gallery section, which says plainly while no slide is registered', () => {
+        render(<DesignPage />);
+        const section = screen.getByTestId('recap-gallery');
+        expect(section).toHaveAttribute('id', 'recap-gallery');
+        expect(screen.getByRole('heading', { name: 'Recap slides (contract fixture)' })).toBeInTheDocument();
+        expect(section).toHaveTextContent('No recap slide is registered yet.');
+    });
+
+    it('shows one slide alone, without the page, for ?recap=&slide=', () => {
+        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=months');
+        render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        // No slide is registered yet, so the single view names what it could not find.
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / months');
+    });
+});

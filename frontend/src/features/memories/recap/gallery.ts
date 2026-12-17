@@ -1,0 +1,84 @@
+/**
+ * Helpers of the dev-only slide gallery (`SlideGallery.tsx`, on the `?view=design` page): the
+ * query that picks one slide, and stand-in pictures for the fixture's photos, whose `media_url`
+ * points at no server in a dev or test run. Imported only by the gallery and its tests.
+ */
+import { aurora, brandInk } from '../../../design/tokens';
+import type { RecapPayload, RecapPhoto } from './api';
+
+/** One slide of one fixture case (`?view=design&recap=<case>&slide=<key>[&stage=fit]`). */
+export interface GalleryQuery {
+    recapCase: string;
+    slide: string;
+    /** Through `RecapStage`, scaled to fill the window, instead of the bare 1280 × 800 layer. */
+    fit: boolean;
+}
+
+/** The single-slide query, or null for the whole gallery. */
+export function galleryQuery(search: string): GalleryQuery | null {
+    const params = new URLSearchParams(search);
+    const recapCase = params.get('recap');
+    const slide = params.get('slide');
+    if (!recapCase || !slide) return null;
+    return { recapCase, slide, fit: params.get('stage') === 'fit' };
+}
+
+/** A photo of unknown size is drawn 3:2 (it counts as landscape, like `isLandscape`). */
+const UNKNOWN_W = 1200;
+const UNKNOWN_H = 800;
+
+/**
+ * A stand-in picture for `photo` (no file, no literal colours: the aurora stops and the brand
+ * ink): drawn at the photo's own proportions so portrait and landscape crops look different, an
+ * inset frame so the crop shows, and a ring over the face box when the photo has one.
+ */
+export function pictureFor(photo: RecapPhoto): string {
+    const w = photo.w ?? UNKNOWN_W;
+    const h = photo.h ?? UNKNOWN_H;
+    const stops = aurora.stops;
+    const n = Math.abs(photo.message_id);
+    const sky = stops[n % stops.length];
+    const sun = stops[(n + 3) % stops.length];
+    // Proportional sizes (rounded to hundredths): the fixture's photos are as small as 40 × 30.
+    const u = (v: number) => Math.round(v * 100) / 100;
+    const m = Math.min(w, h);
+    const inset = u(m * 0.04);
+    const parts = [
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+        `<rect width="${w}" height="${h}" fill="${sky}"/>`,
+        `<circle cx="${u(w * 0.72)}" cy="${u(h * 0.3)}" r="${u(m * 0.12)}" fill="${sun}"/>`,
+        `<path d="M0 ${h} L${u(w * 0.35)} ${u(h * 0.55)} L${u(w * 0.6)} ${u(h * 0.78)} L${u(w * 0.82)} ${u(h * 0.62)} L${w} ${h} Z" fill="${brandInk[300]}"/>`,
+        `<rect x="${inset}" y="${inset}" width="${u(w - 2 * inset)}" height="${u(h - 2 * inset)}" fill="none" stroke="${brandInk[500]}" stroke-width="${u(m * 0.01)}"/>`,
+    ];
+    if (photo.face) {
+        const { x, y, w: fw, h: fh } = photo.face;
+        parts.push(
+            `<rect data-face="1" x="${u(x * w)}" y="${u(y * h)}" width="${u(fw * w)}" height="${u(fh * h)}" `
+            + `rx="${u(Math.min(fw * w, fh * h) / 2)}" fill="none" stroke="${brandInk[800]}" stroke-width="${u(m * 0.02)}"/>`,
+        );
+    }
+    parts.push('</svg>');
+    return `data:image/svg+xml,${encodeURIComponent(parts.join(''))}`;
+}
+
+/** A photo: the payload's picture objects carry `media_url` with `face` (a voice clip has no `face`). */
+function isPhoto(node: Record<string, unknown>): boolean {
+    return typeof node.media_url === 'string' && 'face' in node && 'w' in node && 'h' in node;
+}
+
+/** A copy of `recap` whose every photo shows {@link pictureFor}; everything else is untouched. */
+export function galleryRecap(recap: RecapPayload): RecapPayload {
+    const copy = structuredClone(recap);
+    const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+            node.forEach(walk);
+            return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const o = node as Record<string, unknown>;
+        if (isPhoto(o)) o.media_url = pictureFor(o as unknown as RecapPhoto);
+        Object.values(o).forEach(walk);
+    };
+    walk(copy);
+    return copy;
+}
