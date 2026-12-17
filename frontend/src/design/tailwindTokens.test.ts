@@ -147,7 +147,7 @@ describe('accent and expressive utilities', () => {
 
 describe('year recap slide motion', () => {
     it('eases every recap animation with the design system easing token', () => {
-        for (const name of ['fan-in', 'recap-ring', 'recap-pulse']) {
+        for (const name of ['fan-in', 'recap-ring', 'recap-pulse', 'recap-grow']) {
             // The animation entry (its value starts with the keyframes name), not a same-named shadow.
             const line = config.match(new RegExp(`'${name}': '(${name} [^']+)'`))?.[1];
             expect(line, name).toBeDefined();

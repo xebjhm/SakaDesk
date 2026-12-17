@@ -1,0 +1,284 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+
+vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../../../utils/clientLog';
+import i18n from '../../../../i18n';
+import type { RecapPayload, YearMapData } from '../api';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { SLIDE_REGISTRY } from '../slideRegistry';
+import { YearMap } from './YearMap';
+
+interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string }
+
+function renderMap(recap: RecapPayload, opts: Opts = {}) {
+    return render(
+        <YearMap
+            data={slideOf(recap, 'year_map')}
+            recap={recap}
+            nickname={opts.nickname ?? 'ゆき🌙'}
+            serviceId="hinatazaka46"
+            reducedMotion={opts.reducedMotion ?? false}
+            paused={opts.paused ?? false}
+            still={opts.still ?? false}
+            onHoldForMedia={() => {}}
+            onMediaEnd={() => {}}
+        />,
+    );
+}
+
+const map = (name: RecapCaseName, opts?: Opts) => renderMap(recapCase(name), opts);
+const mapWith = (patch: Partial<YearMapData>, name: RecapCaseName = 'full_final', opts?: Opts) =>
+    renderMap(withSlide(recapCase(name), 'year_map', patch), opts);
+const cell = (date: string) => document.querySelector<HTMLElement>(`[data-testid="map-day"][data-date="${date}"]`)!;
+const rows = () => screen.getAllByTestId('map-row');
+const cards = () => screen.queryAllByTestId('map-pin');
+const legendItems = () => screen.queryAllByTestId('map-legend-item').map((el) => el.dataset.item);
+
+beforeEach(async () => {
+    await i18n.changeLanguage('zh-TW');
+    vi.mocked(clientLog).mockClear();
+});
+
+describe('YearMap', () => {
+    it('is registered as a timed light slide on the default duration', () => {
+        expect(SLIDE_REGISTRY.year_map?.component).toBe(YearMap);
+        expect(SLIDE_REGISTRY.year_map?.gate).toBeFalsy();
+        expect(SLIDE_REGISTRY.year_map?.durationMs).toBeUndefined();
+        expect(SLIDE_REGISTRY.year_map?.dark).toBeFalsy();
+    });
+
+    it('stands on the warm paper under its chapter line and title', () => {
+        map('full_final');
+        expect(screen.getByTestId('slide-frame')).toHaveAttribute('data-variant', 'warm');
+        expect(screen.getByText('第一章 ・ 這一年')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('這一年裡，有幾天特別不一樣。');
+    });
+
+    it('draws one row per month of the map, labelled, each with 31 slots', () => {
+        map('shift_resubscribed');
+        expect(rows().map((r) => within(r).getByTestId('map-month').textContent)).toEqual(
+            ['2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+        );
+        for (const row of rows()) expect(within(row).getAllByTestId('map-day')).toHaveLength(31);
+    });
+
+    it('uses the small cells above eight rows and the large ones from eight down', () => {
+        map('two_forms'); // 10 rows
+        expect(cell('2026-01-02')).toHaveClass('h-[19px]', 'w-[19px]');
+        const recap = withSlide(recapCase('full_final'), 'year_map', { month_from: 5 });
+        renderMap(recap); // 8 rows
+        const big = document.querySelectorAll<HTMLElement>('[data-testid="map-day"][data-date="2026-05-05"]')[1];
+        expect(big).toHaveClass('h-[24px]', 'w-[24px]');
+    });
+
+    it('heats a day by the served cut points', () => {
+        mapWith({ counts: { '2026-01-02': 1, '2026-01-03': 2, '2026-01-04': 3, '2026-01-05': 4 }, quartiles: [2, 3, 4], pins: [], star_days: [] });
+        expect(['2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'].map((d) => cell(d).dataset.level)).toEqual(['1', '2', '3', '4']);
+        expect(cell('2026-01-02')).toHaveClass('bg-recap-heat-1');
+        expect(cell('2026-01-05')).toHaveClass('bg-recap-heat-4');
+    });
+
+    it('draws each kind of day its own way', () => {
+        map('pronoun_notes'); // ended 10-11; off 09-24 … 10-10
+        expect(cell('2026-01-03')).toHaveAttribute('data-state', 'heat');
+        expect(cell('2026-01-04')).toHaveAttribute('data-state', 'none');
+        expect(cell('2026-01-04')).toHaveClass('border-recap-cell-line', 'bg-card');
+        expect(cell('2026-09-30')).toHaveAttribute('data-state', 'off');
+        expect(cell('2026-09-30')).toHaveClass('bg-recap-hatch');
+        expect(cell('2026-02-30')).toHaveAttribute('data-state', 'missing');
+        expect(cell('2026-02-30')).toHaveClass('invisible');
+        expect(cell('2026-10-12')).toHaveAttribute('data-state', 'outside');
+        expect(cell('2026-10-12').className).not.toMatch(/\bbg-|\bborder\b/);
+    });
+
+    it('draws the days still to come of a running period dotted', () => {
+        map('final_open'); // not ended, end 12-20
+        expect(cell('2026-12-21')).toHaveAttribute('data-state', 'future');
+        expect(cell('2026-12-21')).toHaveClass('border-dotted', 'border-recap-cell-line');
+        expect(cell('2026-12-20').dataset.state).not.toBe('future');
+    });
+
+    it('leaves the days before the period empty', () => {
+        const recap = recapCase('shift_resubscribed');
+        recap.period = { ...recap.period!, start: '2026-02-03' };
+        renderMap(recap);
+        expect(cell('2026-02-02')).toHaveAttribute('data-state', 'outside');
+    });
+
+    it('stars the days the fan starred', () => {
+        map('full_final');
+        const starred = cell('2026-02-06');
+        expect(starred).toHaveAttribute('data-star', 'true');
+        expect(within(starred).getByTestId('map-star')).toHaveClass('text-semantic-star');
+        expect(cell('2026-02-07')).toHaveAttribute('data-star', 'false');
+    });
+
+    it('rings and numbers each pinned day, in card order', () => {
+        map('full_final'); // first 01-01, top_day 05-05, letter 09-15
+        for (const [date, n] of [['2026-01-01', '1'], ['2026-05-05', '2'], ['2026-09-15', '3']]) {
+            expect(cell(date)).toHaveAttribute('data-pin', n);
+            expect(cell(date)).toHaveClass('bg-recap-ink');
+            expect(cell(date)).toHaveTextContent(n);
+        }
+        expect(cell('2026-01-02')).not.toHaveAttribute('data-pin');
+    });
+
+    it('foots the map with the period: days, days with her messages, her messages', () => {
+        map('full_final');
+        expect(screen.getByTestId('map-foot').textContent).toBe('342 天裡，有 195 天收到她的訊息\n一共 224 則');
+    });
+
+    it('says "subscribed" days when some were not', () => {
+        map('shift_resubscribed');
+        expect(screen.getByTestId('map-foot').textContent).toBe('訂閱的 290 天裡，有 289 天收到她的訊息\n一共 1,215 則');
+    });
+
+    it('reads the calendar as one picture labelled by the foot, its days not announced one by one', () => {
+        map('full_final');
+        const picture = screen.getByRole('img');
+        expect(picture).toHaveAttribute('aria-label', '342 天裡，有 195 天收到她的訊息 一共 224 則');
+        expect(within(picture).getAllByTestId('map-day')).toHaveLength(12 * 31);
+    });
+
+    it('lists only the legend items whose days are on the map', () => {
+        map('full_final');
+        expect(screen.getByTestId('map-legend').textContent).toContain('一格一天 ・ 顏色越深，那天她說得越多');
+        expect(legendItems()).toEqual(['none', 'star']);
+        expect(screen.getByText('沒有收到訊息')).toBeInTheDocument();
+        expect(screen.getByText('你收藏的日子')).toBeInTheDocument();
+    });
+
+    it('adds the not-subscribed and the still-to-come items when they occur', () => {
+        map('shift_resubscribed');
+        expect(legendItems()).toEqual(['none', 'off', 'star']);
+        expect(screen.getByText('沒有訂閱')).toBeInTheDocument();
+        map('final_open');
+        expect(screen.getAllByTestId('map-legend')[1].textContent).toContain('還沒到');
+    });
+
+    it('shows a card per pinned date: its number, date and what it marks', () => {
+        map('shift_resubscribed');
+        expect(cards()).toHaveLength(4);
+        const texts = cards().map((c) => [
+            within(c).getByTestId('map-pin-number').textContent,
+            within(c).getByTestId('map-pin-date').textContent,
+            within(c).getByTestId('map-pin-label').textContent,
+        ]);
+        expect(texts).toEqual([
+            ['1', '7 月 28 日', '安靜的一天'],
+            ['2', '8 月 8 日', '話最多的一天（10 則）'],
+            ['3', '10 月 17 日', '第 1,000 則訊息'],
+            ['4', '10 月 20 日', '她寫了一封 619 字的信'],
+        ]);
+    });
+
+    it('gives a quiet day the note instead of her words', () => {
+        map('shift_resubscribed');
+        const quiet = cards()[0];
+        expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。隔天成員們的第一則，是在問大家平不平安。');
+        expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
+        expect(within(quiet).queryByTestId('memory-text')).toBeNull();
+    });
+
+    it('quotes her line of a pinned day as she wrote it, the nickname in place', () => {
+        map('two_forms');
+        const [top, birthday, latest] = cards();
+        expect(within(top).getByTestId('memory-text')).toHaveTextContent('街の灯りがあなたみたいに優しい');
+        expect(within(top).getByTestId('memory-text')).toHaveAttribute('lang', 'ja');
+        expect(within(top).getByTestId('memory-text')).toHaveClass('font-reading', 'line-clamp-3', 'phrase-break');
+        expect(within(latest).getByTestId('map-pin-label').textContent).toBe('最晚的一則（3:15）');
+        // A pin without a quote shows its label only.
+        expect(within(birthday).getByTestId('map-pin-label').textContent).toBe('她的生日');
+        expect(within(birthday).queryByTestId('memory-text')).toBeNull();
+        expect(within(birthday).queryByTestId('map-pin-note')).toBeNull();
+        mapWith({ pins: [{ date: '2026-05-05', kind: 'top_day', quote: 'またね%%%', n: 3 }] });
+        expect(within(cards()[3]).getByTestId('memory-text')).toHaveTextContent('またねゆき🌙');
+        expect(within(cards()[3]).getByTestId('memory-text').querySelector('.underline')).toHaveTextContent('ゆき🌙');
+    });
+
+    it('merges pins of one date into one card and one number', () => {
+        mapWith({
+            pins: [
+                { date: '2026-01-01', kind: 'first', quote: null },
+                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
+                { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう🎂' },
+            ],
+        });
+        expect(cards()).toHaveLength(2);
+        expect(within(cards()[1]).getByTestId('map-pin-label').textContent).toBe('話最多的一天（3 則）・她的生日');
+        expect(within(cards()[1]).getByTestId('memory-text')).toHaveTextContent('おめでとう🎂');
+        expect(cell('2026-05-05')).toHaveAttribute('data-pin', '2');
+    });
+
+    it('lays the cards out in at least three columns, so one or two pins leave thirds empty', () => {
+        map('phrase_fallback');
+        expect(cards()).toHaveLength(1);
+        expect(screen.getByTestId('map-pins').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
+        map('shift_resubscribed');
+        expect(screen.getAllByTestId('map-pins')[1].style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
+    });
+
+    it('leaves the card row out without pins', () => {
+        mapWith({ pins: [] });
+        expect(screen.queryByTestId('map-pins')).toBeNull();
+        expect(document.querySelectorAll('[data-pin]')).toHaveLength(0);
+    });
+
+    it('fades the rows in one after another, then pops the pins and raises the cards', () => {
+        map('full_final');
+        expect(rows()[0]).toHaveClass('animate-reveal');
+        expect(rows()[1].style.animationDelay).toBe('40ms');
+        expect(cell('2026-05-05')).toHaveClass('animate-pop');
+        expect(screen.getByTestId('map-pins')).toHaveClass('animate-reveal');
+    });
+
+    it('renders the final state at once when still or under reduced motion, and holds while paused', () => {
+        const still = map('full_final', { still: true });
+        expect(rows()[0]).not.toHaveClass('animate-reveal');
+        expect(cell('2026-05-05')).not.toHaveClass('animate-pop');
+        still.unmount();
+        const reduced = map('full_final', { reducedMotion: true });
+        expect(screen.getByTestId('map-pins')).not.toHaveClass('animate-reveal');
+        reduced.unmount();
+        map('full_final', { paused: true });
+        expect(rows()[2].style.animationPlayState).toBe('paused');
+        expect(cell('2026-05-05').style.animationPlayState).toBe('paused');
+    });
+
+    it('has nothing focusable', () => {
+        const { container } = map('shift_resubscribed');
+        expect(container.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')).toHaveLength(0);
+    });
+
+    it('logs no fallback for served data', () => {
+        map('shift_resubscribed');
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalled();
+    });
+
+    it('draws without a period and leaves a breadcrumb, never a value', () => {
+        const recap = recapCase('full_final');
+        recap.period = null;
+        renderMap(recap);
+        expect(screen.queryByTestId('map-foot')).toBeNull();
+        expect(screen.getByRole('img')).toHaveAttribute('aria-label', '這一年裡，有幾天特別不一樣。');
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'no_period' });
+    });
+
+    it('keeps a pin it cannot place on the map as a card, and leaves a breadcrumb', () => {
+        mapWith({ pins: [{ date: '2026-13-40', kind: 'birthday', quote: null }] });
+        expect(cards()).toHaveLength(1);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'bad_date' });
+    });
+
+    it('speaks the UI language while her words stay as written', async () => {
+        await i18n.changeLanguage('en');
+        map('two_forms');
+        expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('A few days of the year stood apart.');
+        expect(within(rows()[0]).getByTestId('map-month').textContent).toBe('Jan');
+        expect(screen.getByTestId('map-foot').textContent).toBe('Of 284 days, 57 brought a message from her\n59 messages in all');
+        expect(within(cards()[0]).getByTestId('map-pin-label').textContent).toBe('The day she wrote most (2 messages)');
+        expect(within(cards()[0]).getByTestId('map-pin-date').textContent).toBe('March 18');
+        expect(within(cards()[0]).getByTestId('memory-text')).toHaveTextContent('街の灯りがあなたみたいに優しい');
+    });
+});

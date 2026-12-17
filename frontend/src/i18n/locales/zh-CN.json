@@ -1323,6 +1323,41 @@
       "title": "这一年，\n你收到她的第一句话。",
       "sub": "从这一句开始，到 {{end}}，\n她一共发了 {{count, number}} 条。",
       "stamp": "{{date}}　{{time}}"
+    },
+    "herDay": {
+      "eyebrow": "第一章 ・ 她的一天",
+      "title": "{{hour}}，\n是她最常出现的时间。",
+      "range": "她的一天，通常从 {{first}} 的第一条开始，到 {{last}} 的最后一条结束。",
+      "around": "她通常在 {{first}} 左右出现。",
+      "greetBoth": "这一年，她对你说了 {{morning}} 天“<ja>{{ohayo}}</ja>”、{{night}} 天“<ja>{{oyasumi}}</ja>”。",
+      "greetMorningOnly": "这一年，她对你说了 {{count}} 天“<ja>{{ohayo}}</ja>”。",
+      "greetNightOnly": "这一年，她对你说了 {{count}} 天“<ja>{{oyasumi}}</ja>”。",
+      "mataAshita": "有 {{count}} 个晚上，她说了“<ja>{{phrase}}</ja>”。",
+      "noPhrase": "她没有固定的招呼语，说法随着日子变换。",
+      "phraseCount": "× {{count}} 次"
+    },
+    "yearMap": {
+      "eyebrow": "第一章 ・ 这一年",
+      "title": "这一年里，有几天特别不一样。",
+      "foot": "{{days, number}} 天里，有 {{present, number}} 天收到她的消息\n一共 {{count, number}} 条",
+      "footSubscribed": "订阅的 {{days, number}} 天里，有 {{present, number}} 天收到她的消息\n一共 {{count, number}} 条",
+      "month": "{{month}}月",
+      "legend": "一格一天 ・ 颜色越深，那天她说得越多",
+      "legendNone": "没有收到消息",
+      "legendOff": "没有订阅",
+      "legendStar": "你收藏的日子",
+      "legendFuture": "还没到",
+      "pin": {
+        "topDay": "话最多的一天（{{count, number}} 条）",
+        "birthday": "她的生日",
+        "letter": "她写了一封 {{count, number}} 字的信",
+        "latest": "最晚的一条（{{time}}）",
+        "quiet": "安静的一天",
+        "quietNote": "＊这一天没有消息。隔天成员们的第一条，是在问大家平不平安。",
+        "thousandth": "第 {{n, number}} 条消息",
+        "first": "第一条消息",
+        "join": "・"
+      }
     }
   },
   "a11y": {

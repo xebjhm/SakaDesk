@@ -20,8 +20,20 @@ const COVER_KEYS: readonly string[] = [
 const FIRST_WORDS_KEYS: readonly string[] = [
     'eyebrow', 'date', 'titleNewYear', 'title', 'sub', 'stamp',
 ].map((k) => `recap.firstWords.${k}`);
+/** The her_day and year_map narration (Ref §B.2, §B.3). */
+const HER_DAY_KEYS: readonly string[] = [
+    'eyebrow', 'title', 'range', 'around', 'greetBoth', 'greetMorningOnly', 'greetNightOnly', 'mataAshita', 'noPhrase', 'phraseCount',
+].map((k) => `recap.herDay.${k}`);
+const YEAR_MAP_KEYS: readonly string[] = [
+    'eyebrow', 'title', 'foot', 'footSubscribed', 'month', 'legend', 'legendNone', 'legendOff', 'legendStar', 'legendFuture',
+    ...['topDay', 'birthday', 'letter', 'latest', 'quiet', 'quietNote', 'thousandth', 'first', 'join'].map((k) => `pin.${k}`),
+].map((k) => `recap.yearMap.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
+const DAY_MAP_COUNTED_KEYS: readonly string[] = [
+    'recap.herDay.greetMorningOnly', 'recap.herDay.greetNightOnly', 'recap.herDay.mataAshita', 'recap.herDay.phraseCount',
+    'recap.yearMap.foot', 'recap.yearMap.footSubscribed', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.letter',
+];
 
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
@@ -35,7 +47,7 @@ const RECAP_KEYS: readonly string[] = [
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
-    ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS,
+    ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -158,6 +170,68 @@ describe('recap strings', () => {
                     expect(text, `${code} ${dotted}`).toContain('\n');
                     expect(text, `${code} ${dotted}`).not.toMatch(/<br/i);
                 }
+            }
+        });
+    });
+    describe('her_day and year_map narration', () => {
+        const SLIDE_KEYS = [...HER_DAY_KEYS, ...YEAR_MAP_KEYS];
+        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも|一年中|一整年|成年/i;
+        const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多|最常|いちばん|一番/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意/i;
+        const ABSENCE = /まだ|只有|只是|僅|仅|淨係|\bonly\b|\bstill\b|not yet|還只|还只|仲係/i;
+        // A superlative stands only where its field is one: the peak hour, the top day, the latest message.
+        const RANKED = new Set(['recap.herDay.title', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.latest']);
+        // "Yet to come" names the days after a running period's end (a state on the map, not a thin field).
+        const FUTURE = 'recap.yearMap.legendFuture';
+        // Her greetings are parameters inside a <ja> tag, never written (or translated) into the copy.
+        const GREETING_KEYS = ['greetBoth', 'greetMorningOnly', 'greetNightOnly', 'mataAshita'].map((k) => `recap.herDay.${k}`);
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no "every day", no rank but the served ones, no "only / still", nothing she noticed', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
+                expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+                if (!RANKED.has(dotted)) expect(text, `${code} ${dotted}`).not.toMatch(RANK);
+                if (dotted !== FUTURE) expect(text, `${code} ${dotted}`).not.toMatch(ABSENCE);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: her greetings are parameters in a <ja> tag, never translated', (code, data) => {
+            for (const dotted of GREETING_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).toMatch(/<ja>\{\{(ohayo|oyasumi|phrase)\}\}<\/ja>/);
+                expect(text.replace(/<ja>\{\{[a-z]+\}\}<\/ja>/g, ''), `${code} ${dotted}`).not.toMatch(/おはよう|おやすみ|また明日|早安|晚安|早晨|good (morning|night)/i);
+            }
+            expect(String(lookup(data, 'recap.herDay.greetBoth')), code).toMatch(/\{\{morning\}\}[\s\S]*\{\{night\}\}|\{\{ohayo\}\}[\s\S]*\{\{oyasumi\}\}/);
+        });
+
+        it.each(Object.entries(locales))('%s: the counts are parameters', (code, data) => {
+            for (const dotted of DAY_MAP_COUNTED_KEYS) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/\{\{count/);
+            expect(String(lookup(data, 'recap.yearMap.pin.thousandth')), code).toContain('{{n, number}}');
+            for (const dotted of ['recap.yearMap.foot', 'recap.yearMap.footSubscribed']) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).toContain('{{days, number}}');
+                expect(text, `${code} ${dotted}`).toContain('{{present, number}}');
+                expect(text, `${code} ${dotted}`).toContain('\n');
+            }
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of DAY_MAP_COUNTED_KEYS) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+
+        it('the her_day title breaks its line with \\n, never HTML', () => {
+            for (const [code, data] of Object.entries(locales)) {
+                const text = String(lookup(data, 'recap.herDay.title'));
+                expect(text, code).toContain('\n');
+                expect(text, code).not.toMatch(/<br/i);
             }
         });
     });

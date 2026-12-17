@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize } from '../recapCopy';
+import { bubbleSize, herDayTimeCopy } from '../recapCopy';
+import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
 import { SLIDE_KEYS } from '../slideRegistry';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant, withRecap } from './galleryVariants';
@@ -55,12 +56,65 @@ describe('gallery variants', () => {
         expect(GALLERY_VARIANT_NAMES.some((n) => JSON.stringify(GALLERY_VARIANTS[n]()).includes('%%%'))).toBe(true);
     });
 
-    it('a variant changes only the slide it is about', () => {
+    it('her_day variants: each thin state and band their names say', () => {
+        const day = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'her_day');
+        expect(day('v-her-day-no-phrases').phrases).toEqual([]);
+        expect(day('v-her-day-morning-only')).toMatchObject({ ohayo_days: 42, oyasumi_days: null });
+        expect(day('v-her-day-night-only')).toMatchObject({ ohayo_days: null, oyasumi_days: 120 });
+        expect(day('v-her-day-every-line').phrases).toHaveLength(3);
+        expect(day('v-her-day-no-medians')).toMatchObject({ first_median_min: null, last_median_min: null });
+        expect(herDayTimeCopy(day('v-her-day-close-medians'))?.key).toBe('recap.herDay.around');
+        expect(herDayTimeCopy(day('v-her-day-range-medians'))?.key).toBe('recap.herDay.range');
+        for (const [name, peak] of [['v-her-day-peak-midnight', 0], ['v-her-day-peak-noon', 12]] as const) {
+            const d = day(name);
+            expect(d.peak_hour).toBe(peak);
+            expect(Math.max(...d.hours)).toBe(d.hours[peak]);
+        }
+    });
+
+    it('year_map variants: rows, heat steps, off days, shared date, quiet day, quotes, no pins', () => {
+        const recapOf = (name: keyof typeof GALLERY_VARIANTS) => GALLERY_VARIANTS[name]();
+        const gridOf = (name: keyof typeof GALLERY_VARIANTS) => {
+            const r = recapOf(name);
+            const map = slideOf(r, 'year_map');
+            return yearGrid(map, r.year, r.period, map.pins.map((p, i) => ({ date: p.date, number: i + 1 })));
+        };
+        const few = gridOf('v-year-map-few-months');
+        expect(few.rows).toHaveLength(7);
+        expect(few.rows[0].days[0].state).toBe('outside');
+        expect(few.fallbacks).toEqual([]);
+        const levels = new Set(gridOf('v-year-map-twelve-heat').rows.flatMap((r) => r.days).map((d) => d.level).filter(Boolean));
+        expect([...levels].sort()).toEqual([1, 2, 3, 4]);
+        expect(gridOf('v-year-map-off').legend.off).toBe(true);
+        const shared = slideOf(recapOf('v-year-map-shared-date'), 'year_map').pins.map((p) => p.date);
+        expect(new Set(shared).size).toBe(shared.length - 1);
+        const quiet = slideOf(recapOf('v-year-map-quiet'), 'year_map');
+        const quietPin = quiet.pins.find((p) => p.kind === 'quiet')!;
+        expect(quiet.counts[quietPin.date]).toBeUndefined();
+        const quotes = slideOf(recapOf('v-year-map-quotes'), 'year_map').pins;
+        expect(quotes).toHaveLength(5);
+        expect(quotes.some((p) => p.quote === null)).toBe(true);
+        expect(quotes.some((p) => p.quote?.includes('%%%'))).toBe(true);
+        expect(slideOf(recapOf('v-year-map-no-pins'), 'year_map').pins).toEqual([]);
+        // Where the map's counts change, the period's counts follow them, so the foot stays true.
+        for (const name of ['v-year-map-few-months', 'v-year-map-twelve-heat', 'v-year-map-off'] as const) {
+            const r = recapOf(name);
+            const map = slideOf(r, 'year_map');
+            const values = Object.values(map.counts);
+            expect(r.period!.days_with_messages, name).toBe(values.length);
+            expect(r.period!.messages, name).toBe(values.reduce((a, b) => a + b, 0));
+        }
+    });
+
+    it('a variant changes only the slide it is about (and the period its map counts)', () => {
         const base = recapCase('full_final');
+        // These narrow or reshape the map, so the period's counts are rewritten with it (withRecap).
+        const WITH_PERIOD = new Set(['v-year-map-few-months', 'v-year-map-twelve-heat', 'v-year-map-off']);
         for (const name of GALLERY_VARIANT_NAMES) {
             const v = GALLERY_VARIANTS[name]();
             const key = slideOfName(name);
-            expect({ ...v, slides: [] }).toEqual({ ...base, slides: [] });
+            if (WITH_PERIOD.has(name)) expect({ ...v, slides: [], period: null }).toEqual({ ...base, slides: [], period: null });
+            else expect({ ...v, slides: [] }).toEqual({ ...base, slides: [] });
             expect(v.slides.filter((s) => s.key !== key)).toEqual(base.slides.filter((s) => s.key !== key));
         }
     });

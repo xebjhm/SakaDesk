@@ -188,6 +188,8 @@ describe('recap stage utilities (tailwind.config.js)', () => {
             ['backgroundColor', 'textColor', 'borderColor'].map((section): [string, string, string] => [section, key, `--ds-${key}`])),
         ['borderColor', 'recap-on-dark-soft', '--ds-recap-on-dark-soft'],
         ['borderColor', 'recap-on-dark-mid', '--ds-recap-on-dark-mid'],
+        // The stage ink as a fill reads the app's primary text colour, not a recap copy of it.
+        ['backgroundColor', 'recap-ink', '--ds-text-primary'],
         ['backgroundImage', 'recap-warm', '--ds-recap-warm'],
         ['backgroundImage', 'recap-you', '--ds-recap-you'],
         ['backgroundImage', 'recap-day', '--ds-recap-day'],
@@ -227,6 +229,11 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         expect(sectionBody('keyframes')).toContain("'recap-ring': {");
         expect(sectionBody('keyframes')).toContain("'recap-pulse': {");
     });
+
+    it('grows an hour bar from the floor once, in 600 ms, on the standard easing', () => {
+        expect(sectionBody('animation')).toContain("'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both'");
+        expect(sectionBody('keyframes')).toContain("'recap-grow': { '0%': { transform: 'scaleY(0)' } }");
+    });
 });
 
 describe('recap stage utilities in cn()', () => {
@@ -255,6 +262,9 @@ describe('recap stage utilities in cn()', () => {
         expect(cn('mask-fade-y', 'mask-recap-fade')).toBe('mask-recap-fade');
         expect(cn('blur-placeholder', 'blur-recap-hero')).toBe('blur-recap-hero');
         expect(cn('animate-recap-ring', 'animate-recap-pulse')).toBe('animate-recap-pulse');
+        expect(cn('animate-reveal', 'animate-recap-grow')).toBe('animate-recap-grow');
+        expect(cn('bg-recap-heat-4', 'bg-recap-ink')).toBe('bg-recap-ink');
+        expect(cn('bg-recap-ink', 'text-inverse')).toBe('bg-recap-ink text-inverse');
     });
 });
 
@@ -275,6 +285,7 @@ describe('recap stage documentation', () => {
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
         'blur-recap-hero', 'text-shadow-recap', 'mask-recap-fade', 'animate-recap-ring', 'animate-recap-pulse',
+        'bg-recap-ink', 'animate-recap-grow',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
     });

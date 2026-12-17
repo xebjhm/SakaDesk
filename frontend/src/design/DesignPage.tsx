@@ -107,7 +107,7 @@ const STAGE_COLORS = [
     'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
     'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-faint',
     'bg-recap-on-dark-soft', 'bg-recap-on-dark-mid', 'bg-recap-on-dark-strong', 'bg-recap-on-dark',
-    'bg-recap-ink-faint', 'bg-recap-ink-mid',
+    'bg-recap-ink-faint', 'bg-recap-ink-mid', 'bg-recap-ink',
 ] as const;
 const STAGE_BACKGROUNDS = [
     'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
@@ -180,6 +180,14 @@ const RecapStageSection: React.FC = () => {
                             <span className="absolute inset-0 m-auto h-6 w-6 rounded-full bg-status-success motion-safe:animate-recap-pulse" />
                         </div>
                         {label('animate-recap-ring · animate-recap-pulse')}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                        <div className="flex h-16 w-28 items-end justify-center gap-1 rounded-sm bg-recap-day p-2">
+                            {['h-6', 'h-10', 'h-12', 'h-8'].map((h) => (
+                                <span key={h} className={cn('w-3 origin-bottom rounded-recap-bar bg-recap-on-dark motion-safe:animate-recap-grow', h)} />
+                            ))}
+                        </div>
+                        {label('animate-recap-grow')}
                     </div>
                 </div>
             </div>

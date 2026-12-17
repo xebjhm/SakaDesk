@@ -566,7 +566,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
   (`animate-fan-in` 500 ms on the `ease-standard` curve, and on the recap stage
-  `animate-recap-ring` 2.6 s and `animate-recap-pulse` 1.8 s, see "Recap stage"; every recap
+  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s and `animate-recap-grow` 600 ms, see "Recap stage"; every recap
   slide's motion holds while the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
@@ -1234,6 +1234,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide, the step above `-strong`: the current progress segment, numerals. |
 | `bg-recap-ink-faint` / `text-recap-ink-faint` / `border-recap-ink-faint` | `--ds-recap-ink-faint` | The stage ink (`text-primary`'s value) at .14: progress segments still to come, on paper. |
 | `bg-recap-ink-mid` / `text-recap-ink-mid` / `border-recap-ink-mid` | `--ds-recap-ink-mid` | The stage ink at .5: progress segments already played, on paper. |
+| `bg-recap-ink` | `--ds-text-primary` | The stage ink itself as a fill (no copy of it): a pinned year-map cell and a pin card's number disc, with `text-inverse` on it. |
 | `bg-recap-warm` | `--ds-recap-warm` (group) | Two corner washes (the group tint, a peach) over paper: first_words, year_map, reminders, for_you, stars. |
 | `bg-recap-you` | `--ds-recap-you` (group) | A blush and the group tint over paper: you. |
 | `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
@@ -1251,6 +1252,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
 | `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
+| `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
 
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
