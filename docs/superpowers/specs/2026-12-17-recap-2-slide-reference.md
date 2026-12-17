@@ -1139,8 +1139,8 @@ only, 8 s for notes; §E).
      `recapTokens.test.ts`): the column scrim (`sentenceColumnScrim`, inline) on a box from 320 px
      left of the text to the stage's right edge, one C¹ curve from 0 to navy .6 at the text's left
      edge (4.83 : 1 on a pure white photo) and on to .7 at the stage's edge; the corner
-     (`bg-recap-scrim-corner`), an ellipse 820 × 350 from the bottom-left, .7 easing out as
-     `(1 − r⁶)²`, so the label, name and date or count line keep 5.0 / 5.9 / 6.3 : 1 over their whole
+     (`bg-recap-scrim-corner`), an ellipse 1000 × 440 from the bottom-left, .7 easing out as
+     `(1 − r⁴)²`, so the label, name and date or count line keep 4.9 / 5.5 / 6.0 : 1 over their whole
      boxes. No band at the top: the first build's `bg-recap-scrim-top` (navy .46 → 0 over 120 px)
      gave 3.09 : 1 only at y = 0, less at the bar's height, and was removed; a dark slide's progress
      segments carry their own 1 px navy edge instead (`shadow-recap-segment-edge`, 4.08 : 1 for a
