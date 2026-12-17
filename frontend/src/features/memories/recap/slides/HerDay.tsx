@@ -50,7 +50,7 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reduc
     const marked = markedHours(data.hours, data.peak_hour, data.phrases);
     // The chart is one picture: its summary is the title and her hours, as the narration says them.
     const summary = [t(title.key, title.params), time && t(time.key, time.params)]
-        .filter(Boolean).join('').replace(/\n/g, '');
+        .filter(Boolean).join(' ').replace(/\n/g, ' ');
     const cards = heldReveal(calm, paused, CARDS_DELAY_MS);
 
     return (
@@ -117,7 +117,7 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reduc
                                     !calm && 'origin-bottom animate-recap-grow motion-reduce:animate-none',
                                 )}
                                 style={{
-                                    height: `${barHeight(data.hours, data.peak_hour, hour)}px`,
+                                    height: `${barHeight(data.hours, hour)}px`,
                                     ...(calm ? undefined : { animationDelay: `${i * BAR_STEP_MS}ms`, ...playState(paused) }),
                                 }}
                             />

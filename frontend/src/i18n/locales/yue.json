@@ -1347,13 +1347,14 @@
       "legendOff": "冇訂閱",
       "legendStar": "你收藏嘅日子",
       "legendFuture": "未到",
+      "legendOutside": "唔喺回顧期間",
       "pin": {
         "topDay": "講得最多嘅一日（{{count, number}} 則）",
         "birthday": "佢嘅生日",
         "letter": "佢寫咗一封 {{count, number}} 字嘅信",
         "latest": "最夜嘅一則（{{time}}）",
         "quiet": "靜靜嘅一日",
-        "quietNote": "＊呢日冇訊息。第二日成員嘅第一則，係問大家平唔平安。",
+        "quietNote": "＊呢日冇訊息。之後成員們傳嚟嘅第一則，提到咗災害嘅事。",
         "thousandth": "第 {{n, number}} 則訊息",
         "first": "第一則訊息",
         "join": "・"

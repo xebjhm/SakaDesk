@@ -65,7 +65,8 @@ describe('SlideGallery variants', () => {
         const firstVariant = rows.findIndex((r) => r.getAttribute('data-variant') === 'true');
         expect(firstVariant).toBeGreaterThan(0);
         expect(names.slice(0, firstVariant).every((n) => (RECAP_CASES as string[]).includes(n ?? ''))).toBe(true);
-        expect(names.slice(firstVariant)).toEqual(GALLERY_VARIANT_NAMES);
+        // Only the variants about a slide this registry has (here the cover's).
+        expect(names.slice(firstVariant)).toEqual(GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-cover-')));
         expect(rows[firstVariant]).toHaveTextContent('variant');
         expect(document.querySelector('a[data-recap-shot="v-cover-no-photo-cover"]')).toHaveAttribute('href', '?view=design&recap=v-cover-no-photo&slide=cover');
     });
@@ -74,6 +75,25 @@ describe('SlideGallery variants', () => {
         render(<SlideGalleryPage query={{ recapCase: 'v-cover-film-one', slide: 'cover', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-single')).toHaveAttribute('data-recap-shot', 'v-cover-film-one-cover');
         expect(screen.getByTestId('photo-cover').querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+    });
+
+    it('links a variant\'s row only to the slide it is about', () => {
+        render(<SlideGallery registry={REGISTRY} />);
+        const row = document.querySelector('[data-gallery-case="v-cover-no-photo"]')!;
+        expect([...row.querySelectorAll('a[data-slide]')].map((a) => a.getAttribute('data-slide'))).toEqual(['cover']);
+        // A fixture case still links every registered slide.
+        const full = document.querySelector('[data-gallery-case="full_final"]')!;
+        expect([...full.querySelectorAll('a[data-slide]')].map((a) => a.getAttribute('data-slide'))).toEqual(['cover', 'months']);
+    });
+
+    it('draws only a variant\'s own slide, and nothing for another slide of it', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'v-cover-film-one', slide: null, fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect([...document.querySelectorAll('figure')].map((f) => f.getAttribute('data-key'))).toEqual(['cover']);
+    });
+
+    it('shows the missing state for another slide of a variant', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'v-cover-film-one', slide: 'months', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('v-cover-film-one / months');
     });
 
     it('shows the missing state for an unknown variant', () => {

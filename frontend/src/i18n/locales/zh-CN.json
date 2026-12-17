@@ -1347,13 +1347,14 @@
       "legendOff": "没有订阅",
       "legendStar": "你收藏的日子",
       "legendFuture": "还没到",
+      "legendOutside": "不在回顾期间",
       "pin": {
         "topDay": "话最多的一天（{{count, number}} 条）",
         "birthday": "她的生日",
         "letter": "她写了一封 {{count, number}} 字的信",
         "latest": "最晚的一条（{{time}}）",
         "quiet": "安静的一天",
-        "quietNote": "＊这一天没有消息。隔天成员们的第一条，是在问大家平不平安。",
+        "quietNote": "＊这一天没有消息。之后成员们发来的第一条，提到了灾害的事。",
         "thousandth": "第 {{n, number}} 条消息",
         "first": "第一条消息",
         "join": "・"
