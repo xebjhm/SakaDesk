@@ -3,10 +3,7 @@ import { useTranslation } from '../../../i18n';
 import { maskedNickname } from './nicknameMask';
 import { cn } from '../../../utils/classnames';
 import { useNickname } from './useNickname';
-
-// ASCII %%% and fullwidth ％％％ (as `messages/utils/nickname.ts`); split keeps the matches.
-const PLACEHOLDER_SPLIT = /(%%%|％％％)/;
-const PLACEHOLDER = /^(?:%%%|％％％)$/;
+import { splitNickname } from '../../messages/utils/nickname';
 
 /** The nickname underline (the names view). */
 const UNDERLINE = 'underline decoration-accent underline-offset-4';
@@ -45,12 +42,12 @@ export const MemoryText: React.FC<MemoryTextProps> = ({
     const Tag = as;
     const body: React.ReactNode[] = [];
     let key = 0;
-    for (const part of text.split(PLACEHOLDER_SPLIT)) {
-        if (PLACEHOLDER.test(part)) {
+    for (const part of splitNickname(text)) {
+        if (part.placeholder) {
             push(body, underlineNickname ? <span key={key++} className={UNDERLINE}>{name}</span> : name);
             continue;
         }
-        push(body, part);
+        push(body, part.text);
     }
     return (
         <Tag data-testid="memory-text" lang="ja" className={cn('whitespace-pre-wrap break-words', className)}>
