@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
+from structlog.testing import capture_logs
+
 from backend.services.memories import heart
 from backend.services.memories import recap_slides as rs
 from backend.services.memories.facts import Fact
@@ -935,3 +937,425 @@ def test_for_you_strong_first_one_per_month() -> None:
 def test_for_you_needs_two() -> None:
     facts, texts, pool = _gift_case()
     assert rs.slide_for_you(inputs(facts[:2], texts, photos=pool)) is None
+
+
+# --- voice ---------------------------------------------------------------------------------
+
+
+def voice(i: int, day: date, hour: int, seconds: float, *, fav: bool = False) -> Fact:
+    return fact(
+        i, day, hour, type_="voice", media=f"m/v{i}.m4a", duration=seconds, fav=fav
+    )
+
+
+def test_voice_star_pick_beats_the_longest() -> None:
+    facts = [
+        voice(1, date(2026, 2, 1), 22, 60),
+        voice(2, date(2026, 3, 1), 23, 90),
+        voice(3, date(2026, 4, 1), 1, 50, fav=True),
+        voice(4, date(2026, 5, 1), 12, 60, fav=True),
+        voice(5, date(2026, 6, 1), 12, 60),
+        fact(6, date(2026, 6, 2), 23, type_="voice", duration=900),  # no media file
+    ]
+    assert rs.slide_voice(inputs(facts)) == {
+        "count": 5,
+        "minutes": 5,  # 320 seconds
+        "night_count": 3,
+        "longest": {"date": "2026-03-01", "seconds": 90},
+        "pick": {
+            "message": {
+                "id": 4,
+                "member_path": PATH,
+                "media_url": MEDIA + "m/v4.m4a",
+                "date": "2026-05-01",
+                "seconds": 60,
+            },
+            "why": "star",
+        },
+    }
+
+
+def test_voice_longest_pick_and_night_hidden_under_three() -> None:
+    facts = [voice(i, date(2026, 2, i), 22 if i < 3 else 12, 61) for i in range(1, 6)]
+    out = rs.slide_voice(inputs(facts))
+    assert out is not None
+    assert out["night_count"] == 0  # two at night
+    assert out["pick"]["why"] == "longest"
+    assert out["pick"]["message"]["id"] == 1  # equal lengths: the earliest
+
+
+def test_voice_thresholds() -> None:
+    four = [voice(i, date(2026, 2, i), 12, 120) for i in range(1, 5)]
+    assert rs.slide_voice(inputs(four)) is None
+    short = [voice(i, date(2026, 2, i), 12, 48) for i in range(1, 6)]  # 4 minutes
+    assert rs.slide_voice(inputs(short)) is None
+
+
+# --- letter ---------------------------------------------------------------------------------
+
+
+def _letter(text: str, day: date, *, fav: bool = True) -> Letter:
+    return Letter(
+        key=(MEMBER, 900),
+        date=day,
+        chars=len(text),
+        text=text,
+        highlights=((0, 6),),
+        favorited=fav,
+        heart=12.0,
+        score=20.0,
+    )
+
+
+LETTER_TEXT = "%%%へ。\n\nいつも本当にありがとう🌸\n\nこれからもよろしくね"
+
+
+def test_letter_mode_with_a_nearby_photo_that_is_not_the_hero() -> None:
+    d = date(2026, 5, 15)
+    hero = pic(1, d, score=400)
+    near = pic(2, date(2026, 5, 20), score=100)
+    better_far = pic(3, date(2026, 6, 1), score=400)  # 17 days away
+    weak_near = pic(4, date(2026, 5, 6), score=50)
+    yt = YearText(letter=_letter(LETTER_TEXT, d))
+    inp = inputs(yt=yt, photos=[hero, near, better_far, weak_near])
+    out = rs.slide_letter(inp, rs.Reserved(), hero, {5: hero}, better_far)
+    assert out == {
+        "mode": "letter",
+        "text": LETTER_TEXT,
+        "date": "2026-05-15",
+        "chars": len(LETTER_TEXT),
+        "highlights": [[0, 6]],
+        "favorited": True,
+        "photo": pic_json(near),
+    }
+
+
+def test_letter_photo_falls_back_to_month_then_cover() -> None:
+    d = date(2026, 5, 15)
+    hero = pic(1, d)
+    month = pic(5, date(2026, 5, 30))  # 15 days away
+    cover = pic(6, date(2026, 1, 1))
+    inp = inputs(yt=YearText(letter=_letter(LETTER_TEXT, d)), photos=[hero])
+    a = rs.slide_letter(inp, rs.Reserved(), hero, {5: month}, cover)
+    b = rs.slide_letter(inp, rs.Reserved(), hero, {}, cover)
+    c = rs.slide_letter(inp, rs.Reserved(), hero, {}, None)
+    assert a is not None and a["photo"] == pic_json(month)
+    assert b is not None and b["photo"] == pic_json(cover)
+    assert c is not None and c["photo"] is None
+
+
+def test_letter_is_shortened_to_the_limit() -> None:
+    para = "今日は朝からずっと%%%のことを考えていました" * 8
+    text = "\n\n".join(["%%%へ🌸", para, para, para, para, "またね"])
+    assert heart.display_cols(text) > rs.LETTER_LIMIT_COLS
+    yt = YearText(letter=_letter(text, date(2026, 5, 15)))
+    out = rs.slide_letter(inputs(yt=yt), rs.Reserved(), None, {}, None)
+    assert out is not None
+    assert "（中略）" in out["text"]
+    assert heart.display_cols(out["text"]) <= rs.LETTER_LIMIT_COLS
+    assert out["chars"] == len(text)
+    assert out["highlights"] == [[0, 6]]
+
+
+def test_letter_notes_mode_three_lines_from_different_days() -> None:
+    a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 1), 1, score=9)
+    b = line("いつも隣にいてくれてありがとう", date(2026, 3, 1), 2, score=8)
+    c = line("%%%" * 10 + "大好き", date(2026, 4, 2), 3, score=8)  # 43 cols
+    d = line("ずっと味方でいるから安心してね", date(2026, 5, 3), 4, score=7)
+    e = line("%%%と過ごす時間が宝物です", date(2026, 6, 4), 5, score=7)
+    f = line("これからも一緒に歩いていこうね", date(2026, 7, 5), 6, score=6)
+    g = line("%%%に届けたい景色がたくさんある", date(2026, 8, 6), 7, score=6)
+    assert heart.display_cols(c.text) > 40
+    reserved = rs.Reserved()
+    reserved.take(e.text)
+    yt = YearText(notes=[a, b, c, d, e, f, g])
+    out = rs.slide_letter(inputs(yt=yt), reserved, None, {}, None)
+    assert out == {
+        "mode": "notes",
+        "notes": [
+            {"text": a.text, "date": "2026-03-01"},
+            {"text": d.text, "date": "2026-05-03"},
+            {"text": f.text, "date": "2026-07-05"},
+        ],
+    }
+    assert reserved.taken(f.text)
+    assert not reserved.taken(g.text)
+
+
+def test_letter_notes_need_two() -> None:
+    a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 1), 1)
+    yt = YearText(notes=[a])
+    reserved = rs.Reserved()
+    assert rs.slide_letter(inputs(yt=yt), reserved, None, {}, None) is None
+    assert not reserved.taken(a.text)
+
+
+# --- stars ---------------------------------------------------------------------------------
+
+
+def test_stars_tiles_photos_first_then_texts() -> None:
+    d1, d2 = date(2026, 3, 1), date(2026, 4, 1)
+    facts = [
+        fact(1, d1, 9, type_="picture", media="m/p1.jpg", fav=True),
+        fact(2, d1, 10, type_="picture", media="m/p2.jpg", fav=True),
+        fact(3, d2, 9, type_="picture", media="m/p3.jpg", fav=True),
+        fact(4, d2, 11, fav=True),
+        fact(5, d2, 12, fav=True),
+        fact(6, d2, 13, type_="voice", media="m/v6.m4a", fav=True),
+        fact(7, d2, 14),  # not starred
+    ]
+    long = "\n".join(["ね、聞いて🎵", "今日のライブ最高だった", "ありがとう", "またね"])
+    texts = {4: "★をつけてくれてうれしい💕", 5: long}
+    pool = [
+        pic(1, d1, score=400, fav=True, hour=9),
+        pic(2, d1, score=100, fav=True, hour=10),
+        pic(3, d2, score=200, fav=True, hour=9),
+    ]
+    out = rs.slide_stars(inputs(facts, texts, photos=pool))
+    assert out == {
+        "total": 6,
+        "by_type": {"picture": 3, "text": 2, "voice": 1},
+        "photos": [pic_json(pool[0]), pic_json(pool[1]), pic_json(pool[2])],
+        "texts": [
+            {"text": "★をつけてくれてうれしい💕", "date": "2026-04-01"},
+            {
+                "text": "ね、聞いて🎵\n今日のライブ最高だった\nありがとう…",
+                "date": "2026-04-01",
+            },
+        ],
+    }
+
+
+def test_stars_cap_at_six_one_per_day_first() -> None:
+    days = [date(2026, 3, 1 + k) for k in range(5)]
+    facts = [
+        fact(k + 1, d, 9, type_="picture", media=f"m/p{k + 1}.jpg", fav=True)
+        for k, d in enumerate(days)
+    ]
+    facts += [
+        fact(10, days[0], 10, type_="picture", media="m/p10.jpg", fav=True, score=400),
+        fact(11, days[0], 11, type_="picture", media="m/p11.jpg", fav=True, score=399),
+        fact(12, days[1], 12, fav=True),
+    ]
+    out = rs.slide_stars(inputs(facts, {12: "ありがとう🌟"}))
+    assert out is not None
+    assert out["total"] == 8
+    # five days first (p10 is the best of day 1), then p11; no room for the text
+    assert [p["message_id"] for p in out["photos"]] == [10, 11, 2, 3, 4, 5]
+    assert out["texts"] == []
+
+
+def test_stars_hidden_below_five_or_three_tiles() -> None:
+    four = [fact(i, date(2026, 3, i), fav=True) for i in range(1, 5)]
+    texts = {i: f"メッセージ{i}🌸" for i in range(1, 6)}
+    assert rs.slide_stars(inputs(four, texts)) is None
+    voices = [voice(i, date(2026, 3, i), 12, 30, fav=True) for i in range(1, 6)]
+    assert rs.slide_stars(inputs(voices)) is None
+
+
+# --- sentence ---------------------------------------------------------------------------------
+
+THE_LINE = line("%%%に出会えて本当によかったと思う🌸", date(2026, 5, 5), 500, score=8)
+PHRASE = Phrase("おやすみ%%%🌙", 30, 23, "おやすみ%%%")
+
+
+def test_sentence_mode() -> None:
+    hero = pic(1, date(2026, 5, 5))
+    inp = inputs(yt=YearText(sentences=[THE_LINE]))
+    assert rs.slide_sentence(inp, hero) == {
+        "mode": "sentence",
+        "sentence": sent_json(THE_LINE),
+        "photo": pic_json(hero),
+        "chosen_by_fan": False,
+    }
+    assert rs.slide_sentence(inp, None) is None
+
+
+def test_sentence_phrase_mode_below_six() -> None:
+    weak = replace(THE_LINE, score=5.5)
+    hero = pic(1, date(2026, 5, 5))
+    inp = inputs(yt=YearText(sentences=[weak], top_phrase=PHRASE))
+    assert rs.slide_sentence(inp, hero) == {
+        "mode": "phrase",
+        "sentence": {
+            "text": "おやすみ%%%🌙",
+            "date": None,
+            "message_id": None,
+            "member_path": None,
+            "favorited": False,
+        },
+        "phrase_count": 30,
+        "photo": pic_json(hero),
+        "chosen_by_fan": False,
+    }
+    assert rs.slide_sentence(inputs(yt=YearText(sentences=[weak])), hero) is None
+
+
+# --- poster ---------------------------------------------------------------------------------
+
+
+def test_poster_weekly_sentences_and_photos_hero_first() -> None:
+    facts = [
+        fact(1, date(2026, 1, 1)),
+        fact(2, date(2026, 1, 7)),
+        fact(3, date(2026, 1, 8)),
+        fact(4, date(2026, 12, 31)),
+    ]
+    alt = line("きみの笑顔が見たいな😊", date(2026, 6, 6), 501, score=7)
+    hero = pic(1, date(2026, 5, 5), score=10)
+    pool = [pic(2, date(2026, 5, 6), score=400), hero, pic(3, date(2026, 5, 6))]
+    inp = inputs(facts, yt=YearText(sentences=[THE_LINE, alt]), photos=pool)
+    out = rs.poster_block(inp, hero, THE_LINE.date)
+    assert out is not None
+    assert out["sentences"] == [sent_json(THE_LINE), sent_json(alt)]
+    assert out["photos"] == [pic_json(hero), pic_json(pool[0])]  # one per date
+    assert len(out["weekly"]) == 53
+    assert out["weekly"][0] == 2 and out["weekly"][1] == 1 and out["weekly"][52] == 1
+    assert sum(out["weekly"]) == len(facts)
+
+
+def test_poster_phrase_first_and_none_without_sentence_or_photo() -> None:
+    weak = replace(THE_LINE, score=5.5)
+    hero = pic(1, date(2026, 5, 5))
+    inp = inputs(yt=YearText(sentences=[weak], top_phrase=PHRASE), photos=[hero])
+    out = rs.poster_block(inp, hero, None)
+    assert out is not None
+    assert [s["text"] for s in out["sentences"]] == [PHRASE.text, weak.text]
+    assert rs.poster_block(inputs(photos=[hero]), hero, None) is None
+    no_photo = inputs(yt=YearText(sentences=[THE_LINE]))
+    assert rs.poster_block(no_photo, None, THE_LINE.date) is None
+
+
+# --- build_slides: composition and one line, one place -----------------------------------
+
+
+def _full_case() -> rs.SlideInputs:
+    n_a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 3), 501, score=9)
+    n_b = line("いつも隣にいてくれてありがとう", date(2026, 4, 4), 502, score=8)
+    n_c = line("%%%がいるから明日もがんばれる", date(2026, 6, 6), 503, score=8)
+    n_d = line("ずっと味方でいるから安心してね", date(2026, 7, 7), 504, score=7)
+    n_e = line("%%%と過ごす時間が宝物です", date(2026, 8, 8), 505, score=7)
+    n_g = line("%%%に届けたい景色がたくさんある", date(2026, 10, 10), 507, score=6)
+    # the best note repeats the sentence; a month line repeats a note
+    notes = [replace(THE_LINE, key=(MEMBER, 510)), n_a, n_b, n_c, n_d, n_e, n_g]
+    month_lines = {
+        3: [
+            replace(n_a, key=(MEMBER, 511)),
+            line("三月の風が気持ちよかった🌸", date(2026, 3, 9), 512),
+        ],
+        4: [line("桜並木を歩いてきたよ", date(2026, 4, 9), 513)],
+        5: [line("新しい衣装が届いたの👗", date(2026, 5, 9), 514)],
+        6: [line("雨の音を聴きながら眠った☔", date(2026, 6, 9), 515)],
+    }
+    care = {
+        "umbrella": [line("明日は雨だから傘を持ってね☔", date(2026, 6, 1), 520)],
+        "water": [line("水分をしっかりとってね💧", date(2026, 7, 1), 521)],
+        "warm": [line("暖かくして寝てね🧣", date(2026, 11, 1), 522)],
+    }
+    yt = YearText(
+        you_sentences=40,
+        sentences=[THE_LINE],
+        notes=notes,
+        candidates=[THE_LINE, *notes[1:]],
+        month_lines=month_lines,
+        name_forms=Counter({"%%%": 30}),
+        care_counts=Counter({"umbrella": 4, "water": 4, "warm": 3}),
+        care_examples=care,
+        letter=_letter(LETTER_TEXT, date(2026, 9, 1)),
+    )
+    facts = [fact(1, date(2026, 3, 1), 8)]
+    facts += [voice(10 + k, date(2026, 3 + k, 2), 21, 70) for k in range(5)]
+    facts += [
+        fact(
+            20 + k,
+            date(2026, 3 + k, 3),
+            9,
+            type_="picture",
+            media=f"m/p{20 + k}.jpg",
+            fav=True,
+        )
+        for k in range(4)
+    ]
+    facts += [fact(30, date(2026, 11, 3), 22, fav=True)]
+    texts = {1: "今年もよろしくね🌸", 30: "★ありがとう"}
+    photos = [pic(20 + k, date(2026, 3 + k, 3), fav=True, hour=9) for k in range(4)]
+    photos.append(pic(40, date(2026, 5, 5), fav=True))
+    return inputs(facts, texts, yt=yt, photos=photos, nick=40, ended=False)
+
+
+def _her_texts(slides: list[dict]) -> dict[str, set[str]]:
+    """Every line of hers shown, with the slides that show it."""
+    seen: dict[str, set[str]] = {}
+
+    def add(text: str, key: str) -> None:
+        seen.setdefault(heart.sig_key(text), set()).add(key)
+
+    for s in slides:
+        data = s["data"]
+        if s["key"] == "you":
+            for b in data["bubbles"]:
+                add(b["text"], "you")
+        if s["key"] == "months":
+            for c in data["cells"]:
+                if c["line"]:
+                    add(c["line"]["text"], "months")
+        if s["key"] == "reminders":
+            for c in data["cards"]:
+                add(c["text"], "reminders")
+        if s["key"] == "letter" and data["mode"] == "notes":
+            for n in data["notes"]:
+                add(n["text"], "letter")
+        if s["key"] == "sentence":
+            add(data["sentence"]["text"], "sentence")
+    return seen
+
+
+def test_build_slides_order_and_one_line_one_place() -> None:
+    slides, poster = rs.build_slides(_full_case())
+    keys = [s["key"] for s in slides]
+    assert keys == [
+        "cover",
+        "first_words",
+        "her_day",
+        "year_map",
+        "months",
+        "you",
+        "reminders",
+        "voice",
+        "letter",
+        "stars",
+        "sentence",
+    ]
+    assert keys == [k for k in rs.SLIDE_KEYS if k in keys]
+    shown = _her_texts(slides)
+    assert all(len(where) == 1 for where in shown.values()), shown
+    by_key = {s["key"]: s["data"] for s in slides}
+    assert THE_LINE.text not in [b["text"] for b in by_key["you"]["bubbles"]]
+    month_texts = [c["line"]["text"] for c in by_key["months"]["cells"] if c["line"]]
+    assert month_texts[0] == "三月の風が気持ちよかった🌸"  # the note's twin is skipped
+    assert by_key["sentence"]["photo"]["message_id"] == 40  # on the sentence's day
+    assert any(p["kind"] == "letter" for p in by_key["year_map"]["pins"])
+    assert poster is not None
+    assert poster["photos"][0]["message_id"] == 40
+
+
+def test_build_slides_floor() -> None:
+    facts = [fact(1, date(2026, 3, 1), type_="picture", media="m/a.jpg")]
+    with capture_logs() as logs:
+        assert rs.build_slides(inputs(facts)) == ([], None)
+    assert {"event": "recap.slide_floor", "count": 2, "log_level": "info"} in logs
+
+
+def test_logs_never_carry_her_text_names_or_paths() -> None:
+    inp = _full_case()
+    with capture_logs() as logs:
+        rs.build_slides(inp)
+    yt = inp.year_text
+    texts = [ln.text for ln in yt.notes] + [THE_LINE.text, LETTER_TEXT, MEMBER, PATH]
+    texts += [ln.text for lines in yt.month_lines.values() for ln in lines]
+    texts += ["今年もよろしくね🌸", "★ありがとう"]
+    assert logs
+    for event in logs:
+        for value in event.values():
+            for t in texts:
+                assert t not in str(value)
