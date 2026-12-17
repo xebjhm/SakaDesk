@@ -250,6 +250,43 @@ def test_line_json() -> None:
     }
 
 
+def test_a_short_reserved_line_takes_only_an_equal_key() -> None:
+    r = rs.Reserved()
+    r.take("おはよ☀")  # key of 3 characters
+    assert not r.taken("おはよう、今日も一日がんばろうね")  # merely contains it
+    assert r.taken("おはよ！！")  # the same key
+    r.take("%%%と一緒に見た夕焼けを忘れないよ🌇")
+    assert r.taken("一緒に見た夕焼けを忘れないね")  # two long near-duplicates
+    # a short tested text is taken only by an equal key
+    assert not r.taken("夕焼け")
+    r.take_all("夕焼けきれい\nまたね")
+    assert not r.taken("またねって言うのが寂しいな")
+    assert r.taken("またね〜")
+
+
+def test_a_short_caption_sentence_does_not_empty_the_months() -> None:
+    facts, texts, pool = _gift_case()
+    inp = inputs(facts, texts, photos=pool)
+    reserved = rs.Reserved()
+    shown = rs.slide_for_you(inp, reserved)
+    assert shown is not None
+    assert any(it["caption"].endswith("またね") for it in shown["items"])
+    lines = {
+        3: "また明日もここで話そうね🌙",
+        4: "明日もまた頑張ろうって思えたよ",
+        5: "また会える日を楽しみにしてるね",
+        6: "見たね、あの大きな虹🌈",
+    }
+    yt = YearText(
+        month_lines={m: [line(t, date(2026, m, 2), 700 + m)] for m, t in lines.items()}
+    )
+    out = rs.slide_months(inputs(facts, texts, yt=yt), {}, reserved)
+    assert out is not None
+    assert [c["line"]["text"] for c in out["cells"] if c["line"]] == list(
+        lines.values()
+    )
+
+
 def test_reserved_takes_near_duplicates_only() -> None:
     r = rs.Reserved()
     r.take("%%%と一緒に見た夕焼けを忘れないよ🌇")
@@ -1672,7 +1709,8 @@ def test_shown_gift_captions_reserve_and_later_slides_give_way() -> None:
     fresh = rs.Reserved()
     rs.slide_for_you(inp, fresh)
     assert fresh.taken("%%%へのプレゼントだよ🎁")
-    assert fresh.taken("またね")  # each sentence of a shown caption
+    assert fresh.taken("またね！")  # each sentence of a shown caption (same key)
+    assert not fresh.taken("また明日もここで話そうね🌙")  # short: exact key only
     assert not fresh.taken("特別に%%%へ届けるね💐")  # never shown: not reserved
     # a month line equal to a shown caption gives way to the next one
     yt = YearText(

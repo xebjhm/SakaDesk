@@ -28,6 +28,8 @@ from backend.services.memories.recap_text import Line, YearText
 
 logger = structlog.get_logger(__name__)
 
+RESERVE_NEAR_MIN = 6  # shortest key a later line can have (§5.3)
+
 Item = tuple[str, Fact]  # (member_dir, fact), as in recap.py
 Key = tuple[str, int]  # (member_dir, message id)
 
@@ -61,8 +63,10 @@ class SlideInputs:
 class Reserved:
     """Lines already shown by an earlier slide (§5.4: one line, one place).
 
-    A text is taken when it is a ``heart.near_duplicate`` of a reserved line
-    or has the same ``heart.sig_key``.
+    A text is taken when it has the same ``heart.sig_key`` as a reserved line,
+    or when it is a ``heart.near_duplicate`` of one and both keys, without the
+    nickname placeholder, have at least ``RESERVE_NEAR_MIN`` characters (a
+    short line matches by exact key only).
     """
 
     def __init__(self) -> None:
@@ -71,7 +75,16 @@ class Reserved:
     def taken(self, text: str) -> bool:
         """True when ``text`` repeats a reserved line."""
         key = heart.sig_key(text)
-        return any(key == k or heart.near_duplicate(text, t) for t, k in self._lines)
+        long = _near_key_len(key) >= RESERVE_NEAR_MIN
+        return any(
+            key == k
+            or (
+                long
+                and _near_key_len(k) >= RESERVE_NEAR_MIN
+                and heart.near_duplicate(text, t)
+            )
+            for t, k in self._lines
+        )
 
     def take(self, text: str) -> None:
         """Reserve ``text``."""
@@ -82,6 +95,10 @@ class Reserved:
         self.take(text)
         for sentence, _ in heart.sentence_spans(text):
             self.take(sentence)
+
+
+def _near_key_len(key: str) -> int:
+    return len(key.replace("%%%", ""))
 
 
 def skip(slide: str, reason: str) -> None:
