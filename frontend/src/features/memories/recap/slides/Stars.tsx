@@ -11,7 +11,7 @@ import { cn } from '../../../../utils/classnames';
 import { logRecapPlay } from '../../memoriesLog';
 import type { RecapMessageType, StarsData } from '../api';
 import {
-    formatCount, starKindCopy, starKinds, starTextSize, starTiles, starsFallbacks, starsTitleCopy, starsTotalSize,
+    formatCount, starKindCopy, starKinds, starTextStep, starTiles, starsFallbacks, starsTitleCopy, starsTotalSize,
     type StarTextSize, type StarTile, type StarsTotalSize,
 } from '../recapCopy';
 import type { SlideProps } from './common';
@@ -27,13 +27,18 @@ const KIND_ICON: Record<RecapMessageType, LucideIcon> = { picture: ImageIcon, vi
 const TOTAL_TEXT: Record<StarsTotalSize, string> = {
     170: 'text-stage-170', 132: 'text-stage-132', 84: 'text-stage-84', 72: 'text-stage-72', 60: 'text-stage-60',
 };
-const LINE_TEXT: Record<StarTextSize, string> = { 22: 'text-stage-22', 18: 'text-stage-18', 15: 'text-stage-15' };
+const LINE_TEXT: Record<StarTextSize, string> = {
+    22: 'text-stage-22', 18: 'text-stage-18', 16: 'text-stage-16', 15: 'text-stage-15',
+};
+/** The clamps `starTextClamp` derives from the tile's text room (6 at 22, 7 at 18, 8 at 16, 9 at 15). */
+const LINE_CLAMP: Record<number, string> = { 6: 'line-clamp-6', 7: 'line-clamp-7', 8: 'line-clamp-8', 9: 'line-clamp-9' };
 
 /**
  * The tile area is left 520, right 56, top 70, bottom 56 (704 × 674). Four to six tiles stand in
  * two rows of 224 × 329 (two rows and a 16 px gap fill the height), each row centred: 2 + 2,
- * 3 + 2, 3 + 3. Three tiles or fewer stand in one centred row, capped at 4 : 5 (224 × 280), so a
- * lone row never stretches to the area's full height. The photo fills the tile inside its 8 px edge.
+ * 3 + 2, 3 + 3, one row drawn per entry of `rowsOf`. Three tiles or fewer stand in one centred row,
+ * capped at 4 : 5 (224 × 280), so a lone row never stretches to the area's full height. The photo
+ * fills the tile inside its 8 px edge.
  */
 const TILE_W = 224;
 const ROWS_TILE_H = 329;
@@ -42,9 +47,6 @@ const TILE_EDGE = 8;
 const ROW_MAX = 3;
 /** Rows of tiles by count: one row up to three, then the first row takes three (two of four). */
 const rowsOf = (n: number): number[] => (n <= ROW_MAX ? [n] : n === 4 ? [2, 2] : [ROW_MAX, n - ROW_MAX]);
-/** Four tiles: the area narrowed to two tiles and their gap (464), centred, so they wrap 2 + 2. */
-const AREA = 'left-[520px] right-[56px]';
-const AREA_TWO_WIDE = 'left-[640px] right-[176px]';
 
 /** The tiles fall in one after another, this far apart, once the total has come in. */
 const TILE_STEP_MS = 80;
@@ -65,51 +67,54 @@ const StarMark: React.FC<{ className?: string; label?: string; children?: React.
 
 const Tile: React.FC<{ tile: StarTile; index: number; row: boolean; nickname: string; calm: boolean; paused: boolean }> = ({
     tile, index, row, nickname, calm, paused,
-}) => (
-    // The lean is on the outer box, the entrance on the inner one, so the animation never drops the tilt.
-    <li
-        data-testid="star-tile"
-        data-kind={tile.kind}
-        className={cn(
-            'min-h-0 min-w-0 w-[224px]',
-            row ? 'h-[280px]' : 'h-[329px]',
-            index % 2 === 0 ? '-rotate-[1.4deg]' : 'rotate-[1.2deg]',
-        )}
-    >
-        <div
+}) => {
+    const step = starTextStep(tile.kind === 'text' ? tile.text : '', nickname);
+    return (
+        // The lean is on the outer box, the entrance on the inner one, so the animation never drops the tilt.
+        <li
+            data-testid="star-tile"
+            data-kind={tile.kind}
             className={cn(
-                'relative h-full w-full bg-memories-paper shadow-recap-print',
-                tile.kind === 'photo' ? 'p-2' : 'flex flex-col justify-center px-4 pb-4 pt-8',
-                !calm && 'animate-fan-in motion-reduce:animate-none',
+                'min-h-0 min-w-0 w-[224px]',
+                row ? 'h-[280px]' : 'h-[329px]',
+                index % 2 === 0 ? '-rotate-[1.4deg]' : 'rotate-[1.2deg]',
             )}
-            style={calm ? undefined : { animationDelay: `${TILES_AFTER_MS + index * TILE_STEP_MS}ms`, ...playState(paused) }}
         >
-            {tile.kind === 'photo' ? (
-                <StagePhoto
-                    photo={tile.photo}
-                    boxW={TILE_W - 2 * TILE_EDGE}
-                    boxH={(row ? ROW_TILE_H : ROWS_TILE_H) - 2 * TILE_EDGE}
-                    className="bg-memories-washi"
-                />
-            ) : (
-                // Her words are the tile: a short line large, a long one at 15. Eight lines hold the
-                // longest served ★ line (60 characters or three lines) at 15, in the shorter row tile too.
-                <HerText
-                    as="p"
-                    text={tile.text}
-                    nickname={nickname}
-                    className={cn(
-                        'line-clamp-8 text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap',
-                        LINE_TEXT[starTextSize(tile.text, nickname)], 'leading-relaxed',
-                    )}
-                />
-            )}
-            <span className="absolute right-2.5 top-2 flex rounded-pill bg-memories-paper p-1 shadow-recap-print">
-                <StarMark className="h-[18px] w-[18px]" />
-            </span>
-        </div>
-    </li>
-);
+            <div
+                className={cn(
+                    'relative h-full w-full bg-memories-paper shadow-recap-print',
+                    tile.kind === 'photo' ? 'p-2' : 'flex flex-col justify-center px-4 pb-4 pt-8',
+                    !calm && 'animate-fan-in motion-reduce:animate-none',
+                )}
+                style={calm ? undefined : { animationDelay: `${TILES_AFTER_MS + index * TILE_STEP_MS}ms`, ...playState(paused) }}
+            >
+                {tile.kind === 'photo' ? (
+                    <StagePhoto
+                        photo={tile.photo}
+                        boxW={TILE_W - 2 * TILE_EDGE}
+                        boxH={(row ? ROW_TILE_H : ROWS_TILE_H) - 2 * TILE_EDGE}
+                        className="bg-memories-washi"
+                    />
+                ) : (
+                    // Her words are the tile: the largest size at which every served line sits whole (so
+                    // phrase breaking never has to cut a phrase), clamped at what the tile's text room holds.
+                    <HerText
+                        as="p"
+                        text={tile.text}
+                        nickname={nickname}
+                        className={cn(
+                            'text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap',
+                            LINE_TEXT[step.size], 'leading-relaxed', LINE_CLAMP[step.clamp],
+                        )}
+                    />
+                )}
+                <span className="absolute right-2.5 top-2 flex rounded-pill bg-memories-paper p-1 shadow-recap-print">
+                    <StarMark className="h-[18px] w-[18px]" />
+                </span>
+            </div>
+        </li>
+    );
+};
 
 export const Stars: React.FC<SlideProps<StarsData>> = ({ data, nickname, reducedMotion, paused, still }) => {
     const { t, i18n } = useTranslation();
@@ -165,27 +170,31 @@ export const Stars: React.FC<SlideProps<StarsData>> = ({ data, nickname, reduced
                 )}
             </div>
 
-            <ol
+            <div
                 data-testid="star-tiles"
                 data-layout={row ? 'row' : 'rows'}
                 data-rows={rows.join('+')}
-                className={cn(
-                    'absolute bottom-[56px] top-[70px] flex flex-wrap content-center items-center justify-center gap-4',
-                    tiles.length === 4 ? AREA_TWO_WIDE : AREA,
-                )}
+                className="absolute bottom-[56px] left-[520px] right-[56px] top-[70px] flex flex-col items-center justify-center gap-4"
             >
-                {tiles.map((tile, i) => (
-                    <Tile
-                        key={tile.kind === 'photo' ? `p-${tile.photo.message_id}-${i}` : `t-${tile.date}-${i}`}
-                        tile={tile}
-                        index={i}
-                        row={row}
-                        nickname={nickname}
-                        calm={calm}
-                        paused={paused}
-                    />
-                ))}
-            </ol>
+                {rows.map((count, r) => {
+                    const first = rows.slice(0, r).reduce((sum, n) => sum + n, 0);
+                    return (
+                        <ol key={r} data-testid="star-row" className="flex items-center justify-center gap-4">
+                            {tiles.slice(first, first + count).map((tile, j) => (
+                                <Tile
+                                    key={tile.kind === 'photo' ? `p-${tile.photo.message_id}-${first + j}` : `t-${tile.date}-${first + j}`}
+                                    tile={tile}
+                                    index={first + j}
+                                    row={row}
+                                    nickname={nickname}
+                                    calm={calm}
+                                    paused={paused}
+                                />
+                            ))}
+                        </ol>
+                    );
+                })}
+            </div>
         </SlideFrame>
     );
 };

@@ -32,7 +32,7 @@ export const TW_MERGE_CLASS_GROUPS = {
     'text-shadow': [{ 'text-shadow': ['recap'] }],
     tracking: [{ tracking: ['stage-eyebrow', 'stage-meta', 'stage-tight', 'stage-vertical'] }],
     leading: [{ leading: ['stage-vertical'] }],
-    'line-clamp': [{ 'line-clamp': ['8'] }],
+    'line-clamp': [{ 'line-clamp': ['7', '8', '9'] }],
     'gradient-from': [{ from: ['recap-tint'] }],
     transition: [{ transition: ['caption'] }],
     'justify-content': [{ justify: ['safe-center'] }],

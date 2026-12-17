@@ -9,7 +9,7 @@ import {
     youAskPills, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youOnlyNameCopy, youSubCopy, youTitleCopy,
     reminderCards, reminderLineSize,
     forYouItems, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, MAX_FOR_YOU_PRINTS, MAX_STAR_TILES, STAR_KINDS,
-    starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextColumns, starTextLines, starTextSize, STARS_TOTAL_COLUMN,
+    starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextClamp, starTextColumns, starTextStep, STARS_TOTAL_COLUMN, STAR_TEXT_ROOM,
 } from './recapCopy';
 import type {
     FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
@@ -625,30 +625,39 @@ describe('stars selectors', () => {
     });
 });
 
-describe('starTextSize', () => {
-    it('holds a step\'s columns, one short for phrase breaks and emoji', () => {
-        expect(starTextColumns(22)).toBe(7);
-        expect(starTextColumns(18)).toBe(9);
-        expect(starTextLines('あ'.repeat(14) + '\n' + 'い', 'ゆき', 22)).toBe(3);
+describe('starTextStep', () => {
+    it('holds a step\'s columns, one short for emoji and kinsoku', () => {
+        expect([22, 18, 16, 15].map(starTextColumns)).toEqual([7, 9, 11, 11]);
+    });
+
+    it('clamps each step at the lines the row tile\'s text room holds, ending inside it', () => {
+        expect([22, 18, 16, 15].map(starTextClamp)).toEqual([6, 7, 8, 9]);
+        for (const size of [22, 18, 16, 15]) {
+            expect(starTextClamp(size) * size * 1.625).toBeLessThanOrEqual(STAR_TEXT_ROOM);
+            expect((starTextClamp(size) + 1) * size * 1.625).toBeGreaterThan(STAR_TEXT_ROOM);
+        }
     });
 
     it.each([
-        ['one line of 28 columns: four lines at 22', 'あ'.repeat(28), 22],
-        ['29 columns: five at 22, four at 18', 'あ'.repeat(29), 18],
-        ['54 columns: six at 18', 'あ'.repeat(54), 18],
-        ['55 columns: seven at 18, so 15', 'あ'.repeat(55), 15],
-        ['three short served lines: three at 22', 'あ\nい\nう', 22],
-        ['five served lines: too many for 22', 'あ\nい\nう\nえ\nお', 18],
+        ['7 ems: whole at 22', 'あ'.repeat(7), 22],
+        ['8 ems: too wide for 22, whole at 18', 'あ'.repeat(8), 18],
+        ['9 ems: whole at 18', 'あ'.repeat(9), 18],
+        ['10 ems: whole at 16', 'あ'.repeat(10), 16],
+        ['the short line of 11 ems (emoji 1): whole at 16, never cut at 22', 'あしたもがんばろうね☀️', 16],
+        ['12 ems: 15, where it may wrap', 'あ'.repeat(12), 15],
+        ['short served lines stay large', 'ただいま\nおなかすいた', 22],
+        ['one served line too wide sets the size', 'あ\n' + 'い'.repeat(9), 18],
+        ['more served lines than 22 holds (6)', Array(7).fill('あ').join('\n'), 18],
+        ['more served lines than any step holds', Array(10).fill('あ').join('\n'), 15],
     ] as const)('%s', (_label, text, size) => {
-        expect(starTextSize(text, 'ゆき')).toBe(size);
+        expect(starTextStep(text, 'ゆき')).toEqual({ size, clamp: starTextClamp(size) });
     });
 
-    it('measures the nickname as drawn, and steps down when it would not fit one line whole', () => {
-        // 26 + the two-letter name = 28 → 22; the mask (5) makes it 31 → 18.
-        const text = '%%%' + 'あ'.repeat(26);
-        expect(starTextSize(text, 'ゆき')).toBe(22);
-        expect(starTextSize(text, '')).toBe(18);
-        // A long Latin name (8.25 columns) is wider than a 22 line (7) but fits one at 18 (9).
-        expect(starTextSize('%%%、おつかれさま', 'Alexandria Rose')).toBe(18);
+    it('measures the nickname as drawn: the line with it must sit whole too', () => {
+        // ゆき (2) + 5 = 7 → 22; the mask (5 ems) makes it 10 → 16.
+        expect(starTextStep('%%%' + 'あ'.repeat(5), 'ゆき').size).toBe(22);
+        expect(starTextStep('%%%' + 'あ'.repeat(5), '').size).toBe(16);
+        // A long Latin name (8.25 ems) and a comma: 9.25 → 16.
+        expect(starTextStep('%%%、', 'Alexandria Rose').size).toBe(16);
     });
 });

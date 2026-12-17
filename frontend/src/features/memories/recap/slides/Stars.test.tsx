@@ -97,7 +97,8 @@ describe('Stars', () => {
         const text = within(tiles()[2]).getByTestId('memory-text');
         expect(text).toHaveAttribute('lang', 'ja');
         expect(text).toHaveTextContent('新しいカフェで季節のケーキを食べたよ🍰');
-        expect(text).toHaveClass('font-reading', 'phrase-break', 'line-clamp-8', 'text-stage-22');
+        // 19 ems on one served line: no larger size holds it whole, so 15, clamped at nine lines.
+        expect(text).toHaveClass('font-reading', 'phrase-break', 'text-pretty', 'line-clamp-9', 'text-stage-15');
         for (const tile of tiles()) expect(within(tile).getByTestId('star-mark')).toHaveClass('text-semantic-star');
     });
 
@@ -117,23 +118,27 @@ describe('Stars', () => {
         const area = screen.getByTestId('star-tiles');
         expect(area).toHaveAttribute('data-layout', layout);
         expect(area).toHaveAttribute('data-rows', rows);
-        expect(area).toHaveClass('justify-center', 'content-center');
+        expect(area).toHaveClass('flex-col', 'justify-center', 'items-center');
+        // The rows drawn are the rows named: one centred list per row, in order.
+        const drawn = within(area).getAllByTestId('star-row');
+        expect(drawn.map((r) => within(r).getAllByTestId('star-tile').length).join('+')).toBe(rows);
+        for (const r of drawn) expect(r).toHaveClass('flex', 'justify-center');
         // One row: every tile capped at 4 : 5, never one tall row; two rows: the full row height.
         for (const tile of tiles()) expect(tile).toHaveClass(layout === 'row' ? 'h-[280px]' : 'h-[329px]', 'w-[224px]');
-        // Four tiles: the area is two tiles wide, so they wrap two and two.
-        if (n === 4) expect(area).toHaveClass('left-[640px]', 'right-[176px]');
-        else expect(area).toHaveClass('left-[520px]', 'right-[56px]');
     });
 
-    it.each([['v-stars-text-22', 'text-stage-22'], ['v-stars-text-18', 'text-stage-18'], ['v-stars-text-15', 'text-stage-15']] as const)(
-        '%s: her line sized by what the tile holds (%s), clamped at eight lines',
-        (variant, size) => {
-            renderStars(GALLERY_VARIANTS[variant]());
-            const texts = tiles().filter((t) => t.dataset.kind === 'text').map((t) => within(t).getByTestId('memory-text'));
-            expect(texts).toHaveLength(2);
-            for (const text of texts) expect(text).toHaveClass(size, 'line-clamp-8', 'leading-relaxed');
-        },
-    );
+    it.each([
+        ['v-stars-text-22', 'text-stage-22', 'line-clamp-6'], ['v-stars-text-18', 'text-stage-18', 'line-clamp-7'],
+        ['v-stars-text-16', 'text-stage-16', 'line-clamp-8'], ['v-stars-text-15', 'text-stage-15', 'line-clamp-9'],
+    ] as const)('%s: her line at %s, clamped at what the tile holds (%s), one wrap rule', (variant, size, clamp) => {
+        renderStars(GALLERY_VARIANTS[variant]());
+        const texts = tiles().filter((t) => t.dataset.kind === 'text').map((t) => within(t).getByTestId('memory-text'));
+        expect(texts).toHaveLength(2);
+        for (const text of texts) {
+            expect(text).toHaveClass(size, clamp, 'leading-relaxed', 'phrase-break', 'text-pretty');
+            expect(text).not.toHaveClass('text-balance');
+        }
+    });
 
     it('draws only photos, or only her texts', () => {
         const photos = renderStars(GALLERY_VARIANTS['v-stars-photos-only']());

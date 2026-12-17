@@ -294,12 +294,19 @@ const MANY_STARS: StarsData['by_type'] = { picture: 812, video: 36, voice: 54, t
 /** A total of `total` ★ (three of them texts), drawn over four photos and two lines. */
 const starsTotal = (total: number) => stars(4, STAR_TEXTS.slice(0, 2), { picture: total - 3, text: 3 });
 
-/** Her ★ lines at each size of the text tile: short (22), middle (18), as long as served (15). */
-const STAR_TEXTS_22: RecapDatedText[] = [STAR_TEXTS[0], STAR_TEXTS[2]];
-const STAR_TEXTS_18: RecapDatedText[] = [
-    STAR_TEXTS[1],
-    { text: 'きょうは雨だったけど、帰り道にふと空を見たら大きな虹が出ていたよ🌈', date: '2026-07-09' },
+/**
+ * Her ★ lines at each size of the text tile, each step with a line as wide as it holds whole:
+ * 22 (7 ems a line), 18 (9), 16 (11, the short line 「あしたもがんばろうね☀️」), 15 (as long as served).
+ */
+const STAR_TEXTS_22: RecapDatedText[] = [
+    { text: 'おやすみなさい', date: '2026-03-03' },
+    { text: 'ただいま\nおなかすいた', date: '2026-05-10' },
 ];
+const STAR_TEXTS_18: RecapDatedText[] = [
+    { text: 'きょうもありがとう', date: '2026-06-01' },
+    { text: 'ねむくなってきた\nおやすみ🌙', date: '2026-08-20' },
+];
+const STAR_TEXTS_16: RecapDatedText[] = [STAR_TEXTS[0], { text: 'おやつはプリンにした🍮', date: '2026-06-21' }];
 const STAR_TEXTS_15: RecapDatedText[] = [
     LONG_STAR_TEXT,
     { text: 'さむくなってきたから、あったかくしてね。わたしはきょう、マフラーをあたらしくしたよ🧣ふわふわでうれしい。あしたも寒そう', date: '2026-11-18' },
@@ -488,6 +495,7 @@ export const GALLERY_VARIANTS = {
     // Her ★ line at each size of the text tile (two photos, two lines, so two rows).
     'v-stars-text-22': () => stars(2, STAR_TEXTS_22, { picture: 4, text: 3 }),
     'v-stars-text-18': () => stars(2, STAR_TEXTS_18, { picture: 4, text: 3 }),
+    'v-stars-text-16': () => stars(2, STAR_TEXTS_16, { picture: 4, text: 3 }),
     'v-stars-text-15': () => stars(2, STAR_TEXTS_15, { picture: 4, text: 3 }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 

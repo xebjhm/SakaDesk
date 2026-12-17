@@ -720,31 +720,34 @@ export function starsTotalSize(shown: string): StarsTotalSize {
     return STARS_TOTAL_SIZES.find((size) => starsTotalWidth(shown, size) <= STARS_TOTAL_COLUMN) ?? 60;
 }
 
-/** Her ★ line's steps, largest first; 15 is today's size, with the eight-line clamp. */
-export type StarTextSize = 22 | 18 | 15;
+/** Her ★ line's steps on the stage ladder, largest first; 15 is the floor (and today's size). */
+export const STAR_TEXT_SIZES = [22, 18, 16, 15] as const;
+export type StarTextSize = (typeof STAR_TEXT_SIZES)[number];
 /** The text tile's column: 224 px less its 16 px sides. */
 export const STAR_TEXT_COLUMN = 224 - 2 * 16;
-/** The lines each larger step may take inside the tile (the row tile, 280 px, is the shorter). */
-const STAR_TEXT_STEPS: ReadonlyArray<{ size: StarTextSize; lines: number }> = [{ size: 22, lines: 4 }, { size: 18, lines: 6 }];
+/** The text's height room in the shorter (row) tile: 280 px less its 32 px top and 16 px bottom. */
+export const STAR_TEXT_ROOM = 280 - 32 - 16;
+/** The tile's line height (`leading-relaxed`). */
+export const STAR_TEXT_LEADING = 1.625;
 
-/** Columns a line of the tile holds at `size`, one short for phrase breaks and emoji. */
+/** Columns (ems, as `dlen` counts) a line of the tile holds at `size`, one short for emoji and kinsoku. */
 export function starTextColumns(size: number): number {
     return Math.floor(STAR_TEXT_COLUMN / size) - 1;
 }
 
-/** Lines her text takes at `size` (each served line at least one), measured as drawn. */
-export function starTextLines(text: string, nickname: string, size: number): number {
-    const cols = starTextColumns(size);
-    return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(dlen(line, nickname) / cols)), 0);
+/** Lines the tile's text room holds at `size`: the clamp, so any overflow ends in an ellipsis inside it. */
+export function starTextClamp(size: number): number {
+    return Math.floor(STAR_TEXT_ROOM / (size * STAR_TEXT_LEADING));
 }
 
 /**
- * Her ★ line's size by what the tile holds: the largest step at which it takes no more lines than
- * the step allows and the nickname (never split) fits one line; else 15.
+ * Her ★ line's size and clamp: the largest step at which every served line (measured after the
+ * nickname) sits whole on one line and the lines fit the tile; else 15. So a larger size never cuts
+ * a phrase: with phrase breaking, a phrase wider than the line would be cut anywhere.
  */
-export function starTextSize(text: string, nickname: string): StarTextSize {
-    // The drawn name's width (the nickname, or the mask when blank) when she wrote it in.
-    const name = /%%%|％％％/.test(text) ? dlen('%%%', nickname) : 0;
-    const step = STAR_TEXT_STEPS.find(({ size, lines }) => name <= starTextColumns(size) && starTextLines(text, nickname, size) <= lines);
-    return step?.size ?? 15;
+export function starTextStep(text: string, nickname: string): { size: StarTextSize; clamp: number } {
+    const lines = text.split('\n');
+    const size = STAR_TEXT_SIZES.find((step) => step === 15
+        || (lines.length <= starTextClamp(step) && lines.every((line) => dlen(line, nickname) <= starTextColumns(step)))) ?? 15;
+    return { size, clamp: starTextClamp(size) };
 }
