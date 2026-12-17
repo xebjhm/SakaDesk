@@ -21,11 +21,12 @@ RULE_MODULES = (
     "recap_slides_base.py",
     "recap_slides_year.py",
     "recap_slides_fan.py",
+    "recap_choice.py",
     "recap_slides.py",
     "recap_inputs.py",
     "recap.py",
 )
-PINNED = (28, "803d237c7253bf2946089546c1fe634727799bf5ecae3c4706393fa3a9780940")
+PINNED = (29, "dfeec3d3aee18c3056deddd3e94ca106f42dac11724724e74e87f88782555455")
 
 
 def rules_digest() -> str:

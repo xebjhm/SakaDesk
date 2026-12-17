@@ -27,6 +27,7 @@ from structlog.testing import capture_logs
 
 from backend.services import app_state
 from backend.services.memories import facts as mf
+from backend.services.memories import heart, people, user_store
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import recap, recap_inputs, recap_lexicon
@@ -154,6 +155,7 @@ LETTER = (
     "思うと勇気が出たの。これからもずっと一緒に歩いていこうね。わたしは%%%を幸せにしたいし、"
     "もっと笑顔にしたいって思ってる。寒くなるから体調に気をつけてね。大好きだよ💌"
 )
+LETTER_SENTENCE = "%%%へ。"  # the first sentence heart.sentence_spans makes of LETTER
 QUESTIONS = (
     "%%%は今日なに食べた？🍙",
     "%%%は週末なにしてた？",
@@ -462,7 +464,7 @@ async def test_full_member_payload_v7(full):
     keys = [s["key"] for s in p["slides"]]
     assert keys == [k for k in recap_slides.SLIDE_KEYS if k in keys]
     assert keys == FULL_SLIDES
-    assert set(p["poster"]) == {"sentences", "photos", "weekly"}
+    assert set(p["poster"]) == {"sentences", "photos", "weekly", "chosen"}
     s = slides_of(p)
     assert s["first_words"]["text"] == NEW_YEAR and s["first_words"]["new_year"]
     assert s["sentence"]["mode"] == "sentence"
@@ -1250,6 +1252,14 @@ async def test_person_facts_sort_runs_off_the_event_loop(full, monkeypatch):
 
 # --- cross-layer contract -----------------------------------------------------------
 
+
+def test_letter_sentence_constant_is_a_sentence_of_letter():
+    sens = [
+        s.strip() for s, _ in heart.sentence_spans(heart.normalise_newlines(LETTER))
+    ]
+    assert LETTER_SENTENCE in sens
+
+
 CONTRACT = (
     Path(__file__).resolve().parents[2]
     / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v7.json"
@@ -1681,6 +1691,23 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         "pronoun_notes": await build(pronoun, "空野ひかり", FINAL),
         "tier_short": await build(short, "空野ひかり", FINAL),
         "tier_none": await build(none, "空野ひかり", FINAL),
+    }
+    person = people.person_key(await summary_of(full_svc, "空野ひかり"))
+    hero = slides_of(recaps["full_final"])["sentence"]["photo"]
+    other = next(i for i in PHOTO_IDS if i != hero["message_id"])
+    user_store.set_recap_choice(
+        SERVICE,
+        person,
+        2026,
+        photo=(hero["member_path"], other),
+        sentence=(hero["member_path"], 3001, LETTER_SENTENCE),
+        now=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    recaps["full_chosen"] = await build(full_svc, "空野ひかり", FINAL)
+    user_store.clear_recap_choice(SERVICE, person, 2026)
+    assert recaps["full_chosen"]["poster"]["chosen"] == {
+        "sentence": True,
+        "photo": True,
     }
     engine = faces_engine(videos={"4000.mp4": video_result(her_run())})
     start_faces(EngineFactory(engine))

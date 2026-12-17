@@ -1,7 +1,7 @@
-"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff and the share GIF.
+"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff and the share GIF.
 
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
-capsule or gacha route is 503 ``store_unavailable`` (``memories.api.reject``,
+capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
 ``reason=store_unavailable``, ``op``), never a bare 500.
 """
 
@@ -40,10 +40,12 @@ from backend.services.memories import (
     on_this_day,
     people,
     radio,
+    recap_choice,
     same_time,
     share_gif,
     then_now,
     timeline,
+    user_store,
 )
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
@@ -171,6 +173,112 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
     return await build_member_recap(service, service_data_dir, summary, year, now=now)
+
+
+CHOICE_BODY_MAX = 4096
+_CHOICE_KEYS = frozenset({"photo", "sentence"})
+_CHOICE_PHOTO_KEYS = frozenset({"member_path", "message_id"})
+_CHOICE_SENTENCE_KEYS = frozenset({"member_path", "message_id", "text"})
+
+
+def _choice_id(v: object) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        raise _bad_body()
+    return v
+
+
+def _own_path(part: dict, own: frozenset[str]) -> bool:
+    """``member_path`` is a string naming one of her own rooms (a list is not hashable)."""
+    path = part["member_path"]
+    return isinstance(path, str) and path in own
+
+
+def _parse_choice_body(
+    raw: bytes, own: frozenset[str]
+) -> tuple[tuple[str, int] | None, tuple[str, int, str] | None]:
+    """``(photo, sentence)`` of a ``PUT …/choice`` body; 400 ``bad_body`` otherwise.
+
+    Exactly ``photo`` and ``sentence``, each ``null`` or an object with exactly
+    its keys; every ``member_path`` one of her own rooms (``own``); ``text``
+    1–``CHOICE_TEXT_MAX`` characters.
+    """
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise _bad_body() from None
+    if not isinstance(body, dict) or set(body) != _CHOICE_KEYS:
+        raise _bad_body()
+    photo = sentence = None
+    p, s = body["photo"], body["sentence"]
+    if p is not None:
+        if (
+            not isinstance(p, dict)
+            or set(p) != _CHOICE_PHOTO_KEYS
+            or not _own_path(p, own)
+        ):
+            raise _bad_body()
+        photo = (p["member_path"], _choice_id(p["message_id"]))
+    if s is not None:
+        if (
+            not isinstance(s, dict)
+            or set(s) != _CHOICE_SENTENCE_KEYS
+            or not _own_path(s, own)
+        ):
+            raise _bad_body()
+        text = s["text"]
+        if (
+            not isinstance(text, str)
+            or not 1 <= len(text) <= recap_choice.CHOICE_TEXT_MAX
+        ):
+            raise _bad_body()
+        sentence = (s["member_path"], _choice_id(s["message_id"]), text)
+    return photo, sentence
+
+
+@router.put("/{service}/recap/{year}/choice", status_code=204)
+async def recap_choice_set_route(
+    service: str, year: int, request: Request, member: str = Query(...)
+) -> Response:
+    """Store the fan's poster choice for one member-year (R4 decisions §2).
+
+    Body ``{"photo": {"member_path", "message_id"} | null, "sentence":
+    {"member_path", "message_id", "text"} | null}``; a malformed body is 400
+    ``bad_body``. Replaces the whole row; both parts ``null`` deletes it.
+    The recap applies it from the next build on (``recap_choice.apply``).
+    """
+    now = datetime.now(timezone.utc)
+    service_data_dir = _service_dir(service)
+    _check_year(year, now)
+    summary = await _person(service_data_dir, member, year=year)
+    chunks = await _read_capped(request, CHOICE_BODY_MAX)
+    if chunks is None:
+        raise _bad_body()
+    own = frozenset(people.chat_path(service_data_dir, r) for r in summary.member_dirs)
+    photo, sentence = _parse_choice_body(_join_body(chunks), own)
+    with _store_guard("choice_set"):
+        await user_store.aset_recap_choice(
+            service,
+            people.person_key(summary),
+            year,
+            photo=photo,
+            sentence=sentence,
+            now=now,
+        )
+    return Response(status_code=204)
+
+
+@router.delete("/{service}/recap/{year}/choice", status_code=204)
+async def recap_choice_clear_route(
+    service: str, year: int, member: str = Query(...)
+) -> Response:
+    """Back to the app's pick (idempotent: 204 either way)."""
+    now = datetime.now(timezone.utc)
+    service_data_dir = _service_dir(service)
+    _check_year(year, now)
+    summary = await _person(service_data_dir, member, year=year)
+    with _store_guard("choice_clear"):
+        await user_store.aclear_recap_choice(service, people.person_key(summary), year)
+    return Response(status_code=204)
 
 
 @router.get("/{service}/memoir/cards")

@@ -265,14 +265,22 @@ export type RecapSlideKey = keyof SlideDataByKey;
 export type SlideDataOf<K extends RecapSlideKey> = SlideDataByKey[K];
 export type RecapSlide = { [K in RecapSlideKey]: { key: K; data: SlideDataOf<K> } }[RecapSlideKey];
 
-/** The year poster's material (the poster itself arrives in a later wave). */
+/** The fan's choice on the poster page (R4): which parts of the sentence slide are hers. */
+export interface RecapPosterChosen {
+    sentence: boolean;
+    photo: boolean;
+}
+
+/** The year poster's material and the fan's choice (`PosterPage`). */
 export interface RecapPoster {
-    /** Up to 8; a phrase-mode sentence has no message. */
+    /** Up to 8, the app's pick first; a phrase-mode sentence has no message. */
     sentences: (RecapSentence | RecapPhrase)[];
-    /** Up to 12. */
+    /** Up to 12, the hero first. */
     photos: RecapPhoto[];
     /** Her messages per week, 53 entries. */
     weekly: number[];
+    /** Which parts of the `sentence` slide come from the fan's choice (`chosen_by_fan` is their or). */
+    chosen: RecapPosterChosen;
 }
 
 /**

@@ -104,7 +104,11 @@ def unit(E: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Background:
-    """The store-wide background: ``mu`` (None without a face) and the mode."""
+    """The background: ``mu`` (None without a face) and the mode.
+
+    Built from the store's rows of the current output folder only (the
+    caller reads ``store.embeddings`` with ``parent``), not store-wide.
+    """
 
     mu: np.ndarray | None  # mean embedding of the finite counted photo faces
     centred: bool  # centred mode (True) or raw mode (False)
