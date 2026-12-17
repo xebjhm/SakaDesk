@@ -35,7 +35,14 @@ _POOL_SPREAD_PER_MONTH = 20
 
 @dataclass(frozen=True)
 class FaceInfo:
-    """Counted faces of one photo (filled by a later wave; ``None`` until then)."""
+    """Counted faces of one photo, from the face store (``None`` without a row).
+
+    ``main_box`` / ``her_box`` are in pixels of the oriented image.
+    ``her_min`` / ``her_sure`` are the thresholds of the identity mode
+    (centred 0.30 / 0.45, raw 0.60 / none, ``faces.identity``).
+    ``luma_mean`` / ``luma_std`` are the brightness and detail of the
+    detection image (0–255).
+    """
 
     count: int  # counted faces
     main_box: Box  # the largest counted face
@@ -43,6 +50,10 @@ class FaceInfo:
     main_inside: bool  # fully inside the frame
     her: float | None  # similarity of her face, None when identity is unknown
     her_box: Box | None
+    her_min: float = HER
+    her_sure: float | None = HER_SURE
+    luma_mean: float | None = None
+    luma_std: float | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +81,8 @@ def _has_face(p: Photo) -> bool:
 
 
 def _is_her(p: Photo) -> bool:
-    return p.faces is not None and p.faces.her is not None and p.faces.her >= HER
+    f = p.faces
+    return f is not None and f.her is not None and f.her >= f.her_min
 
 
 def _is_landscape(p: Photo) -> bool:
@@ -119,18 +131,19 @@ def quality(p: Photo) -> float:
 
 
 def base_score(p: Photo) -> float:
-    """The ``base`` of spec 6.3: quality, identity and favourite terms."""
-    her = p.faces.her if p.faces is not None else None
-    has_face = _has_face(p)
-    if not has_face or her is None:
+    """The ``base`` of spec 6.3: quality, identity and favourite terms (mode-aware)."""
+    f = p.faces
+    her = f.her if f is not None else None
+    if f is None or not _has_face(p) or her is None:
         identity = 0
-    elif her >= HER_SURE:
+    elif f.her_sure is not None and her >= f.her_sure:
         identity = 3
-    elif her >= HER:
+    elif her >= f.her_min:
         identity = 0
     else:
         identity = -9
-    if p.favorited and has_face and (her is None or her >= HER):
+    mine = f is not None and (her is None or her >= f.her_min)
+    if p.favorited and _has_face(p) and mine:
         favourite = 20
     elif p.favorited:
         favourite = 3

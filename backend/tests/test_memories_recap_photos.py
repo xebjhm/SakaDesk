@@ -488,3 +488,16 @@ def test_pick_cover_same_day_penalty_is_two() -> None:
     assert rp.pick_cover([hero, target, below], hero) == target
     # equal scores, the newer rival wins: a penalty below 2 would make the target win
     assert rp.pick_cover([hero, target, tie], hero) == tie
+
+
+def test_raw_mode_uses_its_own_thresholds():
+    raw = {"her_min": 0.60, "her_sure": None}
+    hi = photo(1, D, faces=replace(face(her=0.7), **raw))
+    mid = photo(2, D, faces=replace(face(her=0.5), **raw))
+    assert rp.base_score(hi) == pytest.approx(rp.quality(hi))  # no "clearly her" bonus
+    assert rp.base_score(mid) == pytest.approx(
+        rp.quality(mid) - 9
+    )  # 0.5 is not her here
+    fav_mid = replace(mid, favorited=True)
+    assert rp.base_score(fav_mid) == pytest.approx(rp.quality(mid) - 9 + 3)
+    assert rp.pick_pool([hi] * 6 + [mid]) == [hi] * 6
