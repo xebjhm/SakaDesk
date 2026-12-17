@@ -1183,3 +1183,73 @@ async def test_an_unavailable_engine_logs_the_cause_type(tmp_path):
     assert logged(
         logs, "faces.unavailable", reason="model_unreadable", error_type="OSError"
     )
+
+
+def _put_failing_once(monkeypatch, name: str) -> None:
+    """The first store write of ``name`` raises (a locked database), later ones work."""
+    real_put = store.put_photo
+    failed: list[str] = []
+
+    def put_photo(service_dir, member_dir, media_file, *rest):
+        if media_file.endswith(name) and not failed:
+            failed.append(media_file)
+            raise sqlite3.OperationalError("database is locked")
+        return real_put(service_dir, member_dir, media_file, *rest)
+
+    monkeypatch.setattr(store, "put_photo", put_photo)
+
+
+class GateOn(GatedEngine):
+    """Blocks only in the analysis of the photo named ``name``."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.name = name
+
+    def analyse_photo(self, path: Path):
+        if path.name == self.name:
+            self._gate()
+        return FakeEngine.analyse_photo(self, path)
+
+
+@pytest.mark.asyncio
+async def test_an_early_store_failure_does_not_cut_the_wait_for_the_others_short(
+    tmp_path, monkeypatch
+):
+    _put_failing_once(monkeypatch, "a.jpg")
+    eng = GateOn("b.jpg")
+    w = make(eng)
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    w.enqueue([a, b], P_RECAP)
+    w.start()
+    # a fails its store write; b is held in its analysis
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    assert w.snapshot()["store_failed"] == 1
+    waiting = asyncio.ensure_future(w.wait_for([a, b], 5.0))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()  # b is still pending: the wait goes on
+    eng.release.set()
+    assert await waiting is False  # then a's failed write decides
+    assert is_fresh(b, eng.model_id)
+    await w.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_job_queued_again_during_a_failed_pass_is_waited_for_its_next(
+    tmp_path, monkeypatch
+):
+    _put_failing_once(monkeypatch, "a.jpg")
+    eng = GatedEngine()
+    w = make(eng)
+    a = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(a, P_RECAP)
+    w.start()
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    assert w.enqueue(a, P_RECAP) == 1  # queued again while in progress
+    waiting = asyncio.ensure_future(w.wait_for(a, 5.0))
+    eng.release.set()  # first pass: store_failed; second pass: stored
+    assert await waiting is True
+    snap = w.snapshot()
+    assert (snap["store_failed"], snap["done"]) == (1, 1)
+    assert is_fresh(a[0], eng.model_id)
+    await w.stop()
