@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -7,6 +8,7 @@ from structlog.testing import capture_logs
 
 from pysaka import RateLimitedError, SessionExpiredError
 
+from backend.services.memories import subscriptions as subs_mod
 from backend.services.memories.subscriptions import (
     archive_subscription_starts,
     load_streaks,
@@ -449,3 +451,156 @@ async def test_matching_streak_without_valid_seen_from_is_repaired(tmp_path, see
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     }
     assert len(_events(logs, "subscription_streak_repaired")) == 1
+
+
+# --- read failures never erase the history -----------------------------------
+
+
+def _subs_path(root: Path) -> Path:
+    return root / "memories" / "subscriptions.json"
+
+
+@pytest.fixture
+def fresh_guard(monkeypatch):
+    monkeypatch.setattr(subs_mod, "_corrupt_logged", False)
+
+
+@pytest.mark.asyncio
+async def test_os_error_on_read_writes_nothing(tmp_path, monkeypatch):
+    write_side_inputs(
+        tmp_path,
+        sub_starts={"34": "2024-07-24"},
+        streaks={"34": [_streak("2024-07-24", "2026-01-01", "2026-11-09")]},
+    )
+    before = _subs_path(tmp_path).read_bytes()
+    real = Path.read_text
+
+    def boom(self, *a, **k):
+        if self.name == "subscriptions.json":
+            raise PermissionError("locked")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", boom)
+    client = _client("2026-11-10")
+    with capture_logs() as logs:
+        n = await archive_subscription_starts(
+            client, None, [34], tmp_path, today=date(2026, 11, 10)
+        )
+    monkeypatch.setattr(Path, "read_text", real)
+    assert n == 0
+    client.get_subscription_streak.assert_not_called()
+    assert _subs_path(tmp_path).read_bytes() == before
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_unreadable"]
+    assert crumb["reason"] == "os_error" and crumb["error_type"] == "PermissionError"
+    assert "locked" not in json.dumps(logs, default=str)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", ["{bad", "[1, 2]", '{"groups": [1]}', '{"x": {}}'])
+async def test_corrupt_file_is_moved_aside_then_rebuilt(tmp_path, raw, fresh_guard):
+    path = _subs_path(tmp_path)
+    path.parent.mkdir()
+    aside = path.with_name("subscriptions.corrupt.json")
+    aside.write_text("older", encoding="utf-8")  # an older one is replaced
+    path.write_text(raw, encoding="utf-8")
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+        )
+    assert aside.read_text(encoding="utf-8") == raw
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["groups"]["3"]["earliest_start"] == "2025-03-01"
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
+    assert crumb["action"] == "moved_aside"
+
+
+@pytest.mark.asyncio
+async def test_corrupt_file_that_cannot_be_moved_is_left_alone(
+    tmp_path, monkeypatch, fresh_guard
+):
+    path = _subs_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text("{bad", encoding="utf-8")
+
+    def no_replace(src, dst):
+        raise OSError("busy")
+
+    monkeypatch.setattr(subs_mod.os, "replace", no_replace)
+    client = _client("2025-03-01")
+    with capture_logs() as logs:
+        n = await archive_subscription_starts(
+            client, None, [3], tmp_path, today=date(2026, 11, 10)
+        )
+    assert n == 0 and path.read_text(encoding="utf-8") == "{bad"
+    client.get_subscription_streak.assert_not_called()
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
+    assert crumb["action"] == "move_failed" and crumb["error_type"] == "OSError"
+
+
+@pytest.mark.asyncio
+async def test_write_flushes_and_fsyncs_before_replace(tmp_path, monkeypatch):
+    calls: list[str] = []
+    real_fsync, real_replace = subs_mod.os.fsync, subs_mod.os.replace
+
+    def fsync(fd):
+        calls.append("fsync")
+        real_fsync(fd)
+
+    def replace(src, dst):
+        calls.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(subs_mod.os, "fsync", fsync)
+    monkeypatch.setattr(subs_mod.os, "replace", replace)
+    await archive_subscription_starts(
+        _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+    )
+    assert calls == ["fsync", "replace"]
+    assert load_subscription_starts(tmp_path) == {"3": "2025-03-01"}
+    assert list(_subs_path(tmp_path).parent.glob(".subscriptions.*")) == []
+
+
+def test_load_streaks_logs_a_corrupt_file_once_per_process(tmp_path, fresh_guard):
+    path = _subs_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text("{bad", encoding="utf-8")
+    with capture_logs() as logs:
+        assert load_streaks(tmp_path) == {}
+        assert load_streaks(tmp_path) == {}
+        assert load_subscription_starts(tmp_path) == {}
+    events = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
+    assert len(events) == 1 and events[0]["action"] == "read_as_empty"
+    assert path.read_text(encoding="utf-8") == "{bad"  # readers never move it
+
+
+def test_readers_on_an_os_error_read_empty(tmp_path, monkeypatch):
+    write_side_inputs(tmp_path, sub_starts={"34": "2024-07-24"})
+    real = Path.read_text
+
+    def boom(self, *a, **k):
+        if self.name == "subscriptions.json":
+            raise PermissionError("locked")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", boom)
+    with capture_logs() as logs:
+        assert load_subscription_starts(tmp_path) == {}
+    assert [
+        e["reason"] for e in logs if e["event"] == "subscription_starts_unreadable"
+    ] == ["os_error"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
+    def no_replace(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(subs_mod.os, "replace", no_replace)
+    with capture_logs() as logs:
+        n = await archive_subscription_starts(
+            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+        )
+    assert n == 1
+    assert list((tmp_path / "memories").iterdir()) == []
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_write_failed"]
+    assert crumb["error_type"] == "OSError"

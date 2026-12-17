@@ -10,6 +10,12 @@ seen is kept: a later streak (after a lapse) never moves it forward.
 API reported, ``seen_from`` / ``seen_to`` the first and last day the app saw
 it. A new ``start`` opens a new entry. Files written before ``streaks``
 existed have none; they are upgraded on the next sighting.
+
+The history cannot be fetched again, so a failed read never erases it: an
+``OSError`` skips the update without writing, a corrupt file is kept as
+``subscriptions.corrupt.json`` before a fresh file is started, and every
+write goes through a flushed and fsynced temporary file. Logs carry codes,
+counts and exception class names only.
 """
 
 import json
@@ -32,28 +38,115 @@ def _path(service_data_dir: Path) -> Path:
     return service_data_dir / "memories" / _FILE_NAME
 
 
-def _read_groups(path: Path) -> dict[str, Any]:
+_CORRUPT_NAME = "subscriptions.corrupt.json"
+_corrupt_logged = False  # readers log a corrupt file once per process
+
+
+class _Unreadable(Exception):
+    """The file exists but could not be read (an ``OSError``)."""
+
+
+class _Corrupt(Exception):
+    """The file holds no JSON or not ``{"groups": {...}}``."""
+
+
+def _read_strict(path: Path) -> dict[str, Any]:
+    """The stored groups; ``{}`` when the file is missing.
+
+    Raises ``_Unreadable`` on an ``OSError`` and ``_Corrupt`` on unreadable
+    JSON or a wrong top-level shape (the cause is chained).
+    """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        groups = data["groups"]
+        raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        logger.warning("subscription_starts_unreadable", error_type=type(e).__name__)
-        return {}
-    return groups if isinstance(groups, dict) else {}
+    except OSError as e:
+        raise _Unreadable from e
+    try:
+        data = json.loads(raw)
+    except ValueError as e:
+        raise _Corrupt from e
+    groups = data.get("groups") if isinstance(data, dict) else None
+    if not isinstance(groups, dict):
+        raise _Corrupt
+    return groups
+
+
+def _cause(e: Exception) -> str:
+    return type(e.__cause__).__name__ if e.__cause__ is not None else "shape"
+
+
+def _read_groups(path: Path) -> dict[str, Any]:
+    """The stored groups for the readers: ``{}`` on any failure, never moved.
+
+    An ``OSError`` is logged each time; a corrupt file once per process.
+    """
+    global _corrupt_logged
+    try:
+        return _read_strict(path)
+    except _Unreadable as e:
+        logger.warning(
+            "subscription_starts_unreadable", reason="os_error", error_type=_cause(e)
+        )
+    except _Corrupt as e:
+        if not _corrupt_logged:
+            _corrupt_logged = True
+            logger.warning(
+                "subscription_starts_corrupt",
+                action="read_as_empty",
+                error_type=_cause(e),
+            )
+    return {}
 
 
 def _write_atomic(path: Path, payload: dict) -> None:
+    """Write ``payload`` to a temporary file, flush and fsync it, then replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".subscriptions.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _groups_for_update(path: Path) -> dict[str, Any] | None:
+    """The stored groups before an update, or ``None`` when nothing may be written.
+
+    Missing file: ``{}``. An ``OSError`` on read: ``None`` (the history the
+    API cannot give back must not be overwritten). A corrupt file is moved
+    aside to ``subscriptions.corrupt.json`` (replacing an older one) and the
+    update starts fresh; ``None`` when it cannot be moved.
+    """
+    try:
+        return _read_strict(path)
+    except _Unreadable as e:
+        logger.warning(
+            "subscription_starts_unreadable",
+            reason="os_error",
+            action="not_written",
+            error_type=_cause(e),
+        )
+        return None
+    except _Corrupt as e:
+        cause = _cause(e)
+    try:
+        os.replace(path, path.with_name(_CORRUPT_NAME))
+    except OSError as e:
+        logger.warning(
+            "subscription_starts_corrupt",
+            action="move_failed",
+            error_type=type(e).__name__,
+        )
+        return None
+    logger.warning(
+        "subscription_starts_corrupt", action="moved_aside", error_type=cause
+    )
+    return {}
 
 
 def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
@@ -155,9 +248,16 @@ async def archive_subscription_starts(
       the loop and are logged only: the sync surfaces auth failures elsewhere,
       and this best-effort step must not abort it.
     - Any other per-group failure is logged and that group is marked checked.
+
+    The stored file is read first (``_groups_for_update``): when it cannot
+    be read, nothing is asked or written and 0 is returned; a corrupt file is
+    moved aside and the history starts fresh.
     """
     path = _path(service_data_dir)
-    groups = _read_groups(path)
+    read = _groups_for_update(path)
+    if read is None:
+        return 0
+    groups = read
     today_s = today.isoformat()
     checked = updated = skipped = failed = streaks_added = 0
 
