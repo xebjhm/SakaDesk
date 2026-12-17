@@ -59,7 +59,7 @@ Each item restates `.superpowers/sdd/r4-decisions.md`. It names the spec section
 4. **Storage** (decisions §2; implements spec §8.3). The row is `memories_recap_choice (service, person_key, year, photo_path, photo_message_id, sentence_path, sentence_message_id, sentence_text, set_at)`. `person_key` is `people.person_key(summary)`. The photo and the sentence are independent. Both null deletes the row. The helpers live in `user_store.py` and log ids and outcomes only. The person key is never logged, because it holds room folder names.
 5. **Resolving** (decisions §2; implements spec §8.3). The photo must be a picture message of hers inside the period. The sentence's message must be hers and inside the period, and the stored text must equal a sentence that today's splitter makes from it. A part that does not resolve is ignored for this build and logged `recap.choice_stale part=photo|sentence`. Its row is kept.
 6. **Faces for a chosen photo outside the pool** (decisions §2; implements spec §8.3 "asks the face worker"). Its job is appended to the request's face jobs, at the same priority and inside the same wait. Its row is read separately from the pool's and is faced with the pool's identity, so the pool's identity, `missing` and counts do not change.
-7. **No `/photo-face` route** (decisions §2; **departs from spec §9**, rewritten in Task 2). A picked photo gets its face through the refetch. The page shows "Preparing this photo…" until the payload carries it.
+7. **No `/photo-face` route** (decisions §2; **departs from spec §9**, rewritten in Task 2). A picked photo gets its face through the refetch. The page shows "Preparing this photo…" until the payload carries it as final (amendment 9: a recap that is still `partial` for that photo is retried).
 8. **Cache** (decisions §2; implements spec §10, "a later wave adds the fan's choice row"). A short digest of the row (`-` when there is none) is read once per request, before the cache read, and folded into `_data_hash`. An unreadable store makes the request uncacheable and builds without a choice.
 9. **`recap_choice.py` is a rule module** (decisions §2). It is added to `RULE_MODULES`, and the docs say "thirteen".
 10. **Layout in the frontend** (decisions §3; implements spec §8.2). `fitPoster` / `fitPaper` are pure and never touch the DOM. Font sizes are token data (`recap.poster`). The chosen size reaches the text through one variable and one utility, `text-recap-poster-fit`. The stage ladder gains no steps.
@@ -108,6 +108,13 @@ These override the task text below wherever the two differ.
    `?view=design&posterPage=<case>` (the real `PosterPage` on a fixture case, no backend) and the shot
    script gains `--poster-page <case>`, `--forced-colors` and `--keys <list>`. Task 6's text carries the
    details (its "Gallery page" bullet and Step 4); no page shot stays pending.
+9. **A picked photo whose face is still being analysed (after Task 2's review).** The backend now says
+   `faces: "partial"` (and does not cache the recap) while a chosen photo outside the pool has no stored
+   face row and the wait did not settle. The page therefore keeps "Preparing this photo…" while the
+   refetched payload carries the awaited photo with `face: null` **and** `faces === 'partial'`, and
+   refetches again after `AWAIT_RETRY_MS = 1500`, at most `AWAIT_RETRIES = 4` times; after the last one
+   it shows the photo as it is. A payload whose `faces` is `ready` or `unavailable` is final: the photo
+   shows at once, with or without a face. Tasks 6 and 8 carry the details.
 
 ## File structure
 
@@ -2285,7 +2292,12 @@ async function send(next: Draft, mine: number) {
 - **Another sentence:** `const n = nextSentence(recap.poster!.sentences, shownSentence); if (n) { logRecapPoster('swap', { reason: 'sentence', member_id }); commit({ ...draft, sentence: n }, { sentence: n }); }`.
 - **Another photo:** the same with `nextPhoto(recap.poster!.photos, shownPhoto)` and `reason: 'photo'`.
 - **Reset:** `logRecapPoster('reset')`, then `commit({ photo: null, sentence: null }, {})` with the override cleared (`setOverride(null)`), so the screen returns to the payload's base until the refetch.
-- `awaiting` is set by Task 8's photo pick. An effect clears it when `samePhoto(slideSentence(recap).photo, awaiting)` after `onRecap`. While it is set, the old photo stays and the inline `StatusBlock` shows.
+- `awaiting` is set by Task 8's photo pick. While it is set, the old photo stays and the inline `StatusBlock` shows. An effect on `recap` decides (amendment 9), with `shown = slideSentence(recap).photo`:
+  - `samePhoto(shown, awaiting)` and (`shown.face !== null` or `recap.faces !== 'partial'`): the payload is final for this photo, so clear `awaiting` (the photo shows).
+  - `samePhoto(shown, awaiting)`, `shown.face === null` and `recap.faces === 'partial'`: its analysis is still pending (the backend did not cache that recap). Keep `awaiting` and refetch after `AWAIT_RETRY_MS = 1500` (exported constant), through the same refetch path as `send` (same `seq` check, same `onRecap`), at most `AWAIT_RETRIES = 4` times per pick; after the last one clear `awaiting` and show the photo as it is.
+  - not the awaited photo (the choice went stale, or a newer press won): clear `awaiting`.
+  - The retry timer is cleared on unmount and by any newer press. A retry never sends a `PUT`.
+  - Tests (fake timers): pending then ready → one retry, the photo shows with its face; four `partial` answers → the photo shows after the fourth retry and no fifth request is made; `faces: 'unavailable'` with `face: null` → shows at once, no retry; unmount during a retry wait → no request after unmount.
 - On unmount: `clearTimeout(timer.current)`. If a send is pending, **send its `PUT` / `DELETE` immediately** (fire and forget, not aborted), so a press made just before leaving is not lost, but **never refetch after unmount**. `fetchMemberRecap` polls under the key `recap_member` with `replace: true`, the same key `RecapEntry` uses for the next member it opens: a late refetch from this page would supersede that load, which then resolves `aborted`, and `RecapEntry` ignores an `aborted` result (`outcomeOf` returns null), so the next member would wait forever. So the unmount cleanup does `seq.current++` first, then, if a press is pending, calls `putRecapChoice` / `deleteRecapChoice` directly (not `send`) with a fresh `AbortController` it never aborts, catching and ignoring a failure. `send` checks `mine !== seq.current` again **between** the `PUT` / `DELETE` and `fetchMemberRecap` (the line in the code above), so a send already in flight finishes its write and stops before the refetch. Keep the pending draft in a ref (`pendingRef`) so the cleanup can read it.
 
 **Fits:**
@@ -2738,7 +2750,7 @@ export const FILTER_DEBOUNCE_MS = 250;
   - An empty result gives `StatusBlock kind="empty" title={t('recap.picker.empty')}`.
 - **Choosing** closes the dialog and calls `onPickPhoto` / `onPickSentence`. In `PosterPage`:
   - a sentence goes through `commit({ ...draft, sentence }, { sentence })` and logs `pick` with `reason: 'sentence'`;
-  - a photo sets `awaiting = photo` and calls `commit({ ...draft, photo }, {})`, logging `pick` with `reason: 'photo'`. There is no override for the photo: it shows once the payload carries it.
+  - a photo sets `awaiting = photo` and calls `commit({ ...draft, photo }, {})`, logging `pick` with `reason: 'photo'`. There is no override for the photo: it shows once the payload carries it as final (Task 6's `awaiting` effect and amendment 9: while the payload carries it with `face: null` and `faces === 'partial'`, the page retries on its own).
 - `PosterPage` renders `Button variant="secondary" size="sm"` "Pick…" (`t('recap.poster.pick')`) after Another photo, with a ref that the `Modal` returns focus to.
 
 **Strings:**
