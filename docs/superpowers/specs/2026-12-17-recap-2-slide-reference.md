@@ -1,0 +1,894 @@
+# Recap 2.0 — slide reference (stage and slides)
+
+The approved previews of the Recap 2.0 slides written down slide by slide: composition on the
+1280 × 800 design grid, typography, the zh-TW narration strings with their i18n keys, the payload
+fields each element reads, states and thin-data variants. It serves the implementation plan
+`docs/superpowers/plans/2026-12-17-recap-2-r2-stage-slides.md` and the spec
+`docs/superpowers/specs/2026-12-17-recap-2-design.md` (§3, §7, §9, §12).
+
+No member names, message text or nicknames appear here: "her line" is a payload text and
+`{nickname}` is the fan's nickname.
+
+**Precedence.** The plan governs where it differs from this file. Inside this file, the
+"Decisions" section below governs where sections A – E differ from it: those sections were written
+from the preview generator before the payload contract was settled, and they keep the generator's
+class names (`.h`, `.sub`, `.big` …) only as labels for the elements they describe. "Prototype" in
+those sections means that preview generator; it is not part of the repository.
+
+Conventions: all px values are **design px on the 1280 × 800 grid** (§C.3). i18n keys are
+`recap.<slide>.<leaf>`; placeholders are i18next `{{name}}`. zh-TW strings are quoted exactly as
+approved (half-width spaces around numbers are part of the string).
+
+## Decisions
+
+### 1. Payload fields (spec §9 is authoritative)
+
+- **Voice.** `pick` is flat: `pick.date`, `pick.time`, `pick.seconds`, `pick.media_url`,
+  `pick.why`; `longest` has `date`, `time`, `seconds`. Read `pick.message.*` below as `pick.*`.
+- **Times** are JST `HH:MM`, zero-padded, as served.
+- **Letter highlights** are UTF-16 code-unit offsets `[start, end)` into `text` as served: cut
+  with `String.prototype.slice` before the nickname is substituted. No code-point conversion.
+- **`chars`** (letter slide and the letter pin) is shown as served; the frontend does not recount.
+- **`you`.** `bubbles[].kind` is `form`, `ask` or `note`; `bubbles[].form` is the form of address
+  inside that bubble, or null. The name-only example is the separate `only_name` field
+  (`{ n, text, date }`; `text` and `date` are null when no example is free), which the slide
+  renders as the dashed bubble when it has a text. `form_counts[i]` is how many
+  times she wrote `forms[i]`.
+- **`first_words.count_from`** is the number of her messages from that first one to `period.end`.
+- **Thresholds live in the backend.** `her_day.ohayo_days`, `oyasumi_days`, `mata_ashita_days`
+  and `voice.night_count` are null below their thresholds; a null hides its sentence.
+- **Month lines** are sentences: `cells[].line` is `{ text, date, … }` or null.
+
+### 2. Tokens (supersedes §D.2's names)
+
+- **Type sizes** are the stage ladder `text-stage-N` with
+  N ∈ 11, 12, 13, 14, 15, 16, 18, 22, 25, 30, 34, 38, 42, 46, 60, 72, 84, 132, 170. A size in
+  sections A – B that is not on the ladder snaps to the nearest step (ties go down): 11.5 and
+  12.5 → 12; 13.2 and 13.5 → 13; 14.5 → 14; 15.5 → 15; 16.5 and 17 → 16; 19 → 18; 23 → 22;
+  26 → 25; 29 and 32 → 30; 35 → 34; 37 → 38; 40 → 42; 78 → 72.
+- **Fitted text** picks a ladder step, never a continuous size: first-words bubble
+  46 / 38 / 30 / 22; reminder card 25 / 22 / 18; the big call 72 / 60 / 46 / 42 / 38; the vertical
+  sentence 46 / 42 / 38 / 34 / 30 / 25; the letter 16 / 15 / 14 / 13.
+- **Ink** on paper is the app's `text-primary` / `text-secondary` / `text-muted`; there are no
+  `recap.ink*` tokens.
+- **Shadows** are four: `shadow-recap-card` (white cards and bubbles), `shadow-recap-print`
+  (photos, tiles, notes, the letter sheet), `shadow-recap-ask` (accent-tinted) and
+  `shadow-recap-ring` (avatar and pinned-cell rings).
+- **Letter-spacing** is three steps: `tracking-stage-eyebrow` (.32em), `tracking-stage-meta`
+  (.14em), `tracking-stage-tight` (−.02em).
+- The full utility list is in the plan (Task 2).
+
+### 3. Open questions of §E, resolved
+
+| § E | Decision |
+|---|---|
+| 1 voice time | Served by the backend (`pick.time`, `longest.time`). |
+| 2 scale and legibility | The stage scales freely with the pane and never scrolls. The letter floor is 13; a letter that still does not fit renders as one scrollable column. Legibility at the 960 × 640 minimum window and at 125 % / 150 % display scaling is checked on a real Windows build. |
+| 3 group colour | Heat cells are data state; eyebrows, numerals and her forms of address are identity; washes use the single `recap-tint`. Shown to the owner at acceptance. |
+| 4 highlight offsets | UTF-16 code units (see 1). |
+| 5 letter character count | As served. |
+| 6 sentence chips | The ★ label only; "another sentence" / "another photo" arrive with the pickers (R4). |
+| 7 three reminder cards | The third card spans both columns. |
+| 8 notes duration | 14 s in letter mode, 8 s in notes mode. |
+| 9 name-only bubble | The `only_name` field, not a bubble kind. |
+| 10 months while playing | The single-month layout of §B.4; shown to the owner at acceptance. |
+| 11 cover without a photo | A tinted panel; the grid does not collapse. |
+| 12 ink colours | App text roles. |
+| 13 ring easing | `var(--ds-ease-standard)`. |
+
+### 4. Code locations
+
+Pure helpers live in `frontend/src/features/memories/recap/slides/kit/` (`text.ts`, `vsplit.ts`,
+`fitLetter.ts`, `objpos.ts`), not in `recap/slides/text.ts`.
+
+---
+
+## A. Canvas and vocabulary
+
+### A.1 Frame
+- Prototype `.frame` is exactly **1280 × 800**, `border-radius: 22px`, a drop shadow, `overflow: hidden`.
+  This is the spec's design grid, so prototype coordinates map 1:1 to slide coordinates.
+- Stage radius 22 → use `rounded-xl` (24) on the stage box (outside the scaled layer; see §C.3).
+- Every slide is `position: absolute; inset: 0` inside the 1280 × 800 layer; children are placed
+  with absolute `left/top/right/bottom` in design px.
+
+### A.2 Base palette (prototype `:root`)
+| Prototype var | Value | Role | Maps to |
+|---|---|---|---|
+| `--paper` | `#fffdf8` | slide paper, cards | `memories.paper` (`bg-memories-paper`) — exists |
+| `--paper-line` | `rgba(120,96,64,.14)` | hairlines | `memories.paperLine` — exists |
+| `--ink` | `#293345` | headings | → `recap.ink` (new) or `text-primary` (`#1f2937`, close) |
+| `--ink2` | `#4d5e7d` | sub-lines | → `recap.ink2` (new) or `text-secondary` |
+| `--ink3` | `#8296b9` | meta, dates | → `recap.ink3` (new) or `text-muted` |
+| `--sky50…900` | group scale | eyebrow, numerals, heat cells, chips | accent roles + new group-scoped recap vars (§D.2) |
+| `--pink` | `#ff5c93` | unused in the 12 slides | — |
+| `--star` | `#f5b301` | ★ marks | `semantic.star` (`#facc15`) — reuse, do not add |
+
+`GROUPS` gives one sky scale per service (hinatazaka blue, sakurazaka pink, nogizaka purple,
+yodel). In the app these come from the group scale behind `groupTokenVars` — never literal.
+
+### A.3 Fonts
+| Prototype | Stack | App equivalent |
+|---|---|---|
+| `--serif` | Noto Serif TC → Noto Serif JP → Yu Mincho | `font-display` (UI-language serif, `--ds-font-family-serif`) |
+| `--serif-jp` | Noto Serif JP → Yu Mincho | `font-reading` (Noto Serif JP); her words also carry `lang="ja"` |
+| `--sans` | Noto Sans TC → Noto Sans JP → Segoe UI | `font-sans` |
+
+Rule: narration (UI language) = `font-display`; her words = `lang="ja"` + `font-reading`;
+meta (dates, counts, labels) = `font-sans`.
+
+### A.4 Shared classes
+| Class | Spec (design px) |
+|---|---|
+| `.eyebrow` | 13 px, `letter-spacing .32em`, weight 500, colour sky700 (→ `text-accent-strong`) |
+| `.h` (headline) | serif 600, **42 px**, line-height 1.42, `letter-spacing .01em`; slides override the size (35 / 34 / 38 / 32 / 30 / 25) |
+| `.sub` | `margin-top 18`, 18 px, line-height 1.9, ink2 |
+| `.nick` | `inline-block; padding 0 .12em; border-bottom 2px solid` currentColor at 35 % — wraps the substituted nickname inside her words (vertical text: `border-left 2px rgba(255,255,255,.5)`) |
+
+### A.5 Progress segments — `segs()`
+- Position: absolute, z 5, `top 22`, `left 40`, `right 40`; flex, `gap 6`.
+- Segment: `flex 1`, height 3, radius 3, colour `rgba(41,51,69,.14)`; done (`.on`) the same at .5;
+  current (`.cur`) sky500.
+- On `.dark` slides: `rgba(255,255,255,.28)` / `.75` / `#fff`.
+- Prototype always draws 12; the app draws **one per slide after the cover** (spec §3), none on the cover.
+- The current segment fills over the slide's own duration (today's `Segment` transition), not a step.
+
+### A.6 Cover play button (`.go`)
+`margin-top 34`; pill; padding `15px 30px`; bg sky700; white; 17 px; weight 500;
+`letter-spacing .06em`; inline-flex `gap 12`. Text 「▶ 開始回顧」. Hint after it: `margin-left 16`,
+ink3, 14 px, 「約 2 分鐘 ・ 可隨時暫停」. This is the **one primary action** → group gradient /
+`Button variant="primary"` look, sized up (§D).
+
+### A.7 Background variants
+| Variant | CSS | Used by |
+|---|---|---|
+| `warm` | `radial-gradient(900px 600px at 100% 0%, sky100, transparent 60%), radial-gradient(700px 500px at 0% 100%, #fff0dc, transparent 60%), paper` | first_words, year_map, reminders, for_you, stars |
+| plain | paper | cover, months |
+| `name` (you) | `radial-gradient(800px 520px at 0% 0%, #ffeef4, transparent 60%), radial-gradient(900px 600px at 100% 100%, sky100, transparent 62%), paper` | you |
+| `day` | see her_day | her_day |
+| `dark` voice | see voice | voice |
+| `letter` tan | `linear-gradient(135deg, #f3e7d3, #ead9bf)` | letter |
+| `one` | `#111` under the photo | sentence |
+`.dark` sets text white and the dark segment colours.
+
+---
+
+## B. Slides
+
+Common to every slide: R2 has `face: null` on every photo, so the face-aware branches of `objpos`
+/ `hero_layout` always take their fallback (`object-position: 50% 25%` unless a slide says
+otherwise; sentence never flips). Implement `objpos(photo, boxW, boxH, fx, fy)` now so R3 only
+has to fill `face`:
+
+```
+objpos: if photo.face is null → "50% 25%"
+  s = max(boxW / w, boxH / h); scaled = (w·s, h·s)
+  cx, cy = face centre in px (scaled); ox = cx − fx·boxW; oy = cy − fy·boxH
+  px = clamp(0..100, ox / (scaledW − boxW) · 100); same for py   (0 when no overflow)
+```
+`w` / `h` may be null → treat as `face` null. `is_land(photo) = w ≥ h × 1.15`.
+
+Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
+- `dlen(s)` = display width: ASCII 0.55, U+FE0F / U+200D / U+1F3FB–1F3FF 0, `%%%` = dlen(nickname), else 1.
+- `md(date)` = `{M} 月 {D} 日` (spaces); `clock(min)` = `{(min//60)%24}:{min%60 padded 2}`;
+  `dur(s)` = `{m} 分 {ss padded 2} 秒`. These become locale functions (§E), zh-TW shape shown.
+
+### B.0 cover (`f0`, `.cover`)
+1. **Composition.** Grid `560px | 1fr`, full height.
+   - Photo column 560 × 800: `img` cover, `objpos(cover, 560, 800, .5, .4)` (→ `50% 25%` in R2);
+     `::after` gradient 90deg transparent 70 % → paper at .9, 100 % (fades into the text column).
+   - Optional video (R3; `cover.video` is always null in R2): muted, loop, autoplay over the photo,
+     opacity 0 → 1 on `playing` (.6 s); loops `[a, b]`, b = a + min(run, 6). Badge `.live`
+     left 18 / bottom 18, 12 px, white on `rgba(20,27,51,.55)`, pill, padding `5px 12px`.
+   - Text column `.tx` padding `92px 64px 0 40px`.
+   - Film strip `.film`: absolute left 40, right 48, bottom 44; flex gap 8; each figure `flex 1`,
+     `max-width 100`; img aspect `1 / 1.18`, radius 6, small shadow; odd `rotate(-1.2deg)`, even
+     `rotate(1deg) translateY(3px)`; figcaption 11 px ink3 `letter-spacing .1em` `margin-top 6`.
+     12 thumbs ≈ 45 × 54; ≤ 5 thumbs reach the 100 px cap and sit left-aligned.
+2. **Typography.** eyebrow; `.yr` serif 300, **132 px**, lh 1, `letter-spacing -.02em`, sky700;
+   `.t` margin-top 22, serif 600, **46 px**, lh 1.4; `.m` margin-top 18, ink2, 17 px, lh 1.9.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.cover.eyebrow` | `{{group}} ・ MEMORIES` | always |
+   | `recap.cover.year` | `{{year}}` (no text; numeral only) | — |
+   | `recap.cover.title` | `和 {{name}}<br>走過的這一年` (line break before 走) | always |
+   | `recap.cover.period` | `{{start}} — {{end}} ・ {{days}} 天` | not subscribed gap absent |
+   | `recap.cover.periodSubscribed` | `{{start}} — {{end}} ・ 訂閱 {{days}} 天` | `off` non-empty |
+   | `recap.cover.tailEnded` | `這是到 {{end}} 為止，你們一起走過的日子。` | `period.ended` |
+   | `recap.cover.tailOngoing` | `到 12 月 31 日的晚安為止，這份回顧還會繼續長大。` | not ended |
+   | `recap.cover.play` | `開始回顧` (▶ is the icon) | — |
+   | `recap.cover.hint` | `約 2 分鐘 ・ 可隨時暫停` | — |
+   | `recap.cover.live` | `你收藏的影片` (▶ icon) | video shown (R3) |
+   | `recap.cover.filmMonth` | `{{month}}月` | each film figure |
+   Line breaks: put `\n` in the string and render with `whitespace-pre-line`; never `<br>` HTML.
+4. **Data.** `year`; `member.name`; `period.start/end/ended/days_subscribed`; `cover.photo`
+   (nullable), `cover.video` (null), `cover.film[{month, photo}]`.
+   **Gaps.**
+   - Group name: not in payload → derive from the service id with `getServiceDisplayName(id)`
+     (`data/services.ts`); the member's service is known to the page. No backend change.
+   - Elapsed days: prototype prints `elapsed` (days from start to end/today) and prefixes 訂閱 when
+     there are unsubscribed days. Use `period.days_subscribed` always and choose the 訂閱 variant
+     when `year_map.off.length > 0`. Recommend: keep this; no backend field.
+5. **States / motion.** Spec §3: the cover **does not auto-advance**, has **no progress bar**, and
+   waits for ▶ (button, Space or →). Enter: text column `reveal` stagger (eyebrow → year → title →
+   meta → button), film figures fade up 60 ms apart; reduced motion = static.
+6. **Thin data.** `cover.photo` null → photo column shows a group-tinted panel (`bg-accent-subtle`
+   + `Atmosphere`-like orbs) — do not collapse the grid. `film` empty → strip omitted. One-film
+   item still renders at 100 px.
+
+### B.1 first_words (`f1`, `.first.warm`)
+1. **Composition.** Left block `.l` left 72, top 118, width 500. Right block `.r` left 610,
+   right 64, top 0, bottom 0, flex column, centred (vertically), items start.
+   - `.who` (avatar 54 px + member name, 15 px ink2, gap 14, margin-bottom 18).
+   - `.bubble`: white, radius `30 30 30 8` (tail bottom-left), padding `30px 38px`,
+     shadow `0 2px 4px rgba(41,51,69,.06), 0 30px 50px -24px rgba(13,60,100,.45)`,
+     `max-width 600`, `font-reading`, lh 1.75, weight 500, `white-space: pre-wrap`.
+   - `time` under the bubble: sans 13 px, `letter-spacing .14em`, ink3, margin-top 12.
+2. **Typography.** eyebrow; `.date` serif 300, **84 px**, lh 1.05, sky700, margin `22px 0 20px`,
+   nowrap; its `small` (time) 30 px, margin-left 16, ink3. `.h` **35 px**. `.sub` default.
+   Bubble font size by code-point length n of the (nickname-substituted) text:
+   **46** if n ≤ 12, **37** if ≤ 30, **29** if ≤ 56, else **23** (→ `text-recap-fit-1..4`).
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.firstWords.eyebrow` | `序 ・ 第一句` | |
+   | `recap.firstWords.date` | `{{month}} 月 {{day}} 日` + small `{{time}}` | |
+   | `recap.firstWords.titleNewYear` | `{{year}} 年，\n她對你說的第一句話。` | `new_year` |
+   | `recap.firstWords.title` | `這一年，\n你收到她的第一句話。` | otherwise |
+   | `recap.firstWords.sub` | `從這一句開始，到 {{end}}，\n她一共傳了 {{count}} 則。` | count formatted with grouping |
+   | `recap.firstWords.stamp` | `{{month}}/{{day}}　{{time}}` (full-width space) | under bubble |
+4. **Data.** `first_words.text` (already clipped to 84 chars / 4 lines with …), `.date`, `.time`
+   ("H:MM", JST), `.new_year`; `period.end`; `member.avatar_url`, `member.name`.
+   **Gaps.** No per-slide count → use `period.messages` (same number the prototype used).
+   `avatar_url` null in fixture → `Avatar` primitive's initial fallback.
+5. **States / motion.** Default 8 s. Bubble scales in from its tail corner (`transform-origin:
+   bottom left`, 0.96 → 1, glide); date counts nothing (no count-up). Reduced motion static.
+6. **Thin data.** Slide absent when no self-written text. Very short text (n ≤ 12) at 46 px is
+   intended; the bubble shrink-wraps.
+
+### B.2 her_day (`f2`, `.day`)
+1. **Composition.** Background: `linear-gradient(180deg, rgba(255,255,255,.28) 0%, transparent 45%)`
+   over the day sky `linear-gradient(90deg, #ffe3c4 0%, #d9eefb 14%, #bfe2f8 40%, #d3c8ee 56%,
+   #8d8fd0 66%, #3c4680 78%, #141b33 100%)` (→ `bg-recap-day-sky`; global, not group-coloured — it is
+   the time of day).
+   - Head: left 72, top 84, width 620.
+   - Chart: left 72, right 72, bottom 64, height 290; flex, `align-items: end`, gap 10; **24
+     columns in order 5 … 23, 0 … 4** (label shows `24` for hour 0, plain number otherwise).
+     Bar height = `max(3, round(hours[h] / hours[peak] × 250))`. Bar: radius `10 10 4 4`,
+     `rgba(255,255,255,.55)`, inset ring `0 0 0 1px rgba(255,255,255,.6)`. Marked bars (each
+     phrase hour and the peak, only if non-zero): `#fff` + shadow `0 10px 30px -6px rgba(20,27,51,.45)`.
+     Labels 11 px, margin-top 10: columns 1–15 `rgba(41,51,69,.6)`, columns 16–24 `rgba(255,255,255,.78)`
+     (the sky turns dark from 21:00).
+   - Phrase cards `.says`: right 64, top 74, flex column, `align-items: end`, gap 14. `.say` paper,
+     radius 16, padding `14px 20px 15px`, shadow `0 1px 2px rgba(0,0,0,.08), 0 16px 30px -12px
+     rgba(20,27,51,.5)`, no tail. Inside: `time` `{{hour}}:00` 12 px, `.14em`, sky700, weight 600;
+     `p` her phrase `font-reading` 22 px weight 600 nowrap; `u` 13 px sans ink3 margin-left 10.
+2. **Typography.** `.h` 42 px default, margin-top 16; `.sub` **16.5 px**, lines joined by `\n`.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.herDay.eyebrow` | `第一章 ・ 她的一天` | |
+   | `recap.herDay.title` | `{{hour}}，\n是她最常出現的時間。` | hour = hourLabel(peak) |
+   | `recap.herDay.hour.midnight` | `深夜 12 點` | h = 0 |
+   | `recap.herDay.hour.lateNight` | `深夜 {{h}} 點` | 1–4 |
+   | `recap.herDay.hour.morning` | `早上 {{h}} 點` | 5–11 |
+   | `recap.herDay.hour.noon` | `中午 12 點` | 12 |
+   | `recap.herDay.hour.afternoon` | `下午 {{h}} 點` (h − 12) | 13–17 |
+   | `recap.herDay.hour.evening` | `晚上 {{h}} 點` (h − 12) | ≥ 18 |
+   | `recap.herDay.range` | `她的一天，通常從 {{first}} 的第一則開始，到 {{last}} 的最後一則結束。` | `last_median_min − first_median_min ≥ 90` |
+   | `recap.herDay.around` | `她通常在 {{first}} 左右出現。` | otherwise |
+   | `recap.herDay.greetLead` | `這一年，她對你說了` + parts joined `、` + `。` | any greeting ≥ 10 |
+   | `recap.herDay.greetMorning` | `早安 {{count}} 天` | `ohayo_days ≥ 10` |
+   | `recap.herDay.greetNight` | `晚安 {{count}} 天` | `oyasumi_days ≥ 10` |
+   | `recap.herDay.mataAshita` | `有 {{count}} 個晚上，她說了「また明日」。` | `mata_ashita_days ≥ 30` |
+   | `recap.herDay.noPhrase` | `她沒有固定的招呼語，每天說的都不一樣。` | `phrases` empty |
+   | `recap.herDay.phraseCount` | `× {{count}} 次` | each card |
+   Build greetings with one key per combination rather than string concatenation, so other
+   locales can reorder: `greetBoth` `這一年，她對你說了早安 {{morning}} 天、晚安 {{night}} 天。`,
+   `greetMorningOnly`, `greetNightOnly` (recommended over the concat form above).
+   「また明日」 is her language — keep it inside the string but wrap it with `lang="ja"` via
+   `<Trans>` or split the key.
+4. **Data.** `hours[24]`, `peak_hour`, `first_median_min`, `last_median_min` (**can exceed 1440**,
+   pre-05:00 counted +1440 — `clock` takes mod 24), `ohayo_days`, `oyasumi_days`,
+   `mata_ashita_days`, `phrases[{text, count, hour}]` (0–3, already ordered through the day).
+   **Gaps.** none blocking; `peak_hour` ties are resolved by the backend.
+5. **States / motion.** 8 s. Bars grow from 0 height in column order 5 → 4 (staggered 30 ms,
+   glide), then phrase cards drop in. Paused / still: final state. Reduced motion: static.
+6. **Thin data.** 0 phrases → no cards, the `noPhrase` sub line appears. A sparse histogram still
+   draws 24 columns (min height 3). Screenshot of a short-range member shows only `around` + night
+   greeting — valid.
+
+### B.3 year_map (`f3`, `.map.warm`)
+1. **Composition.**
+   - Head: left 72, right 72, top 62; flex `space-between`, `align-items: end`. Left: eyebrow +
+     `.h` **34 px** margin-top 10. Right `.foot`: 13.5 px ink3, right-aligned, lh 1.8.
+   - Body: left 72, right 72, top 160, bottom 22; flex column, centred, gap 24.
+   - Grid card: padding `24px 30px 14px`, `rgba(255,255,255,.72)`, 1 px paperLine border, radius 18.
+     Rows `width: fit-content`, centred. Row: flex, gap 8, margin-bottom 8; month label `{{m}}月`
+     width 34, 12 px ink3, right-aligned, margin-right 8. **31 cells per row**, 19 px circles; when
+     ≤ 8 rows (`.big`) cells 24 px and gap 9.
+   - Cell states:
+     | State | Look |
+     |---|---|
+     | level 1–4 (`n < q0`, `< q1`, `< q2`, else) | sky200 / sky300 / sky500 / sky700 fill |
+     | day does not exist (29–31) | `visibility: hidden` (keeps the column) |
+     | before start / after end when ended | empty (no fill, no border) |
+     | future (not ended, after end) | 1.5 px dotted `#c5d0e3` |
+     | no message | white fill, 1.5 px `#c9d3e4` |
+     | not subscribed (`off`) | `repeating-linear-gradient(135deg, #d3dbe8 0 2px, transparent 2px 5px)` |
+     | pinned | ink fill, ring `0 0 0 3px paper, 0 0 0 4.5px ink`, number inside 11.5 px bold white |
+     | ★ day | ★ `::after` top −10, right −7, 12 px, star colour (combines with any fill) |
+   - Legend (inside card, margin-top 10, flex space-between, 12.5 px ink3); items with an 11 px
+     sample dot, `margin-left 14`.
+   - Pin cards: grid `repeat(max(n, 3), 1fr)`, gap 14 (so 1–2 pins leave empty thirds, as in the
+     screenshot). Card `rgba(255,255,255,.82)`, paperLine border, radius 14, padding `13px 16px 12px`.
+     `.t` 12.5 px ink3 with a 20 px ink number disc + `md(date)`; `em` label 15.5 px weight 600
+     margin-top 6; `p` quote `font-reading` 14.5 px lh 1.65 ink2, `line-clamp-3`.
+2. **Typography.** As above; nothing fitted.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.yearMap.eyebrow` | `第一章 ・ 這一年` | |
+   | `recap.yearMap.title` | `這一年裡，有幾天特別不一樣。` | |
+   | `recap.yearMap.foot` | `{{days}} 天裡，有 {{present}} 天收到她的訊息\n一共 {{count}} 則` | no off days |
+   | `recap.yearMap.footSubscribed` | `訂閱的 {{days}} 天裡，有 {{present}} 天收到她的訊息\n一共 {{count}} 則` | `off` non-empty |
+   | `recap.yearMap.month` | `{{month}}月` | row label |
+   | `recap.yearMap.legend` | `一格一天 ・ 顏色越深，那天她說得越多` | |
+   | `recap.yearMap.legendNone` | `沒有收到訊息` | present < days |
+   | `recap.yearMap.legendOff` | `沒有訂閱` | off non-empty |
+   | `recap.yearMap.legendStar` | `你收藏的日子` (★ glyph drawn as icon) | star_days non-empty |
+   | `recap.yearMap.legendFuture` | `還沒到` | not ended and end < Dec 31 |
+   | `recap.yearMap.pin.topDay` | `話最多的一天（{{count}} 則）` | kind `top_day` |
+   | `recap.yearMap.pin.birthday` | `她的生日` | `birthday` |
+   | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
+   | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
+   | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
+   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。隔天成員們的第一則，是在問大家平不平安。` | `quiet` quote (narration, not `lang="ja"`) |
+   | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
+   | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
+   | `recap.yearMap.pin.join` | `・` | several kinds on one date |
+4. **Data.** `month_from`, `month_to`, `counts{date: n}`, `quartiles[3]`, `off[date]`,
+   `star_days[date]`, `pins[{date, kind, quote|null, n?, chars?, time?}]` (several pins may share a
+   date → merge into one card, labels joined, first non-null quote); `period.*`.
+   **Gaps.** Quiet quote is UI copy (key above). `present` = `period.days_with_messages`;
+   `days` = `period.days_subscribed`; count = `period.messages`. Pin `chars` is the backend count of
+   the raw text (`%%%` = 3) — the 1.0 code shows `letterCharCount` after substitution; recommend
+   the same substitution-aware count on both year_map and letter so they agree (§E).
+5. **States / motion.** 8 s. Cells fade in row by row (40 ms per row), then pin rings pop and pin
+   cards rise. Reduced motion static.
+6. **Thin data.** Few months → `.big` cells. No pins → pin row omitted, grid centres. One pin →
+   one card in a 3-column grid (left-aligned).
+
+### B.4 months (`f3b`, `.months`, plain paper)
+1. **Composition (grid state).** Padding `60px 56px 36px`, flex column. eyebrow; `.h` serif
+   **30 px** weight 600 margin-top 10. `.mgrid` margin-top 22, `flex 1`, `align-content: center`,
+   gap 14, columns = 6 when > 6 cells, else cell count (5 cells → one row of 5).
+   - Figure: `img` / `.noph` aspect `1 / 1.18`, cover, radius 8, bg sky100, shadow
+     `0 1px 2px rgba(0,0,0,.06), 0 10px 20px -12px rgba(41,51,69,.35)`; `object-position 50% 25%`.
+   - `::before` top scrim height 64, `linear-gradient(180deg, rgba(20,27,43,.46), transparent)`.
+   - Month numeral `b` left 10, top 6, serif 400 26 px white, text-shadow `0 1px 8px rgba(0,0,0,.5)`;
+     `small` 「月」 12 px.
+   - `figcaption` her line: margin-top 8, `font-reading` 12.5 px, lh 1.55, height 3.1em (2 lines),
+     overflow hidden.
+   **Playing state (spec §3, not in prototype — new design):** one month full-stage: photo left
+   (560 × 800 like the cover, or centred 4:5 card 440 × 520 on paper), big month numeral (serif 300,
+   132 px token reused), her line in `font-reading` 29 px; a 12-thumb strip at bottom (cover film
+   geometry: left 40, right 48, bottom 44, thumbs ≤ 100 px) with past months full opacity, the
+   current one ringed in accent-strong, future at 40 %. Strip shows only months present in `cells`.
+2. **Typography.** Fixed sizes above.
+3. **Strings.** `recap.months.eyebrow` `第一章 ・ 十二個月`; `recap.months.title`
+   `一個月一個月地，再走一次。`; `recap.months.month` numeral + `月` (render `{{month}}` big and
+   the 月 suffix small — two keys `recap.months.monthSuffix` `月`, since ja/en differ).
+4. **Data.** `cells[{month, photo|null, line: Sentence|null}]` (`line.text` → `lang="ja"`,
+   nickname substituted). **Gaps.** none; null photo → `.noph` pastel tile (`bg-accent-subtle`
+   in the screenshots reads as group-100; see §D.2 tint token).
+5. **States / motion.** Duration `1500 × cells.length + 2000` ms. While playing: crossfade one
+   month every 1.5 s, final 2 s shows the grid. Paused, `still`, stepped to by key/click, or
+   reduced motion → the grid at once. Needs a `paused`-aware internal clock synchronised to the
+   player (see §C.2: pass `elapsedMs` or derive from `paused` + mount time with the same
+   held-reveal technique).
+6. **Thin data.** Shown only with ≥ 4 cells and ≥ 3 lines. 4 cells → one row of 4 (figures grow;
+   cap figure width at 180 so it does not become huge — prototype grows; keep a `max-w` of 180).
+
+### B.5 you (`f4`, `.name`)
+1. **Composition.** Bg `name` (A.7). `.l` left 72, top 96, width 470. Bubbles `.asks` left 570,
+   right 56, top 86, bottom 60; flex column, centred, gap 15. Bubble `.ask`: white, 1.5 px sky300
+   border, radius `20 20 20 6`, padding `14px 22px 16px`, shadow `0 12px 26px -14px
+   rgba(13,122,171,.45)` (→ accent-tinted `shadow-recap-ask` using `color-mix` on `--ds-accent-strong`),
+   `max-width 600`. Odd (1st, 3rd…) `align-self: start; rotate(-1deg)`, even `align-self: end;
+   rotate(1deg)`; every 3rd also `margin-left 44`. `time` `{{m}}/{{d}}` 11.5 px ink3 `.1em`; `p`
+   `font-reading` 22 px weight 500 lh 1.5 margin-top 3. `only` bubble (kind = only-name): dashed border.
+   Topic pills `.cats` margin-top 34, gap 8, wrap: 13.5 px, padding `7px 15px`, pill, border
+   `#c5d0e3`, ink2, bg `rgba(255,255,255,.6)`; first `.on` = sky700 fill + white. Each pill
+   `{icon} {label} {n}`.
+2. **Typography.** `.call` (the big form): `font-reading` 600, sky700, margin `26px 0 18px`, nowrap,
+   lh 1.2, **font size = max(40, min(78, floor(430 / bigLen)))** where `bigLen = dlen(form)+2`
+   (one form, brackets), `+4` total for two forms (`dlen(A)+dlen(B)+4`), `+5` for a shift
+   (`dlen(A)+dlen(B)+5`, arrow). Nickname `%%%` inside a form expands with `.nick`. `.h` **32 px**.
+   `.sub b` ink, weight 600.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.you.eyebrow` | `第二章 ・ 你` | |
+   | `recap.you.call.one` | `「{{form}}」` | nickname, pronoun |
+   | `recap.you.call.two` | `「{{a}}」「{{b}}」` | two |
+   | `recap.you.call.shift` | `「{{a}}」→「{{b}}」` | shift (arrow as `ArrowRight` icon or glyph) |
+   | `recap.you.titleHonorific` | `她總是這樣叫你，{{count}} 次。` | nickname, form ends with さん/様 |
+   | `recap.you.titleNickname` | `她這樣叫你，{{count}} 次。` | nickname, form ≠ bare `%%%` |
+   | `recap.you.titleName` | `她直接叫你的名字，{{count}} 次。` | nickname, form = `%%%` |
+   | `recap.you.titleShift` | `年初，她叫你「{{a}}」。\n{{month}} 月以後，變成「{{b}}」。` | shift |
+   | `recap.you.titleTwoNone` | `她不叫暱稱。\n她叫你「{{a}}」，也叫你「{{b}}」。` | two, `nickname_count == 0` |
+   | `recap.you.titleTwoRare` | `她很少叫暱稱。\n她叫你「{{a}}」，也叫你「{{b}}」。` | two, > 0 |
+   | `recap.you.titlePronounNone` | `她不叫暱稱。\n她叫你「{{a}}」。` | pronoun, 0 |
+   | `recap.you.titlePronounRare` | `她很少叫暱稱。\n她叫你「{{a}}」。` | pronoun, > 0 |
+   | `recap.you.asks` | `其中 <b>{{count}} 次</b>，是在問你的事。` | `asks` not null |
+   | `recap.you.subNickname` | `這些，是她對你說過的話。` | no asks, nickname mode |
+   | `recap.you.subSentences` | `這一年，她對你說了 {{count}} 句話。` | no asks, other modes (`you_sentences`) |
+   | `recap.you.onlyName` | `還有 <b>{{count}} 次</b>，她只是叫了你的名字。` | `only_name` not null |
+   | `recap.you.topic.eat` | `吃了什麼` | |
+   | `recap.you.topic.doing` | `在做什麼` | |
+   | `recap.you.topic.sleep` | `睡了沒、醒了沒` | |
+   | `recap.you.topic.like` | `喜歡哪一個` | |
+   | `recap.you.topic.watch` | `看了沒、聽了沒` | |
+   | `recap.you.topic.day` | `今天過得好嗎` | |
+   | `recap.you.stamp` | `{{month}}/{{day}}` | bubble time |
+   `<b>` via `Trans` components (`{ b: <b className="text-primary font-semibold" /> }`).
+   The forms inside 「」 are her words → wrap the `{{form}}` span `lang="ja"`.
+4. **Data.** `mode` (`nickname|pronoun|two|shift`), `forms[]`, `shift_month`, `nickname_count`,
+   `you_sentences`, `asks {n, topics[{key, n}]}|null` (topics empty when < 2 → no pills),
+   `only_name {n, text, date}|null`, `bubbles[{text, date, kind}]` (≤ 6, date order; `kind` is
+   `ask`, `note`, or a form string). **Gaps.** `forms[0]` in nickname mode may be `%%%` + suffix
+   (ねぇ / さん…) → substitute then measure `dlen`. Which bubble is the only-name one: `kind` does
+   not say it; recommend backend adds `kind: "only_name"` for the example from `only_name`, or the
+   frontend matches `only_name.text + date` (fragile). The `{{month}}` of a shift is `shift_month`
+   (number). "counts are not headlines" (§15) is contradicted by the nickname titles — the owner
+   approved these previews, keep as is.
+5. **States / motion.** 8 s. Call text reveals first, bubbles pop in one by one (120 ms) in their
+   rotated positions. Pills static (they are labels, not buttons — no hover, not focusable).
+6. **Thin data.** ≥ 2 bubbles to show. With 2 bubbles the column centres them; no pills when < 2 topics;
+   asks null → sub line instead.
+
+### B.6 reminders (`f5`, `.care.warm`)
+1. **Composition.** `.l` left 72, top 118, width 400. `.cards4` left 500, right 60, top 84,
+   bottom 60; grid 2 columns `1fr`, auto rows `1fr`, gap 18. Card `.cc`: white, radius 20, padding
+   `22px 26px 20px`, shadow `0 2px 4px rgba(41,51,69,.05), 0 20px 36px -22px rgba(13,60,100,.4)`,
+   flex column. Head `.k`: 15 px ink2 weight 500, gap 10, icon 26 px (accent-strong stroke),
+   label, count `b` serif 400 30 px sky700 `margin-left: auto` + `small` 「次」 13 px sans ink3.
+   `p` her line: `font-reading` weight 500 lh 1.6 `margin-top: auto` padding-top 14; size **25**
+   if `dlen ≤ 17`, **22** if ≤ 30, else **19**. `time` 12 px ink3 `.1em` margin-top 8.
+2. **Typography.** `.h` **38 px** margin-top 20; `.sub` default.
+3. **Strings.**
+   | Key | zh-TW |
+   |---|---|
+   | `recap.reminders.eyebrow` | `第二章 ・ 叮嚀` |
+   | `recap.reminders.title` | `她提醒過你的事。` |
+   | `recap.reminders.sub` | `不是什麼大事。\n但她說了一次又一次。` |
+   | `recap.reminders.count` | `{{count}}` + small `次` (`recap.reminders.times` = `次`) |
+   | `recap.reminders.topic.umbrella` | `記得帶傘` |
+   | `recap.reminders.topic.water` | `多喝水` |
+   | `recap.reminders.topic.warm` | `穿暖一點，別感冒` |
+   | `recap.reminders.topic.monday` | `星期一替你打氣` |
+   | `recap.reminders.topic.easy` | `不要太勉強` |
+   | `recap.reminders.topic.sleep` | `早點睡，好好休息` |
+   | `recap.reminders.topic.health` | `保重身體` |
+   | `recap.reminders.topic.side` | `我站在你這邊` |
+   Date `md(date)`.
+4. **Data.** `cards[{topic, n, text, date}]` (3–4, ranked). **Gaps.** none.
+5. **States / motion.** 8 s. Cards deal in 1 → 4 (100 ms). Reduced motion static.
+6. **Thin data.** 3 cards → 2 × 2 grid with the bottom-right cell empty (rows stay `1fr`, as the
+   prototype). Recommend instead: 3 cards → the third spans both columns (`col-span-2`) so the
+   block stays balanced — owner decision (§E).
+
+### B.7 for_you (`f6`, `.gift.warm`)
+1. **Composition.** Head left 72, top 66 (eyebrow, `.h` **34 px**). `.gcards` left 72, right 72,
+   top 196, bottom 44; flex, centred both ways, gap 40. Card `.gc`: width 330, paper, padding
+   `13px 13px 16px`, shadow `0 1px 2px rgba(0,0,0,.08), 0 24px 40px -18px rgba(41,51,69,.5)`
+   (stronger `memories-polaroid`), flex column. Rotation: 1st `-2deg`; 2nd `translateY(10px)
+   rotate(.8deg)`; 3rd `2deg`. `img` 304 × 380 cover, `objpos(304, 380, .5, .4)`. `p` caption
+   `font-reading` 16.5 px lh 1.65 margin-top 12 `white-space: pre-line` `line-clamp-3`. `time`
+   `margin-top: auto`, 11.5 px ink3 `.12em`.
+2. **Strings.** `recap.forYou.eyebrow` `第二章 ・ 給你的照片`; `recap.forYou.title`
+   `有些照片，她說是給你的。`; date `md`.
+3. **Data.** `items[{photo, caption, date}]` (≤ 3), `total` (unused on the slide; keep for poster).
+   **Gaps.** none.
+4. **States / motion.** 8 s. Cards drop with their rotation (fan-in from the centre, existing
+   `fan-in` animation is a precedent). Images: `MemoryThumb large` style loading; broken image →
+   paper with `ImageOff` icon.
+5. **Thin data.** 2 items → centred pair (screenshot); rotations of cards 1 and 2 only.
+
+### B.8 voice (`f7`, `.voice.dark`)
+1. **Composition.** Bg `radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, sky500 60%,
+   transparent), transparent 70%), linear-gradient(160deg, #18203c, #0b1022)` (→
+   `bg-recap-night` group-scoped). `.l` left 72, top 118, width 520. Call card `.callc` left 690,
+   right 90, top 92, bottom 70; flex column centred.
+   - `.ring` 270 × 270 containing the 190 px avatar (ring `0 0 0 4px rgba(255,255,255,.85), 0 24px
+     50px -10px rgba(0,0,0,.6)`); `::before`/`::after` 1.5 px `rgba(255,255,255,.35)` circles,
+     animation `ring` 2.6 s ease-out infinite (2nd delayed 1.3 s): scale .72 / opacity .9 →
+     scale 1.12 / opacity 0.
+   - `.nm` member name serif 30 px weight 600 margin-top 16. `.st` 14 px `.16em` opacity .8.
+   - Buttons margin-top 26, gap 72, each 72 × 72 circle: decline (✕, danger) left, answer (☎,
+     success) right with `pulse` 1.8 s (box-shadow spread 0 → 18 px, fading). Answer toggles play
+     / pause (`Phone` ↔ `Pause` icon); decline stops and resets.
+   - `.hint` 13 px opacity .75 under the buttons.
+2. **Typography.** Eyebrow colour sky200 (on dark). `.big` serif 300 **170 px** `letter-spacing
+   -.03em` margin `18px 0 14px -6px`; `small` 「分鐘」 30 px opacity .8. `.h` **34 px**. `.sub`
+   `rgba(255,255,255,.78)`.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.voice.eyebrow` | `第二章 ・ 聲音` | |
+   | `recap.voice.minutes` | `{{minutes}}` + small `分鐘` (`recap.voice.minutesUnit`) | |
+   | `recap.voice.title` | `這一年，她打給你 {{count}} 次。` | |
+   | `recap.voice.night` | `其中 {{count}} 次，是在晚上 10 點以後。` | `night_count ≥ 3` (backend sends 0 otherwise) |
+   | `recap.voice.longest` | `最長的一通：{{date}}，{{duration}}。` | always |
+   | `recap.voice.status` | `來電 ・ {{date}} {{time}} ・ {{duration}}` | call card |
+   | `recap.voice.hintStar` | `按綠色的鍵，再接一次你收藏的那一通` | `pick.why == "star"` |
+   | `recap.voice.hintLongest` | `按綠色的鍵，再接一次最長的那一通` | `why == "longest"` |
+   | `recap.voice.answer` / `.pause` / `.decline` | aria labels: `接聽` / `暫停` / `掛斷` (new wording) | |
+   The preview-only line 「（這個預覽頁真的會播放）」 is **dropped**.
+4. **Data.** `count`, `minutes`, `night_count`, `longest{date, seconds}`, `pick{message{id,
+   member_path, media_url, date, seconds}, why}`. **Gaps.** `pick.message.date` is a day only —
+   no time of day for `.st`. Recommend: backend adds `pick.message.time` ("H:MM" JST, like
+   `first_words.time`); until then use `recap.voice.statusNoTime` `來電 ・ {{date}} ・ {{duration}}`.
+   Avatar: `member.avatar_url` (null → `Avatar` initial at 190 px — needs a `recap` size or
+   `className` size override; `AvatarSize` has no 190).
+5. **States / motion.** Spec §3: 8 s **unless** the fan presses answer, then the slide waits for
+   the audio (`waitsForMedia`) and advances on `onMediaEnd`. Reuse `S06Voice` mechanics:
+   `createAudioElement`, `useVoicePlayback` claim/release (new key `recap|voice`), `logRecapPlay`
+   `voice_start` / `voice_clip` / `voice_end` (`preempted`) / `voice_error`; buttons are
+   `pointer-events-auto` above the zones, disabled while the player is paused; pressing answer
+   pauses the auto-advance timer. No media URL → answer disabled with `disabledReason`, slide
+   plays its 8 s. Rings and pulse stop under reduced motion and when paused (`playState`).
+6. **Thin data.** Shown only with ≥ 5 voice and ≥ 300 s. `night_count` 0 → line omitted.
+
+### B.9 letter (`f8`, `.letter`)
+**Mode `letter`.**
+1. **Composition.** Bg tan `linear-gradient(135deg, #f3e7d3, #ead9bf)` (→ `bg-recap-letter`,
+   global — it is paper, like `memories.sepia`). `.l` left 60, top 96, width 300. Polaroid `.pol`
+   left 78, bottom 54, width 190, padding `9px 9px 34px`, paper, `rotate(-4deg)`, polaroid shadow
+   `0 1px 2px rgba(0,0,0,.08), 0 14px 26px -10px rgba(0,0,0,.35)`; img aspect `1 / 1.05`; caption
+   11 px ink3. Sheet `.sheet` left 372, right 48, top 58, bottom 36; paper, radius 4, padding
+   `36px 44px 24px`, shadow `0 1px 2px rgba(0,0,0,.08), 0 26px 44px -20px rgba(80,56,24,.5)`;
+   2 columns, `column-gap 48`, `column-rule 1px` paperLine; `font-reading`, lh 1.8, colour
+   `#33302b`, `white-space: pre-wrap`. `.single` (one column): left 520, right 170. `.bal`:
+   `column-fill: balance`. Highlights `mark`: `linear-gradient(transparent 58%, #ffe08a 58% 94%,
+   transparent 94%)` (→ `bg-recap-highlight`, uses `memories.note`-like yellow) + weight 600. ★ on
+   sheet (favourited): top 14, right 20, 20 px star colour.
+2. **Typography / fitting (port exactly).**
+   ```
+   estLines(fs, width): cpl = max(8, floor(width / fs))
+       Σ over text.split("\n"): line empty ? 1 : ceil(dlen(line) / cpl)
+   rows(fs) = floor(640 / (fs × 1.8))
+   single column: first fs in [16.5, 15.5, 14.5] with estLines(fs, 500) ≤ rows(fs) − 1
+   else two balanced columns: first fs in [15.5, 14.5, 14, 13.2, 12.6, 12]
+        with estLines(fs, 360) ≤ 2 × rows(fs) − 3; none → 12
+   ```
+   Measure on the nickname-substituted text. Sizes → `text-recap-letter-1..9` tokens (§D.2).
+   `.date` serif 300 **60 px** lh 1.1 ink; `.h` **25 px** lh 1.6; `.sub` 15.5 px.
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.letter.eyebrow` | `第三章 ・ 真心話` | both modes (colour `#8a6a3c` → sepia token) |
+   | `recap.letter.title` | `那一天，她寫了\n一封 {{chars}} 個字的信。` | letter |
+   | `recap.letter.starred` | `你為這封信點了 ★。` | `favorited` |
+   | `recap.letter.polaroid` | `{{year}} ・ {{month}} 月` | photo present |
+   | `recap.letter.notesTitle` | `她不寫長信。\n但這幾句，\n是對你說的。` | notes |
+4. **Data.** `{mode:'letter', text, date, chars, highlights[[start,end]], favorited, photo|null}`.
+   **Gaps.**
+   - `highlights` offsets are **Python code-point offsets into the shortened text before nickname
+     substitution**. JS strings are UTF-16: split with `Array.from(text)`, cut at code-point
+     indices, then substitute `%%%` inside each piece. Recommend keeping code points (documented) —
+     no backend change.
+   - Polaroid caption month: from `photo.date` (not the letter date; the photo can be from another
+     month).
+   - `chars` = backend count (raw); show substitution-aware count (see year_map gap).
+   - （中略） is already inserted by the backend; render it as ink3, not highlighted.
+5. **States / motion.** Spec §3: **14 s**. Sheet fades up, highlights draw left → right after 1 s
+   (background-size animation), polaroid drops last. Reduced motion: final.
+6. **Thin data.** `photo` null → no polaroid; the `.l` column keeps its place.
+
+**Mode `notes`.** `.notes` left 392, right 56, top 96, bottom 60; flex column centred, gap 26.
+`.note` paper, padding `26px 34px`, shadow `0 1px 2px rgba(0,0,0,.08), 0 18px 30px -16px
+rgba(80,56,24,.5)`, `font-reading` 25 px weight 600 lh 1.6, `max-width 640`; odd `align-self:
+start; rotate(-1.2deg)`, even `align-self: end; rotate(1deg)`. `time` sans 12 px `.14em` ink3
+margin-bottom 6, `md(date)`. `.h` margin-top 22. Data `{mode:'notes', notes[{text, date}]}` (2–3).
+Duration: default 8 s (spec gives 14 s to `letter` as a key — recommend 14 s for the letter mode
+only, 8 s for notes; §E).
+
+### B.10 stars (`f9`, `.favs.warm`)
+1. **Composition.** `.l` left 72, top 118, width 420. `.fgrid` left 520, right 56, top 70, bottom
+   56; 3 columns, rows `1fr`, gap 16. Tile: paper, padding 8, shadow `0 1px 2px rgba(0,0,0,.08),
+   0 16px 28px -14px rgba(41,51,69,.5)`; odd `rotate(-1.4deg)`, even `rotate(1.2deg)`; ★ top 10,
+   right 14, 18 px. Photo fills the tile (`object-fit cover`, `50% 25%`). Text tile `.txt`: padding
+   `18px 20px`, `font-reading` 15.5 px lh 1.7 `pre-wrap`, clipped.
+2. **Typography.** `.big` serif 300 **170 px** sky700 + `small` ★ 64 px star colour; `.h` **32 px**.
+3. **Strings.**
+   | Key | zh-TW |
+   |---|---|
+   | `recap.stars.eyebrow` | `第三章 ・ 你的 ★` |
+   | `recap.stars.title` | `這一年，你留下了\n{{count}} 個瞬間。` |
+   | `recap.stars.kind.picture` / `.video` / `.voice` / `.text` | `照片 {{count}}` / `影片 {{count}}` / `語音 {{count}}` / `文字 {{count}}` |
+   | `recap.stars.kindJoin` | ` ・ ` |
+   Kinds in that order, only those in `by_type`.
+4. **Data.** `total`, `by_type{picture, video, voice, text}`, `photos[Photo]`, `texts[{text, date}]`
+   (tiles = photos then texts, ≤ 6). **Gaps.** none.
+5. **States / motion.** 8 s; tiles fall in like the existing `star-fall` stagger.
+6. **Thin data.** ≥ 3 tiles: 3 → one row (rows `1fr` → one tall row; cap tile height with
+   `aspect-[4/5]` and centre vertically, else a 3-tile row becomes 674 px tall). 4–5 → 2 rows with
+   gaps at the end.
+
+### B.11 sentence (`f10`, `.one.dark`)
+1. **Composition — landscape hero** (`is_land(photo)`).
+   - bg `#111` (→ `bg-recap-black`), `img` fills 1280 × 800, `object-position
+     objpos(hero, 1280, 800, flip ? .66 : .34, .42)` (R2: `50% 25%`).
+   - `::after` scrim: `linear-gradient(90deg, transparent 38%, rgba(10,20,40,.62) 78%,
+     rgba(10,20,40,.78) 100%), linear-gradient(0deg, rgba(10,20,40,.5), transparent 30%)`.
+   - Vertical text `.v`: z 2, right 84, top 84, height 650, `writing-mode: vertical-rl`,
+     `font-reading` 600, white, lh 1.9, `letter-spacing .08em`, text-shadow `0 2px 18px
+     rgba(0,0,0,.45)`.
+   - Meta `.meta` left 56, bottom 44: `b` member name serif 600 26 px; `span` 14 px `.2em`
+     opacity .85 (date) — or `.times` 15 px in phrase mode.
+   - Chips `.act` left 56, top 56, flex gap 10: 13.5 px white, padding `9px 18px`, pill, border
+     `rgba(255,255,255,.55)`, `backdrop-filter: blur(6px)`, bg `rgba(255,255,255,.12)`; the ★
+     chip text `#ffe08a`.
+   - `flip` (face on the right → text left): text at left 84, scrim mirrored (270deg), meta and
+     chips at right 56. **R2: never flips.**
+   **Portrait hero:** `img.bg` the same photo full-bleed, `blur(40px) brightness(.62) saturate(1.2)`,
+   `scale(1.3)`; `img.fg` left 0, 600 × 800, `objpos(600, 800, .5, .4)`, mask
+   `linear-gradient(90deg, #000 78%, transparent)`; `::after` `linear-gradient(0deg,
+   rgba(10,20,40,.45), transparent 30%)`; text as landscape (right side); chips at **right 56,
+   bottom 40** (screenshot: top-left in landscape, bottom-right in portrait).
+2. **Typography — `vsplit` (port exactly; `recap/slides/vsplit.ts`).**
+   ```
+   normalise: "％％％" → "%%%"; collapse whitespace runs to one space; trim
+   tokens: "%%%" as one token, else single code points (Array.from)
+   tokW(t): "%%%" → dlen(nickname) (ASCII .55 else 1 per char)
+            U+FE0F, U+200D, U+1F3FB..1F3FF → 0; ASCII → .55; else 1
+   total = Σ tokW; ncols = total ≤ 9 ? 1 : ≤ 20 ? 2 : ≤ 34 ? 3 : ≤ 50 ? 4 : 5
+   target = total / ncols; cum[i] = Σ tokW(tok[0..i-1])
+   NO_BREAK_BEFORE = 、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，  + U+FE0F, U+200D
+   ok(i): false if tok[i] ∈ NO_BREAK_BEFORE or skin tone
+          false if tok[i−1] == U+200D or tok[i−1] ∈ 「『（([
+          false if tok[i−1], tok[i] both ASCII, neither " ", neither "%%%"
+   STRONG = 、。！？!?   PARTICLES = はがをにでともへてしや
+   last = 0; for k in 1..ncols−1:
+       want = k × target
+       best = argmax over i > last, ok(i), dev = |cum[i] − want| / target ≤ .45
+              of q = (3.5 if tok[i−1] ∈ STRONG else 1.6 if ∈ PARTICLES else 0) − 4·dev
+       if none: best = first i > last with ok(i) and cum[i] ≥ want; if none → skip this cut
+       if best ≤ last → skip; cut at best; last = best
+   lines = pieces joined, trimmed, empties dropped; widest = max dlen(line)
+   fontSize = max(24, min(46, floor(640 / (widest × 1.09)), floor(540 / (ncols × 1.85))))
+   ```
+   `tcy`: in vertical text wrap 1–2 digit numbers not adjacent to alphanumerics
+   (`(?<![0-9A-Za-z])([0-9]{1,2})(?![0-9A-Za-z])`) in a span with `[text-combine-upright:all]`.
+   Each line is a block; `%%%` renders as `.nick` (left border variant). Font size → one of the
+   `text-recap-vert-*` tokens (24…46 every 2 px, rounded down) or an inline `fontSize` (§D.4).
+3. **Strings.**
+   | Key | zh-TW | Condition |
+   |---|---|---|
+   | `recap.sentence.date` | `{{year}} . {{mm}} . {{dd}}` (two-digit month/day) | mode `sentence` with date |
+   | `recap.sentence.times` | `這一年，她對你說了 {{count}} 次` | phrase mode (`phrase_count`) |
+   | `recap.sentence.starred` | `你收藏的一句` (★ icon) | `sentence.favorited` and not phrase mode |
+   | `recap.sentence.another` | `換一句` (`RotateCw` icon) | always |
+   | `recap.sentence.anotherPhoto` | `換一張照片` | always |
+4. **Data.** `mode` (`sentence|phrase`), `sentence{text, date|null, message_id|null,
+   member_path|null, favorited}`, `phrase_count?`, `photo` (hero), `chosen_by_fan`; `member.name`.
+   **Gaps.** Chips are actions of the picker (R4, spec §8.3). Recommend: R2 renders the starred
+   chip as a static label and the two action chips **hidden** (or disabled with a
+   `disabledReason`) until R4 wires the pickers — owner decision (§E). `photo` w/h null → treat as
+   landscape.
+5. **States / motion.** 8 s. Photo slow push-in (scale 1.04 → 1 over the slide, `landing` ease),
+   columns reveal right → left (column-wise fade, 250 ms each). Paused / still / reduced: final.
+   Chips need `pointer-events-auto` and must sit above the zone buttons (z 30 layer, §C.2).
+6. **Thin data.** Shown only with a sentence and a hero photo. One-column text (≤ 9 widths) at 46 px.
+
+---
+
+## C. Stage and player
+
+### C.1 What the prototype cover does
+Static page per slide; the cover's ▶ is a link to the next frame. The video (if any) plays muted
+on loop; there is no timer and no progress bar on the cover. Each other frame draws `segs()` with
+12 segments. Nothing auto-advances in the prototype.
+
+### C.2 Delta: `RecapPlayer.tsx` / `slideRegistry.ts` → spec §3
+| Where (today) | Today | Change |
+|---|---|---|
+| `RecapPlayer.tsx` l.12 | `AUTO_ADVANCE_MS = 7000` | remove; `durationFor(key, data) → ms` from the registry (default 8000) |
+| l.199–215 timer, l.212 `setPausedAt`, l.254 `remaining` | use `AUTO_ADVANCE_MS` | use the current slide's duration |
+| l.115 filter, l.141–143 skip logs | v1 keys | v7 keys; `not_built` stays for unknown keys |
+| l.161 `go`, l.222–237 keys | any slide | on index 0 (`cover`) no timer; Space / → / ▶ button = `go(1)`; ← no-op |
+| l.259–260 wrapper `p-6` | | keep `Atmosphere`; stage centred |
+| l.268 stage | `aspect-[9/16] h-full max-w-full rounded-xl bg-aurora shadow-sheet` | 16:10 fit box (C.3) |
+| l.273–289 slide layer `pointer-events-none absolute inset-0 z-20` | | inside the scaled 1280 × 800 layer; interactive children opt in with `pointer-events-auto` |
+| l.290–301 zones `top-12 z-10 w-1/3 / w-2/3` | | unchanged; hidden on the cover (cover has only ▶) |
+| l.302–331 progress + IconButtons `z-30`; `Segment` l.50–75 | segment per slide | segments for `slides.slice(1)`; hidden on cover; restyle to A.5 (3 px track, 6 gap, `top 22`, inset 40, white variant on dark slides) — the bar becomes part of the scaled layer or keeps its own layer with the same geometry ×scale |
+| `slideRegistry.ts` `SlideEntry` l.18–23 | `{component, waitsForMedia?}` | add `durationMs: number \| ((data) => number)`, `dark?: boolean` (segment colour), `gate?: true` (cover) |
+| `SLIDE_REGISTRY` l.40–54 | `s01…s13` | `cover, first_words, her_day, year_map, months, you, reminders, for_you, voice (waitsForMedia), letter, stars, sentence` |
+| `SlideProps` (`common.tsx`) | `data, fallback, recap, nickname, reducedMotion, paused, onMediaEnd` | add `still: boolean` (stepped to manually → months grid), `onStart?: () => void` for the cover ▶, `group`/`serviceId` for the eyebrow |
+| voice | `s06` waitsForMedia always | waits only after the answer press: the slide calls a new `onHoldForMedia()`; until then the 8 s timer runs |
+
+Durations: default 8000; `letter` 14000 (mode letter); `months` `1500 × cells + 2000`; voice 8000
+then media; `cover` ∞ (gate). Opening slides (`o1_stars`, `o2_titles`) keep content, re-laid in a
+centred column in the new stage (R5 per spec §14 — R2 only must not break them).
+
+**Tests that pin today's behaviour (`RecapPlayer.test.tsx`)** — all need rewriting:
+l.77 auto-advances after 7 s (asserts `AUTO_ADVANCE_MS === 7000` at l.80); l.87 pause/resume;
+l.102 still frame; l.122 centres the stage (9:16 class); l.130 stops on the last slide
+(`AUTO_ADVANCE_MS × 10`); l.146–197 restart, l.166 transition duration = `AUTO_ADVANCE_MS`;
+l.293 / 321 / 342 media; l.361 skip; l.384 / 395 reduced motion; l.413 `%%%`; l.422 null guard;
+l.426 / 448 v1 voice; l.474 focus; l.488 click-through. New tests: cover gate (no timer, ▶ /
+Space / → start), per-slide durations, segment count = slides − 1, months still state on manual
+step, voice holds only after answer.
+
+### C.3 Scaling approach
+Options:
+- **(a) Fixed 1280 × 800 layer + `transform: scale(s)`** — a `useStageScale` hook with
+  `ResizeObserver` on the fit box computes `s = min(W/1280, H/800)` and writes `--recap-scale`
+  inline (no colour → guard-clean); the layer is `absolute left-1/2 top-1/2 w-[1280px]
+  h-[800px] origin-center` with `transform: translate(-50%,-50%) scale(var(--recap-scale))`.
+- **(b) Container-query units** — stage is `container-type: size`; every size is
+  `calc(N / 1280 * 100cqw)`; precedent: `recap-star-grid` plugin utilities.
+- **(c) Root font-size scaling** — stage sets `font-size: calc(100cqw / 80)`, all sizes in `em`/`rem`-like units.
+
+| Criterion | (a) scale | (b) cq units | (c) em |
+|---|---|---|---|
+| Uniform composition | exact (one transform) | exact if every value uses cq | exact if every value is em; borders / shadows / blur often forgotten |
+| Sharpness 100/125/150 % | Chromium rasterises scaled text at final size (no bitmap scaling for 2D transforms without `will-change`); avoid `will-change: transform` on the layer; 1 px hairlines may become 0.8 px (antialiased) | native layout, crisp | crisp |
+| Hit-testing / focus rings | transforms are respected by hit-testing; focus rings scale with the content (ring 2 px × s) — acceptable; zones stay outside the layer | native | native |
+| Design guard | `w-[1280px]`, `left-[72px]`, `rotate-[-2deg]` allowed (width/position/transform); font sizes via tokens | every size is `[calc(...)]` → `text-[`, `p-[`, `gap-[`, `rounded-[`, `shadow-[` all **rejected**; needs dozens of plugin utilities | same problem for paddings/radii |
+| jsdom | ResizeObserver absent → hook defaults `s = 1` (pattern in `useAnchorRect.ts` l.25) — layouts testable with literal px | cq units unsupported but irrelevant | fine |
+| `Atmosphere` | untouched (outside the layer) | untouched | untouched |
+| Code style | write prototype px directly | every value wrapped | every value converted |
+
+**Recommendation: (a).** Slide code expresses sizes in **design px**: positions/sizes as Tailwind
+arbitrary position/size utilities (`left-[72px] top-[118px] w-[500px]`) — allowed by the guard;
+type sizes, radii, shadows, paddings and gaps via named `recap-*` tokens or the default spacing
+scale (snap prototype paddings to the nearest 2 px step available: e.g. `30px 38px` → `py-7.5`
+is not default → use `px-9 py-7` / token `p-recap-bubble`). Keep the progress bar and controls
+**outside** the scaled layer (so 3 px segments stay ≥ 2 px and buttons keep the app's hit sizes),
+positioned with the same geometry multiplied by `--recap-scale` (`top: calc(22px * var(--recap-scale))`
+inline). Legibility check: minimum window 960 × 640 → pane ≈ 700 × 500 after rail and padding →
+s ≈ 0.55–0.6: letter 12 px → ~7 px (illegible), meta 11 px → 6 px. See §E-2.
+
+---
+
+## D. Design-system fit
+
+### D.1 How tokens reach Tailwind, and what pins them
+`design/tokens/*.ts` → `cssVars.ts` (`staticTokenVars` / `groupTokenVars`, `--ds-*`) →
+`applyTokens.ts` → `tailwind.config.js` `theme.extend` (fontSize keys map to
+`--ds-font-{name}-size` / `-leading`) → `utils/classnames.ts` `TW_MERGE_CLASS_GROUPS` (else
+`cn()` merges wrongly) → `DesignPage` preview → `docs/design/DESIGN_SYSTEM.md`. Tests that pin:
+`tailwindTokens.test.ts` (`expected` entry → var list ~l.60–115; animations l.148–157 must use
+`var(--ds-ease-standard)`), `memoriesTokens.test.ts`, `memoriesFunTokens.test.ts` (each fun
+utility documented in DESIGN_SYSTEM.md), `classnames.registry.test.ts`, `DesignPage.test.tsx`,
+`rATokens` / `rBTokens` / `d2*` tests. New tokens need entries in all of these.
+
+### D.2 Value → token map
+New file **`frontend/src/design/tokens/recap.ts`** (`--ds-recap-*`); group-scoped values added to
+`groupTokenVars` in `cssVars.ts`.
+| Prototype value | Existing token | New token (name = value) |
+|---|---|---|
+| paper `#fffdf8`, paperLine | `memories.paper`, `memories.paperLine` | — |
+| ink / ink2 / ink3 | (`text-primary/secondary/muted` are greyer) | `recap.ink #293345`, `recap.ink2 #4d5e7d`, `recap.ink3 #8296b9` → `text-recap-ink{,-2,-3}` |
+| sky700 (eyebrow, numerals, active pill) | `text-accent-strong` / `bg-accent-strong` | — |
+| sky500 (current segment) | `bg-accent` | — |
+| sky200 (dark eyebrow) | `text-accent-border` | — |
+| sky100 (warm wash, noph tile) | `accent-subtle` is step 50 | group var `--ds-recap-tint` = scale[100] |
+| sky300 (ask border) | — | `--ds-recap-heat-2` (reuse) |
+| heat l1–l4 = 200/300/500/700 | — | `--ds-recap-heat-1..4` = scale[200,300,500,700] → `bg-recap-heat-1..4` |
+| ★ `#f5b301` | `text-semantic-star` `#facc15` | — (accept the token colour) |
+| highlight `#ffe08a` | `memories.note #fbefc4` (too pale) | `recap.highlight #ffe08a` → `bg-recap-highlight` (gradient band) |
+| letter text `#33302b`, eyebrow `#8a6a3c` | `memories.sepia` | `recap.letterInk #33302b`, use sepia for eyebrow if close, else `recap.letterEyebrow #8a6a3c` |
+| warm bg | — | `backgroundImage.recap-warm` (uses `--ds-recap-tint` + `recap.peach #fff0dc` + paper) |
+| you bg | — | `backgroundImage.recap-you` (`recap.blush #ffeef4`) |
+| day sky | — | `backgroundImage.recap-day` (global stops, A–B.2) |
+| voice night | `memories.night` (`#141b33`) | `backgroundImage.recap-night` (group glow `color-mix(var(--ds-accent) 60%)` + `#18203c → #0b1022`) |
+| letter tan | — | `backgroundImage.recap-letter` |
+| sentence scrims, months scrim | — | `backgroundImage.recap-scrim-side`, `-side-flip`, `-bottom`, `recap-scrim-top` |
+| cell hatch | — | `backgroundImage.recap-hatch` |
+| `#111` sentence bg | — | `recap.black #111111` |
+| white overlays on dark (.55 bars, chips .12/.55, segments .28/.75) | `overlay.glass .2`, `frostBorder .4` | `recap.onDark{Faint .12, Soft .28, Mid .55, Strong .75}` |
+| cell borders `#c9d3e4`, `#c5d0e3`, `#d3dbe8` | `border-strong` | `recap.cellLine #c9d3e4` (reuse for all three) |
+| decline / answer | `status.danger.solid #b44543`, `status.success.solid #2e805a` | — (`bg-status-danger-solid` etc.) |
+| radius 22 stage | `rounded-xl` 24 | — |
+| radius 30/30/30/8 bubble | — | `borderRadius.recap-bubble` `30px 30px 30px 8px` |
+| radius 20/20/20/6 ask | — | `borderRadius.recap-ask` |
+| radius 20 card, 18 grid, 16 say, 14 pin | `lg` 16, `xl` 24 | `borderRadius.recap-card 20px` (cards 20 and grid 18); 16 → `lg`; 14 → `md` 12 (2 px snap) |
+| radius 10/10/4/4 bar | — | `borderRadius.recap-bar` |
+| radius 8 / 6 / 4 / 3 | `sm` 8, `xs` 4 | 6 → `xs`/`sm` snap; 3 → `xs` |
+| shadows: bubble, say, card, gift, tile, sheet, note, months, pol, avatar ring, mark | `memories-polaroid` (pol, close) | `boxShadow.recap-bubble`, `-say`, `-card`, `-gift`, `-tile`, `-sheet`, `-note`, `-thumb`, `-mark`, `-avatar`, `-pin` (ring) ; `-ask` group-tinted via `color-mix(var(--ds-accent-strong) 45%)` |
+| text-shadow (months numeral, vertical text) | none outside `callScreen.css` | `recap.textShadow` used through a plugin utility `.text-shadow-recap` (in config, values via var) |
+| blur 40 / 6 | `blur-placeholder` 12, `backdrop-blur-frost` 20 | `blur.recap-hero 40px`, `backdropBlur.recap-chip 6px` |
+| type: year 132, big 170, date 84 / 60, headlines 46 / 42 / 38 / 35 / 34 / 32 / 30 / 25, sub 18 / 17 / 16.5 / 15.5, label 15 / 14 / 13.5 / 13 / 12.5 / 12 / 11.5 / 11, card numeral 30 / 26 | display 32 etc. | `fontSize.recap-*`: `year 132/1`, `mega 170/1`, `date-l 84/1.05`, `date-m 60/1.1`, `h-xl 46`, `h-l 42`, `h-m 38`, `h-35`, `h-s 34`, `h-xs 32`, `h-2xs 30`, `h-letter 25`, `sub 18`, `sub-s 16.5`, `sub-xs 15.5`, `meta 13.5`, `meta-s 12.5`, `meta-xs 11.5` — reuse `caption` 11, `small` 13, `body` 14 where equal |
+| fitted steps: bubble 46/37/29/23; reminder 25/22/19; call 40–78; vertical 24–46; letter 16.5/15.5/14.5/14/13.2/12.6/12 | — | `fontSize.recap-fit-1..4`, `recap-care-1..3`, `recap-letter-1..7`; call and vertical: continuous → inline `fontSize` style (§D.4) |
+| letter-spacing .32em / .16em / .14em / .1em / −.02em / −.03em | — | `letterSpacing.recap-eyebrow .32em`, `recap-meta .14em`, `recap-tight -.02em` (snap .16/.12/.1 to .14, −.03 to −.02) |
+| line-heights inside fontSize tokens | | carry in the fontSize tuple |
+| animations ring 2.6 s, pulse 1.8 s, bar grow, months crossfade | `star-fall`, `fan-in`, `petal-fall` precedent | `animation.recap-ring`, `recap-pulse`, `recap-grow`, `recap-fade` — all `var(--ds-ease-standard)` (test l.148–157) except ring (ease-out → add `--ds-ease-out` or accept standard) |
+
+### D.3 Icons (lucide-react 0.292.0 — names verified in `node_modules`)
+| Reminder topic | Icon | Ask topic | Icon |
+|---|---|---|---|
+| umbrella | `Umbrella` | eat | `Utensils` |
+| water | `GlassWater` (or `Droplet`) | doing | `Activity` (alt `Footprints`) |
+| warm | `ThermometerSnowflake` (alt `Snowflake`) | sleep | `BedDouble` |
+| monday | `CalendarDays` | like | `ThumbsUp` (not `Heart`: heart = oshi pink, semantic) |
+| easy | `Coffee` | watch | `Tv` (alt `Headphones`) |
+| sleep | `Moon` | day | `Sun` |
+| health | `HeartPulse` (alt `Leaf`) | | |
+| side | `HeartHandshake` (`Handshake` does **not** exist in 0.292.0) | | |
+Others: ▶ `Play`, ❚❚ `Pause`, ✕ decline `PhoneOff`, answer `Phone`, ★ `Star` (filled,
+`text-semantic-star`), ↻ `RotateCw`, change photo `ImagePlus`/`Images`, arrow `ArrowRight`,
+broken image `ImageOff`. Stroke 1.75, size from the text size.
+
+### D.4 Guard: what would be rejected, and the compliant form
+| Prototype habit | Ratchet | Compliant |
+|---|---|---|
+| any `#hex` / `rgba()` in TSX (inline gradients, shadows, `RULED`-style inline gradients) | style | token utilities (§D.2); inline styles may carry only non-colour values |
+| `rounded-[30px_30px_30px_8px]`, `shadow-[…]`, `text-[46px]`, `p-[30px_38px]`, `gap-[15px]`, `mt-[22px]` | style | named tokens; spacing snapped to the default scale (`mt-5.5`? not default → `mt-5`/`mt-6`, ≤ 2 px drift) |
+| `rounded-2xl/3xl` | style | `rounded-xl` / tokens |
+| `bg-white/55`, `text-white`, `bg-black` | drift | `bg-recap-on-dark-mid`, `text-text-inverse` (existing `inverse`), `bg-recap-black` |
+| `text-xs…9xl` | drift | `text-caption/small/…`, `text-recap-*` |
+| `leading-[1.9]`, `tracking-[.32em]`, `duration-[2600ms]`, `blur-[40px]`, `bg-[linear-gradient…]`, `border-[#…]`, `from-[…]` | drift | tokens (fontSize tuple carries leading; `tracking-recap-*`; `animate-recap-*`; `blur-recap-hero`; `bg-recap-*`) |
+| `z-40`, `z-50`, `z-[5]` | drift | `z-10/20/30` only; inside the layer use DOM order |
+| raw `animate-spin`, `t('common.loading')` | loading | `Spinner` / `Skeleton` / `StatusBlock` |
+| text-shadow CSS | drift (CSS colour literal) | token plugin utility with var value |
+Allowed as-is: arbitrary `w-[…] h-[…] left/top/right/bottom/inset-[…]`, `aspect-[…]`,
+`rotate-[…] translate-[…]`, arbitrary properties (`[writing-mode:vertical-rl]`,
+`[text-combine-upright:all]`, `[column-fill:balance]`; the portrait mask
+`linear-gradient(90deg, #000 78%, transparent)` contains a colour literal → token
+`maskImage`-style plugin utility `mask-recap-fade` with the value in the config via a var), inline `style={{ fontSize }}` for the two continuous fits (call,
+vertical) — the guard only reads class strings; document as a deliberate exception, or quantise to
+2 px tokens (`recap-vert-24…46`, `recap-call-40…78` = 12 + 20 tokens; recommend inline + comment).
+Baselines contain no recap files: **new recap files must have 0 hits in all three ratchets**.
+
+### D.5 Primitives to reuse; dead 1.0 files
+Reuse: `Atmosphere`, `IconButton` (variants `accent`, floating circle) for ▶ / answer / decline,
+`Button variant="primary"` for 開始回顧, `Avatar` (needs a size override for 54 / 190 px),
+`Pill` for topic pills and sentence chips (check it allows a dark-glass variant; else a recap
+`Chip`), `MemoryThumb` (`message {type, media_url}`, `large`, `loading`), `Skeleton`,
+`useReducedMotion`, `useVoicePlayback`, `createAudioElement`, `ClipSequencer`, `logRecapPlay`,
+`nicknameMask` (`NICKNAME_MASK '『＊＊＊』'`), `replaceNickname` / `withNickname`, `jst.ts` helpers,
+`typeRoles` (`QUOTE_CLASS`, `Narration`), `style.ts` (`reveal`, `playState`, `heldReveal`),
+`STILL_CLASS`.
+Dead after R2: `slides/S01First … S13Oyasumi.tsx` and their tests, `StarDial.tsx` (unless the
+poster still uses it — `PosterView.tsx` imports it; poster is R4, keep until then), `common.tsx`
+`MessageBody`, `recapCopy.ts` `s01Copy … s13Copy`, `letterExcerpt`, `LETTER_EXCERPT_CHARS`
+(`PosterView` and `share/shareModel.ts` still import `s03Copy`, `s04Copy`, `s09StubCopy`,
+`formatSecondsOfDay` — leave those until R4), v1 fixtures in `recap/__fixtures__/payload.ts`,
+i18n `recap.s01…s13` in all five locales (spec §12), `memoriesLog` voice key `recap|s06`.
+
+---
+
+## E. Open questions (with recommendation)
+
+1. **Voice call time of day.** `pick.message` has a date but no time; the card shows one.
+   → Backend adds `pick.message.time` ("H:MM" JST) in R2's contract; fallback string without time.
+2. **Scale and legibility at the minimum window.** At s ≈ 0.55 the letter's 12 px floor renders at
+   ~7 px and meta at ~6 px. → Clamp: below s = 0.75 let the stage overflow? No — recommend a
+   minimum stage of 960 × 600 (s = 0.75) with the pane scrolling, plus raising the letter floor to
+   13.2 (drop 12.6 / 12 steps; backend elides harder). Owner to confirm on a real Windows build at
+   100 / 125 / 150 %.
+3. **Group colour vs restraint.** The previews use the full group scale for heat cells, washes,
+   numerals, eyebrows, the ask border and the voice glow. DESIGN_SYSTEM.md limits group colour to
+   identity, state and the primary action. → Treat heat cells as data state (allowed), eyebrows /
+   numerals as identity (`accent-strong`), and keep washes via one `--ds-recap-tint`; get an
+   explicit owner nod since this widens R-e's restraint.
+4. **Highlight offsets.** Code points, pre-substitution. → Keep; frontend converts with
+   `Array.from` (documented in the contract test).
+5. **Letter character count.** Backend `chars` counts `%%%` as 3; 1.0 shows the substituted count.
+   → Frontend `letterCharCount` for both letter and year_map pin.
+6. **Sentence chips before R4.** → Render ★ label only; hide 換一句 / 換一張照片 until R4.
+7. **Reminders with 3 cards.** → Third card spans two columns (prototype leaves a hole).
+8. **Notes duration.** Spec says `letter` 14 s. → 14 s only in letter mode; notes 8 s.
+9. **Only-name bubble identification.** → Backend tags it `kind: "only_name"`.
+10. **months playing state** has no approved visual. → The single-month layout in B.4; show to the
+    owner as a quick preview before building (spec allows dropping it if the schedule slips).
+11. **Cover with no photo / ★ text alignment.** → Tinted panel, no grid collapse.
+12. **Ink colours.** Prototype ink is bluer than `text-primary`. → Add `recap.ink*` tokens rather
+    than shift the app neutrals.
+13. **`ring` easing.** ease-out vs the test's `--ds-ease-standard` requirement. → Use standard;
+    the visual difference on a fading ring is negligible.
