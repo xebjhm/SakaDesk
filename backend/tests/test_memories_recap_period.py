@@ -326,3 +326,88 @@ def test_collective_quiet_days_threshold_follows_eligible():
 
 def test_collective_quiet_days_empty_without_eligible_members():
     assert collective_quiet_days({"a": {D(2026, 5, 1)}}, 0) == set()
+
+
+# --- inference threshold, leading gap, leap day, year end ------------------
+
+
+def _threshold_messages(miss_every: int) -> dict[date, int]:
+    """301 message-capable days (Jan 1 first) with one 7-day hole after day 101.
+
+    Every ``miss_every``-th capable day (index % miss_every == miss_every - 1)
+    has no message; misses are single days, never next to the hole, and the
+    last capable day (index 300) has a message.
+    """
+    first = D(2026, 1, 1)
+    hole = range(102, 109)  # offsets Jan 1 + 102 .. 108
+    msgs: dict[date, int] = {}
+    index = 0
+    for offset in range(0, 308):
+        if offset in hole:
+            continue
+        if index % miss_every != miss_every - 1:
+            msgs[first + timedelta(days=offset)] = 1
+        index += 1
+    return msgs
+
+
+def test_inference_threshold_just_below_is_off():
+    # n = 301, a miss every 5th capable day: 60 misses, 241 message days, so
+    # r = 241 / 301 = 0.8007, L = 7: n * r * (1 - r) ** 7 = 241 * 0.1993 ** 7
+    # = 241 * 1.27e-5 = 0.0031 < 0.01 -> the hole is off.
+    p = period(_threshold_messages(5), subscription_start=None)
+    assert p.days_with_messages == 241
+    assert p.off == frozenset(span(D(2026, 4, 13), D(2026, 4, 19)))
+    assert p.off_by_rule["inferred"] == 7
+
+
+def test_inference_threshold_just_above_is_not_off():
+    # n = 301, a miss every 4th capable day: 75 misses, 226 message days, so
+    # r = 226 / 301 = 0.7508, L = 7: n * r * (1 - r) ** 7 = 226 * 0.2492 ** 7
+    # = 226 * 6.0e-5 = 0.0136 > 0.01 -> the hole stays her silence.
+    p = period(_threshold_messages(4), subscription_start=None)
+    assert p.days_with_messages == 226
+    assert p.off == frozenset()
+
+
+def test_leading_gap_up_to_21_days_is_judged_like_any_other_run():
+    # subscription_start Jan 1, first message Jan 11 (10 days later, <= 21):
+    # the period starts Jan 1 and Jan 1..10 is a 10-day run. Span Jan 1 ..
+    # Oct 27 = 300, n = 290, 290 message days, r = 1 -> 0 < 0.01 -> off.
+    msgs = days(D(2026, 1, 11), D(2026, 10, 27))
+    p = period(msgs, subscription_start=D(2026, 1, 1))
+    assert p.start == D(2026, 1, 1)
+    assert p.off == frozenset(span(D(2026, 1, 1), D(2026, 1, 10)))
+    assert p.off_by_rule["inferred"] == 10
+    assert p.days_subscribed == 290
+
+
+def test_short_leading_gap_stays_her_silence():
+    # First message Jan 6: the 5-day run is shorter than 7, never inferred.
+    msgs = days(D(2026, 1, 6), D(2026, 10, 27))
+    p = period(msgs, subscription_start=D(2026, 1, 1))
+    assert p.start == D(2026, 1, 1) and p.off == frozenset()
+    assert missing_days(p, msgs) == list(span(D(2026, 1, 1), D(2026, 1, 5)))
+
+
+def test_recorded_gap_across_a_leap_day():
+    msgs = days(D(2028, 1, 1), D(2028, 6, 30), skip=(D(2028, 2, 29),))
+    streaks = [
+        Streak(D(2028, 1, 1), D(2028, 1, 1), D(2028, 2, 28)),
+        Streak(D(2028, 3, 1), D(2028, 3, 1), D(2028, 6, 30)),
+    ]
+    p = build_period(
+        2028, D(2028, 7, 1), msgs, subscription_start=None, streaks=streaks
+    )
+    assert p is not None
+    assert p.off == frozenset({D(2028, 2, 29)})
+    assert p.off_by_rule["recorded"] == 1
+
+
+def test_last_message_on_dec_31_with_today_in_january():
+    msgs = days(D(2026, 1, 1), D(2026, 12, 31))
+    p = build_period(2026, D(2027, 1, 15), msgs, subscription_start=None)
+    assert p is not None
+    assert (p.end, p.ended, p.messages) == (D(2026, 12, 31), False, 365)
+    p = build_period(2026, D(2027, 2, 1), msgs, subscription_start=None)
+    assert p is not None and p.ended is True  # 32 days after Dec 31

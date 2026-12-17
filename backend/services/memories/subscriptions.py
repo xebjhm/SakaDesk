@@ -76,27 +76,44 @@ def _valid_streak(raw: Any) -> dict[str, str] | None:
         if not isinstance(value, str):
             return None
         try:
-            date.fromisoformat(value)
+            out[key] = date.fromisoformat(value).isoformat()
         except ValueError:
             return None
-        out[key] = value
     return out
 
 
-def _stored_streaks(entry: Any) -> list[Any]:
-    streaks = entry.get("streaks") if isinstance(entry, dict) else None
-    return list(streaks) if isinstance(streaks, list) else []
+def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
+    """The stored ``streaks`` list; a value that is not a list is logged and dropped."""
+    if not isinstance(entry, dict) or "streaks" not in entry:
+        return []
+    streaks = entry["streaks"]
+    if isinstance(streaks, list):
+        return list(streaks)
+    logger.warning(
+        "subscription_streaks_dropped", group_id=group_id, reason="not_a_list"
+    )
+    return []
 
 
 def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, str]]]:
     """Return ``{group_id: [{start, seen_from, seen_to}, ...]}`` sorted by start.
 
     A missing or unreadable file gives ``{}``; malformed entries are dropped
-    and groups left without a valid entry are omitted.
+    (one ``subscription_streaks_dropped`` event per group, with the count) and
+    groups left without a valid entry are omitted. Dates are normalised to
+    ``YYYY-MM-DD``.
     """
     out: dict[str, list[dict[str, str]]] = {}
     for gid, entry in _read_groups(_path(service_data_dir)).items():
-        rows = [r for r in map(_valid_streak, _stored_streaks(entry)) if r]
+        stored = _stored_streaks(entry, str(gid))
+        rows = [r for r in map(_valid_streak, stored) if r]
+        if len(rows) != len(stored):
+            logger.warning(
+                "subscription_streaks_dropped",
+                group_id=str(gid),
+                reason="malformed",
+                count=len(stored) - len(rows),
+            )
         if rows:
             out[str(gid)] = sorted(rows, key=lambda r: r["start"])
     return out
@@ -159,7 +176,7 @@ async def archive_subscription_starts(
             skipped += 1
             continue
         previous = entry.get("earliest_start") if isinstance(entry, dict) else None
-        streaks = _stored_streaks(entry)
+        streaks = _stored_streaks(entry, key)
         try:
             streak = await client.get_subscription_streak(session, gid)
         except RateLimitedError:
@@ -196,7 +213,11 @@ async def archive_subscription_starts(
             updated += 1
         last = streaks[-1] if streaks else None
         if isinstance(last, dict) and last.get("start") == start:
-            streaks[-1] = {**last, "seen_to": today_s}
+            repaired = {**last, "seen_to": today_s}
+            if _valid_streak(repaired) is None:
+                logger.info("subscription_streak_repaired", group_id=gid)
+                repaired["seen_from"] = today_s
+            streaks[-1] = repaired
         else:
             streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
             streaks_added += 1
