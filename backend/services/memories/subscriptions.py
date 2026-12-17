@@ -12,9 +12,10 @@ it. A new ``start`` opens a new entry. Files written before ``streaks``
 existed have none; they are upgraded on the next sighting.
 
 The history cannot be fetched again, so a failed read never erases it: an
-``OSError`` skips the update without writing, a corrupt file is kept as
-``subscriptions.corrupt.json`` before a fresh file is started, and every
-write goes through a flushed and fsynced temporary file. Logs carry codes,
+``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
+JSON or a wrong shape) is kept as ``subscriptions.corrupt.json`` before a
+fresh file is started, and every write goes through a flushed and fsynced
+temporary file. Logs carry codes,
 counts and exception class names only.
 """
 
@@ -47,14 +48,15 @@ class _Unreadable(Exception):
 
 
 class _Corrupt(Exception):
-    """The file holds no JSON or not ``{"groups": {...}}``."""
+    """The file is not UTF-8, holds no JSON or not ``{"groups": {...}}``."""
 
 
 def _read_strict(path: Path) -> dict[str, Any]:
     """The stored groups; ``{}`` when the file is missing.
 
-    Raises ``_Unreadable`` on an ``OSError`` and ``_Corrupt`` on unreadable
-    JSON or a wrong top-level shape (the cause is chained).
+    Raises ``_Unreadable`` on an ``OSError`` and ``_Corrupt`` on bytes that
+    are not UTF-8, unreadable JSON or a wrong top-level shape (the cause is
+    chained).
     """
     try:
         raw = path.read_text(encoding="utf-8")
@@ -62,6 +64,8 @@ def _read_strict(path: Path) -> dict[str, Any]:
         return {}
     except OSError as e:
         raise _Unreadable from e
+    except UnicodeDecodeError as e:
+        raise _Corrupt from e
     try:
         data = json.loads(raw)
     except ValueError as e:
