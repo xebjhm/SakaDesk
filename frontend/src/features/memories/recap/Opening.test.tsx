@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import i18n from '../../../i18n';
-import { DEFAULT_SLIDE_MS } from './slideRegistry';
+import { DEFAULT_SLIDE_MS, slideDurationMs } from './slideRegistry';
 import { Opening } from './Opening';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
 import { overviewFixture } from './__fixtures__/v7';
@@ -171,6 +171,16 @@ describe('Opening', () => {
         window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as typeof window.matchMedia;
         render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         for (const star of screen.getAllByTestId('opening-star')) expect(star.className).not.toMatch(/animate-/);
+    });
+
+    it('plays every opening slide for the 8 s default, with a segment each', () => {
+        for (const slide of openingSlides(multi())) expect(slideDurationMs(slide, OPENING_REGISTRY)).toBe(DEFAULT_SLIDE_MS);
+        vi.useFakeTimers();
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
+        expect(screen.getAllByTestId('recap-progress-segment')).toHaveLength(2);
+        act(() => { vi.advanceTimersByTime(50); });
+        const current = screen.getAllByTestId('recap-progress-segment').find((el) => el.getAttribute('data-state') === 'current');
+        expect((current?.firstElementChild as HTMLElement).style.transitionDuration).toBe(`${DEFAULT_SLIDE_MS}ms`);
     });
 
     it('registers exactly the two opening slides', () => {

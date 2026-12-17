@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import i18n from '../../../i18n';
 import { RecapPlayer, STILL_CLASS } from './RecapPlayer';
 import { DEFAULT_SLIDE_MS, SLIDE_KEYS, type SlideRegistry } from './slideRegistry';
+import type { SlideProps } from './slides/common';
 import type { RecapPayload, RecapSlideKey } from './api';
 import { recapCase } from './__fixtures__/v7';
 import { fakeMediaSlide, fakeRegistry } from './__fixtures__/fakeSlides';
@@ -116,6 +117,28 @@ describe('RecapPlayer: the cover gate', () => {
         expect(current()).toBe('cover');
     });
 
+    it('stepping back onto the cover hides the bar and Pause again and clears pause', () => {
+        render(player());
+        right();
+        fireEvent.keyDown(window, { key: ' ' });
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'true');
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        expect(current()).toBe('cover');
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'false');
+        expect(screen.getByTestId('fake-cover')).toHaveAttribute('data-paused', 'false');
+        expect(screen.queryByRole('progressbar')).toBeNull();
+        expect(screen.queryByRole('button', { name: '一時停止' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '再生' })).toBeNull();
+        expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'resume', index: 0, reason: 'gate' })]);
+    });
+
+    it('hands the cover only onStart, and a timed slide never onStart', () => {
+        render(player());
+        expect(screen.getByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start');
+        right();
+        expect(screen.getByTestId('fake-first_words')).toHaveAttribute('data-callbacks', 'hold end');
+    });
+
     it('Esc closes from the cover', () => {
         const onClose = vi.fn();
         render(player({ onClose }));
@@ -125,7 +148,7 @@ describe('RecapPlayer: the cover gate', () => {
 });
 
 describe('RecapPlayer: progress', () => {
-    it('draws one segment per slide after the gate, on the scaled layer', () => {
+    it('draws one segment per slide after the gate, off the scaled layer', () => {
         render(player());
         right();
         const bar = screen.getByRole('progressbar');
@@ -136,13 +159,56 @@ describe('RecapPlayer: progress', () => {
         expect(bar).toHaveAccessibleName(i18n.t('recap.player.progress', { current: 1, total: 3 }));
         right();
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
-        // On the layer (design px), while Pause and Close stay app chrome outside it.
+        // App chrome like Pause and Close: in the stage box, not on the layer, so it never thins
+        // below 2 px; it reads the scale to keep the grid's place and proportions.
         const layer = screen.getByTestId('recap-layer');
-        expect(layer).toContainElement(screen.getByRole('progressbar'));
-        expect(screen.getByRole('progressbar')).toHaveClass('top-[22px]', 'inset-x-[40px]', 'gap-1.5');
+        const stage = screen.getByTestId('recap-stage');
+        expect(stage).toContainElement(screen.getByRole('progressbar'));
+        expect(layer).not.toContainElement(screen.getByRole('progressbar'));
         expect(layer).not.toContainElement(screen.getByRole('button', { name: '一時停止' }));
         expect(layer).not.toContainElement(screen.getByRole('button', { name: '閉じる' }));
         expect(within(layer).queryByRole('button', { name: '次へ' })).toBeNull();
+        const placed = screen.getByRole('progressbar');
+        expect(placed).toHaveClass(
+            'top-[calc(22px*var(--recap-scale))]',
+            'left-[calc(40px*var(--recap-scale))]',
+            'right-[calc(40px*var(--recap-scale))]',
+            'pointer-events-none',
+            'z-30',
+        );
+        expect(placed.style.columnGap).toBe('max(3px, calc(6px * var(--recap-scale)))');
+        for (const seg of screen.getAllByTestId('recap-progress-segment')) {
+            expect(seg).toHaveClass('h-[max(2px,calc(3px*var(--recap-scale)))]');
+        }
+    });
+
+    it('colours the track and the fill by state and tone', () => {
+        const registry = fakeRegistry(SLIDE_KEYS, { her_day: { dark: true } });
+        render(player({ registry }));
+        right();
+        right();
+        const tones = (tone: 'light' | 'dark') => {
+            const segs = screen.getAllByTestId('recap-progress-segment');
+            const [done, cur, todo] = segs;
+            expect(screen.getByRole('progressbar')).toHaveAttribute('data-tone', tone);
+            return { done, cur, todo };
+        };
+        // her_day is dark: white at .28 / .75 / full.
+        const s = tones('dark');
+        for (const seg of [s.done, s.cur, s.todo]) expect(seg).toHaveClass('bg-recap-on-dark-soft');
+        expect(s.done.firstElementChild).toHaveClass('bg-recap-on-dark-strong');
+        expect(s.cur.firstElementChild).toHaveClass('bg-recap-on-dark');
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        right();
+        // year_map is light: the ink at .14 / .5 and the group colour for the current one.
+        tones('light');
+        const [done1, done2, cur] = screen.getAllByTestId('recap-progress-segment');
+        for (const seg of [done1, done2, cur]) expect(seg).toHaveClass('bg-recap-ink-faint');
+        expect(done1.firstElementChild).toHaveClass('bg-recap-ink-mid');
+        expect(done2.firstElementChild).toHaveClass('bg-recap-ink-mid');
+        expect(cur.firstElementChild).toHaveClass('bg-recap-heat-3');
+        expect(screen.getByTestId('recap-stage').innerHTML).not.toMatch(/bg-(scrim|skeleton-veil|sheet)\b/);
     });
 
     it('a recap with no gate draws a segment for every slide', () => {
@@ -504,6 +570,50 @@ describe('RecapPlayer: media on demand', () => {
         fireEvent.keyDown(window, { key: 'ArrowLeft' });
         expect(current()).toBe('voice');
         tick(DEFAULT_SLIDE_MS + 100);
+        expect(current()).toBe('sentence');
+    });
+
+    it('a media hold freezes the bar at the fraction shown', () => {
+        vi.useFakeTimers();
+        render(player({ recap: recapOf(['voice', 'sentence']), registry: mediaVoice() }));
+        tick(2000);
+        fireEvent.click(screen.getByRole('button', { name: 'hold' }));
+        const at = fill().width;
+        expect(at).toBe(`${(2000 / DEFAULT_SLIDE_MS) * 100}%`);
+        expect(fill().transitionProperty).toBe('none');
+        tick(DEFAULT_SLIDE_MS * 3);
+        expect(fill().width).toBe(at);
+    });
+
+    it('a callback from a slide that was left changes nothing and logs nothing', () => {
+        vi.useFakeTimers();
+        const handed: SlideProps<unknown>[] = [];
+        const Keeper = (props: SlideProps<unknown>) => { handed.push(props); return null; };
+        const registry: SlideRegistry = { ...FAKE, voice: { component: Keeper }, cover: { component: Keeper, gate: true } };
+        render(player({ recap: recapOf(['cover', 'voice', 'sentence', 'stars']), registry }));
+        const cover = handed[handed.length - 1];
+        right();
+        const voice = handed[handed.length - 1];
+        right();
+        expect(current()).toBe('sentence');
+        vi.mocked(clientLog).mockClear();
+        act(() => {
+            voice.onHoldForMedia?.();
+            voice.onMediaEnd?.();
+            cover.onStart?.();
+        });
+        expect(current()).toBe('sentence');
+        expect(playLogs()).toEqual([]);
+        // sentence still runs on its own timer: the stale hold did not stop it.
+        tick(DEFAULT_SLIDE_MS + 100);
+        expect(current()).toBe('stars');
+        // Back on the voice slide, a fresh visit: the old callbacks are still dead, the new ones work.
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        expect(current()).toBe('voice');
+        act(() => { voice.onMediaEnd?.(); });
+        expect(current()).toBe('voice');
+        act(() => { handed[handed.length - 1].onMediaEnd?.(); });
         expect(current()).toBe('sentence');
     });
 

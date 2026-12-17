@@ -1254,7 +1254,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data
-  state (year-map heat cells, the current progress segment: `bg-recap-heat-*`, `bg-accent`) and
+  state (year-map heat cells, the current progress segment: `bg-recap-heat-*`) and
   the one primary action (the cover's ▶). The washes use the single `recap-tint`; the night glow
   reads the group's step 500 and the ask shadow the accent's strong step. ★ is `text-semantic-star`; decline and answer use the status
   colours. Text on paper uses `text-primary` / `text-secondary` / `text-muted`.
@@ -1270,12 +1270,15 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 - **Stage and chrome** (`recap/RecapStage.tsx`, `useStageScale.ts`). The stage box is a
   clipped `rounded-xl` 16:10 `section` on paper (`bg-memories-paper`, `shadow-sheet`) as large as
   fits the pane; the scale `min(W / 1280, H / 800)` is written as `--recap-scale` on it. The
-  progress bar is drawn on the layer (`top-[22px] inset-x-[40px]`, 3 px `rounded-xs` segments,
-  `gap-1.5`): on paper an ink veil track (`bg-skeleton-veil`), done `bg-scrim`, current `bg-accent`;
-  on a dark slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / white (`bg-sheet`). The step
-  zones, Pause and Close stay off the layer at app size (`overlay` icon buttons on a dark slide),
-  placed on the grid with `calc(<px> * var(--recap-scale))`. The cover (a gate) has no bar, zones
-  or Pause.
+  progress bar, Pause and Close are app chrome off the layer, so they never shrink below a
+  legible size. The bar keeps the grid's place by reading the scale: 22 design px down and 40 in
+  (`top-[calc(22px*var(--recap-scale))]`, left and right alike), segments
+  `max(2px, 3 px × scale)` high with `rounded-xs`, a `max(3px, 6 px × scale)` gap. On paper the
+  track is `bg-recap-ink-faint`, done `bg-recap-ink-mid`, current `bg-recap-heat-3`; on a dark
+  slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`. Pause and Close
+  sit at `calc(40px * var(--recap-scale))` from the right and `calc(36px * …)` down (`overlay`
+  icon buttons on a dark slide). The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
+  from `top-12`), under the layer. The cover (a gate) has no bar, zones or Pause.
 
 ### The group rail and the profile card
 

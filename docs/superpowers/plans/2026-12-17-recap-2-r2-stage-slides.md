@@ -30,7 +30,7 @@
 
 ## Decisions taken for this wave
 
-1. **Scaling:** one fixed 1280 × 800 layer scaled with `transform: scale(var(--recap-scale))`, the factor measured by a `ResizeObserver` on the fit box (`min(W / 1280, H / 800)`; 1 where `ResizeObserver` is missing, as in jsdom). No `will-change` on the layer. The stage never scrolls; in a small window it simply gets smaller, like a video. The progress bar is drawn on the layer in design px (so it matches the previews at every scale); the player's buttons stay outside the scaled layer at app sizes.
+1. **Scaling:** one fixed 1280 × 800 layer scaled with `transform: scale(var(--recap-scale))`, the factor measured by a `ResizeObserver` on the fit box (`min(W / 1280, H / 800)`; 1 where `ResizeObserver` is missing, as in jsdom). No `will-change` on the layer. The stage never scrolls; in a small window it simply gets smaller, like a video. The progress bar and the player's buttons stay outside the scaled layer: the bar keeps the previews' place and proportions by reading the scale (`calc(<px> * var(--recap-scale))`), with a floor of 2 px height and 3 px gap so it stays legible in a small window.
 2. **Type ladder.** The stage has its own named sizes (`text-stage-11 … 170`, Task 2); reference sizes snap to the ladder as listed in the slide reference's Decisions. Fitted text picks a ladder step, never an inline font size.
 3. **Ink.** Text on paper uses the app's `text-primary` / `text-secondary` / `text-muted`; no parallel recap neutrals.
 4. **Poster hand-over.** The 1.0 poster and share UI are removed in this wave (they cannot compile against payload v7). Until the poster wave (R4), the end of the player returns to the member list. `posterImage.ts` (export pipeline) and `frostImage` are kept for R4.
@@ -129,7 +129,7 @@ Task order: 1 → 2 → 3 → 4 form a chain. 5 – 12 each need 4 and are indep
 - The stage is as large as fits the pane at 16:10; the layer is scaled uniformly; `Atmosphere` stays behind it.
 - A `gate` slide (the cover): no timer, no progress bar, no pointer zones; `onStart`, Space and → go to the next slide; ← does nothing; Esc closes as today.
 - Timer per slide from `slideDurationMs`; the pause bank and the progress segment use that slide's duration.
-- Progress: one segment per slide after the gate, drawn on the layer (`top 22`, `inset 40`, height 3, gap 6 — Ref §A.5) above the slide; the light / dark variant follows the entry's `dark`. It keeps `role="progressbar"` semantics as today. The Pause / Close buttons stay outside the scaled layer.
+- Progress: one segment per slide after the gate, drawn off the layer in the stage's chrome at `top 22`, `inset 40`, height 3, gap 6 (Ref §A.5) times `--recap-scale` (height at least 2 px, gap at least 3 px), above the slide; the light / dark variant follows the entry's `dark`. It keeps `role="progressbar"` semantics as today. The Pause / Close buttons stay outside the scaled layer.
 - `still` is passed to slides (true when a slide was stepped to while paused); `paused` and `reducedMotion` as today.
 - Media: the timer runs until the slide calls `onHoldForMedia()`; from then the player waits for `onMediaEnd()` (the existing `mediaHeld` handling when paused stays). `waitsForMedia` is removed from the registry.
 - Opening slides keep working through `OPENING_REGISTRY` with the same entry type.

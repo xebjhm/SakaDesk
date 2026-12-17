@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { RecapOverview, RecapSlide, RecapSlideKey } from './api';
+import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './api';
 import type { SlideProps } from './slides/common';
 
 /** How long a slide shows when its entry names no duration (spec §3). */
@@ -9,7 +9,7 @@ export const DEFAULT_SLIDE_MS = 8000;
  * How the player plays one slide key. `D` is that key's data; the registry is keyed by slide
  * key, so an entry only ever sees its own key's data.
  */
-export interface SlideEntry<D = any> {
+export interface SlideEntry<D> {
     component: React.ComponentType<SlideProps<D>>;
     /** Time on screen before the player moves on; a function reads the slide's data. Default {@link DEFAULT_SLIDE_MS}. */
     durationMs?: number | ((data: D) => number);
@@ -33,14 +33,27 @@ export interface OpeningSlide {
 /** Anything the story player can play: a member's recap slide or an opening slide. */
 export type PlayerSlide = RecapSlide | OpeningSlide;
 
-export type SlideRegistry = Partial<Record<PlayerSlide['key'], SlideEntry>>;
+/** The data of the player slide `K`. */
+export type PlayerSlideData<K extends PlayerSlide['key']> = K extends RecapSlideKey ? SlideDataOf<K> : OpeningSlide['data'];
+
+/** Each key's entry is typed by that key's data, so a renderer registered under the wrong key is a type error. */
+export type SlideRegistry = { [K in PlayerSlide['key']]?: SlideEntry<PlayerSlideData<K>> };
+
+/**
+ * The entry for `slide`, typed for the slide's own data. TypeScript cannot correlate the union
+ * `slide.key` with `registry[slide.key]` (each key has its own data type), so this is the one
+ * place that casts; it is sound because the registry is keyed by slide key.
+ */
+export function entryOf(slide: PlayerSlide, registry: SlideRegistry): SlideEntry<PlayerSlide['data']> | undefined {
+    return registry[slide.key] as SlideEntry<PlayerSlide['data']> | undefined;
+}
 
 /**
  * The slide's time on screen in ms, or `null` for a gate (it waits for the viewer). A slide
  * with no entry has no time either: the player never plays it.
  */
 export function slideDurationMs(slide: PlayerSlide, registry: SlideRegistry): number | null {
-    const entry = registry[slide.key];
+    const entry = entryOf(slide, registry);
     if (!entry || entry.gate) return null;
     const { durationMs } = entry;
     if (durationMs === undefined) return DEFAULT_SLIDE_MS;
@@ -49,7 +62,7 @@ export function slideDurationMs(slide: PlayerSlide, registry: SlideRegistry): nu
 
 /** Whether the slide is dark (white ink on a dark ground). */
 export function slideIsDark(slide: PlayerSlide, registry: SlideRegistry): boolean {
-    const dark = registry[slide.key]?.dark;
+    const dark = entryOf(slide, registry)?.dark;
     return typeof dark === 'function' ? dark(slide.data) : !!dark;
 }
 

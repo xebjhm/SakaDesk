@@ -7,7 +7,7 @@ import { logRecapPlay } from '../memoriesLog';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { RecapStage } from './RecapStage';
-import { SLIDE_REGISTRY, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { SLIDE_REGISTRY, entryOf, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 
 /** `start`: a gate's own ▶. */
 type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
@@ -47,15 +47,18 @@ interface SegmentProps {
 }
 
 /**
- * Track and fill per state (Ref §A.5): on paper an ink veil, done segments darker, the current
- * one in the group colour (data state); on a dark slide white at .28 / .75 / full.
+ * Track and fill per state (Ref §A.5): on paper the stage ink at .14 / .5 and the current one in
+ * the group colour (data state); on a dark slide white at .28 / .75 / full.
  */
 const SEGMENT_TONE = {
-    light: { track: 'bg-skeleton-veil', done: 'bg-scrim', current: 'bg-accent' },
-    dark: { track: 'bg-recap-on-dark-soft', done: 'bg-recap-on-dark-strong', current: 'bg-sheet' },
+    light: { track: 'bg-recap-ink-faint', done: 'bg-recap-ink-mid', current: 'bg-recap-heat-3' },
+    dark: { track: 'bg-recap-on-dark-soft', done: 'bg-recap-on-dark-strong', current: 'bg-recap-on-dark' },
 } as const;
 
-/** One progress segment on the layer (3 design px); the current one fills linearly over the remaining time. */
+/** The bar's gap: 6 design px, never under 3 px (an inline length, since `gap-[…]` is not allowed). */
+const BAR_GAP: React.CSSProperties = { columnGap: 'max(3px, calc(6px * var(--recap-scale)))' };
+
+/** One progress segment (3 design px, never under 2 px); the current one fills linearly over the remaining time. */
 const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMotion, run, dark }) => {
     const [armed, setArmed] = useState(false);
     const counting = state === 'current' && remainingMs !== null && !reducedMotion;
@@ -70,7 +73,7 @@ const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMoti
     else if (state === 'current') width = reducedMotion ? 1 : counting && armed ? 1 : from;
     const tone = SEGMENT_TONE[dark ? 'dark' : 'light'];
     return (
-        <div data-testid="recap-progress-segment" data-state={state} className={cn('h-[3px] flex-1 overflow-hidden rounded-xs', tone.track)}>
+        <div data-testid="recap-progress-segment" data-state={state} className={cn('h-[max(2px,calc(3px*var(--recap-scale)))] flex-1 overflow-hidden rounded-xs', tone.track)}>
             <div
                 className={cn('h-full', state === 'done' ? tone.done : tone.current)}
                 style={{
@@ -102,8 +105,15 @@ export interface RecapPlayerProps {
 }
 
 /**
+ * A slide shown at its final frame: every animation inside it starts far in the past, so a reveal
+ * or a fall has already finished (`!important` beats the slides' inline stagger delays) and a
+ * looping ambience just runs on from some phase. Its play state still follows `paused`.
+ */
+export const STILL_CLASS = '[&_*]:![animation-delay:-1000s]';
+
+/**
  * The year recap story player: the landscape `RecapStage` centred in the pane on the context's
- * orbs, progress segments on the stage's layer, → / click right for the next slide, ← / click
+ * orbs, progress segments over the stage (app chrome that follows the scale), → / click right for the next slide, ← / click
  * left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
  * duration (`slideDurationMs`). A gate slide (the cover) waits for its ▶, Space or → and has no
  * timer, progress bar or step zones. A slide that calls `onHoldForMedia` stops its timer and
@@ -112,14 +122,6 @@ export interface RecapPlayerProps {
  * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
  * it too, with its own `slides` and `registry`.
  */
-/**
- * A slide shown at its final frame: every animation inside it starts far in the past, so a reveal
- * or a fall has already finished (`!important` beats the slides' inline stagger delays) and a
- * looping ambience just runs on from some phase. Its play state still follows `paused`.
- */
-export const STILL_CLASS = '[&_*]:![animation-delay:-1000s]';
-
-
 export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
     const { t } = useTranslation();
     const reducedMotion = useReducedMotion();
@@ -149,6 +151,11 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     // The slide reached by a manual step while paused: shown at its final frame (fully revealed),
     // never frozen at frame 0. The pause hold is for a slide that was mid-animation when paused.
     const [still, setStill] = useState<number | null>(null);
+    // One visit = one showing of one slide: every step and every restart starts a new one. A
+    // slide's callbacks are bound to the visit they were handed for, so a call that arrives after
+    // the slide was left (a late media event) does nothing.
+    const [visit, setVisit] = useState(0);
+    const visitRef = useRef(0);
     const rootRef = useRef<HTMLDivElement>(null);
 
     // Take focus on open: keys aimed at a widget outside the player are not ours, so a sidebar
@@ -167,7 +174,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     }, [recap]);
 
     const slide: PlayerSlide | undefined = slides[index];
-    const entry = slide ? registry[slide.key] : undefined;
+    const entry = slide ? entryOf(slide, registry) : undefined;
     const gate = !!entry?.gate;
     const durationMs = slide ? slideDurationMs(slide, registry) : null;
     const dark = slide ? slideIsDark(slide, registry) : false;
@@ -190,7 +197,15 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         mediaHeld.current = null;
         holdingRef.current = null;
         setHolding(null);
+        visitRef.current += 1;
+        setVisit(visitRef.current);
         const target = Math.max(0, next);
+        // The gate has no Pause control, so it is never shown paused.
+        if (pausedRef.current && registry[slides[target].key]?.gate) {
+            pausedRef.current = false;
+            setPaused(false);
+            logRecapPlay('resume', { index: target, reason: 'gate', member_id: memberId });
+        }
         elapsed.current = { index: target, ms: 0, gen: elapsed.current.gen + 1 };
         setPausedAt(0);
         setStill(pausedRef.current ? target : null);
@@ -202,7 +217,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         setEnded(false);
         setIndex(target);
         logRecapPlay('step', { index: target, key: slides[target].key, reason, member_id: memberId });
-    }, [index, slides, finish, memberId]);
+    }, [index, slides, registry, finish, memberId]);
 
     const togglePause = useCallback(() => {
         const next = !pausedRef.current;
@@ -266,26 +281,29 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         return () => window.removeEventListener('keydown', onKey, true);
     }, [go, togglePause, close, gate]);
 
-    const onStart = useCallback(() => go(1, 'start'), [go]);
+    const onStart = useCallback(() => {
+        if (visitRef.current !== visit) return;
+        go(1, 'start');
+    }, [go, visit]);
 
     const onHoldForMedia = useCallback(() => {
-        if (holdingRef.current === index) return;
+        if (visitRef.current !== visit || holdingRef.current === index) return;
         holdingRef.current = index;
         setHolding(index);
         logRecapPlay('media_hold', { index, key: slides[index]?.key, member_id: memberId });
-    }, [index, slides, memberId]);
+    }, [index, slides, memberId, visit]);
 
     // A paused story never moves: playback that ends while paused (a clip error, or a slide with
     // nothing to play reached by a manual step) is held and taken on resume.
     const onMediaEnd = useCallback(() => {
-        if (slides[index] !== slide) return;
+        if (visitRef.current !== visit) return;
         if (pausedRef.current) {
             mediaHeld.current = index;
-            logRecapPlay('media_held', { index, key: slide?.key, member_id: memberId });
+            logRecapPlay('media_held', { index, key: slides[index]?.key, member_id: memberId });
             return;
         }
         go(1, 'media');
-    }, [slides, index, slide, go, memberId]);
+    }, [slides, index, go, memberId, visit]);
 
     if (!slide || !entry) return null;
     const Slide = entry.component;
@@ -312,6 +330,32 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                         className="absolute bottom-0 right-0 top-12 z-10 w-2/3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                     />
                 </>
+            )}
+            {/* Off the layer, so it never thins below 2 px; it reads the scale to keep the grid's
+                place (22 down, 40 in) and sits above anything a slide draws. */}
+            {!gate && position >= 0 && (
+                <div
+                    role="progressbar"
+                    aria-label={t('recap.player.progress', { current: position + 1, total: segmented.length })}
+                    aria-valuemin={1}
+                    aria-valuemax={segmented.length}
+                    aria-valuenow={position + 1}
+                    data-tone={dark ? 'dark' : 'light'}
+                    style={BAR_GAP}
+                    className="pointer-events-none absolute left-[calc(40px*var(--recap-scale))] right-[calc(40px*var(--recap-scale))] top-[calc(22px*var(--recap-scale))] z-30 flex"
+                >
+                    {segmented.map((i) => (
+                        <Segment
+                            key={`${slides[i].key}:${i}`}
+                            state={i < index || (ended && i === index) ? 'done' : i > index ? 'todo' : 'current'}
+                            from={i === index ? pausedAt : 0}
+                            remainingMs={i === index ? remaining : null}
+                            reducedMotion={reducedMotion}
+                            run={i === index ? restart : 0}
+                            dark={dark}
+                        />
+                    ))}
+                </div>
             )}
             {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). */}
             <div className="absolute right-[calc(40px*var(--recap-scale))] top-[calc(36px*var(--recap-scale))] z-30 flex gap-1">
@@ -360,32 +404,9 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                             still={isStill}
                             onStart={gate ? onStart : undefined}
                             onHoldForMedia={gate ? undefined : onHoldForMedia}
-                            onMediaEnd={onMediaEnd}
+                            onMediaEnd={gate ? undefined : onMediaEnd}
                         />
                     </div>
-                    {!gate && position >= 0 && (
-                        <div
-                            role="progressbar"
-                            aria-label={t('recap.player.progress', { current: position + 1, total: segmented.length })}
-                            aria-valuemin={1}
-                            aria-valuemax={segmented.length}
-                            aria-valuenow={position + 1}
-                            data-tone={dark ? 'dark' : 'light'}
-                            className="absolute inset-x-[40px] top-[22px] flex gap-1.5"
-                        >
-                            {segmented.map((i) => (
-                                <Segment
-                                    key={`${slides[i].key}:${i}`}
-                                    state={i < index || (ended && i === index) ? 'done' : i > index ? 'todo' : 'current'}
-                                    from={i === index ? pausedAt : 0}
-                                    remainingMs={i === index ? remaining : null}
-                                    reducedMotion={reducedMotion}
-                                    run={i === index ? restart : 0}
-                                    dark={dark}
-                                />
-                            ))}
-                        </div>
-                    )}
                 </RecapStage>
             </div>
         </Atmosphere>

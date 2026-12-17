@@ -8,9 +8,10 @@ import type { SlideProps } from '../slides/common';
 // Type-only, so a `vi.mock('./slideRegistry')` factory can build its registry from this module.
 import type { SlideEntry, SlideRegistry } from '../slideRegistry';
 
-/** The resolved nickname, with the pause, motion, still and service state as attributes. */
-const probe = (slideKey: string, { nickname, paused, reducedMotion, still, serviceId }: SlideProps<unknown>) => (
+/** The resolved nickname, with the pause, motion, still and service state and the callbacks handed as attributes. */
+const probe = <D,>(slideKey: string, { nickname, paused, reducedMotion, still, serviceId, onStart, onHoldForMedia, onMediaEnd }: SlideProps<D>) => (
     <p
+        data-callbacks={[onStart && 'start', onHoldForMedia && 'hold', onMediaEnd && 'end'].filter(Boolean).join(' ')}
         data-testid={`fake-${slideKey}`}
         data-paused={String(paused)}
         data-reduced-motion={String(reducedMotion)}
@@ -22,15 +23,15 @@ const probe = (slideKey: string, { nickname, paused, reducedMotion, still, servi
 );
 
 /** A plain timed slide. */
-export function fakeSlide(key: string): React.FC<SlideProps<unknown>> {
-    const Fake: React.FC<SlideProps<unknown>> = (props) => probe(key, props);
+export function fakeSlide<D = unknown>(key: string): React.FC<SlideProps<D>> {
+    const Fake: React.FC<SlideProps<D>> = (props) => probe(key, props);
     Fake.displayName = `FakeSlide(${key})`;
     return Fake;
 }
 
 /** A gate (the cover): its own ▶ button, named "start", calls `onStart`. */
-export function fakeGate(key: string): React.FC<SlideProps<unknown>> {
-    const Fake: React.FC<SlideProps<unknown>> = (props) => (
+export function fakeGate<D = unknown>(key: string): React.FC<SlideProps<D>> {
+    const Fake: React.FC<SlideProps<D>> = (props) => (
         <>
             {probe(key, props)}
             <button type="button" className="pointer-events-auto" onClick={props.onStart}>start</button>
@@ -41,8 +42,8 @@ export function fakeGate(key: string): React.FC<SlideProps<unknown>> {
 }
 
 /** A slide with media on demand: "hold" asks the player to wait, "ended" reports the end. */
-export function fakeMediaSlide(key: string): React.FC<SlideProps<unknown>> {
-    const Fake: React.FC<SlideProps<unknown>> = (props) => (
+export function fakeMediaSlide<D = unknown>(key: string): React.FC<SlideProps<D>> {
+    const Fake: React.FC<SlideProps<D>> = (props) => (
         <>
             {probe(key, props)}
             <button type="button" className="pointer-events-auto" onClick={props.onHoldForMedia}>hold</button>
@@ -54,7 +55,8 @@ export function fakeMediaSlide(key: string): React.FC<SlideProps<unknown>> {
 }
 
 /**
- * A registry with a fake renderer for each of `keys`. As in the real registry, `cover` is the
+ * A registry with a fake renderer for each of `keys`. Built with `Object.fromEntries`, which is
+ * untyped, so the per-key data types are not checked here (the fakes read no data). As in the real registry, `cover` is the
  * gate; `overrides` replaces or extends single entries (a duration, a dark flag, a media slide).
  */
 export function fakeRegistry(
