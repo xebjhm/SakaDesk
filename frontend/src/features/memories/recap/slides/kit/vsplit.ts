@@ -3,15 +3,26 @@
  * text's width, then one cut per column boundary near its even width, then the largest ladder size
  * at which the widest column fits.
  *
- * A cut is never allowed before a small kana, a closing bracket or a mark, after an opening
+ * A cut is never allowed before a small kana, ん, を, a closing bracket or a mark, after an opening
  * bracket, inside an emoji sequence (a joined or modified emoji, a flag, a keycap, a tag
- * sequence), between two ASCII letters, inside a word of {@link KEEP_TOGETHER}, or right after an
- * honorific お / ご that begins a word. Among the allowed cuts the score prefers a pause (、。！？,
- * her own space, the end of a run of emoji or ♡ ♥ ☆ ★ ♪), then a word start (a kanji or katakana
- * after hiragana), then a particle that follows a kanji, katakana or the nickname; a cut with none
- * of these inside a hiragana run costs. A cut with a reason may stray ±.6 of a column from its
- * even width, any other ±.45. These are rules, not a dictionary: a cut can still land inside a
- * word the rules cannot see (a hiragana word missing from the list, a kanji compound).
+ * sequence), between two ASCII letters, inside a listed word ({@link KEEP_TOGETHER} or
+ * {@link ATTACHED}, longest match first over both), before an attached word unless a pause comes
+ * before it, or between an honorific お / ご and what it honours (a kanji right after it, or a word
+ * it begins).
+ *
+ * Among the allowed cuts the score prefers a pause (、。！？, her own space, the end of a run of
+ * emoji or ♡ ♥ ☆ ★ ♪, or the へ of an opening address: the nickname, さん / ちゃん / くん, へ),
+ * then a word start (a kanji or katakana after hiragana, a listed independent word, or the
+ * nickname after hiragana), then a particle after a word the rules can see (a kanji, a katakana,
+ * the nickname or the end of a listed word; を is a particle wherever it stands; し and て are not
+ * particles: after a kanji they are a verb's kana). A reasonless cut before a hiragana that leans
+ * on what comes before (a word the rules can see, or a kanji's single kana that is not a particle:
+ * 話し|たい) costs most (`glue`); one inside any other hiragana run costs (`run`). A pause may stray
+ * ±.85 of a column from its even width, another reason ±.6, a cut without one ±.45.
+ *
+ * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
+ * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
+ * real sentences, a word at a time.
  */
 import { isNicknamePlaceholder } from '../../../../messages/utils/nickname';
 import { dlen, isModifier, isRegionalIndicator, tokenWidth, tokens } from './text';
@@ -21,17 +32,17 @@ export const VERTICAL_SIZES = [46, 42, 38, 34, 30, 25] as const;
 export type VerticalSize = (typeof VERTICAL_SIZES)[number];
 
 // The modifiers (U+FE0F, U+200D, skin tones, keycap, tags) are kept off a column's top by `isModifier`.
-const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，'));
+const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，んを'));
 const NO_BREAK_AFTER = new Set(Array.from('「『（(['));
 const STRONG = new Set(Array.from('、。！？!?'));
-const PARTICLES = new Set(Array.from('はがをにでともへてしや'));
+const PARTICLES = new Set(Array.from('はがをにでともへや'));
 /** Marks that end a phrase like an emoji does. */
 const MARKS = new Set(Array.from('♡♥☆★♪'));
 const HONORIFICS = new Set(Array.from('おご'));
-/** How far a cut may stray from its even width, as a share of one column: with a reason, without. */
-const MAX_DEVIATION = { reason: 0.6, plain: 0.45 } as const;
-/** Scores of a cut's reason; a reasonless cut inside a hiragana run pays `run`. */
-const SCORE = { pause: 3.5, wordStart: 2, particle: 1.6, run: -1.5 } as const;
+/** How far a cut may stray from its even width, as a share of one column: at a pause, with another reason, without. */
+const MAX_DEVIATION = { pause: 0.85, reason: 0.6, plain: 0.45 } as const;
+/** Scores of a cut's reason; a reasonless cut pays `glue` before a leaning hiragana, else `run` inside a hiragana run. */
+const SCORE = { pause: 3.5, wordStart: 2, particle: 1.6, run: -1.5, glue: -3 } as const;
 /** Score lost per share of a column the cut strays from its even width. */
 const BALANCE = 4;
 
@@ -46,8 +57,18 @@ export const KEEP_TOGETHER: readonly string[] = [
     'だいすき', 'がんばろう', 'がんばって', 'がんばる', 'がんばれ', 'よろしく', 'うれしい',
     'たのしい', 'しあわせ', 'ごめんね', 'またね', 'ただいま', 'おかえり', 'いつも', 'これから',
     'みんな', 'ずっと', 'きょう', 'あした', 'きのう', 'いっしょ', 'ほんとう', 'ほんとに',
-    'たくさん', 'だいじょうぶ', 'わたし', 'あなた', 'きみ',
+    'たくさん', 'だいじょうぶ', 'わたし', 'あなた', 'きみ', 'そば', 'やっぱり', 'こうして', 'こうやって',
 ].sort((a, b) => b.length - a.length);
+/**
+ * Words that lean on the word before them (a verb's helper, an ending, a bound noun): never split,
+ * and never the start of a column unless a pause comes before. Grows like `KEEP_TOGETHER`.
+ */
+export const ATTACHED: readonly string[] = [
+    'くれ', 'くださ', 'だけど', 'けど', 'こと', 'よう', 'おかげ', 'から', 'ので', 'です', 'ます', 'でした', 'ました', 'たい', 'ない',
+].sort((a, b) => b.length - a.length);
+/** Both lists, longest match first. */
+const LEXICON = [...KEEP_TOGETHER.map((w) => ({ w, attached: false })), ...ATTACHED.map((w) => ({ w, attached: true }))]
+    .sort((a, b) => b.w.length - a.w.length);
 
 const isHiragana = (t: string | undefined) => t !== undefined && /^[\u3041-\u309f]$/u.test(t);
 const isKanjiOrKatakana = (t: string | undefined) =>
@@ -86,17 +107,25 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         return n;
     };
 
-    /** Cuts that fall inside a word of KEEP_TOGETHER (longest match first, left to right). */
+    /** The listed words found left to right (longest match first): cuts inside them, their starts and ends. */
     const inside = new Set<number>();
+    const startsWord = new Set<number>(); // an independent word (KEEP_TOGETHER) starts at this token
+    const startsAttached = new Set<number>(); // an ATTACHED word starts at this token
+    const endsWord = new Set<number>(); // a listed word ends just before this token
     for (let i = 0; i < tok.length;) {
-        const word = KEEP_TOGETHER.find((w) => tok.slice(i, i + w.length).join('') === w);
-        if (!word) {
+        const hit = LEXICON.find(({ w }) => tok.slice(i, i + w.length).join('') === w);
+        if (!hit) {
             i += 1;
             continue;
         }
-        for (let j = i + 1; j < i + word.length; j += 1) inside.add(j);
-        i += word.length;
+        for (let j = i + 1; j < i + hit.w.length; j += 1) inside.add(j);
+        (hit.attached ? startsAttached : startsWord).add(i);
+        endsWord.add(i + hit.w.length);
+        i += hit.w.length;
     }
+    /** Does a word the rules can see end just before token `i`? */
+    const knownEnd = (i: number): boolean =>
+        isKanjiOrKatakana(tok[i - 1]) || isNicknamePlaceholder(tok[i - 1] ?? '') || endsWord.has(i);
 
     /** Does a run of emoji or marks (with its joiners and modifiers) end just before token `i`? */
     const marksEnd = (i: number): boolean => {
@@ -106,19 +135,25 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         while (j >= 0 && (isModifier(cpOf(tok[j])) || tok[j] === '\u{200D}')) j -= 1;
         return j >= 0 && (isPictograph(tok[j]) || isRegionalIndicator(cpOf(tok[j])));
     };
-    /** Is token `i` a particle that surely is one (after a kanji, katakana or the nickname)? */
-    const particle = (i: number): boolean =>
-        PARTICLES.has(tok[i]) && (isKanjiOrKatakana(tok[i - 1]) || isNicknamePlaceholder(tok[i - 1] ?? ''));
+    /** Is token `i` a particle that surely is one (を anywhere; another after a word the rules can see)? */
+    const particle = (i: number): boolean => i >= 0 && (tok[i] === 'を' || (PARTICLES.has(tok[i]) && knownEnd(i)));
+    /** Does the sentence open by addressing the reader (the nickname, さん / ちゃん / くん, then へ)? */
+    const address = (i: number): boolean => {
+        if (tok[i - 1] !== 'へ' || !isNicknamePlaceholder(tok[0] ?? '')) return false;
+        const mid = tok.slice(1, i - 1).join('');
+        return mid === '' || mid === 'さん' || mid === 'ちゃん' || mid === 'くん';
+    };
     /** Does a phrase end just before token `i` (a pause, her space, a run of marks)? */
     const pause = (i: number): boolean => STRONG.has(tok[i - 1]) || tok[i - 1] === ' ' || marksEnd(i);
-    /** Is token `i` an honorific お / ご that begins a word? */
+    /** Is token `i` an honorific お / ご that begins a word (before a kanji, whatever precedes it)? */
     const honorific = (i: number): boolean =>
-        HONORIFICS.has(tok[i]) && (i === 0 || isKanjiOrKatakana(tok[i - 1]) || pause(i) || particle(i - 1));
+        HONORIFICS.has(tok[i]) && (isKanjiOrKatakana(tok[i + 1]) || i === 0 || isKanjiOrKatakana(tok[i - 1]) || pause(i) || particle(i - 1));
 
     /** The reason score of a cut before token `i`, or null when it has none. */
     const reason = (i: number): number | null => {
-        if (pause(i)) return SCORE.pause;
+        if (pause(i) || address(i)) return SCORE.pause;
         if (isKanjiOrKatakana(tok[i]) && isHiragana(tok[i - 1])) return SCORE.wordStart;
+        if (startsWord.has(i) || (isNicknamePlaceholder(tok[i] ?? '') && isHiragana(tok[i - 1]))) return SCORE.wordStart;
         if (particle(i - 1)) return SCORE.particle;
         return null;
     };
@@ -128,6 +163,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         const cur = tok[i];
         const prev = tok[i - 1];
         if (inside.has(i) || honorific(i - 1)) return false;
+        if (startsAttached.has(i) && !pause(i)) return false;
         if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
         if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;
         if (isRegionalIndicator(cpOf(cur)) && indicatorsBefore(i) % 2 === 1) return false;
@@ -148,9 +184,12 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
             // a cut near its point that leaves the column before it long loses to a nearer one.
             const dev = Math.max(Math.abs(cum[i] - want), Math.abs(cum[i] - cum[last] - target)) / target;
             const why = reason(i);
-            if (dev > (why === null ? MAX_DEVIATION.plain : MAX_DEVIATION.reason)) continue;
+            if (dev > (why === null ? MAX_DEVIATION.plain : why === SCORE.pause ? MAX_DEVIATION.pause : MAX_DEVIATION.reason)) continue;
             const run = why === null && isHiragana(tok[i - 1]) && isHiragana(tok[i]);
-            const q = (why ?? (run ? SCORE.run : 0)) - BALANCE * dev;
+            // A hiragana right after a word the rules can see, or after a kanji's one kana, leans on it.
+            const glue = why === null && isHiragana(tok[i]) && (knownEnd(i)
+                || (isKanjiOrKatakana(tok[i - 2]) && isHiragana(tok[i - 1]) && !PARTICLES.has(tok[i - 1])));
+            const q = (why ?? (glue ? SCORE.glue : run ? SCORE.run : 0)) - BALANCE * dev;
             if (q > bestQ) {
                 bestQ = q;
                 best = i;

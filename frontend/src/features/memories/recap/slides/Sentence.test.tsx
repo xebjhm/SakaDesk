@@ -77,9 +77,10 @@ describe('Sentence: sentence mode', () => {
         expect(her).toHaveClass('font-reading', 'font-semibold', 'text-recap-on-dark', 'text-shadow-recap');
         expect(columns().map((c) => c.textContent).join('')).toBe('ゆき、いつも見つけてくれてありがとう🌟');
         expect(within(her).getByTestId('her-vertical-nickname')).toHaveTextContent('ゆき');
-        // vsplit's own cut and size: two columns, cut at the word start before 見 (rule 3), at 42.
-        expect(columns().map((c) => c.textContent)).toEqual(['ゆき、いつも', '見つけてくれてありがとう🌟']);
-        expect(her).toHaveClass('text-stage-42');
+        // vsplit's own cut and size: two columns, cut at the pause after the address (、; a pause
+        // may stray .85 of a column), so the long second column sets it at 34.
+        expect(columns().map((c) => c.textContent)).toEqual(['ゆき、', 'いつも見つけてくれてありがとう🌟']);
+        expect(her).toHaveClass('text-stage-34');
     });
 
     it('names her and the message\'s date under it; narration is never marked as hers', () => {
