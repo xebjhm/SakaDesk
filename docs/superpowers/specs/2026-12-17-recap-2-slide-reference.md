@@ -1106,11 +1106,13 @@ only, 8 s for notes; §E).
      longest match first over both, left to right; before an `ATTACHED` word unless a pause comes
      before it; between an honorific お / ご and a kanji right after it (whatever comes before), or
      after an お / ご that begins a word (at the start, or after a kanji, katakana, a pause or a
-     counted particle).
+     counted particle); before a particle that leans on the word before a run of emoji — の
+     always, はがをにでともへや when no hiragana follows it — so 「…で🇯🇵 / の夏を…」 cannot
+     happen, while 「…ね😊 / でも…」 still cuts after the emoji (follow-up).
    - *A word the rules can see ends* before token i when token i−1 is a kanji, a katakana or the
      nickname, or a listed word ends there.
    - *Reasons*: a pause, 3.5 — after 、。！？!?, after her own space (dropped at the column edge),
-     after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above), or after the へ of a sentence that
+     after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above) unless a leaning particle follows, or after the へ of a sentence that
      opens with the nickname (+ さん / ちゃん / くん) + へ (an address); a word start, 2 — a kanji or
      katakana after hiragana, the start of a `KEEP_TOGETHER` word, or the nickname after a
      hiragana; a particle, 1.6 — を anywhere, はがにでともへや only right after a word the rules
@@ -1119,14 +1121,19 @@ only, 8 s for notes; §E).
      can see, or that follows a kanji's single kana which is not a particle (話し|たい); else −1.5
      between two hiragana.
    - *Balance*: dev is the worse of |cum[i] − want| and |cum[i] − cum[last] − target|, over
-     target (so a cut near its point that leaves the column before it long loses); a pause may
-     stray .85, another reason .6, a cut without one .45; q = score − 4·dev. The fallback is
-     unchanged.
+     target (so a cut near its point that leaves the column before it long loses); a cut with a
+     reason (a pause or another) may stray .6, a cut without one .45; q = score − 4·dev. *A far
+     pause is a fallback* (follow-up): only when the best cut within that reach has no reason, or
+     there is none, is the boundary looked at again with a pause allowed to stray .85. The
+     first-allowed-cut fallback is unchanged.
+   - *No stub column* (follow-up): when a column comes out narrower than .45 of the even width
+     (and there is more than one), the sentence is laid out again with one column fewer, and that
+     layout is taken when its ladder size is not smaller.
    A rule cannot see every word: a hiragana word missing from the lists, or a kanji compound, can
    still be cut. Both lists grow only from cases seen on real sentences (the final round's four of
    seventeen real sentences cut inside a word; checked at four nickname widths), a word at a time,
-   never as a dictionary. A pause's wider reach can leave an address alone in its column and set
-   the sentence a step smaller (the fixture's `ゆき、 / いつも見つけて…` at 34, was 42).
+   never as a dictionary. With the far pause a fallback, the fixture's sentence is again
+   `ゆき、いつも / 見つけてくれてありがとう🌟` at 42 (the final round had `ゆき、 / …` at 34).
 3. **Strings.**
    | Key | zh-TW | Condition |
    |---|---|---|
