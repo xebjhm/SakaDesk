@@ -302,7 +302,7 @@ A Photo's `w` / `h` are `null` when the image file could not be read.
 - `stars`: `{ total, by_type, photos: [Photo], texts: [{text, date}] }`
 - `sentence`: `{ mode: "sentence" | "phrase", sentence: Sentence, phrase_count?, photo, chosen_by_fan }`
 
-New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}/sentences?member=&q=&offset=`, `GET …/recap/{year}/photo-face?member=&message_id=`, `PUT` / `DELETE …/recap/{year}/choice?member=`. `…/recap/{year}/members` loses `christmas_open`; `…/recap/years` is unchanged.
+New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}/sentences?member=&q=&offset=`, `GET …/recap/{year}/photo-face?member=&message_id=`, `PUT` / `DELETE …/recap/{year}/choice?member=`. `…/recap/{year}/members` loses `christmas_open`; `…/recap/years` keeps its shape but lists a year only when at least one member's tier is `full` or `standard` (a year of only `short` members has no recap), and the recap notifications (`open` / `ready`) use the same list.
 
 **Semantics** (what the frontend may rely on; written from the code):
 

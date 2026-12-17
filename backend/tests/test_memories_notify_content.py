@@ -790,7 +790,7 @@ def year_of_messages(year, count=12):
     return [
         msg(
             k,
-            f"{year}-{1 + k % 11:02d}-{1 + k:02d}T11:00:00Z",
+            f"{year}-{1 + k % 11:02d}-{1 + k % 28:02d}T11:00:00Z",
             content="今日もありがとう",
         )
         for k in range(1, count + 1)
@@ -799,7 +799,7 @@ def year_of_messages(year, count=12):
 
 @pytest.mark.asyncio
 async def test_recap_open_gate_reads_the_real_recap_years(svc):
-    room(svc, KANE, year_of_messages(2026))
+    room(svc, KANE, year_of_messages(2026, count=30))  # standard: a recap
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     with time_machine.travel(dec1, tick=False):
@@ -817,6 +817,19 @@ async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
     assert result == nc.Skipped(occ, "no_recap")
     (event,) = [e for e in no_text_in_logs if e.get("reason") == "no_recap"]
     assert event["kind"] == "recap" and event["member_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_recap_gate_skips_a_year_of_only_short_members(svc):
+    room(svc, KANE, year_of_messages(2026, count=20))  # short: no recap
+    for today, now in (
+        (date(2026, 12, 1), datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)),
+        (date(2027, 1, 1), datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc)),
+    ):
+        (occ,) = nr.recap_occasions(HINATA, today, SLOT)
+        with time_machine.travel(now, tick=False):
+            result = await nc.recap_plan(ctx(now=now), HINATA, svc, occ)
+        assert result == nc.Skipped(occ, "no_recap")
 
 
 # --- cards -------------------------------------------------------------------------------

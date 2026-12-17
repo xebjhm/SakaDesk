@@ -596,8 +596,8 @@ async def build_members_overview(
     window of ``year`` (the recap's window, not cut by the subscription
     start). The subscription start feeds only the ``first`` title metric and
     the star order's subscription-age tie-break.
-    Titles go only to members with a recap (tier above ``none``) who truly
-    lead the title (:func:`assign_titles`, tie-break by star order); only title
+    Titles go only to members whose tier is ``short`` or above (a ``short``
+    member has no recap of her own but is titled) who truly lead the title (:func:`assign_titles`, tie-break by star order); only title
     keys are returned, never ranks or values. Cached in process (see the module
     docstring).
     """
@@ -696,20 +696,25 @@ def _recap_years_of(
 ) -> set[int]:
     """JST years whose facts window holds enough of her messages for a recap.
 
-    The count is the recap's tier population (:func:`recap_inputs.window_items`).
+    A recap needs tier ``full`` or ``standard`` (``RECAP_TIERS``); the count is
+    the recap's tier population (:func:`recap_inputs.window_items`).
     """
     years = {f.jst_date.year for _, f in tagged}
     return {
-        y for y in years if tier_for(len(ri.window_items(tagged, y, now))) != "none"
+        y
+        for y in years
+        if tier_for(len(ri.window_items(tagged, y, now))) in RECAP_TIERS
     }
 
 
 async def recap_years(service_data_dir: Path, *, now: datetime) -> list[int]:
     """The shelf of yearbooks: JST years in which at least one member has a recap.
 
-    A year is listed when some member's tier for it is above ``none`` (the same
-    window and count as the recap and :func:`build_members_overview`). Ascending; the current
-    year is included once it qualifies (the frontend decides when it opens).
+    A year is listed when some member's tier for it is ``full`` or ``standard``
+    (a ``short`` member gets the quiet-member card, not a recap; the same
+    window and count as the recap and :func:`build_members_overview`).
+    Ascending; the current year is included once it qualifies (the frontend
+    decides when it opens). The recap notifications gate on this list.
     """
     summaries = await mi.list_members(service_data_dir)
     key = await _scan_key("years", service_data_dir, summaries, now)
