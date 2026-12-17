@@ -31,7 +31,7 @@
  *    the へ is a plain particle and the cut after it is no pause.
  * 3. One column fewer when a cut has no reason: a layout with a plain or last-resort cut (and no
  *    stub) is laid out again with one column fewer, taken when its size is not smaller and it has
- *    fewer reasonless cuts. The stub rule above stays as it is.
+ *    fewer reasonless cuts and no stub of its own. The stub rule above stays as it is.
  * 4. An emoji run that trails her words starts no column: no cut right before a pictograph or a
  *    regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
  *    pause mark (、。！？!?) or a space. A cut inside a long emoji run stays allowed.
@@ -324,11 +324,11 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const chosen = layout(ncols);
     // No stub column: a column under .45 of the even width asks for one column fewer, taken when
     // its ladder size is not smaller. A cut without a reason asks too, and one column fewer is then
-    // taken when its size is not smaller and it has fewer reasonless cuts.
+    // taken when its size is not smaller, it has fewer reasonless cuts and no stub of its own.
     const stub = chosen.narrowest < STUB;
     if (ncols > 1 && chosen.lines.length > 1 && (stub || chosen.plain > 0)) {
         const fewer = layout(ncols - 1);
-        const better = fewer.size >= chosen.size && (stub || fewer.plain < chosen.plain);
+        const better = fewer.size >= chosen.size && (stub || (fewer.plain < chosen.plain && fewer.narrowest >= STUB));
         if (better) return { lines: fewer.lines, size: fewer.size };
     }
     return { lines: chosen.lines, size: chosen.size };

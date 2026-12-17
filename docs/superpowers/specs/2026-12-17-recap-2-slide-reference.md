@@ -1141,7 +1141,7 @@ only, 8 s for notes; §E).
      layout is taken when its ladder size is not smaller. *One column fewer over a reasonless
      cut* (follow-up 2): when the layout has a plain or last-resort cut (and no stub), one
      column fewer is tried as well, and taken when its size is not smaller and it has fewer
-     reasonless cuts.
+     reasonless cuts, and no stub of its own (follow-up 3).
    - *A trailing emoji run starts no column* (follow-up 2): no cut right before a pictograph or a
      regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
      pause mark (、。！？!?) or a space; a cut inside a long emoji run stays allowed.
