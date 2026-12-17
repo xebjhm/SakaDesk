@@ -529,6 +529,43 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
         expect(coverVideoLogs()).toEqual(['bad_window']);
     });
 
+    it('a clip whose picture cannot be decoded (no size at its metadata) fails as media_error, with no badge', () => {
+        renderCover(withVideo());
+        fakeClock(videoEl(), { w: 0, h: 0 });
+        fireEvent.loadedMetadata(videoEl());
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(within(screen.getByTestId('cover-photo')).getByTestId('stage-photo')).toBeInTheDocument();
+        expect(coverVideoLogs()).toEqual(['media_error']);
+    });
+
+    it('reduced motion after the fan pressed Play keeps the clip and logs nothing for it', () => {
+        const recap = withVideo();
+        const { rerender } = render(coverElement(recap));
+        firstFrame();
+        fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
+        fireEvent.click(screen.getByRole('button', { name: '播放影片' }));
+        rerender(coverElement(recap, { reducedMotion: true }));
+        expect(screen.getByRole('button', { name: '暫停影片' })).toBeInTheDocument();
+        expect(coverVideoLogs()).toEqual(['playing', 'user_pause', 'user_play']);
+    });
+
+    it('a clip that fails while focus is elsewhere (the player\'s Close) leaves focus where it is', () => {
+        render(
+            <>
+                {coverElement(withVideo())}
+                <button type="button">elsewhere</button>
+            </>,
+        );
+        firstFrame();
+        const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+        elsewhere.focus();
+        fireEvent.error(videoEl());
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        // Not moved to ▶: Enter must still close, not start the show.
+        expect(document.activeElement).toBe(elsewhere);
+    });
+
     it('a pressed clip that fails hands focus to ▶ and says so once', () => {
         const before = getAnnouncement().seq;
         renderCover(withVideo(), { reducedMotion: true });
