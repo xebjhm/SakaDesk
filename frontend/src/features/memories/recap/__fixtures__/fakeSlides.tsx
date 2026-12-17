@@ -41,12 +41,12 @@ export function fakeGate<D = unknown>(key: string): React.FC<SlideProps<D>> {
     return Fake;
 }
 
-/** A slide with media on demand: "hold" asks the player to wait, "ended" reports the end. */
+/** A slide with media on demand: "hold" asks the player to wait (no reason: the default `media`), "ended" reports the end. */
 export function fakeMediaSlide<D = unknown>(key: string): React.FC<SlideProps<D>> {
     const Fake: React.FC<SlideProps<D>> = (props) => (
         <>
             {probe(key, props)}
-            <button type="button" className="pointer-events-auto" onClick={props.onHoldForMedia}>hold</button>
+            <button type="button" className="pointer-events-auto" onClick={() => props.onHoldForMedia?.()}>hold</button>
             <button type="button" className="pointer-events-auto" onClick={props.onMediaEnd}>ended</button>
         </>
     );
@@ -56,8 +56,10 @@ export function fakeMediaSlide<D = unknown>(key: string): React.FC<SlideProps<D>
 
 /**
  * A registry with a fake renderer for each of `keys`. Built with `Object.fromEntries`, which is
- * untyped, so the per-key data types are not checked here (the fakes read no data). As in the real registry, `cover` is the
- * gate; `overrides` replaces or extends single entries (a duration, a dark flag, a media slide).
+ * untyped, so the per-key data types are not checked here (the fakes read no data). As in the
+ * real registry, `cover` is the gate; the others run on the default duration (the real months
+ * and letter entries time themselves; a test that needs that names it in `overrides`).
+ * `overrides` replaces or extends single entries (a duration, a dark flag, a media slide).
  */
 export function fakeRegistry(
     keys: readonly RecapSlideKey[],

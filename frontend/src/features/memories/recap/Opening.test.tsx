@@ -153,6 +153,18 @@ describe('Opening', () => {
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'close' }]);
     });
 
+    it('✕ closes to the list too, and the opening is done only once', () => {
+        const onDone = vi.fn();
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={onDone} />);
+        fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        // The entry has not swapped the opening out yet: a second way out changes nothing.
+        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(onDone.mock.calls).toEqual([['close']]);
+        expect(openingLogs().filter(([, f]) => (f as { phase: string }).phase !== 'show')).toEqual([['recap_opening', { phase: 'close' }]]);
+    });
+
     it('auto-advances, holds while paused and holds its reveals', () => {
         vi.useFakeTimers();
         render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);

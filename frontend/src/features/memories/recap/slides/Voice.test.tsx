@@ -27,7 +27,7 @@ import type { RecapPayload, VoiceData } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
 import { GALLERY_VARIANTS } from '../__fixtures__/galleryVariants';
 import { SLIDE_REGISTRY, type SlideRegistry } from '../slideRegistry';
-import { RecapPlayer } from '../RecapPlayer';
+import { RecapPlayer, STILL_CLASS } from '../RecapPlayer';
 import { useVoicePlayback } from '../../shared/voicePlayback';
 import { SlideCallAt } from './kit/callShot';
 import { FAILED_LINGER_MS, VOICE_PLAYBACK_KEY, Voice } from './Voice';
@@ -188,6 +188,11 @@ describe('Voice: what it says', () => {
         renderVoice(withVoice({ night_count: 0 }));
         expect(screen.queryByTestId('voice-night')).toBeNull();
         expect(screen.getByTestId('slide-frame').textContent).not.toMatch(/其中 0/);
+        expect(fallbacks()).toEqual(['bad_night']);
+    });
+
+    it('logs each breadcrumb once per visit, even under StrictMode (development)', () => {
+        render(<StrictMode>{slide(withVoice({ night_count: 0 }))}</StrictMode>);
         expect(fallbacks()).toEqual(['bad_night']);
     });
 
@@ -760,6 +765,42 @@ describe('Voice in the player', () => {
         expect(playLogs()).toContainEqual(expect.objectContaining({ phase: 'media_hold', key: 'voice' }));
         act(() => { vi.advanceTimersByTime(60_000); });
         expect(stage()).toHaveAttribute('data-slide', 'voice');
+    });
+
+    it('reached by a paused step, its entrances stand at their end while its rings keep their own stagger', async () => {
+        // The selector the still class really compiles to (tailwind.config.js), run on the slide.
+        const postcss = (await import('postcss')).default;
+        const tailwind = (await import('tailwindcss')).default;
+        // @ts-expect-error -- the Tailwind config is plain JS without type declarations
+        const config = (await import('../../../../../tailwind.config.js')).default;
+        const css = await postcss([tailwind({ ...config, content: [{ raw: `<div class="${STILL_CLASS}"></div>` }], corePlugins: { preflight: false } })])
+            .process('@tailwind utilities', { from: undefined });
+        const rules: string[] = [];
+        css.root.walkRules((rule) => { if (rule.toString().includes('animation-delay: -1000s !important')) rules.push(rule.selector); });
+        expect(rules).toHaveLength(1);
+        // `.<the still class> <descendants>`: keep the descendant part, scoped to the still wrapper.
+        const descendants = rules[0].slice(rules[0].indexOf(' ') + 1);
+
+        const order = () => {
+            const r = recapCase('full_final');
+            r.slides = [...r.slides.filter((s) => s.key === 'stars'), ...r.slides.filter((s) => s.key === 'voice')];
+            return r;
+        };
+        render(<RecapPlayer registry={registry} recap={order()} nickname="ゆき" serviceId="hinatazaka46" onClose={() => {}} />);
+        fireEvent.keyDown(document.body, { key: ' ' });
+        fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+        const wrapper = screen.getByTestId('slide-voice');
+        expect(wrapper).toHaveAttribute('data-still', 'true');
+        expect(wrapper).toHaveClass(STILL_CLASS);
+        const forced = new Set(wrapper.querySelectorAll(descendants));
+        // The ambience keeps its staggered delay, so the two rings never run as one.
+        const ringEls = screen.getAllByTestId('voice-ring');
+        expect(ringEls.map((r) => r.style.animationDelay)).toEqual(['0ms', '1300ms']);
+        for (const r of ringEls) expect(forced.has(r)).toBe(false);
+        expect(forced.has(answer())).toBe(false);
+        // Everything else (the frame and its entrances) is drawn at its end.
+        expect(forced.has(screen.getByTestId('slide-frame'))).toBe(true);
+        expect(forced.has(screen.getByTestId('voice-name'))).toBe(true);
     });
 
     it('unanswered, it plays its eight seconds like any slide', () => {

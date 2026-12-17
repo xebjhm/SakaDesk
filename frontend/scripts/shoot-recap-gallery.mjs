@@ -8,6 +8,7 @@
  *
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
  *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>] [--call <state>]
+ *                          [--reduced-motion]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -19,7 +20,10 @@
  * state (months one at a time) can be looked at. A slide with no clock of its own is then drawn not
  * still either: its entrance motion runs from page load, so use --at only on a slide with a clock. --call <state>
  * (playing, paused, ended, failed) holds the voice slide's call at that state (`&call=`, drawn without sound) and adds
- * `-call-<state>` after the key. When nothing matches
+ * `-call-<state>` after the key. --reduced-motion shoots with `prefers-reduced-motion: reduce`
+ * emulated, so a slide with a looping ambience (the voice slide's rings) gives the same picture
+ * every time; the name gains `.rm` just before `.png`. In full:
+ * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm].png`. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
@@ -41,7 +45,10 @@ export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
-    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null };
+    const opts = {
+        base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
+        reducedMotion: false,
+    };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         const value = () => {
@@ -73,7 +80,8 @@ export function parseArgs(argv) {
             const v = value();
             if (!CALLS.includes(v)) throw new Error(`--call is one of ${CALLS.join(', ')}`);
             opts.call = v;
-        } else throw new Error(`unknown option ${arg}`);
+        } else if (arg === '--reduced-motion') opts.reducedMotion = true;
+        else throw new Error(`unknown option ${arg}`);
     }
     return opts;
 }
@@ -93,8 +101,9 @@ export function indexUrl(opts) {
 }
 
 /**
- * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>].png`: the clock time when held, the call's
- * state when held, the size when fitted or at another viewport, the language when not the default.
+ * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm].png`: the clock time when held, the
+ * call's state when held, the size when fitted or at another viewport, the language when not the
+ * default, `.rm` when shot with reduced motion.
  */
 export function shotName(opts, recapCase, key) {
     const { width, height } = opts.viewport;
@@ -102,7 +111,13 @@ export function shotName(opts, recapCase, key) {
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const at = opts.at === null ? '' : `-at${opts.at}`;
     const call = opts.call === null ? '' : `-call-${opts.call}`;
-    return `${recapCase}-${key}${at}${call}${sized ? `@${width}x${height}` : ''}${lang}.png`;
+    const rm = opts.reducedMotion ? '.rm' : '';
+    return `${recapCase}-${key}${at}${call}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** The browser page: the viewport at device scale 1, and reduced motion emulated when asked. */
+export function pageOptions(opts) {
+    return { viewport: opts.viewport, deviceScaleFactor: 1, reducedMotion: opts.reducedMotion ? 'reduce' : 'no-preference' };
 }
 
 /** Wait until web fonts and every picture on the page are loaded, so the shot is final. */
@@ -122,7 +137,7 @@ async function main() {
     const browser = await chromium.launch({ headless: true });
     let failed = false;
     try {
-        const page = await browser.newPage({ viewport: opts.viewport, deviceScaleFactor: 1 });
+        const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
 
         // The index lists every (case, slide) the registry renders, as links.

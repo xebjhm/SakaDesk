@@ -10,6 +10,7 @@
 import React from 'react';
 import { cn } from '../../../../utils/classnames';
 import type { RecapPayload } from '../api';
+import type { RecapHoldReason } from '../../memoriesLog';
 import { TITLE_CLASS } from './style';
 
 export interface SlideProps<D> {
@@ -30,11 +31,17 @@ export interface SlideProps<D> {
     /** A gate slide's ▶: the player moves to the next slide. Given only to a gate. */
     onStart?: () => void;
     /**
-     * The slide started media the viewer asked for (the voice call): from now on the player's
-     * timer for this visit stops and the player waits for {@link onMediaEnd}. Until it is
-     * called the slide runs on its own duration like any other.
+     * Given only to a gate: how long the slides after it will show, in ms (the sum of their
+     * registry durations), so the cover can say about how long the show runs.
      */
-    onHoldForMedia?: () => void;
+    showMs?: number;
+    /**
+     * The viewer asked the slide to stay: from now on the player's timer for this visit stops
+     * and the player waits for {@link onMediaEnd} or a step. Until it is called the slide runs
+     * on its own duration like any other. `reason` names why, for the log only: `media` (the
+     * default; the voice call was answered) or `scroll` (a reader scrolled a long letter).
+     */
+    onHoldForMedia?: (reason?: RecapHoldReason) => void;
     /**
      * The media ended (or failed): the player moves on. While paused it holds the step and
      * takes it on resume.

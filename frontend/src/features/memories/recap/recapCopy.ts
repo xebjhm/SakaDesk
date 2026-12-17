@@ -98,13 +98,16 @@ export function daysInclusive(start: string, end: string): number {
 /**
  * The cover's period line. The "subscribed" form when the fan was not subscribed on every day
  * from `start` to `end` (the span is longer than `days_subscribed`), so the count is never
- * read as the span's length.
+ * read as the span's length. A span that cannot be counted (a malformed date) takes the plain
+ * form, and `fallback` names it (`bad_period`) for the slide's breadcrumb.
  */
-export function coverPeriodCopy(period: RecapPeriod, t: TFunction): CopyLine {
-    const gap = period.days_subscribed < daysInclusive(period.start, period.end);
+export function coverPeriodCopy(period: RecapPeriod, t: TFunction): CopyLine & { fallback: 'bad_period' | null } {
+    const span = daysInclusive(period.start, period.end);
+    const gap = period.days_subscribed < span;
     return {
         key: gap ? 'recap.cover.periodSubscribed' : 'recap.cover.period',
         params: { start: monthDay(period.start, t), end: monthDay(period.end, t), count: period.days_subscribed },
+        fallback: Number.isNaN(span) ? 'bad_period' : null,
     };
 }
 
@@ -118,16 +121,13 @@ export function coverTailCopy(period: RecapPeriod, phase: RecapPhase, year: numb
     return null;
 }
 
-/** Seconds a timed slide shows by default (spec §3); the cover's hint estimates the show from it. */
-const SLIDE_SECONDS = 8;
-
 /**
- * The cover's hint: about how many minutes the show runs, from the number of slides after the
- * cover at the default duration, rounded up, at least one.
+ * The cover's hint: about how many minutes the show runs. `showMs` is the slides' time on screen
+ * as the player will play them (`showDurationMs` over the registry), rounded up to whole
+ * minutes, at least one.
  */
-export function coverHintCopy(slideCount: number): CopyLine {
-    const timed = Math.max(0, slideCount - 1);
-    return { key: 'recap.cover.hint', params: { count: Math.max(1, Math.ceil((timed * SLIDE_SECONDS) / 60)) } };
+export function coverHintCopy(showMs: number): CopyLine {
+    return { key: 'recap.cover.hint', params: { count: Math.max(1, Math.ceil(showMs / 60_000)) } };
 }
 
 /** A month of the recap's year as a film-strip caption (zh-TW `2月`, en `Feb`; `recap.cover.filmMonth`). */
@@ -138,16 +138,21 @@ export function filmMonth(month: number, year: number, t: TFunction): string {
     });
 }
 
-/** The first-words date numeral (zh-TW `1 月 2 日`, en `Jan 2`: short, it is set at 84 px; `recap.firstWords.date`). */
-export function firstWordsDate(date: string, t: TFunction): string {
+/**
+ * The first-words date numeral (zh-TW `1 月 2 日`, en `Jan 2`: short, it is set at 84 px;
+ * `recap.firstWords.date`). A date that does not parse is drawn as served, and `fallback` names
+ * it (`bad_date`) for the slide's breadcrumb.
+ */
+export function firstWordsDate(date: string, t: TFunction): { text: string; fallback: 'bad_date' | null } {
     const m = DAY.exec(date);
-    if (!m) return date;
+    if (!m) return { text: date, fallback: 'bad_date' };
     const month = Number(m[2]);
     const day = Number(m[3]);
-    return t('recap.firstWords.date', {
+    const text = t('recap.firstWords.date', {
         month, day, date: new Date(Date.UTC(Number(m[1]), month - 1, day)),
         formatParams: { date: { month: 'short', day: 'numeric', timeZone: 'UTC' } },
     });
+    return { text, fallback: null };
 }
 
 /** The first-words title: the year's first words when they came in the New Year, else the fan's first. */

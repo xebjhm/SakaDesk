@@ -6,7 +6,7 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_HOLD_REASONS,
     RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
@@ -61,6 +61,12 @@ describe('memoriesLog codes', () => {
     it('matches the fixture the backend allowlist test posts', () => {
         const fixture = JSON.parse(readFileSync(FIXTURE, 'utf-8')) as Record<string, string[]>;
         expect(fixture).toEqual(emitted());
+    });
+
+    it('names a recap hold\'s reason by a code: media (the voice call) or scroll (the letter)', () => {
+        // A reason is a free code (not in the fixture), but it must still pass the code pattern.
+        expect([...RECAP_HOLD_REASONS]).toEqual(['media', 'scroll']);
+        for (const reason of RECAP_HOLD_REASONS) expect(CODE.test(reason)).toBe(true);
     });
 
     it('only emits values the backend code pattern accepts', () => {

@@ -135,8 +135,14 @@ describe('cover copy', () => {
 
     it('says the plain day count when every day of the span was subscribed', () => {
         expect(coverPeriodCopy(PERIOD, tOf('zh-TW'))).toEqual({
-            key: 'recap.cover.period', params: { start: '1 月 1 日', end: '12 月 8 日', count: 342 },
+            key: 'recap.cover.period', params: { start: '1 月 1 日', end: '12 月 8 日', count: 342 }, fallback: null,
         });
+    });
+
+    it('falls back to the plain form on a span it cannot count, and says so by code', () => {
+        const t = tOf('zh-TW');
+        expect(coverPeriodCopy({ ...PERIOD, start: 'soon', days_subscribed: 1 }, t)).toMatchObject({ key: 'recap.cover.period', fallback: 'bad_period' });
+        expect(coverPeriodCopy({ ...PERIOD, end: '2026-13', days_subscribed: 1 }, t).fallback).toBe('bad_period');
     });
 
     it('says "subscribed" when the span is longer than the subscribed days', () => {
@@ -153,10 +159,11 @@ describe('cover copy', () => {
         expect(coverTailCopy({ ...PERIOD, ended: false }, 'final', 2026, t)).toBeNull();
     });
 
-    it('estimates the show in whole minutes, at least one', () => {
-        expect(coverHintCopy(12)).toEqual({ key: 'recap.cover.hint', params: { count: 2 } });
-        expect(coverHintCopy(5)).toEqual({ key: 'recap.cover.hint', params: { count: 1 } });
-        expect(coverHintCopy(1)).toEqual({ key: 'recap.cover.hint', params: { count: 1 } });
+    it('estimates the show from its time on screen, in whole minutes rounded up, at least one', () => {
+        expect(coverHintCopy(120_000)).toEqual({ key: 'recap.cover.hint', params: { count: 2 } });
+        expect(coverHintCopy(120_001)).toEqual({ key: 'recap.cover.hint', params: { count: 3 } });
+        expect(coverHintCopy(60_000)).toEqual({ key: 'recap.cover.hint', params: { count: 1 } });
+        expect(coverHintCopy(8_000)).toEqual({ key: 'recap.cover.hint', params: { count: 1 } });
         expect(coverHintCopy(0)).toEqual({ key: 'recap.cover.hint', params: { count: 1 } });
     });
 
@@ -171,8 +178,9 @@ describe('first-words copy', () => {
     it.each([
         ['zh-TW', '1 月 2 日'], ['ja', '1月2日'], ['en', 'Jan 2'], ['zh-CN', '1 月 2 日'], ['yue', '1 月 2 日'],
     ])('%s: the date numeral, short', (lng, text) => {
-        expect(firstWordsDate('2026-01-02', tOf(lng))).toBe(text);
-        expect(firstWordsDate('soon', tOf(lng))).toBe('soon');
+        expect(firstWordsDate('2026-01-02', tOf(lng))).toEqual({ text, fallback: null });
+        // A date that does not parse is drawn as served, and named by code for the log.
+        expect(firstWordsDate('soon', tOf(lng))).toEqual({ text: 'soon', fallback: 'bad_date' });
     });
 
     it('titles by new_year', () => {

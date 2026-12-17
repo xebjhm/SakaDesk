@@ -275,6 +275,10 @@ export const RECAP_PLAY_PHASES = [
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
+/** Why a slide holds the player's timer (`media_hold` `reason`): its media plays, or a reader scrolls. */
+export const RECAP_HOLD_REASONS = ['media', 'scroll'] as const;
+export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
+
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
  * `reason` the trigger (`auto`, `key`, `click`, `media`, `start`: a gate's own ▶) or why a slide was
@@ -285,8 +289,9 @@ export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
  * (`voice_start`, `reason` the pick's `star` / `longest`), the audio started (`voice_clip`, `index` 0),
  * it failed, it ended.
  * `resume` with `reason` `gate`: a step onto the cover cleared the pause (the
- * cover has no Pause). `media_hold`: a slide started media on demand, so its timer stops until the
- * media ends. `media_held`: a media slide's playback ended while the player was
+ * cover has no Pause). `media_hold`: a slide asked to stay, so its timer stops until the media
+ * ends or a step; `reason` says why ({@link RECAP_HOLD_REASONS}: `media` the voice call was
+ * answered, `scroll` a reader scrolled the letter). `media_held`: a media slide's playback ended while the player was
  * paused, so the step waits for resume. `photo_error`: one of her photos on a slide failed to load
  * (once per URL; `key` is the slide, never the URL). `data_fallback`: a slide met data it could not
  * place and drew its plain form instead (`key` the slide, `reason` a code such as `no_period` or

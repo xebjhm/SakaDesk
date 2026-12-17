@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { render, screen } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import type { RecapPayload } from '../api';
@@ -6,10 +7,13 @@ import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures
 import { SLIDE_REGISTRY } from '../slideRegistry';
 import { FirstWords } from './FirstWords';
 
-interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string }
+vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../../../utils/clientLog';
+
+interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string; strict?: boolean }
 
 function renderFirst(recap: RecapPayload, opts: Opts = {}) {
-    return render(
+    const slide = (
         <FirstWords
             data={slideOf(recap, 'first_words')}
             recap={recap}
@@ -20,15 +24,19 @@ function renderFirst(recap: RecapPayload, opts: Opts = {}) {
             still={opts.still ?? false}
             onHoldForMedia={() => {}}
             onMediaEnd={() => {}}
-        />,
+        />
     );
+    return render(opts.strict ? <StrictMode>{slide}</StrictMode> : slide);
 }
 
 const first = (name: RecapCaseName, opts?: Opts) => renderFirst(recapCase(name), opts);
 const withText = (text: string) => withSlide(recapCase('full_final'), 'first_words', { text });
 const bubbleText = () => screen.getByTestId('memory-text');
 
-beforeEach(async () => { await i18n.changeLanguage('zh-TW'); });
+const fallbacks = () => vi.mocked(clientLog).mock.calls
+    .filter(([e, f]) => e === 'recap_play' && (f as { phase?: string }).phase === 'data_fallback').map(([, f]) => f);
+
+beforeEach(async () => { vi.mocked(clientLog).mockClear(); await i18n.changeLanguage('zh-TW'); });
 
 describe('FirstWords', () => {
     it('is registered as a timed slide on the default duration', () => {
@@ -157,5 +165,15 @@ describe('FirstWords', () => {
         expect(screen.getByTestId('first-sub')).toHaveTextContent('From this one to December 8, she sent 1,215 messages.');
         expect(bubbleText()).toHaveTextContent('おはよう☀️今日はレッスンの日だったよ😊');
         expect(screen.getByTestId('first-sub')).not.toHaveAttribute('lang');
+    });
+
+    it('draws a date it cannot read as served and logs it once, even under StrictMode', () => {
+        renderFirst(withSlide(recapCase('full_final'), 'first_words', { date: 'soon' }), { strict: true });
+        expect(fallbacks()).toEqual([{ phase: 'data_fallback', key: 'first_words', reason: 'bad_date' }]);
+    });
+
+    it('logs nothing for a date it can read', () => {
+        first('full_final', { strict: true });
+        expect(fallbacks()).toEqual([]);
     });
 });

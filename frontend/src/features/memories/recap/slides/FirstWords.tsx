@@ -14,6 +14,7 @@ import {
 import type { SlideProps } from './common';
 import { playState } from './style';
 import { Eyebrow, SlideSub, SlideTitle, Stamp } from './kit/chrome';
+import { useDataFallbacks } from './kit/useDataFallbacks';
 import { HerText } from './kit/HerText';
 import { SlideFrame } from './kit/SlideFrame';
 
@@ -26,6 +27,9 @@ export const FirstWords: React.FC<SlideProps<FirstWordsData>> = ({ data, recap, 
     const title = firstWordsTitleCopy(data, recap.year);
     const sub = recap.period ? firstWordsSubCopy(data, recap.period, t) : null;
     const time = clockOfTime(data.time);
+    const date = firstWordsDate(data.date, t);
+    // A date it cannot read is drawn as served; say so once per visit, by code only.
+    useDataFallbacks('first_words', [date.fallback]);
     // The bubble scales in from its tail corner (bottom left); no motion when still or reduced.
     const animate = !(reducedMotion || still);
 
@@ -34,7 +38,7 @@ export const FirstWords: React.FC<SlideProps<FirstWordsData>> = ({ data, recap, 
             <div className="absolute left-[72px] top-[118px] w-[500px]">
                 <Eyebrow>{t('recap.firstWords.eyebrow')}</Eyebrow>
                 <p data-testid="first-date" className="mb-5 mt-5 whitespace-nowrap font-display text-stage-84 font-light text-accent-strong">
-                    {firstWordsDate(data.date, t)}
+                    {date.text}
                     <span data-testid="first-time" className="ml-4 text-stage-30 text-muted">{time}</span>
                 </p>
                 <SlideTitle size={34}>{t(title.key, title.params)}</SlideTitle>

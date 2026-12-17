@@ -17,6 +17,7 @@ import { heldReveal } from './style';
 import { Eyebrow, SlideTitle } from './kit/chrome';
 import { SlideFrame } from './kit/SlideFrame';
 import { StagePhoto } from './kit/StagePhoto';
+import { useDataFallbacks } from './kit/useDataFallbacks';
 
 /** The film strip's span inside the text column (left 40, right 48) and its gap, in design px. */
 const FILM_W = 720 - 40 - 48;
@@ -26,14 +27,17 @@ const FILM_MAX = 100;
 const STEP_MS = 90;
 const FILM_STEP_MS = 60;
 
-export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart }) => {
+export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart, showMs }) => {
     const { t } = useTranslation();
     const calm = reducedMotion || still;
     const motion = (order: number) => heldReveal(calm, paused, order * STEP_MS);
     const { period } = recap;
     const periodLine = period ? coverPeriodCopy(period, t) : null;
     const tail = period ? coverTailCopy(period, recap.phase, recap.year, t) : null;
-    const hint = coverHintCopy(recap.slides.length);
+    // A span it cannot count takes the plain form; say so once per visit, by code only.
+    useDataFallbacks('cover', [periodLine?.fallback ?? null]);
+    // The player hands its gate the show's time (`showMs`); outside the player there is none.
+    const hint = coverHintCopy(showMs ?? 0);
     const n = data.film.length;
     // Thumbs share the strip; a short strip stops at 100 px and sits left (Ref §B.0).
     const thumbW = n ? Math.min(FILM_MAX, (FILM_W - FILM_GAP * (n - 1)) / n) : 0;

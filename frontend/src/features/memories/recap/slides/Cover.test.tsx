@@ -1,18 +1,22 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import { getServiceDisplayName } from '../../../../data/services';
 import type { RecapPayload } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
-import { SLIDE_REGISTRY } from '../slideRegistry';
+import { SLIDE_REGISTRY, showDurationMs } from '../slideRegistry';
 import { Cover } from './Cover';
+
+vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../../../utils/clientLog';
 
 const SERVICE = 'hinatazaka46';
 
-interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; onStart?: () => void; nickname?: string }
+interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; onStart?: () => void; nickname?: string; showMs?: number; strict?: boolean }
 
 function renderCover(recap: RecapPayload, opts: Opts = {}) {
-    return render(
+    const slide = (
         <Cover
             data={slideOf(recap, 'cover')}
             recap={recap}
@@ -22,13 +26,19 @@ function renderCover(recap: RecapPayload, opts: Opts = {}) {
             paused={opts.paused ?? false}
             still={opts.still ?? false}
             onStart={opts.onStart ?? (() => {})}
-        />,
+            // What the player hands its gate: the registry time of every slide in the recap.
+            showMs={opts.showMs ?? showDurationMs(recap.slides, SLIDE_REGISTRY)}
+        />
     );
+    return render(opts.strict ? <StrictMode>{slide}</StrictMode> : slide);
 }
 
 const cover = (name: RecapCaseName, opts?: Opts) => renderCover(recapCase(name), opts);
 
-beforeEach(async () => { await i18n.changeLanguage('zh-TW'); });
+const fallbacks = () => vi.mocked(clientLog).mock.calls
+    .filter(([e, f]) => e === 'recap_play' && (f as { phase?: string }).phase === 'data_fallback').map(([, f]) => f);
+
+beforeEach(async () => { vi.mocked(clientLog).mockClear(); await i18n.changeLanguage('zh-TW'); });
 
 describe('Cover', () => {
     it('is registered as the gate', () => {
@@ -110,6 +120,35 @@ describe('Cover', () => {
     it('estimates one minute for a short show', () => {
         cover('phrase_fallback');
         expect(screen.getByTestId('cover-hint')).toHaveTextContent(/^約 1 分鐘 ・ 可隨時暫停$/);
+    });
+
+    it('takes the estimate from the time the player hands it (the letter counts its fourteen seconds)', () => {
+        const recap = recapCase('full_final');
+        const timed = recap.slides.filter((s) => s.key !== 'cover');
+        const letter = timed.find((s) => s.key === 'letter');
+        // The registry's sum, not eight seconds a slide.
+        expect(letter && SLIDE_REGISTRY.letter?.durationMs).toBeTruthy();
+        expect(showDurationMs(recap.slides, SLIDE_REGISTRY)).toBeGreaterThan((timed.length - 1) * 8000 + 14000 - 1);
+        renderCover(recap, { showMs: 120_001 });
+        expect(screen.getByTestId('cover-hint')).toHaveTextContent(/^約 3 分鐘/);
+    });
+
+    it('says one minute when it is handed no time (outside the player)', () => {
+        cover('full_final', { showMs: 0 });
+        expect(screen.getByTestId('cover-hint')).toHaveTextContent(/^約 1 分鐘/);
+    });
+
+    it('draws a period it cannot count in the plain form and logs it once, even under StrictMode', () => {
+        const recap = recapCase('full_final');
+        recap.period = { ...recap.period!, start: 'soon' };
+        renderCover(recap, { strict: true });
+        expect(screen.getByTestId('cover-period')).toBeInTheDocument();
+        expect(fallbacks()).toEqual([{ phase: 'data_fallback', key: 'cover', reason: 'bad_period' }]);
+    });
+
+    it('logs nothing for a period it can count', () => {
+        cover('full_final', { strict: true });
+        expect(fallbacks()).toEqual([]);
     });
 
     it('fills the photo column with her photo, fading into the text column', () => {

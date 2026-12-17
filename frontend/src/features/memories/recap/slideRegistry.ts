@@ -74,6 +74,15 @@ export function slideDurationMs(slide: PlayerSlide, registry: SlideRegistry): nu
     return typeof durationMs === 'function' ? durationMs(slide.data) : durationMs;
 }
 
+/**
+ * How long `slides` show when played through `registry`: the sum of their durations (a gate and
+ * a slide with no entry count nothing). The cover's length hint reads it, so the estimate is
+ * the player's own clock (a letter's fourteen seconds included), not a guess per slide.
+ */
+export function showDurationMs(slides: readonly PlayerSlide[], registry: SlideRegistry): number {
+    return slides.reduce((sum, slide) => sum + (slideDurationMs(slide, registry) ?? 0), 0);
+}
+
 /** Whether the slide is dark (white ink on a dark ground). */
 export function slideIsDark(slide: PlayerSlide, registry: SlideRegistry): boolean {
     const dark = entryOf(slide, registry)?.dark;

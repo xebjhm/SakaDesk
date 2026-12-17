@@ -1273,7 +1273,11 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   `var()` inside a custom property resolves where it is declared, so a slide inside
   `groupScopeStyle(otherGroup)` takes that group's tint and heat with no code of its own.
 - **Motion** holds on Pause and is static in `still` and under reduced motion (`playState`,
-  `heldReveal` in `recap/slides/style.ts`).
+  `heldReveal` in `recap/slides/style.ts`). A slide reached by a step taken while paused is
+  drawn at its final frame: the player's `STILL_CLASS` sets every animation inside it far in the
+  past, except an element marked `data-ambience` (a looping ambience: the voice slide's rings
+  and answer pulse), which keeps its own staggered delay and follows only Pause and reduced
+  motion.
 - **Stage and chrome** (`recap/RecapStage.tsx`, `useStageScale.ts`). The stage box is a
   clipped `rounded-xl` 16:10 `section` on paper (`bg-memories-paper`, `shadow-sheet`) as large as
   fits the pane; the scale `min(W / 1280, H / 800)` is written as `--recap-scale` on it. The
@@ -1304,7 +1308,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   load); `&recap=<case>&slide=<key>` shows one alone on the bare layer,
   `&stage=fit` through `RecapStage` filling the window. `npm run shoot:recap`
   (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
-  `frontend/.recap-shots/` (`--lang`, zh-TW by default). Named variants
+  `frontend/.recap-shots/` (`--lang`, zh-TW by default; `--reduced-motion` shoots with reduced
+  motion emulated, so a looping ambience gives the same picture every time). Named variants
   (`recap/__fixtures__/galleryVariants.ts`, `v-…`) follow the fixture cases in the index: one per
   thin or boundary state a slide's reference section names, synthetic text only.
 
