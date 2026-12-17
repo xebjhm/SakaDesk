@@ -405,7 +405,9 @@ async def test_a_store_error_fails_one_job_and_may_be_tried_again(
     with capture_logs() as logs:
         w.enqueue([a, b, c], P_RECAP)
         w.start()
-        assert await w.wait_for([a, b, c], 5.0)
+        assert await until(lambda: w.pending([a, b, c]) == 0)
+        # a job whose row could not be stored is not settled (m1)
+        assert await w.wait_for([a, b, c], 5.0) is False
         snap = w.snapshot()
         assert (snap["store_failed"], snap["failed"], snap["done"]) == (2, 0, 1)
         assert not is_fresh(a, eng.model_id) and is_fresh(b, eng.model_id)
@@ -1023,3 +1025,161 @@ async def test_one_preempted_line_per_preemption_and_a_dry_queue_ends_the_pause(
         ("ended", "sync"),
     ]
     assert eng.seen == ["u1.jpg", "u2.jpg", "bg.jpg"]
+
+
+# --- the wave review's fix round ---------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("priority", [P_PICK, P_RECAP])
+async def test_the_newest_urgent_batch_runs_first(tmp_path, priority):
+    """I2: the member the fan opened last is not stuck behind an earlier one."""
+    eng = FakeEngine()
+    w = make(eng)
+    a1, a2, b1, b2 = jobs(tmp_path, ["a1.jpg", "a2.jpg", "b1.jpg", "b2.jpg"])
+    w.enqueue([a1, a2], priority)
+    w.enqueue([b1, b2], priority)
+    w.start()
+    assert await w.wait_for([a1, a2, b1, b2], 5.0)
+    await w.stop()
+    assert eng.seen == ["b1.jpg", "b2.jpg", "a1.jpg", "a2.jpg"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_request_moves_its_pending_jobs_to_the_newest_batch(
+    tmp_path,
+):
+    eng = GatedEngine()
+    w = make(eng)
+    a1, a2, b1, b2 = jobs(tmp_path, ["a1.jpg", "a2.jpg", "b1.jpg", "b2.jpg"])
+    with capture_logs() as logs:
+        w.enqueue([a1, a2], P_RECAP)
+        w.enqueue([b1, b2], P_RECAP)
+        w.start()
+        assert await asyncio.to_thread(eng.entered.wait, 5.0)  # b1 in progress
+        assert w.enqueue([a1, a2], P_RECAP) == 0  # moved, not added
+        moved = w.snapshot()
+        eng.release.set()
+        assert await w.wait_for([a1, a2, b1, b2], 5.0)
+        done = w.snapshot()
+        await w.stop()
+    assert eng.seen == ["b1.jpg", "a1.jpg", "a2.jpg", "b2.jpg"]
+    assert (moved["pending"], moved["queued"]) == (4, 4)
+    assert (done["done"], done["queued"], done["pending"]) == (4, 4, 0)
+    assert logged(logs, "faces.queued", jobs=0, moved=2, priority=P_RECAP)
+
+
+@pytest.mark.parametrize("priority", [P_OSHI, P_BACKGROUND])
+def test_feed_jobs_stay_first_in_first_out(tmp_path, priority):
+    w = make(FakeEngine())
+    x, y, r = jobs(tmp_path, ["x.jpg", "y.jpg", "r.jpg"])
+    w.enqueue([x], priority)
+    w.enqueue([y], priority)
+    assert w.enqueue([x], priority) == 0  # asked again: no move, no new entry
+    nxt = w._next()
+    assert nxt is not None and nxt[2] is x
+    w.enqueue([r], P_RECAP)  # an urgent job still goes before both
+    nxt = w._next()
+    assert nxt is not None and nxt[2] is r
+
+
+@pytest.mark.asyncio
+async def test_wait_for_is_not_settled_once_the_worker_is_stopping(tmp_path):
+    w = make(FakeEngine())
+    j = jobs(tmp_path, ["a.jpg"])
+    assert await w.wait_for(j, 0.05) is True  # nothing pending
+    w._stop.set()  # stop() has begun; the queue may not be cleared yet
+    assert await w.wait_for(j, 0.05) is False
+    w2 = make(FakeEngine())
+    shutdown_state.begin_shutdown()
+    assert await w2.wait_for(j, 0.05) is False
+
+
+class RecordingCondition(threading.Condition):
+    """Records ``(pending, state)`` of a worker each time its lock is released."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.worker: FaceWorker | None = None
+        self.seen: list[tuple[int, str]] = []
+
+    def __exit__(self, *exc):
+        if self.worker is not None:
+            self.seen.append((len(self.worker._pending), self.worker._state))
+        return super().__exit__(*exc)
+
+
+def test_the_end_of_the_thread_clears_the_queue_and_stops_in_one_step(tmp_path):
+    """m1: no moment with the queue empty and the worker not yet stopped."""
+    w = make(FakeEngine())
+    cv = RecordingCondition()
+    w._cv = cv
+    w.enqueue(jobs(tmp_path, ["a.jpg"]), P_RECAP)
+    cv.worker = w
+    w._ended()
+    assert cv.seen and all(state == "stopped" for _, state in cv.seen)
+    assert w._pending == {}
+
+
+@pytest.mark.asyncio
+async def test_a_job_whose_result_could_not_be_stored_is_not_settled(
+    tmp_path, monkeypatch
+):
+    real_put = store.put_photo
+    broken = {"put": True}
+
+    def put_photo(service_dir, member_dir, media_file, *rest):
+        if broken["put"] and media_file.endswith("a.jpg"):
+            raise sqlite3.OperationalError("database is locked")
+        return real_put(service_dir, member_dir, media_file, *rest)
+
+    monkeypatch.setattr(store, "put_photo", put_photo)
+    w = make(FakeEngine())
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    w.enqueue([a, b], P_RECAP)
+    w.start()
+    # the failure lands before the wait begins (the recap's quiet-days scan)
+    assert await until(lambda: w.pending([a, b]) == 0)
+    assert w.snapshot()["store_failed"] == 1
+    assert await w.wait_for([a, b], 0.05) is False
+    assert await w.wait_for([b], 0.05) is True  # b itself was stored
+    broken["put"] = False
+    w.enqueue([a], P_RECAP)  # queued again: it is waited for afresh
+    assert await w.wait_for([a, b], 5.0) is True
+    await w.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_job_says_why(tmp_path):
+    eng = FakeEngine()
+    w = make(eng)
+    a = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(a, P_RECAP)
+    w.start()
+    assert await w.wait_for(a, 5.0)
+    with capture_logs() as logs:
+        w.enqueue(a, P_RECAP)
+        assert await w.wait_for(a, 5.0)
+    await w.stop()
+    assert logged(logs, "faces.item", outcome="skipped", reason="fresh_row")
+
+
+@pytest.mark.asyncio
+async def test_an_unavailable_engine_logs_the_cause_type(tmp_path):
+    class Load(FakeEngine):
+        def load(self) -> None:
+            try:
+                raise OSError("invented")
+            except OSError as exc:
+                raise detector.FacesUnavailable("model_unreadable") from exc
+
+    w = make(Load())
+    j = jobs(tmp_path, ["a.jpg"])
+    with capture_logs() as logs:
+        w.enqueue(j, P_RECAP)
+        w.start()
+        assert not await w.wait_for(j, 5.0)
+    await w.stop()
+    assert logged(
+        logs, "faces.unavailable", reason="model_unreadable", error_type="OSError"
+    )
