@@ -90,7 +90,6 @@ jobs:
     # cache miss and replaces a damaged cached file, which a skipped fetch
     # would leave failing every run until the key changed.
     - name: Restore the face models
-      id: face-models
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: models/*.onnx
