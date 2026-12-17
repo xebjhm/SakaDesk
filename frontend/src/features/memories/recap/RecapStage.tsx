@@ -11,8 +11,8 @@ interface RecapStageProps {
     /** The stage's accessible name. */
     label?: string;
     /**
-     * App chrome (step zones, Pause, Close): inside the box but off the scaled layer, at app
-     * size. It may place itself on the grid with `calc(<design px> * var(--recap-scale))`.
+     * App chrome (step zones, the progress bar, Pause, Close): inside the box but off the scaled
+     * layer, at app size. It may place itself on the grid with `calc(<design px> * var(--recap-scale))`.
      */
     chrome?: React.ReactNode;
     /** What is drawn on the 1280 × 800 layer, in design px. */

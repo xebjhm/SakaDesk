@@ -283,7 +283,8 @@ export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
  * starting (`preempted`, on `voice_end`), `fallback` a fallback code. The
  * `voice_*` phases trace the voice slide: ▶ pressed (`count` clips), a clip
  * started (`index`), a clip failed, the sequence finished or was preempted.
- * `media_hold`: a slide started media on demand, so its timer stops until the
+ * `resume` with `reason` `gate`: a step onto the cover cleared the pause (the
+ * cover has no Pause). `media_hold`: a slide started media on demand, so its timer stops until the
  * media ends. `media_held`: a media slide's playback ended while the player was
  * paused, so the step waits for resume. Ids and codes only.
  */
