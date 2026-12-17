@@ -1230,10 +1230,13 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-cell-line` / `border-recap-cell-line` | `--ds-recap-cell-line` | Year-map cell borders (empty, future, the hatch). |
 | `text-recap-letter-ink` | `--ds-recap-letter-ink` | The letter sheet's warm ink. |
 | `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide: chips, segments, hour bars, hairlines. |
+| `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide, the step above `-strong`: the current progress segment, numerals. |
+| `bg-recap-ink-faint` / `text-recap-ink-faint` / `border-recap-ink-faint` | `--ds-recap-ink-faint` | The stage ink (`text-primary`'s value) at .14: progress segments still to come, on paper. |
+| `bg-recap-ink-mid` / `text-recap-ink-mid` / `border-recap-ink-mid` | `--ds-recap-ink-mid` | The stage ink at .5: progress segments already played, on paper. |
 | `bg-recap-warm` | `--ds-recap-warm` (group) | Two corner washes (the group tint, a peach) over paper: first_words, year_map, reminders, for_you, stars. |
 | `bg-recap-you` | `--ds-recap-you` (group) | A blush and the group tint over paper: you. |
 | `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
-| `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group accent over a deep navy. |
+| `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group's step 500 (`var(--ds-recap-heat-3)`, one step lighter than the accent) over a deep navy. |
 | `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper. |
 | `bg-recap-scrim-side` / `bg-recap-scrim-bottom` / `bg-recap-scrim-top` | `--ds-recap-scrim-*` | sentence: the landscape scrim (text column right, plus the foot); the portrait scrim (foot only); months: behind the numeral at a photo's top. |
 | `bg-recap-hatch` | `--ds-recap-hatch` | year_map: a day before the subscription (`off`). |
@@ -1253,13 +1256,15 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data
   state (year-map heat cells, the current progress segment: `bg-recap-heat-*`, `bg-accent`) and
   the one primary action (the cover's ▶). The washes use the single `recap-tint`; the night glow
-  and the ask shadow read the accent. ★ is `text-semantic-star`; decline and answer use the status
+  reads the group's step 500 and the ask shadow the accent's strong step. ★ is `text-semantic-star`; decline and answer use the status
   colours. Text on paper uses `text-primary` / `text-secondary` / `text-muted`.
-- **Group-scoped.** The tint, the heat steps and the four composites that read a group colour
-  (`recap-warm`, `recap-you`, `recap-night`, `recap-ask`) are written by `groupTokenVars`, beside
-  the colour they read: a `var()` inside a custom property resolves where it is declared, so a
-  slide inside `groupScopeStyle(otherGroup)` takes that group's tint and heat with no code of
-  its own.
+- **Group-scoped.** `--ds-recap-tint`, `--ds-recap-heat-1` … `--ds-recap-heat-4` and the four
+  composites that read a group colour (`--ds-recap-warm` / `bg-recap-warm` and `--ds-recap-you` /
+  `bg-recap-you`, which read `var(--ds-recap-tint)`; `--ds-recap-night` / `bg-recap-night`, which
+  reads `var(--ds-recap-heat-3)`; `--ds-recap-shadow-ask` / `shadow-recap-ask`, which reads
+  `var(--ds-accent-strong)`) are written by `groupTokenVars`, beside the colour they read: a
+  `var()` inside a custom property resolves where it is declared, so a slide inside
+  `groupScopeStyle(otherGroup)` takes that group's tint and heat with no code of its own.
 - **Motion** holds on Pause and is static in `still` and under reduced motion (`playState`,
   `heldReveal` in `recap/slides/style.ts`).
 - **Stage and chrome** (`recap/RecapStage.tsx`, `useStageScale.ts`). The stage box is a

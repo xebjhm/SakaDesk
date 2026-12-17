@@ -102,7 +102,8 @@ const STAGE_TYPE: ReadonlyArray<readonly [step: number, cls: string]> = [
 const STAGE_COLORS = [
     'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
     'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-faint',
-    'bg-recap-on-dark-soft', 'bg-recap-on-dark-mid', 'bg-recap-on-dark-strong',
+    'bg-recap-on-dark-soft', 'bg-recap-on-dark-mid', 'bg-recap-on-dark-strong', 'bg-recap-on-dark',
+    'bg-recap-ink-faint', 'bg-recap-ink-mid',
 ] as const;
 const STAGE_BACKGROUNDS = [
     'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
@@ -134,7 +135,7 @@ const RecapStageSection: React.FC = () => {
                 <div className="flex flex-wrap gap-3">
                     {STAGE_COLORS.map((cls) => (
                         <div key={cls} className="flex w-32 flex-col gap-1">
-                            <div className="rounded-sm bg-recap-black p-1"><div className={cn('h-10 rounded-xs', cls)} /></div>
+                            <div className={cn('rounded-sm p-1', cls.startsWith('bg-recap-ink') ? 'bg-memories-paper' : 'bg-recap-black')}><div className={cn('h-10 rounded-xs', cls)} /></div>
                             {label(cls)}
                         </div>
                     ))}
