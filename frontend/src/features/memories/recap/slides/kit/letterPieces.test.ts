@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { recapCase, slideOf } from '../../__fixtures__/v7';
-import { ELIDED, letterLines, letterPieces, type LetterPiece } from './letterPieces';
+import { ELIDED, collapseBlankRuns, isBlankLine, letterLines, letterPieces, type LetterPiece } from './letterPieces';
 
 const text = (pieces: LetterPiece[]) => pieces.map((p) => p.text).join('');
 const marks = (pieces: LetterPiece[]) => pieces.filter((p) => p.kind === 'mark').map((p) => p.text);
@@ -145,5 +145,45 @@ describe('letterLines', () => {
     it('draws no empty block for line breaks at the very end of the text', () => {
         expect(letterLines(letterPieces('あ\nい\n', []).pieces)).toEqual([[{ kind: 'text', text: 'あ' }], [{ kind: 'text', text: 'い' }]]);
         expect(letterLines(letterPieces('あ\n\n\n', [[0, 2]]).pieces)).toEqual([[{ kind: 'mark', text: 'あ' }]]);
+    });
+
+    // Invented text only. Her runs of empty lines (Ref §B.9.2): one empty line is drawn per run.
+    const lines = (t: string, marks: Array<[number, number]> = []) => letterLines(letterPieces(t, marks).pieces);
+
+    it('draws a run of two empty lines as one', () => {
+        expect(lines('あ\n\n\nい')).toEqual([[{ kind: 'text', text: 'あ' }], [], [{ kind: 'text', text: 'い' }]]);
+    });
+
+    it('draws a run of eighteen empty lines before the last line as one', () => {
+        expect(lines(`あ\nい${'\n'.repeat(19)}またね`)).toEqual([
+            [{ kind: 'text', text: 'あ' }], [{ kind: 'text', text: 'い' }], [], [{ kind: 'text', text: 'またね' }],
+        ]);
+    });
+
+    it('counts a line of only spaces, tabs or ideographic spaces as empty', () => {
+        expect(lines('あ\n \n\t\n\u3000\u3000\nい')).toEqual([[{ kind: 'text', text: 'あ' }], [], [{ kind: 'text', text: 'い' }]]);
+        expect(lines('あ\n \nい')).toEqual([[{ kind: 'text', text: 'あ' }], [], [{ kind: 'text', text: 'い' }]]);
+    });
+
+    it('drops the empty lines at the very start', () => {
+        expect(lines('\n\n\u3000\nあ\nい')).toEqual([[{ kind: 'text', text: 'あ' }], [{ kind: 'text', text: 'い' }]]);
+    });
+
+    it('keeps one mark per remaining line when a highlight spans a collapsed run', () => {
+        // 'あい\n\n\n\nうえ': the mark runs from い to う over four line breaks.
+        expect(lines('あい\n\n\n\nうえ', [[1, 7]])).toEqual([
+            [{ kind: 'text', text: 'あ' }, { kind: 'mark', text: 'い' }],
+            [],
+            [{ kind: 'mark', text: 'う' }, { kind: 'text', text: 'え' }],
+        ]);
+    });
+});
+
+describe('collapseBlankRuns', () => {
+    it('drops the ends and keeps one of each inner run, for any kind of line', () => {
+        expect(collapseBlankRuns(['', ' ', 'a', '', '', 'b', '', 'c', '', ''], isBlankLine)).toEqual(['a', '', 'b', '', 'c']);
+        expect(collapseBlankRuns(['', '\u3000'], isBlankLine)).toEqual([]);
+        expect(isBlankLine(' \t\u3000')).toBe(true);
+        expect(isBlankLine(' あ')).toBe(false);
     });
 });

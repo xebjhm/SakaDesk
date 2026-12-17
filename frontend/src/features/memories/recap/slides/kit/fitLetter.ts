@@ -3,6 +3,7 @@
  * largest size at which it fits one column of the sheet, else two balanced columns, else one
  * scrolling column at 14.
  */
+import { collapseBlankRuns, isBlankLine } from './letterPieces';
 import { dlen } from './text';
 
 /** The sheet's text height in design px and the letter's line height. */
@@ -18,13 +19,16 @@ export type LetterFit =
     | { columns: 'scroll'; size: 14 };
 
 /**
- * Estimated lines of `text` at `fs` px in a column `width` px wide (an empty line counts 1). Line
- * breaks at the very end are not counted: the slide draws no empty block there (`letterLines`).
+ * Estimated lines of `text` at `fs` px in a column `width` px wide, over the lines the slide draws:
+ * `collapseBlankRuns` drops the empty lines (white space only) at the start and the end and keeps
+ * one of each run, exactly as `letterLines` does; a kept empty line counts 1.
  */
 function estLines(text: string, nickname: string, fs: number, width: number): number {
     const cpl = Math.max(8, Math.floor(width / fs));
     let n = 0;
-    for (const line of text.replace(/\n+$/, '').split('\n')) n += line === '' ? 1 : Math.ceil(dlen(line, nickname) / cpl);
+    for (const line of collapseBlankRuns(text.split('\n'), isBlankLine)) {
+        n += isBlankLine(line) ? 1 : Math.ceil(dlen(line, nickname) / cpl);
+    }
     return n;
 }
 

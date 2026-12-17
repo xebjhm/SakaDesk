@@ -932,8 +932,14 @@ only, 8 s for notes; §E).
    - **Layout.** Sizes are the `fitLetter` ladder (`text-stage-16/15/14` one column, `15/14/13` two
      columns); a letter past two columns at 13 **scrolls** in one column at 14. Two columns hold
      `2 × rows − 4` estimated lines, not §2's `− 3`: a block keeps two lines on either side of the
-     column break, so balanced columns can stand a line taller than an even split. Line breaks at
-     the very end are neither counted nor drawn. After layout (and again once the fonts have
+     column break, so balanced columns can stand a line taller than an even split. Her empty lines
+     (a line of only spaces, tabs or U+3000 is empty) are collapsed on lines, after the text is
+     cut, never in the served string (`chars` and the highlights' offsets are untouched): the
+     empty lines at the very start and the very end are neither counted nor drawn, and a run of
+     two or more is drawn as one empty line (a real letter had eighteen in a row before its last
+     line). One helper (`collapseBlankRuns`) serves both the drawn lines (`letterLines`) and the
+     estimate (`fitLetter`), so the estimate counts what is drawn; the measured safety net reads
+     the drawn sheet. Gallery: `v-letter-blank-runs`. After layout (and again once the fonts have
      loaded) a fitted letter measured taller than its paper takes the next outcome of the ladder,
      down to the scrolling letter, and logs `data_fallback` `fit_overflow` once; nothing is cut. A fitted sheet is its
      text's size (equal padding, at least 160 high) centred vertically in the sheet's area (top 58
@@ -942,7 +948,7 @@ only, 8 s for notes; §E).
      `text-pretty` and `line-break: strict` (no line starts with a small kana, ー or closing
      punctuation; the notes too), so a column break never leaves one visual line of her line on either side;
      an empty served line is a block of one line's height. A highlight over a line break is one
-     mark per line. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each
+     mark per line, also over a collapsed run. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each
      visual line gets its band; a mark directly after another stands 2 px apart (a spacer before it, so a
      wrapped mark is not indented on its next line); the nickname
      never splits.

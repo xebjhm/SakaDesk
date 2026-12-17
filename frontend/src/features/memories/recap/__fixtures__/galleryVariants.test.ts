@@ -404,6 +404,11 @@ describe('gallery variants', () => {
         const [a, b] = data('v-letter-marks-adjacent').highlights;
         expect(a[1]).toBe(b[0]);
         expect(dlen(marked('v-letter-mark-wrapping')[0], NICK)).toBeGreaterThan(31);
+        const runs = data('v-letter-blank-runs').text;
+        expect(runs).toMatch(/\n(?:[ \t\u3000]*\n){18}/);
+        const single = runs.replace(/^(?:[ \t\u3000]*\n)+/, '').replace(/\n(?:[ \t\u3000]*\n)+/g, '\n\n');
+        expect(fitLetter(runs, NICK)).toEqual(fitLetter(single, NICK));
+        expect(fitLetter(runs, NICK).columns).toBe(1);
         expect(marked('v-letter-mark-nickname')[0]).toContain('%%%');
         expect(marked('v-letter-mark-two-lines')[0].split('\n')).toHaveLength(2);
         const astral = data('v-letter-mark-astral');
