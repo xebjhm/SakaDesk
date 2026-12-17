@@ -10,27 +10,48 @@ the worker and ignored by the readers.
   file), ``n`` counted faces, ``luma_mean`` and ``luma_std`` (``NULL`` when
   unreadable), and ``faces``: per counted face :data:`FACE_FLOATS`
   little-endian float32 (``x, y, w, h, score``, then the embedding).
-- ``video_faces``: ``w``, ``h``, ``fps``, ``frames`` and ``rows``: per
+- ``video_faces``: ``w``, ``h``, ``fps``, ``frames`` and ``"rows"``: per
   sampled frame :data:`FRAME_FLOATS` float32 (``t, n, x, y, w, h, score``
   and the largest face's embedding; zeros when the frame has no counted
   face). An unreadable video has no rows.
-- ``face_meta``: ``generation``, raised by every write. The recap cache and
-  the identity background use it to see that the store changed.
+- ``face_meta``: ``generation``, raised by exactly 1 by every write. It
+  starts at a random number when the meta row is first created, so a
+  database file that was deleted and rebuilt never walks through the
+  numbers an earlier file used (the number keys the embedding memo and,
+  later, the recap's cache token). The recap cache and the identity
+  background use it to see that the store changed.
+
+Values are stored as little-endian float32: a box or score comes back as the
+nearest float32 and a frame's ``t`` is rounded to hundredths on the way out.
+Any change of a blob's layout must change ``detector.MODEL_ID``, because the
+model string is the only version a row carries.
+
+A row whose blob is not a whole number of records (for a photo: exactly ``n``
+records) is malformed. :func:`fresh` answers ``False`` for it, so the worker
+analyses the file again and the write replaces it; the readers skip it and
+leave one ``faces.store_skipped`` warning (``kind`` and a count, nothing
+else).
 
 Rebuildable cache data: the embeddings never leave this file and are never
-logged. Blocking (SQLite): call it from a worker thread. Logs nothing.
+logged. Blocking (SQLite): call it from a worker thread. Every function may
+raise ``sqlite3.Error`` (a locked or damaged database); callers treat that as
+"faces unavailable".
 """
 
 from __future__ import annotations
 
 import contextlib
+import math
+import secrets
 import sqlite3
+import types
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
+import structlog
 
 from backend.services.memories import index as mi
 from backend.services.memories.faces.detector import (
@@ -41,6 +62,8 @@ from backend.services.memories.faces.detector import (
     VideoFaces,
     VideoFrame,
 )
+
+logger = structlog.get_logger(__name__)
 
 FACE_FLOATS = 5 + EMBED_DIM
 FRAME_FLOATS = 7 + EMBED_DIM
@@ -60,7 +83,7 @@ CREATE TABLE IF NOT EXISTS video_faces (
     service_dir TEXT NOT NULL, member_dir TEXT NOT NULL, media_file TEXT NOT NULL,
     size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, model TEXT NOT NULL,
     w INTEGER NOT NULL, h INTEGER NOT NULL, fps REAL NOT NULL,
-    frames INTEGER NOT NULL, rows BLOB NOT NULL,
+    frames INTEGER NOT NULL, "rows" BLOB NOT NULL,
     PRIMARY KEY(service_dir, member_dir, media_file)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS face_meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 """
@@ -109,7 +132,7 @@ class VideoRow:
         return bool(self.frames)
 
 
-_memo: dict[str, tuple[int, np.ndarray, dict[tuple[str, str], int]]] = {}
+_memo: dict[str, tuple[int, np.ndarray, Mapping[tuple[str, str], int]]] = {}
 
 
 def _reset_for_tests() -> None:
@@ -119,7 +142,22 @@ def _reset_for_tests() -> None:
 def _connect() -> sqlite3.Connection:
     conn = mi._connect()
     conn.executescript(_SCHEMA)
+    if (
+        conn.execute("SELECT 1 FROM face_meta WHERE key='generation'").fetchone()
+        is None
+    ):
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO face_meta(key, value) VALUES('generation', ?)",
+                (secrets.randbits(53),),
+            )
     return conn
+
+
+def _skipped(kind: Kind, rows: int) -> None:
+    """One breadcrumb for rows a reader left out (no folder, file or content)."""
+    if rows:
+        logger.warning("faces.store_skipped", kind=kind, rows=rows)
 
 
 def stamp(path: Path) -> Stamp | None:
@@ -176,10 +214,7 @@ def unpack_frames(blob: bytes) -> tuple[StoredFrame, ...]:
 
 
 def _bump(c: sqlite3.Connection) -> None:
-    c.execute(
-        "INSERT INTO face_meta(key, value) VALUES('generation', 1) "
-        "ON CONFLICT(key) DO UPDATE SET value = value + 1"
-    )
+    c.execute("UPDATE face_meta SET value = value + 1 WHERE key='generation'")
 
 
 def put_photo(
@@ -190,7 +225,12 @@ def put_photo(
     model: str,
     result: PhotoFaces | None,
 ) -> None:
-    """Store one photo's result (``None``: unreadable) and raise the generation."""
+    """Store one photo's result and raise the generation.
+
+    ``None`` means "this file cannot be read": it is remembered until the
+    file or the model changes, so pass it only for that, never for a missing
+    model, an unavailable engine or a cancelled job.
+    """
     if result is None:
         w = h = n = 0
         lm: float | None = None
@@ -201,7 +241,9 @@ def put_photo(
         lm, ls, blob = result.luma_mean, result.luma_std, pack_faces(result.faces)
     with contextlib.closing(_connect()) as c, c:
         c.execute(
-            "INSERT OR REPLACE INTO photo_faces VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO photo_faces(service_dir, member_dir, media_file, "
+            "size, mtime_ns, model, w, h, n, luma_mean, luma_std, faces) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 service_dir,
                 member_dir,
@@ -228,16 +270,26 @@ def put_video(
     model: str,
     result: VideoFaces | None,
 ) -> None:
-    """Store one video's sampled frames (``None``: unreadable) and raise the generation."""
+    """Store one video's sampled frames and raise the generation.
+
+    ``None`` means "this file cannot be read": it is remembered until the
+    file or the model changes, so pass it only for that, never for a missing
+    model, an unavailable engine or a cancelled job. A frame rate that is not
+    finite and positive is stored as ``0.0``.
+    """
     if result is None:
         w = h = 0
         fps = 0.0
         frames: Sequence[VideoFrame] = ()
     else:
         w, h, fps, frames = result.w, result.h, result.fps, result.frames
+        if not (math.isfinite(fps) and fps > 0):
+            fps = 0.0
     with contextlib.closing(_connect()) as c, c:
         c.execute(
-            "INSERT OR REPLACE INTO video_faces VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO video_faces(service_dir, member_dir, media_file, "
+            'size, mtime_ns, model, w, h, fps, frames, "rows") '
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 service_dir,
                 member_dir,
@@ -255,6 +307,14 @@ def put_video(
         _bump(c)
 
 
+def _photo_ok(n: int, blob: bytes) -> bool:
+    return len(blob) == n * FACE_FLOATS * 4
+
+
+def _video_ok(frames: int, blob: bytes) -> bool:
+    return len(blob) == frames * FRAME_FLOATS * 4
+
+
 def fresh(
     kind: Kind,
     service_dir: str,
@@ -263,14 +323,24 @@ def fresh(
     st: Stamp,
     model: str,
 ) -> bool:
-    """True when a row exists for this file, its current stamp and ``model``."""
+    """True when a well-formed row exists for this file, its current stamp and ``model``."""
+    if kind == "photo":
+        sql = "SELECT size, mtime_ns, model, n, length(faces) FROM photo_faces "
+        size_of = FACE_FLOATS
+    else:
+        sql = 'SELECT size, mtime_ns, model, frames, length("rows") FROM video_faces '
+        size_of = FRAME_FLOATS
     with contextlib.closing(_connect()) as c:
         row = c.execute(
-            f"SELECT size, mtime_ns, model FROM {_TABLES[kind]} "
-            "WHERE service_dir=? AND member_dir=? AND media_file=?",
+            sql + "WHERE service_dir=? AND member_dir=? AND media_file=?",
             (service_dir, member_dir, media_file),
         ).fetchone()
-    return row is not None and (row[0], row[1]) == st and row[2] == model
+    return (
+        row is not None
+        and (row[0], row[1]) == st
+        and row[2] == model
+        and row[4] == row[3] * size_of * 4
+    )
 
 
 def _rooms(wanted: Mapping[RoomFile, Stamp]) -> list[str]:
@@ -280,55 +350,81 @@ def _rooms(wanted: Mapping[RoomFile, Stamp]) -> list[str]:
 def photo_rows(
     service_dir: str, model: str, wanted: Mapping[RoomFile, Stamp]
 ) -> dict[RoomFile, PhotoRow]:
-    """The fresh rows of ``wanted`` (keys whose stored stamp equals the given one)."""
+    """The fresh rows of ``wanted`` (keys whose stored stamp equals the given one).
+
+    A malformed row is left out and counted in one ``faces.store_skipped``.
+    """
     out: dict[RoomFile, PhotoRow] = {}
+    skipped = 0
     with contextlib.closing(_connect()) as c:
         for member_dir in _rooms(wanted):
-            for media_file, size, mtime, w, h, lm, ls, blob in c.execute(
-                "SELECT media_file, size, mtime_ns, w, h, luma_mean, luma_std, faces "
+            for media_file, size, mtime, w, h, n, lm, ls, blob in c.execute(
+                "SELECT media_file, size, mtime_ns, w, h, n, luma_mean, luma_std, faces "
                 "FROM photo_faces WHERE service_dir=? AND member_dir=? AND model=?",
                 (service_dir, member_dir, model),
             ):
                 key = (member_dir, media_file)
-                if wanted.get(key) == (size, mtime):
-                    out[key] = PhotoRow(
-                        member_dir, media_file, w, h, lm, ls, unpack_faces(blob)
-                    )
+                if wanted.get(key) != (size, mtime):
+                    continue
+                if not _photo_ok(n, blob):
+                    skipped += 1
+                    continue
+                out[key] = PhotoRow(
+                    member_dir, media_file, w, h, lm, ls, unpack_faces(blob)
+                )
+    _skipped("photo", skipped)
     return out
 
 
 def video_rows(
     service_dir: str, model: str, wanted: Mapping[RoomFile, Stamp]
 ) -> dict[RoomFile, VideoRow]:
-    """The fresh video rows of ``wanted``."""
+    """The fresh video rows of ``wanted``.
+
+    A malformed row is left out and counted in one ``faces.store_skipped``.
+    """
     out: dict[RoomFile, VideoRow] = {}
+    skipped = 0
     with contextlib.closing(_connect()) as c:
         for member_dir in _rooms(wanted):
-            for media_file, size, mtime, w, h, fps, blob in c.execute(
-                "SELECT media_file, size, mtime_ns, w, h, fps, rows "
+            for media_file, size, mtime, w, h, fps, frames, blob in c.execute(
+                'SELECT media_file, size, mtime_ns, w, h, fps, frames, "rows" '
                 "FROM video_faces WHERE service_dir=? AND member_dir=? AND model=?",
                 (service_dir, member_dir, model),
             ):
                 key = (member_dir, media_file)
-                if wanted.get(key) == (size, mtime):
-                    out[key] = VideoRow(
-                        member_dir, media_file, w, h, fps, unpack_frames(blob)
-                    )
+                if wanted.get(key) != (size, mtime):
+                    continue
+                if not _video_ok(frames, blob):
+                    skipped += 1
+                    continue
+                out[key] = VideoRow(
+                    member_dir, media_file, w, h, fps, unpack_frames(blob)
+                )
+    _skipped("video", skipped)
     return out
 
 
 def generation() -> int:
-    """How many writes the store has seen (0 for an empty store)."""
+    """The store's write counter: it grows by exactly 1 per write.
+
+    It starts at a random number (see the module docstring), so only
+    differences between two readings mean anything.
+    """
     with contextlib.closing(_connect()) as c:
         row = c.execute("SELECT value FROM face_meta WHERE key='generation'").fetchone()
-    return int(row[0]) if row else 0
+    return int(row[0])
 
 
-def embeddings(model: str) -> tuple[np.ndarray, dict[tuple[str, str], int]]:
-    """Every counted face's embedding for ``model`` and the counts per room.
+def embeddings(model: str) -> tuple[np.ndarray, Mapping[tuple[str, str], int]]:
+    """The embeddings of the photos' counted faces for ``model``, and the counts per room.
 
-    Memoised until the next write (the generation). Rows of another model
-    are left out.
+    Only photos contribute (a video's faces are not part of the matrix). The
+    rows are ordered by ``(service_dir, member_dir, media_file)``, so each
+    room's rows are contiguous and ``rooms`` lists the rooms in matrix order.
+    Memoised until the next write (the generation). Rows of another model and
+    malformed rows are left out (the latter counted in one
+    ``faces.store_skipped``). The matrix and the mapping are read-only.
     """
     gen = generation()
     hit = _memo.get(model)
@@ -336,19 +432,27 @@ def embeddings(model: str) -> tuple[np.ndarray, dict[tuple[str, str], int]]:
         return hit[1], hit[2]
     parts: list[np.ndarray] = []
     rooms: dict[tuple[str, str], int] = {}
+    skipped = 0
     with contextlib.closing(_connect()) as c:
-        for service_dir, member_dir, blob in c.execute(
-            "SELECT service_dir, member_dir, faces FROM photo_faces WHERE model=? AND n > 0",
+        for service_dir, member_dir, n, blob in c.execute(
+            "SELECT service_dir, member_dir, n, faces FROM photo_faces "
+            "WHERE model=? AND n > 0 ORDER BY service_dir, member_dir, media_file",
             (model,),
         ):
+            if not _photo_ok(n, blob):
+                skipped += 1
+                continue
             a = np.frombuffer(blob, dtype="<f4").reshape(-1, FACE_FLOATS)
             parts.append(a[:, 5:])
             key = (service_dir, member_dir)
             rooms[key] = rooms.get(key, 0) + len(a)
+    _skipped("photo", skipped)
     emb = (
-        np.vstack(parts).astype(np.float32)
+        np.vstack(parts).astype(np.float32, copy=False)
         if parts
         else np.zeros((0, EMBED_DIM), np.float32)
     )
-    _memo[model] = (gen, emb, rooms)
-    return emb, rooms
+    emb.setflags(write=False)
+    frozen = types.MappingProxyType(rooms)
+    _memo[model] = (gen, emb, frozen)
+    return emb, frozen
