@@ -11,6 +11,7 @@ logged here (the caller logs counts).
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence, Set
 from dataclasses import dataclass, field
@@ -28,6 +29,10 @@ PHRASE_WALK = 80
 PHRASE_ELIGIBLE = 14
 PHRASE_MIN_COUNT = 5
 HABIT = 3  # a key said this often is a habit, never a pick
+LETTER_MIN_CHARS = 150
+LETTER_MIN_HEART = 8.0
+ELIDED = "（中略）"
+_PARA_BREAK = re.compile(r"\n[ \t\u3000]*\n(?:[ \t\u3000]*\n)*")
 
 
 @dataclass(frozen=True)
@@ -132,6 +137,17 @@ class _Pass:
         default_factory=lambda: defaultdict(Counter)
     )
     note_pool: list[Line] = field(default_factory=list)
+    letter: Letter | None = None  # the best-scored letter candidate so far
+
+
+@dataclass(frozen=True)
+class _Sentence:
+    """A kept (not rejected, not quoted) sentence with its bonus-free score."""
+
+    text: str
+    spans: list[tuple[int, int]]
+    sig: str
+    base: heart.Scored
 
 
 def analyse_year(
@@ -153,31 +169,45 @@ def analyse_year(
         if msg.is_qa or heart.is_qa_like(text):
             yt.qa_skipped += 1
             continue
-        _read_message(yt, st, msg, text, msg.jst_date in special)
+        kept = _read_message(yt, st, msg, text, msg.jst_date in special)
+        _consider_letter(st, msg, text, kept)
     _phrases(yt, st)
     yt.sentences = _sentences(yt)
     yt.day_best = _day_best(yt)
     yt.month_lines = _month_lines(yt)
     yt.notes = _notes(yt, st.note_pool)
+    if st.letter is not None and st.letter.heart >= LETTER_MIN_HEART:
+        yt.letter = st.letter
     return yt
 
 
 def _read_message(
     yt: YearText, st: _Pass, msg: TextMessage, text: str, special: bool
-) -> None:
-    """Score each sentence of one message and record it on ``yt`` / ``st``."""
+) -> list[_Sentence]:
+    """Score each sentence of one message and record it on ``yt`` / ``st``.
+
+    Returns the message's kept sentences with their bonus-free scores, for the
+    letter and the per-sentence counts.
+    """
+    kept: list[_Sentence] = []
     quotes = heart.multiline_quotes(text)
     for sen, spans in heart.sentence_spans(text):
         if heart.inside_any(spans, quotes):
             continue  # a line of a multi-line quote
         yt.sentences_seen += 1
-        scored = heart.score_sentence(sen, favorited=msg.favorited, special=special)
+        base = heart.score_sentence(sen)
+        scored = (
+            heart.score_sentence(sen, favorited=msg.favorited, special=special)
+            if msg.favorited or special
+            else base
+        )
         key = heart.sig_key(sen)
         yt.sig[key] += 1
         st.spellings[key][sen] += 1
         st.hours[key][msg.hour] += 1
         if scored.rejected:
             continue
+        kept.append(_Sentence(sen, spans, key, base))
         you = "you" in scored.tags
         if you:
             yt.you_sentences += 1
@@ -200,6 +230,135 @@ def _read_message(
             and 8 <= len(key) <= 30
         ):
             st.note_pool.append(line)
+    return kept
+
+
+def _consider_letter(
+    st: _Pass, msg: TextMessage, text: str, kept: list[_Sentence]
+) -> None:
+    """Score ``msg`` as a letter candidate and keep it when it beats the best.
+
+    Candidates are text messages of at least 150 NFKC characters with fewer
+    than two lead-marked (list) lines; Q&A posts never reach here. On equal
+    scores the earlier message stays.
+    """
+    norm = heart.nfkc(text)
+    chars = len(norm)
+    if msg.type != "text" or chars < LETTER_MIN_CHARS:
+        return
+    list_lines = sum(1 for ln in text.split("\n") if rl.LEAD_MARK.match(ln))
+    if list_lines >= 2:
+        return  # a list or a branching game, not a letter
+    bases = sorted((max(s.base.score, 0.0) for s in kept), reverse=True)
+    heart_sum = sum(bases[:5])
+    you_in = sum(1 for s in kept if s.base.score > 0 and "you" in s.base.tags)
+    promo = len(set(rl.PROMO.findall(norm))) + len(set(rl.LETTER_PROMO.findall(norm)))
+    score = (
+        heart_sum
+        + 1.5 * min(you_in, 4)
+        + 1.5 * min(len(set(rl.VULN.findall(norm))), 3)
+        + min(len(rl.REFLECT.findall(norm)), 6)
+        + min(chars, 600) / 150
+        - 2 * list_lines
+        - 1.5 * promo
+        - min(len(set(rl.EVENT.findall(norm))), 4)
+        - 1.5 * min(len(rl.THIRD_HON.findall(norm)), 4)
+        + (4 if msg.favorited else 0)
+    )
+    if st.letter is not None and score <= st.letter.score:
+        return
+    st.letter = Letter(
+        key=msg.key,
+        date=msg.jst_date,
+        chars=chars,
+        text=text,
+        highlights=_highlights(kept),
+        favorited=msg.favorited,
+        heart=heart_sum,
+        score=score,
+    )
+
+
+def _highlights(kept: list[_Sentence]) -> tuple[tuple[int, int], ...]:
+    """Spans of up to two sentences scoring >= 7, else one >= 5, else one >= 3.
+
+    Only sentences of at most 90 characters qualify; best score first (ties:
+    the earlier sentence).
+    """
+    ranked = sorted((s for s in kept if len(s.text) <= 90), key=lambda s: -s.base.score)
+    picks = [s for s in ranked if s.base.score >= 7][:2]
+    if not picks:
+        picks = [s for s in ranked if s.base.score >= 5][:1]
+    if not picks:
+        picks = [s for s in ranked if s.base.score >= 3][:1]
+    return tuple(sp for s in picks for sp in s.spans)
+
+
+def shorten_letter(
+    text: str, highlights: Sequence[tuple[int, int]], *, limit: int
+) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """Fit a letter to ``limit`` display columns by eliding middle paragraphs.
+
+    Text within the limit comes back unchanged. Otherwise whole paragraphs
+    (separated by blank lines) that hold no highlight are replaced with
+    ``（中略）``, longest first (ties: the earlier one), never the first or the
+    last paragraph, until the text fits or nothing is left to cut; neighbouring
+    ``（中略）`` merge into one. Returns the new text and the highlight spans
+    re-based onto it.
+    """
+    spans = tuple(highlights)
+    if heart.display_cols(text) <= limit:
+        return text, spans
+    paras: list[tuple[int, int]] = []
+    pos = 0
+    for m in _PARA_BREAK.finditer(text):
+        paras.append((pos, m.start()))
+        pos = m.end()
+    paras.append((pos, len(text)))
+    held = [any(a < e and s < b for a, b in spans) for s, e in paras]
+    cut = [False] * len(paras)
+    out = text, spans
+    while True:
+        free = [
+            i
+            for i in range(1, len(paras) - 1)
+            if not cut[i] and not held[i] and text[slice(*paras[i])].strip()
+        ]
+        if not free:
+            return out
+        cut[max(free, key=lambda i: paras[i][1] - paras[i][0])] = True
+        out = _render(text, paras, cut, spans)
+        if heart.display_cols(out[0]) <= limit:
+            return out
+
+
+def _render(
+    text: str,
+    paras: list[tuple[int, int]],
+    cut: list[bool],
+    spans: tuple[tuple[int, int], ...],
+) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """Rebuild ``text`` with cut paragraphs elided and re-base ``spans``."""
+    pieces: list[str] = []
+    length = 0
+    moved: list[int] = []  # new start minus old start, per paragraph
+    for i, (s, e) in enumerate(paras):
+        moved.append(length - s)
+        if i and cut[i] and cut[i - 1]:
+            continue  # merged into the （中略） before it
+        if i:
+            sep = text[paras[i - 1][1] : s]
+            pieces.append(sep)
+            length += len(sep)
+            moved[i] = length - s
+        body = ELIDED if cut[i] else text[s:e]
+        pieces.append(body)
+        length += len(body)
+    rebased = []
+    for a, b in spans:
+        i = next(k for k, (s, e) in enumerate(paras) if s <= a < max(e, s + 1))
+        rebased.append((a + moved[i], b + moved[i]))
+    return "".join(pieces), tuple(rebased)
 
 
 def _bucket(hour: int) -> int:
