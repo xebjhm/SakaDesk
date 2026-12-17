@@ -160,7 +160,8 @@ describe('recap strings', () => {
 
     it('the very-slow wait promises no outcome and names the way back with the button\'s own word', () => {
         // The 30 s timeout card can follow it, so it never says the recap will appear (review I1).
-        const PROMISE = /as soon as|will appear|appears|就會顯示|就会显示|すぐに表示|就會顯示/i;
+        // en, zh-TW, zh-CN, ja, then Cantonese (就會出嚟 / 即刻顯示).
+        const PROMISE = /as soon as|will appear|appears|就會顯示|就会显示|すぐに表示|就會出嚟|即刻顯示/i;
         for (const [code, data] of Object.entries(locales)) {
             const text = String(lookup(data, 'recap.entry.preparingVerySlow'));
             expect(text, code).not.toMatch(PROMISE);
