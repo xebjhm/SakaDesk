@@ -271,7 +271,7 @@ export function logRecapLoad(
 
 export const RECAP_PLAY_PHASES = [
     'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
-    'voice_start', 'voice_clip', 'voice_error', 'voice_end',
+    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
@@ -286,7 +286,8 @@ export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
  * `resume` with `reason` `gate`: a step onto the cover cleared the pause (the
  * cover has no Pause). `media_hold`: a slide started media on demand, so its timer stops until the
  * media ends. `media_held`: a media slide's playback ended while the player was
- * paused, so the step waits for resume. Ids and codes only.
+ * paused, so the step waits for resume. `photo_error`: one of her photos on a slide failed to load
+ * (once per URL; `key` is the slide, never the URL). Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,

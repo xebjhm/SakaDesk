@@ -276,7 +276,8 @@
     "voice_start",
     "voice_clip",
     "voice_error",
-    "voice_end"
+    "voice_end",
+    "photo_error"
   ],
   "recap_poster.phase": [
     "open",

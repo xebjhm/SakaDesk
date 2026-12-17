@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+
+vi.mock('../../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+
+import { clientLog } from '../../../../../utils/clientLog';
+import { SlideFrame } from './SlideFrame';
 import type { RecapPhoto } from '../../api';
 import { recapCase, slideOf } from '../../__fixtures__/v7';
 import { StagePhoto } from './StagePhoto';
@@ -10,7 +15,11 @@ const coverPhoto = (): RecapPhoto => {
     return photo;
 };
 
+const logged = () => vi.mocked(clientLog).mock.calls;
+
 describe('StagePhoto', () => {
+    beforeEach(() => vi.mocked(clientLog).mockClear());
+
     it('crops the photo with object-fit cover at its focus, decorative', () => {
         const photo = coverPhoto();
         render(<StagePhoto photo={photo} boxW={560} boxH={800} className="absolute left-0 top-0 h-[800px] w-[560px]" />);
@@ -44,5 +53,29 @@ describe('StagePhoto', () => {
         // Another photo gets its own try.
         rerender(<StagePhoto photo={{ ...photo, media_url: `${photo.media_url}?next` }} boxW={560} boxH={800} />);
         expect(screen.getByTestId('stage-photo')).toBeInTheDocument();
+    });
+
+    it('logs one photo_error per failed URL with the frame\'s slide key, and nothing else', () => {
+        const photo = coverPhoto();
+        const { rerender } = render(<SlideFrame variant="paper" slideKey="cover"><StagePhoto photo={photo} boxW={560} boxH={800} /></SlideFrame>);
+        fireEvent.error(screen.getByTestId('stage-photo'));
+        expect(logged()).toEqual([['recap_play', { phase: 'photo_error', key: 'cover' }]]);
+        // Drawn again (and failing again) with the same URL: no second breadcrumb.
+        rerender(<SlideFrame variant="paper" slideKey="cover"><StagePhoto photo={{ ...photo }} boxW={560} boxH={800} /></SlideFrame>);
+        expect(logged()).toHaveLength(1);
+        // Another URL fails: its own breadcrumb.
+        rerender(<SlideFrame variant="paper" slideKey="cover"><StagePhoto photo={{ ...photo, media_url: `${photo.media_url}?b` }} boxW={560} boxH={800} /></SlideFrame>);
+        fireEvent.error(screen.getByTestId('stage-photo'));
+        expect(logged()).toHaveLength(2);
+        expect(JSON.stringify(logged())).not.toContain(photo.media_url);
+    });
+
+    it('logs with no key outside a frame, and nothing for a slide with no photo', () => {
+        const { unmount } = render(<StagePhoto photo={null} boxW={190} boxH={200} />);
+        expect(logged()).toEqual([]);
+        unmount();
+        render(<StagePhoto photo={coverPhoto()} boxW={560} boxH={800} />);
+        fireEvent.error(screen.getByTestId('stage-photo'));
+        expect(logged()).toEqual([['recap_play', { phase: 'photo_error' }]]);
     });
 });
