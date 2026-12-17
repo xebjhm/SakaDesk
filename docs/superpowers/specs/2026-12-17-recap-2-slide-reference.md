@@ -1082,19 +1082,34 @@ only, 8 s for notes; §E).
    inside words (「今日もおつか / れさま」, 「ありがと / う♡」) because a particle scored inside a
    hiragana run. `kit/vsplit.ts` keeps its tokens, widths, column count, kinsoku and font-size
    formula, and changes how a cut is allowed and scored:
-   - *Not allowed* (on top of `ok(i)`): inside a word of `KEEP_TOGETHER` (35 common kana words,
-     longest match first, left to right; it grows only from real cases), or right after an
-     honorific お / ご that begins a word (at the start, or after a kanji, katakana, a pause or a
+   - *Not allowed* (on top of `ok(i)`): before ん or を (with the small kana and closing marks);
+     inside a listed word — `KEEP_TOGETHER` (39 independent kana words, e.g. おつかれさま, そば,
+     やっぱり, こうして, こうやって) or `ATTACHED` (15 words that lean on the word before: くれ,
+     くださ, だけど, けど, こと, よう, おかげ, から, ので, です, ます, でした, ました, たい, ない),
+     longest match first over both, left to right; before an `ATTACHED` word unless a pause comes
+     before it; between an honorific お / ご and a kanji right after it (whatever comes before), or
+     after an お / ご that begins a word (at the start, or after a kanji, katakana, a pause or a
      counted particle).
+   - *A word the rules can see ends* before token i when token i−1 is a kanji, a katakana or the
+     nickname, or a listed word ends there.
    - *Reasons*: a pause, 3.5 — after 、。！？!?, after her own space (dropped at the column edge),
-     or after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above); a word start, 2 — a kanji or
-     katakana after hiragana; a particle, 1.6 — はがをにでともへてしや only right after a kanji,
-     katakana or the nickname. A cut with none of these between two hiragana costs 1.5.
+     after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above), or after the へ of a sentence that
+     opens with the nickname (+ さん / ちゃん / くん) + へ (an address); a word start, 2 — a kanji or
+     katakana after hiragana, the start of a `KEEP_TOGETHER` word, or the nickname after a
+     hiragana; a particle, 1.6 — を anywhere, はがにでともへや only right after a word the rules
+     can see (し and て left the set: after a kanji they are a verb's kana, 話し, 応援して).
+   - *Costs* of a cut with no reason: −3 (`glue`) before a hiragana that follows a word the rules
+     can see, or that follows a kanji's single kana which is not a particle (話し|たい); else −1.5
+     between two hiragana.
    - *Balance*: dev is the worse of |cum[i] − want| and |cum[i] − cum[last] − target|, over
-     target (so a cut near its point that leaves the column before it long loses); a cut with a
-     reason may stray .6, any other .45; q = score − 4·dev. The fallback is unchanged.
-   A rule cannot see every word: a hiragana word missing from the list, or a compound, can still
-   be cut.
+     target (so a cut near its point that leaves the column before it long loses); a pause may
+     stray .85, another reason .6, a cut without one .45; q = score − 4·dev. The fallback is
+     unchanged.
+   A rule cannot see every word: a hiragana word missing from the lists, or a kanji compound, can
+   still be cut. Both lists grow only from cases seen on real sentences (the final round's four of
+   seventeen real sentences cut inside a word; checked at four nickname widths), a word at a time,
+   never as a dictionary. A pause's wider reach can leave an address alone in its column and set
+   the sentence a step smaller (the fixture's `ゆき、 / いつも見つけて…` at 34, was 42).
 3. **Strings.**
    | Key | zh-TW | Condition |
    |---|---|---|

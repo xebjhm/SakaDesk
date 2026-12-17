@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { dlen } from './text';
-import { KEEP_TOGETHER, uprightDigits, verticalSize, vsplit } from './vsplit';
+import { ATTACHED, KEEP_TOGETHER, uprightDigits, verticalSize, vsplit } from './vsplit';
 
 const SKIN = /^[\u{1F3FB}-\u{1F3FF}]/u;
 const NO_BREAK_BEFORE = '、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，\uFE0F\u200D';
@@ -154,8 +154,9 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
 
     it('reported: no stranded お before つかれさま', () => {
         const { lines } = vsplit('きょうも一日おつかれさま、ゆっくり休んでね🌙', '');
-        // 22 widths, 3 columns: the word start before 一 (rule 3) wins the first cut, the 、 the second.
-        expect(lines).toEqual(['きょうも', '一日おつかれさま、', 'ゆっくり休んでね🌙']);
+        // 22 widths, 3 columns: a cut before a listed word is a word start, so the first cut falls
+        // before おつかれさま (never inside it), the 、 the second.
+        expect(lines).toEqual(['きょうも一日', 'おつかれさま、', 'ゆっくり休んでね🌙']);
     });
 
     it('reported: her own space is the cut', () => {
@@ -191,9 +192,10 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
 
     it('rule 5: no cut inside a keep-together word, longest match first', () => {
         expect(vsplit('あいうえおやすみかきくけ', '').lines).toEqual(['あいうえ', 'おやすみかきくけ']);
-        // おつかれ alone would allow おつかれ|さま (cum 8 of target 8.5).
+        // おつかれ alone would allow おつかれ|さま (cum 8 of target 8.5); the cut before the whole
+        // word is a word start.
         expect(vsplit('あいうえおつかれさまかきくけこさし', '').lines)
-            .toEqual(['あいうえおつかれさま', 'かきくけこさし']);
+            .toEqual(['あいうえ', 'おつかれさまかきくけこさし']);
         for (const word of [
             'おつかれさま', 'おつかれ', 'ありがとう', 'おやすみ', 'おはよう', 'こんにちは', 'こんばんは',
             'だいすき', 'がんばろう', 'がんばって', 'がんばる', 'がんばれ', 'よろしく', 'うれしい',
@@ -210,8 +212,9 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
     });
 
     it('rule 7: a reasonless cut inside a hiragana run costs more than a little balance', () => {
-        // The even cut あ|い costs; after the kanji (cum 5, dev 1/6) has no reason but no cost.
-        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四五', 'あいうえおかき']);
+        // The even cut あ|い costs; so does 五|あ, a hiragana leaning on the kanji before it (glue,
+        // rule 8); between two kanji has no reason and no cost.
+        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四', '五あいうえおかき']);
     });
 
     it('rule 7: a cut with a reason may stray up to .6 of a column', () => {
@@ -244,5 +247,97 @@ describe('uprightDigits', () => {
         expect(uprightDigits('2026年')).toEqual(['2026年']);
         expect(uprightDigits('A1とB22')).toEqual(['A1とB22']);
         expect(uprightDigits('')).toEqual([]);
+    });
+});
+
+// Invented sentences only (never a real message). Nickname stand-ins 1, 2 and 5 wide.
+const WIDTHS = { 1: 'あ', 2: 'あい', 5: 'あ(アイ)' } as const;
+type Width = keyof typeof WIDTHS;
+const at = (text: string, w: Width) => vsplit(text, WIDTHS[w]);
+
+const SET = {
+    honorific: 'これからもみなさんとのご縁を大事にしていきたいとおもうよ！',
+    kanjiShi: 'きょうは%%%に話したいことがたくさんあったんだけどなー、思い出せないなー',
+    kudasaru: 'いつも応援してくださるみなさんがいて、%%%はずっと見まもっていてくれて、とても心強いです。',
+    address: '%%%へまいにちそばでわらってくれてありがとう。',
+    okage: 'こうして楽しい毎日をすごせるのも%%%のおかげだよ、ほんとにありがとう',
+    jikan: 'まいにちのできごとをゆっくりお話しできるじかんがだいすきです',
+    addressSan: '%%%さんへ いつも見ていてくれることがなによりのちからになっています！',
+} as const;
+
+describe('vsplit keeps words whole on her closing sentences (Ref §B.11.2, final round)', () => {
+    it('rule 7: an honorific ご before a kanji is never cut from it', () => {
+        expect(at(SET.honorific, 1)).toEqual({ size: 38, lines: ['これからもみなさんとのご縁を', '大事にしていきたいと', 'おもうよ！'] });
+    });
+
+    it.each([1, 2, 5] as const)('rules 2 and 8: a kanji + し is a verb, not a particle (width %i)', (w) => {
+        expect(at(SET.kanjiShi, w)).toEqual({
+            size: 38, lines: ['きょうは%%%に', '話したいことが', 'たくさんあったんだけどなー、', '思い出せないなー'],
+        });
+    });
+
+    it.each([1, 2, 5] as const)('rule 3: an attached word (くださ, くれ) never starts a column (width %i)', (w) => {
+        const { lines } = at(SET.kudasaru, w);
+        expect(lines.join('')).toBe(SET.kudasaru);
+        expect(lines.some((l) => l.startsWith('くださ') || l.startsWith('くれ') || l.startsWith('てくださ'))).toBe(false);
+    });
+
+    it('rules 3 and 5: the nickname is a word start', () => {
+        expect(at(SET.kudasaru, 1)).toEqual({
+            size: 30, lines: ['いつも応援してくださるみなさんがいて、', '%%%はずっと', '見まもっていてくれて、', 'とても心強いです。'],
+        });
+    });
+
+    it.each([[1, 46], [2, 46]] as const)('rule 6: the address %%%へ is a pause; そば is one word (width %i)', (w, size) => {
+        expect(at(SET.address, w)).toEqual({ size, lines: ['%%%へまいにち', 'そばでわらってくれて', 'ありがとう。'] });
+    });
+
+    it('rule 6: a wide nickname stands alone with its へ, at a pause', () => {
+        expect(at(SET.address, 5)).toEqual({ size: 42, lines: ['%%%へ', 'まいにちそばで', 'わらってくれてありがとう。'] });
+    });
+
+    it.each([1, 2] as const)('rules 3 and 5: こうして and おかげ stay whole (width %i)', (w) => {
+        expect(at(SET.okage, w)).toEqual({ size: 38, lines: ['こうして楽しい毎日を', 'すごせるのも%%%のおかげだよ、', 'ほんとにありがとう'] });
+    });
+
+    it('rule 5: before the nickname after a hiragana is a word start (width 5)', () => {
+        expect(at(SET.okage, 5)).toEqual({ size: 46, lines: ['こうして楽しい毎日を', 'すごせるのも', '%%%のおかげだよ、', 'ほんとにありがとう'] });
+    });
+
+    it('rules 1 and 8: no column starts with ん, and a kana after a kanji leans on it', () => {
+        expect(at(SET.jikan, 1)).toEqual({ size: 38, lines: ['まいにちのできごとを', 'ゆっくりお話しできるじかんが', 'だいすきです'] });
+    });
+
+    it('rule 9: a pause may stray further from the even width', () => {
+        expect(at(SET.addressSan, 1)).toEqual({ size: 34, lines: ['%%%さんへ', 'いつも見ていてくれることが', 'なによりのちからになっています！'] });
+        for (const w of [2, 5] as const) {
+            expect(at(SET.addressSan, w)).toEqual({ size: 42, lines: ['%%%さんへ', 'いつも見ていてくれることが', 'なによりのちからに', 'なっています！'] });
+        }
+    });
+
+    it('rule 1: を and ん never start a column', () => {
+        for (const text of ['あいうえおかきくけこを見た', 'あいうえおかきくけさんぽ']) {
+            for (const line of vsplit(text, '').lines.slice(1)) expect(line[0]).not.toMatch(/[んを]/);
+        }
+    });
+
+    it.each([1, 2, 5] as const)('over the set: no column starts with ん, を, a small kana or an attached word; no listed word split (width %i)', (w) => {
+        for (const text of Object.values(SET)) {
+            const { lines } = at(text, w);
+            expect(lines.join('')).toBe(text.replace(/\s+/g, ''));
+            expectCleanBreaks(lines);
+            for (const line of lines.slice(1)) {
+                expect(line[0], line).not.toMatch(/[んをっゃゅょぁぃぅぇぉ]/);
+                for (const word of ATTACHED) expect(line.startsWith(word), `${line} / ${word}`).toBe(false);
+            }
+            for (let k = 1; k < lines.length; k += 1) {
+                const seam = `${lines[k - 1]}|${lines[k]}`;
+                for (const word of [...KEEP_TOGETHER, ...ATTACHED]) {
+                    for (let cut = 1; cut < word.length; cut += 1) {
+                        expect(seam.includes(`${word.slice(0, cut)}|${word.slice(cut)}`), `${seam} splits ${word}`).toBe(false);
+                    }
+                }
+            }
+        }
     });
 });
