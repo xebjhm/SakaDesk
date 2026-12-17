@@ -167,3 +167,44 @@ def _reset_reject_log_throttle():
 
     log_throttle.reject_logs.reset()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_face_worker(monkeypatch):
+    """In tests ``worker.start()`` gets ``FakeEngine`` by default; no worker outlives its test.
+
+    Here, at the root, so ``tests/`` is covered too: its lifespan runs that
+    open the env gate (and may replace ``quiesce_writers``) start a worker
+    the app's stop hook never stops. An ``engine_factory`` passed in wins.
+    Every worker ``start`` returned during the test is stopped and its
+    thread joined at teardown (whatever ``_active`` holds by then: another
+    fixture may have reset it), the singleton is reset, and so is the
+    feed's module state (overlap guard, memo of unchanged members).
+    Imported lazily (see above).
+    """
+    import sys
+
+    from backend.services.memories.faces import worker
+    from backend.tests.faces_fakes import FakeEngine
+
+    real = worker.start
+    started: list[worker.FaceWorker] = []
+
+    def start(**kwargs):
+        kwargs.setdefault("engine_factory", FakeEngine)
+        w = real(**kwargs)
+        started.append(w)
+        return w
+
+    monkeypatch.setattr(worker, "start", start)
+    yield
+    for w in {id(w): w for w in started}.values():
+        w._stop.set()
+        with w._cv:
+            w._cv.notify_all()
+        if w.thread is not None:
+            w.thread.join(5)
+    worker._reset_for_tests()
+    feed = sys.modules.get("backend.services.memories.faces.feed")
+    if feed is not None:
+        feed._reset_for_tests()

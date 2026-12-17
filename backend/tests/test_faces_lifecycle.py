@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import gc
+import warnings
+
 import pytest
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
@@ -11,6 +14,8 @@ from backend.services import background_tasks, media_pregen, sync_coordinator
 from backend.services.memories.faces import feed
 from backend.services.memories.faces import worker as face_worker
 from backend.tests.faces_fakes import FakeEngine
+
+_left_behind: list[face_worker.FaceWorker] = []
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +71,7 @@ def test_under_pytest_the_worker_is_never_started():
         "log_level": "info",
     } in logs
     # Stopped after the thumbnail worker, before tracked tasks drain.
-    i = stops.index(face_worker.stop)
+    i = stops.index(m._stop_face_worker)
     assert (
         stops.index(media_pregen.stop)
         < i
@@ -93,12 +98,12 @@ def test_started_at_startup_and_stopped_at_shutdown(monkeypatch):
     assert fed and "hinatazaka46" in fed[0]
     assert face_worker.active() is None  # the shutdown hook ran
     assert not w.available() and not w.thread.is_alive()
-    assert {
-        "event": "faces.state",
-        "state": "stopped",
-        "abandoned": False,
-        "log_level": "info",
-    } in logs
+    # One "stopped" line: from the stop hook, or from the thread itself when
+    # it saw the app's shutdown flag first (a race either way round).
+    stopped = [
+        e for e in logs if e["event"] == "faces.state" and e["state"] == "stopped"
+    ]
+    assert len(stopped) == 1 and stopped[0].get("abandoned", False) is False
 
 
 @pytest.mark.asyncio
@@ -141,6 +146,7 @@ def test_a_failed_start_leaves_faces_off_and_the_app_up(monkeypatch):
     (ev,) = [e for e in logs if e["event"] == "faces_worker_start_failed"]
     assert ev == {
         "event": "faces_worker_start_failed",
+        "stage": "start",
         "error_type": "RuntimeError",
         "log_level": "warning",
     }
@@ -197,6 +203,65 @@ def test_a_failing_stop_never_blocks_the_rest_of_shutdown(monkeypatch):
     monkeypatch.setattr(face_worker, "stop", stop_boom)
     monkeypatch.setattr(background_tasks, "drain_background_tasks", drain)
     monkeypatch.setattr(feed, "feed_at_startup", startup_feed)
-    with TestClient(m.app):
-        pass
+    with capture_logs() as logs:
+        with TestClient(m.app):
+            pass
     assert order == ["faces", "drain"]
+    # The error log names this hook, not a bare "stop".
+    (ev,) = [e for e in logs if e.get("hook") == "_stop_face_worker"]
+    assert ev["log_level"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_the_start_is_contained_too(monkeypatch):
+    from backend.services import sync_coordinator as sc
+
+    def broken():
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(sc, "get_coordinator", broken)
+    with capture_logs() as logs:
+        await m._start_face_worker(["hinatazaka46"])  # does not raise
+    assert face_worker.active() is None
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "faces_worker_start_failed"
+    ] == [("start", "RuntimeError")]
+
+
+@pytest.mark.asyncio
+async def test_a_start_up_feed_that_cannot_be_scheduled_keeps_the_worker(
+    monkeypatch,
+):
+    def boom(coro, *, name):  # does not close it: the caller must
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(background_tasks, "track_background_task", boom)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with capture_logs() as logs:
+            await m._start_face_worker(["hinatazaka46"])
+        gc.collect()
+    assert not [w for w in caught if "never awaited" in str(w.message)]
+    w = face_worker.active()
+    assert w is not None and w.available()  # syncs and recaps still feed it
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "faces_worker_start_failed"
+    ] == [("feed", "RuntimeError")]
+    await face_worker.stop()
+
+
+def test_a_worker_whose_singleton_was_reset_is_still_stopped_a():
+    """With the next test: the conftest joins the workers ``start`` returned."""
+    w = face_worker.start()
+    _left_behind.append(w)
+    face_worker._reset_for_tests()  # what another fixture may do first
+
+
+def test_a_worker_whose_singleton_was_reset_is_still_stopped_b():
+    (w,) = _left_behind
+    assert w.thread is not None and not w.thread.is_alive()
+    assert not w.available()

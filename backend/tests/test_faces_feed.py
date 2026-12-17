@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import sqlite3
+import warnings
 from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ from backend.services.memories.faces.worker import P_BACKGROUND, P_OSHI, P_PICK,
 
 DEC = datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 JUL = datetime(2026, 7, 5, 3, 0, tzinfo=timezone.utc)
+OSHI, OTHER, SHORT = "月島ねね", "星野あおい", "雲井みかん"
 
 
 class Recorder:
@@ -40,20 +43,40 @@ def person(name):
 def world(monkeypatch, tmp_path):
     rec = Recorder()
     rec.pending_calls = []  # (member_dir, model) per pending_jobs call
+    rec.fact_reads = []  # (member_dir, start, end) per get_person_facts call
     rec.fresh = set()  # member dirs whose files are all analysed already
-    rec.broken = set()  # member dirs whose store read raises
+    rec.broken = set()  # member dirs whose face-store read raises
+    rec.facts_broken = set()  # member dirs whose facts read raises
+    rec.jobs_broken = set()  # member dirs whose job list raises
+    rec.hashes = {}  # member dir -> index hash (default "h1")
+    rec.hash_reads = 0  # data_hashes calls (one per pass)
+    for name in (OSHI, OTHER, SHORT):
+        (tmp_path / f"{name}.jpg").write_bytes(b"x")
     monkeypatch.setattr(feed.face_worker, "active", lambda: rec)
     monkeypatch.setattr(feed.people, "service_data_dir", lambda service: tmp_path)
     monkeypatch.setattr(feed.people, "person_key", lambda s: s.name_norm)
 
     async def members(sdd):
-        return [person("星野あおい"), person("月島ねね"), person("雲井みかん")]
+        return [person(OTHER), person(OSHI), person(SHORT)]
 
     async def oshi(service):
-        return {"月島ねね"}
+        return {OSHI}
 
-    async def facts(sdd, s):
+    async def facts(sdd, s, start=None, end=None):
+        rec.fact_reads.append((s.name_norm, start, end))
+        if s.name_norm in rec.facts_broken:
+            raise sqlite3.OperationalError("invented")
         return [s.name_norm]
+
+    async def hashes(sdd, member_dirs):
+        rec.hash_reads += 1
+        return [rec.hashes.get(d.name, "h1") for d in member_dirs]
+
+    def jobs_for(sdd, s, tagged, y, now):
+        if s.name_norm in rec.jobs_broken:
+            raise ValueError("invented")
+        name = s.name_norm
+        return [FaceJob("photo", str(sdd), name, f"{name}.jpg", sdd / f"{name}.jpg")]
 
     def pending(jobs, model):
         md = jobs[0].member_dir
@@ -63,28 +86,26 @@ def world(monkeypatch, tmp_path):
         return [] if md in rec.fresh else list(jobs)
 
     monkeypatch.setattr(feed.mi, "list_members", members)
+    monkeypatch.setattr(feed.mi, "data_hashes", hashes)
     monkeypatch.setattr(feed.oshi_mod, "oshi_names", oshi)
     monkeypatch.setattr(feed.mf, "get_person_facts", facts)
     monkeypatch.setattr(
         feed.ri,
         "window_items",
-        lambda tagged, y, now: tagged * (0 if tagged[0] == "雲井みかん" else 200),
+        lambda tagged, y, now: tagged * (0 if tagged[0] == SHORT else 200),
     )
-    monkeypatch.setattr(
-        feed.ri,
-        "face_jobs_for",
-        lambda sdd, s, tagged, y, now: [
-            FaceJob(
-                "photo", str(sdd), s.name_norm, f"{s.name_norm}/1.jpg", sdd / "1.jpg"
-            )
-        ],
-    )
+    monkeypatch.setattr(feed.ri, "face_jobs_for", jobs_for)
     monkeypatch.setattr(feed.ri, "pending_jobs", pending)
     return rec
 
 
 def feed_events(logs):
     return [e for e in logs if e["event"] == "faces.feed"]
+
+
+def counts(ev):
+    keys = ("members", "unchanged", "pool", "jobs", "store_failed", "failed")
+    return {k: ev[k] for k in keys} | {"outcome": ev["outcome"]}
 
 
 def test_season_year():
@@ -98,24 +119,32 @@ def test_season_year():
 async def test_oshi_first_and_only_recap_tiers(world):
     with capture_logs() as logs:
         assert await feed.feed_service("hinatazaka46", now=DEC) == 2
-    assert world.calls == [(P_OSHI, ["月島ねね"]), (P_BACKGROUND, ["星野あおい"])]
+    assert world.calls == [(P_OSHI, [OSHI]), (P_BACKGROUND, [OTHER])]
     # Only the recap-tier members' lists are filtered, with the worker's model.
-    assert world.pending_calls == [
-        ("月島ねね", "fake-model:1"),
-        ("星野あおい", "fake-model:1"),
-    ]
+    assert world.pending_calls == [(OSHI, "fake-model:1"), (OTHER, "fake-model:1")]
     (ev,) = feed_events(logs)
+    ms = ev.pop("ms")
+    assert isinstance(ms, int) and ms >= 0
     assert ev == {
         "event": "faces.feed",
         "service": "hinatazaka46",
         "year": 2026,
         "members": 2,
+        "unchanged": 0,
         "pool": 2,
         "jobs": 2,
         "store_failed": 0,
+        "failed": 0,
         "outcome": "queued",
         "log_level": "info",
     }
+
+
+@pytest.mark.asyncio
+async def test_facts_are_read_for_the_recap_year_only(world):
+    await feed.feed_service("hinatazaka46", now=DEC)
+    year = (date(2026, 1, 1), date(2026, 12, 31))  # JST days, as window_items
+    assert world.fact_reads == [(n, *year) for n in (OSHI, OTHER, SHORT)]
 
 
 @pytest.mark.asyncio
@@ -127,7 +156,7 @@ async def test_the_season_is_read_in_jst(world):
 
 @pytest.mark.asyncio
 async def test_an_analysed_archive_queues_nothing(world):
-    world.fresh = {"月島ねね", "星野あおい"}
+    world.fresh = {OSHI, OTHER}
     with capture_logs() as logs:
         assert await feed.feed_service("hinatazaka46", now=DEC) == 0
     assert world.calls == []  # nothing to do: the worker is not even asked
@@ -137,12 +166,40 @@ async def test_an_analysed_archive_queues_nothing(world):
 
 @pytest.mark.asyncio
 async def test_a_store_error_skips_one_member_only(world):
-    world.broken = {"月島ねね"}
+    world.broken = {OSHI}
     with capture_logs() as logs:
         assert await feed.feed_service("hinatazaka46", now=DEC) == 1
-    assert world.calls == [(P_BACKGROUND, ["星野あおい"])]
+    assert world.calls == [(P_BACKGROUND, [OTHER])]
     (ev,) = feed_events(logs)
     assert (ev["members"], ev["pool"], ev["jobs"], ev["store_failed"]) == (1, 1, 1, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["jobs_broken", "facts_broken"])
+async def test_one_member_failing_never_stops_the_others(world, step):
+    getattr(world, step).add(OSHI)  # the favourite member, fed first
+    with capture_logs() as logs:
+        assert await feed.feed_service("hinatazaka46", now=DEC) == 1
+    assert world.calls == [(P_BACKGROUND, [OTHER])]
+    (ev,) = feed_events(logs)
+    assert counts(ev) == {
+        "members": 1,
+        "unchanged": 0,
+        "pool": 1,
+        "jobs": 1,
+        "store_failed": 0,
+        "failed": 1,
+        "outcome": "queued",
+    }
+    error = "ValueError" if step == "jobs_broken" else "OperationalError"
+    assert [e for e in logs if e["event"] == "faces.feed_member_failed"] == [
+        {
+            "event": "faces.feed_member_failed",
+            "service": "hinatazaka46",
+            "error_type": error,
+            "log_level": "info",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -155,7 +212,7 @@ async def test_a_worker_turned_off_mid_feed_stops_the_feed(world):
     world.enqueue = enqueue_then_stop
     with capture_logs() as logs:
         assert await feed.feed_service("hinatazaka46", now=DEC) == 1
-    assert world.calls == [(P_OSHI, ["月島ねね"])]
+    assert world.calls == [(P_OSHI, [OSHI])]
     (ev,) = feed_events(logs)
     assert (ev["members"], ev["jobs"], ev["outcome"]) == (1, 1, "stopped")
 
@@ -164,15 +221,127 @@ async def test_a_worker_turned_off_mid_feed_stops_the_feed(world):
 async def test_nothing_is_fed_off_season_or_without_a_worker(world, monkeypatch):
     with capture_logs() as logs:
         assert await feed.feed_service("hinatazaka46", now=JUL) == 0
-        assert (
-            await feed.feed_service("hinatazaka46", now=JUL, year=2025) == 2
-        )  # an explicit year
+        # an explicit year
+        assert await feed.feed_service("hinatazaka46", now=JUL, year=2025) == 2
         world.ok = False
         assert await feed.feed_service("hinatazaka46", now=DEC) == 0
         monkeypatch.setattr(feed.face_worker, "active", lambda: None)
         assert await feed.feed_service("hinatazaka46", now=DEC) == 0
     outcomes = [e["outcome"] for e in feed_events(logs)]
     assert outcomes == ["off_season", "queued", "off", "off"]
+
+
+@pytest.mark.asyncio
+async def test_off_and_off_season_are_info_once_per_service(world, monkeypatch):
+    with capture_logs() as logs:
+        for _ in range(2):
+            await feed.feed_service("hinatazaka46", now=JUL)
+        await feed.feed_service("sakurazaka46", now=JUL)
+        monkeypatch.setattr(feed.face_worker, "active", lambda: None)
+        for _ in range(2):
+            await feed.feed_service("hinatazaka46", now=DEC)
+    assert [
+        (e["service"], e["outcome"], e["log_level"]) for e in feed_events(logs)
+    ] == [
+        ("hinatazaka46", "off_season", "info"),
+        ("hinatazaka46", "off_season", "debug"),
+        ("sakurazaka46", "off_season", "info"),
+        ("hinatazaka46", "off", "info"),
+        ("hinatazaka46", "off", "debug"),
+    ]
+
+
+# --- the memo of unchanged members -------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_second_pass_with_nothing_changed_reads_no_facts(world):
+    await feed.feed_service("hinatazaka46", now=DEC)
+    reads, calls = len(world.fact_reads), len(world.calls)
+    with capture_logs() as logs:
+        assert await feed.feed_service("hinatazaka46", now=DEC) == 0
+    assert len(world.fact_reads) == reads and len(world.calls) == calls
+    assert world.hash_reads == 2  # one batched index-hash read per pass
+    (ev,) = feed_events(logs)
+    # The short-tier member is remembered too: her facts are not read again.
+    assert (ev["members"], ev["unchanged"], ev["jobs"]) == (0, 3, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_changed_index_hash_reads_that_member_again(world):
+    await feed.feed_service("hinatazaka46", now=DEC)
+    world.fact_reads.clear()
+    world.hashes[OTHER] = "h2"
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert [r[0] for r in world.fact_reads] == [OTHER]
+
+
+@pytest.mark.asyncio
+async def test_another_year_or_model_reads_every_member_again(world):
+    await feed.feed_service("hinatazaka46", now=DEC)
+    world.fact_reads.clear()
+    await feed.feed_service("hinatazaka46", now=DEC, year=2025)
+    assert len(world.fact_reads) == 3
+    world.fact_reads.clear()
+    world.model_id = "fake-model:2"
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert len(world.fact_reads) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_missing_pool_file_is_not_remembered(world, tmp_path):
+    (tmp_path / f"{OSHI}.jpg").unlink()
+    await feed.feed_service("hinatazaka46", now=DEC)
+    world.fact_reads.clear()
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert [r[0] for r in world.fact_reads] == [OSHI]  # a file that arrives later
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["jobs_broken", "broken"])
+async def test_a_failed_member_is_not_remembered(world, step):
+    getattr(world, step).add(OSHI)
+    await feed.feed_service("hinatazaka46", now=DEC)
+    getattr(world, step).clear()
+    world.fact_reads.clear()
+    assert await feed.feed_service("hinatazaka46", now=DEC) == 1
+    assert [r[0] for r in world.fact_reads] == [OSHI]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_cut_short_by_the_worker_is_not_remembered(world):
+    def enqueue_then_stop(jobs, priority):
+        world.ok = False
+        return len(jobs)
+
+    world.enqueue = enqueue_then_stop
+    await feed.feed_service("hinatazaka46", now=DEC)
+    del world.enqueue
+    world.ok = True
+    world.fact_reads.clear()
+    assert await feed.feed_service("hinatazaka46", now=DEC) == 2
+    assert [r[0] for r in world.fact_reads] == [OSHI, OTHER, SHORT]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_index_is_not_remembered(world):
+    world.hashes[OTHER] = ""  # the empty index of a failed build
+    await feed.feed_service("hinatazaka46", now=DEC)
+    world.fact_reads.clear()
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert [r[0] for r in world.fact_reads] == [OTHER]
+
+
+def test_reset_for_tests_clears_the_module_state():
+    feed._running.add("a")
+    feed._again.add("a")
+    feed._memo[("a", 1, "b")] = ("m", "s", ())
+    feed._told.add(("a", "off"))
+    feed._reset_for_tests()
+    assert not (feed._running or feed._again or feed._memo or feed._told)
+
+
+# --- scheduling ----------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -186,17 +355,24 @@ async def test_request_service_safely_schedules_and_swallows(world, monkeypatch)
     feed.request_service_safely("hinatazaka46")
     assert scheduled == ["faces_feed"]
 
-    def boom(coro, name):
-        coro.close()
+    def boom(coro, name):  # does not close it: the caller must
         raise RuntimeError("invented")
 
     monkeypatch.setattr(feed, "track_background_task", boom)
-    with capture_logs() as logs:
-        feed.request_service_safely("hinatazaka46")
-    assert (
-        logs[0]["event"] == "faces.feed_failed"
-        and logs[0]["error_type"] == "RuntimeError"
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with capture_logs() as logs:
+            feed.request_service_safely("hinatazaka46")
+        gc.collect()
+    assert not [w for w in caught if "never awaited" in str(w.message)]
+    assert logs == [
+        {
+            "event": "faces.feed_failed",
+            "service": "hinatazaka46",
+            "error_type": "RuntimeError",
+            "log_level": "warning",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -222,8 +398,12 @@ async def test_feed_service_failures_are_logged_not_raised(world, monkeypatch):
     monkeypatch.setattr(feed.mi, "list_members", broken)
     with capture_logs() as logs:
         assert await feed._feed_logged("hinatazaka46") == 0
-    assert logs[-1]["event"] == "faces.feed_failed"
-    assert logs[-1]["error_type"] == "OSError"
+    assert logs[-1] == {
+        "event": "faces.feed_failed",
+        "service": "hinatazaka46",
+        "error_type": "OSError",
+        "log_level": "warning",
+    }
 
 
 @pytest.mark.asyncio
@@ -283,11 +463,24 @@ async def test_startup_feeds_oshi_services_first_in_season(world, monkeypatch):
     monkeypatch.setattr(feed, "feed_service", fake_feed)
     monkeypatch.setattr(feed, "_oshi_services", oshi_services)
     monkeypatch.setattr(feed, "_now", lambda: DEC)
-    assert await feed.feed_at_startup(["hinatazaka46", "sakurazaka46"], delay_s=0) == 2
+    with capture_logs() as logs:
+        assert (
+            await feed.feed_at_startup(["hinatazaka46", "sakurazaka46"], delay_s=0) == 2
+        )
+        assert order == ["sakurazaka46", "hinatazaka46"]
+        monkeypatch.setattr(feed, "_now", lambda: JUL)
+        assert await feed.feed_at_startup(["hinatazaka46"], delay_s=0) == 0
     assert order == ["sakurazaka46", "hinatazaka46"]
-    monkeypatch.setattr(feed, "_now", lambda: JUL)
-    assert await feed.feed_at_startup(["hinatazaka46"], delay_s=0) == 0
-    assert order == ["sakurazaka46", "hinatazaka46"]
+    assert [e for e in logs if e["event"] == "faces.feed_startup"] == [
+        {
+            "event": "faces.feed_startup",
+            "outcome": "done",
+            "services": 2,
+            "jobs": 2,
+            "log_level": "info",
+        },
+        {"event": "faces.feed_startup", "outcome": "off_season", "log_level": "info"},
+    ]
 
 
 @pytest.mark.asyncio
