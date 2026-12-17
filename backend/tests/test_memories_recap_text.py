@@ -255,3 +255,140 @@ def test_rejected_sentences_count_in_sig_but_go_no_further() -> None:
     yt = rt.analyse_year([tm(1, "2026-01-10", "✉ %%%に会いたい")])
     assert yt.sentences_seen == 1 and sum(yt.sig.values()) == 1
     assert yt.candidates == [] and yt.you_sentences == 0
+
+
+# ---- the letter (Task 5) ----------------------------------------------------
+
+LETTER_PARAS = [
+    "今日は少しだけ長いお話をさせてください🌙",
+    "この一年、%%%がそばにいてくれたから、私は最後まで走りきることができました。"
+    "不安で泣いた夜もあったけど、%%%の言葉に何度も救われました。",
+    "春の公演のこと、夏の撮影のこと、思い出すことはたくさんあります。"
+    "雨の日の移動も、早起きの朝も、今ではぜんぶ大切な思い出です。",
+    "これからもずっと一緒にいてね。"
+    "%%%を幸せにできるように、私はもっともっと頑張るから、見ててね🌸",
+]
+LETTER = "\n\n".join(LETTER_PARAS)
+HIGHLIGHTED = {
+    "%%%を幸せにできるように、私はもっともっと頑張るから、見ててね🌸",
+    "不安で泣いた夜もあったけど、%%%の言葉に何度も救われました。",
+}
+EVENT_REPORT = (
+    "今日はライブでした！\n\n"
+    "ライブに来てくれた皆さん、ありがとうございました。"
+    "田中さんと佐藤さんと一緒にリハーサルをして、山田さんに振り付けを教えてもらいました。"
+    "先輩の鈴木さんにも差し入れをいただきました。\n\n"
+    "・セットリストは明日のブログで\n\n"
+    "次のライブは来月の配信イベントです。撮影もあって、収録もあって、公演も続きます。"
+    "ツアーの準備もしています。リハーサルの合間にみんなでご飯を食べに行きました。"
+    "ライブ、楽しみにしててね。"
+)
+DIARY = (
+    "今日は朝から雨が降っていて、駅まで歩くのが少し大変でした。"
+    "お昼はお弁当を作って持っていきました。卵焼きがうまく焼けて満足です。"
+    "午後はレッスンがあって、新しい振り付けを何度も練習しました。"
+    "帰りにパン屋さんに寄って、くるみのパンを買いました。"
+    "夜は本を読みながらゆっくりお茶を飲みました。"
+    "明日は晴れるといいなと思いながら、カーテンを閉めました。"
+    "最近は寝る前にストレッチをするのが習慣になっています。"
+    "週末は家族と公園に行く予定です。"
+)
+
+
+def test_the_letter_is_her_most_heartfelt_long_message() -> None:
+    assert len(LETTER) >= 150
+    msgs = [tm(1, "2026-09-01", LETTER), tm(2, "2026-09-02", EVENT_REPORT)]
+    yt = rt.analyse_year(msgs)
+    letter = yt.letter
+    assert letter is not None and letter.key == (ROOM, 1)
+    assert letter.date == date(2026, 9, 1) and letter.text == LETTER
+    assert letter.chars == len(LETTER) and not letter.favorited
+    assert letter.heart >= rt.LETTER_MIN_HEART and letter.score > letter.heart
+    assert len(letter.highlights) == 2
+    assert {letter.text[a:b] for a, b in letter.highlights} == HIGHLIGHTED
+
+
+def test_the_event_report_alone_is_not_heartfelt_enough() -> None:
+    assert len(EVENT_REPORT) > len(LETTER)
+    assert rt.analyse_year([tm(2, "2026-09-02", EVENT_REPORT)]).letter is None
+
+
+def test_a_long_message_without_heart_is_no_letter() -> None:
+    assert len(DIARY) >= 200
+    assert rt.analyse_year([tm(1, "2026-09-03", DIARY)]).letter is None
+
+
+def test_lists_qa_posts_short_and_non_text_messages_are_not_candidates() -> None:
+    listed = LETTER + "\n\n・ひとつめのお知らせ\n・ふたつめのお知らせ"
+    short = LETTER_PARAS[3]
+    assert len(short) < 150
+    for m in (
+        tm(1, "2026-09-01", listed),
+        tm(2, "2026-09-01", LETTER, qa=True),
+        tm(3, "2026-09-01", short),
+        tm(4, "2026-09-01", LETTER, type_="picture"),
+    ):
+        assert rt.analyse_year([m]).letter is None
+
+
+def test_the_favourite_breaks_a_tie() -> None:
+    msgs = [tm(1, "2026-09-01", LETTER), tm(2, "2026-09-05", LETTER, fav=True)]
+    letter = rt.analyse_year(msgs).letter
+    assert letter is not None and letter.key == (ROOM, 2) and letter.favorited
+    # The heart excludes the favourite bonus; the letter score adds 4.
+    plain = rt.analyse_year([tm(1, "2026-09-01", LETTER)]).letter
+    assert plain is not None
+    assert letter.heart == plain.heart and letter.score == plain.score + 4
+
+
+def test_highlights_fall_back_to_one_sentence_of_five() -> None:
+    text = (
+        "%%%のことを考えながら、今日も一日を過ごしていました。"
+        "朝ごはんを食べて、電車に乗って、%%%の顔を思い浮かべていました。"
+        "お昼の休憩では、窓の外の景色を眺めて、季節が変わっていくのを感じました。"
+        "夕方には少しだけ雨が降って、傘を忘れたことを後悔しました。"
+        "夜は家でゆっくりして、%%%に話したいことを考えていました。"
+    )
+    assert len(text) >= 150
+    letter = rt.analyse_year([tm(1, "2026-09-06", text)]).letter
+    assert letter is not None and len(letter.highlights) == 1
+    a, b = letter.highlights[0]
+    assert letter.text[a:b].startswith("夜は家で")  # wish: 5 + 2.5
+
+
+def _paras(*sizes: int) -> list[str]:
+    return [("あ" * (n - 1)) + "。" for n in sizes]
+
+
+def test_shorten_letter_drops_the_longest_free_middle_paragraph() -> None:
+    paras = _paras(20, 30, 60, 40, 20)
+    paras[1] = "%%%に会いたいな、ほんとうに会いたいな、いつも思ってるよ。"
+    text = "\n\n".join(paras)
+    a = text.index("%%%")
+    hl = ((a, a + len(paras[1])),)
+    out, spans = rt.shorten_letter(text, hl, limit=150)
+    assert out.split("\n\n") == [paras[0], paras[1], "（中略）", paras[3], paras[4]]
+    assert [out[x:y] for x, y in spans] == [paras[1]]
+
+
+def test_shorten_letter_merges_neighbouring_cuts_and_keeps_the_ends() -> None:
+    paras = _paras(50, 40, 60, 30, 50)
+    paras[3] = "きみのそばにいたいな🌸"
+    text = "\n\n".join(paras)
+    a = text.index("きみ")
+    hl = ((a, a + len(paras[3])),)
+    out, spans = rt.shorten_letter(text, hl, limit=120)
+    assert out.split("\n\n") == [paras[0], "（中略）", paras[3], paras[4]]
+    assert [out[x:y] for x, y in spans] == [paras[3]]
+
+
+def test_shorten_letter_stops_when_nothing_is_left_to_cut() -> None:
+    paras = _paras(80, 70, 90)
+    text = "\n\n".join(paras)
+    hl = ((82, 90),)  # inside the only middle paragraph
+    assert rt.shorten_letter(text, hl, limit=50) == (text, hl)
+
+
+def test_shorten_letter_leaves_a_text_within_the_limit() -> None:
+    hl = ((0, 5),)
+    assert rt.shorten_letter(LETTER, hl, limit=1000) == (LETTER, hl)
