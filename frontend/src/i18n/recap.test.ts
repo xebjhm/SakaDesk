@@ -28,6 +28,10 @@ const YEAR_MAP_KEYS: readonly string[] = [
     'eyebrow', 'title', 'foot', 'footSubscribed', 'month', 'legend', 'legendNone', 'legendOff', 'legendStar', 'legendFuture', 'legendOutside',
     ...['topDay', 'birthday', 'letter', 'latest', 'quiet', 'quietNote', 'thousandth', 'first', 'join'].map((k) => `pin.${k}`),
 ].map((k) => `recap.yearMap.${k}`);
+/** The months slide's narration (Ref §B.4). */
+const MONTHS_KEYS: readonly string[] = [
+    'eyebrow', 'eyebrowCount', 'title', 'month', 'monthSuffix', 'summary',
+].map((k) => `recap.months.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -47,7 +51,7 @@ const RECAP_KEYS: readonly string[] = [
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
-    ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS,
+    ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -233,6 +237,40 @@ describe('recap strings', () => {
                 expect(text, code).toContain('\n');
                 expect(text, code).not.toMatch(/<br/i);
             }
+        });
+    });
+
+    describe('months narration', () => {
+        const COUNTED = ['recap.months.eyebrowCount', 'recap.months.summary'];
+        // Nothing ranks a month or calls one the best; a month without a line or a photo gets no word at all.
+        const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多|最常|いちばん|一番|最好|最棒|最愛|最爱|最高|\bbest\b|favou?rite/i;
+        const SORRY = /抱歉|對不起|对不起|唔好意思|ごめん|すみません|残念|可惜|sorry|unfortunately|missing|沒有|没有|冇|ない|\bno\b|\bnot\b|まだ|只有|僅|仅|\bonly\b|\bstill\b/i;
+        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも/i;
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of MONTHS_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no month ranked, no apology for a month without words, no "every day"', (code, data) => {
+            for (const dotted of MONTHS_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(RANK);
+                expect(text, `${code} ${dotted}`).not.toMatch(SORRY);
+                expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the month and the counts are parameters', (code, data) => {
+            expect(String(lookup(data, 'recap.months.month')), code).toBe('{{month}}');
+            for (const dotted of COUNTED) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
+            expect(String(lookup(data, 'recap.months.summary')), code).toContain('{{months}}');
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
         });
     });
 });

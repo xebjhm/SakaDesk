@@ -6,6 +6,8 @@ export interface ShootOptions {
     viewport: { width: number; height: number };
     fit: boolean;
     lang: string;
+    /** A fixed time (ms) on the slide's own clock (`--at`), or null for the final frame. */
+    at: number | null;
 }
 export const LANGS: string[];
 export function parseArgs(argv: string[]): ShootOptions;

@@ -7,14 +7,16 @@
  * It starts nothing itself: run the dev server first (`npm run dev -- --port 5173 --strictPort`).
  *
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
- *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>]
+ *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
  * through RecapStage filling a window of --viewport (default 1280x800), the whole window is saved,
  * and the name gains `@<W>x<H>`; a non-default --viewport alone also adds it. --lang (zh-TW, the
  * reference's language, by default; en, ja, zh-CN, yue) is passed as `&lang=` to every page, and a
- * language other than the default adds `.<lang>` before `.png`. When nothing matches
+ * language other than the default adds `.<lang>` before `.png`. --at <ms> draws each slide playing
+ * with its own clock held at that time (`&at=`; a slide with no clock of its own is unchanged) and
+ * adds `-at<ms>` after the key, so a played-out state (months one at a time) can be looked at. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
@@ -34,7 +36,7 @@ const DEFAULT_LANG = 'zh-TW';
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
-    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG };
+    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         const value = () => {
@@ -58,6 +60,10 @@ export function parseArgs(argv) {
             const v = value();
             if (!LANGS.includes(v)) throw new Error(`--lang is one of ${LANGS.join(', ')}`);
             opts.lang = v;
+        } else if (arg === '--at') {
+            const v = value();
+            if (!/^\d+$/.test(v)) throw new Error('--at is a whole number of milliseconds, e.g. 4500');
+            opts.at = Number(v);
         } else throw new Error(`unknown option ${arg}`);
     }
     return opts;
@@ -67,6 +73,7 @@ export function parseArgs(argv) {
 export function shotUrl(opts, recapCase, key) {
     const q = new URLSearchParams({ view: 'design', lang: opts.lang, recap: recapCase, slide: key });
     if (opts.fit) q.set('stage', 'fit');
+    if (opts.at !== null) q.set('at', String(opts.at));
     return `${opts.base}/?${q}`;
 }
 
@@ -75,12 +82,16 @@ export function indexUrl(opts) {
     return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang })}`;
 }
 
-/** `<case>-<key>[@<W>x<H>][.<lang>].png`: the size when fitted or at another viewport, the language when not the default. */
+/**
+ * `<case>-<key>[-at<ms>][@<W>x<H>][.<lang>].png`: the clock time when held, the size when fitted or
+ * at another viewport, the language when not the default.
+ */
 export function shotName(opts, recapCase, key) {
     const { width, height } = opts.viewport;
     const sized = opts.fit || width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    return `${recapCase}-${key}${sized ? `@${width}x${height}` : ''}${lang}.png`;
+    const at = opts.at === null ? '' : `-at${opts.at}`;
+    return `${recapCase}-${key}${at}${sized ? `@${width}x${height}` : ''}${lang}.png`;
 }
 
 /** Wait until web fonts and every picture on the page are loaded, so the shot is final. */

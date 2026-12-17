@@ -8,7 +8,8 @@ import type { RecapPayload, RecapPhoto } from './api';
 
 /**
  * A page of the gallery: one fixture case (`?view=design&recap=<case>`), or one slide of it
- * (`&slide=<key>`, with `&stage=fit` drawn through `RecapStage`).
+ * (`&slide=<key>`, with `&stage=fit` drawn through `RecapStage`, and `&at=<ms>` for a slide with
+ * its own clock).
  */
 export interface GalleryQuery {
     recapCase: string;
@@ -16,6 +17,11 @@ export interface GalleryQuery {
     slide: string | null;
     /** One slide through `RecapStage`, scaled to fill the window, instead of the bare 1280 × 800 layer. */
     fit: boolean;
+    /**
+     * One slide drawn playing (not `still`) at this fixed time on its own clock (`SlideClockAt`),
+     * so a played-out state (the months one at a time) can be looked at. Null: the final frame.
+     */
+    atMs?: number | null;
 }
 
 /** The case or single-slide query, or null for the design page with the gallery's index. */
@@ -24,7 +30,9 @@ export function galleryQuery(search: string): GalleryQuery | null {
     const recapCase = params.get('recap');
     if (!recapCase) return null;
     const slide = params.get('slide') || null;
-    return { recapCase, slide, fit: slide !== null && params.get('stage') === 'fit' };
+    const at = params.get('at');
+    const atMs = slide !== null && at !== null && /^\d+$/.test(at) ? Number(at) : null;
+    return { recapCase, slide, fit: slide !== null && params.get('stage') === 'fit', atMs };
 }
 
 /** The address of a gallery page (relative, so it keeps the dev server's origin). */

@@ -73,6 +73,22 @@ describe('gallery variants', () => {
         }
     });
 
+    it('months variants: the counts, the missing photo and line, the long line, the nickname, one photo shape', () => {
+        const cells = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'months').cells;
+        for (const [name, n] of [['v-months-one', 1], ['v-months-six', 6], ['v-months-seven', 7], ['v-months-twelve', 12]] as const) {
+            expect(cells(name).map((c) => c.month)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+            expect(cells(name).every((c) => c.photo && c.line)).toBe(true);
+        }
+        expect(cells('v-months-no-photo').filter((c) => c.photo === null)).toHaveLength(1);
+        expect(cells('v-months-no-line').filter((c) => c.line === null)).toHaveLength(1);
+        expect(dlen(cells('v-months-long-line')[1].line!.text, NICK)).toBeGreaterThan(80);
+        expect(cells('v-months-nickname')[0].line!.text).toContain('%%%');
+        expect(cells('v-months-landscape').every((c) => c.photo!.w! > c.photo!.h!)).toBe(true);
+        expect(cells('v-months-portrait').every((c) => c.photo!.h! > c.photo!.w!)).toBe(true);
+        // Each month's photo is its own message, so the stand-in pictures differ.
+        expect(new Set(cells('v-months-twelve').map((c) => c.photo!.message_id)).size).toBe(12);
+    });
+
     it('year_map variants: rows, heat steps, off days, shared date, quiet day, quotes, no pins', () => {
         const recapOf = (name: keyof typeof GALLERY_VARIANTS) => GALLERY_VARIANTS[name]();
         const gridOf = (name: keyof typeof GALLERY_VARIANTS) => {

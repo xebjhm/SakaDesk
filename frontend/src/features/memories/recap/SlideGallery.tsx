@@ -6,7 +6,8 @@
  * gallery treats like a fixture case narrowed to the one slide its name starts with
  * (`variantSlideKey`). `&recap=<case>` draws that case's registered slides (a variant's own
  * slide only), each on its own 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
- * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs.
+ * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs;
+ * `&at=<ms>` draws that one slide playing, its own clock (`useSlideClock`) held at that time.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
 import React, { useMemo } from 'react';
@@ -17,6 +18,7 @@ import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant } from './__f
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
+import { SlideClockAt } from './slides/kit/useSlideClock';
 
 /** The fan's nickname in the gallery (sample data). */
 const GALLERY_NICKNAME = 'ゆき';
@@ -28,23 +30,30 @@ interface SlideOnLayerProps {
     slide: RecapSlide;
     entry: SlideEntry<PlayerSlide['data']>;
     serviceId: string;
+    /** Draw it playing at this fixed time on its own clock instead of at its final frame. */
+    atMs?: number | null;
 }
 
-/** One slide at its final frame (`still`, not paused), with the callbacks the player would give it. */
-const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId }) => {
+/**
+ * One slide at its final frame (`still`, not paused), with the callbacks the player would give it;
+ * with `atMs`, playing (not `still`) with its own clock held at that time (`SlideClockAt`).
+ */
+const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, atMs = null }) => {
     const Slide = entry.component;
     const callbacks = entry.gate ? { onStart: noop } : { onHoldForMedia: noop, onMediaEnd: noop };
     return (
-        <Slide
-            data={slide.data}
-            recap={recap}
-            nickname={GALLERY_NICKNAME}
-            serviceId={serviceId}
-            reducedMotion={false}
-            paused={false}
-            still
-            {...callbacks}
-        />
+        <SlideClockAt.Provider value={atMs}>
+            <Slide
+                data={slide.data}
+                recap={recap}
+                nickname={GALLERY_NICKNAME}
+                serviceId={serviceId}
+                reducedMotion={false}
+                paused={false}
+                still={atMs === null}
+                {...callbacks}
+            />
+        </SlideClockAt.Provider>
     );
 };
 
@@ -160,7 +169,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
 
     const { slide, entry } = picked[0];
     const shot = `${query.recapCase}-${slide.key}`;
-    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} />;
+    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} atMs={query.atMs ?? null} />;
     if (query.fit) {
         return (
             <div data-testid="recap-gallery-single" data-recap-shot={shot} className="h-screen w-screen overflow-hidden bg-memories-paper">

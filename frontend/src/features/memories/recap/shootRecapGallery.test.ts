@@ -20,6 +20,17 @@ describe('shoot-recap-gallery', () => {
         expect(shotName(fit, 'standard', 'cover')).toBe('standard-cover@960x640.en.png');
     });
 
+    it('holds a slide\'s own clock at --at and names the shot after the time', () => {
+        expect(parseArgs([]).at).toBeNull();
+        const at = parseArgs(['--case', 'standard', '--slide', 'months', '--at', '4500']);
+        expect(shotUrl(at, 'standard', 'months')).toBe('http://localhost:5173/?view=design&lang=zh-TW&recap=standard&slide=months&at=4500');
+        expect(shotName(at, 'standard', 'months')).toBe('standard-months-at4500.png');
+        const fit = parseArgs(['--at', '0', '--stage', 'fit', '--viewport', '960x640', '--lang', 'en']);
+        expect(shotName(fit, 'standard', 'months')).toBe('standard-months-at0@960x640.en.png');
+        expect(() => parseArgs(['--at', '-1'])).toThrow(/--at is a whole number/);
+        expect(() => parseArgs(['--at', '1.5'])).toThrow(/--at is a whole number/);
+    });
+
     it('refuses an unknown language and the removed --out', () => {
         expect(() => parseArgs(['--lang', 'fr'])).toThrow(/--lang is one of zh-TW, en, ja, zh-CN, yue/);
         expect(() => parseArgs(['--lang'])).toThrow(/needs a value/);
