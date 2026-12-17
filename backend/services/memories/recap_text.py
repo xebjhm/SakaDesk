@@ -655,7 +655,8 @@ def address_mode(yt: YearText, *, nickname_messages: int) -> Address | None:
 
     ``nickname`` when she uses the nickname in >= 30 messages, or in >= 5 and
     at least 60 % as many as her sentences to the fan: the form is her most
-    common name form (``%%%`` with count 0 when none was counted). Otherwise
+    common name form; when no name form was counted, the form is ``%%%`` and
+    its count is ``nickname_messages`` (never a served 0). Otherwise
     ``None`` without a pronoun; ``two`` when the second most used pronoun is
     used >= 30 % as often as the first, or ``shift`` when ``pronoun_shift``
     finds a cut between those two; else ``pronoun``. Equal counts keep the
@@ -665,7 +666,7 @@ def address_mode(yt: YearText, *, nickname_messages: int) -> Address | None:
         nickname_messages >= 5 and nickname_messages >= 0.6 * yt.you_sentences
     ):
         top = yt.name_forms.most_common(1)
-        form, n = top[0] if top else ("%%%", 0)
+        form, n = top[0] if top else ("%%%", nickname_messages)
         return Address("nickname", (form,), None, (n,))
     if not yt.pronouns:
         return None
