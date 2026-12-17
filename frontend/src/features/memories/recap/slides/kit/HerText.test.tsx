@@ -85,6 +85,13 @@ describe('HerVertical', () => {
         expect(drawn).toBe('きょうは100%ゆきのおかげだよ、ほんとうにありがとう');
     });
 
+    it('keeps the column pitch and spacing when className carries a size', () => {
+        render(<HerVertical lines={['おやすみ']} nickname="ゆき" size={46} className="text-stage-30 font-semibold" />);
+        const root = screen.getByTestId('her-vertical');
+        expect(root).toHaveClass('text-stage-30', 'font-semibold', 'leading-stage-vertical', 'tracking-stage-vertical');
+        expect(root).not.toHaveClass('text-stage-46');
+    });
+
     it('masks a blank nickname', () => {
         render(<HerVertical lines={['%%%']} nickname="" size={46} />);
         expect(screen.getByTestId('her-vertical-nickname')).toHaveTextContent(NICKNAME_MASK);

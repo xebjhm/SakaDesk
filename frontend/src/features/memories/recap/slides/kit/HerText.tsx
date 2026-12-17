@@ -70,8 +70,9 @@ export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size,
         <div
             data-testid="her-vertical"
             lang="ja"
-            // The size first: a later size class would drop the column spacing in `cn`.
-            className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], 'leading-stage-vertical tracking-stage-vertical', className)}
+            // The pitch and spacing last, after `className`: a size class there (`text-stage-N`) would
+            // otherwise drop the column pitch in `cn`.
+            className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], className, 'leading-stage-vertical tracking-stage-vertical')}
         >
             {lines.map((line, i) => (
                 <span key={i} data-testid="her-vertical-line" className="block">{renderLine(line)}</span>
