@@ -1354,7 +1354,7 @@
         "letter": "佢寫咗一封 {{count, number}} 字嘅信",
         "latest": "最夜嘅一則（{{time}}）",
         "quiet": "靜靜嘅一日",
-        "quietNote": "＊呢日冇訊息。之後成員傳嚟嘅第一則，提到咗災害嘅事。",
+        "quietNote": "＊呢一日冇訊息。發生重大災害或事件嗰陣，暫停更新（自肅）係日本演藝圈嘅默契。",
         "thousandth": "第 {{n, number}} 則訊息",
         "first": "第一則訊息",
         "join": "・"

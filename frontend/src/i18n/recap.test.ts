@@ -227,6 +227,16 @@ describe('recap strings', () => {
             }
         });
 
+        it.each(Object.entries(locales))('%s: the quiet day\'s note states the fact, then the custom of restraint', (code, data) => {
+            const note = String(lookup(data, 'recap.yearMap.pin.quietNote'));
+            // The restraint term of its language (English, at the five-card width, says it as "pause
+            // updates" rather than the loanword); no member, no count, nothing about a next or first message.
+            expect(note, code).toMatch(code === 'en' ? /jishuku|pause (their )?updates/i : /自肅|自肃|自粛/);
+            expect(note, code).not.toMatch(/成員|成员|メンバー|member/i);
+            expect(note, code).not.toMatch(/[0-9０-９!！]/);
+            expect(note, code).not.toMatch(/隔天|之後|之后|第一則|第一条|第一則|次の|次に|最初の|next|first|again/i);
+        });
+
         it('English has the plural form of every counted key', () => {
             for (const dotted of DAY_MAP_COUNTED_KEYS) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
         });

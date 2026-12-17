@@ -386,7 +386,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
    | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
    | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
-   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。` | `quiet` quote (narration, not `lang="ja"`); says only what the quiet-day rule computes |
+   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。發生重大災害或事件時，暫停更新（自肅）是日本演藝圈的默契。` | `quiet` quote (narration, not `lang="ja"`); the fact of her map, then the custom of restraint |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
    | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
    | `recap.yearMap.pin.join` | `・` | several kinds on one date |
@@ -445,12 +445,17 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      or a ★ date not on the map (the ★ is dropped), with an undrawable month range, or with unusable
      cuts the slide draws its plain form and logs `recap_play` `data_fallback` with `no_period` /
      `bad_date` / `bad_star` / `bad_months` / `bad_quartiles`.
-   - **Quiet note** says only what the rule computes (she sent nothing that day; several members'
-     next messages, within two days, mention a disaster word): zh-TW
-     `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。`, en `* No messages that day. The
-     members' next messages mentioned a disaster.`, ja `＊この日はメッセージがなく、次に届いた最初の
-     言葉は災害に触れていました。`. It is the only block on the slide without a served bound, so it is
-     clamped at four lines (`line-clamp-4`) and broken by phrase (`phrase-break text-pretty`).
+   - **Quiet note** may claim only two things: the fact on her map (no message that day), then the
+     general custom of restraint (自粛: after a grave event the entertainment industry in Japan holds
+     back its updates). It names no cause, no member, no count and no next message (R2 Task 6, third
+     follow-up). zh-TW `＊這一天沒有訊息。發生重大災害或事件時，暫停更新（自肅）是日本演藝圈的默契。`,
+     zh-CN and yue the same in their wording; ja and en take the brief's shorter forms, because the
+     preferred ones needed five lines in a five-card column and were cut by the clamp:
+     ja `＊メッセージのない一日でした。大きな災害や出来事の際は、更新を自粛する慣習があります。`,
+     en `* No messages that day. Artists in Japan pause updates after a major disaster or incident.`
+     Every form is whole in four lines at five cards (row bottom ≤ 776). It is the only block on the
+     slide without a served bound, so it is clamped at four lines (`line-clamp-4`) and broken by
+     phrase (`phrase-break text-pretty`).
    - **Title** stays even in the (never served) case of no pins: `top_day` is pinned whenever she
      wrote at all.
 
