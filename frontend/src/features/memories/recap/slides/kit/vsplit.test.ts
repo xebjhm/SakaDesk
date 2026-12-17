@@ -47,9 +47,11 @@ describe('vsplit (Ref §B.11.2)', () => {
     it('never breaks before a small kana or a closing bracket, nor after an opening one', () => {
         // The even cut (6) would put ょ / 」 at the top of a column; the first equal neighbour (5) wins.
         expect(vsplit('あいうえおきょうかくけこ', '').lines).toEqual(['あいうえお', 'きょうかくけこ']);
-        // These two have only reasonless cuts, and one column is as large (follow-up 2, rule 3).
-        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえお」かきくけこ']);
-        expect(vsplit('かきくけこ「あいうえおさ', '').lines).toEqual(['かきくけこ「あいうえおさ']);
+        // 18 widths, target 9 (one column would be smaller, so two stay). After 」 (cum 10) and
+        // before く (cum 8) are both 1/9 off; the one inside the hiragana run costs; before 」 never.
+        expect(vsplit('「あいうえおかきく」けこさしすせそた', '').lines).toEqual(['「あいうえおかきく」', 'けこさしすせそた']);
+        // Before 「 (cum 8, 1/9 off) wins; after 「 (cum 9, the even point) is never allowed.
+        expect(vsplit('かきくけこさしす「あいうえおかきくけ', '').lines).toEqual(['かきくけこさしす', '「あいうえおかきくけ']);
     });
 
     it('takes the first allowed cut past the target when none is within the deviation limit', () => {
@@ -194,8 +196,9 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
     });
 
     it('rule 4: a particle counts only after a kanji or katakana', () => {
-        // Inside a hiragana run は earns nothing: no cut has a reason, so one column (follow-up 2, rule 3).
-        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえはおかきくけこさ']);
+        // Inside a hiragana run は earns nothing: the cut goes to the even point (cum 9), not after は
+        // (cum 8). 18 widths, so one column would be smaller and two stay.
+        expect(vsplit('あいうえおかきはくけこさしすせそたち', '').lines).toEqual(['あいうえおかきはく', 'けこさしすせそたち']);
         expect(vsplit('あいうカはおかきくけこさ', '').lines).toEqual(['あいうカは', 'おかきくけこさ']);
     });
 
@@ -221,10 +224,9 @@ describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
     });
 
     it('rule 7: a reasonless cut inside a hiragana run costs more than a little balance', () => {
-        // The even cut あ|い costs; so does 五|あ, a hiragana leaning on the kanji before it (glue,
-        // rule 8); between two kanji has no reason and no cost.
-        // No cut has a reason, so one column as large is taken (follow-up 2, rule 3).
-        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四五あいうえおかき']);
+        // 18 widths, target 9: the even cut あ|い costs (run), 八|あ costs more (glue); between two
+        // kanji (七|八, 2/9 off) has no reason and no cost, so it wins.
+        expect(vsplit('一二三四五六七八あいうえおかきくけこ', '').lines).toEqual(['一二三四五六七', '八あいうえおかきくけこ']);
     });
 
     it('rule 7: a cut with a reason may stray up to .6 of a column', () => {
