@@ -3,13 +3,14 @@ import type { RecapSlideKey } from '../api';
 import { bubbleSize, herDayTimeCopy } from '../recapCopy';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
+import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v7';
 
-/** The slide a variant is about: the longest slide key its name starts with (`v-first-words-…` → first_words). */
+/** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
 const slideOfName = (name: string): RecapSlideKey | undefined =>
-    [...SLIDE_KEYS].sort((a, b) => b.length - a.length).find((key) => name.startsWith(`v-${key.replace(/_/g, '-')}-`));
+    (variantSlideKey(name, SLIDE_KEYS) as RecapSlideKey | null) ?? undefined;
 
 const NICK = 'ゆき';
 
@@ -83,8 +84,16 @@ describe('gallery variants', () => {
         expect(few.rows).toHaveLength(7);
         expect(few.rows[0].days[0].state).toBe('outside');
         expect(few.fallbacks).toEqual([]);
-        const levels = new Set(gridOf('v-year-map-twelve-heat').rows.flatMap((r) => r.days).map((d) => d.level).filter(Boolean));
-        expect([...levels].sort()).toEqual([1, 2, 3, 4]);
+        const levelsOf = (name: keyof typeof GALLERY_VARIANTS) =>
+            gridOf(name).rows.flatMap((r) => r.days).map((d) => d.level).filter((l): l is NonNullable<typeof l> => l !== null);
+        const spread = levelsOf('v-year-map-spread');
+        expect(slideOf(recapOf('v-year-map-spread'), 'year_map').quartiles).toEqual([1, 2, 3]);
+        expect([...new Set(spread)].sort()).toEqual([1, 2, 3, 4]);
+        // The darkest step holds the rarer days.
+        expect(spread.filter((l) => l === 4).length / spread.length).toBeLessThan(0.25);
+        const tied = levelsOf('v-year-map-tied');
+        expect([...new Set(tied)].sort()).toEqual([1, 4]);
+        expect(tied.filter((l) => l === 1).length).toBeGreaterThan(tied.filter((l) => l === 4).length);
         expect(gridOf('v-year-map-off').legend.off).toBe(true);
         const shared = slideOf(recapOf('v-year-map-shared-date'), 'year_map').pins.map((p) => p.date);
         expect(new Set(shared).size).toBe(shared.length - 1);
@@ -97,7 +106,7 @@ describe('gallery variants', () => {
         expect(quotes.some((p) => p.quote?.includes('%%%'))).toBe(true);
         expect(slideOf(recapOf('v-year-map-no-pins'), 'year_map').pins).toEqual([]);
         // Where the map's counts change, the period's counts follow them, so the foot stays true.
-        for (const name of ['v-year-map-few-months', 'v-year-map-twelve-heat', 'v-year-map-off'] as const) {
+        for (const name of ['v-year-map-few-months', 'v-year-map-spread', 'v-year-map-tied', 'v-year-map-off'] as const) {
             const r = recapOf(name);
             const map = slideOf(r, 'year_map');
             const values = Object.values(map.counts);
@@ -109,7 +118,7 @@ describe('gallery variants', () => {
     it('a variant changes only the slide it is about (and the period its map counts)', () => {
         const base = recapCase('full_final');
         // These narrow or reshape the map, so the period's counts are rewritten with it (withRecap).
-        const WITH_PERIOD = new Set(['v-year-map-few-months', 'v-year-map-twelve-heat', 'v-year-map-off']);
+        const WITH_PERIOD = new Set(['v-year-map-few-months', 'v-year-map-spread', 'v-year-map-tied', 'v-year-map-off']);
         for (const name of GALLERY_VARIANT_NAMES) {
             const v = GALLERY_VARIANTS[name]();
             const key = slideOfName(name);

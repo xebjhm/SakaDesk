@@ -17,10 +17,19 @@ const cellOf = (grid: ReturnType<typeof yearGrid>, date: string) =>
     grid.rows.flatMap((r) => r.days).find((d) => d.date === date);
 
 describe('heatLevel', () => {
-    it('cuts at the served quartiles: below q0 → 1, below q1 → 2, below q2 → 3, else 4', () => {
-        expect([1, 2, 3, 4, 9].map((n) => heatLevel(n, [2, 3, 4]))).toEqual([1, 2, 3, 4, 4]);
-        // Equal cut points (every day the same count) put every day on one step.
-        expect([1, 1].map((n) => heatLevel(n, [1, 1, 1]))).toEqual([4, 4]);
+    it('puts a count at a cut on the lower step: ≤ q0 → 1, ≤ q1 → 2, ≤ q2 → 3, else 4', () => {
+        expect([1, 2, 3, 4, 5, 9].map((n) => heatLevel(n, [2, 3, 4]))).toEqual([1, 1, 2, 3, 4, 4]);
+    });
+
+    it('reads tied cuts light: only counts above the top cut are the darkest step', () => {
+        expect([1, 2, 5].map((n) => heatLevel(n, [1, 1, 1]))).toEqual([1, 4, 4]);
+        expect([1, 2, 3, 4].map((n) => heatLevel(n, [2, 3, 3]))).toEqual([1, 1, 2, 4]);
+        expect([1, 4, 5].map((n) => heatLevel(n, [4, 4, 4]))).toEqual([1, 1, 4]);
+    });
+
+    it('draws every message day on the lightest step when fewer than three cuts are served', () => {
+        expect([1, 9].map((n) => heatLevel(n, [2, 3]))).toEqual([1, 1]);
+        expect(heatLevel(9, [])).toBe(1);
     });
 });
 
@@ -51,8 +60,8 @@ describe('yearGrid', () => {
 
     it('heats a day with messages, hatches a day not subscribed, leaves a quiet subscribed day open', () => {
         expect(cellOf(grid, '2026-02-10')).toMatchObject({ state: 'heat', level: 1 });
-        expect(cellOf(grid, '2026-03-01')).toMatchObject({ state: 'heat', level: 2 });
-        expect(cellOf(grid, '2026-04-20')).toMatchObject({ state: 'heat', level: 4 });
+        expect(cellOf(grid, '2026-03-01')).toMatchObject({ state: 'heat', level: 1 });
+        expect(cellOf(grid, '2026-04-20')).toMatchObject({ state: 'heat', level: 3 });
         expect(cellOf(grid, '2026-03-10')?.state).toBe('off');
         expect(cellOf(grid, '2026-03-12')?.state).toBe('none');
     });
@@ -67,24 +76,43 @@ describe('yearGrid', () => {
         expect(cellOf(pinned, '2026-03-12')).toMatchObject({ state: 'none', pin: 2 });
     });
 
+    it('pins a day not subscribed, and a ★ day, keeping their state and star', () => {
+        const pinned = yearGrid(DATA, 2026, PERIOD, [{ date: '2026-03-10', number: 1 }, { date: '2026-03-01', number: 2 }]);
+        expect(cellOf(pinned, '2026-03-10')).toMatchObject({ state: 'off', pin: 1, star: false });
+        expect(cellOf(pinned, '2026-03-01')).toMatchObject({ state: 'heat', pin: 2, star: true });
+        expect(pinned.fallbacks).toEqual([]);
+    });
+
     it('lists only the legend states that occur on the map', () => {
-        expect(grid.legend).toEqual({ none: true, off: true, star: true, future: false });
+        expect(grid.legend).toEqual({ none: true, off: true, star: true, future: false, outside: true });
         const open = yearGrid({ ...DATA, off: [], star_days: [] }, 2026, { ...PERIOD, ended: false }, []);
-        expect(open.legend).toEqual({ none: true, off: false, star: false, future: true });
+        expect(open.legend).toEqual({ none: true, off: false, star: false, future: true, outside: true });
         const full = yearGrid({ month_from: 2, month_to: 2, counts: Object.fromEntries(
             Array.from({ length: 28 }, (_, i) => [`2026-02-${String(i + 1).padStart(2, '0')}`, 1]),
         ), quartiles: [1, 1, 1], off: [], star_days: [], pins: [] }, 2026, { ...PERIOD, start: '2026-02-01', end: '2026-02-28' }, []);
-        expect(full.legend).toEqual({ none: false, off: false, star: false, future: false });
+        expect(full.legend).toEqual({ none: false, off: false, star: false, future: false, outside: false });
     });
 
-    it('a pinned quiet day still counts as a day without a message in the legend', () => {
-        const one = yearGrid({ ...DATA, month_to: 2, counts: { '2026-02-10': 1 }, off: [], star_days: [] },
-            2026, { ...PERIOD, start: '2026-02-10', end: '2026-02-11' }, [{ date: '2026-02-11', number: 1 }]);
-        expect(one.legend.none).toBe(true);
+    it('lists only what is drawn: a pinned day is drawn in ink, not in its state', () => {
+        const one = yearGrid({ ...DATA, month_to: 2, counts: { '2026-02-10': 1 }, off: ['2026-02-12'], star_days: [] },
+            2026, { ...PERIOD, start: '2026-02-10', end: '2026-02-12' },
+            [{ date: '2026-02-11', number: 1 }, { date: '2026-02-12', number: 2 }]);
+        expect(one.legend.none).toBe(false);
+        expect(one.legend.off).toBe(false);
     });
 
     it('reports nothing to fall back on for well-formed data', () => {
         expect(grid.fallbacks).toEqual([]);
+    });
+
+    it('reports a ★ day it cannot place, and drops it', () => {
+        const lost = yearGrid({ ...DATA, star_days: ['2026-03-01', '2026-02-30', '2026-01-05', '2026-02-01'] }, 2026, PERIOD, []);
+        expect(lost.fallbacks).toEqual(['bad_star']);
+        expect(lost.rows.flatMap((r) => r.days).filter((d) => d.star).map((d) => d.date)).toEqual(['2026-03-01']);
+    });
+
+    it('reports cut points it cannot use', () => {
+        expect(yearGrid({ ...DATA, quartiles: [2, 3] }, 2026, PERIOD, []).fallbacks).toEqual(['bad_quartiles']);
     });
 
     it('draws every existing day as in the period without one, and says so', () => {

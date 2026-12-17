@@ -3,8 +3,9 @@
  * look at a slide against every data shape the backend really serves (the contract fixture).
  * The design page holds only an index (`#recap-gallery`): a row per fixture case with a link per
  * registered slide, then a row per named variant (`__fixtures__/galleryVariants.ts`), which the
- * gallery treats exactly like a fixture case. `&recap=<case>` draws that case's registered slides, each on its own
- * 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
+ * gallery treats like a fixture case narrowed to the one slide its name starts with
+ * (`variantSlideKey`). `&recap=<case>` draws that case's registered slides (a variant's own
+ * slide only), each on its own 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
  * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
@@ -13,7 +14,7 @@ import { useTranslation } from '../../../i18n';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryRecap, type GalleryQuery } from './gallery';
+import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 
@@ -52,12 +53,18 @@ interface Shot {
     entry: SlideEntry<PlayerSlide['data']>;
 }
 
-/** The slides of `recap` the registry can render, in play order. */
-function shotsOf(recap: RecapPayload, registry: SlideRegistry): Shot[] {
-    return recap.slides.flatMap((slide) => {
+/**
+ * The slides of case `name` the registry can render, in play order; for a named variant only the
+ * slide it is about (none when its slide is not registered).
+ */
+function shotsOf(name: string, recap: RecapPayload, registry: SlideRegistry): Shot[] {
+    const shots = recap.slides.flatMap((slide) => {
         const entry = entryOf(slide, registry);
         return entry ? [{ slide, entry }] : [];
     });
+    if (!isGalleryVariant(name)) return shots;
+    const own = variantSlideKey(name, Object.keys(registry));
+    return shots.filter(({ slide }) => slide.key === own);
 }
 
 const isCase = (name: string): name is RecapCaseName => (RECAP_CASES as string[]).includes(name);
@@ -87,7 +94,7 @@ export const SlideGallery: React.FC<Omit<GalleryProps, 'serviceId'>> = ({ regist
     const { t } = useTranslation();
     const rows = useMemo(() => GALLERY_CASES.flatMap(({ name, variant }) => {
         const recap = payloadOf(name);
-        const keys = recap ? shotsOf(recap, registry).map(({ slide }) => slide.key) : [];
+        const keys = recap ? shotsOf(name, recap, registry).map(({ slide }) => slide.key) : [];
         return keys.length ? [{ name, variant, keys }] : [];
     }), [registry]);
     return (
@@ -131,7 +138,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
         const payload = payloadOf(query.recapCase);
         return payload ? galleryRecap(payload) : null;
     }, [query.recapCase]);
-    const shots = useMemo(() => (recap ? shotsOf(recap, registry) : []), [recap, registry]);
+    const shots = useMemo(() => (recap ? shotsOf(query.recapCase, recap, registry) : []), [query.recapCase, recap, registry]);
     const picked = query.slide === null ? shots : shots.filter(({ slide }) => slide.key === query.slide);
     if (!recap || picked.length === 0) return <Missing query={query} />;
 

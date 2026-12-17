@@ -72,11 +72,18 @@ describe('YearMap', () => {
         expect(big).toHaveClass('h-[24px]', 'w-[24px]');
     });
 
-    it('heats a day by the served cut points', () => {
-        mapWith({ counts: { '2026-01-02': 1, '2026-01-03': 2, '2026-01-04': 3, '2026-01-05': 4 }, quartiles: [2, 3, 4], pins: [], star_days: [] });
-        expect(['2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'].map((d) => cell(d).dataset.level)).toEqual(['1', '2', '3', '4']);
+    it('heats a day by the served cut points, a count at a cut on the lower step', () => {
+        const days = ['2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06'];
+        mapWith({ counts: Object.fromEntries(days.map((d, i) => [d, i + 1])), quartiles: [2, 3, 4], pins: [], star_days: [] });
+        expect(days.map((d) => cell(d).dataset.level)).toEqual(['1', '1', '2', '3', '4']);
         expect(cell('2026-01-02')).toHaveClass('bg-recap-heat-1');
-        expect(cell('2026-01-05')).toHaveClass('bg-recap-heat-4');
+        expect(cell('2026-01-06')).toHaveClass('bg-recap-heat-4');
+    });
+
+    it('draws every message day lightest when the cut points cannot be used, and leaves a breadcrumb', () => {
+        mapWith({ counts: { '2026-01-02': 1, '2026-01-03': 40 }, quartiles: [2], pins: [], star_days: [] });
+        expect(cell('2026-01-03').dataset.level).toBe('1');
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'bad_quartiles' });
     });
 
     it('draws each kind of day its own way', () => {
@@ -90,6 +97,10 @@ describe('YearMap', () => {
         expect(cell('2026-02-30')).toHaveClass('invisible');
         expect(cell('2026-10-12')).toHaveAttribute('data-state', 'outside');
         expect(cell('2026-10-12').className).not.toMatch(/\bbg-|\bborder\b/);
+        // A day outside the period carries a faint dot; a date that does not exist carries nothing.
+        expect(within(cell('2026-10-12')).getByTestId('map-outside-dot')).toHaveClass('bg-recap-ink-faint', 'rounded-full');
+        expect(within(cell('2026-02-30')).queryByTestId('map-outside-dot')).toBeNull();
+        expect(within(cell('2026-01-04')).queryByTestId('map-outside-dot')).toBeNull();
     });
 
     it('draws the days still to come of a running period dotted', () => {
@@ -99,11 +110,12 @@ describe('YearMap', () => {
         expect(cell('2026-12-20').dataset.state).not.toBe('future');
     });
 
-    it('leaves the days before the period empty', () => {
+    it('marks the days before the period with the faint dot', () => {
         const recap = recapCase('shift_resubscribed');
         recap.period = { ...recap.period!, start: '2026-02-03' };
         renderMap(recap);
         expect(cell('2026-02-02')).toHaveAttribute('data-state', 'outside');
+        expect(within(cell('2026-02-02')).getByTestId('map-outside-dot')).toBeInTheDocument();
     });
 
     it('stars the days the fan starred', () => {
@@ -111,7 +123,24 @@ describe('YearMap', () => {
         const starred = cell('2026-02-06');
         expect(starred).toHaveAttribute('data-star', 'true');
         expect(within(starred).getByTestId('map-star')).toHaveClass('text-semantic-star');
+        // On its own cell's top-right corner, not in the gap above it.
+        expect(within(starred).getByTestId('map-star')).toHaveClass('-right-[5px]', '-top-[5px]');
         expect(cell('2026-02-07')).toHaveAttribute('data-star', 'false');
+    });
+
+    it('keeps the ★ of a pinned day, and the pin of a day not subscribed', () => {
+        mapWith({ pins: [{ date: '2026-02-06', kind: 'birthday', quote: null }, { date: '2026-03-10', kind: 'first', quote: null }], off: ['2026-03-10'] });
+        expect(cell('2026-02-06')).toHaveAttribute('data-pin', '1');
+        expect(within(cell('2026-02-06')).getByTestId('map-star')).toBeInTheDocument();
+        expect(cell('2026-03-10')).toHaveAttribute('data-state', 'off');
+        expect(cell('2026-03-10')).toHaveClass('bg-recap-ink');
+        expect(cell('2026-03-10')).not.toHaveClass('bg-recap-hatch');
+    });
+
+    it('drops a ★ day it cannot place, and leaves a breadcrumb', () => {
+        mapWith({ star_days: ['2026-02-06', '2026-02-30'] });
+        expect(screen.getAllByTestId('map-star')).toHaveLength(1);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'bad_star' });
     });
 
     it('rings and numbers each pinned day, in card order', () => {
@@ -144,14 +173,21 @@ describe('YearMap', () => {
     it('lists only the legend items whose days are on the map', () => {
         map('full_final');
         expect(screen.getByTestId('map-legend').textContent).toContain('一格一天 ・ 顏色越深，那天她說得越多');
-        expect(legendItems()).toEqual(['none', 'star']);
+        expect(legendItems()).toEqual(['none', 'star', 'outside']);
         expect(screen.getByText('沒有收到訊息')).toBeInTheDocument();
         expect(screen.getByText('你收藏的日子')).toBeInTheDocument();
+        expect(screen.getByText('不在回顧期間')).toBeInTheDocument();
+    });
+
+    it('lists only what is drawn: a quiet day drawn as a pin is no hollow cell', () => {
+        map('shift_resubscribed'); // its one quiet day is pinned
+        expect(document.querySelectorAll('[data-testid="map-day"][data-state="none"]:not([data-pin])')).toHaveLength(0);
+        expect(legendItems()).not.toContain('none');
     });
 
     it('adds the not-subscribed and the still-to-come items when they occur', () => {
         map('shift_resubscribed');
-        expect(legendItems()).toEqual(['none', 'off', 'star']);
+        expect(legendItems()).toEqual(['off', 'star', 'outside']);
         expect(screen.getByText('沒有訂閱')).toBeInTheDocument();
         map('final_open');
         expect(screen.getAllByTestId('map-legend')[1].textContent).toContain('還沒到');
@@ -176,7 +212,7 @@ describe('YearMap', () => {
     it('gives a quiet day the note instead of her words', () => {
         map('shift_resubscribed');
         const quiet = cards()[0];
-        expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。隔天成員們的第一則，是在問大家平不平安。');
+        expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。');
         expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
         expect(within(quiet).queryByTestId('memory-text')).toBeNull();
     });

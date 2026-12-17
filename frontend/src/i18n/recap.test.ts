@@ -25,7 +25,7 @@ const HER_DAY_KEYS: readonly string[] = [
     'eyebrow', 'title', 'range', 'around', 'greetBoth', 'greetMorningOnly', 'greetNightOnly', 'mataAshita', 'noPhrase', 'phraseCount',
 ].map((k) => `recap.herDay.${k}`);
 const YEAR_MAP_KEYS: readonly string[] = [
-    'eyebrow', 'title', 'foot', 'footSubscribed', 'month', 'legend', 'legendNone', 'legendOff', 'legendStar', 'legendFuture',
+    'eyebrow', 'title', 'foot', 'footSubscribed', 'month', 'legend', 'legendNone', 'legendOff', 'legendStar', 'legendFuture', 'legendOutside',
     ...['topDay', 'birthday', 'letter', 'latest', 'quiet', 'quietNote', 'thousandth', 'first', 'join'].map((k) => `pin.${k}`),
 ].map((k) => `recap.yearMap.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */

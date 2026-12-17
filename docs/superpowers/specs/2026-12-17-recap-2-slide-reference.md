@@ -352,14 +352,14 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - Cell states:
      | State | Look |
      |---|---|
-     | level 1–4 (`n < q0`, `< q1`, `< q2`, else) | sky200 / sky300 / sky500 / sky700 fill |
+     | level 1–4 (`n ≤ q0`, `≤ q1`, `≤ q2`, else: a count at a cut takes the lower level) | sky200 / sky300 / sky500 / sky700 fill |
      | day does not exist (29–31) | `visibility: hidden` (keeps the column) |
-     | before start / after end when ended | empty (no fill, no border) |
+     | before start / after end when ended | a faint centred dot (about a fifth of the cell, ink-faint), no fill, no border |
      | future (not ended, after end) | 1.5 px dotted `#c5d0e3` |
      | no message | white fill, 1.5 px `#c9d3e4` |
      | not subscribed (`off`) | `repeating-linear-gradient(135deg, #d3dbe8 0 2px, transparent 2px 5px)` |
      | pinned | ink fill, ring `0 0 0 3px paper, 0 0 0 4.5px ink`, number inside 11.5 px bold white |
-     | ★ day | ★ `::after` top −10, right −7, 12 px, star colour (combines with any fill) |
+     | ★ day | 12 px ★ overlapping its own cell's top-right corner by about a third (combines with any fill) |
    - Legend (inside card, margin-top 10, flex space-between, 12.5 px ink3); items with an 11 px
      sample dot, `margin-left 14`.
    - Pin cards: grid `repeat(max(n, 3), 1fr)`, gap 14 (so 1–2 pins leave empty thirds, as in the
@@ -380,12 +380,13 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.legendOff` | `沒有訂閱` | off non-empty |
    | `recap.yearMap.legendStar` | `你收藏的日子` (★ glyph drawn as icon) | star_days non-empty |
    | `recap.yearMap.legendFuture` | `還沒到` | not ended and end < Dec 31 |
+   | `recap.yearMap.legendOutside` | `不在回顧期間` | a day before the start or after an ended period is drawn |
    | `recap.yearMap.pin.topDay` | `話最多的一天（{{count}} 則）` | kind `top_day` |
    | `recap.yearMap.pin.birthday` | `她的生日` | `birthday` |
    | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
    | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
    | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
-   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。隔天成員們的第一則，是在問大家平不平安。` | `quiet` quote (narration, not `lang="ja"`) |
+   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。` | `quiet` quote (narration, not `lang="ja"`); says only what the quiet-day rule computes |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
    | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
    | `recap.yearMap.pin.join` | `・` | several kinds on one date |
@@ -402,18 +403,29 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    one card in a 3-column grid (left-aligned).
 7. **As built (R2 Task 6).**
    - **Cells** (`slides/kit/yearGrid.ts`, served dates compared as strings, no time zone): `missing`
-     (`invisible`, keeps its column), `outside` (before `period.start`, or after `period.end` when
-     ended: an empty slot), `future` (after the end of a running period: `border-2 border-dotted
-     border-recap-cell-line`), `heat` 1 – 4 (`bg-recap-heat-N`, cut exactly as above), `off`
+     (`invisible`, keeps its column: an impossible date carries no mark), `outside` (before
+     `period.start`, or after `period.end` when ended: a centred `bg-recap-ink-faint` dot, 4 px on
+     the small cell and 5 px on the large one, quieter than every other state, so every real day
+     carries a mark and a month's shape stays readable), `future` (after the end of a running
+     period: `border-2 border-dotted border-recap-cell-line`), `heat` 1 – 4 (`bg-recap-heat-N`), `off`
      (`bg-recap-hatch`), `none` (`border-2 border-recap-cell-line bg-card`). A pinned day is
      `bg-recap-ink text-inverse shadow-recap-ring` with its card number over any state; a ★ day
-     carries a filled `Star` (`text-semantic-star`) at its top-right corner (top −8, right −6). The
+     carries a filled 12 px `Star` (`text-semantic-star`) overlapping its own cell's round top-right
+     edge by about a third of the star (`-top-[5px] -right-[5px]` on the small cell, `-top-1
+     -right-1` on the large one), so it never floats in the row gap above. The
      1.5 px borders snap to `border-2`; the large-cell gap 9 snaps to 8 (`gap-2`, both sizes), so 31
      large cells stay inside the 72 px margins. `shadow-recap-ring`'s drop layer (−10 px spread)
      vanishes on a 19 / 24 px cell: no smaller ring was needed.
+   - **Heat levels (changed on purpose from the prototype's `<` rule).** A count at a cut takes the
+     lower level: `n ≤ q0 → 1`, `≤ q1 → 2`, `≤ q2 → 3`, else 4. On real payloads the `<` rule put
+     25 – 56 % of message days on the darkest step and painted a year of one-message days dark;
+     with `≤` the darkest step holds the rarer days (9 – 23 %), and tied cuts read light (`[1, 1, 1]`:
+     one message → 1, more → 4). A drawing rule on the served cuts; the payload is unchanged.
+     Fewer than three usable cuts: every message day takes level 1 and `bad_quartiles` is logged.
    - **New fill.** `bg-recap-ink` (`var(--ds-text-primary)`) for the pinned cell and the number disc.
-   - **Legend** items show exactly when a drawn day has that state (`none`, `off`, ★, `future`);
-     a pinned quiet day counts as `none`. Samples match the cells.
+   - **Legend** lists only what the reader can see: an item shows when an unpinned day is drawn in
+     that state (`none`, `off`, `future`, `outside`), or a ★ is drawn. A pinned day is drawn in ink,
+     so its state does not count. Order: none, off, ★, future, outside. Samples match the cells.
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
      as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
@@ -426,8 +438,13 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `animate-reveal` after the last row; Pause holds them; still / reduced motion draw the final state.
    - **Accessibility and fallbacks.** The calendar is one `role="img"` labelled by the foot (the
      title without a period); the legend and cards stay readable. Without a period, with a pin date
-     not on the map, or with an undrawable month range the slide draws its plain form and logs
-     `recap_play` `data_fallback` with `no_period` / `bad_date` / `bad_months`.
+     or a ★ date not on the map (the ★ is dropped), with an undrawable month range, or with unusable
+     cuts the slide draws its plain form and logs `recap_play` `data_fallback` with `no_period` /
+     `bad_date` / `bad_star` / `bad_months` / `bad_quartiles`.
+   - **Quiet note** says only what the rule computes (she sent nothing that day; several members'
+     next messages, within two days, mention a disaster word): zh-TW
+     `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。`, en `* No messages that day. When
+     the members wrote again, their first messages mentioned a disaster.`
    - **Title** stays even in the (never served) case of no pins: `top_day` is pinned whenever she
      wrote at all.
 

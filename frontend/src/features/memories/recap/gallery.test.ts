@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { galleryHref, galleryQuery, galleryRecap, pictureFor } from './gallery';
+import { galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -73,5 +73,25 @@ describe('galleryHref', () => {
     it('addresses a case or one slide of it', () => {
         expect(galleryHref('standard')).toBe('?view=design&recap=standard');
         expect(galleryHref('standard', 'months')).toBe('?view=design&recap=standard&slide=months');
+    });
+});
+
+describe('variantSlideKey', () => {
+    const KEYS = ['cover', 'first_words', 'her_day', 'year_map', 'year'];
+    it('names the slide a variant is about, from the start of its name', () => {
+        expect(variantSlideKey('v-year-map-few-months', KEYS)).toBe('year_map');
+        expect(variantSlideKey('v-first-words-long', KEYS)).toBe('first_words');
+        expect(variantSlideKey('v-cover-no-photo', KEYS)).toBe('cover');
+    });
+
+    it('takes the longest key that fits, so one key that starts another never steals its variants', () => {
+        expect(variantSlideKey('v-year-map-off', KEYS)).toBe('year_map');
+        expect(variantSlideKey('v-year-short', KEYS)).toBe('year');
+    });
+
+    it('is null for a fixture case or a name about no listed slide', () => {
+        expect(variantSlideKey('full_final', KEYS)).toBeNull();
+        expect(variantSlideKey('v-months-thin', KEYS)).toBeNull();
+        expect(variantSlideKey('v-covering', KEYS)).toBeNull();
     });
 });

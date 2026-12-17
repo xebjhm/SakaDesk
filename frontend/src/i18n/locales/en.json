@@ -1389,6 +1389,7 @@
       "legendOff": "Not subscribed",
       "legendStar": "Days you starred",
       "legendFuture": "Yet to come",
+      "legendOutside": "Outside this recap's period",
       "pin": {
         "topDay": "The day she wrote most ({{count, number}} message)",
         "topDay_other": "The day she wrote most ({{count, number}} messages)",
@@ -1397,7 +1398,7 @@
         "letter_other": "She wrote a letter of {{count, number}} characters",
         "latest": "Her latest message ({{time}})",
         "quiet": "A quiet day",
-        "quietNote": "* No messages that day. The next day, the members’ first messages asked if everyone was safe.",
+        "quietNote": "* No messages that day. When the members wrote again, their first messages mentioned a disaster.",
         "thousandth": "Her {{n, number}}th message",
         "first": "The first message",
         "join": " · "

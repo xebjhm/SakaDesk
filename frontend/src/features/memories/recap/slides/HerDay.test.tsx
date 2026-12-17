@@ -82,6 +82,18 @@ describe('HerDay', () => {
         expect(at('5').style.height).toBe('3px');
     });
 
+    it('keeps every bar inside the chart when the served peak is not her busiest hour', () => {
+        const hours = new Array(24).fill(0);
+        hours[21] = 50;
+        hours[23] = 100;
+        dayWith({ peak_hour: 21, hours, phrases: [] });
+        const at = (h: string) => bars().find((b) => b.dataset.hour === h)!;
+        expect(at('23').style.height).toBe('250px');
+        expect(at('21').style.height).toBe('125px');
+        // The marked peak stays the served one.
+        expect(at('21')).toHaveAttribute('data-marked', 'true');
+    });
+
     it('marks the peak and each phrase hour white, and only where she wrote', () => {
         day('shift_resubscribed'); // peak 23, phrases at 13, 19, 23
         expect(bars().filter((b) => b.dataset.marked === 'true').map((b) => b.dataset.hour)).toEqual(['13', '19', '23']);
@@ -92,7 +104,7 @@ describe('HerDay', () => {
     it('reads the chart as one picture, its bars and ticks not announced one by one', () => {
         day('shift_resubscribed');
         const chart = screen.getByRole('img');
-        expect(chart).toHaveAttribute('aria-label', '晚上 11 點，是她最常出現的時間。她的一天，通常從 7:10 的第一則開始，到 23:40 的最後一則結束。');
+        expect(chart).toHaveAttribute('aria-label', '晚上 11 點， 是她最常出現的時間。 她的一天，通常從 7:10 的第一則開始，到 23:40 的最後一則結束。');
         expect(within(chart).getAllByTestId('day-bar')).toHaveLength(24);
     });
 
@@ -113,7 +125,7 @@ describe('HerDay', () => {
     it('leaves the hours sentence out without medians', () => {
         dayWith({ first_median_min: null, last_median_min: null });
         expect(screen.queryByTestId('day-time')).toBeNull();
-        expect(screen.getByRole('img')).toHaveAttribute('aria-label', '晚上 9 點，是她最常出現的時間。');
+        expect(screen.getByRole('img')).toHaveAttribute('aria-label', '晚上 9 點， 是她最常出現的時間。');
     });
 
     it('says both greetings in one sentence, her words in Japanese', () => {
@@ -211,6 +223,9 @@ describe('HerDay', () => {
         await i18n.changeLanguage('en');
         day('shift_resubscribed');
         expect(title()).toBe('11 p.m.,\nwhen she wrote most often.');
+        // The chart's summary reads as sentences: spaces where the title breaks and between them.
+        expect(screen.getByRole('img')).toHaveAttribute('aria-label',
+            '11 p.m., when she wrote most often. Her day usually began with a message at 7:10 and ended with one at 23:40.');
         expect(screen.getByTestId('day-greet').textContent).toBe('This year she said “おはよう” to you on 289 days and “おやすみ” on 289 days.');
         expect(screen.getByTestId('day-mata').textContent).toBe('On 289 evenings, she said “また明日”.');
         expect(screen.getAllByTestId('day-phrase-count')[2].textContent).toBe('× 289 times');

@@ -9,7 +9,8 @@ import type { RecapPeriod, YearMapData } from '../../api';
 /**
  * What a day slot shows:
  * - `missing`: the date does not exist (the 30th of February); the slot keeps its column, empty.
- * - `outside`: before the period, or after the end of a period that ended; an empty slot.
+ * - `outside`: before the period, or after the end of a period that ended (drawn as a faint dot,
+ *   so it never reads as a date that does not exist).
  * - `future`: after the end of a period still running: the day has not come yet.
  * - `heat`: she wrote that day (`level` 1–4).
  * - `off`: the fan was not subscribed that day.
@@ -34,16 +35,22 @@ export interface MonthRow {
     days: DaySlot[];
 }
 
-/** Which legend items the map needs: only states that occur on it. */
+/**
+ * Which legend items the map needs: only what the reader can see on it. A pinned day is drawn in
+ * ink, so its state does not count; its ★ still shows, so the ★ does.
+ */
 export interface Legend {
     none: boolean;
     off: boolean;
     star: boolean;
     future: boolean;
+    outside: boolean;
 }
 
 /** Codes for data the grid could not place (logged by the slide, `recap_play` `data_fallback`). */
-export type GridFallback = 'no_period' | 'bad_date' | 'bad_months';
+export type GridFallback = 'no_period' | 'bad_date' | 'bad_star' | 'bad_months' | 'bad_quartiles';
+
+const NO_LEGEND: Legend = { none: false, off: false, star: false, future: false, outside: false };
 
 export interface YearGrid {
     rows: MonthRow[];
@@ -51,11 +58,21 @@ export interface YearGrid {
     fallbacks: GridFallback[];
 }
 
-/** The heat step of a day's count against the served cut points: < q0 → 1, < q1 → 2, < q2 → 3, else 4. */
+/** Whether the served heat cut points can be used: three finite numbers. */
+export const usableQuartiles = (quartiles: readonly number[]): boolean =>
+    quartiles.length >= 3 && quartiles.slice(0, 3).every((q) => Number.isFinite(q));
+
+/**
+ * The heat step of a day's count against the served cut points; a count at a cut takes the lower
+ * step: ≤ q0 → 1, ≤ q1 → 2, ≤ q2 → 3, else 4. So the darkest step holds only the days above the
+ * top cut, and tied cuts read light (`[1, 1, 1]`: one message → 1, more → 4). Without three usable
+ * cuts every message day takes the lightest step.
+ */
 export function heatLevel(n: number, quartiles: readonly number[]): HeatLevel {
-    if (n < (quartiles[0] ?? 0)) return 1;
-    if (n < (quartiles[1] ?? 0)) return 2;
-    if (n < (quartiles[2] ?? 0)) return 3;
+    if (!usableQuartiles(quartiles)) return 1;
+    if (n <= quartiles[0]) return 1;
+    if (n <= quartiles[1]) return 2;
+    if (n <= quartiles[2]) return 3;
     return 4;
 }
 
@@ -67,23 +84,27 @@ const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, mon
 /**
  * The map's rows for `year`. Without a period every existing day is drawn as inside it (no
  * before / after / not-yet states) and `no_period` is reported; a pin whose date has no slot on
- * the map reports `bad_date`; a month range that cannot be drawn gives no rows and `bad_months`.
+ * the map reports `bad_date`, a ★ day the same `bad_star` (both are dropped); a month range that
+ * cannot be drawn gives no rows and `bad_months`; cut points that cannot be used report
+ * `bad_quartiles` (every message day then takes the lightest step).
  */
 export function yearGrid(
     data: YearMapData, year: number, period: RecapPeriod | null, pins: readonly { date: string; number: number }[],
 ): YearGrid {
     const fallbacks: GridFallback[] = [];
     if (!period) fallbacks.push('no_period');
+    if (!usableQuartiles(data.quartiles)) fallbacks.push('bad_quartiles');
     const from = data.month_from;
     const to = data.month_to;
     if (!(Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to <= 12 && from <= to)) {
-        return { rows: [], legend: { none: false, off: false, star: false, future: false }, fallbacks: [...fallbacks, 'bad_months'] };
+        return { rows: [], legend: { ...NO_LEGEND }, fallbacks: [...fallbacks, 'bad_months'] };
     }
     const off = new Set(data.off);
     const stars = new Set(data.star_days);
     const pinOf = new Map(pins.map((p) => [p.date, p.number]));
-    const legend: Legend = { none: false, off: false, star: false, future: false };
+    const legend: Legend = { ...NO_LEGEND };
     const drawn = new Set<string>();
+    const starred = new Set<string>();
 
     const stateOf = (date: string): Omit<DaySlot, 'date' | 'pin' | 'star'> => {
         if (period && date < period.start) return { state: 'outside', level: null };
@@ -112,14 +133,15 @@ export function yearGrid(
                 star: inside && stars.has(date),
             };
             if (slot.pin !== null) drawn.add(date);
-            if (slot.state === 'none') legend.none = true;
-            if (slot.state === 'off') legend.off = true;
-            if (slot.state === 'future') legend.future = true;
+            if (slot.star) starred.add(date);
+            // Only what is drawn: a pinned day shows the ink, not its state.
+            if (slot.pin === null && slot.state !== 'heat' && slot.state !== 'missing') legend[slot.state] = true;
             if (slot.star) legend.star = true;
             days.push(slot);
         }
         rows.push({ month, days });
     }
     if (pins.some((p) => !drawn.has(p.date))) fallbacks.push('bad_date');
+    if (data.star_days.some((d) => !starred.has(d))) fallbacks.push('bad_star');
     return { rows, legend, fallbacks };
 }

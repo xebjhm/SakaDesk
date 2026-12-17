@@ -16,17 +16,25 @@ describe('her_day hours', () => {
 
     it('draws the peak at 250 and every other hour in proportion, never under 3', () => {
         const h = hours(21, { 7: 50, 12: 1 });
-        expect(barHeight(h, 21, 21)).toBe(BAR_MAX);
-        expect(barHeight(h, 21, 7)).toBe(125);
-        expect(barHeight(h, 21, 12)).toBe(BAR_MIN);
-        expect(barHeight(h, 21, 3)).toBe(BAR_MIN);
+        expect(barHeight(h, 21)).toBe(BAR_MAX);
+        expect(barHeight(h, 7)).toBe(125);
+        expect(barHeight(h, 12)).toBe(BAR_MIN);
+        expect(barHeight(h, 3)).toBe(BAR_MIN);
         expect(BAR_MIN).toBe(3);
         expect(BAR_MAX).toBe(250);
     });
 
-    it('keeps the floor when the peak hour is empty (a malformed payload)', () => {
-        expect(barHeight(new Array(24).fill(0), 21, 21)).toBe(BAR_MIN);
-        expect(barHeight([], 21, 21)).toBe(BAR_MIN);
+    it('scales against her busiest hour, so no bar outgrows the chart', () => {
+        // A served peak that is not the largest hour must not push a bar past the top.
+        const h = hours(21, { 21: 50, 23: 100 });
+        expect(barHeight(h, 23)).toBe(BAR_MAX);
+        expect(barHeight(h, 21)).toBe(125);
+        expect(Math.max(...h.map((_, hour) => barHeight(h, hour)))).toBe(BAR_MAX);
+    });
+
+    it('keeps the floor when every hour is empty (a malformed payload)', () => {
+        expect(barHeight(new Array(24).fill(0), 21)).toBe(BAR_MIN);
+        expect(barHeight([], 21)).toBe(BAR_MIN);
     });
 
     it('marks the peak and each phrase hour, only where she wrote', () => {

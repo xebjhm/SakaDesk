@@ -41,9 +41,19 @@ function dayLook(day: DaySlot): string {
         case 'off': return 'bg-recap-hatch';
         case 'future': return 'border-2 border-dotted border-recap-cell-line';
         case 'missing': return 'invisible';
+        // Outside the period: only the faint centre dot (OUTSIDE_DOT), quieter than every other state.
         case 'outside': return '';
     }
 }
+
+/** The faint dot of a day outside the period: about a fifth of the cell, no ring, no fill. */
+const OUTSIDE_DOT = 'rounded-full bg-recap-ink-faint';
+
+/**
+ * The ★ overlaps its own cell's top-right corner by about a third of the star (12 px), placed
+ * on the cell's round edge so it never floats in the row gap above.
+ */
+const STAR_AT = { big: '-right-1 -top-1', small: '-right-[5px] -top-[5px]' };
 
 /** The legend's sample of each item (Ref §B.3: an 11 px dot, the ★ as its icon). */
 const LEGEND_ITEMS: ReadonlyArray<{ item: keyof Legend; key: string; sample: string }> = [
@@ -51,6 +61,7 @@ const LEGEND_ITEMS: ReadonlyArray<{ item: keyof Legend; key: string; sample: str
     { item: 'off', key: 'recap.yearMap.legendOff', sample: 'bg-recap-hatch' },
     { item: 'star', key: 'recap.yearMap.legendStar', sample: '' },
     { item: 'future', key: 'recap.yearMap.legendFuture', sample: 'border-2 border-dotted border-recap-cell-line' },
+    { item: 'outside', key: 'recap.yearMap.legendOutside', sample: '' },
 ];
 
 export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickname, reducedMotion, paused, still }) => {
@@ -126,12 +137,18 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                                 {day.pin !== null && (
                                                     <span className="font-sans text-stage-12 font-bold leading-none">{day.pin}</span>
                                                 )}
+                                                {day.state === 'outside' && (
+                                                    <span
+                                                        data-testid="map-outside-dot"
+                                                        className={cn(OUTSIDE_DOT, big ? 'h-[5px] w-[5px]' : 'h-1 w-1')}
+                                                    />
+                                                )}
                                                 {day.star && (
                                                     <Star
                                                         data-testid="map-star"
                                                         aria-hidden="true"
                                                         strokeWidth={1.75}
-                                                        className="absolute -right-[6px] -top-[8px] h-3 w-3 fill-current text-semantic-star"
+                                                        className={cn('absolute h-3 w-3 fill-current text-semantic-star', big ? STAR_AT.big : STAR_AT.small)}
                                                     />
                                                 )}
                                             </span>
@@ -145,9 +162,15 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                             <span className="flex items-center">
                                 {legendItems.map(({ item, key, sample }) => (
                                     <span key={item} data-testid="map-legend-item" data-item={item} className="ml-3.5 inline-flex items-center gap-1.5">
-                                        {item === 'star'
-                                            ? <Star aria-hidden="true" strokeWidth={1.75} className="h-3 w-3 fill-current text-semantic-star" />
-                                            : <span aria-hidden="true" className={cn('h-[11px] w-[11px] rounded-full', sample)} />}
+                                        {item === 'star' ? (
+                                            <Star aria-hidden="true" strokeWidth={1.75} className="h-3 w-3 fill-current text-semantic-star" />
+                                        ) : item === 'outside' ? (
+                                            <span aria-hidden="true" className="flex h-[11px] w-[11px] items-center justify-center">
+                                                <span className={cn(OUTSIDE_DOT, 'h-1 w-1')} />
+                                            </span>
+                                        ) : (
+                                            <span aria-hidden="true" className={cn('h-[11px] w-[11px] rounded-full', sample)} />
+                                        )}
                                         {t(key)}
                                     </span>
                                 ))}

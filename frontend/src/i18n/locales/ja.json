@@ -1347,13 +1347,14 @@
       "legendOff": "購読していない日",
       "legendStar": "お気に入りにした日",
       "legendFuture": "これからの日",
+      "legendOutside": "この振り返りの期間外",
       "pin": {
         "topDay": "いちばんたくさん届いた日（{{count, number}}件）",
         "birthday": "彼女の誕生日",
         "letter": "{{count, number}}文字の手紙",
         "latest": "いちばん遅い時間のメッセージ（{{time}}）",
         "quiet": "静かな一日",
-        "quietNote": "＊この日はメッセージがありませんでした。翌日のメンバーの最初のメッセージは、みんなの無事をたずねるものでした。",
+        "quietNote": "＊この日はメッセージがありませんでした。次に届いたメンバーたちの最初のメッセージは、災害のことに触れていました。",
         "thousandth": "{{n, number}}件目のメッセージ",
         "first": "最初のメッセージ",
         "join": "・"

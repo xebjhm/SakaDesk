@@ -34,6 +34,18 @@ export function galleryHref(recapCase: string, slide?: string): string {
     return `?${q}`;
 }
 
+/**
+ * The slide a named variant is about: the key whose `-` form starts the name after `v-`
+ * (`v-year-map-off` → `year_map`), the longest such key when one starts another; null for a
+ * fixture case or a variant about none of `keys`. A variant's row and pages show only that slide.
+ */
+export function variantSlideKey(name: string, keys: readonly string[]): string | null {
+    if (!name.startsWith('v-')) return null;
+    const rest = name.slice(2);
+    const fits = keys.filter((key) => rest.startsWith(`${key.replace(/_/g, '-')}-`));
+    return fits.length ? fits.reduce((a, b) => (b.length > a.length ? b : a)) : null;
+}
+
 /** A photo of unknown size is drawn 3:2 (it counts as landscape, like `isLandscape`). */
 const UNKNOWN_W = 1200;
 const UNKNOWN_H = 800;

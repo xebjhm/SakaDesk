@@ -9,7 +9,9 @@
  * - One variant per state a slide's reference section calls out under "Thin data" or at a fit
  *   boundary (a size band, a clip, a count limit).
  * - The name is `v-` + lower-case words joined by `-`, starting with the slide key it is about
- *   (with `-` for `_`: `v-first-words-…` is about `first_words`).
+ *   (with `-` for `_`: `v-first-words-…` is about `first_words`). The gallery shows a variant
+ *   only on that slide (`variantSlideKey`): its index row links that slide alone, and
+ *   `npm run shoot:recap`, which follows the index, photographs only that slide.
  * - Build it from a fixture case with `withSlide` (or `withRecap` below when a field outside one
  *   slide must change, such as `period`), and change only the fields the variant is about.
  * - Synthetic text only: never a real name, real message text or a real nickname. Put the
@@ -89,6 +91,9 @@ function quartilesOf(counts: Record<string, number>): number[] {
     return [0.25, 0.5, 0.75].map((q) => v[Math.floor(v.length * q)]);
 }
 
+/** A skewed run of daily counts (7 ones, 4 twos, 2 threes, then 4, 5, 8). */
+const SPREAD = [1, 1, 2, 1, 3, 1, 2, 5, 1, 2, 4, 1, 8, 2, 1, 3];
+
 /** The first date in [start, end] on which the base map has no message (a quiet day to pin). */
 const firstQuiet = (start: string, end: string) => datesBetween(start, end).find((d) => !(d in yearMapOf(base()).counts))!;
 
@@ -130,16 +135,23 @@ export const GALLERY_VARIANTS = {
     'v-her-day-range-medians': () => withSlide(base(), 'her_day', { first_median_min: 1200, last_median_min: 1290 }),
     'v-her-day-peak-midnight': () => withSlide(base(), 'her_day', peakAt(0)),
     'v-her-day-peak-noon': () => withSlide(base(), 'her_day', peakAt(12)),
-    // Ref §B.3: few months (the large cells), twelve with all four heat steps, days not subscribed,
+    // Ref §B.3: few months (the large cells), a skewed year with all four heat steps, tied cuts, days not subscribed,
     // two pins on one date, a quiet day, quotes (one null), no pins.
     'v-year-map-few-months': () => mapWith({
         month_from: 6, counts: countsBetween('2026-06-10', '2026-12-08'),
         star_days: yearMapOf(base()).star_days.filter((d) => d >= '2026-06-10'),
         pins: yearMapOf(base()).pins.filter((p) => p.date >= '2026-06-10'),
     }, { start: '2026-06-10' }),
-    'v-year-map-twelve-heat': () => {
-        const counts = Object.fromEntries(Object.keys(yearMapOf(base()).counts).map((d, i) => [d, 1 + ((i * 7) % 9)]));
+    // A skewed year like a real one (most days one or two messages, a few long ones): the cuts come
+    // out [1, 2, 3], so all four steps show and the darkest holds only the rarer days.
+    'v-year-map-spread': () => {
+        const counts = Object.fromEntries(Object.keys(yearMapOf(base()).counts).map((d, i) => [d, SPREAD[i % SPREAD.length]]));
         return mapWith({ counts, quartiles: quartilesOf(counts) });
+    },
+    // Tied cuts, as a quiet year serves them: one message reads lightest, more reads darkest.
+    'v-year-map-tied': () => {
+        const counts = Object.fromEntries(Object.keys(yearMapOf(base()).counts).map((d, i) => [d, i % 5 === 0 ? 2 : 1]));
+        return mapWith({ counts, quartiles: [1, 1, 1] });
     },
     'v-year-map-off': () => {
         const off = datesBetween('2026-08-03', '2026-08-23');
