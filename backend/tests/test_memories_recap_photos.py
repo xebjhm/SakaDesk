@@ -545,7 +545,7 @@ def test_dim_her_photos_give_way_to_bright_ones():
     assert rp.month_best([*hers, other])[D.month] == other
 
 
-def test_a_photo_without_a_person_loses_to_any_counted_face():
+def test_a_starred_faceless_photo_loses_to_a_counted_face_of_unknown_identity():
     toy = photo(1, D, fav=True, score=400, faces=blank(120.0, 45.0))
     person = photo(2, D, score=0, faces=face(her=None))
     assert rp.base_score(person) > rp.base_score(toy)
@@ -630,3 +630,107 @@ def test_the_hero_bonus_and_penalty_need_a_photo_that_fills_the_stage():
     unknown = photo(1, D, w=None, h=None, faces=over)
     assert rp._fills_stage(unknown) is False
     assert score(None, None) == rp.base_score(unknown) + rp.nearness(unknown, D)
+
+
+# --- Task 5 review fixes -----------------------------------------------------
+
+
+def test_the_floor_has_both_sides_on_each_axis():
+    assert rp.is_dim(photo(1, D, faces=blank(39.9, 30.0)))
+    assert not rp.is_dim(photo(2, D, faces=blank(40.0, 30.0)))
+    assert rp.is_dim(photo(3, D, faces=blank(100.0, 17.9)))
+    assert not rp.is_dim(photo(4, D, faces=blank(100.0, 18.0)))
+
+
+def test_the_video_floor_includes_exactly_the_minimum():
+    day = D
+    ts = datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc)
+
+    def v(score: float) -> rp.Video:
+        return rp.Video((MEMBER, 1), day, ts, "v.mp4", score, 0.0, 4.0, (0.5, 0.5))
+
+    assert rp.pick_video([v(0.3)]) is not None
+    assert rp.pick_video([v(0.2999)]) is None
+
+
+def test_a_pick_is_none_only_when_no_photo_is_left():
+    night = photo(1, D, faces=blank(10.0, 5.0))
+    plain = photo(2, D + timedelta(days=1), faces=blank(110.0, 40.0))
+    hero = rp.pick_hero([night, plain], None)
+    assert hero == plain
+    assert rp.pick_cover([night, plain], hero) == night  # scenario A
+    # scenario B: five dim "her" photos, one bright, one bright of someone else
+    dim_hers = [
+        photo(i, D, faces=replace(face(her=0.5), luma_mean=10.0, luma_std=5.0))
+        for i in range(1, 6)
+    ]
+    bright = photo(6, D, faces=replace(face(her=0.5), luma_mean=90.0, luma_std=40.0))
+    other = photo(9, D + timedelta(days=2), faces=face(her=0.1))
+    room = [*dim_hers, bright, other]
+    hero = rp.pick_hero(room, None)
+    assert hero == bright
+    assert rp.pick_cover(room, hero) == other
+    posters = rp.poster_photos(room, hero, None)
+    assert posters[0] == bright and other in posters
+
+
+def test_a_room_where_every_photo_is_dim_still_fills_every_pick():
+    dim = [photo(i, D + timedelta(days=i), faces=blank(5.0, 3.0)) for i in range(1, 4)]
+    hero = rp.pick_hero(dim, None)
+    assert hero is not None
+    cover = rp.pick_cover(dim, hero)
+    assert cover is not None and cover != hero
+    assert rp.poster_photos(dim, hero, None)[0] == hero
+    assert len(rp.poster_photos(dim, hero, None)) == 3
+    assert rp.month_best(dim)[D.month] in dim
+    assert rp.lit(dim) == dim
+
+
+def test_without_face_data_the_floor_changes_nothing():
+    plain = [photo(i, D + timedelta(days=i), score=50 * i) for i in range(1, 8)]
+    assert rp.lit(plain) == plain
+    assert rp.pick_pool(plain) == plain
+    assert rp.pick_cover(plain, plain[0]) == plain[-1]
+    assert rp.month_best(plain)[D.month] == plain[-1]
+
+
+def test_a_box_hanging_over_the_stage_is_measured_where_it_is_visible():
+    # 2000 x 800: the face is cut by the left edge; the visible part is under the left zone
+    cut = photo(
+        1, D, w=2000, h=800, faces=replace(face(), main_box=(-100.0, 0.0, 200.0, 200.0))
+    )
+    assert rp.text_overlap(cut) == 0.0  # the right side shows no overlap at all
+    # the same cut on the right edge: the left side wins and is clear
+    right = photo(
+        2, D, w=2000, h=800, faces=replace(face(), main_box=(1900.0, 0.0, 200.0, 200.0))
+    )
+    assert rp.text_overlap(right) == 0.0
+    # both zones hold the whole visible band: the overlap is the zone's own share of the stage, not diluted by the part off it
+    wide = photo(
+        3,
+        D,
+        w=1280,
+        h=800,
+        faces=replace(face(), main_box=(-640.0, 0.0, 3000.0, 200.0)),
+    )
+    assert rp.text_overlap(wide) == pytest.approx(0.36, abs=0.001)
+
+
+def test_image_size_is_the_displayed_size(tmp_path: Path) -> None:
+    def save(name: str, orientation: int | None) -> Path:
+        path = tmp_path / name
+        img = Image.new("RGB", (6, 4))
+        if orientation is None:
+            img.save(path, "JPEG")
+        else:
+            exif = Image.Exif()
+            exif[0x0112] = orientation
+            img.save(path, "JPEG", exif=exif)
+        return path
+
+    assert rp.image_size(save("none.jpg", None)) == (6, 4)
+    assert rp.image_size(save("o1.jpg", 1)) == (6, 4)
+    assert rp.image_size(save("o3.jpg", 3)) == (6, 4)  # turned, not swapped
+    assert rp.image_size(save("o6.jpg", 6)) == (4, 6)
+    assert rp.image_size(save("o8.jpg", 8)) == (4, 6)
+    assert rp.image_size(save("o5.jpg", 5)) == (4, 6)
