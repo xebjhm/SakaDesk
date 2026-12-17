@@ -179,10 +179,12 @@ CHOICE_BODY_MAX = 4096
 _CHOICE_KEYS = frozenset({"photo", "sentence"})
 _CHOICE_PHOTO_KEYS = frozenset({"member_path", "message_id"})
 _CHOICE_SENTENCE_KEYS = frozenset({"member_path", "message_id", "text"})
+_SQLITE_INT_MAX = 2**63 - 1  # sqlite3 raises OverflowError (not sqlite3.Error) above
 
 
 def _choice_id(v: object) -> int:
-    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+    """A message id that SQLite can store (``0 … 2**63 - 1``); 400 ``bad_body`` otherwise."""
+    if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= _SQLITE_INT_MAX:
         raise _bad_body()
     return v
 

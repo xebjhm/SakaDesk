@@ -29,8 +29,8 @@ one year. Blocking: it runs in the recap's worker thread.
   the functions that use them, never at module import. ``face_jobs`` lists
   the worker jobs of one member-year, the photo pool then the ★ videos
   (``face_jobs_for`` from her facts, ``[]`` without a period), plus the
-  fan's chosen photo (``recap_choice.photo_item``) when it is not already
-  among them.
+  fan's chosen photo (``chosen_photo_item``) when it is not already among
+  them.
   ``pending_jobs`` keeps the jobs still to do for a model: a file that does
   not exist is never queued, nor one that already has a fresh row (one
   batched store read per kind). ``attach_faces`` gives the pool its stored
@@ -46,10 +46,11 @@ one year. Blocking: it runs in the recap's worker thread.
   ``FaceInfo`` and the row's oriented ``w`` / ``h``; a video whose verdict
   has a ``focus`` becomes a ``recap_photos.Video`` (none without a known
   identity, so such a room gets no cover video). ``missing`` counts the
-  existing pool files without a fresh row. ``state`` is ``ready`` when
-  ``missing`` is 0 or the worker has finished with every job the request
-  queued (``settled``: a file it could not analyse counts as finished,
-  without faces), else ``partial``; ``identity`` is the mode, or
+  existing pool files without a fresh row, ``extra_missing`` the existing
+  ``extra`` files without one. ``state`` is ``ready`` when both are 0 or
+  the worker has finished with every job the request queued (``settled``:
+  a file it could not analyse counts as finished, without faces), else
+  ``partial``; ``identity`` is the mode, or
   ``unknown`` without a reference. Any exception while reading the store
   or computing the identity means no faces for this build: ``state``
   ``unavailable``, ``identity`` ``off``, ``failed`` set, and one warning
@@ -57,11 +58,14 @@ one year. Blocking: it runs in the recap's worker thread.
   ``error_type``). ``bg_faces`` and ``bg_rooms`` are the background's
   faces and full rooms (``identity.Background``). ``extra`` photos (the
   fan's chosen photo when it is outside the pool) have their rows read
-  with the pool's and are faced with the pool's identity, never counted
-  (not in ``state``, ``missing``, ``her``, ``not_her`` or ``dim``); with
+  with the pool's and are faced with the pool's identity; they never
+  change the identity, ``missing``, ``her``, ``not_her`` or ``dim``, and
+  count only in ``extra_missing`` (so a chosen photo still waiting for its
+  analysis makes the state ``partial`` unless the wait settled); with
   faces off or failed they come back unchanged.
 - **The fan's choice** (``recap_choice``): ``build_inputs`` resolves the
-  stored row against the period's items (``photo_item``,
+  stored row against the period's items (``chosen_photo_item``: the
+  chosen picture of hers in the period whose file exists;
   ``sentence_line``; ``log_stale`` for a part that does not resolve). A
   chosen photo in the pool is the pool's faced photo; one outside it is
   sized and passed to ``attach_faces`` as ``extra``. Both land in
@@ -152,6 +156,7 @@ class InputStats:
     sizes_unreadable: int
     faces: str = "unavailable"  # FaceData.state
     faces_missing: int = 0
+    extra_missing: int = 0  # FaceData.extra_missing: the chosen photo still unanalysed
     identity: str = "off"  # FaceData.identity
     faces_counted: int = 0
     her_photos: int = 0
@@ -399,6 +404,29 @@ def face_jobs(
     return out
 
 
+def chat_paths(service_data_dir: Path, summary: mi.MemberSummary) -> dict[str, str]:
+    """Her room folders -> chat paths (the payload's ``member_path``)."""
+    return {rel: people.chat_path(service_data_dir, rel) for rel in summary.member_dirs}
+
+
+def chosen_photo_item(
+    service_data_dir: Path,
+    choice: RecapChoice | None,
+    items: Sequence[Item],
+    paths: Mapping[str, str],
+) -> tuple[Item, str] | None:
+    """The chosen photo's item and media file, or ``None``.
+
+    ``recap_choice.photo_item`` resolves the message; a picture whose file
+    does not exist (or has no usable path) does not resolve either.
+    """
+    it = recap_choice.photo_item(choice, items, paths)
+    rel = people.media_file_for(it[1]) if it is not None else None
+    if it is None or rel is None or not (service_data_dir / rel).is_file():
+        return None
+    return it, rel
+
+
 def face_jobs_for(
     service_data_dir: Path,
     summary: mi.MemberSummary,
@@ -424,24 +452,21 @@ def face_jobs_for(
         return []
     items = period_items(own, period)
     jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir))
-    paths = {
-        rel: people.chat_path(service_data_dir, rel) for rel in summary.member_dirs
-    }
-    it = recap_choice.photo_item(choice, items, paths)
-    rel = people.media_rel(it[1].media_file) if it is not None else None
-    if (
-        it is not None
-        and rel is not None
-        and all(
-            (j.member_dir, j.media_file) != (it[0], rel)
-            for j in jobs
-            if j.kind == "photo"
-        )
+    found = chosen_photo_item(
+        service_data_dir, choice, items, chat_paths(service_data_dir, summary)
+    )
+    if found is not None and all(
+        (j.member_dir, j.media_file) != (found[0][0], found[1])
+        for j in jobs
+        if j.kind == "photo"
     ):
         from backend.services.memories.faces.worker import FaceJob
 
+        (member_dir, _), rel = found
         jobs.append(
-            FaceJob("photo", str(service_data_dir), it[0], rel, service_data_dir / rel)
+            FaceJob(
+                "photo", str(service_data_dir), member_dir, rel, service_data_dir / rel
+            )
         )
     return jobs
 
@@ -462,7 +487,9 @@ class FaceData:
     failed: bool = False  # a face step raised: no faces for this build, not cached
     bg_faces: int = 0  # faces behind the background's mean (identity.Background)
     bg_rooms: int = 0  # full rooms of the mode decision (identity.Background)
-    extra: tuple[Photo, ...] = ()  # attach_faces ``extra``, faced, never counted
+    # attach_faces ``extra``, faced with the pool's identity
+    extra: tuple[Photo, ...] = ()
+    extra_missing: int = 0  # existing ``extra`` files without a fresh row
 
 
 def _stamps(
@@ -572,6 +599,7 @@ def attach_faces(
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         return _failed(photos, extra, "read", e)
     missing = len(want_p) - len(rows) + len(want_v) - len(vrows)
+    extra_missing = len(want_x) - len(xrows)
     own = {*rooms, *(p.key[0] for p in photos), *(m for m, _ in videos)}
     try:
         return _with_faces(
@@ -586,6 +614,7 @@ def attach_faces(
             settled,
             extra,
             xrows,
+            extra_missing,
         )
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         return _failed(photos, extra, "identity", e)
@@ -601,8 +630,9 @@ def _with_faces(
     own: frozenset[tuple[str, str]],
     missing: int,
     settled: bool,
-    extra: Sequence[Photo] = (),
-    xrows: Mapping[store.RoomFile, store.PhotoRow] | None = None,
+    extra: Sequence[Photo],
+    xrows: Mapping[store.RoomFile, store.PhotoRow],
+    extra_missing: int,
 ) -> FaceData:
     from backend.services.memories.faces import identity
 
@@ -642,7 +672,7 @@ def _with_faces(
     ]
     her = sum(1 for fi in known if fi.her is not None and fi.her >= fi.her_min)
     return FaceData(
-        "ready" if missing == 0 or settled else "partial",
+        "ready" if (missing == 0 and extra_missing == 0) or settled else "partial",
         tuple(out),
         tuple(vids),
         missing,
@@ -653,7 +683,8 @@ def _with_faces(
         sum(1 for p in out if is_dim(p)),
         bg_faces=bg.faces,
         bg_rooms=bg.rooms,
-        extra=tuple(faced(p, xrows or {}) for p in extra),
+        extra=tuple(faced(p, xrows) for p in extra),
+        extra_missing=extra_missing,
     )
 
 
@@ -708,17 +739,13 @@ def build_inputs(
     year_text = analyse_year(messages, special=special)
     text_ms = round((time.perf_counter() - started) * 1000)
 
-    paths = {
-        rel: people.chat_path(service_data_dir, rel) for rel in summary.member_dirs
-    }
-    photo_it = recap_choice.photo_item(choice, items, paths)
+    paths = chat_paths(service_data_dir, summary)
+    found = chosen_photo_item(service_data_dir, choice, items, paths)
+    photo_it = found[0] if found is not None else None
     line = recap_choice.sentence_line(choice, items, paths, texts)
+    member_id = summary.member_ids[0] if summary.member_ids else None
     recap_choice.log_stale(
-        choice,
-        photo_it is not None,
-        line is not None,
-        member_id=summary.member_ids[0] if summary.member_ids else None,
-        year=year,
+        choice, photo_it is not None, line is not None, member_id=member_id, year=year
     )
     fact_of = {(rel, f.id): f for rel, f in items}
     sized = [
@@ -728,7 +755,7 @@ def build_inputs(
     in_pool = chosen_key is not None and any(p.key == chosen_key for p in sized)
     extra: list[Photo] = []
     if photo_it is not None and not in_pool:
-        # photo_item only returns pictures with a media file
+        # chosen_photo_item only returns pictures with a media file
         base = cast(Photo, _photo(photo_it))
         extra = [_sized(service_data_dir, base, photo_it[1])]
     fd = attach_faces(
@@ -769,6 +796,7 @@ def build_inputs(
         nickname_messages=sum(1 for _, f in items if f.has_nickname),
         chosen_photo=chosen_photo,
         chosen_line=line,
+        member_id=member_id,
     )
     stats = InputStats(
         sentences=year_text.sentences_seen,
@@ -779,6 +807,7 @@ def build_inputs(
         sizes_unreadable=sum(1 for p in photos if p.w is None),
         faces=fd.state,
         faces_missing=fd.missing,
+        extra_missing=fd.extra_missing,
         identity=fd.identity,
         faces_counted=fd.faces,
         her_photos=fd.her,

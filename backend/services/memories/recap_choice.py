@@ -10,16 +10,18 @@ photo and mode, sets ``chosen_by_fan`` and fills ``poster.chosen``.
 
 A stored part resolves only against this build's year:
 
-- the photo: a picture message of hers inside the period (``inp.items``),
-  with a media file;
+- the photo: a picture message of hers inside the period (``inp.items``)
+  whose file exists (``photo_item`` checks the message;
+  ``recap_inputs.build_inputs``, where the file I/O lives, checks the
+  file);
 - the sentence: a message of hers inside the period whose text, split by
   today's splitter (``heart.sentence_spans``), still has a sentence equal
   to the stored text.
 
 A part that does not resolve is ignored for this build and logged
 ``recap.choice_stale`` (``part``; ids only); its row is kept. A build that
-applies a part logs ``recap.choice_applied`` (``year``, ``sentence``,
-``photo``: booleans). Nothing here reads the store:
+applies a part logs ``recap.choice_applied`` (``member_id``, ``year``,
+``sentence``, ``photo``: booleans). Nothing here reads the store:
 ``recap.build_member_recap`` reads the row once.
 """
 
@@ -79,7 +81,10 @@ def _item(items: Sequence[Item], room: str, message_id: int) -> Item | None:
 def photo_item(
     choice: RecapChoice | None, items: Sequence[Item], paths: Mapping[str, str]
 ) -> Item | None:
-    """The chosen photo's item, or ``None`` (no photo part, or it does not resolve)."""
+    """The chosen photo's item, or ``None`` (no photo part, or it does not resolve).
+
+    Pure: the caller checks that the item's file exists.
+    """
     if choice is None or choice.photo is None:
         return None
     member_path, mid = choice.photo
@@ -154,4 +159,6 @@ def apply(
     data["chosen_by_fan"] = chosen["sentence"] or chosen["photo"]
     poster["chosen"] = chosen
     if photo is not None or line is not None:
-        logger.info("recap.choice_applied", year=inp.year, **chosen)
+        logger.info(
+            "recap.choice_applied", member_id=inp.member_id, year=inp.year, **chosen
+        )
