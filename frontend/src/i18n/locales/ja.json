@@ -1372,16 +1372,16 @@
       "call": {
         "one": "「<f1></f1>」",
         "two": "「<f1></f1>」「<f2></f2>」",
-        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+        "shift": "「<f1></f1><t>」</t><arrow></arrow><t>「</t><f2></f2>」"
       },
       "titleHonorific": "敬称をつけて、{{count, number}}回こう呼ばれました。",
       "titleNickname": "{{count, number}}回、こう呼ばれました。",
       "titleName": "名前をそのまま、{{count, number}}回呼ばれました。",
-      "titleShift": "はじめは「<f1></f1>」、\n{{month}}からは「<f2></f2>」と呼ばれました。",
-      "titleTwoNone": "この一年、ニックネームでは呼ばれませんでした。\n「<f1></f1>」とも「<f2></f2>」とも呼ばれました。",
-      "titleTwoRare": "「<f1></f1>」とも「<f2></f2>」とも呼ばれました。\nニックネームで呼ばれたこともあります。",
-      "titlePronounNone": "この一年、ニックネームでは呼ばれませんでした。\n「<f1></f1>」と呼ばれました。",
-      "titlePronounRare": "「<f1></f1>」と呼ばれました。\nニックネームで呼ばれたこともあります。",
+      "titleShift": "<c>はじめは「<f1></f1>」、</c>\n<c>{{month}}からは</c><c>「<f2></f2>」と呼ばれました。</c>",
+      "titleTwoNone": "<c>この一年、</c><c>ニックネームでは</c><c>呼ばれませんでした。</c>\n<c>「<f1></f1>」とも</c><c>「<f2></f2>」とも呼ばれました。</c>",
+      "titleTwoRare": "<c>「<f1></f1>」とも</c><c>「<f2></f2>」とも呼ばれました。</c>\n<c>ニックネームで</c><c>呼ばれたこともあります。</c>",
+      "titlePronounNone": "<c>この一年、</c><c>ニックネームでは</c><c>呼ばれませんでした。</c>\n<c>「<f1></f1>」と呼ばれました。</c>",
+      "titlePronounRare": "<c>「<f1></f1>」と呼ばれました。</c>\n<c>ニックネームで</c><c>呼ばれたこともあります。</c>",
       "shiftMonth": "{{month}}月",
       "asks": "あなたのことを尋ねたのは、<b>{{count, number}}回</b>でした。",
       "subNickname": "ここにあるのは、あなたに向けた言葉です。",
@@ -1394,11 +1394,13 @@
         "like": "どれが好きか",
         "watch": "見た？聴いた？",
         "day": "今日はどうだった？"
-      }
+      },
+      "titlePlain": "こう呼ばれました。",
+      "topicCount": "{{count, number}}<small>回</small>"
     },
     "reminders": {
       "eyebrow": "第二章 ・ 気づかい",
-      "title": "念押しのことば。",
+      "title": "気にかけて​くれたこと。",
       "sub": "大したことではないけれど、\n何度も言ってくれました。",
       "count": "{{count, number}}<small>回</small>",
       "topic": {

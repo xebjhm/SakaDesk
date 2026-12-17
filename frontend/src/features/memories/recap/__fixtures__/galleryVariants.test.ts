@@ -184,7 +184,14 @@ describe('gallery variants', () => {
         for (const b of data('v-you-six-bubbles').bubbles) expect(dlen(b.text, NICK)).toBeGreaterThanOrEqual(24);
         for (const b of data('v-you-fullest').bubbles) expect(dlen(b.text, NICK)).toBe(26);
         // Every variant's bubbles are within the served width (26) and set at 22 with the gallery's nickname.
-        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-you-') && n !== 'v-you-nickname-latin')) {
+        // The longest: 27 – 40 columns each, two lines at 22; the indent slot (a two-line bubble) is not indented.
+        const long = data('v-you-long-bubbles').bubbles;
+        for (const b of long) expect(dlen(b.text, NICK)).toBeGreaterThanOrEqual(27);
+        for (const b of long) expect(dlen(b.text, NICK)).toBeLessThanOrEqual(40);
+        expect(Math.max(...long.map((b) => dlen(b.text, NICK)))).toBeGreaterThanOrEqual(38);
+        expect(youBubbleFit(long.map((b) => b.text), NICK)).toEqual({ size: 22, lines: 2, indent: [false, false, false, false], tight: false });
+        const wide = new Set(['v-you-nickname-latin', 'v-you-long-bubbles']);
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-you-') && !wide.has(n))) {
             for (const b of data(name).bubbles) expect(dlen(b.text, nick(name)), name).toBeLessThanOrEqual(26);
             expect(youBubbleFit(data(name).bubbles.map((b) => b.text), nick(name)).size, name).toBe(22);
             // Served bubbles are in date order.

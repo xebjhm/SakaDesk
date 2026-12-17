@@ -174,6 +174,17 @@ const WIDE_YOU_LINES = [
     'ライブのあと、{f}のことをずっと思い出してたよ🌙', '{f}とおしゃべりする夜が、いちばんすきなじかん🌙',
 ] as const;
 
+/**
+ * Her longest lines (27 – 40 columns with the nickname, the served range's top): at 22 each takes
+ * two lines, so a bubble in the indent slot is as wide as the column (I1, the indent must not push it out).
+ */
+const LONG_YOU_LINES = [
+    '{f}、きのうはおそくまでおつかれさま、ゆっくりやすんでね',
+    'きょうのライブで{f}のうちわが見えたよ、ほんとうにありがとう🌸',
+    'さむい日がつづくけど、{f}もマフラーと手袋をわすれずに、あったかくしてねてね🧣',
+    'あしたは朝早くから遠くのロケなんだ、{f}もいい一日をすごせますように🌞',
+] as const;
+
 /** `n` bubbles of form `form` (the nickname placeholder or a pronoun), dated a month or two apart. */
 function youBubblesOf(n: number, form: string, kinds: Array<YouBubble['kind']> = [], lines: readonly string[] = YOU_LINES): YouBubble[] {
     return Array.from({ length: n }, (_, i): YouBubble => {
@@ -402,6 +413,8 @@ export const GALLERY_VARIANTS = {
     'v-you-only-name-no-text': () => you({ only_name: { n: 3, text: null, date: null }, bubbles: youBubblesOf(5, '%%%') }),
     'v-you-one-bubble': () => you({ bubbles: youBubblesOf(1, '%%%') }),
     'v-you-six-bubbles': () => you({ bubbles: youBubblesOf(6, '%%%', [], WIDE_YOU_LINES) }),
+    // Four of her longest lines: two lines each at 22; the third (the indent slot) stays in the column.
+    'v-you-long-bubbles': () => you({ bubbles: youBubblesOf(4, '%%%', [], LONG_YOU_LINES) }),
     // The fullest: the honorific title, every topic as a pill, the name-only count, six bubbles.
     'v-you-fullest': () => you({
         forms: ['%%%さん'], form_counts: [31], asks: { n: 34, topics: SIX_TOPICS },

@@ -393,7 +393,7 @@ describe('you copy', () => {
 
     it('the title of a nickname member: by the form, with the form\'s own count', () => {
         const nick = (form: string) => youTitleCopy(youOf('full_final', { forms: [form], form_counts: [12], nickname_count: 40 }), 2026, t);
-        expect(nick('%%%')).toEqual({ key: 'recap.you.titleName', params: { count: 12 }, forms: [] });
+        expect(nick('%%%')).toEqual({ key: 'recap.you.titleName', params: { count: 12 }, forms: [], fallback: null });
         expect(nick('％％％')?.key).toBe('recap.you.titleName');
         expect(nick('%%%さん')?.key).toBe('recap.you.titleHonorific');
         expect(nick('%%%様')?.key).toBe('recap.you.titleHonorific');
@@ -401,18 +401,31 @@ describe('you copy', () => {
         expect(nick('ねぇ%%%')?.key).toBe('recap.you.titleNickname');
     });
 
+    it('a nickname form served without its count takes the plain title, reported (never nickname_count)', () => {
+        const bare = youOf('full_final', { forms: ['%%%'], form_counts: [], nickname_count: 40 });
+        expect(youTitleCopy(bare, 2026, t)).toEqual({ key: 'recap.you.titlePlain', forms: [], fallback: 'no_count' });
+    });
+
     it('the title of a shift: both forms and the month the second took over', () => {
         expect(youTitleCopy(youOf('shift_resubscribed'), 2026, t)).toEqual({
-            key: 'recap.you.titleShift', params: { month: '6 月' }, forms: ['きみ', 'あなた'],
+            key: 'recap.you.titleShift', params: { month: '6 月' }, forms: ['きみ', 'あなた'], fallback: null,
         });
+        expect(youTitleCopy(youOf('shift_resubscribed', { shift_month: 1 }), 2026, t)?.key).toBe('recap.you.titleShift');
+        expect(youTitleCopy(youOf('shift_resubscribed', { shift_month: 12 }), 2026, t)?.key).toBe('recap.you.titleShift');
         expect(youTitleCopy(youOf('shift_resubscribed'), 2026, tOf('en'))?.params).toEqual({ month: 'June' });
         expect(youTitleCopy(youOf('shift_resubscribed'), 2026, tOf('ja'))?.params).toEqual({ month: '6月' });
     });
 
+    it.each([0, 13, 6.5, Number.NaN])('a shift month of %s is not named: the two-form title, reported', (month) => {
+        const odd = youTitleCopy(youOf('shift_resubscribed', { shift_month: month }), 2026, t);
+        expect(odd).toEqual({ key: 'recap.you.titleTwoRare', forms: ['きみ', 'あなた'], fallback: 'bad_month' });
+        expect(youTitleCopy(youOf('shift_resubscribed', { shift_month: 0, nickname_count: 0 }), 2026, t)?.key).toBe('recap.you.titleTwoNone');
+    });
+
     it('the title of two forms and of a pronoun: "none" when nickname_count is 0, else the plain "also"', () => {
-        expect(youTitleCopy(youOf('two_forms'), 2026, t)).toEqual({ key: 'recap.you.titleTwoRare', forms: ['きみ', 'あなた'] });
+        expect(youTitleCopy(youOf('two_forms'), 2026, t)).toEqual({ key: 'recap.you.titleTwoRare', forms: ['きみ', 'あなた'], fallback: null });
         expect(youTitleCopy(youOf('two_forms', { nickname_count: 0 }), 2026, t)?.key).toBe('recap.you.titleTwoNone');
-        expect(youTitleCopy(youOf('pronoun_notes'), 2026, t)).toEqual({ key: 'recap.you.titlePronounRare', forms: ['きみ'] });
+        expect(youTitleCopy(youOf('pronoun_notes'), 2026, t)).toEqual({ key: 'recap.you.titlePronounRare', forms: ['きみ'], fallback: null });
         expect(youTitleCopy(youOf('pronoun_notes', { nickname_count: 0 }), 2026, t)?.key).toBe('recap.you.titlePronounNone');
         // A two-form mode served one form reads as that one form.
         expect(youTitleCopy(youOf('two_forms', { forms: ['きみ'] }), 2026, t)?.key).toBe('recap.you.titlePronounRare');
@@ -462,8 +475,11 @@ describe('you copy', () => {
         expect(youBubbleFit(lines(6, 24), 'ゆき')).toEqual({ size: 22, lines: 2, indent: every3rd, tight: false });
         // 26 wide (the served most): one line at 22 only without the indent, so none is indented.
         expect(youBubbleFit(lines(6, 26), 'ゆき')).toEqual({ size: 22, lines: 2, indent: [false, false, false, false, false, false], tight: false });
-        // 40 wide: two lines with or without the indent, so it stays.
-        expect(youBubbleFit(lines(4, 40), 'ゆき')).toEqual({ size: 22, lines: 2, indent: [false, false, true, false], tight: false });
+        // 40 wide: two lines, as wide as the column; an indent would push it out, so it is not indented.
+        expect(youBubbleFit(lines(4, 40), 'ゆき')).toEqual({ size: 22, lines: 2, indent: [false, false, false, false], tight: false });
+        // The boundary: 24 wide fits one indented line at 22 (25.5 × 22 = 561 ≤ 572), 25 does not (583).
+        expect(youBubbleFit([...lines(2, 10), 'あ'.repeat(24)], 'ゆき').indent).toEqual([false, false, true]);
+        expect(youBubbleFit([...lines(2, 10), 'あ'.repeat(25)], 'ゆき').indent).toEqual([false, false, false]);
         expect(youBubbleFit(lines(6, 30), 'ゆき')).toMatchObject({ size: 18, lines: 2, tight: false });
         expect(youBubbleFit(lines(6, 40), 'ゆき')).toMatchObject({ size: 18, lines: 1, tight: true });
         // Measured as drawn: a long nickname widens a line.
@@ -481,10 +497,23 @@ describe('reminders copy', () => {
             .toEqual({ cards: ['umbrella', 'water', 'warm', 'monday'].map(card), fallbacks: ['bad_cards'] });
     });
 
+    it('keeps a repeated topic only the first time, reported', () => {
+        const first = { ...card('water'), n: 9 };
+        expect(reminderCards({ cards: [card('umbrella'), first, card('warm'), card('water')] }))
+            .toEqual({ cards: [card('umbrella'), first, card('warm')], fallbacks: ['dup_topic'] });
+    });
+
     it.each([
         ['あ'.repeat(17), 25], ['あ'.repeat(18), 22], ['あ'.repeat(30), 22], ['あ'.repeat(31), 18],
     ])('sizes her line %s by its drawn length → %i', (text, size) => {
         expect(reminderLineSize(text, 'ゆき')).toBe(size);
+        expect(reminderLineSize(text, 'ゆき', false)).toBe(size);
+    });
+
+    it.each([
+        ['あ'.repeat(34), 25], ['あ'.repeat(35), 22], ['あ'.repeat(60), 22], ['あ'.repeat(61), 18],
+    ])('in a card spanning both columns (twice as wide) sizes %s → %i', (text, size) => {
+        expect(reminderLineSize(text, 'ゆき', true)).toBe(size);
     });
 
     it('measures the nickname as drawn', () => {

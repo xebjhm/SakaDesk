@@ -1418,7 +1418,7 @@
       "call": {
         "one": "「<f1></f1>」",
         "two": "「<f1></f1>」「<f2></f2>」",
-        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+        "shift": "「<f1></f1><t>」</t><arrow></arrow><t>「</t><f2></f2>」"
       },
       "titleHonorific": "She addressed you like this {{count, number}} time.",
       "titleHonorific_other": "She addressed you like this {{count, number}} times.",
@@ -1426,11 +1426,11 @@
       "titleNickname_other": "She called you this {{count, number}} times.",
       "titleName": "She called you simply by your name {{count, number}} time.",
       "titleName_other": "She called you simply by your name {{count, number}} times.",
-      "titleShift": "At first she called you “<f1></f1>”.\nFrom {{month}} on, it was “<f2></f2>”.",
-      "titleTwoNone": "This year she did not use your nickname.\nShe called you “<f1></f1>”, and “<f2></f2>”.",
-      "titleTwoRare": "She called you “<f1></f1>”, and “<f2></f2>”.\nShe used your nickname as well.",
-      "titlePronounNone": "This year she did not use your nickname.\nShe called you “<f1></f1>”.",
-      "titlePronounRare": "She called you “<f1></f1>”.\nShe used your nickname as well.",
+      "titleShift": "<c>At first she called you “<f1></f1>”.</c>\n<c>From {{month}} on,</c> <c>it was “<f2></f2>”.</c>",
+      "titleTwoNone": "<c>This year she did not use your nickname.</c>\n<c>She called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>",
+      "titleTwoRare": "<c>She called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>\n<c>She used your nickname as well.</c>",
+      "titlePronounNone": "<c>This year she did not use your nickname.</c>\n<c>She called you “<f1></f1>”.</c>",
+      "titlePronounRare": "<c>She called you “<f1></f1>”.</c>\n<c>She used your nickname as well.</c>",
       "shiftMonth": "{{date, datetime}}",
       "asks": "She asked about you <b>{{count, number}} time</b>.",
       "asks_other": "She asked about you <b>{{count, number}} times</b>.",
@@ -1446,7 +1446,10 @@
         "like": "Which you like",
         "watch": "Seen it? Heard it?",
         "day": "How your day went"
-      }
+      },
+      "titlePlain": "She called you this.",
+      "topicCount": "{{count, number}}<small> time</small>",
+      "topicCount_other": "{{count, number}}<small> times</small>"
     },
     "reminders": {
       "eyebrow": "CHAPTER TWO · REMINDERS",

@@ -412,6 +412,8 @@ const HONORIFIC = /(さん|様|さま)$/;
 /** The title and her forms inside it (`<f1>` / `<f2>` in the string), placeholder kept. */
 export interface YouTitle extends CopyLine {
     forms: string[];
+    /** A code when a served field could not be stated (the title then takes its plain variant). */
+    fallback: 'no_count' | 'bad_month' | null;
 }
 
 /**
@@ -420,28 +422,35 @@ export interface YouTitle extends CopyLine {
  * Shift: her early form, then the month (`shift_month`) from which the later one took over.
  * Two and pronoun: whether she used the nickname at all this period (`nickname_count`); the
  * title says only that, never how often relative to her other forms.
+ * Plain variants: a nickname form served without its count says only that she called the fan
+ * this (`no_count`); a shift whose month is not 1 – 12 takes the two-form title (`bad_month`).
  */
 export function youTitleCopy(data: YouData, year: number, t: TFunction): YouTitle | null {
     const [a, b] = data.forms;
     if (a === undefined) return null;
     if (data.mode === 'nickname') {
-        const count = data.form_counts[0] ?? data.nickname_count;
-        if (isNicknamePlaceholder(a)) return { key: 'recap.you.titleName', params: { count }, forms: [] };
+        const count = data.form_counts[0];
+        if (typeof count !== 'number' || !Number.isFinite(count)) return { key: 'recap.you.titlePlain', forms: [], fallback: 'no_count' };
+        if (isNicknamePlaceholder(a)) return { key: 'recap.you.titleName', params: { count }, forms: [], fallback: null };
         const key = HONORIFIC.test(a) ? 'recap.you.titleHonorific' : 'recap.you.titleNickname';
-        return { key, params: { count }, forms: [] };
+        return { key, params: { count }, forms: [], fallback: null };
     }
+    let fallback: YouTitle['fallback'] = null;
     if (data.mode === 'shift' && b !== undefined) {
-        const month = t('recap.you.shiftMonth', {
-            month: data.shift_month, date: new Date(Date.UTC(year, data.shift_month - 1, 1)),
-            formatParams: { date: { month: 'long', timeZone: 'UTC' } },
-        });
-        return { key: 'recap.you.titleShift', params: { month }, forms: [a, b] };
+        if (isMonth(data.shift_month)) {
+            const month = t('recap.you.shiftMonth', {
+                month: data.shift_month, date: new Date(Date.UTC(year, data.shift_month - 1, 1)),
+                formatParams: { date: { month: 'long', timeZone: 'UTC' } },
+            });
+            return { key: 'recap.you.titleShift', params: { month }, forms: [a, b], fallback: null };
+        }
+        fallback = 'bad_month';
     }
     const none = data.nickname_count === 0;
-    if (data.mode === 'two' && b !== undefined) {
-        return { key: none ? 'recap.you.titleTwoNone' : 'recap.you.titleTwoRare', forms: [a, b] };
+    if ((data.mode === 'two' || data.mode === 'shift') && b !== undefined) {
+        return { key: none ? 'recap.you.titleTwoNone' : 'recap.you.titleTwoRare', forms: [a, b], fallback };
     }
-    return { key: none ? 'recap.you.titlePronounNone' : 'recap.you.titlePronounRare', forms: [a] };
+    return { key: none ? 'recap.you.titlePronounNone' : 'recap.you.titlePronounRare', forms: [a], fallback };
 }
 
 /**
@@ -530,7 +539,10 @@ const indentSlot = (index: number) => index % 3 === 2;
 export interface YouBubbleFit {
     size: YouBubbleSize;
     lines: 1 | 2;
-    /** Per bubble: indented 44 px. Every third, unless the indent would cost it a line. */
+    /**
+     * Per bubble: indented 44 px. Every third, and only when it stays one line with the indent:
+     * a bubble that wraps is as wide as the column, so an indent would push it out of the column.
+     */
     indent: boolean[];
     /** True only in the last resort (one line each), which the backend's widths never need. */
     tight: boolean;
@@ -539,7 +551,7 @@ export interface YouBubbleFit {
 /**
  * Sets the bubbles so the column holds them: 22 when they fit at two lines at most, else 18,
  * else 18 with one line each (clamped). Lines are estimated from each text's drawn length (`dlen`).
- * The indent is decoration: a bubble whose line would wrap because of it is not indented.
+ * The indent is decoration: only a bubble that stays on one line with it is indented.
  */
 export function youBubbleFit(texts: readonly string[], nickname: string): YouBubbleFit {
     const layout = (size: number, maxLines: number) => {
@@ -548,7 +560,7 @@ export function youBubbleFit(texts: readonly string[], nickname: string): YouBub
         const indent = texts.map((text, i) => {
             const width = (dlen(text, nickname) + BUBBLE_SLACK) * size;
             const full = lineCount(width, BUBBLE_TEXT_W);
-            const indented = indentSlot(i) && lineCount(width, BUBBLE_TEXT_W - BUBBLE_INDENT) === full;
+            const indented = indentSlot(i) && full === 1 && lineCount(width, BUBBLE_TEXT_W - BUBBLE_INDENT) === 1;
             height += BUBBLE_CHROME_H + full * size * BUBBLE_LEADING;
             return indented;
         });
@@ -569,22 +581,32 @@ export const CARE_TOPICS: readonly RecapCareTopic[] = ['umbrella', 'water', 'war
 /** The most cards the payload carries (spec §7.6: the top four topics). */
 export const MAX_REMINDER_CARDS = 4;
 
-/** The cards to draw, in served order: unnamed topics left out, at most four; each omission is reported. */
+/**
+ * The cards to draw, in served order: unnamed topics left out, a repeated topic kept only the
+ * first time, at most four; each omission is reported.
+ */
 export function reminderCards(data: RemindersData): { cards: RemindersData['cards']; fallbacks: string[] } {
-    const known = data.cards.filter((card) => (CARE_TOPICS as readonly string[]).includes(card.topic));
+    const named = data.cards.filter((card) => (CARE_TOPICS as readonly string[]).includes(card.topic));
+    const known = named.filter((card, i) => named.findIndex((other) => other.topic === card.topic) === i);
     const fallbacks: string[] = [];
-    if (known.length < data.cards.length) fallbacks.push('unknown_topic');
+    if (named.length < data.cards.length) fallbacks.push('unknown_topic');
+    if (known.length < named.length) fallbacks.push('dup_topic');
     if (known.length > MAX_REMINDER_CARDS) fallbacks.push('bad_cards');
     return { cards: known.slice(0, MAX_REMINDER_CARDS), fallbacks };
 }
 
 export type ReminderLineSize = 25 | 22 | 18;
 
-/** A reminder card's line by her drawn length: ≤ 17 → 25, ≤ 30 → 22, else 18 (Ref §B.6's 19, on the ladder). */
-export function reminderLineSize(text: string, nickname: string): ReminderLineSize {
+/**
+ * A reminder card's line by her drawn length and what the card can hold: in a one-column card
+ * ≤ 17 → 25, ≤ 30 → 22, else 18 (Ref §B.6's 19, on the ladder); a card spanning both columns is
+ * twice as wide, so its thresholds are doubled (≤ 34 → 25, ≤ 60 → 22).
+ */
+export function reminderLineSize(text: string, nickname: string, wide = false): ReminderLineSize {
     const n = dlen(text, nickname);
-    if (n <= 17) return 25;
-    if (n <= 30) return 22;
+    const span = wide ? 2 : 1;
+    if (n <= 17 * span) return 25;
+    if (n <= 30 * span) return 22;
     return 18;
 }
 

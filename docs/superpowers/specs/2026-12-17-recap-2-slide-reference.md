@@ -595,11 +595,15 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `dlen` after substitution + 2 / 4 / 5), `youCallSize` (72 / 60 / 46 / 42 / 38, the largest not above
      `floor(430 / bigLen)`, else 38), `youCallWraps` (past the floor), `youTitleCopy`, `youSubCopy`,
      `youOnlyNameCopy`, `youAskPills`, `youBubbles`, `youBubbleFit`. A mode that needs two forms but is
-     served one draws the first alone and logs `data_fallback` / `bad_forms`.
+     served one draws the first alone and logs `data_fallback` / `bad_forms`. A nickname form served
+     without its count takes the plain title `recap.you.titlePlain` (`她這樣叫你。`, `no_count`; never
+     `nickname_count` in its place); a `shift_month` outside 1 – 12 takes the two-form title (`bad_month`).
    - **Call.** `font-reading` semibold `text-accent-strong`, `leading-tight`, `mt-6 mb-4`, the opening
      bracket trimmed at the line start (`text-spacing-trim: trim-start`) so the call shares the title's
      left edge. Her forms are `<f1>` / `<f2>` tags in the strings, filled with `HerText` (the nickname
-     drawn and marked); the shift's arrow is the `ArrowRight` icon (`<arrow>`). Fitted to 430 px the call
+     drawn and marked); the shift's arrow is the `ArrowRight` icon (`<arrow>`, `mx-3`), and the two brackets
+     beside it (`<t>`) are set in their half-width forms (OpenType `halt`), so the arrow's gaps read as a
+     word gap, not two bracket spaces plus a margin. Fitted to 430 px the call
      is one line; past the floor (a long nickname) it may break only where the nickname meets her own
      letters (`<wbr>`), never inside the nickname and never before a closing bracket.
    - **Titles kept within the fields.** `titleHonorific` drops 總是 ("always"): `她這樣稱呼你，{{count}} 次。`.
@@ -612,8 +616,17 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `有 <b>{{count}} 次</b>，她只叫了你的名字。`. English titles quote her forms with “ ”; the call keeps 「」
      in every language. There is no `recap.you.stamp` key: the bubble date is `M/D` (`monthDaySlash`),
      the same in every language. `recap.you.shiftMonth` names the month (zh `6 月`, ja `6月`, en `June`).
+     English joins two forms without a comma: `She called you “f1” and “f2”.`
+   - **Title clauses.** The shift, two-form and pronoun titles mark their clauses (`<c>` in the strings,
+     e.g. `<c>她叫你「f1」，</c><c>也叫你「f2」。</c>`), drawn as `inline-block max-w-full`: a line breaks
+     between clauses, and a clause wraps inside itself only when it alone is wider than the column (a
+     long Latin nickname). The title is drawn by a small parser of the two tags, not `<Trans>` (whose
+     parser turns the `\n` between two clauses into a space). The title has the call's start trim, so a
+     line starting with 「 keeps the left edge.
    - **Pills** are labels (`li`, not `Pill`, which is a button): `rounded-pill border-recap-cell-line
-     bg-card`, 13, the topic icon (Ref §D.3) and the served count; all alike — the first is not filled
+     bg-card`, 13, the topic icon (Ref §D.3) and the served count with its unit (`recap.you.topicCount`,
+     `{{count, number}}<small>次</small>`, ja `回`, en ` time` / ` times` with the space inside, so a
+     screen reader hears "4 times"; the unit 11 px muted); all alike — the first is not filled
      (a filled first pill would rank the topics and spend the group colour on neither identity nor state).
      An unknown topic key is left out and logs `data_fallback` / `unknown_topic`; pills need two named topics.
    - **Bubbles.** The column is left 570, right 50 (6 px wider than the reference, so a served line of
@@ -622,7 +635,9 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      bg-card shadow-recap-ask px-5 pt-3.5 pb-4`, as wide as the column allows (no 600 px cap); the stamp
      12, her line `text-stage-22 leading-normal font-medium`, phrase-broken, the nickname unsplit,
      `line-clamp-2`. Odd bubbles `self-start -rotate-1`, even `self-end rotate-1` (static), every third
-     `ml-11` (44) unless the indent would wrap its line. `youBubbleFit` estimates each line from `dlen`
+     `ml-11` (44) only when it stays one line with the indent: a two-line bubble is as wide as the column,
+     so an indent would push it past the column's right edge. An indented bubble is also capped at the
+     column less 44 px (`max-w-[calc(100%-44px)]`), so a line wider than estimated wraps inside the column. `youBubbleFit` estimates each line from `dlen`
      (+1.5 em for emoji) and sets 22, else 18 when the column cannot hold them, else 18 at one line each
      (logged `bubbles_tall`; served widths never need it). More than six served are capped (`bad_bubbles`);
      the name-only example is merged by its date when fewer than six are served and it has a text
@@ -668,12 +683,23 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `bad_cards`; an unknown topic is left out with `unknown_topic`.
    - **Card** `rounded-recap-card bg-card shadow-recap-card px-6 pt-5 pb-5`; head sans 15 medium
      `text-secondary`, the topic icon 26 px in `text-secondary` (not the group colour: the icon is neither
-     identity nor state), the label wrapping beside it, the count serif 30 `text-accent-strong` with its
-     small word (`recap.reminders.count`, `{{count, number}}<small>次</small>`, English `time` / `times`).
-     Her line `mt-auto pt-3.5` at 25 / 22 / 18 (`reminderLineSize`: `dlen` ≤ 17, ≤ 30, else; 19 → 18),
-     `leading-relaxed`, phrase-broken, `line-clamp-4`; the date `monthDay` at 12.
+     identity nor state), the label wrapping beside it with balanced lines (`text-balance`), the count
+     serif 30 `text-accent-strong` with its small word (`recap.reminders.count`,
+     `{{count, number}}<small>次</small>`, English `time` / `times`).
+   - **Her line in the card's middle (departs from the reference; owner acceptance).** The reference
+     anchors the line to the bottom (`margin-top: auto`), which left 120 – 180 px of blank paper under
+     the head in cards about 320 px tall. As built, the date closes the card and her line sits in the
+     vertical middle of the space between the head and the date (`flex-1 justify-center py-3`); one,
+     two and four lines all look placed. Its size follows what the card can hold
+     (`reminderLineSize(text, nickname, wide)`): 25 / 22 / 18 at `dlen` ≤ 17 / ≤ 30 in a one-column
+     card (19 → 18), and the thresholds doubled (≤ 34 / ≤ 60) in a card spanning both columns (the third
+     of three, a single card); `leading-relaxed`, phrase-broken, `line-clamp-4`; the date `monthDay` at 12.
+   - **Repeated topic.** A topic served twice is malformed: the first is kept, the rest dropped with
+     `data_fallback` / `dup_topic` (so each card's key is unique).
    - **Strings.** zh-TW as above, except `recap.reminders.topic.side` `站在你這邊` (no 我: a label in the
-     app's voice must not speak as her). ja title `念押しのことば。` (the longer form orphaned a word at 38).
+     app's voice must not speak as her). ja title `気にかけて\u200bくれたこと。` (a zero-width space marks the
+     one break; the title is `text-balance`, so at 38 it reads 気にかけて / くれたこと。 instead of
+     orphaning こと。).
    - **Motion.** Cards `animate-reveal` 100 ms apart, held by Pause, none when still or reduced.
 
 ### B.7 for_you (`f6`, `.gift.warm`)
