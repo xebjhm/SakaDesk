@@ -20,12 +20,18 @@
   forgotten (one more try per idle cycle, never sooner); the next job builds
   and loads it again, and a failed re-load is a failed load.
 - **Priority queue**: :data:`P_PICK` < :data:`P_RECAP` < :data:`P_OSHI` <
-  :data:`P_BACKGROUND` (lower first, then first queued). A file queued again
-  keeps its better priority (a worse one never demotes it), and nothing is
-  queued twice; a file queued again while it is the job in progress always
-  gets a new entry, at the better of the asked priority and the one of the
-  pass in progress (that pass finds a fresh row unless the file changed
-  meanwhile).
+  :data:`P_BACKGROUND` (lower first). Inside :data:`P_PICK` and
+  :data:`P_RECAP` the newest batch goes first (a batch is one
+  :meth:`FaceWorker.enqueue` call; inside a batch, the order given): the
+  member the fan opened last is not stuck behind an earlier one. A file
+  asked for again at the same urgent priority while it waits moves to the
+  newest batch (``faces.queued`` ``moved``; not counted as queued again).
+  :data:`P_OSHI` and :data:`P_BACKGROUND` stay first queued, first served.
+  A file queued again keeps its better priority (a worse one never demotes
+  it), and nothing is queued twice; a file queued again while it is the job
+  in progress always gets a new entry, at the better of the asked priority
+  and the one of the pass in progress (that pass finds a fresh row unless
+  the file changed meanwhile).
 - **Pause**: before every job the predicate (default
   ``media_pregen.default_is_busy``) is asked. Its ``budget_full`` (the
   thumbnail cache) never pauses this worker. A job at :data:`P_RECAP` or
@@ -44,7 +50,7 @@
   stored; ``faces.item_missing``, ``stage`` = ``before`` / ``during``);
   ``failed_before`` (the same unchanged file's analysis already raised since
   the last idle unload; ``faces.item_failed_before``); ``skipped`` (a fresh
-  store row); ``done`` or ``unreadable`` (analysed and stored; an unreadable
+  store row: ``faces.item`` ``reason="fresh_row"``); ``done`` or ``unreadable`` (analysed and stored; an unreadable
   file is stored as such, so it is not retried until it changes); ``failed``
   (the analysis raised; ``faces.item_failed``, ``stage="analyse"``,
   ``error_type``; nothing stored, and remembered as above);
@@ -57,8 +63,11 @@
 - **Progress**: :meth:`FaceWorker.snapshot`. When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``True`` when none of the
-  given jobs is pending, and ``False`` when the worker is unavailable or
-  stopped or the timeout passes. It polls every :data:`WAIT_POLL_S` and
+  given jobs is pending, and ``False`` when the worker is unavailable,
+  stopped or stopping (``stop()`` begun or the app's shutdown flag set),
+  when one of the jobs ended ``store_failed`` or ``cancelled`` since it was
+  last queued (per job: such a job is not settled until it is queued again
+  and ends otherwise), or when the timeout passes. It polls every :data:`WAIT_POLL_S` and
   stops at whichever comes first: the polls the timeout allows, or the
   deadline ``timeout_s`` after the call on the event loop's clock, so a slow
   loop never stretches the caller's budget (``math.inf`` waits for the
@@ -68,15 +77,17 @@
   most :data:`STOP_TIMEOUT_S` for it off the event loop. A thread inside an
   analysis is abandoned (it is a daemon); it starts nothing more, and at
   most the one store write already in flight can still land. The app's
-  shutdown flag ends the thread the same way (``stopped``, queue emptied).
+  shutdown flag ends the thread the same way (``stopped`` set in the same
+  lock section that empties the queue).
 
 States (:meth:`FaceWorker.snapshot` ``state``): ``idle`` (no engine loaded:
 before the first job and after an idle unload), ``loading``, ``running``
 (engine loaded, working or waiting for work; also while an urgent job
-preempts a pause), ``paused``, ``unavailable``
-and ``stopped`` (both final). Locking: one condition (``_cv``) guards the
-queue, the state and the counts; it is never held while the engine, the
-store, the busy predicate or the logger runs.
+preempts a pause), ``paused``, ``unavailable`` and ``stopped`` (both
+final). ``faces.unavailable`` carries the reason and, for a
+``FacesUnavailable``, the type of its cause as ``error_type``. Locking: one
+condition (``_cv``) guards the queue, the state and the counts; it is never
+held while the engine, the store, the busy predicate or the logger runs.
 
 Logs carry codes, counts, priorities and durations only: never a path, a
 name, a box or an embedding (``faces.state``, ``faces.loaded``,
@@ -136,6 +147,8 @@ _COUNTS = (
     "cancelled",
 )
 _FINAL = ("unavailable", "stopped")
+_UNSETTLED = ("store_failed", "cancelled")  # outcomes wait_for does not call done
+_URGENT = (P_PICK, P_RECAP)  # served newest batch first
 
 JobKey = tuple[str, str, str, str]
 
@@ -211,10 +224,14 @@ class FaceWorker:
         self._idle_unload_s = idle_unload_s
         self._cv = threading.Condition()
         # --- guarded by _cv ---
-        self._heap: list[tuple[int, int, JobKey]] = []
+        # (priority, -batch for an urgent job else 0, seq, key)
+        self._heap: list[tuple[int, int, int, JobKey]] = []
         self._pending: dict[JobKey, tuple[int, int, FaceJob]] = {}
-        self._queued_gen = 0  # raised by every enqueue that added a job
+        self._queued_gen = 0  # raised by every enqueue that added or moved a job
         self._seq = itertools.count()
+        self._batches = itertools.count(1)
+        # Jobs whose last outcome was store_failed / cancelled since last queued.
+        self._unsettled: set[JobKey] = set()
         # The job in progress: (key, seq, priority).
         self._current: tuple[JobKey, int, int] | None = None
         self._preempting = False  # an urgent job already ran during this pause
@@ -255,11 +272,14 @@ class FaceWorker:
             return self._model_id
 
     def enqueue(self, jobs: Sequence[FaceJob], priority: int) -> int:
-        added = 0
+        """Queue ``jobs`` as one batch; the number of entries added (see the module)."""
+        added = moved = 0
         with self._cv:
             if self._state in _FINAL:
                 return 0
+            batch = next(self._batches)
             for job in jobs:
+                self._unsettled.discard(job.key)  # waited for afresh
                 have = self._pending.get(job.key)
                 cur = self._current
                 in_progress = (
@@ -267,23 +287,41 @@ class FaceWorker:
                     and cur is not None
                     and cur[:2] == (job.key, have[1])
                 )
+                move = (
+                    have is not None
+                    and not in_progress
+                    and have[0] == priority
+                    and priority in _URGENT
+                )
                 if have is not None and have[0] <= priority and not in_progress:
-                    continue
+                    if not move:
+                        continue
                 if in_progress and cur is not None:
                     priority_of = min(priority, cur[2])  # never less urgent
                 else:
                     priority_of = priority
                 seq = next(self._seq)
+                order = -batch if priority_of in _URGENT else 0
                 self._pending[job.key] = (priority_of, seq, job)
-                heapq.heappush(self._heap, (priority_of, seq, job.key))
-                added += 1
+                heapq.heappush(self._heap, (priority_of, order, seq, job.key))
+                if move:
+                    moved += 1
+                else:
+                    added += 1
             if added:
                 self._counts["queued"] += added
+            if added or moved:
                 self._queued_gen += 1
                 self._cv.notify_all()
             pending = len(self._pending)
-        if added:
-            logger.info("faces.queued", jobs=added, priority=priority, pending=pending)
+        if added or moved:
+            logger.info(
+                "faces.queued",
+                jobs=added,
+                moved=moved,
+                priority=priority,
+                pending=pending,
+            )
         return added
 
     def pending(self, jobs: Sequence[FaceJob]) -> int:
@@ -310,13 +348,16 @@ class FaceWorker:
             await asyncio.sleep(min(WAIT_POLL_S, left))
 
     def _settled(self, jobs: Sequence[FaceJob]) -> bool | None:
-        """``False`` when turned off, ``True`` when none is pending, else ``None``.
+        """``False`` when off or stopping or a job is unsettled, ``True`` when done.
 
-        One lock for both checks: turning off also empties the queue, so two
-        separate checks could take dropped jobs for done ones.
+        ``None`` while one is pending. One lock for all checks: turning off
+        also empties the queue, so separate checks could take dropped jobs
+        for done ones.
         """
         with self._cv:
-            if self._state in _FINAL:
+            if self._state in _FINAL or self._stopping():
+                return False
+            if any(j.key in self._unsettled for j in jobs):
                 return False
             if any(j.key in self._pending for j in jobs):
                 return None
@@ -382,11 +423,16 @@ class FaceWorker:
             logger.info("faces.tmp_cleared", removed=removed, failed=failed)
 
     def _ended(self) -> None:
+        """Stopped and the queue emptied in one lock section (see ``_settled``)."""
         with self._cv:
             self._pending.clear()
             self._heap.clear()
             self._reason = None
-        self._set_state("stopped")
+            changed = self._state not in _FINAL
+            if changed:
+                self._state = "stopped"
+        if changed:
+            logger.info("faces.state", state="stopped")
 
     def _loop(self) -> None:
         engine: FaceEngine | None = None
@@ -423,7 +469,7 @@ class FaceWorker:
         """The first job (left queued) and the enqueue generation seen; ``None`` when dry."""
         with self._cv:
             while self._heap:
-                priority, seq, key = self._heap[0]
+                priority, _, seq, key = self._heap[0]
                 have = self._pending.get(key)
                 if have is None or have[1] != seq:
                     heapq.heappop(self._heap)  # stale: done, or queued again since
@@ -482,7 +528,8 @@ class FaceWorker:
             engine = self._engine_factory()
             engine.load()
         except FacesUnavailable as exc:
-            self._unavailable(exc.reason, None)
+            cause = exc.__cause__
+            self._unavailable(exc.reason, type(cause).__name__ if cause else None)
             return None
         except Exception as exc:  # noqa: BLE001 - any load failure turns faces off
             self._unavailable("load_failed", type(exc).__name__)
@@ -563,11 +610,17 @@ class FaceWorker:
             self._batch[outcome] += 1
             if self._batch_started is None:
                 self._batch_started = started
+            if outcome in _UNSETTLED:
+                self._unsettled.add(job.key)
+            else:
+                self._unsettled.discard(job.key)
+        extra = {"reason": "fresh_row"} if outcome == "skipped" else {}
         logger.debug(
             "faces.item",
             kind=job.kind,
             outcome=outcome,
             ms=round((time.monotonic() - started) * 1000),
+            **extra,
         )
 
     def _outcome(self, engine: FaceEngine, job: FaceJob) -> str:
