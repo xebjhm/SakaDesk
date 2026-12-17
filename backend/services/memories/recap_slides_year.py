@@ -65,7 +65,8 @@ def slide_cover(
     """§7 cover: the cover photo, the best ★ video and a film strip of month-best photos.
 
     ``video`` is ``pick_video(inp.videos)`` as ``{media_url, start, end,
-    focus: {x, y}}``, or ``None`` when no video scores at least 0.3; it is
+    focus: {x, y}}`` (each number rounded to 4 places, as the face box), or
+    ``None`` when no video scores at least 0.3; it is
     logged as ``cover_video`` (rule ``video`` or ``none``). A cover without
     a photo is logged as rule ``no_photo``. The film is in month order.
     """
@@ -84,9 +85,9 @@ def slide_cover(
         if video is None
         else {
             "media_url": media_url_of(inp.service, video.media_file),
-            "start": video.start,
-            "end": video.end,
-            "focus": {"x": video.focus[0], "y": video.focus[1]},
+            "start": round(video.start, 4),
+            "end": round(video.end, 4),
+            "focus": {"x": round(video.focus[0], 4), "y": round(video.focus[1], 4)},
         },
         "film": [
             {"month": m, "photo": photo_json(inp, months[m])} for m in sorted(months)

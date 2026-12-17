@@ -14,30 +14,55 @@ one year. Blocking: it runs in the recap's worker thread.
   (``message_days`` of ``own_items``), today's JST date, the person's
   ``subscription_start`` and the recorded streaks of her groups
   (``streak_inputs``).
-- **Items**: her own messages inside the period, by ``(ts, id)``.
+- **Items** (``period_items``): her own messages inside the period, by
+  ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
   every caption id; anything else reads as ``""``.
-- **Photos**: ``recap_photos.face_pool`` of the period's pictures with a
-  media file, plus every picture whose caption gives it to the fan
-  (``recap_text.gift_weight`` > 0), by ``(ts, key)``; each pool photo's size
-  is read once from the file header (``None`` when unreadable).
+- **Photos** (``pool_photos``): ``recap_photos.face_pool`` of the period's
+  pictures with a media file, plus every picture whose caption gives it to
+  the fan (``recap_text.gift_weight`` > 0), by ``(ts, key)``; each pool
+  photo's size is read once from the file header (``None`` when
+  unreadable).
+- **Videos** (``pool_videos``): the newest ``VIDEO_POOL`` ★ videos of the
+  period with a media file, oldest first (§6.4).
+- **Faces** (§6.5): ``face_jobs`` lists the worker jobs of one member-year,
+  the photo pool then the ★ videos (``face_jobs_for`` from her facts, ``[]``
+  without a period). ``attach_faces`` gives the pool its stored faces. With
+  no model (faces off) it reads nothing: ``state`` ``unavailable``,
+  ``identity`` ``off``. Otherwise it stats every pool photo and video
+  (``people.media_rel``); a file that does not exist is left out and never
+  counted as missing. It reads the fresh rows, builds the background from
+  ``store.embeddings(model)`` and her identity from the pool's readable
+  photo rows (``faces.identity``). A photo with a readable row gets its
+  ``FaceInfo`` and the row's oriented ``w`` / ``h``; a video whose verdict
+  has a ``focus`` becomes a ``recap_photos.Video`` (none without a known
+  identity, so such a room gets no cover video). ``state`` is ``ready``
+  when every existing pool file has a fresh row, else ``partial``
+  (``missing`` counts the others); ``identity`` is the mode, or
+  ``unknown`` without a reference. A store error (``sqlite3.Error``) means
+  no faces for this build: ``state`` ``unavailable``, ``identity`` ``off``,
+  and one warning ``recap.faces_failed`` (``stage="read"``, ``error_type``).
 - **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
   message-less days whose next text comes within two days (facts only);
   ``confirm_quiet`` keeps those whose next text has a cause word
   (``recap_lexicon.QUIET_CAUSE``: disaster, incident, mourning, restraint),
   loading only those texts; ``quiet_days_of`` does both.
 
-Logs nothing itself; ``recap.py`` logs the counts in ``InputStats``.
+Logs only ``recap.faces_failed``; ``recap.py`` logs the counts in
+``InputStats``.
 """
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+import structlog
 
 from backend.services.memories import facts as mf
 from backend.services.memories import heart
@@ -53,10 +78,20 @@ from backend.services.memories.recap_period import (
     build_period,
     missing_days,
 )
-from backend.services.memories.recap_photos import Photo, face_pool, image_size
+from backend.services.memories.faces import identity, store
+from backend.services.memories.faces.worker import FaceJob
+from backend.services.memories.recap_photos import (
+    Photo,
+    Video,
+    face_pool,
+    image_size,
+    is_dim,
+)
 from backend.services.memories.recap_slides import SlideInputs
 from backend.services.memories.recap_text import TextMessage, analyse_year, gift_weight
 from backend.services.memories.selection import JST
+
+logger = structlog.get_logger(__name__)
 
 Item = tuple[str, Fact]  # (member_dir, fact)
 Key = tuple[str, int]  # (member_dir, message id)
@@ -64,6 +99,7 @@ TextLoader = Callable[[str, set[int]], dict[int, str]]  # (member_dir, ids) -> t
 
 QUIET_MAX_MISSING = 6  # a member missing more days is not considered (§7.3)
 QUIET_NEXT_DAYS = 2  # her next text must come within this many days
+VIDEO_POOL = 6  # newest ★ videos of the period scanned for the cover (§6.4)
 
 
 @dataclass(frozen=True)
@@ -85,6 +121,14 @@ class InputStats:
     text_ms: int
     photos: int
     sizes_unreadable: int
+    faces: str = "unavailable"  # FaceData.state
+    faces_missing: int = 0
+    identity: str = "off"  # FaceData.identity
+    faces_counted: int = 0
+    her_photos: int = 0
+    not_her_photos: int = 0
+    dim_photos: int = 0
+    videos_scored: int = 0
 
 
 def parse_day(raw: str | None) -> date | None:
@@ -266,6 +310,185 @@ def _sized(service_data_dir: Path, p: Photo, f: Fact) -> Photo:
     return replace(p, w=size[0] if size else None, h=size[1] if size else None)
 
 
+def period_items(own: Sequence[Item], period: Period) -> tuple[Item, ...]:
+    """Her own items inside the period, by ``(ts, id, member_dir)``."""
+    return tuple(
+        sorted(
+            (i for i in own if period.start <= i[1].jst_date <= period.end),
+            key=lambda i: (i[1].ts, i[1].id, i[0]),
+        )
+    )
+
+
+def pool_photos(items: Sequence[Item], texts: Callable[[str, int], str]) -> list[Photo]:
+    """§6.5 photo pool, without sizes: ``face_pool`` plus every gift picture, by ``(ts, key)``."""
+    pictures = {i: p for i in items if (p := _photo(i)) is not None}
+    pool = {p.key: p for p in face_pool(list(pictures.values()))}
+    for (rel, f), p in pictures.items():
+        if f.caption_id is not None and gift_weight(texts(rel, f.caption_id)) > 0:
+            pool.setdefault(p.key, p)
+    return sorted(pool.values(), key=lambda p: (p.ts, p.key))
+
+
+def pool_videos(items: Sequence[Item]) -> list[Item]:
+    """The newest ``VIDEO_POOL`` ★ videos with a media file, oldest first."""
+    favs = [
+        i for i in items if i[1].type == "video" and i[1].favorited and i[1].media_file
+    ]
+    return sorted(favs, key=lambda i: (i[1].ts, i[1].id, i[0]))[-VIDEO_POOL:]
+
+
+def face_jobs(
+    service_data_dir: Path, items: Sequence[Item], load: TextLoader
+) -> list[FaceJob]:
+    """The worker jobs of one member-year: the photo pool, then the ★ videos."""
+    caption_keys = [
+        (rel, f.caption_id)
+        for rel, f in items
+        if f.type == "picture" and f.caption_id is not None
+    ]
+    by_room = _load_by_room(load, caption_keys)
+
+    def texts(member_dir: str, mid: int) -> str:
+        return by_room.get(member_dir, {}).get(mid, "")
+
+    sd = str(service_data_dir)
+    out: list[FaceJob] = []
+    for p in pool_photos(items, texts):
+        rel = people.media_rel(p.media_file)
+        if rel is not None:
+            out.append(FaceJob("photo", sd, p.key[0], rel, service_data_dir / rel))
+    for member_dir, f in pool_videos(items):
+        rel = people.media_rel(f.media_file)
+        if rel is not None:
+            out.append(FaceJob("video", sd, member_dir, rel, service_data_dir / rel))
+    return out
+
+
+def face_jobs_for(
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    tagged: Sequence[Item],
+    year: int,
+    now: datetime,
+) -> list[FaceJob]:
+    """Blocking: ``face_jobs`` of one person's year (``[]`` without a period)."""
+    own = own_items(window_items(tagged, year, now))
+    period = member_period(
+        year,
+        now,
+        message_days(own),
+        streak_inputs(load_subscriptions(service_data_dir), summary),
+    )
+    if period is None:
+        return []
+    return face_jobs(
+        service_data_dir, period_items(own, period), room_loader(service_data_dir)
+    )
+
+
+@dataclass(frozen=True)
+class FaceData:
+    """The pool with its stored faces (see ``attach_faces`` in the module docstring)."""
+
+    state: str  # "ready" | "partial" | "unavailable"
+    photos: tuple[Photo, ...]
+    videos: tuple[Video, ...]
+    missing: int  # existing pool files without a fresh row
+    identity: str  # "centred" | "raw" | "unknown" | "off"
+    faces: int  # counted faces in the pool's readable photos
+    her: int  # photos whose face is her
+    not_her: int  # photos with a face and a known identity that are not her
+    dim: int  # photos dim by their stored luma
+
+
+def _stamps(
+    service_data_dir: Path, pairs: Iterable[tuple[str, str | None]]
+) -> dict[tuple[str, str], store.Stamp]:
+    """``(member_dir, media_file)`` -> stamp of every pool file that exists."""
+    out: dict[tuple[str, str], store.Stamp] = {}
+    for member_dir, media_file in pairs:
+        rel = people.media_rel(media_file)
+        if rel is None:
+            continue
+        st = store.stamp(service_data_dir / rel)
+        if st is not None:
+            out[(member_dir, rel)] = st
+    return out
+
+
+def _faces_off(photos: Sequence[Photo]) -> FaceData:
+    return FaceData("unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0)
+
+
+def attach_faces(
+    service_data_dir: Path,
+    photos: Sequence[Photo],
+    videos: Sequence[Item],
+    model: str | None,
+) -> FaceData:
+    """The pool with the store's faces (see the module docstring). Blocking."""
+    if model is None:
+        return _faces_off(photos)
+    sd = str(service_data_dir)
+    want_p = _stamps(service_data_dir, ((p.key[0], p.media_file) for p in photos))
+    want_v = _stamps(service_data_dir, ((m, f.media_file) for m, f in videos))
+    try:
+        rows = store.photo_rows(sd, model, want_p)
+        vrows = store.video_rows(sd, model, want_v)
+        emb, counts = store.embeddings(model)
+        per_room: dict[object, int] = {k: n for k, n in counts.items()}
+    except sqlite3.Error as e:
+        logger.warning("recap.faces_failed", stage="read", error_type=type(e).__name__)
+        return _faces_off(photos)
+    missing = len(want_p) - len(rows) + len(want_v) - len(vrows)
+    bg = identity.background(emb, per_room)
+    ident = identity.identity_for([r for r in rows.values() if r.readable], bg)
+    out: list[Photo] = []
+    for p in photos:
+        rel = people.media_rel(p.media_file)
+        row = rows.get((p.key[0], rel)) if rel is not None else None
+        if row is None or not row.readable:
+            out.append(p)
+            continue
+        out.append(replace(p, w=row.w, h=row.h, faces=identity.face_info(row, ident)))
+    vids: list[Video] = []
+    for member_dir, f in videos:
+        rel = people.media_rel(f.media_file)
+        vrow = vrows.get((member_dir, rel)) if rel is not None else None
+        verdict = identity.video_verdict(vrow, ident) if vrow is not None else None
+        if verdict is not None and verdict.focus is not None and f.media_file:
+            vids.append(
+                Video(
+                    (member_dir, f.id),
+                    f.jst_date,
+                    f.ts,
+                    f.media_file,
+                    verdict.score,
+                    verdict.start,
+                    verdict.end,
+                    verdict.focus,
+                )
+            )
+    known = [
+        p.faces
+        for p in out
+        if p.faces is not None and p.faces.count >= 1 and p.faces.her is not None
+    ]
+    her = sum(1 for fi in known if fi.her is not None and fi.her >= fi.her_min)
+    return FaceData(
+        "ready" if missing == 0 else "partial",
+        tuple(out),
+        tuple(vids),
+        missing,
+        ident.mode if ident.known else "unknown",
+        ident.faces,
+        her,
+        len(known) - her,
+        sum(1 for p in out if is_dim(p)),
+    )
+
+
 def build_inputs(
     *,
     service: str,
@@ -276,14 +499,13 @@ def build_inputs(
     own: Sequence[Item],
     quiet_days: frozenset[date],
     load: TextLoader,
+    faces_model: str | None = None,
 ) -> tuple[SlideInputs, InputStats]:
-    """The ``SlideInputs`` of her year (see the module docstring) and its counts."""
-    items = tuple(
-        sorted(
-            (i for i in own if period.start <= i[1].jst_date <= period.end),
-            key=lambda i: (i[1].ts, i[1].id, i[0]),
-        )
-    )
+    """The ``SlideInputs`` of her year (see the module docstring) and its counts.
+
+    ``faces_model`` is the worker's model id, ``None`` when faces are off.
+    """
+    items = period_items(own, period)
     keys: list[Key] = []
     for rel, f in items:
         if f.chars > 0:
@@ -314,16 +536,12 @@ def build_inputs(
     year_text = analyse_year(messages, special=special)
     text_ms = round((time.perf_counter() - started) * 1000)
 
-    pictures = {i: p for i in items if (p := _photo(i)) is not None}
-    fact_of = {p.key: i[1] for i, p in pictures.items()}
-    pool = {p.key: p for p in face_pool(list(pictures.values()))}
-    for (rel, f), p in pictures.items():
-        if f.caption_id is not None and gift_weight(texts(rel, f.caption_id)) > 0:
-            pool.setdefault(p.key, p)
-    photos = tuple(
-        _sized(service_data_dir, p, fact_of[p.key])
-        for p in sorted(pool.values(), key=lambda p: (p.ts, p.key))
-    )
+    fact_of = {(rel, f.id): f for rel, f in items}
+    sized = [
+        _sized(service_data_dir, p, fact_of[p.key]) for p in pool_photos(items, texts)
+    ]
+    fd = attach_faces(service_data_dir, sized, pool_videos(items), faces_model)
+    photos = fd.photos
 
     bday = parse_day(summary.birthday)
     birthday = None
@@ -340,6 +558,7 @@ def build_inputs(
         texts=texts,
         year_text=year_text,
         photos=photos,
+        videos=fd.videos,
         paths={
             rel: people.chat_path(service_data_dir, rel) for rel in summary.member_dirs
         },
@@ -354,5 +573,13 @@ def build_inputs(
         text_ms=text_ms,
         photos=len(photos),
         sizes_unreadable=sum(1 for p in photos if p.w is None),
+        faces=fd.state,
+        faces_missing=fd.missing,
+        identity=fd.identity,
+        faces_counted=fd.faces,
+        her_photos=fd.her,
+        not_her_photos=fd.not_her,
+        dim_photos=fd.dim,
+        videos_scored=len(fd.videos),
     )
     return inp, stats
