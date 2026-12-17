@@ -32,6 +32,10 @@ def engine(rows, rec=None, tmp=None) -> detector.OpenCVEngine:
     return e
 
 
+def _no_model(cv, d):
+    raise AssertionError("a test engine must not build a real model")
+
+
 def jpeg(path: Path, size=(640, 480), colour=(100, 100, 100)) -> Path:
     Image.new("RGB", size, colour).save(path, quality=95)
     return path
@@ -142,22 +146,30 @@ def test_load_failures_are_reasons(monkeypatch, tmp_path):
 
     monkeypatch.setattr(detector, "_import_cv2", broken)
     with pytest.raises(detector.FacesUnavailable) as e1:
-        detector.OpenCVEngine(tmp_path).load()
+        detector.OpenCVEngine(
+            tmp_path, make_detector=_no_model, make_recognizer=_no_model
+        ).load()
     assert e1.value.reason == "import_error"
     monkeypatch.undo()
     with pytest.raises(detector.FacesUnavailable) as e2:
-        detector.OpenCVEngine(tmp_path).load()  # empty dir
+        detector.OpenCVEngine(
+            tmp_path, make_detector=_no_model, make_recognizer=_no_model
+        ).load()  # empty dir
     assert e2.value.reason == "model_missing"
 
     def boom(cv, d):
         raise cv2.error("invented")
 
-    eng = detector.OpenCVEngine(tmp_path, make_detector=boom, check_files=False)
+    eng = detector.OpenCVEngine(
+        tmp_path, make_detector=boom, make_recognizer=_no_model, check_files=False
+    )
     with pytest.raises(detector.FacesUnavailable) as e3:
         eng.load()
     assert e3.value.reason == "load_failed"
     with pytest.raises(RuntimeError):
-        detector.OpenCVEngine(tmp_path).analyse_photo(tmp_path / "x.jpg")
+        detector.OpenCVEngine(
+            tmp_path, make_detector=_no_model, make_recognizer=_no_model
+        ).analyse_photo(tmp_path / "x.jpg")
 
 
 def test_video_two_frames_per_second_with_the_largest_face(tmp_path):
@@ -246,7 +258,12 @@ def test_models_are_created_from_bytes_never_from_a_path(tmp_path, monkeypatch):
     (folder / model_files.SFACE_FILE).write_bytes(sface)
     fake = RecordingCv2()
     monkeypatch.setattr(detector, "_import_cv2", lambda: fake)
-    detector.OpenCVEngine(folder, check_files=False).load()
+    detector.OpenCVEngine(
+        folder,
+        make_detector=detector._yunet,
+        make_recognizer=detector._sface,
+        check_files=False,
+    ).load()
 
     (y_args,) = fake.calls["yunet"]
     (s_args,) = fake.calls["sface"]
@@ -326,21 +343,214 @@ def test_video_with_no_readable_frame_is_none():
 
 
 def test_hermetic_guard_only_the_integration_test_builds_a_real_engine():
-    """Amendment 4: no other test module constructs ``OpenCVEngine(`` without fakes."""
+    """Amendment 4: no other test module constructs an engine without both fakes."""
     tests = Path(__file__).resolve().parent
     offenders = []
     for path in sorted(tests.rglob("*.py")):
         if path.name == "test_faces_integration.py":
             continue
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r"OpenCVEngine\(", text):
+        for m in re.finditer(r"(?<![`\w])OpenCVEngine\(", text):
             depth, end = 1, m.end()
             while depth and end < len(text):
                 depth += (text[end] == "(") - (text[end] == ")")
                 end += 1
-            if "make_detector=" not in text[m.end() : end]:
+            call = text[m.end() : end]
+            if "make_detector=" not in call or "make_recognizer=" not in call:
                 offenders.append(f"{path.name}@{m.start()}")
-    # this module's own deliberate real-engine constructions (the load-failure
-    # and recording tests) pass ``check_files=False`` or fail before any model
-    # is loaded; they are allowed by name below.
-    assert [o for o in offenders if not o.startswith("test_faces_detector.py")] == []
+    assert offenders == []
+
+
+def test_runtime_guard_refuses_the_real_models_outside_the_integration_test():
+    """The conftest guard fires on every route to the bundled files (default factories)."""
+    defaults = detector.OpenCVEngine.__init__.__kwdefaults__
+    for factory in (defaults["make_detector"], defaults["make_recognizer"]):
+        with pytest.raises(BaseException, match="hermetic guard"):
+            factory(RecordingCv2(), model_files.model_dir())
+
+
+# --- review fixes -------------------------------------------------------------
+
+
+def test_luma_uses_rec601_weights_on_bgr():
+    blue = np.array([[[255, 0, 0]]], np.uint8)  # BGR: pure blue
+    red = np.array([[[0, 0, 255]]], np.uint8)
+    green = np.array([[[0, 255, 0]]], np.uint8)
+    assert detector.luma(blue) == (pytest.approx(0.114 * 255), 0.0)
+    assert detector.luma(green) == (pytest.approx(0.587 * 255), 0.0)
+    assert detector.luma(red) == (pytest.approx(0.299 * 255), 0.0)
+
+
+def test_read_image_returns_bgr(tmp_path):
+    path = tmp_path / "red.png"
+    Image.new("RGB", (4, 4), (255, 0, 0)).save(path)
+    img = detector.read_image(path)
+    assert img is not None and img[0, 0].tolist() == [0, 0, 255]
+
+
+def test_exif_orientation_moves_pixels_the_right_way(tmp_path):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # display rotated 90 degrees clockwise
+    src = Image.new("RGB", (40, 20), (0, 0, 0))
+    src.putpixel((0, 0), (255, 0, 0))  # top-left corner
+    path = tmp_path / "rot.png"
+    src.save(path, exif=exif)
+    img = detector.read_image(path)
+    assert img is not None and img.shape == (40, 20, 3)
+    assert img[0, 19].tolist() == [0, 0, 255]  # top-left -> top-right
+    assert img[0, 0].tolist() == [0, 0, 0]
+
+
+def test_load_reports_an_unreadable_model_file(tmp_path, monkeypatch):
+    for name in model_files.SHA256:
+        (tmp_path / name).write_bytes(b"x")
+
+    def locked(path):
+        raise PermissionError("invented lock")
+
+    monkeypatch.setattr(model_files, "sha256_of", locked)
+    eng = detector.OpenCVEngine(
+        tmp_path, make_detector=_no_model, make_recognizer=_no_model
+    )
+    with pytest.raises(detector.FacesUnavailable) as e:
+        eng.load()
+    assert e.value.reason == "model_unreadable"
+
+
+def test_non_finite_embeddings_are_bad_vectors(tmp_path):
+    class NanSFace(FakeSFace):
+        def feature(self, crop):
+            v = super().feature(crop)
+            v[0, 2] = float("nan")
+            return v
+
+    with capture_logs() as logs:
+        res = engine([yrow(40, 30, 64, 64, 0.9)], NanSFace()).analyse_photo(
+            jpeg(tmp_path / "p.jpg")
+        )
+    assert res is not None and res.faces == ()
+    assert [e["error_type"] for e in logs if e["event"] == "faces.embed_failed"] == [
+        "bad_vector"
+    ]
+
+
+def test_video_copy_has_a_unique_name_and_a_partial_copy_is_removed(
+    tmp_path, monkeypatch
+):
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    seen: list[Path] = []
+    real_copy = detector.shutil.copyfile
+
+    def copy_twice_then_fail(src, dst):
+        seen.append(Path(dst))
+        if len(seen) == 3:
+            Path(dst).write_bytes(b"partial")
+            raise OSError("invented disk full")
+        return real_copy(src, dst)
+
+    monkeypatch.setattr(detector.shutil, "copyfile", copy_twice_then_fail)
+    eng = engine([], tmp=tmp_path / "t")
+    assert eng.analyse_video(bad) is None
+    assert eng.analyse_video(bad) is None
+    assert len({p.name for p in seen[:2]}) == 2
+    with capture_logs() as logs:
+        assert eng.analyse_video(bad) is None  # the third copy fails half-way
+    assert any(e.get("reason") == "copy" for e in logs)
+    assert list((tmp_path / "t").iterdir()) == []
+
+
+def test_a_failed_reload_leaves_the_engine_not_ready(tmp_path):
+    state = {"fail": False}
+
+    def make_rec(cv, d):
+        if state["fail"]:
+            raise cv2.error("invented")
+        return FakeSFace()
+
+    eng = detector.OpenCVEngine(
+        tmp_path,
+        make_detector=lambda cv, d: FakeYuNet([]),
+        make_recognizer=make_rec,
+        check_files=False,
+    )
+    eng.load()
+    assert eng.analyse_photo(jpeg(tmp_path / "p.jpg")) is not None
+    state["fail"] = True
+    with pytest.raises(detector.FacesUnavailable):
+        eng.load()
+    with pytest.raises(RuntimeError):
+        eng.analyse_photo(jpeg(tmp_path / "p.jpg"))
+
+
+@pytest.mark.parametrize(
+    "fps", [detector.FPS_MIN / 2, detector.FPS_MAX * 2, float("inf")]
+)
+def test_frame_rate_outside_the_sane_range_uses_the_fallback(fps):
+    cap = ScriptedCapture(fps, [True, False], [True])
+    res = engine([])._sample(cv2, cap)
+    assert res is not None and res.fps == detector.FALLBACK_FPS
+
+
+@pytest.mark.parametrize("fps", [detector.FPS_MIN, detector.FPS_MAX])
+def test_frame_rate_at_the_range_edges_is_kept(fps):
+    cap = ScriptedCapture(fps, [True, False], [True])
+    res = engine([])._sample(cv2, cap)
+    assert res is not None and res.fps == fps
+
+
+def test_scaling_is_per_axis(tmp_path):
+    # 1000 x 333 -> small 320 x 107: sx = 0.32, sy = 107 / 333
+    img = jpeg(tmp_path / "w.jpg", size=(1000, 333))
+    res = engine([yrow(32, 10.7, 64, 21.4, 0.9)]).analyse_photo(img)
+    assert res is not None
+    x, y, w, h = res.faces[0].box
+    assert (x, w) == (pytest.approx(100.0, rel=1e-5), pytest.approx(200.0, rel=1e-5))
+    assert (y, h) == (
+        pytest.approx(10.7 / (107 / 333), rel=1e-5),
+        pytest.approx(21.4 / (107 / 333), rel=1e-5),
+    )
+
+
+def test_too_large_a_picture_is_unreadable(tmp_path, monkeypatch):
+    monkeypatch.setattr(detector, "MAX_PIXELS", 100)
+    big = jpeg(tmp_path / "big.jpg", size=(20, 20))
+    with capture_logs() as logs:
+        assert engine([]).analyse_photo(big) is None
+    assert {
+        "event": "faces.image_unreadable",
+        "reason": "too_large",
+        "log_level": "info",
+    } in logs
+    ok = jpeg(tmp_path / "ok.jpg", size=(10, 10))
+    assert engine([]).analyse_photo(ok) is not None
+
+
+def test_the_detector_input_size_is_width_then_height(tmp_path):
+    yunet = FakeYuNet([])
+    e = detector.OpenCVEngine(
+        Path("/nonexistent-models"),
+        make_detector=lambda cv, d: yunet,
+        make_recognizer=lambda cv, d: FakeSFace(),
+        check_files=False,
+    )
+    e.load()
+    e.analyse_photo(jpeg(tmp_path / "p.jpg"))  # 640 x 480
+    assert yunet.sizes == [(320, 240)]
+
+
+def test_fake_engine_refuses_to_analyse_before_a_successful_load(tmp_path):
+    from backend.tests.faces_fakes import FakeEngine
+
+    fake = FakeEngine()
+    with pytest.raises(RuntimeError):
+        fake.analyse_photo(tmp_path / "a.jpg")
+    with pytest.raises(RuntimeError):
+        fake.analyse_video(tmp_path / "a.mp4")
+    fake.load()
+    assert fake.analyse_photo(tmp_path / "a.jpg") is not None
+    failing = FakeEngine(fail_load="load_failed")
+    with pytest.raises(detector.FacesUnavailable):
+        failing.load()
+    with pytest.raises(RuntimeError):
+        failing.analyse_photo(tmp_path / "a.jpg")

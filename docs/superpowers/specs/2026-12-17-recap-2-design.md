@@ -120,6 +120,7 @@ Owner decision (2026-12-17): bundle the full stack. Measured on the owner's PC (
 - `opencv-python-headless` (`>=4.14,<5`, validated on 4.14.0) and `numpy`. YuNet `face_detection_yunet_2023mar.onnx` (0.2 MB, MIT) and SFace `face_recognition_sface_2021dec.onnx` (38.7 MB, Apache-2.0), both from the OpenCV model zoo.
 - Detection on the photo scaled to a 320 px long side (`score_threshold 0.6`, `nms 0.3`, `top_k 50`). A face **counts** when its score ≥ 0.75 and its box covers ≥ 1.2 % of the image.
 - Each counted face gets a 128-float SFace embedding (`alignCrop` on the full-resolution image, L2-normalised).
+- Both models are created from the file bytes in memory, never from a path (OpenCV on Windows cannot open a model under a non-ASCII folder).
 
 ### 6.2 Identity
 
@@ -333,7 +334,7 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `heart.py` | sentence splitting, Q&A-like test, `sig_key`, similarity, `score_sentence` | `recap_lexicon` |
 | `recap_text.py` | the single pass of §5: `analyse_year(messages: Sequence[TextMessage], *, special: Set[date] = frozenset()) -> YearText` (a `TextMessage` carries its fact fields and her text) | `heart` |
 | `recap_period.py` | period, not-subscribed days, collective quiet days (pure: the streaks and starts are passed in) | — |
-| `faces/detector.py` | loads the models, `faces_in(image)`, `sample_video(path)`; the only importer of `cv2` (lazy) | OpenCV |
+| `faces/detector.py` | `FaceEngine` seam; `OpenCVEngine.load()` creates both models from bytes in memory, `analyse_photo(path)`, `analyse_video(path)`; the only importer of `cv2` (lazy) | OpenCV |
 | `faces/store.py` | the two tables of §6.5 | `index` (connection) |
 | `faces/worker.py` | queue, priorities, pause, progress snapshot | `detector`, `store` |
 | `faces/identity.py` | `μ`, mode, reference, per-photo and per-video verdicts (numpy only) | `store` |

@@ -64,19 +64,28 @@ class FakeEngine:
     model_id: str = "fake-model:1"
     seen: list[str] = field(default_factory=list)
     loads: int = 0
+    loaded: bool = False
 
     def load(self) -> None:
         self.loads += 1
+        self.loaded = False
         if self.fail_load is not None:
             raise FacesUnavailable(self.fail_load)
+        self.loaded = True
+
+    def _ready(self) -> None:
+        if not self.loaded:
+            raise RuntimeError("load() was not called")
 
     def analyse_photo(self, path: Path) -> PhotoFaces | None:
+        self._ready()
         self.seen.append(path.name)
         if path.name in self.raise_on:
             raise RuntimeError("invented failure")
         return self.photos.get(path.name, photo_result())
 
     def analyse_video(self, path: Path) -> VideoFaces | None:
+        self._ready()
         self.seen.append(path.name)
         if path.name in self.raise_on:
             raise RuntimeError("invented failure")
