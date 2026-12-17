@@ -133,6 +133,9 @@ class YearText:
     sentences: list[Line] = field(default_factory=list)  # "the sentence" + alternatives
     phrases: list[Phrase] = field(default_factory=list)  # <= 3, through the day
     top_phrase: Phrase | None = None  # the most said eligible habit
+    phrase_ranking: list[Phrase] = field(
+        default_factory=list
+    )  # eligible, most said first
     day_best: dict[date, Line] = field(default_factory=dict)
     month_lines: dict[int, list[Line]] = field(default_factory=dict)  # <= 4 a month
     notes: list[Line] = field(default_factory=list)  # <= 12 short lines to the fan
@@ -412,11 +415,12 @@ def _variant(a: str, b: str) -> bool:
 
 
 def _phrases(yt: YearText, st: _Pass) -> None:
-    """Fill ``top_phrase`` and up to three ``phrases`` ordered through the day.
+    """Fill ``phrase_ranking``, ``top_phrase`` and up to three ``phrases``.
 
     Walks the 80 most common keys while said at least five times and keeps
     eligible ones (key length 3–22, not a hashtag, three kana / kanji besides
-    the name, no promo or formal closer), stopping at fourteen. Picks: among
+    the name, no promo or formal closer), stopping at fourteen; they are
+    ``phrase_ranking`` (most said first) and the first is ``top_phrase``. Picks: among
     those said at least 40 % as often as the first, the first of each time of
     day that is not a variant of an earlier pick; then the most said
     non-variants up to three; the three most said, ordered from 05:00.
@@ -441,6 +445,7 @@ def _phrases(yt: YearText, st: _Pass) -> None:
             break
     if not eligible:
         return
+    yt.phrase_ranking = eligible
     yt.top_phrase = eligible[0]
     floor = eligible[0].count * 0.4
     picked: list[Phrase] = []

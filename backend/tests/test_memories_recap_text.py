@@ -145,6 +145,10 @@ def test_phrase_walk_stops_at_fourteen_eligible() -> None:
     yt = rt.analyse_year(msgs)
     assert yt.sig["星がきれいだね"] == 16
     assert yt.top_phrase is not None and yt.top_phrase.count == 30
+    assert yt.phrase_ranking[0] == yt.top_phrase  # most said first
+    assert [p.count for p in yt.phrase_ranking] == sorted(
+        (p.count for p in yt.phrase_ranking), reverse=True
+    )
     assert [p.count for p in yt.phrases] == [30, 29, 28]
     assert all(p.hour == 10 for p in yt.phrases)
 

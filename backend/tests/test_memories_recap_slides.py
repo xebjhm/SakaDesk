@@ -1375,20 +1375,22 @@ PHRASE = Phrase("おやすみ%%%🌙", 30, 23, "おやすみ%%%")
 def test_sentence_mode() -> None:
     hero = pic(1, date(2026, 5, 5))
     inp = inputs(yt=YearText(sentences=[THE_LINE]))
-    assert rs.slide_sentence(inp, rs.the_sentence(inp), hero) == {
+    assert rs.slide_sentence(inp, rs.the_sentence(inp, rs.Reserved()), hero) == {
         "mode": "sentence",
         "sentence": sent_json(THE_LINE),
         "photo": pic_json(hero),
         "chosen_by_fan": False,
     }
-    assert rs.slide_sentence(inp, rs.the_sentence(inp), None) is None
+    assert rs.slide_sentence(inp, rs.the_sentence(inp, rs.Reserved()), None) is None
 
 
 def test_sentence_phrase_mode_below_six() -> None:
     weak = replace(THE_LINE, score=5.5)
     hero = pic(1, date(2026, 5, 5))
-    inp = inputs(yt=YearText(sentences=[weak], top_phrase=PHRASE))
-    assert rs.slide_sentence(inp, rs.the_sentence(inp), hero) == {
+    inp = inputs(
+        yt=YearText(sentences=[weak], top_phrase=PHRASE, phrase_ranking=[PHRASE])
+    )
+    assert rs.slide_sentence(inp, rs.the_sentence(inp, rs.Reserved()), hero) == {
         "mode": "phrase",
         "sentence": {
             "text": "おやすみ%%%🌙",
@@ -1402,7 +1404,10 @@ def test_sentence_phrase_mode_below_six() -> None:
         "chosen_by_fan": False,
     }
     no_pick = inputs(yt=YearText(sentences=[weak]))
-    assert rs.slide_sentence(no_pick, rs.the_sentence(no_pick), hero) is None
+    assert (
+        rs.slide_sentence(no_pick, rs.the_sentence(no_pick, rs.Reserved()), hero)
+        is None
+    )
 
 
 # --- poster ---------------------------------------------------------------------------------
@@ -1419,7 +1424,7 @@ def test_poster_weekly_sentences_and_photos_hero_first() -> None:
     hero = pic(1, date(2026, 5, 5), score=10)
     pool = [pic(2, date(2026, 5, 6), score=400), hero, pic(3, date(2026, 5, 6))]
     inp = inputs(facts, yt=YearText(sentences=[THE_LINE, alt]), photos=pool)
-    out = rs.poster_block(inp, rs.the_sentence(inp), hero, THE_LINE.date)
+    out = rs.poster_block(inp, rs.the_sentence(inp, rs.Reserved()), hero, THE_LINE.date)
     assert out is not None
     assert out["sentences"] == [sent_json(THE_LINE), sent_json(alt)]
     assert out["photos"] == [pic_json(hero), pic_json(pool[0])]  # one per date
@@ -1431,14 +1436,19 @@ def test_poster_weekly_sentences_and_photos_hero_first() -> None:
 def test_poster_phrase_first_and_none_without_sentence_or_photo() -> None:
     weak = replace(THE_LINE, score=5.5)
     hero = pic(1, date(2026, 5, 5))
-    inp = inputs(yt=YearText(sentences=[weak], top_phrase=PHRASE), photos=[hero])
-    out = rs.poster_block(inp, rs.the_sentence(inp), hero, None)
+    inp = inputs(
+        yt=YearText(sentences=[weak], top_phrase=PHRASE, phrase_ranking=[PHRASE]),
+        photos=[hero],
+    )
+    out = rs.poster_block(inp, rs.the_sentence(inp, rs.Reserved()), hero, None)
     assert out is not None
     assert [s["text"] for s in out["sentences"]] == [PHRASE.text, weak.text]
     assert rs.poster_block(inputs(photos=[hero]), None, hero, None) is None
     no_photo = inputs(yt=YearText(sentences=[THE_LINE]))
     assert (
-        rs.poster_block(no_photo, rs.the_sentence(no_photo), None, THE_LINE.date)
+        rs.poster_block(
+            no_photo, rs.the_sentence(no_photo, rs.Reserved()), None, THE_LINE.date
+        )
         is None
     )
 
@@ -1690,22 +1700,103 @@ def test_first_words_twin_bubble_note_and_pin_give_way() -> None:
     assert top["quote"] is None
 
 
-def test_the_sentence_does_not_change_the_first_words() -> None:
+ALT = line("きみの笑顔が見たいな😊", date(2026, 6, 6), 506, score=7)
+PHRASE_2 = Phrase("今日もおつかれさま🍵", 12, 21, "今日もおつかれさま")
+
+
+def _closing(slides: list[dict]) -> str:
+    return next(s for s in slides if s["key"] == "sentence")["data"]["sentence"]["text"]
+
+
+def test_first_words_equal_to_the_top_sentence_move_the_closing_line() -> None:
     inp = _with_text(_full_case(), 1, THE_LINE.text)
-    slides, _ = rs.build_slides(inp)
+    yt = replace(inp.year_text, sentences=[THE_LINE, ALT])
+    with capture_logs() as logs:
+        slides, poster = rs.build_slides(replace(inp, year_text=yt))
     by_key = {s["key"]: s["data"] for s in slides}
-    assert by_key["first_words"]["text"] == THE_LINE.text
-    assert by_key["sentence"]["sentence"]["text"] == THE_LINE.text
+    assert by_key["first_words"]["text"] == THE_LINE.text  # a fact is kept
+    assert _closing(slides) == ALT.text
+    assert poster is not None
+    assert [x["text"] for x in poster["sentences"]] == [ALT.text, THE_LINE.text]
+    drops = _events(logs, "recap.reserved_drop")
+    assert ("sentence", "sentence", 500) in [
+        (e["slide"], e["item"], e["message_id"]) for e in drops
+    ]
+
+
+def _phrase_case(first: str, ranking: list[Phrase]) -> rs.SlideInputs:
+    inp = _with_text(_full_case(), 1, first)
+    yt = replace(
+        inp.year_text,
+        sentences=[replace(THE_LINE, score=5.5)],
+        top_phrase=ranking[0],
+        phrase_ranking=ranking,
+        phrases=list(ranking),
+    )
+    return replace(inp, year_text=yt)
+
+
+def test_first_words_equal_to_the_top_phrase_close_on_the_next_phrase() -> None:
+    slides, _ = rs.build_slides(_phrase_case(PHRASE.text, [PHRASE, PHRASE_2]))
+    by_key = {s["key"]: s["data"] for s in slides}
+    assert by_key["first_words"]["text"] == PHRASE.text
+    assert by_key["sentence"]["mode"] == "phrase"
+    assert _closing(slides) == PHRASE_2.text
+    assert by_key["sentence"]["phrase_count"] == PHRASE_2.count
+
+
+def test_the_only_phrase_still_closes_when_first_words_show_it() -> None:
+    with capture_logs() as logs:
+        slides, _ = rs.build_slides(_phrase_case(PHRASE.text, [PHRASE]))
+    assert _closing(slides) == PHRASE.text
+    assert [
+        e["rule"] for e in _events(logs, "recap.select") if e["slide"] == "sentence"
+    ] == ["phrase_repeat", "phrase"]
+
+
+def test_the_sentence_yields_to_reserved_lines_or_is_none() -> None:
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)
+    inp = inputs(yt=YearText(sentences=[THE_LINE, replace(ALT, score=5)]))
+    assert rs.the_sentence(inp, reserved) is None  # the next one scores too low
+
+
+def test_a_gift_caption_equal_to_the_best_sentence_keeps_the_gift() -> None:
+    facts, texts, pool = _gift_case()
+    best = line(texts[109], date(2026, 7, 1), 109, score=9)
+    inp = inputs(facts, texts, yt=YearText(sentences=[best, ALT]), photos=pool)
+    reserved = rs.Reserved()
+    gifts = rs.slide_for_you(inp, reserved)
+    assert gifts is not None
+    assert best.text in [it["caption"] for it in gifts["items"]]
+    pick = rs.the_sentence(inp, reserved)
+    assert pick is not None and pick.text == ALT.text
+
+
+def test_a_gift_whose_caption_is_the_first_words_gives_way_in_its_month() -> None:
+    facts, texts, pool = _gift_case()
+    texts[102] = "特別に%%%へ届けるね💐"
+    inp = inputs(facts, texts, photos=pool)
+    reserved = rs.Reserved()
+    reserved.take_all("%%%にだけ見せちゃう📸")  # her first words
+    with capture_logs() as logs:
+        out = rs.slide_for_you(inp, reserved)
+    assert out is not None
+    march = [it for it in out["items"] if it["date"].startswith("2026-03")]
+    assert [it["caption"] for it in march] == ["特別に%%%へ届けるね💐"]
+    assert out["total"] == rs.slide_for_you(inp, rs.Reserved())["total"]
+    [drop] = _events(logs, "recap.reserved_drop")
+    assert (drop["slide"], drop["item"], drop["message_id"]) == (
+        "for_you",
+        "caption",
+        1,
+    )
 
 
 def test_shown_gift_captions_reserve_and_later_slides_give_way() -> None:
     facts, texts, pool = _gift_case()
     texts[102] = "特別に%%%へ届けるね💐"  # medium; March goes to picture 1
     inp = inputs(facts, texts, photos=pool)
-    reserved = rs.Reserved()
-    reserved.take("%%%にだけ見せちゃう📸")  # a reserved caption is still shown
-    out = rs.slide_for_you(inp, reserved)
-    assert out is not None and len(out["items"]) == 3
     fresh = rs.Reserved()
     rs.slide_for_you(inp, fresh)
     assert fresh.taken("%%%へのプレゼントだよ🎁")
@@ -1739,7 +1830,13 @@ def test_shown_gift_captions_reserve_and_later_slides_give_way() -> None:
 def test_phrase_mode_keeps_the_phrase_on_her_day_too() -> None:
     inp = _full_case()
     weak = replace(THE_LINE, score=5.5)
-    yt = replace(inp.year_text, sentences=[weak], top_phrase=PHRASE, phrases=[PHRASE])
+    yt = replace(
+        inp.year_text,
+        sentences=[weak],
+        top_phrase=PHRASE,
+        phrase_ranking=[PHRASE],
+        phrases=[PHRASE],
+    )
     slides, _ = rs.build_slides(replace(inp, year_text=yt))
     by_key = {s["key"]: s["data"] for s in slides}
     assert by_key["sentence"]["sentence"]["text"] == PHRASE.text
