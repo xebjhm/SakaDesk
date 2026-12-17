@@ -4,6 +4,7 @@ import i18n from '../../../../../i18n';
 import { NICKNAME_MASK } from '../../../shared/nicknameMask';
 import { HerText, HerVertical } from './HerText';
 import { SlideFrame } from './SlideFrame';
+import { vsplit } from './vsplit';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
@@ -39,7 +40,7 @@ describe('HerVertical', () => {
         render(<HerVertical lines={['きょうも', 'ありがとう']} nickname="ゆき" size={42} />);
         const root = screen.getByTestId('her-vertical');
         expect(root).toHaveAttribute('lang', 'ja');
-        expect(root).toHaveClass('font-reading', 'text-stage-42', 'leading-loose', '[writing-mode:vertical-rl]');
+        expect(root).toHaveClass('font-reading', 'text-stage-42', 'leading-stage-vertical', 'tracking-stage-vertical', '[writing-mode:vertical-rl]');
         const lines = screen.getAllByTestId('her-vertical-line');
         expect(lines.map((l) => l.textContent)).toEqual(['きょうも', 'ありがとう']);
         for (const l of lines) expect(l).toHaveClass('block');
@@ -64,6 +65,24 @@ describe('HerVertical', () => {
         render(<SlideFrame variant="black" slideKey="sentence"><HerVertical lines={['%%%']} nickname="ゆき" size={46} /></SlideFrame>);
         marks = screen.getAllByTestId('her-vertical-nickname');
         expect(marks[0]).toHaveClass('border-recap-on-dark-mid');
+    });
+
+    it.each([
+        ['100%％％％へ', '100%ゆきへ'],
+        ['％％％%へ', 'ゆき%へ'],
+        ['1%%%%へ', '1ゆき%へ'],
+        ['へ%%%%', 'へゆき%'],
+    ])('draws the nickname where the placeholder is and keeps a literal %% in place: %s', (line, shown) => {
+        render(<HerVertical lines={[line]} nickname="ゆき" size={46} />);
+        expect(screen.getByTestId('her-vertical-line').textContent).toBe(shown);
+        expect(screen.getAllByTestId('her-vertical-nickname')).toHaveLength(1);
+    });
+
+    it('draws vsplit\'s columns of a text with a literal % beside the placeholder unchanged', () => {
+        const { lines, size } = vsplit('きょうは100%％％％のおかげだよ、ほんとうにありがとう', 'ゆき');
+        render(<HerVertical lines={lines} nickname="ゆき" size={size} />);
+        const drawn = screen.getAllByTestId('her-vertical-line').map((l) => l.textContent).join('');
+        expect(drawn).toBe('きょうは100%ゆきのおかげだよ、ほんとうにありがとう');
     });
 
     it('masks a blank nickname', () => {

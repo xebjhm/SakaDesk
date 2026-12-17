@@ -64,13 +64,56 @@ describe('vsplit (Ref §B.11.2)', () => {
         expectCleanBreaks(lines);
     });
 
-    it('keeps the placeholder whole, normalised to %%%, and measures it at the nickname\'s width', () => {
+    it('keeps the placeholder whole and as written, and measures it at the nickname\'s width', () => {
         const { lines } = vsplit('％％％、きょうもおつかれさま。ゆっくりやすんでね', 'ゆきのん');
-        expect(lines.join('')).toBe('%%%、きょうもおつかれさま。ゆっくりやすんでね');
-        expect(lines[0].startsWith('%%%')).toBe(true);
-        for (const line of lines) expect(line.replace(/%%%/g, '')).not.toContain('%');
+        expect(lines.join('')).toBe('％％％、きょうもおつかれさま。ゆっくりやすんでね');
+        expect(lines[0].startsWith('％％％')).toBe(true);
         // 25 widths (4 + 21) -> 3 columns.
         expect(lines).toHaveLength(3);
+        expect(vsplit('%%%、おやすみ', 'ゆき').lines).toEqual(['%%%、おやすみ']);
+    });
+
+    it.each([
+        ['100%％％％へ', '100%', 'へ'],
+        ['％％％%へ', '', '%へ'],
+        ['1%%%%へ', '1', '%へ'],
+        ['へ%%%%', 'へ', '%'],
+    ])('leaves a literal %% beside a placeholder where it was: %s', (text, before, after) => {
+        const { lines } = vsplit(text, 'ゆき');
+        expect(lines.join('')).toBe(text);
+        // The placeholder the line holds is the one the text holds (leftmost match, as replaceNickname reads it).
+        expect(lines.join('').replace(/%%%|％％％/, '[N]')).toBe(`${before}[N]${after}`);
+    });
+
+    it('measures a blank nickname as the mask that is drawn', () => {
+        // 『＊＊＊』 is 5 wide: with it the text is 10 wide (2 columns); at width 0 it would be 5 (1 column).
+        expect(vsplit('%%%、おやすみ', '').lines).toHaveLength(2);
+        expect(vsplit('%%%、おやすみ', '  ').lines).toHaveLength(2);
+    });
+
+    it('splits a run of flags only between flags', () => {
+        const flags = '🇯🇵🇫🇷🇩🇪🇮🇹🇪🇸🇬🇧🇺🇸🇨🇦🇧🇷🇰🇷🇹🇼';
+        // Eleven flags: 22 indicators of .5 = 11 widths -> 2 columns.
+        const { lines } = vsplit(flags, '');
+        expect(lines).toHaveLength(2);
+        expect(lines.join('')).toBe(flags);
+        for (const line of lines) expect(Array.from(line).length % 2, line).toBe(0);
+    });
+
+    it('keeps a keycap and a subdivision flag whole', () => {
+        const keycap = '1\u{FE0F}\u{20E3}';
+        const subdivision = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+        for (const text of [`あいうえお${keycap}かきくけこ`, `あいうえおか${subdivision}きくけこ`, `あいうえお${keycap}${subdivision}${keycap}かきくけこさし`]) {
+            const { lines } = vsplit(text, '');
+            expect(lines.join('')).toBe(text);
+            for (const line of lines.slice(1)) {
+                const first = line.codePointAt(0) ?? 0;
+                expect(first === 0x20e3 || first === 0xfe0f || (first >= 0xe0020 && first <= 0xe007f), line).toBe(false);
+            }
+            for (const line of lines.slice(0, -1)) {
+                expect(line.endsWith('1') || line.endsWith('\u{1F3F4}'), line).toBe(false);
+            }
+        }
     });
 
     it('never separates an emoji from its joiner, selector or skin tone', () => {

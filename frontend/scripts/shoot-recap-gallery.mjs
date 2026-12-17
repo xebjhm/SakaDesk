@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * Photographs recap 2.0 slides from the dev-only gallery (`?view=design`, `SlideGallery.tsx`), so
- * a slide author can look at a slide for every fixture case that has it.
+ * Photographs recap 2.0 slides from the dev-only gallery (`SlideGallery.tsx`), so a slide author
+ * can look at a slide for every fixture case that has it. The list comes from the gallery's index
+ * on the design page (`?view=design`, `#recap-gallery`); each slide is shot from its own page.
  *
  * It starts nothing itself: run the dev server first (`npm run dev -- --port 5173 --strictPort`).
  *
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
- *                          [--viewport <W>x<H>] [--stage fit] [--out <dir>]
+ *                          [--viewport <W>x<H>] [--stage fit]
  *
- * Each (case, slide) the gallery lists, narrowed by --case / --slide, is saved as
- * `.recap-shots/<case>-<key>.png`: the bare 1280 × 800 layer. With --stage fit the slide is shown
+ * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
+ * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
  * through RecapStage filling a window of --viewport (default 1280x800), the whole window is saved,
  * and the name gains `@<W>x<H>`; a non-default --viewport alone also adds it. When nothing matches
- * (no slide registered yet), the gallery section itself is saved as `gallery.png`, and the exit
+ * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
@@ -28,7 +29,7 @@ const TIMEOUT_MS = 60_000;
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
-    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, out: null };
+    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         const value = () => {
@@ -40,7 +41,6 @@ export function parseArgs(argv) {
         if (arg === '--base') opts.base = value().replace(/\/+$/, '');
         else if (arg === '--case') opts.case = value();
         else if (arg === '--slide') opts.slide = value();
-        else if (arg === '--out') opts.out = value();
         else if (arg === '--viewport') {
             const m = /^(\d+)x(\d+)$/.exec(value());
             if (!m) throw new Error('--viewport is <W>x<H>, e.g. 960x640');
@@ -79,7 +79,7 @@ async function settle(page) {
 async function main() {
     const opts = parseArgs(process.argv.slice(2));
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const outDir = path.resolve(opts.out ?? path.join(here, '..', '.recap-shots'));
+    const outDir = path.resolve(here, '..', '.recap-shots');
     await mkdir(outDir, { recursive: true });
 
     const browser = await chromium.launch({ headless: true });
@@ -88,12 +88,12 @@ async function main() {
         const page = await browser.newPage({ viewport: opts.viewport, deviceScaleFactor: 1 });
         page.setDefaultTimeout(TIMEOUT_MS);
 
-        // The gallery lists every (case, slide) the registry renders.
+        // The index lists every (case, slide) the registry renders, as links.
         await page.goto(`${opts.base}/?view=design`, { waitUntil: 'domcontentloaded' });
         const gallery = page.locator('#recap-gallery');
         await gallery.waitFor({ state: 'attached' });
-        const listed = await page.$$eval('[data-recap-shot]', (els) => els.map((el) => ({
-            recapCase: el.getAttribute('data-case'), key: el.getAttribute('data-key'),
+        const listed = await page.$$eval('#recap-gallery a[data-recap-shot]', (els) => els.map((el) => ({
+            recapCase: el.getAttribute('data-case'), key: el.getAttribute('data-slide'),
         })));
         const shots = listed.filter((s) => (!opts.case || s.recapCase === opts.case) && (!opts.slide || s.key === opts.slide));
 
@@ -103,7 +103,7 @@ async function main() {
             await gallery.scrollIntoViewIfNeeded();
             await gallery.screenshot({ path: file });
             const asked = [opts.case && `case ${opts.case}`, opts.slide && `slide ${opts.slide}`].filter(Boolean).join(', ');
-            console.warn(`no gallery slide matches${asked ? ` (${asked})` : ''}: ${listed.length} listed; saved the gallery section to ${file}`);
+            console.warn(`no gallery slide matches${asked ? ` (${asked})` : ''}: ${listed.length} listed; saved the index to ${file}`);
             failed = Boolean(opts.case || opts.slide);
         }
 

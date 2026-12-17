@@ -211,19 +211,25 @@ describe('DesignPage loading states', () => {
 describe('DesignPage recap slide gallery (dev only)', () => {
     afterEach(() => window.history.replaceState(null, '', '/'));
 
-    it('has the gallery section, which says plainly while no slide is registered', () => {
+    it('has the gallery index, which says plainly while no slide is registered', () => {
         render(<DesignPage />);
         const section = screen.getByTestId('recap-gallery');
         expect(section).toHaveAttribute('id', 'recap-gallery');
         expect(screen.getByRole('heading', { name: 'Recap slides (contract fixture)' })).toBeInTheDocument();
         expect(section).toHaveTextContent('No recap slide is registered yet.');
+        expect(document.querySelector('[data-testid="recap-gallery-layer"]')).toBeNull();
     });
 
-    it('shows one slide alone, without the page, for ?recap=&slide=', () => {
+    it('shows a gallery page, without the design page, for ?recap= and ?recap=&slide=', () => {
         window.history.replaceState(null, '', '/?view=design&recap=standard&slide=months');
+        const { unmount } = render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        // No slide is registered yet, so the page names what it could not find.
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / months');
+        unmount();
+        window.history.replaceState(null, '', '/?view=design&recap=standard');
         render(<DesignPage />);
         expect(screen.queryByTestId('design-page')).toBeNull();
-        // No slide is registered yet, so the single view names what it could not find.
-        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / months');
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard');
     });
 });

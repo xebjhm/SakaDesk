@@ -20,7 +20,7 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
-import { SlideGallery, SlideGallerySingle } from '../features/memories/recap/SlideGallery';
+import { SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
 import { galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
@@ -134,6 +134,7 @@ const RecapStageSection: React.FC = () => {
                         <span className="text-stage-13 tracking-stage-eyebrow text-accent-strong">tracking-stage-eyebrow</span>
                         <span className="text-stage-13 tracking-stage-meta text-muted">tracking-stage-meta</span>
                         <span className="font-display text-stage-46 tracking-stage-tight text-accent-strong">tracking-stage-tight</span>
+                        <span className="h-40 font-reading text-stage-22 leading-stage-vertical tracking-stage-vertical text-primary [writing-mode:vertical-rl]"><span className="block">{t('designPage.sample')}</span><span className="block">{t('designPage.sample')}</span></span>
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -297,9 +298,9 @@ export const DesignPage: React.FC = () => {
 
     // The recap slides read a service id; the design page previews a group.
     const serviceId = SERVICES.find((s) => serviceGroupId(s.id) === group)?.id ?? '';
-    // `&recap=<case>&slide=<key>`: that one slide alone, no page chrome (the screenshot script's page).
-    const single = galleryQuery(window.location.search);
-    if (single) return <SlideGallerySingle query={single} serviceId={serviceId} />;
+    // `&recap=<case>[&slide=<key>]`: a gallery page (one case, or one slide alone), no page chrome.
+    const gallery = galleryQuery(window.location.search);
+    if (gallery) return <SlideGalleryPage query={gallery} serviceId={serviceId} />;
 
     const r = groupRoles(group);
     const neutral: Array<[string, string]> = Object.entries(color).filter(([role]) => role !== 'semantic').flatMap(([role, values]) =>
@@ -509,7 +510,7 @@ export const DesignPage: React.FC = () => {
 
                 <RecapStageSection />
 
-                <SlideGallery serviceId={serviceId} />
+                <SlideGallery />
 
                 <Section title={t('designPage.landing')}>
                     <div className="flex items-center gap-4">

@@ -48,7 +48,14 @@ approved (half-width spaces around numbers are part of the string).
   26 → 25; 29 and 32 → 30; 35 → 34; 37 → 38; 40 → 42; 78 → 72.
 - **Fitted text** picks a ladder step, never a continuous size: first-words bubble
   46 / 38 / 30 / 22; reminder card 25 / 22 / 18; the big call 72 / 60 / 46 / 42 / 38; the vertical
-  sentence 46 / 42 / 38 / 34 / 30 / 25; the letter 16 / 15 / 14 / 13.
+  sentence 46 / 42 / 38 / 34 / 30 / 25; the letter 16 / 15 / 14 / 13. As built (the kit,
+  `recap/slides/kit/`): `fitLetter` runs §B.9.2's `estLines` / `rows` at the ladder sizes themselves
+  (16 / 15 / 14 for one column, then 15 / 14 / 13 for two balanced columns, else one scrolling column
+  at 14), not at the fractional sizes written there; `vsplit`'s computed size is floored to the
+  vertical steps, and a computed size under 25 (24 included) takes 25.
+- **Her words are measured as drawn.** A placeholder keeps the form she wrote (`%%%` or `％％％`;
+  the kit does not normalise one into the other) and is measured as the name drawn in its place:
+  the nickname, or the mask 『＊＊＊』 when the nickname is blank.
 - **Ink** on paper is the app's `text-primary` / `text-secondary` / `text-muted`; there are no
   `recap.ink*` tokens.
 - **Shadows** are four: `shadow-recap-card` (white cards and bubbles), `shadow-recap-print`
@@ -169,7 +176,9 @@ objpos: if photo.face is null → "50% 25%"
 `w` / `h` may be null → treat as `face` null. `is_land(photo) = w ≥ h × 1.15`.
 
 Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
-- `dlen(s)` = display width: ASCII 0.55, U+FE0F / U+200D / U+1F3FB–1F3FF 0, `%%%` = dlen(nickname), else 1.
+- `dlen(s)` = display width: ASCII 0.55, U+FE0F / U+200D / U+1F3FB–1F3FF / U+20E3 (keycap) /
+  U+E0020–U+E007F (tag characters) 0, a regional indicator 0.5 (a flag = 1), `%%%` / `％％％` =
+  dlen(the drawn name: the nickname, or 『＊＊＊』 when blank), else 1.
 - `md(date)` = `{M} 月 {D} 日` (spaces); `clock(min)` = `{(min//60)%24}:{min%60 padded 2}`;
   `dur(s)` = `{m} 分 {ss padded 2} 秒`. These become locale functions (§E), zh-TW shape shown.
 
@@ -270,12 +279,12 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    |---|---|---|
    | `recap.herDay.eyebrow` | `第一章 ・ 她的一天` | |
    | `recap.herDay.title` | `{{hour}}，\n是她最常出現的時間。` | hour = hourLabel(peak) |
-   | `recap.herDay.hour.midnight` | `深夜 12 點` | h = 0 |
-   | `recap.herDay.hour.lateNight` | `深夜 {{h}} 點` | 1–4 |
-   | `recap.herDay.hour.morning` | `早上 {{h}} 點` | 5–11 |
-   | `recap.herDay.hour.noon` | `中午 12 點` | 12 |
-   | `recap.herDay.hour.afternoon` | `下午 {{h}} 點` (h − 12) | 13–17 |
-   | `recap.herDay.hour.evening` | `晚上 {{h}} 點` (h − 12) | ≥ 18 |
+   | `recap.common.hour.midnight` | `深夜 {{h}} 點` (h = 12) | h = 0 |
+   | `recap.common.hour.lateNight` | `深夜 {{h}} 點` | 1–4 |
+   | `recap.common.hour.morning` | `早上 {{h}} 點` | 5–11 |
+   | `recap.common.hour.noon` | `中午 {{h}} 點` (h = 12) | 12 |
+   | `recap.common.hour.afternoon` | `下午 {{h}} 點` (h − 12) | 13–17 |
+   | `recap.common.hour.evening` | `晚上 {{h}} 點` (h − 12) | ≥ 18 |
    | `recap.herDay.range` | `她的一天，通常從 {{first}} 的第一則開始，到 {{last}} 的最後一則結束。` | `last_median_min − first_median_min ≥ 90` |
    | `recap.herDay.around` | `她通常在 {{first}} 左右出現。` | otherwise |
    | `recap.herDay.greetLead` | `這一年，她對你說了` + parts joined `、` + `。` | any greeting ≥ 10 |
@@ -641,16 +650,19 @@ only, 8 s for notes; §E).
    bottom 40** (screenshot: top-left in landscape, bottom-right in portrait).
 2. **Typography — `vsplit` (port exactly; `recap/slides/vsplit.ts`).**
    ```
-   normalise: "％％％" → "%%%"; collapse whitespace runs to one space; trim
-   tokens: "%%%" as one token, else single code points (Array.from)
-   tokW(t): "%%%" → dlen(nickname) (ASCII .55 else 1 per char)
-            U+FE0F, U+200D, U+1F3FB..1F3FF → 0; ASCII → .55; else 1
+   normalise: collapse whitespace runs to one space; trim (the placeholder keeps its form)
+   tokens: "%%%" or "％％％" as one token, else single code points (Array.from)
+   tokW(t): placeholder → dlen of the drawn name (the nickname, or 『＊＊＊』 when blank)
+            U+FE0F, U+200D, U+1F3FB..1F3FF, U+20E3, U+E0020..E007F → 0;
+            regional indicator → .5; ASCII → .55; else 1
    total = Σ tokW; ncols = total ≤ 9 ? 1 : ≤ 20 ? 2 : ≤ 34 ? 3 : ≤ 50 ? 4 : 5
    target = total / ncols; cum[i] = Σ tokW(tok[0..i-1])
    NO_BREAK_BEFORE = 、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，  + U+FE0F, U+200D
-   ok(i): false if tok[i] ∈ NO_BREAK_BEFORE or skin tone
+   ok(i): false if tok[i] ∈ NO_BREAK_BEFORE or skin tone, U+20E3 or a tag character
           false if tok[i−1] == U+200D or tok[i−1] ∈ 「『（([
-          false if tok[i−1], tok[i] both ASCII, neither " ", neither "%%%"
+          false if tok[i] is a regional indicator after an odd number of them (flags pair from
+                the start of the run)
+          false if tok[i−1], tok[i] both ASCII, neither " ", neither a placeholder
    STRONG = 、。！？!?   PARTICLES = はがをにでともへてしや
    last = 0; for k in 1..ncols−1:
        want = k × target

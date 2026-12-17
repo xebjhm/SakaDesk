@@ -46,6 +46,8 @@ describe('recap stage static variables', () => {
         ['--ds-recap-tracking-eyebrow', '0.32em'],
         ['--ds-recap-tracking-meta', '0.14em'],
         ['--ds-recap-tracking-tight', '-0.02em'],
+        ['--ds-recap-tracking-vertical', '0.08em'],
+        ['--ds-recap-leading-vertical', '1.9'],
         ['--ds-recap-black', '#111111'],
         ['--ds-recap-highlight', '#ffe08a'],
         ['--ds-recap-cell-line', '#c9d3e4'],
@@ -161,6 +163,8 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['letterSpacing', 'stage-eyebrow', '--ds-recap-tracking-eyebrow'],
         ['letterSpacing', 'stage-meta', '--ds-recap-tracking-meta'],
         ['letterSpacing', 'stage-tight', '--ds-recap-tracking-tight'],
+        ['letterSpacing', 'stage-vertical', '--ds-recap-tracking-vertical'],
+        ['lineHeight', 'stage-vertical', '--ds-recap-leading-vertical'],
         ['backgroundColor', 'recap-tint', '--ds-recap-tint'],
         ['gradientColorStops', 'recap-tint', '--ds-recap-tint'],
         ['backgroundColor', 'recap-heat-1', '--ds-recap-heat-1'],
@@ -241,6 +245,10 @@ describe('recap stage utilities in cn()', () => {
         expect(cn('tracking-wide', 'tracking-stage-eyebrow')).toBe('tracking-stage-eyebrow');
         expect(cn('tracking-stage-eyebrow', 'tracking-stage-meta')).toBe('tracking-stage-meta');
         expect(cn('text-stage-13', 'tracking-stage-eyebrow')).toBe('text-stage-13 tracking-stage-eyebrow');
+        // The vertical sentence: a ladder size with its own column pitch and glyph spacing.
+        expect(cn('text-stage-46', 'leading-stage-vertical', 'tracking-stage-vertical')).toBe('text-stage-46 leading-stage-vertical tracking-stage-vertical');
+        expect(cn('leading-loose', 'leading-stage-vertical')).toBe('leading-stage-vertical');
+        expect(cn('tracking-stage-meta', 'tracking-stage-vertical')).toBe('tracking-stage-vertical');
         expect(cn('from-accent', 'from-recap-tint')).toBe('from-recap-tint');
         expect(cn('bg-recap-warm', 'bg-memories-paper')).toBe('bg-recap-warm bg-memories-paper');
         expect(cn('text-shadow-recap', 'text-shadow-recap')).toBe('text-shadow-recap');
@@ -259,6 +267,7 @@ describe('recap stage documentation', () => {
 
     it.each([
         'text-stage-11', 'text-stage-170', 'tracking-stage-eyebrow', 'tracking-stage-meta', 'tracking-stage-tight',
+        'tracking-stage-vertical', 'leading-stage-vertical', '--ds-recap-leading-vertical',
         'bg-recap-tint', 'from-recap-tint', 'bg-recap-heat-1', 'border-recap-heat-2', 'recap-black', 'recap-highlight',
         'recap-cell-line', 'recap-letter-ink', 'recap-on-dark-faint', 'bg-recap-ink-faint', 'text-recap-ink-mid',
         'border-recap-on-dark', '--ds-recap-shadow-ask', 'var(--ds-recap-heat-3)', 'bg-recap-warm', 'bg-recap-you', 'bg-recap-day',

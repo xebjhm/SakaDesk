@@ -1,11 +1,12 @@
 /**
  * The root of every recap 2.0 slide: the whole 1280 × 800 layer in one background, with the ink
  * that reads on it. A dark ground (night, black) switches the kit's text and marks to their
- * light forms through `useSlideDark` (`slideDark.ts`).
+ * light forms through `useSlideDark`, and `StagePhoto` names the slide in its breadcrumb through
+ * `useSlideKey` (`slideContext.ts`).
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { cn } from '../../../../../utils/classnames';
-import { SlideDarkContext } from './slideDark';
+import { SlideContext } from './slideContext';
 
 export type SlideVariant = 'paper' | 'warm' | 'you' | 'day' | 'night' | 'letter' | 'black';
 
@@ -34,8 +35,9 @@ interface SlideFrameProps {
 /** The slide's 1280 × 800 ground; children are placed on it in design px. */
 export const SlideFrame: React.FC<SlideFrameProps> = ({ variant, slideKey, className, children }) => {
     const dark = DARK.has(variant);
+    const context = useMemo(() => ({ dark, slideKey }), [dark, slideKey]);
     return (
-        <SlideDarkContext.Provider value={dark}>
+        <SlideContext.Provider value={context}>
             <div
                 data-testid="slide-frame"
                 data-slide-key={slideKey}
@@ -50,6 +52,6 @@ export const SlideFrame: React.FC<SlideFrameProps> = ({ variant, slideKey, class
             >
                 {children}
             </div>
-        </SlideDarkContext.Provider>
+        </SlideContext.Provider>
     );
 };

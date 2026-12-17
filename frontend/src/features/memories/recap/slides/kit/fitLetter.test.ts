@@ -41,6 +41,9 @@ describe('fitLetter (Ref §B.9.2, on the ladder 16 / 15 / 14 / 13)', () => {
         // 217 placeholders x 3 widths = 651 fits 16; with a 4-wide nickname (868) it needs two columns.
         expect(fitLetter('%%%'.repeat(217), 'ゆきの')).toEqual({ columns: 1, size: 16 });
         expect(fitLetter('%%%'.repeat(217), 'ゆきのん')).toEqual({ columns: 2, size: 15 });
+        // A blank nickname is drawn as the 5-wide mask: 131 x 5 = 655 widths no longer fits 16.
+        expect(fitLetter('%%%'.repeat(130), '')).toEqual({ columns: 1, size: 16 });
+        expect(fitLetter('%%%'.repeat(131), '')).toEqual({ columns: 1, size: 15 });
         // 1183 ASCII letters = 650.65 widths.
         expect(fitLetter('a'.repeat(1183), '')).toEqual({ columns: 1, size: 16 });
     });

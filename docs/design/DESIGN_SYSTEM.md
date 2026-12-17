@@ -1222,7 +1222,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 
 | Utility | Variable | Use |
 |---|---|---|
-| `tracking-stage-eyebrow` / `tracking-stage-meta` / `tracking-stage-tight` | `--ds-recap-tracking-*` | .32em eyebrows; .14em meta (dates, hour labels); −.02em large serif numerals. The only letter-spacing on the stage. |
+| `tracking-stage-eyebrow` / `tracking-stage-meta` / `tracking-stage-tight` / `tracking-stage-vertical` | `--ds-recap-tracking-*` | .32em eyebrows; .14em meta (dates, hour labels); −.02em large serif numerals; .08em the vertical sentence. The only letter-spacing on the stage. |
+| `leading-stage-vertical` | `--ds-recap-leading-vertical` | 1.9: the vertical sentence's column pitch. Put it after the `text-stage-N` class (`cn` drops a line height that comes before a size); Tailwind emits it after the size, so it wins over the step's own line height. |
 | `bg-recap-tint` / `from-recap-tint` | `--ds-recap-tint` (group step 100) | The group wash: the no-photo tile, the warm and you washes. |
 | `bg-recap-heat-1` / `bg-recap-heat-2` / `bg-recap-heat-3` / `bg-recap-heat-4`, `border-recap-heat-2` | `--ds-recap-heat-1..4` (group steps 200 / 300 / 500 / 700) | Year-map heat cells (data state); heat-2 is also the ask bubble's border. |
 | `bg-recap-black` | `--ds-recap-black` | Under the sentence slide's photo. |
@@ -1287,13 +1288,15 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   (sans, `tracking-stage-meta`, `text-muted`); `HerText` (her words: `MemoryText` in
   `font-reading`, the nickname underlined) and `HerVertical` (her sentence in `vertical-rl`
   columns from `vsplit`, 1–2 digit numbers upright, the nickname marked by a line beside it,
-  columns `leading-loose`); `StagePhoto` (`object-cover` at the focus of `objectPosition`, a
+  `leading-stage-vertical` and `tracking-stage-vertical`); `StagePhoto` (`object-cover` at the focus of `objectPosition`, a
   paper card with `ImageOff` when the photo is missing or fails). Fitted text picks a ladder
   step: `vsplit` 46 / 42 / 38 / 34 / 30 / 25, `fitLetter` 16 / 15 / 14 / 13.
-- **Gallery** (dev only). `?view=design` shows every registered slide of every contract-fixture
-  case (`#recap-gallery`, photos drawn as generated pictures); `&recap=<case>&slide=<key>` shows
-  one alone on the bare layer, `&stage=fit` through `RecapStage` filling the window.
-  `npm run shoot:recap` (`frontend/scripts/shoot-recap-gallery.mjs`) photographs them into
+- **Gallery** (dev only). `?view=design` holds an index (`#recap-gallery`): a row per
+  contract-fixture case with a link per registered slide; it draws no stage.
+  `&recap=<case>` draws that case's registered slides in play order, each labelled, photos drawn
+  as generated pictures; `&recap=<case>&slide=<key>` shows one alone on the bare layer,
+  `&stage=fit` through `RecapStage` filling the window. `npm run shoot:recap`
+  (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
   `frontend/.recap-shots/`.
 
 ### The group rail and the profile card

@@ -1,28 +1,27 @@
 /**
  * Her one sentence set vertically (slide reference §B.11.2, ported step for step): the column
  * count from the text's width, cuts near even widths that prefer a pause (、。！？) or a particle
- * and never land inside a word, a kana pair, a bracket or an emoji sequence; then the largest
+ * and never land inside a word, a kana pair, a bracket or an emoji sequence (a joined or modified
+ * emoji, a flag, a keycap, a tag sequence); then the largest
  * ladder size at which the widest column fits.
  */
-import { codePointWidth, dlen, tokens } from './text';
+import { isNicknamePlaceholder } from '../../../../messages/utils/nickname';
+import { dlen, isModifier, isRegionalIndicator, tokenWidth, tokens } from './text';
 
 /** The sizes the vertical sentence may take (Decisions §2), largest first. */
 export const VERTICAL_SIZES = [46, 42, 38, 34, 30, 25] as const;
 export type VerticalSize = (typeof VERTICAL_SIZES)[number];
 
-const PLACEHOLDER = '%%%';
-const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，️‍'));
+// The modifiers (U+FE0F, U+200D, skin tones, keycap, tags) are kept off a column's top by `isModifier`.
+const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，'));
 const NO_BREAK_AFTER = new Set(Array.from('「『（(['));
 const STRONG = new Set(Array.from('、。！？!?'));
 const PARTICLES = new Set(Array.from('はがをにでともへてしや'));
 /** How far a cut may stray from its even width, as a share of one column. */
 const MAX_DEVIATION = 0.45;
 
-const isSkinTone = (t: string) => {
-    const cp = t.codePointAt(0) ?? 0;
-    return cp >= 0x1f3fb && cp <= 0x1f3ff;
-};
-const isAsciiChar = (t: string) => t !== PLACEHOLDER && t.length === 1 && t.charCodeAt(0) < 0x80;
+const cpOf = (t: string | undefined) => (t === undefined ? -1 : t.codePointAt(0) ?? -1);
+const isAsciiChar = (t: string) => !isNicknamePlaceholder(t) && t.length === 1 && t.charCodeAt(0) < 0x80;
 
 /** The ladder size for columns of `widest` ems, `ncols` of them, in a 640 × 540 px block. */
 export function verticalSize(widest: number, ncols: number): VerticalSize {
@@ -33,26 +32,32 @@ export function verticalSize(widest: number, ncols: number): VerticalSize {
 
 /**
  * `text` (her words, placeholder kept) cut into vertical columns, first column first, and the
- * ladder size to set them at. Lines keep the placeholder, normalised to `%%%`.
+ * ladder size to set them at. Lines keep the placeholder as written (`%%%` or `％％％`).
  */
 export function vsplit(text: string, nickname: string): { lines: string[]; size: VerticalSize } {
-    const normal = text.replace(/％％％/g, PLACEHOLDER).replace(/\s+/g, ' ').trim();
-    const tok = tokens(normal);
-    const nickW = dlen(PLACEHOLDER, nickname);
-    const tokW = (t: string) => (t === PLACEHOLDER ? nickW : codePointWidth(t));
+    // The placeholder stays as she wrote it (either form): `tokens` keeps it whole.
+    const tok = tokens(text.replace(/\s+/g, ' ').trim());
 
     const cum = [0];
-    for (const t of tok) cum.push(cum[cum.length - 1] + tokW(t));
+    for (const t of tok) cum.push(cum[cum.length - 1] + tokenWidth(t, nickname));
     const total = cum[tok.length];
     const ncols = total <= 9 ? 1 : total <= 20 ? 2 : total <= 34 ? 3 : total <= 50 ? 4 : 5;
     const target = total / ncols;
+
+    /** Regional indicators in the run that ends just before token `i` (flags pair from the run's start). */
+    const indicatorsBefore = (i: number): number => {
+        let n = 0;
+        for (let j = i - 1; j >= 0 && isRegionalIndicator(cpOf(tok[j])); j -= 1) n += 1;
+        return n;
+    };
 
     /** May a column start at token `i`? */
     const ok = (i: number): boolean => {
         const cur = tok[i];
         const prev = tok[i - 1];
-        if (NO_BREAK_BEFORE.has(cur) || isSkinTone(cur)) return false;
-        if (prev === '‍' || NO_BREAK_AFTER.has(prev)) return false;
+        if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
+        if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;
+        if (isRegionalIndicator(cpOf(cur)) && indicatorsBefore(i) % 2 === 1) return false;
         if (isAsciiChar(prev) && isAsciiChar(cur) && prev !== ' ' && cur !== ' ') return false;
         return true;
     };

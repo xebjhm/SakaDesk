@@ -15,11 +15,17 @@ export default {
             // The media tile's blur preview (a 16 px image blown up to the tile; DESIGN_SYSTEM "Media tile").
             // The recap stage's blurred portrait backdrop (DESIGN_SYSTEM "Recap stage").
             blur: { placeholder: '12px', 'recap-hero': 'var(--ds-recap-blur-hero)' },
-            // The recap stage's three letter-spacing steps (design px layer; tokens/recap.ts).
+            // The recap stage's four letter-spacing steps (design px layer; tokens/recap.ts).
             letterSpacing: {
                 'stage-eyebrow': 'var(--ds-recap-tracking-eyebrow)',
                 'stage-meta': 'var(--ds-recap-tracking-meta)',
                 'stage-tight': 'var(--ds-recap-tracking-tight)',
+                'stage-vertical': 'var(--ds-recap-tracking-vertical)',
+            },
+            // The vertical sentence's column pitch (tokens/recap.ts); Tailwind emits line-height
+            // after font-size, so it overrides a ladder step's own line height.
+            lineHeight: {
+                'stage-vertical': 'var(--ds-recap-leading-vertical)',
             },
             // The recap wash colour as a gradient stop (group-scoped).
             gradientColorStops: {

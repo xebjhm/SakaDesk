@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../../i18n';
-import { maskedNickname } from './nicknameMask';
+import { maskedNickname, shownNickname } from './nicknameMask';
 import { cn } from '../../../utils/classnames';
 import { useNickname } from './useNickname';
 import { splitNickname } from '../../messages/utils/nickname';
@@ -37,8 +37,7 @@ export const MemoryText: React.FC<MemoryTextProps> = ({
 }) => {
     const { t } = useTranslation();
     const fromContext = useNickname();
-    const own = nickname !== undefined ? (nickname.trim() ? nickname : undefined) : fromContext;
-    const name = own ?? maskedNickname(t);
+    const name = shownNickname(nickname !== undefined ? nickname : fromContext, maskedNickname(t));
     const Tag = as;
     const body: React.ReactNode[] = [];
     let key = 0;
