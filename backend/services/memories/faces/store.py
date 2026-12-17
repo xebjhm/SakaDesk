@@ -17,9 +17,9 @@ the worker and ignored by the readers.
 - ``face_meta``: ``generation``, raised by exactly 1 by every write. It
   starts at a random number when the meta row is first created, so a
   database file that was deleted and rebuilt never walks through the
-  numbers an earlier file used (the number keys the embedding memo and,
-  later, the recap's cache token). The recap cache and the identity
-  background use it to see that the store changed.
+  numbers an earlier file used (the number keys the embedding memo and
+  the recap's cache token). The recap cache and the identity background
+  use it to see that the store changed.
 
 Values are stored as little-endian float32: a box or score comes back as the
 nearest float32 and a frame's ``t`` is rounded to hundredths on the way out.
@@ -70,7 +70,6 @@ FRAME_FLOATS = 7 + EMBED_DIM
 Stamp = tuple[int, int]
 RoomFile = tuple[str, str]
 Kind = Literal["photo", "video"]
-_TABLES: dict[str, str] = {"photo": "photo_faces", "video": "video_faces"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS photo_faces (
@@ -354,15 +353,18 @@ def photo_rows(
 ) -> dict[RoomFile, PhotoRow]:
     """The fresh rows of ``wanted`` (keys whose stored stamp equals the given one).
 
-    A malformed row is left out and counted in one ``faces.store_skipped``.
+    In ``(member_dir, media_file)`` order (the reference depends on it). A
+    malformed row is left out and counted in one ``faces.store_skipped``.
+    Takes the row-read lock (``index.row_reads``).
     """
     out: dict[RoomFile, PhotoRow] = {}
     skipped = 0
-    with contextlib.closing(_connect()) as c:
+    with mi.row_reads(), contextlib.closing(_connect()) as c:
         for member_dir in _rooms(wanted):
             for media_file, size, mtime, w, h, n, lm, ls, blob in c.execute(
                 "SELECT media_file, size, mtime_ns, w, h, n, luma_mean, luma_std, faces "
-                "FROM photo_faces WHERE service_dir=? AND member_dir=? AND model=?",
+                "FROM photo_faces WHERE service_dir=? AND member_dir=? AND model=? "
+                "ORDER BY media_file",
                 (service_dir, member_dir, model),
             ):
                 key = (member_dir, media_file)
@@ -381,17 +383,19 @@ def photo_rows(
 def video_rows(
     service_dir: str, model: str, wanted: Mapping[RoomFile, Stamp]
 ) -> dict[RoomFile, VideoRow]:
-    """The fresh video rows of ``wanted``.
+    """The fresh video rows of ``wanted``, in ``(member_dir, media_file)`` order.
 
     A malformed row is left out and counted in one ``faces.store_skipped``.
+    Takes the row-read lock (``index.row_reads``).
     """
     out: dict[RoomFile, VideoRow] = {}
     skipped = 0
-    with contextlib.closing(_connect()) as c:
+    with mi.row_reads(), contextlib.closing(_connect()) as c:
         for member_dir in _rooms(wanted):
             for media_file, size, mtime, w, h, fps, frames, blob in c.execute(
                 'SELECT media_file, size, mtime_ns, w, h, fps, frames, "rows" '
-                "FROM video_faces WHERE service_dir=? AND member_dir=? AND model=?",
+                "FROM video_faces WHERE service_dir=? AND member_dir=? AND model=? "
+                "ORDER BY media_file",
                 (service_dir, member_dir, model),
             ):
                 key = (member_dir, media_file)
@@ -432,6 +436,7 @@ def embeddings(
     parent)`` until the next write (the generation). Rows of another model
     and malformed rows are left out (the latter counted in one
     ``faces.store_skipped``). The matrix and the mapping are read-only.
+    Takes the row-read lock (``index.row_reads``) for the read.
     """
     gen = generation()
     hit = _memo.get((model, parent))
@@ -441,7 +446,7 @@ def embeddings(
     rooms: dict[tuple[str, str], int] = {}
     skipped = 0
     inside: dict[str, bool] = {}
-    with contextlib.closing(_connect()) as c:
+    with mi.row_reads(), contextlib.closing(_connect()) as c:
         for service_dir, member_dir, n, blob in c.execute(
             "SELECT service_dir, member_dir, n, faces FROM photo_faces "
             "WHERE model=? AND n > 0 ORDER BY service_dir, member_dir, media_file",
