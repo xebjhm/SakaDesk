@@ -30,7 +30,9 @@ A row whose blob is not a whole number of records (for a photo: exactly ``n``
 records) is malformed. :func:`fresh` answers ``False`` for it, so the worker
 analyses the file again and the write replaces it; the readers skip it and
 leave one ``faces.store_skipped`` warning (``kind`` and a count, nothing
-else).
+else). Rows that :func:`embeddings` leaves out because they lie under
+another output folder are counted in one ``faces.store_other_folder``
+(info, ``rows``) each time its memo is filled, when there are any.
 
 Rebuildable cache data: the embeddings never leave this file and are never
 logged. Blocking (SQLite): call it from a worker thread. Every function may
@@ -430,7 +432,9 @@ def embeddings(
     Only photos contribute (a video's faces are not part of the matrix). With
     ``parent``, only rows whose ``service_dir`` lies directly in that folder
     (the current output folder) are read; rows left behind under an earlier
-    output folder are not. The rows are ordered by ``(service_dir,
+    output folder are not (when there are any, one
+    ``faces.store_other_folder`` with their count as ``rows``, each time the
+    memo is filled). The rows are ordered by ``(service_dir,
     member_dir, media_file)``, so each room's rows are contiguous and
     ``rooms`` lists the rooms in matrix order. Memoised per ``(model,
     parent)`` until the next write (the generation). Rows of another model
@@ -444,7 +448,7 @@ def embeddings(
         return hit[1], hit[2]
     parts: list[np.ndarray] = []
     rooms: dict[tuple[str, str], int] = {}
-    skipped = 0
+    skipped = elsewhere = 0
     inside: dict[str, bool] = {}
     with mi.row_reads(), contextlib.closing(_connect()) as c:
         for service_dir, member_dir, n, blob in c.execute(
@@ -456,6 +460,7 @@ def embeddings(
                 if service_dir not in inside:
                     inside[service_dir] = str(Path(service_dir).parent) == parent
                 if not inside[service_dir]:
+                    elsewhere += 1
                     continue
             if not _photo_ok(n, blob):
                 skipped += 1
@@ -465,6 +470,8 @@ def embeddings(
             key = (service_dir, member_dir)
             rooms[key] = rooms.get(key, 0) + len(a)
     _skipped("photo", skipped)
+    if elsewhere:
+        logger.info("faces.store_other_folder", rows=elsewhere)
     emb = (
         np.vstack(parts).astype(np.float32, copy=False)
         if parts
