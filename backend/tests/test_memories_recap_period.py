@@ -281,9 +281,9 @@ def test_evidence_wins_over_inferred():
     assert p.off_by_rule == {"recorded": 0, "evidence": 10, "inferred": 0}
 
 
-def test_partly_recorded_run_adds_only_the_rest_as_inferred():
+def test_partly_recorded_run_leaves_the_proven_rest_to_her():
     # Hole Mar 1..10; the recorded gap only covers Mar 1..4 (streak b starts
-    # Mar 5), so the inferred rule claims Mar 5..10 (6 of the 10 days).
+    # Mar 5), so Mar 5..10 are proven subscribed: her own silence, not off.
     hole = span(D(2026, 3, 1), D(2026, 3, 10))
     msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
     streaks = [
@@ -291,7 +291,8 @@ def test_partly_recorded_run_adds_only_the_rest_as_inferred():
         Streak(D(2026, 3, 5), D(2026, 3, 5), D(2026, 10, 27)),
     ]
     p = period(msgs, subscription_start=None, streaks=streaks)
-    assert p.off_by_rule == {"recorded": 4, "evidence": 0, "inferred": 6}
+    assert p.off_by_rule == {"recorded": 4, "evidence": 0, "inferred": 0}
+    assert missing_days(p, msgs) == list(span(D(2026, 3, 5), D(2026, 3, 10)))
 
 
 # --- missing_days / days_subscribed ----------------------------------------
@@ -425,3 +426,57 @@ def test_ended_is_judged_on_dec_31_for_a_past_year():
     assert ended(D(2026, 12, 5), D(2027, 1, 25)) is True  # 26 days before Dec 31
     assert ended(D(2026, 11, 20), D(2026, 12, 5)) is False  # 15 days
     assert ended(D(2026, 11, 20), D(2026, 12, 20)) is True  # 30 days
+
+
+# --- proven subscription days ----------------------------------------------
+
+
+def test_a_hiatus_inside_one_sighted_streak_is_her_silence():
+    # A daily poster's real 10-day hiatus; the same streak was seen before and
+    # after it, so every day of it is proven subscribed and nothing is off.
+    hole = span(D(2026, 3, 1), D(2026, 3, 10))
+    msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
+    streaks = [Streak(D(2026, 1, 1), D(2026, 1, 5), D(2026, 10, 27))]
+    p = period(msgs, subscription_start=None, streaks=streaks)
+    assert p.off == frozenset()
+    assert p.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 0}
+    assert missing_days(p, msgs) == list(hole)
+
+
+def test_a_streak_start_long_before_its_first_sighting_proves_the_days_between():
+    hole = span(D(2026, 3, 1), D(2026, 3, 10))
+    msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
+    streaks = [Streak(D(2026, 1, 1), D(2026, 6, 1), D(2026, 10, 27))]
+    p = period(msgs, subscription_start=None, streaks=streaks)
+    assert p.off == frozenset()
+
+
+def test_a_run_before_every_streak_start_is_still_inferred():
+    hole = span(D(2026, 3, 1), D(2026, 3, 10))
+    msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
+    streaks = [Streak(D(2026, 6, 1), D(2026, 6, 1), D(2026, 10, 27))]
+    p = period(msgs, subscription_start=None, streaks=streaks)
+    assert p.off == frozenset(hole)
+    assert p.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 10}
+
+
+def test_another_groups_streak_covering_a_lapse_proves_the_gap():
+    # Group X lapses Aug 15..28 and re-starts Aug 29; group Y's streak runs
+    # through the whole gap, so the fan was subscribed to this person.
+    gap = span(D(2026, 8, 15), D(2026, 8, 28))
+    msgs = days(D(2026, 1, 1), D(2026, 12, 1), skip=gap)
+    streaks = [
+        Streak(D(2026, 1, 1), D(2026, 1, 1), D(2026, 8, 14)),
+        Streak(D(2026, 8, 29), D(2026, 8, 29), D(2026, 12, 1)),
+        Streak(D(2026, 1, 1), D(2026, 1, 2), D(2026, 12, 1)),
+    ]
+    p = period(msgs, subscription_start=None, streaks=streaks)
+    assert p.off == frozenset()
+    assert p.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 0}
+
+
+def test_known_starts_without_sightings_prove_nothing():
+    hole = span(D(2026, 3, 1), D(2026, 3, 10))
+    msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
+    p = period(msgs, subscription_start=None, known_starts=[D(2026, 1, 1)])
+    assert p.off_by_rule["inferred"] == 10
