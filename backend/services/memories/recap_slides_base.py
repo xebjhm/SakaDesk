@@ -10,7 +10,7 @@ or a path.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
@@ -99,7 +99,30 @@ def text_of(inp: SlideInputs, item: Item) -> str:
 
 
 def hhmm(f: Fact) -> str:
-    return f"{f.hour}:{f.minute:02d}"
+    """The JST clock time of ``f`` as ``HH:MM``."""
+    return f"{f.hour:02d}:{f.minute:02d}"
+
+
+def own_chars(text: str) -> int:
+    """Her own characters in ``text``: NFKC characters, each ``%%%`` counting 0.
+
+    The served count does not depend on the fan's nickname (``％％％`` is
+    ``%%%`` after NFKC).
+    """
+    return len(heart.nfkc(text).replace("%%%", ""))
+
+
+def utf16_spans(text: str, spans: Iterable[tuple[int, int]]) -> list[list[int]]:
+    """Code-point spans into ``text`` as ``[start, end)`` UTF-16 code units, by start.
+
+    JavaScript slices strings by UTF-16 units: every character outside the
+    BMP (most emoji) before a span shifts it by one.
+    """
+
+    def unit(i: int) -> int:
+        return len(text[:i].encode("utf-16-le")) // 2
+
+    return [[unit(a), unit(b)] for a, b in sorted(spans)]
 
 
 def photo_of(inp: SlideInputs, item: Item) -> Photo | None:

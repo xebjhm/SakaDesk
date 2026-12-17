@@ -294,8 +294,9 @@ def test_first_words_skips_a_leading_picture() -> None:
     assert rs.slide_first_words(inp, rs.Reserved()) == {
         "text": "あけましておめでとう%%%🎍\n今年もよろしくね",
         "date": "2026-01-02",
-        "time": "7:07",
+        "time": "07:07",
         "new_year": True,
+        "count_from": 1,  # the last of the three: only itself
     }
 
 
@@ -345,8 +346,8 @@ def test_her_day_full() -> None:
         # d1: 490 .. 1560, d2: 540 .. 1650 (d3 03:00, 03:30 count on d2)
         "first_median_min": 515,
         "last_median_min": 1605,
-        "ohayo_days": 2,
-        "oyasumi_days": 2,
+        "ohayo_days": None,  # 2 days: below 10
+        "oyasumi_days": None,
         "mata_ashita_days": 31,
         "phrases": [{"text": "おはよう%%%☀️", "count": 40, "hour": 8}],
     }
@@ -444,7 +445,7 @@ def test_year_map_full() -> None:
                 "date": "2026-04-02",
                 "kind": "latest",
                 "quote": "まだ起きてる？🌙 眠れないなぁ…",
-                "time": "3:10",
+                "time": "03:10",
             },
             {
                 "date": "2026-04-08",
@@ -452,7 +453,7 @@ def test_year_map_full() -> None:
                 "quote": "誕生日を一緒に過ごせて嬉しい🎂",
             },
             {"date": "2026-04-25", "kind": "quiet", "quote": None},
-            {"date": "2026-05-05", "kind": "letter", "quote": None, "chars": 320},
+            {"date": "2026-05-05", "kind": "letter", "quote": None, "chars": 11},
         ],
     }
 
@@ -657,14 +658,25 @@ def test_you_nickname_mode() -> None:
     assert out == {
         "mode": "nickname",
         "forms": ["%%%ちゃん"],
+        "form_counts": [20],
         "nickname_count": 40,
         "you_sentences": 12,
         "asks": None,
         "only_name": None,
         "bubbles": [
-            {"text": n1.text, "date": "2026-03-01", "kind": "%%%ちゃん"},
-            {"text": n3.text, "date": "2026-04-02", "kind": "note"},
-            {"text": c1.text, "date": "2026-05-03", "kind": "%%%ちゃん"},
+            {
+                "text": n1.text,
+                "date": "2026-03-01",
+                "kind": "form",
+                "form": "%%%ちゃん",
+            },
+            {"text": n3.text, "date": "2026-04-02", "kind": "note", "form": None},
+            {
+                "text": c1.text,
+                "date": "2026-05-03",
+                "kind": "form",
+                "form": "%%%ちゃん",
+            },
         ],
     }
     assert reserved.taken(c1.text)
@@ -694,8 +706,8 @@ def test_you_pronoun_mode_folds_kanji_and_retries_at_forty() -> None:
     assert out["forms"] == ["きみ"]
     assert "shift_month" not in out
     assert out["bubbles"] == [
-        {"text": wide, "date": "2026-08-01", "kind": "きみ"},
-        {"text": c2.text, "date": "2026-09-01", "kind": "きみ"},
+        {"text": wide, "date": "2026-08-01", "kind": "form", "form": "きみ"},
+        {"text": c2.text, "date": "2026-09-01", "kind": "form", "form": "きみ"},
     ]
 
 
@@ -721,7 +733,9 @@ def test_you_two_forms_split_in_proportion() -> None:
     assert out is not None
     assert out["mode"] == "two"
     assert out["forms"] == ["きみ", "あなた"]
-    assert Counter(b["kind"] for b in out["bubbles"]) == {"きみ": 4, "あなた": 2}
+    assert out["form_counts"] == [10, 5]
+    assert Counter(b["form"] for b in out["bubbles"]) == {"きみ": 4, "あなた": 2}
+    assert {b["kind"] for b in out["bubbles"]} == {"form"}
     dates = [b["date"] for b in out["bubbles"]]
     assert dates == sorted(dates) and len(set(dates)) == len(dates)
 
@@ -744,7 +758,8 @@ def test_you_shift_keeps_each_form_on_its_side() -> None:
     assert out["mode"] == "shift"
     assert out["shift_month"] == 6
     assert out["forms"] == ["きみ", "あなた"]
-    assert [(b["kind"], b["date"]) for b in out["bubbles"]] == [
+    assert out["form_counts"] == [20, 20]
+    assert [(b["form"], b["date"]) for b in out["bubbles"]] == [
         ("きみ", "2026-03-01"),
         ("きみ", "2026-03-02"),
         ("あなた", "2026-06-01"),
@@ -1056,15 +1071,14 @@ def test_voice_star_pick_beats_the_longest() -> None:
         "count": 5,
         "minutes": 5,  # 320 seconds
         "night_count": 3,
-        "longest": {"date": "2026-03-01", "seconds": 90},
+        "longest": {"date": "2026-03-01", "time": "23:00", "seconds": 90},
         "pick": {
-            "message": {
-                "id": 4,
-                "member_path": PATH,
-                "media_url": MEDIA + "m/v4.m4a",
-                "date": "2026-05-01",
-                "seconds": 60,
-            },
+            "message_id": 4,
+            "member_path": PATH,
+            "media_url": MEDIA + "m/v4.m4a",
+            "date": "2026-05-01",
+            "time": "12:00",
+            "seconds": 60,
             "why": "star",
         },
     }
@@ -1074,9 +1088,9 @@ def test_voice_longest_pick_and_night_hidden_under_three() -> None:
     facts = [voice(i, date(2026, 2, i), 22 if i < 3 else 12, 61) for i in range(1, 6)]
     out = rs.slide_voice(inputs(facts))
     assert out is not None
-    assert out["night_count"] == 0  # two at night
+    assert out["night_count"] is None  # two at night: below three
     assert out["pick"]["why"] == "longest"
-    assert out["pick"]["message"]["id"] == 1  # equal lengths: the earliest
+    assert out["pick"]["message_id"] == 1  # equal lengths: the earliest
 
 
 def test_voice_minutes_round_half_up() -> None:
@@ -1126,7 +1140,7 @@ def test_letter_mode_with_a_nearby_photo_that_is_not_the_hero() -> None:
         "mode": "letter",
         "text": LETTER_TEXT,
         "date": "2026-05-15",
-        "chars": len(LETTER_TEXT),
+        "chars": len(LETTER_TEXT) - 3,  # the placeholder counts 0
         "highlights": [[0, 6]],
         "favorited": True,
         "photo": pic_json(near),
@@ -1184,7 +1198,8 @@ def test_letter_drops_a_highlight_shown_elsewhere() -> None:
     out = rs.slide_letter(inputs(yt=YearText(letter=letter)), reserved, None, {}, None)
     assert out is not None
     assert out["text"] == text  # the letter itself is shown whole
-    assert out["highlights"] == [[b, len(text)]]
+    # UTF-16 units: the 🌸 of the first sentence (outside the BMP) shifts it
+    assert out["highlights"] == [[b + 1, len(text) + 1]]
 
 
 def test_letter_is_shortened_to_the_limit() -> None:
@@ -1196,8 +1211,8 @@ def test_letter_is_shortened_to_the_limit() -> None:
     assert out is not None
     assert "（中略）" in out["text"]
     assert heart.display_cols(out["text"]) <= rs.LETTER_LIMIT_COLS
-    assert out["chars"] == len(text)
-    assert out["highlights"] == [[0, 6]]
+    assert out["chars"] == len(text) - 3 * text.count("%%%")
+    assert out["highlights"] == [[0, 7]]  # "%%%へ🌸" and the break: 🌸 is two units
 
 
 def test_letter_notes_mode_three_lines_from_different_days() -> None:
@@ -1537,7 +1552,8 @@ def test_build_slides_order_and_one_line_one_place() -> None:
     assert (top["date"], top["kind"], top["quote"]) == ("2026-05-05", "top_day", None)
     assert [t["text"] for t in by_key["stars"]["texts"]] == ["★をつけてくれて嬉しい🌟"]
     assert by_key["stars"]["total"] == 6
-    assert by_key["letter"]["highlights"] == [list(FULL_SPANS[1])]
+    a, b = FULL_SPANS[1]  # after THE_LINE's 🌸: one UTF-16 unit later
+    assert by_key["letter"]["highlights"] == [[a + 1, b + 1]]
     assert poster is not None
     assert poster["photos"][0]["message_id"] == 40
 
@@ -1690,3 +1706,72 @@ def test_phrase_mode_keeps_the_phrase_on_her_day_too() -> None:
     by_key = {s["key"]: s["data"] for s in slides}
     assert by_key["sentence"]["sentence"]["text"] == PHRASE.text
     assert [p["text"] for p in by_key["her_day"]["phrases"]] == [PHRASE.text]
+
+
+# --- §9 contract details -------------------------------------------------------------
+
+
+def test_letter_highlights_are_utf16_units_sorted_and_chars_skip_the_name() -> None:
+    first = "%%%へ🌸 今日は🎀たくさん話せて嬉しかった"
+    second = "%%%に出会えて本当によかった💐"
+    text = first + "\n\n" + "春の思い出🌷🌷" + "\n\n" + second
+    a = text.index(second)
+    spans = ((a, a + len(second)), (3, 4))  # out of order on purpose
+    letter = replace(_letter(text, date(2026, 9, 1)), highlights=spans)
+    out = rs.slide_letter(
+        inputs(yt=YearText(letter=letter)), rs.Reserved(), None, {}, None
+    )
+    assert out is not None
+    raw = out["text"].encode("utf-16-le")
+    got = [raw[2 * x : 2 * y].decode("utf-16-le") for x, y in out["highlights"]]
+    assert got == ["へ", second]
+    assert out["chars"] == len(text) - 6
+    full_width = replace(letter, text=text.replace("%%%", "％％％"))
+    out = rs.slide_letter(
+        inputs(yt=YearText(letter=full_width)), rs.Reserved(), None, {}, None
+    )
+    assert out is not None and out["chars"] == len(text) - 6
+
+
+def test_first_words_count_from_is_inclusive_of_the_population() -> None:
+    d = date(2026, 3, 1)
+    facts = [
+        fact(1, d, 8, type_="picture", media="m/a.jpg"),
+        fact(2, d, 9),
+        fact(3, d, 10),
+        fact(4, date(2026, 3, 2), 9),
+    ]
+    inp = inputs(facts, {2: "おはよう%%%☀️", 3: "いい天気🌞"})
+    out = rs.slide_first_words(inp, rs.Reserved())
+    assert out is not None and out["count_from"] == 3
+    assert inp.period.messages == 4
+
+
+def test_her_day_greetings_from_their_thresholds() -> None:
+    days = [date(2026, 3, 1) + timedelta(days=k) for k in range(10)]
+    facts = [fact(k + 1, d, 8, greet=["ohayo", "oyasumi"]) for k, d in enumerate(days)]
+    out = rs.slide_her_day(inputs(facts, yt=YearText(mata_ashita_days=29)))
+    assert (out["ohayo_days"], out["oyasumi_days"]) == (10, 10)
+    assert out["mata_ashita_days"] is None
+    out = rs.slide_her_day(inputs(facts[:9], yt=YearText(mata_ashita_days=30)))
+    assert (out["ohayo_days"], out["oyasumi_days"]) == (None, None)
+    assert out["mata_ashita_days"] == 30
+
+
+def test_you_ask_bubbles_carry_no_form() -> None:
+    qs = [
+        line(t, date(2026, 2, 1 + k), 900 + k, tags=("you", "ask"))
+        for k, t in enumerate(
+            ["%%%は今日なに食べた？", "%%%はお昼なに食べた？", "%%%は夜ご飯なに？"]
+        )
+    ]
+    yt = YearText(
+        ask_total=12,
+        ask_topics=Counter({"eat": 3}),
+        ask_examples={"eat": qs},
+        name_forms=Counter({"%%%": 30}),
+        you_sentences=30,
+    )
+    out = rs.slide_you(inputs(yt=yt, nick=30), rs.Reserved())
+    assert out is not None
+    assert {(b["kind"], b["form"]) for b in out["bubbles"]} == {("ask", None)}
