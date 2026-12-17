@@ -27,9 +27,10 @@ missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
   from there. The copy is deleted afterwards. A reported frame rate outside
   :data:`FPS_MIN`..:data:`FPS_MAX` is replaced by :data:`FALLBACK_FPS`.
 
-:data:`MODEL_ID` names the models and these parameters. Change any of them
-and bump it (``test_faces_detector.py`` pins the pair): the store then
-recomputes every row. Thread-unsafe: one engine belongs to one thread (the
+:data:`MODEL_ID` names the models and these parameters. Change any of them,
+or a model file (:data:`model_files.SHA256`), and bump it
+(``test_faces_detector.py`` pins all three): the store then recomputes
+every row. Thread-unsafe: one engine belongs to one thread (the
 face worker). Logs carry codes only: ``faces.image_unreadable``
 (``error_type`` or ``reason="too_large"``), ``faces.video_unreadable``
 (``reason``), ``faces.embed_failed`` (debug) and ``faces.video_copied``
@@ -290,9 +291,7 @@ class OpenCVEngine:
             if not is_counted(score, bw, bh, w, h):
                 continue
             try:
-                emb = np.asarray(
-                    self._rec.feature(self._rec.alignCrop(img, row)), dtype=np.float32
-                ).reshape(-1)
+                emb = self.embed(img, row)
             except cv2.error as exc:
                 logger.debug("faces.embed_failed", error_type=type(exc).__name__)
                 continue
@@ -302,6 +301,18 @@ class OpenCVEngine:
                 continue
             out.append(DetectedFace((x, y, bw, bh), score, emb / norm))
         return out
+
+    def embed(self, img: np.ndarray, row: np.ndarray) -> np.ndarray:
+        """The raw SFace vector (flat ``float32``, not checked) of one face row.
+
+        ``row`` is a YuNet row in ``img``'s pixels (box, five landmarks,
+        score). May raise ``cv2.error``. Used by the analysis and by the
+        packaged self-check's embed probe.
+        """
+        self._ready()
+        return np.asarray(
+            self._rec.feature(self._rec.alignCrop(img, row)), dtype=np.float32
+        ).reshape(-1)
 
     def analyse_photo(self, path: Path) -> PhotoFaces | None:
         """Counted faces, size and luma of a photo; ``None`` when it cannot be decoded."""

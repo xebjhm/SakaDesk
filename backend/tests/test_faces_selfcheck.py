@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from backend.services.memories.faces import detector, selfcheck
@@ -207,3 +208,78 @@ def test_a_broken_opencv_import_is_faces_unavailable(monkeypatch):
     with pytest.raises(detector.FacesUnavailable) as exc:
         selfcheck.run(engine_factory=fake_engine)
     assert exc.value.reason == "import_error"
+
+
+class _Vector(FakeSFace):
+    """A recognizer whose one answer is ``vec`` (or that raises)."""
+
+    def __init__(self, vec=None, *, fail: bool = False) -> None:
+        super().__init__(fail=fail)
+        self.vec = vec
+        self.rows: list = []
+
+    def alignCrop(self, img, row):  # noqa: N802 - OpenCV's name
+        self.rows.append((img.shape, tuple(float(v) for v in row)))
+        return super().alignCrop(img, row)
+
+    def feature(self, crop):
+        if self.vec is None:
+            return super().feature(crop)
+        return np.asarray(self.vec, dtype=np.float32).reshape(1, -1)
+
+
+def engine_with(rec: FakeSFace):
+    def factory(tmp: Path) -> detector.OpenCVEngine:
+        return detector.OpenCVEngine(
+            Path("/nonexistent"),
+            make_detector=lambda cv, d: FakeYuNet(None),
+            make_recognizer=lambda cv, d: rec,
+            check_files=False,
+            tmp_dir=tmp,
+        )
+
+    return factory
+
+
+def test_the_recognizer_runs_once_on_the_probe_row():
+    rec = _Vector()
+    selfcheck.run(engine_factory=engine_with(rec))
+    # FakeYuNet(None) finds no face: the probe is the recognizer's only pass
+    ((shape, row),) = rec.rows
+    assert shape == (480, 640, 3) and row == pytest.approx(selfcheck.PROBE_ROW)
+
+
+def _bad(dim: int, value: float) -> np.ndarray:
+    v = np.ones(dim, np.float32)
+    v[0] = value
+    return v
+
+
+@pytest.mark.parametrize(
+    "rec",
+    [
+        _Vector(fail=True),  # cv2.error
+        _Vector(_bad(detector.EMBED_DIM, np.nan)),
+        _Vector(_bad(detector.EMBED_DIM, np.inf)),
+        _Vector(np.zeros(detector.EMBED_DIM, np.float32)),
+        _Vector(np.ones(detector.EMBED_DIM - 1, np.float32)),
+        _Vector(np.zeros(0, np.float32)),
+    ],
+    ids=["raises", "nan", "inf", "zero", "short", "empty"],
+)
+def test_a_bad_embedding_fails_the_embed_stage(rec):
+    with pytest.raises(selfcheck.SelfCheckFailed) as exc:
+        selfcheck.run(engine_factory=engine_with(rec))
+    assert exc.value.stage == "embed"
+
+
+def test_an_unreadable_probe_photo_fails_the_embed_stage(monkeypatch):
+    monkeypatch.setattr(detector, "read_image", lambda path: None)
+    monkeypatch.setattr(
+        detector.OpenCVEngine,
+        "analyse_photo",
+        lambda self, path: photo_result(w=640, h=480),
+    )
+    with pytest.raises(selfcheck.SelfCheckFailed) as exc:
+        selfcheck.run(engine_factory=fake_engine)
+    assert exc.value.stage == "embed"
