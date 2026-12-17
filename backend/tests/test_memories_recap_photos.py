@@ -1,5 +1,6 @@
 """Photo model, quality score and picks of the year recap (spec 6.3, 6.5)."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -113,32 +114,19 @@ def test_quality_inside_and_main_score_terms() -> None:
 
 
 @pytest.mark.parametrize(
-    ("w", "h", "box", "short"),
+    ("w", "h", "box", "expected"),
     [
-        (1000, 500, (200.0, 100.0), 0),  # short side 500, r = 4 %: +3 size
-        (700, 900, (252.0, 250.0), 1),  # short side exactly 700
-        (479, 900, (170.0, 100.0), -3),  # short side 479
-        (480, 900, (170.0, 100.0), 0),  # short side exactly 480
+        # 10 + 4 (one face) + size + 1 (inside) + short side; main_score 0.75, photo_score 0
+        (1000, 500, (200.0, 100.0), 18),  # r = 4 %: +3; short 500: 0
+        (700, 900, (252.0, 250.0), 19),  # r = 10 %: +3; short 700: +1
+        (479, 900, (170.0, 100.0), 13),  # r = 3.94 %: +1; short 479: -3
+        (480, 900, (170.0, 100.0), 16),  # r = 3.93 %: +1; short 480: 0
     ],
 )
 def test_quality_short_side_terms(
-    w: int, h: int, box: tuple[float, float], short: int
+    w: int, h: int, box: tuple[float, float], expected: float
 ) -> None:
-    r = box[0] * box[1] / (w * h)
-    size = (
-        0
-        if r < 0.025
-        else 1
-        if r < 0.04
-        else 3
-        if r <= 0.30
-        else 1
-        if r <= 0.45
-        else -3
-    )
-    assert rp.quality(shot(w=w, h=h, box=box)) == pytest.approx(
-        10 + 4 + size + 1 + short
-    )
+    assert rp.quality(shot(w=w, h=h, box=box)) == pytest.approx(expected)
 
 
 def test_quality_unknown_size_drops_size_and_short_side_terms() -> None:
@@ -264,8 +252,7 @@ def test_pick_cover_avoids_hero_and_its_day_and_prefers_portrait() -> None:
 def test_pick_cover_prefers_a_single_face() -> None:
     hero = photo(1, D)
     single = photo(5, date(2026, 6, 3), faces=face(count=1, box=(100.0, 100.0)))
-    pair = photo(6, date(2026, 6, 4), faces=face(count=1, box=(100.0, 100.0)))
-    pair = Photo(**{**pair.__dict__, "faces": face(count=2, box=(100.0, 100.0))})
+    pair = replace(single, key=(MEMBER, 6), faces=face(count=2, box=(100.0, 100.0)))
     # the pair has quality +3 (4 vs 1); the single face adds only 1 more: equal else
     assert rp.base_score(single) > rp.base_score(pair)
     assert rp.pick_cover([hero, pair, single], hero) == single
@@ -322,17 +309,21 @@ def test_poster_photos_nearness_orders_the_rest() -> None:
     assert out[0].date == date(2026, 3, 1)
 
 
-def test_poster_photos_hero_date_is_taken_and_outsider_hero_is_ignored() -> None:
+def test_poster_photos_hero_date_is_taken() -> None:
     hero = photo(1, D, score=0)
     twin = photo(2, D, score=900)
     other = photo(3, date(2026, 5, 11), score=0)
     assert rp.poster_photos([hero, twin, other], hero, None) == [hero, other]
-    outsider = photo(30, date(2026, 9, 9))
+
+
+def test_poster_photos_hero_outside_the_pool_still_comes_first() -> None:
     pool = [hers(i, date(2026, 2, i + 1)) for i in range(6)]
-    assert outsider not in rp.poster_photos([*pool, outsider], outsider, None)
-    assert rp.poster_photos(pool, outsider, None) == sorted(
-        pool, key=lambda p: (rp.base_score(p), p.ts, p.key), reverse=True
-    )
+    outsider = photo(30, date(2026, 2, 3))  # not "her"; shares a date with pool photo 2
+    out = rp.poster_photos(pool, outsider, None)
+    ranked = sorted(pool, key=lambda p: (rp.base_score(p), p.ts, p.key), reverse=True)
+    assert out[0] == outsider
+    assert out[1:] == [p for p in ranked if p.date != outsider.date]
+    assert rp.poster_photos([*pool, outsider], outsider, None)[0] == outsider
 
 
 # --- face pool -------------------------------------------------------------
@@ -387,3 +378,116 @@ def test_image_size_unreadable_logs_error_class_only(tmp_path: Path) -> None:
     assert {e["error"] for e in logs} == {"UnidentifiedImageError", "FileNotFoundError"}
     assert "secret-name" not in repr(logs)
     assert "missing-file" not in repr(logs)
+
+
+# --- exact hero / cover scores ---------------------------------------------
+# Plain photos (faces=None): base = min(photo_score, 400) / 400, so 40 points = 0.1.
+
+
+def plain(i: int, day: date, score: int = 0, *, w: int = 800, h: int = 800) -> Photo:
+    return photo(i, day, score=score, w=w, h=h)
+
+
+FAR = date(2026, 1, 1)  # more than 10 days from D
+
+
+def test_hero_score_exact_terms() -> None:
+    assert rp._hero_score(plain(1, FAR), None, None) == 0
+    assert rp._hero_score(plain(1, FAR, w=1200, h=800), None, None) == 1.5
+    assert rp._hero_score(
+        plain(1, FAR, w=1200, h=800), None, lambda p: 0.1
+    ) == pytest.approx(0.5)
+    assert rp._hero_score(plain(1, FAR, w=800, h=1200), None, lambda p: 0.1) == 0
+    assert rp._hero_score(plain(1, D), D, None) == 3
+    assert rp._hero_score(plain(1, D + timedelta(days=3)), D, None) == 2
+    assert rp._hero_score(plain(1, D + timedelta(days=10)), D, None) == 1
+    assert rp._hero_score(plain(1, D + timedelta(days=11)), D, None) == 0
+
+
+# photo_score caps base at 1.0, so bonuses above 1 are bracketed against rivals that
+# carry other (separately pinned) terms: favourite +3, landscape +1.5, nearness.
+NEAR1 = D + timedelta(days=10)  # nearness +1
+NEAR2 = D + timedelta(days=3)  # nearness +2
+
+
+def sc(x: float) -> int:
+    """photo_score giving a plain photo the base ``x`` (0 <= x <= 1)."""
+    return round(x * 400)
+
+
+def test_pick_hero_landscape_bonus_is_one_and_a_half() -> None:
+    land = plain(1, FAR, w=1200, h=800)  # 1.5
+    # rival: nearness +1 and base 0.4 / 0.6 -> 1.4 / 1.6
+    assert rp.pick_hero([land, plain(2, NEAR1, sc(0.4))], D) == land
+    assert rp.pick_hero([land, plain(2, NEAR1, sc(0.6))], D) == plain(2, NEAR1, sc(0.6))
+
+
+def test_pick_hero_overlap_factor_is_ten() -> None:
+    land = plain(1, FAR, w=1200, h=800)  # 1.5 - 10 * 0.1 = 0.5
+    f = lambda p: 0.1 if p.key == land.key else 0.0  # noqa: E731
+    assert rp.pick_hero([land, plain(2, NEAR1, sc(0.4))], None, text_overlap=f) == land
+    above = plain(2, NEAR1, sc(0.6))
+    assert rp.pick_hero([land, above], None, text_overlap=f) == above
+
+
+def test_pick_hero_nearness_three() -> None:
+    target = photo(1, D, fav=True, score=0, w=800, h=800)  # 3 + 3 = 6
+    below = photo(
+        2, NEAR1, fav=True, score=sc(0.4), w=1200, h=800
+    )  # 3 + 1 + 1.5 + 0.4 = 5.9
+    above = photo(3, NEAR1, fav=True, score=sc(0.6), w=1200, h=800)  # 6.1
+    assert rp.pick_hero([target, below], D) == target
+    assert rp.pick_hero([target, above], D) == above
+
+
+def test_pick_hero_nearness_two() -> None:
+    target = photo(1, NEAR2, fav=True, score=0, w=800, h=800)  # 3 + 2 = 5
+    below = photo(2, FAR, fav=True, score=sc(0.4), w=1200, h=800)  # 3 + 1.5 + 0.4 = 4.9
+    above = photo(3, FAR, fav=True, score=sc(0.6), w=1200, h=800)  # 5.1
+    assert rp.pick_hero([target, below], D) == target
+    assert rp.pick_hero([target, above], D) == above
+
+
+def test_pick_hero_nearness_one() -> None:
+    target = photo(1, NEAR1, fav=True, score=0, w=800, h=800)  # 3 + 1 = 4
+    below = photo(2, FAR, fav=True, w=1200, h=800, score=0)  # 3 + 1.5 - 10 * 0.06 = 3.9
+    above = photo(3, FAR, fav=True, w=1200, h=800, score=0)  # 3 + 1.5 - 10 * 0.04 = 4.1
+    assert rp.pick_hero([target, below], D, text_overlap=lambda p: 0.06) == target
+    assert (
+        rp.pick_hero(
+            [target, above], D, text_overlap=lambda p: 0.04 if p == above else 0
+        )
+        == above
+    )
+
+
+def test_cover_score_exact_terms() -> None:
+    hero = plain(9, D)
+    assert rp._cover_score(plain(1, FAR), hero) == 0
+    assert rp._cover_score(plain(1, FAR, w=800, h=1200), hero) == 1.5
+    assert rp._cover_score(plain(1, D), hero) == -2
+    assert rp._cover_score(plain(1, D), None) == 0
+    one = photo(1, FAR, score=0, w=None, h=None, faces=face(count=1))
+    two = replace(one, faces=face(count=2))
+    # quality differs by (4 - 1) = 3; the single-face cover bonus adds exactly 1 more
+    assert rp._cover_score(one, hero) - rp._cover_score(two, hero) == pytest.approx(4)
+
+
+def test_pick_cover_portrait_bonus_is_one_and_a_half() -> None:
+    hero = plain(9, D)
+    port = plain(1, FAR, w=800, h=1200)  # 1.5
+    # rival: favourite on the hero's day: 3 - 2 + 0.4 / 0.6 = 1.4 / 1.6
+    below = photo(2, D, fav=True, score=sc(0.4), w=800, h=800)
+    above = photo(3, D, fav=True, score=sc(0.6), w=800, h=800)
+    assert rp.pick_cover([hero, port, below], hero) == port
+    assert rp.pick_cover([hero, port, above], hero) == above
+
+
+def test_pick_cover_same_day_penalty_is_two() -> None:
+    hero = plain(9, D)
+    target = photo(1, D, fav=True, score=0, w=800, h=800)  # 3 - 2 = 1.0
+    below = plain(2, FAR, sc(0.95))  # 0.95: target wins only if the penalty is <= 2.05
+    tie = plain(3, D + timedelta(days=20), sc(1.0))  # 1.0 and newer: wins a tie
+    assert rp.pick_cover([hero, target, below], hero) == target
+    # equal scores, the newer rival wins: a penalty below 2 would make the target win
+    assert rp.pick_cover([hero, target, tie], hero) == tie
