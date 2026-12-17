@@ -7,6 +7,7 @@ import type { RecapCoverVideo, RecapPayload } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
 import { SLIDE_REGISTRY, showDurationMs } from '../slideRegistry';
 import { Cover } from './Cover';
+import { getAnnouncement } from '../../../../design/primitives/announcer';
 import { objectPositionAt } from './kit/objpos';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -16,8 +17,8 @@ const SERVICE = 'hinatazaka46';
 
 interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; onStart?: () => void; nickname?: string; showMs?: number; strict?: boolean }
 
-function renderCover(recap: RecapPayload, opts: Opts = {}) {
-    const slide = (
+function coverElement(recap: RecapPayload, opts: Opts = {}) {
+    return (
         <Cover
             data={slideOf(recap, 'cover')}
             recap={recap}
@@ -31,6 +32,10 @@ function renderCover(recap: RecapPayload, opts: Opts = {}) {
             showMs={opts.showMs ?? showDurationMs(recap.slides, SLIDE_REGISTRY)}
         />
     );
+}
+
+function renderCover(recap: RecapPayload, opts: Opts = {}) {
+    const slide = coverElement(recap, opts);
     return render(opts.strict ? <StrictMode>{slide}</StrictMode> : slide);
 }
 
@@ -236,21 +241,32 @@ describe('Cover', () => {
 });
 
 const VIDEO: RecapCoverVideo = { media_url: '/api/content/media/hinatazaka46/m/v70.mp4', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 } };
-const withVideo = (patch: Partial<{ photo: null }> = {}) => withSlide(recapCase('full_final'), 'cover', { video: VIDEO, ...patch });
+const withVideo = (patch: Partial<{ photo: null }> = {}, video: Partial<RecapCoverVideo> = {}) =>
+    withSlide(recapCase('full_final'), 'cover', { video: { ...VIDEO, ...video }, ...patch });
 const coverVideoLogs = () => vi.mocked(clientLog).mock.calls
     .filter(([e, f]) => e === 'recap_play' && (f as { phase?: string }).phase === 'cover_video').map(([, f]) => (f as { reason: string }).reason);
-/** jsdom's media element keeps no time or size: give one element its own. */
-function fakeClock(el: HTMLVideoElement, size = { w: 1920, h: 1080 }) {
+/** jsdom's media element keeps no time, size or duration: give one element its own. */
+function fakeClock(el: HTMLVideoElement, size = { w: 1920, h: 1080 }, duration = 30) {
     let t = 0;
     Object.defineProperty(el, 'currentTime', { configurable: true, get: () => t, set: (v: number) => { t = v; } });
     Object.defineProperty(el, 'videoWidth', { configurable: true, get: () => size.w });
     Object.defineProperty(el, 'videoHeight', { configurable: true, get: () => size.h });
+    Object.defineProperty(el, 'duration', { configurable: true, get: () => duration });
     return { at: () => t, set: (v: number) => { t = v; } };
 }
 const setVisibility = (state: DocumentVisibilityState) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
     document.dispatchEvent(new Event('visibilitychange'));
 };
+const videoEl = () => screen.getByTestId('cover-video') as HTMLVideoElement;
+/** The clip's first frame played: from here on the autoplaying clip carries its badge. */
+const firstFrame = () => fireEvent.playing(videoEl());
+/** A `play()` that settles when the test says so. */
+function deferredPlay() {
+    let reject: (err: unknown) => void = () => {};
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(() => new Promise<void>((_, r) => { reject = r; }));
+    return { reject: (err: unknown) => reject(err) };
+}
 
 describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
     beforeEach(() => {
@@ -268,7 +284,7 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
 
     it('plays the served clip muted over the photo, which stays as its poster', () => {
         renderCover(recapCase('faces_ready'));   // ⟂R3 Task 7: its cover has a video
-        const video = screen.getByTestId('cover-video') as HTMLVideoElement;
+        const video = videoEl();
         expect(video.muted).toBe(true);
         expect(video).toHaveAttribute('playsinline');
         expect(video).toHaveAttribute('aria-hidden');
@@ -282,7 +298,7 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
 
     it('fades in on its first frame, seeks to start, and loops [start, end)', () => {
         renderCover(withVideo());
-        const video = screen.getByTestId('cover-video') as HTMLVideoElement;
+        const video = videoEl();
         const clock = fakeClock(video);
         expect(video).toHaveClass('opacity-0');
         fireEvent.loadedMetadata(video);
@@ -303,13 +319,66 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
         expect(coverVideoLogs()).toEqual(['playing']);
     });
 
+    it('wraps at exactly end: the window is [start, end), so `end` itself is outside (>=)', () => {
+        renderCover(withVideo());
+        const clock = fakeClock(videoEl());
+        clock.set(5.999);
+        fireEvent.timeUpdate(videoEl());
+        expect(clock.at()).toBe(5.999);
+        clock.set(6);
+        fireEvent.timeUpdate(videoEl());
+        expect(clock.at()).toBe(1.5);
+    });
+
+    it('seeks back to start when it is found well before start (a play() after ended that went to 0)', () => {
+        renderCover(withVideo());
+        const clock = fakeClock(videoEl());
+        clock.set(1.3);   // within a quarter second of start: a seek landing early, left alone
+        fireEvent.timeUpdate(videoEl());
+        expect(clock.at()).toBe(1.3);
+        clock.set(0.5);
+        fireEvent.timeUpdate(videoEl());
+        expect(clock.at()).toBe(1.5);
+    });
+
+    it('on ended it plays again from start when it should run', () => {
+        renderCover(withVideo());
+        const clock = fakeClock(videoEl());
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        clock.set(4);
+        fireEvent.ended(videoEl());
+        expect(clock.at()).toBe(1.5);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refused play() after ended falls back to the photo', async () => {
+        renderCover(withVideo());
+        firstFrame();
+        vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('x', 'NotAllowedError'));
+        fireEvent.ended(videoEl());
+        await act(async () => {});
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(coverVideoLogs()).toEqual(['playing', 'play_rejected']);
+    });
+
+    it('ended while the fan has paused it does not play it', () => {
+        renderCover(withVideo());
+        firstFrame();
+        fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        fireEvent.ended(videoEl());
+        expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    });
+
     it('a clip that fails leaves the photo, drops the badge and is logged once', () => {
         renderCover(withVideo());
-        fireEvent.error(screen.getByTestId('cover-video'));
+        firstFrame();
+        fireEvent.error(videoEl());
         expect(screen.queryByTestId('cover-video')).toBeNull();
         expect(screen.queryByTestId('cover-video-badge')).toBeNull();
         expect(within(screen.getByTestId('cover-photo')).getByTestId('stage-photo')).toBeInTheDocument();
-        expect(coverVideoLogs()).toEqual(['media_error']);
+        expect(coverVideoLogs()).toEqual(['playing', 'media_error']);
     });
 
     it('a refused play() falls back too; an AbortError (a pause won the race) does not', async () => {
@@ -325,10 +394,47 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
         expect(coverVideoLogs()).toEqual(['play_rejected']);
     });
 
-    it('reduced motion and still: no autoplay and no request; the badge offers Play', () => {
+    it('an undecodable clip logs one line: NotSupportedError from play(), then error', async () => {
+        vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('x', 'NotSupportedError'));
+        renderCover(withVideo());
+        await act(async () => {});
+        expect(screen.getByTestId('cover-video')).toBeInTheDocument();   // the error event reports it
+        fireEvent.error(videoEl());
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(coverVideoLogs()).toEqual(['media_error']);
+    });
+
+    it('an error, then a refused play(), logs only the first failure', async () => {
+        const pending = deferredPlay();
+        renderCover(withVideo());
+        fireEvent.error(videoEl());
+        await act(async () => { pending.reject(new DOMException('x', 'NotAllowedError')); });
+        expect(coverVideoLogs()).toEqual(['media_error']);
+    });
+
+    it('autoplay: no badge until the first frame plays; then it stays through a pause and a hidden window', () => {
+        renderCover(withVideo());
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        firstFrame();
+        expect(screen.getByTestId('cover-video-badge')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
+        act(() => setVisibility('hidden'));
+        expect(screen.getByTestId('cover-video-badge')).toBeInTheDocument();
+    });
+
+    it('autoplay: a clip that fails before its first frame never shows a badge', () => {
+        renderCover(withVideo());
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        fireEvent.error(videoEl());
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(within(screen.getByTestId('cover-photo')).getByTestId('stage-photo')).toBeInTheDocument();
+    });
+
+    it('reduced motion and still: no autoplay and no request; the badge offers Play at once', () => {
         for (const opts of [{ reducedMotion: true }, { still: true }]) {
             const { unmount } = renderCover(withVideo(), opts);
             expect(screen.queryByTestId('cover-video')).toBeNull();
+            expect(screen.getByTestId('cover-video-badge')).toBeInTheDocument();
             fireEvent.click(screen.getByRole('button', { name: '播放影片' }));
             expect(screen.getByTestId('cover-video')).toBeInTheDocument();
             expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
@@ -339,16 +445,23 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
     });
 
     it('the badge pauses and plays it again; a paused cover holds it', () => {
-        const { rerender } = renderCover(withVideo());
+        const recap = withVideo();
+        const { rerender } = render(coverElement(recap));
+        firstFrame();
         fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
         expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
         expect(screen.getByRole('button', { name: '播放影片' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: '播放影片' }));
-        expect(coverVideoLogs()).toEqual(['user_pause', 'user_play']);
+        expect(coverVideoLogs()).toEqual(['playing', 'user_pause', 'user_play']);
         vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
-        const recap = withVideo();
-        rerender(<Cover data={slideOf(recap, 'cover')} recap={recap} nickname="ゆき🌙" serviceId={SERVICE} reducedMotion={false} paused still={false} onStart={() => {}} />);
+        rerender(coverElement(recap, { paused: true }));
         expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    });
+
+    it('a paused cover never calls play() at mount', () => {
+        renderCover(withVideo(), { paused: true });
+        expect(screen.getByTestId('cover-video')).toBeInTheDocument();
+        expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     });
 
     it('a hidden window pauses it; showing the window plays it again', () => {
@@ -360,9 +473,86 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
         expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
     });
 
+    it('fan pause, then a hidden and shown window: it stays paused', () => {
+        renderCover(withVideo());
+        firstFrame();
+        fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        act(() => setVisibility('hidden'));
+        act(() => setVisibility('visible'));
+        expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: '播放影片' })).toBeInTheDocument();
+    });
+
+    it('reduced motion turning on mid-visit stops it (no press yet) and is logged once', () => {
+        const recap = withVideo();
+        const { rerender } = render(coverElement(recap));
+        firstFrame();
+        vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+        rerender(coverElement(recap, { reducedMotion: true }));
+        rerender(coverElement(recap, { reducedMotion: true, paused: false }));
+        expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: '播放影片' })).toBeInTheDocument();
+        expect(coverVideoLogs()).toEqual(['playing', 'reduced_motion']);
+    });
+
+    it('a changed clip starts over with a fresh element and fresh state', () => {
+        const recap = withVideo();
+        const { rerender } = render(coverElement(recap));
+        const first = videoEl();
+        firstFrame();
+        expect(first).toHaveClass('opacity-100');
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        rerender(coverElement(withVideo({}, { media_url: '/api/content/media/hinatazaka46/m/v71.mp4' })));
+        const next = videoEl();
+        expect(next).not.toBe(first);
+        expect(next).toHaveClass('opacity-0');
+        expect(next.getAttribute('src')).toBe('/api/content/media/hinatazaka46/m/v71.mp4');
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    });
+
+    it('a window that cannot play gives up quietly: end <= start', () => {
+        renderCover(withVideo({}, { start: 6, end: 6 }));
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+        expect(coverVideoLogs()).toEqual(['bad_window']);
+    });
+
+    it('a window that cannot play gives up quietly: start at or past the clip duration', () => {
+        renderCover(withVideo());
+        fakeClock(videoEl(), { w: 1920, h: 1080 }, 1.5);
+        fireEvent.loadedMetadata(videoEl());
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(coverVideoLogs()).toEqual(['bad_window']);
+    });
+
+    it('a pressed clip that fails hands focus to ▶ and says so once', () => {
+        const before = getAnnouncement().seq;
+        renderCover(withVideo(), { reducedMotion: true });
+        const play = screen.getByRole('button', { name: '播放影片' });
+        play.focus();
+        fireEvent.click(play);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: '暫停影片' }));
+        fireEvent.error(videoEl());
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: '開始回顧' }));
+        expect(getAnnouncement().message).toBe('這段影片無法播放。');
+        expect(getAnnouncement().seq).toBe(before + 1);
+    });
+
+    it('a clip that fails on its own, before any press, stays silent', () => {
+        const before = getAnnouncement().seq;
+        renderCover(withVideo());
+        firstFrame();
+        fireEvent.error(videoEl());
+        expect(getAnnouncement().seq).toBe(before);
+    });
+
     it('leaving the cover releases the clip', () => {
         const { unmount } = renderCover(withVideo());
-        const video = screen.getByTestId('cover-video');
+        const video = videoEl();
         unmount();
         expect(video.hasAttribute('src')).toBe(false);
         expect(HTMLMediaElement.prototype.load).toHaveBeenCalled();
@@ -370,6 +560,7 @@ describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
 
     it('▶ comes before the video button in the tab order', () => {
         renderCover(withVideo());
+        firstFrame();
         const start = screen.getByRole('button', { name: '開始回顧' });
         const pause = screen.getByRole('button', { name: '暫停影片' });
         expect(start.compareDocumentPosition(pause) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

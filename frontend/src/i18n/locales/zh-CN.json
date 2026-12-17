@@ -1319,7 +1319,8 @@
       "filmMonth": "{{month}}月",
       "live": "你收藏的视频",
       "videoPause": "暂停视频",
-      "videoPlay": "播放视频"
+      "videoPlay": "播放视频",
+      "videoUnavailable": "这段视频无法播放。"
     },
     "firstWords": {
       "eyebrow": "序 ・ 第一句",

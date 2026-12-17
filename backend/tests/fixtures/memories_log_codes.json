@@ -287,6 +287,18 @@
     "data_fallback",
     "cover_video"
   ],
+  "recap_play.reason": [
+    "media",
+    "scroll",
+    "playing",
+    "media_error",
+    "play_rejected",
+    "bad_window",
+    "reduced_motion",
+    "still",
+    "user_pause",
+    "user_play"
+  ],
   "recap_poster.phase": [
     "open",
     "skip",

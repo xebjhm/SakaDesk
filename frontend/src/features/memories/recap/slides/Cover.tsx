@@ -4,7 +4,7 @@
  * own: the player draws no bar, Pause or step zones over it, and its ▶ (or Space / →) calls
  * `onStart`. With `cover.video`, `CoverVideo` plays the ★ clip over the photo (see there).
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import { Play } from 'lucide-react';
 import { Trans, useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
@@ -41,6 +41,8 @@ const HerName: React.FC<{ name: string; children?: React.ReactNode }> = ({ name 
 
 export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart, showMs }) => {
     const { t } = useTranslation();
+    // The ▶ takes focus back when the clip's badge goes away under it (`CoverVideo` `onGone`).
+    const startRef = useRef<HTMLButtonElement>(null);
     const calm = reducedMotion || still;
     const motion = (order: number) => heldReveal(calm, paused, order * STEP_MS);
     const { period } = recap;
@@ -98,6 +100,7 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
                 )}
                 <div className={cn('mt-8 flex items-center', action.className)} style={action.style}>
                     <Button
+                        ref={startRef}
                         variant="primary"
                         onClick={onStart}
                         className="pointer-events-auto min-h-0 rounded-pill px-7 py-4 text-stage-16 font-medium [&>span]:gap-3"
@@ -110,7 +113,17 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
             </div>
 
             {/* After the text column, so ▶ stays first in the tab order; drawn later, the clip sits above the photo or panel. */}
-            {data.video && <CoverVideo video={data.video} reducedMotion={reducedMotion} still={still} paused={paused} />}
+            {/* Keyed by the clip: a new clip starts over with a fresh element and state. */}
+            {data.video && (
+                <CoverVideo
+                    key={data.video.media_url}
+                    video={data.video}
+                    reducedMotion={reducedMotion}
+                    still={still}
+                    paused={paused}
+                    onGone={() => startRef.current?.focus()}
+                />
+            )}
 
             {n > 0 && (
                 <ol data-testid="cover-film" className="absolute bottom-[44px] left-[600px] right-[48px] flex gap-2">

@@ -198,6 +198,12 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      As built (R3b): `CoverVideo`; no `loop` attribute (seek back at `end`); fades in with
      `duration-glide` (400 ms, the nearest named duration to .6 s); no autoplay under reduced
      motion or `still`; the badge carries a pause / play button; a failed clip leaves the photo.
+     The badge is `bg-recap-badge`: navy (20, 27, 43) at .70, not the design line's .55, so that
+     white 12 px text keeps 4.5 : 1 on a white photo. It is about 40 px tall, because it carries
+     a 32 px `overlay` button, with padding `4px 4px 4px 12px` (`py-1 pr-1 pl-3`) and an 8 px gap.
+     It shows from the start when calm, otherwise from the clip's first frame. A window that
+     cannot play (`end <= start`, `start` past the duration) leaves the photo quietly; a clip that
+     fails while its badge has focus hands focus to ▶, and after the fan's own press says so.
    - Text column `.tx` padding `92px 64px 0 40px`.
    - Film strip `.film`: absolute left 40, right 48, bottom 44; flex gap 8; each figure `flex 1`,
      `max-width 100`; img aspect `1 / 1.18`, radius 6, small shadow; odd `rotate(-1.2deg)`, even
@@ -220,6 +226,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.cover.live` | `你收藏的影片` (▶ icon) | video shown (R3) |
    | `recap.cover.videoPause` | `暫停影片` (the badge button's name) | the clip is wanted (playing, or held by a hidden window or a paused cover) |
    | `recap.cover.videoPlay` | `播放影片` (the badge button's name) | the fan paused it, or reduced motion / `still` before a press |
+   | `recap.cover.videoUnavailable` | `這段影片無法播放。` (announced politely, not shown) | the clip failed after the fan pressed its button |
    | `recap.cover.filmMonth` | `{{month}}月` | each film figure |
    Line breaks: put `\n` in the string and render with `whitespace-pre-line`; never `<br>` HTML.
 4. **Data.** `year`; `member.name`; `period.start/end/ended/days_subscribed`; `cover.photo`

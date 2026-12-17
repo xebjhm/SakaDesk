@@ -50,6 +50,8 @@ function emitted(): Record<string, string[]> {
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
         'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
+        // The reasons kept as `as const` lists (the hold and the cover clip); other recap_play reasons are free codes.
+        'recap_play.reason': [...RECAP_HOLD_REASONS, ...RECAP_COVER_VIDEO_REASONS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
@@ -74,7 +76,7 @@ describe('memoriesLog codes', () => {
     it('names the cover clip\'s reason by a code (phase cover_video)', () => {
         // A reason is a free code (not in the fixture), but it must still pass the code pattern.
         expect(RECAP_PLAY_PHASES).toContain('cover_video');
-        expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'reduced_motion', 'still', 'user_pause', 'user_play']);
+        expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play']);
         for (const reason of RECAP_COVER_VIDEO_REASONS) expect(CODE.test(reason)).toBe(true);
     });
 
