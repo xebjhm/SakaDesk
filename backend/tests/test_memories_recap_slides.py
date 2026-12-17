@@ -371,7 +371,7 @@ def _map_case(**kw: object) -> rs.SlideInputs:
         4: "今日もありがとう%%%😊",
         5: "まだ起きてる？🌙\n眠れないなぁ\nもう寝るね",
         6: "おやすみ💤",
-        7: "誕生日のお祝いありがとう🎂",
+        7: "誕生日を一緒に過ごせて嬉しい🎂",
         8: "長い手紙を書いたよ✉️",
         9: "日付が変わっちゃった",
     }
@@ -389,7 +389,9 @@ def _map_case(**kw: object) -> rs.SlideInputs:
     yt = YearText(
         day_best={
             date(2026, 3, 15): line("今日もありがとう%%%😊", date(2026, 3, 15), 4),
-            date(2026, 4, 8): line("誕生日のお祝いありがとう🎂", date(2026, 4, 8), 7),
+            date(2026, 4, 8): line(
+                "誕生日を一緒に過ごせて嬉しい🎂", date(2026, 4, 8), 7
+            ),
         },
         letter=Letter(
             key=(MEMBER, 8),
@@ -415,7 +417,7 @@ def _map_case(**kw: object) -> rs.SlideInputs:
 
 
 def test_year_map_full() -> None:
-    out = rs.slide_year_map(_map_case(), date(2026, 5, 5))
+    out = rs.slide_year_map(_map_case(), date(2026, 5, 5), rs.Reserved())
     assert out == {
         "month_from": 3,
         "month_to": 5,
@@ -447,12 +449,23 @@ def test_year_map_full() -> None:
             {
                 "date": "2026-04-08",
                 "kind": "birthday",
-                "quote": "誕生日のお祝いありがとう🎂",
+                "quote": "誕生日を一緒に過ごせて嬉しい🎂",
             },
             {"date": "2026-04-25", "kind": "quiet", "quote": None},
             {"date": "2026-05-05", "kind": "letter", "quote": None, "chars": 320},
         ],
     }
+
+
+def test_year_map_quote_shown_elsewhere_is_dropped() -> None:
+    reserved = rs.Reserved()
+    reserved.take("今日もありがとう%%%😊")
+    out = rs.slide_year_map(_map_case(), None, reserved)
+    quotes = {p["kind"]: p["quote"] for p in out["pins"]}
+    assert quotes["top_day"] is None
+    assert quotes["birthday"] == "誕生日を一緒に過ごせて嬉しい🎂"
+    assert reserved.taken("誕生日を一緒に過ごせて嬉しい🎂")
+    assert reserved.taken("まだ起きてる？🌙\n眠れないなぁ…")
 
 
 def test_year_map_quartiles_follow_sorted_daily_counts() -> None:
@@ -463,16 +476,16 @@ def test_year_map_quartiles_follow_sorted_daily_counts() -> None:
         for k in range(n):
             i += 1
             facts.append(fact(i, day, 10 + k))
-    out = rs.slide_year_map(inputs(facts), None)
+    out = rs.slide_year_map(inputs(facts), None, rs.Reserved())
     assert out["quartiles"] == [1, 2, 5]
-    assert rs.slide_year_map(inputs(), None)["quartiles"] == [0, 0, 0]
+    assert rs.slide_year_map(inputs(), None, rs.Reserved())["quartiles"] == [0, 0, 0]
 
 
 def test_year_map_one_pin_per_date_and_first_when_few() -> None:
     # birthday on the top day: pinned once as top_day; no letter, nothing late
     d = date(2026, 6, 6)
     facts = [fact(1, date(2026, 6, 1)), fact(2, d), fact(3, d)]
-    out = rs.slide_year_map(inputs(facts, birthday=d), None)
+    out = rs.slide_year_map(inputs(facts, birthday=d), None, rs.Reserved())
     assert out["month_to"] == 12  # not ended
     assert out["month_from"] == 6
     assert out["pins"] == [
@@ -487,7 +500,9 @@ def test_year_map_birthday_needs_a_message() -> None:
         fact(2, date(2026, 6, 1)),
         fact(3, date(2026, 6, 1), 3, 0, type_="picture", media="m/a.jpg"),
     ]  # a late picture without text is not the latest message
-    out = rs.slide_year_map(inputs(facts, birthday=date(2026, 6, 9)), None)
+    out = rs.slide_year_map(
+        inputs(facts, birthday=date(2026, 6, 9)), None, rs.Reserved()
+    )
     assert [p["kind"] for p in out["pins"]] == ["top_day"]
 
 
@@ -497,17 +512,19 @@ def _many(n: int) -> list[Fact]:
 
 
 def test_year_map_thousandth_from_a_thousand() -> None:
-    out = rs.slide_year_map(inputs(_many(1000)), None)
+    out = rs.slide_year_map(inputs(_many(1000)), None, rs.Reserved())
     assert out["pins"] == [
         {"date": "2026-01-01", "kind": "top_day", "quote": None, "n": 10},
         {"date": "2026-04-10", "kind": "thousandth", "quote": None},
     ]
-    below = rs.slide_year_map(inputs(_many(999)), None)
+    below = rs.slide_year_map(inputs(_many(999)), None, rs.Reserved())
     assert [p["kind"] for p in below["pins"]] == ["top_day"]
 
 
 def test_year_map_no_thousandth_with_four_pins() -> None:
-    out = rs.slide_year_map(_map_case(), None)  # four pins without the letter
+    out = rs.slide_year_map(
+        _map_case(), None, rs.Reserved()
+    )  # four pins without the letter
     assert len(out["pins"]) == 4
     facts = _many(1000)
     base = _map_case()
@@ -517,7 +534,10 @@ def test_year_map_no_thousandth_with_four_pins() -> None:
         quiet=[date(2026, 3, 3)],
         yt=base.year_text,
     )
-    kinds = [p["kind"] for p in rs.slide_year_map(inp, date(2026, 1, 20))["pins"]]
+    kinds = [
+        p["kind"]
+        for p in rs.slide_year_map(inp, date(2026, 1, 20), rs.Reserved())["pins"]
+    ]
     assert "thousandth" not in kinds
     assert kinds == ["top_day", "letter", "birthday", "quiet"]
 
@@ -777,6 +797,40 @@ def test_you_asks_need_ten_questions_and_pills_two_topics() -> None:
     ]
 
 
+def test_you_asks_topics_top_four() -> None:
+    yt = _asks_yt(20, {"eat": 5, "day": 3})
+    yt.ask_topics = Counter({"eat": 5, "day": 3, "doing": 4, "sleep": 3, "watch": 3})
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None
+    assert out["asks"]["topics"] == [
+        {"key": "eat", "n": 5},
+        {"key": "doing", "n": 4},
+        {"key": "day", "n": 3},
+        {"key": "sleep", "n": 3},
+    ]
+
+
+def test_you_asks_retry_at_forty() -> None:
+    long_qs = [
+        "%%%は今日のお昼ごはんに何を食べたのか教えてほしいな？",
+        "%%%の晩ごはんはもう決まったのかな、すごく気になるよ？",
+    ]
+    examples = [
+        line(q, date(2026, 4 + k, 1), 600 + k, tags=("you", "ask"))
+        for k, q in enumerate(long_qs)
+    ]
+    assert all(26 < heart.display_cols(q) <= 40 for q in long_qs)
+    yt = YearText(
+        ask_total=12,
+        ask_topics=Counter({"eat": 4}),
+        ask_examples={"eat": examples},
+        pronouns=Counter({"きみ": 9}),
+    )
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None
+    assert [b["kind"] for b in out["bubbles"]] == ["ask", "ask"]
+
+
 def test_you_only_name_needs_two() -> None:
     n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
     n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
@@ -870,8 +924,23 @@ def test_reminders_none_below_three_topics() -> None:
 
 
 def _gift_case() -> tuple[list[Fact], dict[int, str], list[Photo]]:
-    def picture(i: int, day: date, hour: int = 12, **kw: object) -> Fact:
-        return fact(i, day, hour, type_="picture", media=f"m/g{i}.jpg", **kw)  # type: ignore[arg-type]
+    def picture(
+        i: int,
+        day: date,
+        hour: int = 12,
+        *,
+        caption: int | None = None,
+        score: int | None = None,
+    ) -> Fact:
+        return fact(
+            i,
+            day,
+            hour,
+            type_="picture",
+            media=f"m/g{i}.jpg",
+            caption=caption,
+            score=score,
+        )
 
     facts = [
         picture(1, date(2026, 3, 5), caption=101),
@@ -984,6 +1053,14 @@ def test_voice_longest_pick_and_night_hidden_under_three() -> None:
     assert out["pick"]["message"]["id"] == 1  # equal lengths: the earliest
 
 
+def test_voice_minutes_round_half_up() -> None:
+    a = [voice(i, date(2026, 2, i), 12, 102) for i in range(1, 6)]  # 510 s
+    b = [voice(i, date(2026, 2, i), 12, 114) for i in range(1, 6)]  # 570 s
+    out_a, out_b = rs.slide_voice(inputs(a)), rs.slide_voice(inputs(b))
+    assert out_a is not None and out_a["minutes"] == 9
+    assert out_b is not None and out_b["minutes"] == 10
+
+
 def test_voice_thresholds() -> None:
     four = [voice(i, date(2026, 2, i), 12, 120) for i in range(1, 5)]
     assert rs.slide_voice(inputs(four)) is None
@@ -1042,6 +1119,46 @@ def test_letter_photo_falls_back_to_month_then_cover() -> None:
     assert a is not None and a["photo"] == pic_json(month)
     assert b is not None and b["photo"] == pic_json(cover)
     assert c is not None and c["photo"] is None
+    # never the hero: a month best that is the hero falls to the cover, a hero
+    # cover to nothing
+    d_ = rs.slide_letter(inp, rs.Reserved(), hero, {5: hero}, cover)
+    e_ = rs.slide_letter(inp, rs.Reserved(), hero, {5: hero}, hero)
+    assert d_ is not None and d_["photo"] == pic_json(cover)
+    assert e_ is not None and e_["photo"] is None
+
+
+def test_letter_photo_prefers_a_face_then_nearness() -> None:
+    d = date(2026, 5, 15)
+    face = FaceInfo(1, (0.0, 0.0, 300.0, 300.0), 0.9, True, None, None)
+    no_face = FaceInfo(0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None)
+    best_plain = pic(1, date(2026, 5, 15), score=400, faces=no_face)
+    with_face = pic(2, date(2026, 5, 24), score=0, faces=face)
+    yt = YearText(letter=_letter(LETTER_TEXT, d))
+    out = rs.slide_letter(
+        inputs(yt=yt, photos=[best_plain, with_face]), rs.Reserved(), None, {}, None
+    )
+    assert out is not None and out["photo"]["message_id"] == 2
+    # without faces: base + nearness; a nearer photo beats a slightly better one
+    same_day = pic(3, d, score=100)  # 0.25 + 3
+    far = pic(4, date(2026, 5, 25), score=300)  # 0.75 + 1
+    out = rs.slide_letter(
+        inputs(yt=yt, photos=[same_day, far]), rs.Reserved(), None, {}, None
+    )
+    assert out is not None and out["photo"]["message_id"] == 3
+
+
+def test_letter_drops_a_highlight_shown_elsewhere() -> None:
+    text = "%%%へ。\n\n" + THE_LINE.text + "\n\nまたあした会おうね"
+    a = text.index(THE_LINE.text)
+    b = text.index("またあした")
+    spans = ((a, a + len(THE_LINE.text)), (b, len(text)))
+    letter = replace(_letter(text, date(2026, 9, 1)), highlights=spans)
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)
+    out = rs.slide_letter(inputs(yt=YearText(letter=letter)), reserved, None, {}, None)
+    assert out is not None
+    assert out["text"] == text  # the letter itself is shown whole
+    assert out["highlights"] == [[b, len(text)]]
 
 
 def test_letter_is_shortened_to_the_limit() -> None:
@@ -1111,7 +1228,7 @@ def test_stars_tiles_photos_first_then_texts() -> None:
         pic(2, d1, score=100, fav=True, hour=10),
         pic(3, d2, score=200, fav=True, hour=9),
     ]
-    out = rs.slide_stars(inputs(facts, texts, photos=pool))
+    out = rs.slide_stars(inputs(facts, texts, photos=pool), rs.Reserved())
     assert out == {
         "total": 6,
         "by_type": {"picture": 3, "text": 2, "voice": 1},
@@ -1137,7 +1254,7 @@ def test_stars_cap_at_six_one_per_day_first() -> None:
         fact(11, days[0], 11, type_="picture", media="m/p11.jpg", fav=True, score=399),
         fact(12, days[1], 12, fav=True),
     ]
-    out = rs.slide_stars(inputs(facts, {12: "ありがとう🌟"}))
+    out = rs.slide_stars(inputs(facts, {12: "ありがとう🌟"}), rs.Reserved())
     assert out is not None
     assert out["total"] == 8
     # five days first (p10 is the best of day 1), then p11; no room for the text
@@ -1145,12 +1262,30 @@ def test_stars_cap_at_six_one_per_day_first() -> None:
     assert out["texts"] == []
 
 
+def test_stars_skip_a_text_shown_elsewhere() -> None:
+    facts = [fact(i, date(2026, 3, i), fav=True) for i in range(1, 6)]
+    texts = {
+        1: THE_LINE.text,
+        2: "雨の日も楽しかった☔",
+        3: "新しい靴を買ったよ👟",
+        4: "おいしいケーキ🍰",
+        5: "またあしたね🌙",
+    }
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)
+    out = rs.slide_stars(inputs(facts, texts), reserved)
+    assert out is not None
+    assert out["total"] == 5 and out["by_type"] == {"text": 5}
+    assert [t["text"] for t in out["texts"]] == [texts[i] for i in (2, 3, 4, 5)]
+    assert reserved.taken(texts[3])
+
+
 def test_stars_hidden_below_five_or_three_tiles() -> None:
     four = [fact(i, date(2026, 3, i), fav=True) for i in range(1, 5)]
     texts = {i: f"メッセージ{i}🌸" for i in range(1, 6)}
-    assert rs.slide_stars(inputs(four, texts)) is None
+    assert rs.slide_stars(inputs(four, texts), rs.Reserved()) is None
     voices = [voice(i, date(2026, 3, i), 12, 30, fav=True) for i in range(1, 6)]
-    assert rs.slide_stars(inputs(voices)) is None
+    assert rs.slide_stars(inputs(voices), rs.Reserved()) is None
 
 
 # --- sentence ---------------------------------------------------------------------------------
@@ -1229,6 +1364,16 @@ def test_poster_phrase_first_and_none_without_sentence_or_photo() -> None:
 # --- build_slides: composition and one line, one place -----------------------------------
 
 
+FULL_LETTER = "%%%へ。\n\n" + THE_LINE.text + "\n\nまたあした会おうね"
+FULL_SPANS = (
+    (
+        FULL_LETTER.index(THE_LINE.text),
+        FULL_LETTER.index(THE_LINE.text) + len(THE_LINE.text),
+    ),
+    (FULL_LETTER.index("またあした"), len(FULL_LETTER)),
+)
+
+
 def _full_case() -> rs.SlideInputs:
     n_a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 3), 501, score=9)
     n_b = line("いつも隣にいてくれてありがとう", date(2026, 4, 4), 502, score=8)
@@ -1261,9 +1406,11 @@ def _full_case() -> rs.SlideInputs:
         name_forms=Counter({"%%%": 30}),
         care_counts=Counter({"umbrella": 4, "water": 4, "warm": 3}),
         care_examples=care,
-        letter=_letter(LETTER_TEXT, date(2026, 9, 1)),
+        letter=replace(_letter(FULL_LETTER, date(2026, 9, 1)), highlights=FULL_SPANS),
+        day_best={THE_LINE.date: THE_LINE},
     )
     facts = [fact(1, date(2026, 3, 1), 8)]
+    facts += [fact(500, THE_LINE.date, 12, fav=True), fact(551, THE_LINE.date, 13)]
     facts += [voice(10 + k, date(2026, 3 + k, 2), 21, 70) for k in range(5)]
     facts += [
         fact(
@@ -1277,7 +1424,12 @@ def _full_case() -> rs.SlideInputs:
         for k in range(4)
     ]
     facts += [fact(30, date(2026, 11, 3), 22, fav=True)]
-    texts = {1: "今年もよろしくね🌸", 30: "★ありがとう"}
+    texts = {
+        1: "今年もよろしくね🌸",
+        30: "★をつけてくれて嬉しい🌟",
+        500: THE_LINE.text,
+        551: "今日はいい日だった",
+    }
     photos = [pic(20 + k, date(2026, 3 + k, 3), fav=True, hour=9) for k in range(4)]
     photos.append(pic(40, date(2026, 5, 5), fav=True))
     return inputs(facts, texts, yt=yt, photos=photos, nick=40, ended=False)
@@ -1305,6 +1457,16 @@ def _her_texts(slides: list[dict]) -> dict[str, set[str]]:
         if s["key"] == "letter" and data["mode"] == "notes":
             for n in data["notes"]:
                 add(n["text"], "letter")
+        if s["key"] == "letter" and data["mode"] == "letter":
+            for a, b in data["highlights"]:
+                add(data["text"][a:b], "letter")
+        if s["key"] == "year_map":
+            for p in data["pins"]:
+                if p["quote"]:
+                    add(p["quote"], "year_map")
+        if s["key"] == "stars":
+            for t in data["texts"]:
+                add(t["text"], "stars")
         if s["key"] == "sentence":
             add(data["sentence"]["text"], "sentence")
     return seen
@@ -1329,12 +1491,18 @@ def test_build_slides_order_and_one_line_one_place() -> None:
     assert keys == [k for k in rs.SLIDE_KEYS if k in keys]
     shown = _her_texts(slides)
     assert all(len(where) == 1 for where in shown.values()), shown
+    assert shown[heart.sig_key(THE_LINE.text)] == {"sentence"}
     by_key = {s["key"]: s["data"] for s in slides}
     assert THE_LINE.text not in [b["text"] for b in by_key["you"]["bubbles"]]
     month_texts = [c["line"]["text"] for c in by_key["months"]["cells"] if c["line"]]
     assert month_texts[0] == "三月の風が気持ちよかった🌸"  # the note's twin is skipped
     assert by_key["sentence"]["photo"]["message_id"] == 40  # on the sentence's day
     assert any(p["kind"] == "letter" for p in by_key["year_map"]["pins"])
+    top = next(p for p in by_key["year_map"]["pins"] if p["kind"] == "top_day")
+    assert (top["date"], top["kind"], top["quote"]) == ("2026-05-05", "top_day", None)
+    assert [t["text"] for t in by_key["stars"]["texts"]] == ["★をつけてくれて嬉しい🌟"]
+    assert by_key["stars"]["total"] == 6
+    assert by_key["letter"]["highlights"] == [list(FULL_SPANS[1])]
     assert poster is not None
     assert poster["photos"][0]["message_id"] == 40
 
@@ -1348,12 +1516,16 @@ def test_build_slides_floor() -> None:
 
 def test_logs_never_carry_her_text_names_or_paths() -> None:
     inp = _full_case()
+    asks = _asks_yt(12, {"eat": 5, "day": 3})
     with capture_logs() as logs:
         rs.build_slides(inp)
+        rs.slide_you(inputs(yt=asks), rs.Reserved())
     yt = inp.year_text
-    texts = [ln.text for ln in yt.notes] + [THE_LINE.text, LETTER_TEXT, MEMBER, PATH]
+    texts = [ln.text for ln in yt.notes] + [THE_LINE.text, FULL_LETTER, MEMBER, PATH]
     texts += [ln.text for lines in yt.month_lines.values() for ln in lines]
-    texts += ["今年もよろしくね🌸", "★ありがとう"]
+    texts += [ln.text for lines in yt.care_examples.values() for ln in lines]
+    texts += [ln.text for lines in asks.ask_examples.values() for ln in lines]
+    texts += ["今年もよろしくね🌸", "★をつけてくれて嬉しい🌟", "今日はいい日だった"]
     assert logs
     for event in logs:
         for value in event.values():

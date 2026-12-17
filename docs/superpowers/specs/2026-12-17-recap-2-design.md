@@ -109,7 +109,7 @@ Hard rejects: fan-question lines (`✉ 📩 💌 Q`), URLs, the room-entry syste
 
 ### 5.4 One line, one place
 
-Slides reserve lines in this order: `sentence` → `you` → `reminders` → `months` → `letter` notes. A later slide skips any candidate that is a near duplicate (bigram overlap ≥ 0.5 of the smaller set, nickname removed) of a reserved line. The previews did not enforce this across `you` and `months` (one member showed the same line twice); 2.0 does.
+Slides reserve lines in this order: `sentence` → `you` → `reminders` → `months` → `letter` notes → `year_map` pin quotes → `stars` texts. A later slide skips any candidate that is a near duplicate (bigram overlap ≥ 0.5 of the smaller set, nickname removed) of a reserved line: a pin quote becomes empty, a ★ text gives way to the next one, and a letter highlight already shown is not marked. Exempt: `first_words` (the year's first message, a fact of chronology), the `only_name` example and the letter's body text, which is always shown whole. The previews did not enforce this across `you` and `months` (one member showed the same line twice); 2.0 does.
 
 ## 6. Faces: is it her, and where is her face
 
