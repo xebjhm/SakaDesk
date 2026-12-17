@@ -1,9 +1,15 @@
-"""Archive of the earliest subscription start per member group.
+"""Archive of the subscription starts per member group.
 
 Stored at ``<service_data_dir>/memories/subscriptions.json`` as
-``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked": "YYYY-MM-DD"}}}``.
+``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked":
+"YYYY-MM-DD", "streaks": [{"start", "seen_from", "seen_to"}]}}}`` (all dates
+``YYYY-MM-DD``).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
+``streaks`` records every streak the app saw: ``start`` is the streak start the
+API reported, ``seen_from`` / ``seen_to`` the first and last day the app saw
+it. A new ``start`` opens a new entry. Files written before ``streaks``
+existed have none; they are upgraded on the next sighting.
 """
 
 import json
@@ -26,7 +32,7 @@ def _path(service_data_dir: Path) -> Path:
     return service_data_dir / "memories" / _FILE_NAME
 
 
-def _read_groups(path: Path) -> dict[str, dict[str, str]]:
+def _read_groups(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         groups = data["groups"]
@@ -60,6 +66,42 @@ def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
     return out
 
 
+def _valid_streak(raw: Any) -> dict[str, str] | None:
+    """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, str] = {}
+    for key in ("start", "seen_from", "seen_to"):
+        value = raw.get(key)
+        if not isinstance(value, str):
+            return None
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return None
+        out[key] = value
+    return out
+
+
+def _stored_streaks(entry: Any) -> list[Any]:
+    streaks = entry.get("streaks") if isinstance(entry, dict) else None
+    return list(streaks) if isinstance(streaks, list) else []
+
+
+def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """Return ``{group_id: [{start, seen_from, seen_to}, ...]}`` sorted by start.
+
+    A missing or unreadable file gives ``{}``; malformed entries are dropped
+    and groups left without a valid entry are omitted.
+    """
+    out: dict[str, list[dict[str, str]]] = {}
+    for gid, entry in _read_groups(_path(service_data_dir)).items():
+        rows = [r for r in map(_valid_streak, _stored_streaks(entry)) if r]
+        if rows:
+            out[str(gid)] = sorted(rows, key=lambda r: r["start"])
+    return out
+
+
 def _parse_start(streak: Any) -> str | None:
     if not isinstance(streak, dict):
         return None
@@ -80,7 +122,12 @@ async def archive_subscription_starts(
     *,
     today: date,
 ) -> int:
-    """Record the earliest subscription start per group; return groups checked.
+    """Record the earliest subscription start and the streak sightings per group.
+
+    Returns the number of groups checked. When the API answers with a streak
+    start, the group's last ``streaks`` entry with that ``start`` gets
+    ``seen_to = today``; otherwise a new entry is appended. The stored
+    ``streaks`` are carried over on every path.
 
     One attempt per group per ``today``: ``last_checked`` is recorded for
     successes, per-group failures and empty answers alike. Never raises:
@@ -95,12 +142,14 @@ async def archive_subscription_starts(
     path = _path(service_data_dir)
     groups = _read_groups(path)
     today_s = today.isoformat()
-    checked = updated = skipped = failed = 0
+    checked = updated = skipped = failed = streaks_added = 0
 
-    def mark(key: str, earliest: Any) -> None:
-        new: dict[str, str] = {"last_checked": today_s}
+    def mark(key: str, earliest: Any, streaks: list[Any]) -> None:
+        new: dict[str, Any] = {"last_checked": today_s}
         if isinstance(earliest, str):
             new["earliest_start"] = earliest
+        if streaks:
+            new["streaks"] = streaks
         groups[key] = new
 
     for gid in group_ids:
@@ -110,6 +159,7 @@ async def archive_subscription_starts(
             skipped += 1
             continue
         previous = entry.get("earliest_start") if isinstance(entry, dict) else None
+        streaks = _stored_streaks(entry)
         try:
             streak = await client.get_subscription_streak(session, gid)
         except RateLimitedError:
@@ -133,18 +183,24 @@ async def archive_subscription_starts(
                 group_id=gid,
                 error_type=type(e).__name__,
             )
-            mark(key, previous)
+            mark(key, previous, streaks)
             continue
         checked += 1
         start = _parse_start(streak)
         if start is None:
             logger.info("subscription_start_missing", group_id=gid)
-            mark(key, previous)
+            mark(key, previous, streaks)
             continue
         earliest = min(start, previous) if isinstance(previous, str) else start
         if earliest != previous:
             updated += 1
-        mark(key, earliest)
+        last = streaks[-1] if streaks else None
+        if isinstance(last, dict) and last.get("start") == start:
+            streaks[-1] = {**last, "seen_to": today_s}
+        else:
+            streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
+            streaks_added += 1
+        mark(key, earliest, streaks)
 
     if skipped:
         logger.info("subscription_start_skipped", reason="checked_today", count=skipped)
@@ -157,6 +213,10 @@ async def archive_subscription_starts(
             )
             return checked
     logger.info(
-        "subscription_starts_archived", checked=checked, updated=updated, failed=failed
+        "subscription_starts_archived",
+        checked=checked,
+        updated=updated,
+        failed=failed,
+        streaks_added=streaks_added,
     )
     return checked

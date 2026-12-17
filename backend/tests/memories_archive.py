@@ -9,7 +9,7 @@ Memories services read them exactly as they read a real archive:
 - ``msg`` -- one ``messages.json`` row (``timestamp`` is the archive's UTC
   ``YYYY-MM-DDTHH:MM:SSZ``);
 - ``write_side_inputs`` -- ``memories/member_profiles.json``,
-  ``memories/subscriptions.json`` and ``sync_metadata.json`` ``server_groups``.
+  ``memories/subscriptions.json`` (``earliest_start`` and/or ``streaks``) and ``sync_metadata.json`` ``server_groups``.
 """
 
 from __future__ import annotations
@@ -97,24 +97,31 @@ def write_side_inputs(
     *,
     birthdays: dict[str, str] | None = None,
     sub_starts: dict[str, str] | None = None,
+    streaks: dict[str, list[dict[str, str]]] | None = None,
     closed_groups: list[str] | None = None,
 ) -> None:
     """Side inputs read by ``index._load_inputs`` (only the ones given are written).
 
     ``birthdays`` maps a normalized name to ``YYYY-MM-DD``; ``sub_starts`` maps
-    a group id to its earliest subscription start; ``closed_groups`` lists
-    group ids whose ``server_groups`` state is ``closed``.
+    a group id to its earliest subscription start; ``streaks`` maps a group id
+    to its recorded ``{start, seen_from, seen_to}`` sightings. Given together,
+    ``sub_starts`` and ``streaks`` share the group entries of one
+    ``subscriptions.json``; given alone, ``streaks`` entries hold only
+    ``streaks``. ``closed_groups`` lists group ids whose ``server_groups``
+    state is ``closed``.
     """
     if birthdays is not None:
         _write_json(
             sdir / "memories" / "member_profiles.json",
             {"updated_at": "2026-11-01T00:00:00+00:00", "birthdays": birthdays},
         )
-    if sub_starts is not None:
-        _write_json(
-            sdir / "memories" / "subscriptions.json",
-            {"groups": {g: {"earliest_start": s} for g, s in sub_starts.items()}},
-        )
+    if sub_starts is not None or streaks is not None:
+        entries: dict[str, dict[str, Any]] = {}
+        for g, s in (sub_starts or {}).items():
+            entries.setdefault(g, {})["earliest_start"] = s
+        for g, rows in (streaks or {}).items():
+            entries.setdefault(g, {})["streaks"] = rows
+        _write_json(sdir / "memories" / "subscriptions.json", {"groups": entries})
     if closed_groups is not None:
         _write_json(
             sdir / "sync_metadata.json",

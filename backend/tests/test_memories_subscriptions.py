@@ -9,8 +9,10 @@ from pysaka import RateLimitedError, SessionExpiredError
 
 from backend.services.memories.subscriptions import (
     archive_subscription_starts,
+    load_streaks,
     load_subscription_starts,
 )
+from backend.tests.memories_archive import write_side_inputs
 
 
 @pytest.mark.asyncio
@@ -103,6 +105,13 @@ async def test_failure_keeps_previous_earliest(tmp_path):
     assert data["groups"]["1"] == {
         "earliest_start": "2024-02-02",
         "last_checked": "2026-11-11",
+        "streaks": [
+            {
+                "start": "2024-02-02",
+                "seen_from": "2026-11-10",
+                "seen_to": "2026-11-10",
+            }
+        ],
     }
 
 
@@ -193,3 +202,171 @@ async def test_file_not_rewritten_when_nothing_checked(tmp_path):
     )
     assert path.read_text(encoding="utf-8") == marker  # untouched
     assert before <= path.stat().st_mtime_ns
+
+
+# --- streak sightings (spec 4.1) ---------------------------------------------
+
+
+def _client(*answers):
+    client = AsyncMock()
+    client.get_subscription_streak = AsyncMock(
+        side_effect=[
+            a if isinstance(a, Exception) or a is None else {"current_start_at_date": a}
+            for a in answers
+        ]
+    )
+    return client
+
+
+def _streak(start, seen_from, seen_to):
+    return {"start": start, "seen_from": seen_from, "seen_to": seen_to}
+
+
+@pytest.mark.asyncio
+async def test_first_sighting_creates_one_streak(tmp_path):
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+        )
+    assert load_streaks(tmp_path) == {
+        "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
+    }
+    (ev,) = [e for e in logs if e["event"] == "subscription_starts_archived"]
+    assert ev["streaks_added"] == 1
+
+
+@pytest.mark.asyncio
+async def test_same_start_on_a_later_day_extends_seen_to_only(tmp_path):
+    client = _client("2025-03-01", "2025-03-01")
+    await archive_subscription_starts(
+        client, None, [34], tmp_path, today=date(2026, 11, 10)
+    )
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            client, None, [34], tmp_path, today=date(2026, 11, 12)
+        )
+    assert load_streaks(tmp_path) == {
+        "34": [_streak("2025-03-01", "2026-11-10", "2026-11-12")]
+    }
+    (ev,) = [e for e in logs if e["event"] == "subscription_starts_archived"]
+    assert ev["streaks_added"] == 0
+
+
+@pytest.mark.asyncio
+async def test_new_start_appends_and_earliest_stays_the_minimum(tmp_path):
+    client = _client("2025-03-01", "2026-09-01")
+    await archive_subscription_starts(
+        client, None, [34], tmp_path, today=date(2026, 8, 1)
+    )
+    await archive_subscription_starts(
+        client, None, [34], tmp_path, today=date(2026, 11, 10)
+    )
+    assert load_streaks(tmp_path) == {
+        "34": [
+            _streak("2025-03-01", "2026-08-01", "2026-08-01"),
+            _streak("2026-09-01", "2026-11-10", "2026-11-10"),
+        ]
+    }
+    assert load_subscription_starts(tmp_path) == {"34": "2025-03-01"}
+
+
+@pytest.mark.asyncio
+async def test_failure_and_missing_answer_keep_the_streaks(tmp_path):
+    await archive_subscription_starts(
+        _client("2025-03-01"), None, [1], tmp_path, today=date(2026, 11, 10)
+    )
+    await archive_subscription_starts(
+        _client(RuntimeError("x")), None, [1], tmp_path, today=date(2026, 11, 11)
+    )
+    expected = {"1": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]}
+    assert load_streaks(tmp_path) == expected
+    await archive_subscription_starts(
+        _client(None), None, [1], tmp_path, today=date(2026, 11, 12)
+    )
+    assert load_streaks(tmp_path) == expected
+    assert load_subscription_starts(tmp_path) == {"1": "2025-03-01"}
+
+
+@pytest.mark.asyncio
+async def test_file_from_0_4_x_reads_empty_and_upgrades_on_next_sighting(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps(
+            {
+                "groups": {
+                    "34": {"earliest_start": "2025-03-01", "last_checked": "2026-11-09"}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_streaks(tmp_path) == {}
+    await archive_subscription_starts(
+        _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+    )
+    assert load_streaks(tmp_path) == {
+        "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
+    }
+    assert load_subscription_starts(tmp_path) == {"34": "2025-03-01"}
+
+
+@pytest.mark.asyncio
+async def test_malformed_stored_streaks_are_replaced_not_crashed_on(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps(
+            {"groups": {"34": {"last_checked": "2026-11-09", "streaks": "oops"}}}
+        ),
+        encoding="utf-8",
+    )
+    await archive_subscription_starts(
+        _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+    )
+    assert load_streaks(tmp_path) == {
+        "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
+    }
+
+
+def test_load_streaks_missing_or_unreadable_file_is_empty(tmp_path):
+    assert load_streaks(tmp_path) == {}
+    (tmp_path / "memories").mkdir()
+    (tmp_path / "memories" / "subscriptions.json").write_text("{bad", encoding="utf-8")
+    assert load_streaks(tmp_path) == {}
+
+
+def test_load_streaks_drops_malformed_entries_and_sorts(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    good_late = _streak("2026-05-01", "2026-05-02", "2026-06-01")
+    good_early = _streak("2025-03-01", "2025-03-02", "2025-04-01")
+    groups = {
+        "1": {
+            "streaks": [
+                good_late,
+                "not a dict",
+                {"start": "2026-01-01", "seen_from": "2026-01-01"},
+                _streak("2026-13-45", "2026-01-01", "2026-01-02"),
+                _streak("2026-01-01", "bad", "2026-01-02"),
+                _streak("2026-01-01", "2026-01-01", 5),
+                good_early,
+            ]
+        },
+        "2": {"earliest_start": "2025-01-01"},
+        "3": {"streaks": "oops"},
+        "4": "not a dict",
+    }
+    path.write_text(json.dumps({"groups": groups}), encoding="utf-8")
+    assert load_streaks(tmp_path) == {"1": [good_early, good_late]}
+    assert load_subscription_starts(tmp_path) == {"2": "2025-01-01"}
+
+
+def test_write_side_inputs_streaks_with_and_without_sub_starts(tmp_path):
+    rows = [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
+    write_side_inputs(tmp_path, sub_starts={"1": "2025-03-01"}, streaks={"1": rows})
+    assert load_subscription_starts(tmp_path) == {"1": "2025-03-01"}
+    assert load_streaks(tmp_path) == {"1": rows}
+    write_side_inputs(tmp_path, streaks={"2": rows})
+    assert load_subscription_starts(tmp_path) == {}
+    assert load_streaks(tmp_path) == {"2": rows}
