@@ -13,7 +13,7 @@ describe('memories keepsake tokens', () => {
         expect(steps[1]).toBeLessThan(steps[2]);
     });
 
-    it('makes the strongest step full sepia (the recap S08 older card)', () => {
+    it('makes the strongest step full sepia', () => {
         expect(memories.sepia[3]).toBe('1');
     });
 

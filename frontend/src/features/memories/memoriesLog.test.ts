@@ -6,7 +6,7 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_SHARE_PHASES,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES,
     RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
@@ -49,7 +49,6 @@ function emitted(): Record<string, string[]> {
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
-        'recap_share.phase': [...RECAP_SHARE_PHASES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],

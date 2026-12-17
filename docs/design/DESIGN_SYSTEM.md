@@ -384,8 +384,8 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   celebration numbers, year-recap slide titles).
   The year recap (`features/memories/recap/slides/common.tsx`) has three type roles: the slide
   title (`Headline`: `font-display text-heading font-semibold`, UI language, never `lang="ja"`),
-  her quoted words (`Quote`: `font-display` marked `lang="ja"`) and the app's narration
-  (`Narration`: `font-sans text-small`, so it never reads as her words). The year poster (`recap/PosterView.tsx`) keeps the same roles; its polaroid caption uses `font-display` (there is no handwritten face in the stack). The share export (`recap/share/ShareRenderer.ts`) draws on a canvas with the same roles: the UI language's display serif for headings and numbers, the Japanese serif (`fontFamily.reading`) for her words, the sans for narration; it loads them with `document.fonts.load` (with a timeout, else system fonts) and reads every colour from the token CSS variables. The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) plays through the same story player with the same roles: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
+  her words (serif, marked `lang="ja"`) and the app's narration
+  (`Narration` in `features/memories/shared/typeRoles.tsx`: `font-sans text-small`, so it never reads as her words). The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) plays through the same story player with the same roles: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
   only; post bodies stay in the sans.
 - **Per UI language** (`design/fonts.ts`, `fontStacks`): the UI language picks
   the glyph set. Every face is self-hosted from the `@fontsource-variable/*`
@@ -565,11 +565,8 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   `animate-progress-indeterminate` 1.4 s (the indeterminate `ProgressBar` segment; a static
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
-  (`animate-star-fall` 600 ms, `animate-fan-in` 500 ms, `animate-petal-fall` 1.6 s and the
-  long letter's `animate-letter-scroll` 6 s, all on the `ease-standard` curve; the letter scroll
-  reads its distance from `--letter-scroll`;
-  every recap slide's motion (reveals, star fall, photo fan, petals, letter scroll) holds while the player is paused through
-  `animation-play-state`), and the blog feed's
+  (`animate-fan-in` 500 ms on the `ease-standard` curve; every recap slide's motion holds while
+  the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
   timeline rail's zoom; see "The blog feed"). All stop or become static with reduced motion
@@ -781,7 +778,7 @@ Which primitive for which wait:
 | Media playback (video, voice, radio) | `useMediaPlayback` buffering: a `Spinner` on the play control, never a lit "playing" state before sound |
 | Small write (favourite, setting, cover, capsule) | Optimistic UI plus a row `Spinner` after `useDelayedLoading`; revert plus a quiet error |
 | Button-triggered job under about 10 s (login, export PNG, pull) | `Button loading`, with Cancel kept enabled |
-| An action that needs data still loading (the recap share export before its photos) | the button blocked with a `disabledReason` that names the wait (「写真を準備中…」), the same words in a visible `text-small text-secondary` status line beside it from `reveal` (the slow and very-slow copy from 3 s and 10 s, plus a ghost Cancel from 10 s that stops the wait and opens the action without the data, saying so); a cover `Skeleton` plus a revealed `Spinner` over the preview; a per-surface timeout that opens the action without the data and says so in a `text-small text-secondary` status line |
+| An action that needs data still loading (an export before its photos) | the button blocked with a `disabledReason` that names the wait (e.g. 「写真を準備中…」), the same words in a visible `text-small text-secondary` status line beside it from `reveal` (the slow and very-slow copy from 3 s and 10 s, plus a ghost Cancel from 10 s that stops the wait and opens the action without the data, saying so); a cover `Skeleton` plus a revealed `Spinner` over the preview; a per-surface timeout that opens the action without the data and says so in a `text-small text-secondary` status line |
 | Long job (sync, export, upgrade, index build, transcription) | `ProgressBar` (indeterminate until a total is known), phase copy, Cancel |
 | Background work the user did not trigger (hub refresh, search index, blog backup) | `StatusBlock variant="inline"`, never blocking |
 
@@ -1020,9 +1017,7 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
 
 - **Sepia by age.** `sepiaClass(year)` (`features/memories/shared/sepia.ts`) gives a keepsake
   from this year no filter, last year `sepia-memories-1`, two years ago `sepia-memories-2` and
-  three or more years ago `sepia-memories-3` (full sepia). Years are counted in JST. The year
-  recap's 去年の、同じ日 slide (S08, drawn by `ThenNowPair`) is not age-graded:
-  its older card always uses `sepia-memories-3`, the approved full-sepia look. Apply it to the photo or card, never to text
+  three or more years ago `sepia-memories-3` (full sepia). Years are counted in JST. Apply it to the photo or card, never to text
   you need to read at full contrast. `sepiaClass` returns literal class names from a lookup, so
   Tailwind sees them; never build a `sepia-memories-${n}` name at runtime.
 - **Foil only for special cards.** `bg-memories-foil` marks a binder card the catalogue flags as
@@ -1180,8 +1175,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `sepiaClass`), and between them an arrow over the time apart (「1 年 8 天」, `font-display
   text-small text-secondary`, never 0; the voice row adds 「長了 N 秒」 in `text-caption`), under a panel header with the serif title and, on the right (wrapping below when narrow), a
   `text-small text-secondary` subtitle with the whole span. A side opens her day (`MemberDayDialog`). No motion beyond the
-  shared lift on hover (`motion-reduce:` none). `ThenNowPair` is now only the recap's S08 pair (its
-  stacked slide cards, the older one in full sepia, the shared keyword as a `<mark>`).
+  shared lift on hover (`motion-reduce:` none). `ThenNowPair` (stacked cards, the older one in
+  full sepia, a shared keyword as a `<mark>`) has no caller since the recap 1.0 slides were removed.
 - **歷年同一天** (`features/memories/day/YearLanes.tsx`, `yearLanesLayout.ts`): the day view's third mode
   `Pill`. A sticky `w-12` hour axis (`text-caption tabular-nums text-muted`; `z-30`, above the `z-20` year headers, its top cell sticky too so the corner stays fixed both ways) beside one `w-56` column
   per year (a sticky serif year over its date with the weekday and its message count), each a `bg-sunken` lane holding the

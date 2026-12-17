@@ -339,20 +339,19 @@ describe('Memories anniversary wording per locale', () => {
 });
 
 describe('Memories score-picked slots make no claim about her feelings', () => {
-    // The timeline's `top` and the recap's best photo are the app's highest-scored picks.
-    const WANT: Record<keyof typeof locales, [string, string]> = {
-        ja: ['この月の一通', '今年の、この一枚。'],
-        en: ["This month's message", 'One picture from this year.'],
-        'zh-TW': ['這個月的一則', '今年的這一張。'],
-        'zh-CN': ['这个月的一条', '今年的这一张。'],
-        yue: ['呢個月嘅一則', '今年嘅呢一張。'],
+    // The timeline's `top` is the app's highest-scored pick.
+    const WANT: Record<keyof typeof locales, string> = {
+        ja: 'この月の一通',
+        en: "This month's message",
+        'zh-TW': '這個月的一則',
+        'zh-CN': '这个月的一条',
+        yue: '呢個月嘅一則',
     };
     const at = (data: unknown, key: string): unknown =>
         key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], data);
 
-    it.each(Object.entries(WANT))('%s uses the neutral copy', (code, [top, photo]) => {
+    it.each(Object.entries(WANT))('%s uses the neutral copy', (code, top) => {
         const data = locales[code as keyof typeof locales];
         expect(at(data, 'memories.timeline.top')).toBe(top);
-        expect(at(data, 'recap.s05.bestPhoto')).toBe(photo);
     });
 });

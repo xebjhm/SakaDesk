@@ -1,28 +1,27 @@
 /**
- * Cross-layer contract: real backend payloads against the TS types in `api.ts`.
+ * Cross-layer contract: real backend payloads (v7) against the TS types in `api.ts`.
  *
- * `__fixtures__/contract/recap_payloads.json` is written by the backend test
- * `test_contract_fixture_for_the_frontend` (`backend/tests/test_memories_recap.py`) from real
- * `build_member_recap` / `build_members_overview` / `recap_years` output, so a payload change
- * on either side fails here or there.
+ * `__fixtures__/contract/recap_v7.json` is written by the backend test
+ * `test_contract_fixture_v7` (`backend/tests/test_memories_recap.py`) from real
+ * `build_member_recap` / `build_members_overview` / `recap_years` output on synthetic archives,
+ * so a payload change on either side fails here or there.
  *
  * Each shape below is typed `satisfies Shape<T>`, so `tsc` fails when a TS type gains or loses
  * a field the validator does not list; at run time every object must carry exactly the listed
- * keys (optional ones may be absent) with the listed types and nullness.
+ * keys with the listed types and nullness. Mode- and kind-specific fields are unions in the
+ * types, so each variant has its own exact shape here.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
-import i18n from '../../../i18n';
-import fixture from './__fixtures__/contract/recap_payloads.json';
+import { describe, it, expect } from 'vitest';
+import fixture from './__fixtures__/contract/recap_v7.json';
 import type {
-    RecapClip, RecapMemberBlock, RecapMessage, RecapOverview, RecapOverviewMember, RecapPayload, RecapPoster,
-    RecapSlideKey, RecapStub, RecapTranscriptSegment, RecapYears, S01FirstData, S02NameData, S03ClockData,
-    S04GreetingsData, S05PhotosData, S06VoiceData, S07LetterData, S08EchoData, S09SpecialData, S10YouData,
-    S11DaisukiData, S12SentenceData, S13OyasumiData,
+    CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
+    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapSentence, RecapSlideKey, RecapYears,
+    RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
-import { buildShareModel, defaultShareOptions, MAX_SENTENCES, splitSentences } from './share/shareModel';
+import { SLIDE_KEYS } from './slideRegistry';
 
 type Check = (value: unknown, path: string, errors: string[]) => void;
-/** One check per key of `T`, optional keys included (they may be absent from the JSON). */
+/** One check per key of `T`. */
 type Shape<T> = { [K in keyof Required<T>]: Check };
 
 const fail = (errors: string[], path: string, what: string, value: unknown) =>
@@ -36,13 +35,24 @@ const utc: Check = (v, p, e) => {
     if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v)) fail(e, p, 'UTC ISO timestamp', v);
 };
 const day: Check = (v, p, e) => { if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(e, p, 'YYYY-MM-DD', v); };
+const clock: Check = (v, p, e) => { if (typeof v !== 'string' || !/^\d{2}:\d{2}$/.test(v)) fail(e, p, 'HH:MM', v); };
 const oneOf = (...allowed: readonly unknown[]): Check => (v, p, e) => {
     if (!allowed.includes(v)) fail(e, p, `one of ${JSON.stringify(allowed)}`, v);
 };
 const nullable = (check: Check): Check => (v, p, e) => { if (v !== null) check(v, p, e); };
-const arrayOf = (check: Check): Check => (v, p, e) => {
+const isNull: Check = (v, p, e) => { if (v !== null) fail(e, p, 'null', v); };
+const arrayOf = (check: Check, length?: number): Check => (v, p, e) => {
     if (!Array.isArray(v)) return fail(e, p, 'array', v);
+    if (length !== undefined && v.length !== length) fail(e, p, `${length} items`, v.length);
     v.forEach((item, i) => check(item, `${p}[${i}]`, e));
+};
+/** A map from a key matching `key` to values passing `check`. */
+const recordOf = (key: Check, check: Check): Check => (v, p, e) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(e, p, 'object', v);
+    for (const [k, x] of Object.entries(v)) {
+        key(k, `${p} key`, e);
+        check(x, `${p}.${k}`, e);
+    }
 };
 function obj<T>(shape: Shape<T>, optional: readonly (keyof T)[] = []): Check {
     return (v, p, e) => {
@@ -60,114 +70,165 @@ function obj<T>(shape: Shape<T>, optional: readonly (keyof T)[] = []): Check {
         }
     };
 }
+/** Picks the variant's check by the value of its tag field. */
+const tagged = (tag: string, variants: Record<string, Check>): Check => (v, p, e) => {
+    const value = (v as Record<string, unknown> | null)?.[tag];
+    const check = typeof value === 'string' ? variants[value] : undefined;
+    if (!check) return fail(e, `${p}.${tag}`, `one of ${JSON.stringify(Object.keys(variants))}`, value);
+    check(v, p, e);
+};
 
 const MESSAGE_TYPES = ['text', 'picture', 'video', 'voice'] as const;
-const messageShape = {
-    id: int, ts: utc, type: oneOf(...MESSAGE_TYPES), text: nullable(str), media_url: nullable(str),
-    caption: nullable(str), avatar_url: nullable(str), member_path: nullable(str),
-} satisfies Shape<RecapMessage>;
-const message = obj<RecapMessage>(messageShape);
+const TIERS = ['full', 'standard', 'short', 'none'] as const;
+const PHASES = ['partial', 'final'] as const;
 
-const member = obj<RecapMemberBlock>({
-    id: str, name: str, avatar_url: nullable(str), graduated: bool, subscription_start: nullable(day),
-    years_together: nullable(int),
-} satisfies Shape<RecapMemberBlock>);
+const member = obj<RecapPayload['member']>({
+    id: str, name: str, avatar_url: nullable(str), graduated: bool,
+} satisfies Shape<RecapPayload['member']>);
 
-const stub = obj<RecapStub>({
-    kind: oneOf('birthday', 'christmas', 'newyear', 'anniversary'), message: nullable(message),
-    seconds_after_midnight: nullable(int), sealed: bool,
-} satisfies Shape<RecapStub>);
+const period = obj<RecapPeriod>({
+    start: day, end: day, ended: bool, days_subscribed: int, days_with_messages: int, messages: int,
+} satisfies Shape<RecapPeriod>);
 
-const sentence = obj<S12SentenceData>({
-    sentence: str, message_id: int, member_path: nullable(str), ts: utc, photo_url: nullable(str),
-} satisfies Shape<S12SentenceData>);
+const photo = obj<RecapPhoto>({
+    message_id: int, member_path: str, media_url: str, date: day, w: nullable(int), h: nullable(int),
+    face: nullable(obj<NonNullable<RecapPhoto['face']>>({ x: num, y: num, w: num, h: num })),
+    is_her: nullable(bool), favorited: bool,
+} satisfies Shape<RecapPhoto>);
 
-const segment = obj<RecapTranscriptSegment>({ start: num, end: num, text: str } satisfies Shape<RecapTranscriptSegment>);
-const clip = obj<RecapClip>({
-    message, start: num, end: num, transcript_segments: nullable(arrayOf(segment)),
-} satisfies Shape<RecapClip>);
+const sentence = obj<RecapSentence>({
+    text: str, date: day, message_id: int, member_path: str, favorited: bool,
+} satisfies Shape<RecapSentence>);
+const phrase = obj<RecapPhrase>({
+    text: str, date: isNull, message_id: isNull, member_path: isNull, favorited: oneOf(false),
+} satisfies Shape<RecapPhrase>);
+/** A poster sentence is either one of her lines or (phrase mode) her signature phrase. */
+const sentenceOrPhrase: Check = (v, p, e) =>
+    ((v as { message_id?: unknown } | null)?.message_id === null ? phrase : sentence)(v, p, e);
+const dated = obj<{ text: string; date: string }>({ text: str, date: day });
 
-type S10Open = Extract<S10YouData, { invite: false }>;
-type FirstFavorite = NonNullable<S10Open['first_favorite']>;
-const s10Open = obj<S10Open>({
-    invite: oneOf(false), favorites_count: nullable(int),
-    first_favorite: nullable(obj<FirstFavorite>({ ...messageShape, favorited_at: nullable(utc) } satisfies Shape<FirstFavorite>)),
-    letters_count: nullable(int),
-    letters: arrayOf(obj<S10Open['letters'][number]>({ date: day, first_line: str })),
-} satisfies Shape<S10Open>);
-const s10Invite = obj<Extract<S10YouData, { invite: true }>>({ invite: oneOf(true) });
+type Pin<K extends YearMapPin['kind']> = Extract<YearMapPin, { kind: K }>;
+const pin = tagged('kind', {
+    top_day: obj<Pin<'top_day'>>({ date: day, kind: str, quote: nullable(str), n: int } satisfies Shape<Pin<'top_day'>>),
+    latest: obj<Pin<'latest'>>({ date: day, kind: str, quote: nullable(str), time: clock } satisfies Shape<Pin<'latest'>>),
+    letter: obj<Pin<'letter'>>({ date: day, kind: str, quote: isNull, chars: int } satisfies Shape<Pin<'letter'>>),
+    thousandth: obj<Pin<'thousandth'>>({ date: day, kind: str, quote: nullable(str) } satisfies Shape<Pin<'thousandth'>>),
+    birthday: obj<Pin<'birthday'>>({ date: day, kind: str, quote: nullable(str) } satisfies Shape<Pin<'birthday'>>),
+    quiet: obj<Pin<'quiet'>>({ date: day, kind: str, quote: isNull } satisfies Shape<Pin<'quiet'>>),
+    first: obj<Pin<'first'>>({ date: day, kind: str, quote: isNull } satisfies Shape<Pin<'first'>>),
+});
+
+const bubble = tagged('kind', {
+    form: obj<Extract<YouBubble, { kind: 'form' }>>({ text: str, date: day, kind: str, form: str }),
+    ask: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull }),
+    note: obj<Extract<YouBubble, { kind: 'ask' | 'note' }>>({ text: str, date: day, kind: str, form: isNull }),
+});
+const ASK_TOPICS = ['eat', 'day', 'doing', 'sleep', 'watch', 'like'] as const;
+const CARE_TOPICS = ['umbrella', 'warm', 'water', 'sleep', 'easy', 'monday', 'side', 'health'] as const;
+const youCommon = {
+    forms: arrayOf(str), form_counts: arrayOf(int), nickname_count: int, you_sentences: int,
+    asks: nullable(obj<NonNullable<YouData['asks']>>({
+        n: int,
+        topics: arrayOf(obj<NonNullable<YouData['asks']>['topics'][number]>({ key: oneOf(...ASK_TOPICS), n: int })),
+    })),
+    only_name: nullable(obj<NonNullable<YouData['only_name']>>({ n: int, text: nullable(str), date: nullable(day) })),
+    bubbles: arrayOf(bubble),
+};
+type YouShift = Extract<YouData, { mode: 'shift' }>;
+type YouPlain = Exclude<YouData, { mode: 'shift' }>;
+const youPlain = obj<YouPlain>({ mode: str, ...youCommon } satisfies Shape<YouPlain>);
+const you = tagged('mode', {
+    nickname: youPlain, pronoun: youPlain, two: youPlain,
+    shift: obj<YouShift>({ mode: str, shift_month: int, ...youCommon } satisfies Shape<YouShift>),
+});
+
+type LetterMode<M extends LetterData['mode']> = Extract<LetterData, { mode: M }>;
+type SentenceMode<M extends SentenceData['mode']> = Extract<SentenceData, { mode: M }>;
 
 const SLIDE_DATA: Record<RecapSlideKey, Check> = {
-    s01_first: obj<S01FirstData>({
-        message: nullable(message), joined_this_year: bool, new_year_midnight: bool,
-    } satisfies Shape<S01FirstData>),
-    s02_name: obj<S02NameData>({
-        mode: oneOf('nickname', 'daisuki'), count: int, first: nullable(message), last: nullable(message),
-        fragments: arrayOf(str), single: bool,
-    } satisfies Shape<S02NameData>),
-    s03_clock: obj<S03ClockData>({
-        stars: arrayOf(obj<S03ClockData['stars'][number]>({ h: int, m: int, type: oneOf(...MESSAGE_TYPES) })),
-        peak_hour: int, representative: nullable(message),
-        band: oneOf('night', 'noon', 'morning'),
-    } satisfies Shape<S03ClockData>, ['band']),
-    s04_greetings: obj<S04GreetingsData>({
-        first_ohayo: nullable(message), latest_oyasumi: nullable(message), oyasumi_count: nullable(int),
-        distinct_days: nullable(int), variant: oneOf('oyasumi', 'arigato', 'otsukare'),
-    } satisfies Shape<S04GreetingsData>),
-    s05_photos: obj<S05PhotosData>({
-        burst: arrayOf(message), burst_caption: nullable(str), wall: arrayOf(nullable(str)), mostly_bursts: bool,
-        best_photo: nullable(message),
-    } satisfies Shape<S05PhotosData>, ['wall', 'best_photo']),
-    s06_voice: obj<S06VoiceData>({ clips: arrayOf(clip), voice_count: nullable(int) } satisfies Shape<S06VoiceData>),
-    s07_letter: obj<S07LetterData>({
-        message: nullable(message), char_count: int, photo_url: nullable(str),
-    } satisfies Shape<S07LetterData>),
-    s08_echo: obj<S08EchoData>({
-        then: nullable(message), now: nullable(message), shared_keyword: nullable(str), years_apart: nullable(int),
-        mode: oneOf('echo', 'first_week'),
-    } satisfies Shape<S08EchoData>),
-    s09_special: obj<S09SpecialData>({ stubs: arrayOf(stub) } satisfies Shape<S09SpecialData>),
-    s10_you: (v, p, e) => ((v as { invite?: unknown } | null)?.invite === true ? s10Invite : s10Open)(v, p, e),
-    s11_daisuki: obj<S11DaisukiData>({
-        petals: arrayOf(obj<S11DaisukiData['petals'][number]>({ text: str, date: day })),
-        final: nullable(message), variant: nullable(oneOf('joy')),
-    } satisfies Shape<S11DaisukiData>),
-    s12_sentence: sentence,
-    s13_oyasumi: obj<S13OyasumiData>({ message: nullable(message), final: bool, graduated: bool } satisfies Shape<S13OyasumiData>),
+    cover: obj<CoverData>({
+        photo: nullable(photo),
+        video: nullable(obj<NonNullable<CoverData['video']>>({
+            media_url: str, start: num, end: num,
+            focus: obj<NonNullable<CoverData['video']>['focus']>({ x: num, y: num }),
+        })),
+        film: arrayOf(obj<CoverData['film'][number]>({ month: int, photo })),
+    } satisfies Shape<CoverData>),
+    first_words: obj<FirstWordsData>({
+        text: str, date: day, time: clock, new_year: bool, count_from: int,
+    } satisfies Shape<FirstWordsData>),
+    her_day: obj<HerDayData>({
+        hours: arrayOf(int, 24), peak_hour: int, first_median_min: nullable(int), last_median_min: nullable(int),
+        ohayo_days: nullable(int), oyasumi_days: nullable(int), mata_ashita_days: nullable(int),
+        phrases: arrayOf(obj<HerDayData['phrases'][number]>({ text: str, count: int, hour: int })),
+    } satisfies Shape<HerDayData>),
+    year_map: obj<YearMapData>({
+        month_from: int, month_to: int, counts: recordOf(day, int), quartiles: arrayOf(int, 3),
+        off: arrayOf(day), star_days: arrayOf(day), pins: arrayOf(pin),
+    } satisfies Shape<YearMapData>),
+    months: obj<MonthsData>({
+        cells: arrayOf(obj<MonthsData['cells'][number]>({ month: int, photo: nullable(photo), line: nullable(sentence) })),
+    } satisfies Shape<MonthsData>),
+    you,
+    reminders: obj<RemindersData>({
+        cards: arrayOf(obj<RemindersData['cards'][number]>({ topic: oneOf(...CARE_TOPICS), n: int, text: str, date: day })),
+    } satisfies Shape<RemindersData>),
+    for_you: obj<ForYouData>({
+        items: arrayOf(obj<ForYouData['items'][number]>({ photo, caption: str, date: day })), total: int,
+    } satisfies Shape<ForYouData>),
+    voice: obj<VoiceData>({
+        count: int, minutes: int, night_count: nullable(int),
+        longest: obj<VoiceData['longest']>({ date: day, time: clock, seconds: int }),
+        pick: obj<VoiceData['pick']>({
+            message_id: int, member_path: str, media_url: str, date: day, time: clock, seconds: int,
+            why: oneOf('star', 'longest'),
+        }),
+    } satisfies Shape<VoiceData>),
+    letter: tagged('mode', {
+        letter: obj<LetterMode<'letter'>>({
+            mode: str, text: str, date: day, chars: int, highlights: arrayOf(arrayOf(int, 2)), favorited: bool,
+            photo: nullable(photo),
+        } satisfies Shape<LetterMode<'letter'>>),
+        notes: obj<LetterMode<'notes'>>({ mode: str, notes: arrayOf(dated) } satisfies Shape<LetterMode<'notes'>>),
+    }),
+    stars: obj<StarsData>({
+        total: int, by_type: recordOf(oneOf(...MESSAGE_TYPES), int), photos: arrayOf(photo), texts: arrayOf(dated),
+    } satisfies Shape<StarsData>),
+    sentence: tagged('mode', {
+        sentence: obj<SentenceMode<'sentence'>>({
+            mode: str, sentence, photo, chosen_by_fan: bool,
+        } satisfies Shape<SentenceMode<'sentence'>>),
+        phrase: obj<SentenceMode<'phrase'>>({
+            mode: str, sentence: phrase, phrase_count: int, photo, chosen_by_fan: bool,
+        } satisfies Shape<SentenceMode<'phrase'>>),
+    }),
 };
-const SLIDE_KEYS = Object.keys(SLIDE_DATA) as RecapSlideKey[];
 
 const slide: Check = (v, p, e) => {
-    const s = v as { key?: unknown; fallback?: unknown; data?: unknown } | null;
+    const s = v as { key?: unknown; data?: unknown } | null;
     if (typeof s !== 'object' || s === null) return fail(e, p, 'slide', v);
-    const extra = Object.keys(s).filter((k) => !['key', 'fallback', 'data'].includes(k));
+    const extra = Object.keys(s).filter((k) => !['key', 'data'].includes(k));
     if (extra.length) e.push(`${p}: unknown slide keys ${extra.join(',')}`);
     oneOf(...SLIDE_KEYS)(s.key, `${p}.key`, e);
-    nullable(str)(s.fallback, `${p}.fallback`, e);
     const data = SLIDE_DATA[s.key as RecapSlideKey];
     if (data) data(s.data, `${p}.data(${String(s.key)})`, e);
 };
 
 const poster = obj<RecapPoster>({
-    best_photo: nullable(message), sentence: nullable(sentence),
-    numbers: arrayOf(obj<RecapPoster['numbers'][number]>({
-        key: oneOf('nickname', 'oyasumi', 'photos', 'voice', 'daisuki'), count: int,
-    })),
-    stubs: arrayOf(stub), start_mid_recent: arrayOf(message), favorites_count: nullable(int),
-    letters_count: nullable(int), avatar_changed: bool, avatar_old_url: nullable(str), avatar_new_url: nullable(str),
-    years_together: nullable(int),
+    sentences: arrayOf(sentenceOrPhrase), photos: arrayOf(photo), weekly: arrayOf(int, 53),
 } satisfies Shape<RecapPoster>);
 
 const payload = obj<RecapPayload>({
-    year: int, phase: oneOf('partial', 'final'), tier: oneOf('full', 'standard', 'short', 'none'), member,
+    year: int, phase: oneOf(...PHASES), tier: oneOf(...TIERS), version: oneOf(7), member,
+    period: nullable(period), faces: oneOf('ready', 'partial', 'unavailable'),
     slides: arrayOf(slide), poster: nullable(poster),
 } satisfies Shape<RecapPayload>);
 
 const TITLE_KEYS = ['morning', 'nickname', 'longest', 'voice', 'night', 'photos', 'first'].map((k) => `recap.titles.${k}`);
 const overview = obj<RecapOverview>({
-    year: int, phase: oneOf('partial', 'final'), christmas_open: bool,
+    year: int, phase: oneOf(...PHASES),
     members: arrayOf(obj<RecapOverviewMember>({
-        member_path: str, member_id: str, name: str, tier: oneOf('full', 'standard', 'short', 'none'), oshi: bool,
+        member_path: str, member_id: str, name: str, tier: oneOf(...TIERS), oshi: bool,
         title_key: nullable(oneOf(...TITLE_KEYS)),
     } satisfies Shape<RecapOverviewMember>)),
     opening: obj<RecapOverview['opening']>({
@@ -186,16 +247,11 @@ const validate = (check: Check, value: unknown, path: string): string[] => {
 };
 
 const recaps = Object.entries(fixture.member_recaps as Record<string, unknown>);
+const typed = recaps.map(([name, p]) => [name, p as RecapPayload] as const);
+const slidesOf = <K extends RecapSlideKey>(key: K) =>
+    typed.flatMap(([, r]) => r.slides.filter((s): s is Extract<RecapPayload['slides'][number], { key: K }> => s.key === key));
 
-beforeAll(async () => { await i18n.changeLanguage('ja'); });
-
-describe('backend recap payloads match the frontend types', () => {
-    it('holds a spread of real payloads (every slide key, fallbacks, tier none)', () => {
-        const seen = new Set(recaps.flatMap(([, p]) => (p as RecapPayload).slides.map((s) => s.key)));
-        expect([...seen].sort()).toEqual([...SLIDE_KEYS].sort());
-        expect(recaps.map(([, p]) => (p as RecapPayload).tier)).toContain('none');
-    });
-
+describe('backend recap payloads (v7) match the frontend types', () => {
     it.each(recaps)('member recap %s', (name, value) => {
         expect(validate(payload, value, name)).toEqual([]);
     });
@@ -208,14 +264,34 @@ describe('backend recap payloads match the frontend types', () => {
         expect(validate(years, fixture.years, 'years')).toEqual([]);
     });
 
-    it('the share export built from each real payload carries at most two of her sentences', () => {
-        const t = (key: string, params?: Record<string, string | number>) => i18n.t(key, params);
-        for (const [name, value] of recaps) {
-            const recap = value as RecapPayload;
-            if (recap.tier === 'none') continue;
-            const model = buildShareModel(recap, defaultShareOptions(recap), 'ゆき', t, 'ja');
-            const count = model.poster.sentences.reduce((n, s) => n + splitSentences(s).length, 0);
-            expect(count, name).toBeLessThanOrEqual(MAX_SENTENCES);
+    it('every slide key appears, and each case lists its slides in slide order', () => {
+        const seen = new Set(typed.flatMap(([, r]) => r.slides.map((s) => s.key)));
+        expect([...seen].sort()).toEqual([...SLIDE_KEYS].sort());
+        for (const [name, r] of typed) {
+            const order = r.slides.map((s) => SLIDE_KEYS.indexOf(s.key));
+            expect(order, name).toEqual([...order].sort((a, b) => a - b));
+        }
+    });
+
+    it('holds the variants the slides depend on', () => {
+        expect(new Set(slidesOf('you').map((s) => s.data.mode))).toEqual(new Set(['nickname', 'pronoun', 'two', 'shift']));
+        expect(new Set(slidesOf('year_map').flatMap((s) => s.data.pins.map((p) => p.kind)))).toEqual(
+            new Set(['top_day', 'latest', 'letter', 'thousandth', 'birthday', 'quiet', 'first']),
+        );
+        expect(new Set(slidesOf('letter').map((s) => s.data.mode))).toEqual(new Set(['letter', 'notes']));
+        expect(new Set(slidesOf('sentence').map((s) => s.data.mode))).toEqual(new Set(['sentence', 'phrase']));
+        expect(slidesOf('you').some((s) => s.data.only_name !== null && s.data.only_name.text === null)).toBe(true);
+        expect(slidesOf('cover').some((s) => s.data.photo === null)).toBe(true);
+        expect(typed.some(([, r]) => r.phase === 'final' && r.period !== null && !r.period.ended && r.slides.length > 0)).toBe(true);
+        const tiers = typed.map(([, r]) => r.tier);
+        expect(tiers).toContain('short');
+        expect(tiers).toContain('none');
+    });
+
+    it('a member has slides exactly when the quiet card does not apply, and no poster without slides', () => {
+        for (const [name, r] of typed) {
+            if (r.tier === 'none' || r.tier === 'short') expect(r.slides, name).toEqual([]);
+            if (r.slides.length === 0) expect(r.poster, name).toBeNull();
         }
     });
 });

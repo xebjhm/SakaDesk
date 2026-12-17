@@ -79,7 +79,7 @@ export interface RecapPlayerProps {
     /** The fan's nickname, already resolved (never empty). */
     nickname: string;
     onClose: () => void;
-    /** The last slide finished (called once); the entry shows the year poster next. */
+    /** The last slide finished (called once); the entry returns to the member list. */
     onEnd?: () => void;
     /** Test seam / later tasks: the slide renderers. */
     registry?: SlideRegistry;
@@ -268,7 +268,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
                     className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-xl bg-aurora shadow-sheet"
                 >
                     {/* The slide sits above the step zones but lets clicks through, so a slide's own
-                        control (the voice slide's ▶, `pointer-events-auto`) is clickable and a click
+                        control (`pointer-events-auto`) is clickable and a click
                         anywhere else still steps. */}
                     <div
                         key={`${index}:${restart}`}
@@ -279,7 +279,6 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, onClo
                     >
                         <Slide
                             data={slide.data}
-                            fallback={slide.fallback}
                             recap={recap}
                             nickname={nickname}
                             reducedMotion={reducedMotion}
