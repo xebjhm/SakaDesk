@@ -141,3 +141,81 @@ def test_is_qa_like(text: str, qa: bool) -> None:
 
 def test_normalise_newlines() -> None:
     assert heart.normalise_newlines("a\r\nb\rc") == "a\nb\nc"
+
+
+SCORES = [
+    (
+        "%%%、いつもそばにいてくれてありがとう",
+        11.0,
+        {"nick", "presence", "thank_rel", "you"},
+    ),
+    ("あなたに出会えて本当によかった", 9.0, {"thank_rel", "you"}),
+    ("きみのおかげで今日も頑張れたよ", 9.5, {"joy", "okage", "you"}),
+    ("みんな大好きだよ", 4.5, {"all", "love"}),
+    ("大好きだよ", -3.0, {"love"}),  # love +3, shorter than 8 chars -6
+    ("ラーメンが大好きなんだよね", 0.0, set()),  # about a third thing
+    ("今日のライブ、来てくれてありがとう！", 4.0, {"thank_rel"}),
+    ("ライブありがとうございました", -1.0, {"event_thanks"}),
+    ("%%%に会いたいなあ", 7.5, {"nick", "wish", "you"}),
+    ("無理しないでね、%%%", 6.5, {"care", "nick", "you"}),
+    (
+        "絶対に幸せにするから、これからもずっと一緒にいてね",
+        9.5,
+        {"presence", "vow", "wish"},
+    ),
+    ("正直、不安で泣いた夜もあったよ", 1.5, {"vuln"}),
+    ("%%%が笑ってくれると嬉しい", 6.5, {"joy", "nick", "you"}),
+    ("ブログ更新しました！%%%も読んでね", 0.0, {"nick", "promo", "you"}),
+    ("でも、%%%がいるから大丈夫", 3.0, {"ctx", "nick", "you"}),
+    ("%%%は今日なに食べた？", 3.0, {"ask", "nick", "you"}),
+    ("すき", -6.0, set()),
+    (
+        "「きみに会いたい」って曲が好き",
+        2.5,
+        {"wish"},
+    ),  # quoted: not addressed to the fan
+    ("君は0から1になれって歌ってきたよ", 0.0, set()),
+    ("％％％、おやすみ🌙", 5.0, {"nick", "you"}),  # full-width placeholder
+    (
+        "今日は" + "とても楽しくて" * 12 + "、%%%ありがとう",
+        4.0,
+        {"nick", "thanks", "you"},
+    ),  # > 70 chars: -2
+]
+
+
+@pytest.mark.parametrize(("sentence", "score", "tags"), SCORES)
+def test_score_sentence(sentence: str, score: float, tags: set[str]) -> None:
+    got = heart.score_sentence(sentence)
+    assert got.score == pytest.approx(score)
+    assert got.tags == frozenset(tags)
+    assert not got.rejected
+
+
+@pytest.mark.parametrize(
+    ("sentence", "tag"),
+    [
+        ("✉ 好きな食べ物は？", "fanline"),
+        ("詳しくは https://example.jp を見てね", "url"),
+        ("%%%さんが入室しました", "system"),
+    ],
+)
+def test_hard_rejects(sentence: str, tag: str) -> None:
+    got = heart.score_sentence(sentence, favorited=True)
+    assert got.rejected and got.score == heart.REJECTED and got.tags == frozenset({tag})
+
+
+def test_favourite_and_special_date_bonuses() -> None:
+    got = heart.score_sentence("%%%に会いたいなあ", favorited=True, special=True)
+    assert got.score == pytest.approx(13.0)
+    assert {"star", "special"} <= got.tags
+
+
+def test_length_penalties() -> None:
+    long = "%%%、" + "あ" * 130
+    assert heart.score_sentence(long).score == pytest.approx(5 - 8)
+
+
+def test_ask_also_matches_a_question_mark_near_the_end() -> None:
+    assert "ask" in heart.score_sentence("%%%は元気？だよね").tags
+    assert "ask" not in heart.score_sentence("%%%は元気だよ").tags
