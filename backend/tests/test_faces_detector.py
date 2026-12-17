@@ -19,6 +19,14 @@ from backend.tests.faces_fakes import FakeSFace, FakeYuNet, yrow
 PINNED = (
     "yunet2023mar+sface2021dec:320:0.6:0.3:50:0.75:0.012:v1",
     (320, 0.6, 0.3, 50, 0.75, 0.012, 128, 12.0, 2, 40_000_000, 1.0, 240.0, 30.0),
+    {  # the model files' digests: a changed file needs a new MODEL_ID too
+        "face_detection_yunet_2023mar.onnx": (
+            "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+        ),
+        "face_recognition_sface_2021dec.onnx": (
+            "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+        ),
+    },
 )
 
 
@@ -68,7 +76,8 @@ def test_model_id_is_pinned_with_its_parameters():
         detector.FPS_MAX,
         detector.FALLBACK_FPS,
     )
-    assert (detector.MODEL_ID, params) == PINNED, "bump MODEL_ID with any parameter"
+    pinned = (detector.MODEL_ID, params, model_files.SHA256)
+    assert pinned == PINNED, "bump MODEL_ID with any parameter or model file"
 
 
 def test_counted_rule_and_scale():
