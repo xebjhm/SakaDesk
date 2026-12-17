@@ -488,9 +488,11 @@ def the_sentence(inp: SlideInputs, reserved: Reserved) -> SentencePick | None:
     The first of ``year_text.sentences`` scoring at least
     ``SENTENCE_MIN_SCORE`` that is not taken (mode ``sentence``); else the
     most said eligible phrase (``phrase_ranking``) that is not taken (mode
-    ``phrase``); else ``top_phrase`` even though an earlier slide shows it
-    (logged as rule ``phrase_repeat``); else ``None``. Each line skipped is
-    logged as a ``recap.reserved_drop``.
+    ``phrase``); else the best such sentence even though an earlier slide
+    shows it (rule ``sentence_repeat``: a real line with its date and photo
+    beats a repeated phrase); else ``top_phrase`` even though an earlier
+    slide shows it (rule ``phrase_repeat``); else ``None``. Each line
+    skipped is logged as a ``recap.reserved_drop``.
     """
     yt = inp.year_text
     for ln in yt.sentences:
@@ -503,6 +505,10 @@ def the_sentence(inp: SlideInputs, reserved: Reserved) -> SentencePick | None:
         if not reserved.taken(ph.text):
             return SentencePick("phrase", ph.text, None, ph)
         reserved_drop("sentence", "phrase")
+    if yt.sentences and yt.sentences[0].score >= SENTENCE_MIN_SCORE:
+        top = yt.sentences[0]
+        select("sentence", "sentence_repeat")
+        return SentencePick("sentence", top.text, top, None)
     if yt.top_phrase is not None:
         select("sentence", "phrase_repeat")
         return SentencePick("phrase", yt.top_phrase.text, None, yt.top_phrase)

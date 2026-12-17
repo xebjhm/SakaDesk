@@ -1755,11 +1755,9 @@ def test_the_only_phrase_still_closes_when_first_words_show_it() -> None:
     ] == ["phrase_repeat", "phrase"]
 
 
-def test_the_sentence_yields_to_reserved_lines_or_is_none() -> None:
-    reserved = rs.Reserved()
-    reserved.take(THE_LINE.text)
-    inp = inputs(yt=YearText(sentences=[THE_LINE, replace(ALT, score=5)]))
-    assert rs.the_sentence(inp, reserved) is None  # the next one scores too low
+def test_the_sentence_is_none_without_a_sentence_or_a_phrase() -> None:
+    inp = inputs(yt=YearText(sentences=[replace(ALT, score=5)]))
+    assert rs.the_sentence(inp, rs.Reserved()) is None  # scores too low
 
 
 def test_a_gift_caption_equal_to_the_best_sentence_keeps_the_gift() -> None:
@@ -2045,3 +2043,38 @@ def test_own_chars_counts_what_she_typed() -> None:
     assert own_chars("%%%へ\n\nまたね") == 4  # no name, no line breaks
     assert own_chars("％％％ さん\u3000元気？\tうん") == 7  # no spaces or tabs
     assert own_chars("ｱｲｳ🌸") == 4  # no NFKC expansion either
+
+
+def _rules(logs: list[dict]) -> list[str]:
+    return [
+        e["rule"] for e in _events(logs, "recap.select") if e["slide"] == "sentence"
+    ]
+
+
+def test_a_shown_sentence_closes_rather_than_nothing() -> None:
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)  # her first words
+    inp = inputs(yt=YearText(sentences=[THE_LINE, replace(ALT, score=5)]))
+    with capture_logs() as logs:
+        pick = rs.the_sentence(inp, reserved)
+    assert pick is not None and pick.mode == "sentence" and pick.line == THE_LINE
+    assert _rules(logs) == ["sentence_repeat"]
+
+
+def test_a_free_phrase_beats_a_shown_sentence() -> None:
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)
+    yt = YearText(sentences=[THE_LINE], top_phrase=PHRASE, phrase_ranking=[PHRASE])
+    pick = rs.the_sentence(inputs(yt=yt), reserved)
+    assert pick is not None and pick.mode == "phrase" and pick.text == PHRASE.text
+
+
+def test_a_shown_sentence_beats_a_shown_phrase() -> None:
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)
+    reserved.take(PHRASE.text)
+    yt = YearText(sentences=[THE_LINE], top_phrase=PHRASE, phrase_ranking=[PHRASE])
+    with capture_logs() as logs:
+        pick = rs.the_sentence(inputs(yt=yt), reserved)
+    assert pick is not None and pick.mode == "sentence" and pick.line == THE_LINE
+    assert _rules(logs) == ["sentence_repeat"]
