@@ -9,6 +9,7 @@
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
  *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>] [--call <state>]
  *                          [--reduced-motion]
+ *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -27,6 +28,12 @@
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
+ * --player shoots the real player instead (`&player=<key>`): the case (full_final by default)
+ * playing, paused at the first slide --slide names (required), drawn complete, with the player's
+ * chrome over it (progress bar, step zones, Pause, Close) in a window of --viewport. --focus
+ * prev|next then presses Tab until that step zone has keyboard focus, so its focus ring shows.
+ * Saved as `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png` (the whole window).
+ *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
  */
 import { mkdir } from 'node:fs/promises';
@@ -42,12 +49,16 @@ export const LANGS = ['zh-TW', 'en', 'ja', 'zh-CN', 'yue'];
 const DEFAULT_LANG = 'zh-TW';
 /** The voice call states the gallery can hold (`CALL_SHOT_STATES` in `slides/kit/callShot.ts`). */
 export const CALLS = ['playing', 'paused', 'ended', 'failed'];
+/** The player's step zones (`data-recap-zone` in `RecapPlayer.tsx`). */
+export const ZONES = ['prev', 'next'];
+/** The case the player is shot on when --case is not given. */
+const PLAYER_CASE = 'full_final';
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
-        reducedMotion: false,
+        reducedMotion: false, player: false, focus: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -81,8 +92,15 @@ export function parseArgs(argv) {
             if (!CALLS.includes(v)) throw new Error(`--call is one of ${CALLS.join(', ')}`);
             opts.call = v;
         } else if (arg === '--reduced-motion') opts.reducedMotion = true;
-        else throw new Error(`unknown option ${arg}`);
+        else if (arg === '--player') opts.player = true;
+        else if (arg === '--focus') {
+            const v = value();
+            if (!ZONES.includes(v)) throw new Error(`--focus is one of ${ZONES.join(', ')}`);
+            opts.focus = v;
+        } else throw new Error(`unknown option ${arg}`);
     }
+    if (opts.player && !opts.slide) throw new Error('--player needs --slide <key>');
+    if (opts.focus !== null && !opts.player) throw new Error('--focus needs --player');
     return opts;
 }
 
@@ -93,6 +111,51 @@ export function shotUrl(opts, recapCase, key) {
     if (opts.at !== null) q.set('at', String(opts.at));
     if (opts.call !== null) q.set('call', opts.call);
     return `${opts.base}/?${q}`;
+}
+
+/** The player page of the gallery: the case paused at the slide --slide names. */
+export function playerUrl(opts) {
+    const q = new URLSearchParams({ view: 'design', lang: opts.lang, recap: opts.case ?? PLAYER_CASE, player: opts.slide });
+    return `${opts.base}/?${q}`;
+}
+
+/** `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png`. */
+export function playerName(opts) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    const focus = opts.focus === null ? '' : `-focus-${opts.focus}`;
+    const rm = opts.reducedMotion ? '.rm' : '';
+    return `player-${opts.case ?? PLAYER_CASE}-${opts.slide}${focus}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** Shoot the player page; false when it could not be drawn or the zone not focused. */
+async function shootPlayer(page, opts, outDir) {
+    await page.goto(playerUrl(opts), { waitUntil: 'domcontentloaded' });
+    const shown = page.locator('[data-testid="recap-gallery-player"][data-ready="true"], [data-testid="recap-gallery-missing"]');
+    await shown.first().waitFor({ state: 'attached' });
+    if (await page.locator('[data-testid="recap-gallery-missing"]').count()) {
+        console.error(`player / ${opts.slide}: the gallery could not render it`);
+        return false;
+    }
+    await settle(page);
+    if (opts.focus !== null) {
+        // Real Tab presses, so the zone matches :focus-visible as it does for a keyboard user.
+        let focused = false;
+        for (let i = 0; i < 30 && !focused; i += 1) {
+            await page.keyboard.press('Tab');
+            focused = await page.evaluate((zone) => document.activeElement?.getAttribute('data-recap-zone') === zone, opts.focus);
+        }
+        if (!focused) {
+            console.error(`player / ${opts.slide}: the ${opts.focus} zone never took focus`);
+            return false;
+        }
+        await settle(page);
+    }
+    const file = path.join(outDir, playerName(opts));
+    await page.screenshot({ path: file });
+    console.info(file);
+    return true;
 }
 
 /** The design page holding the index, in the shot's language. */
@@ -139,6 +202,10 @@ async function main() {
     try {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
+        if (opts.player) {
+            if (!(await shootPlayer(page, opts, outDir))) process.exitCode = 1;
+            return;
+        }
 
         // The index lists every (case, slide) the registry renders, as links.
         await page.goto(indexUrl(opts), { waitUntil: 'domcontentloaded' });

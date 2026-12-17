@@ -10,7 +10,8 @@ import { isCallShotState, type CallShotState } from './slides/kit/callShot';
 /**
  * A page of the gallery: one fixture case (`?view=design&recap=<case>`), or one slide of it
  * (`&slide=<key>`, with `&stage=fit` drawn through `RecapStage`, `&at=<ms>` for a slide with
- * its own clock, and `&call=<state>` for the voice slide's call held at a state).
+ * its own clock, and `&call=<state>` for the voice slide's call held at a state), or the real
+ * player on the case, paused at one slide (`&player=<key>`).
  */
 export interface GalleryQuery {
     recapCase: string;
@@ -28,6 +29,12 @@ export interface GalleryQuery {
      * `failed`; `SlideCallAt`), drawn without sound. Absent: the call as the slide starts it.
      */
     call?: CallShotState;
+    /**
+     * The real `RecapPlayer` playing the case, paused at the first slide of this key and drawn at
+     * its final frame (its chrome over it: the progress bar, the step zones, Pause and Close).
+     * Absent: no player.
+     */
+    player?: string;
 }
 
 /** The case or single-slide query, or null for the design page with the gallery's index. */
@@ -39,9 +46,11 @@ export function galleryQuery(search: string): GalleryQuery | null {
     const at = params.get('at');
     const atMs = slide !== null && at !== null && /^\d+$/.test(at) ? Number(at) : null;
     const call = params.get('call');
+    const player = params.get('player');
     return {
         recapCase, slide, fit: slide !== null && params.get('stage') === 'fit', atMs,
         ...(slide !== null && call !== null && isCallShotState(call) ? { call } : {}),
+        ...(player ? { player } : {}),
     };
 }
 
