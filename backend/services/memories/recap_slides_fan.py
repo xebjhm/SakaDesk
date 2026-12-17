@@ -42,6 +42,7 @@ from backend.services.memories.recap_text import (
     gift_weight,
     reminders,
     shorten_letter,
+    you_word,
 )
 
 logger = structlog.get_logger(__name__)
@@ -420,7 +421,10 @@ def slide_letter(
     even when ``text`` is shortened (``own_chars``: no whitespace, the
     nickname placeholder counts 0). Without a letter: up to
     three ``year_text.notes`` (score order) that are not reserved, at most 40
-    display columns, one per date; ``None`` below two, else the notes are
+    display columns, one per date, each addressing the fan plainly
+    (``you_word`` is ``plain``: her name slot or a kana second-person word,
+    never a bare 君 alone; a skipped note logs ``recap.note_skipped`` with
+    ``note_kun_only`` / ``note_no_you``); ``None`` below two, else the notes are
     reserved.
     """
     letter = inp.year_text.letter
@@ -449,6 +453,15 @@ def slide_letter(
     local = Reserved()
     notes: list[Line] = []
     for ln in inp.year_text.notes:
+        kind = you_word(ln.text)
+        if kind != "plain":  # "said to you" must not rest on a bare 君
+            logger.info(
+                "recap.note_skipped",
+                slide="letter",
+                reason="note_kun_only" if kind == "kun_only" else "note_no_you",
+                message_id=ln.key[1],
+            )
+            continue
         if (
             heart.display_cols(ln.text) > NOTE_COLS
             or reserved.taken(ln.text)

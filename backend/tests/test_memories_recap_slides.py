@@ -1255,11 +1255,11 @@ def test_letter_is_shortened_to_the_limit() -> None:
 
 def test_letter_notes_mode_three_lines_from_different_days() -> None:
     a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 1), 1, score=9)
-    b = line("いつも隣にいてくれてありがとう", date(2026, 3, 1), 2, score=8)
+    b = line("いつも隣にいてくれてありがとう、きみ", date(2026, 3, 1), 2, score=8)
     c = line("%%%" * 10 + "大好き", date(2026, 4, 2), 3, score=8)  # 43 cols
-    d = line("ずっと味方でいるから安心してね", date(2026, 5, 3), 4, score=7)
+    d = line("ずっときみの味方でいるから安心してね", date(2026, 5, 3), 4, score=7)
     e = line("%%%と過ごす時間が宝物です", date(2026, 6, 4), 5, score=7)
-    f = line("これからも一緒に歩いていこうね", date(2026, 7, 5), 6, score=6)
+    f = line("これからもあなたと一緒に歩いていこうね", date(2026, 7, 5), 6, score=6)
     g = line("%%%に届けたい景色がたくさんある", date(2026, 8, 6), 7, score=6)
     assert heart.display_cols(c.text) > 40
     reserved = rs.Reserved()
@@ -1469,9 +1469,9 @@ FULL_SPANS = (
 
 def _full_case() -> rs.SlideInputs:
     n_a = line("%%%の毎日が笑顔でありますように✨", date(2026, 3, 3), 501, score=9)
-    n_b = line("いつも隣にいてくれてありがとう", date(2026, 4, 4), 502, score=8)
+    n_b = line("いつも隣にいてくれてありがとう、きみ", date(2026, 4, 4), 502, score=8)
     n_c = line("%%%がいるから明日もがんばれる", date(2026, 6, 6), 503, score=8)
-    n_d = line("ずっと味方でいるから安心してね", date(2026, 7, 7), 504, score=7)
+    n_d = line("ずっときみの味方でいるから安心してね", date(2026, 7, 7), 504, score=7)
     n_e = line("%%%と過ごす時間が宝物です", date(2026, 8, 8), 505, score=7)
     n_g = line("%%%に届けたい景色がたくさんある", date(2026, 10, 10), 507, score=6)
     # the best note repeats the sentence; a month line repeats a note
@@ -1679,7 +1679,7 @@ def test_first_words_twin_bubble_note_and_pin_give_way() -> None:
     d = date(2026, 1, 2)
     notes = [
         line(n_a, date(2026, 3, 3), 501, score=9),
-        line("いつも隣にいてくれてありがとう", date(2026, 4, 4), 502),
+        line("いつも隣にいてくれてありがとう、きみ", date(2026, 4, 4), 502),
         line("%%%と過ごす時間が宝物です", date(2026, 8, 8), 505),
     ]
     reserved = rs.Reserved()
@@ -2289,3 +2289,47 @@ def test_a_star_text_that_is_only_her_habit_phrase_is_a_repeat() -> None:
     closing, texts = _stars_in_phrase_mode("今日もおつかれさま🍵！")
     assert closing == PHRASE_2.text
     assert texts == []
+
+
+def test_letter_notes_leave_out_lines_whose_only_you_is_kun() -> None:
+    kun = line("君の笑顔が見たいな🌸", date(2026, 3, 1), 1, score=9)
+    a = line("きみの笑顔が一番好き🌷", date(2026, 4, 2), 2, score=8)
+    both = line("君ときみの歌を聴いてね🎧", date(2026, 5, 3), 3, score=7)
+    quoted = line("「きみと夏」を聴いてね🎧", date(2026, 6, 4), 4, score=7)
+    b = line("あなたの毎日が楽しくありますように", date(2026, 7, 5), 5, score=6)
+    reserved = rs.Reserved()
+    with capture_logs() as logs:
+        out = rs.slide_letter(
+            inputs(yt=YearText(notes=[kun, a, both, quoted, b])),
+            reserved,
+            None,
+            {},
+            None,
+        )
+    assert out is not None
+    assert [n["text"] for n in out["notes"]] == [a.text, both.text, b.text]
+    dropped = [e for e in logs if e["event"] == "recap.note_skipped"]
+    assert [(e["reason"], e["message_id"]) for e in dropped] == [
+        ("note_kun_only", 1),
+        ("note_no_you", 4),
+    ]
+    assert not reserved.taken(kun.text)
+
+
+def test_letter_notes_of_kun_only_lines_are_too_few() -> None:
+    notes = [
+        line("君の笑顔が見たいな🌸", date(2026, 3, 1), 1),
+        line("君に届けたい歌があるの🎤", date(2026, 4, 2), 2),
+        line("君がいるから頑張れる💪", date(2026, 5, 3), 3),
+    ]
+    with capture_logs() as logs:
+        out = rs.slide_letter(
+            inputs(yt=YearText(notes=notes)), rs.Reserved(), None, {}, None
+        )
+    assert out is None
+    assert {
+        "event": "recap.slide_skipped",
+        "slide": "letter",
+        "reason": "too_few_notes",
+        "log_level": "info",
+    } in logs

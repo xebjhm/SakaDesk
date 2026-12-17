@@ -686,3 +686,23 @@ def test_reminders_cap_at_four() -> None:
     )
     got = rt.reminders(rt.analyse_year(msgs))
     assert [r.topic for r in got] == ["umbrella", "water", "warm", "easy"]
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("君の笑顔が見たいな🌸", "kun_only"),  # 君 alone: a title word or someone else
+        ("君は0から1になれ", "none"),  # ADDR_YOU's lyric exception
+        ("きみの笑顔が見たいな🌸", "plain"),
+        ("あなたの笑顔が見たいな🌸", "plain"),
+        ("%%%の笑顔が見たいな🌸", "plain"),
+        ("％％％の笑顔が見たいな🌸", "plain"),
+        ("君ときみの歌を聴いてね🎧", "plain"),  # 君 and きみ
+        ("「きみと夏」を聴いてね🎧", "none"),  # the kana word is in a title
+        ("『%%%へ』という曲だよ", "none"),  # the slot is in quotes
+        ("「きみ」と君", "kun_only"),
+        ("今日は晴れたね☀️", "none"),
+    ],
+)
+def test_you_word(text: str, kind: str) -> None:
+    assert rt.you_word(text) == kind

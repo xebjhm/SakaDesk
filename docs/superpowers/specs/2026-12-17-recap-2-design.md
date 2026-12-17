@@ -226,7 +226,7 @@ A photo whose paired caption (≤ 60 chars, not promo) names the fan and says th
 - A letter that does not fit is shortened by replacing middle paragraphs that hold no highlight with （中略）, longest first. Only a letter of more than three paragraphs is shortened; the first and the last paragraph are never replaced.
 - The slide (and the `letter` pin) states how long the letter is: the number of characters of the **whole** letter as she typed it — before shortening, without NFKC expansion (an ellipsis counts 1) — not counting whitespace (spaces, full-width spaces, tabs, line breaks) or the nickname placeholders `%%%` / `％％％`.
 - Polaroid: the best face photo within ± 10 days (not the hero), else that month's best, else the cover.
-- **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns).
+- **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns). A note must address the fan plainly: outside quotes (`QUOTED` stripped) it holds her name slot (`%%%`) or a kana second-person word (あなた, きみ), `ADDR_YOU_PLAIN`. A line whose only second-person word is a bare 君 is not a note, because 君 is also an honorific for someone else and the "you" of song titles and lyrics; it still counts as `you` everywhere else (the heart score, the letter, the `you` slide).
 
 ### 7.10 `stars`
 Total ★ in the period by type; up to six tiles: ★ photos (one per day first, best quality first), then ★ texts clipped to 60 chars or three lines, whichever comes first (a tile whose clip repeats a shown line is skipped, §5.4). Hidden below five ★.
@@ -455,7 +455,7 @@ QUIET_CAUSE = r"地震|余震|震度|津波|台風|豪雨|洪水|噴火|災害|�
 # not cause words: 無事 心配 不安 祈 送れなくて 控え 大雨 大雪 停電
 
 # for_you: prefilter, then weight
-GIFT_YOU  = r"%%%|あなた|きみ"
+ADDR_YOU_PLAIN = r"%%%|あなた|きみ"   # gift captions and notes: 君 left out
 GIFT_GIVE = r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
 _N, _MID  = r"(?:%%%|あなた|きみ|君)(?:さん|ちゃん|くん)?", r"[^。！？!?\n]"
 G_STRONG  = (rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"
