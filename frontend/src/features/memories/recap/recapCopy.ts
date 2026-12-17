@@ -304,21 +304,29 @@ export function monthsEyebrowCopy(data: MonthsData): CopyLine {
     return count === FULL_YEAR_MONTHS ? { key: 'recap.months.eyebrow' } : { key: 'recap.months.eyebrowCount', params: { count } };
 }
 
-/** A month's big numeral (`recap.months.month`): the month's number in every language. */
-export function monthsNumeral(month: number, t: TFunction): string {
-    return t('recap.months.month', { month });
+/** A month's label in two parts: the numeral and the small word after it; either may be empty. */
+export interface MonthLabel {
+    numeral: string;
+    suffix: string;
 }
 
+/** The small word inside a month label (`<small>…</small>`). */
+const LABEL_SMALL = /^([^<]*)<small>([^<]*)<\/small>$/;
+
 /**
- * The small word after the numeral (`recap.months.monthSuffix`): zh / ja `月`, en the month's short
- * name (`3 Mar`). Null for a month that is not 1–12 (the numeral stands alone).
+ * How a month is labelled in the UI language (`recap.months.label`), for every place the months
+ * slide names a month (the playing numeral, the grid tile, the strip): zh / ja / yue the numeral
+ * with a small `月` (`<small>` in the string), English the short name alone (`Apr`), so no number
+ * stands beside a name and reads as a date. A month that is not 1–12 is its bare number.
  */
-export function monthsSuffix(month: number, year: number, t: TFunction): string | null {
-    if (!isMonth(month)) return null;
-    return t('recap.months.monthSuffix', {
+export function monthLabel(month: number, year: number, t: TFunction): MonthLabel {
+    if (!isMonth(month)) return { numeral: String(month), suffix: '' };
+    const text = t('recap.months.label', {
         month, date: new Date(Date.UTC(year, month - 1, 1)),
         formatParams: { date: { month: 'short', timeZone: 'UTC' } },
     });
+    const m = LABEL_SMALL.exec(text);
+    return m ? { numeral: m[1], suffix: m[2] } : { numeral: text, suffix: '' };
 }
 
 /** `Intl.ListFormat` (ES2021; the app's TypeScript lib stops at ES2020, its Chromium has it). */

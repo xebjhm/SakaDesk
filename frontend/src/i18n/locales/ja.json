@@ -1364,8 +1364,7 @@
       "eyebrow": "第一章 ・ 十二か月",
       "eyebrowCount": "第一章 ・ {{count, number}} か月",
       "title": "ひと月ずつ、もう一度たどります。",
-      "month": "{{month}}",
-      "monthSuffix": "月",
+      "label": "{{month}}<small>月</small>",
       "summary": "この一年の {{count, number}} か月：{{months}}"
     }
   },

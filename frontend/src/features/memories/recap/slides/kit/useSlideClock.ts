@@ -13,16 +13,22 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 /**
  * A fixed time on the slide's clock, for the dev-only gallery (`&at=<ms>`): the clock reads this
  * value and never runs, so a played-out state can be looked at and photographed. Null (the
- * default, and always in the app) lets the clock run.
+ * default, and always in the app) lets the clock run. Read only in a dev build (below), so a
+ * production build drops it with the gallery.
  */
-export const SlideClockAt = createContext<number | null>(null);
+export const SlideClockAt = /* @__PURE__ */ createContext<number | null>(null);
+
+/** The gallery's fixed time in a dev build; in a production build nothing (the branch is compiled out). */
+const useFixedTime: () => number | null = import.meta.env.DEV
+    ? function useFixedTimeDev() { return useContext(SlideClockAt); }
+    : function useNoFixedTime() { return null; };
 
 /**
  * Milliseconds the slide has played. `running` false holds the clock (paused, `still`, reduced
  * motion); true runs it from the time banked so far.
  */
 export function useSlideClock(running: boolean, nextChange: (elapsedMs: number) => number | null): number {
-    const fixed = useContext(SlideClockAt);
+    const fixed = useFixedTime();
     const [elapsed, setElapsed] = useState(0);
     // Time banked by earlier runs of this mount (each pause adds what was played).
     const banked = useRef(0);

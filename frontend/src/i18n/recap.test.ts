@@ -30,7 +30,7 @@ const YEAR_MAP_KEYS: readonly string[] = [
 ].map((k) => `recap.yearMap.${k}`);
 /** The months slide's narration (Ref §B.4). */
 const MONTHS_KEYS: readonly string[] = [
-    'eyebrow', 'eyebrowCount', 'title', 'month', 'monthSuffix', 'summary',
+    'eyebrow', 'eyebrowCount', 'title', 'label', 'summary',
 ].map((k) => `recap.months.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
@@ -274,7 +274,11 @@ describe('recap strings', () => {
         });
 
         it.each(Object.entries(locales))('%s: the month and the counts are parameters', (code, data) => {
-            expect(String(lookup(data, 'recap.months.month')), code).toBe('{{month}}');
+            // A month's label is the month as a parameter: its number with a small <small> word in
+            // the CJK locales, its name alone in English (never a number beside a name: "4 Apr" reads as a date).
+            const label = String(lookup(data, 'recap.months.label'));
+            if (code === 'en') expect(label).toBe('{{date, datetime}}');
+            else expect(label, code).toMatch(/^\{\{month\}\}<small>[^<{}]+<\/small>$/);
             for (const dotted of COUNTED) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
             expect(String(lookup(data, 'recap.months.summary')), code).toContain('{{months}}');
         });

@@ -5,7 +5,7 @@ import {
     filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash, withNickname,
     HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
     pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
-    isMonth, monthsEyebrowCopy, monthsNumeral, monthsSuffix, monthsSummaryCopy,
+    isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy,
 } from './recapCopy';
 import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, YearMapData, YearMapPin } from './api';
 
@@ -329,15 +329,18 @@ describe('months copy', () => {
     });
 
     it.each([
-        ['zh-TW', '3', '月'], ['ja', '3', '月'], ['en', '3', 'Mar'], ['zh-CN', '3', '月'], ['yue', '3', '月'],
-    ])('%s: draws a month as its number and a small suffix', (lng, numeral, suffix) => {
-        expect(monthsNumeral(3, tOf(lng))).toBe(numeral);
-        expect(monthsSuffix(3, 2026, tOf(lng))).toBe(suffix);
+        ['zh-TW', '3', '月'], ['ja', '3', '月'], ['zh-CN', '3', '月'], ['yue', '3', '月'], ['en', 'Mar', ''],
+    ])('%s: labels a month as a numeral and a small word, or as its name alone', (lng, numeral, suffix) => {
+        expect(monthLabel(3, 2026, tOf(lng))).toEqual({ numeral, suffix });
     });
 
-    it('gives a month it cannot name no suffix', () => {
-        expect(monthsSuffix(13, 2026, tOf('en'))).toBeNull();
-        expect(monthsSuffix(0, 2026, tOf('zh-TW'))).toBeNull();
+    it('never puts a number beside an English month name (it would read as a date)', () => {
+        for (let m = 1; m <= 12; m += 1) expect(Object.values(monthLabel(m, 2026, tOf('en'))).join('')).not.toMatch(/\d/);
+    });
+
+    it('labels a month it cannot name by its bare number', () => {
+        expect(monthLabel(13, 2026, tOf('en'))).toEqual({ numeral: '13', suffix: '' });
+        expect(monthLabel(0, 2026, tOf('zh-TW'))).toEqual({ numeral: '0', suffix: '' });
     });
 
     it.each([

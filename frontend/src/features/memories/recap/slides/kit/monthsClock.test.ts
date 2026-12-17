@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MONTH_STEP_MS, MONTHS_GRID_MS, monthsDurationMs, monthsPhaseAt, nextMonthsChange } from './monthsClock';
+import { MAX_MONTHS, MONTH_STEP_MS, MONTHS_GRID_MS, monthsDurationMs, monthsPhaseAt, monthsShown, nextMonthsChange } from './monthsClock';
 
 describe('monthsClock', () => {
     it('gives each month 1.5 s and the grid 2 s', () => {
@@ -8,6 +8,13 @@ describe('monthsClock', () => {
         expect(monthsDurationMs(12)).toBe(20_000);
         expect(monthsDurationMs(1)).toBe(3500);
         expect(monthsDurationMs(0)).toBe(2000);
+    });
+
+    it('plays and times at most twelve months, however many cells are served', () => {
+        expect(MAX_MONTHS).toBe(12);
+        expect(monthsShown(15)).toBe(12);
+        expect(monthsShown(-1)).toBe(0);
+        expect(monthsDurationMs(15)).toBe(monthsDurationMs(12));
     });
 
     it('plays the months in turn, each owning its own 1.5 s', () => {

@@ -87,6 +87,6 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     first_words: { component: FirstWords },
     her_day: { component: HerDay },
     year_map: { component: YearMap },
-    // Each month in turn, then the grid: the slide's own clock reads the same constants.
+    // Each month in turn (at most twelve), then the grid: the slide's own clock reads the same constants.
     months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
 };

@@ -512,17 +512,24 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      tile). Her line `text-stage-12` (12.5 → 12), `line-clamp-2`, broken by phrase. A month without
      a line has no caption at all.
    - **Playing.** The photo in the cover's column (`560 × 800`, `mask-recap-fade`, face at
-     `(0.5, 0.4)`; a month without a photo the cover's tinted panel with its two orbs); the eyebrow
-     at 600 / 92; the numeral `text-stage-132 font-light text-accent-strong` with the suffix at 34,
-     top 180; her line `text-stage-30` (29 → 30), `line-clamp-4`. The strip uses the cover film's
-     geometry (left 600, right 48, bottom 44, thumbs ≤ 100 px, month captions): past months whole,
-     the current one raised 8 px, ringed (`ring-2 ring-accent`: there is no `ring-accent-strong`
-     utility) and its caption semibold, the months to come at 40 %.
+     `(0.5, 0.4)`; a month without a photo the cover's tinted panel with its two orbs). The text
+     column runs from 600 to 64 px short of the right edge; the eyebrow (top 92), the month block
+     and the strip share it, so they end on one right edge. The month block (the label
+     `text-stage-132 font-light text-accent-strong`, the small word at 34; her line `text-stage-30`
+     (29 → 30), `line-clamp-4`) is centred vertically between y 130 and y 600 (above the tallest strip), so a
+     long line, a short one and none all sit in the middle; only the centring moves it between
+     months. The strip: bottom 44, thumbs ≤ 100 px with month captions on one baseline; past months
+     whole, the current one's frame raised 8 px and ringed (`ring-2 ring-accent`: there is no
+     `ring-accent-strong` utility), its caption semibold; the months to come at 40 %. A month without
+     a photo is `bg-recap-heat-1` on the strip (one step over the tint, so it stays visible at 40 %).
    - **Strings.** `recap.months.eyebrow` (`第一章 ・ 十二個月`) only with twelve months; otherwise
      `eyebrowCount` (`第一章 ・ {{count, number}} 個月`), so a part year never reads "twelve".
-     `month` is `{{month}}`; `monthSuffix` is `月` in zh / ja / yue and the short month name in
-     English (`3 Mar`). A month outside 1–12 draws its bare number and logs `recap_play`
-     `data_fallback` / `bad_month`.
+     A month is labelled by one selector (`monthLabel` → numeral + small word, either may be
+     empty) from `recap.months.label`: `{{month}}<small>月</small>` in zh / ja / yue, the short
+     month name alone in English (`Apr`; a number beside a name would read as a date). The
+     playing view, the grid tile and the strip draw the same label. A month outside 1–12 draws its
+     bare number and logs `recap_play` `data_fallback` / `bad_month`; more than twelve cells draw
+     (and time) the first twelve and log `bad_cells`.
 
 ### B.5 you (`f4`, `.name`)
 1. **Composition.** Bg `name` (A.7). `.l` left 72, top 96, width 470. Bubbles `.asks` left 570,
