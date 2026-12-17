@@ -77,6 +77,110 @@ const Swatch: React.FC<{ name: string; value: string }> = ({ name, value }) => {
     );
 };
 
+// The recap stage tokens (docs/design/DESIGN_SYSTEM.md, "Recap stage"); full class names so Tailwind's scanner sees them.
+const STAGE_TYPE: ReadonlyArray<readonly [step: number, cls: string]> = [
+    [11, 'text-stage-11'],
+    [12, 'text-stage-12'],
+    [13, 'text-stage-13'],
+    [14, 'text-stage-14'],
+    [15, 'text-stage-15'],
+    [16, 'text-stage-16'],
+    [18, 'text-stage-18'],
+    [22, 'text-stage-22'],
+    [25, 'text-stage-25'],
+    [30, 'text-stage-30'],
+    [34, 'text-stage-34'],
+    [38, 'text-stage-38'],
+    [42, 'text-stage-42'],
+    [46, 'text-stage-46'],
+    [60, 'text-stage-60'],
+    [72, 'text-stage-72'],
+    [84, 'text-stage-84'],
+    [132, 'text-stage-132'],
+    [170, 'text-stage-170'],
+];
+const STAGE_COLORS = [
+    'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
+    'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-faint',
+    'bg-recap-on-dark-soft', 'bg-recap-on-dark-mid', 'bg-recap-on-dark-strong',
+] as const;
+const STAGE_BACKGROUNDS = [
+    'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
+    'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+] as const;
+const STAGE_RADII = ['rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card'] as const;
+const STAGE_SHADOWS = ['shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring'] as const;
+
+/** The recap stage tokens in design px, unscaled; colours on dark show over `bg-recap-black`. */
+const RecapStageSection: React.FC = () => {
+    const { t } = useTranslation();
+    const label = (text: string) => <span className="text-caption text-muted">{text}</span>;
+    return (
+        <Section title={t('designPage.recapStage')}>
+            <div data-testid="recap-stage-preview" className="flex flex-col gap-6">
+                <div className="flex flex-col gap-1 overflow-x-auto">
+                    {STAGE_TYPE.map(([step, cls]) => (
+                        <div key={step} className="flex items-baseline gap-4">
+                            <span className="w-24 shrink-0 text-caption text-muted">{cls}</span>
+                            <span className={cn('whitespace-nowrap font-display text-primary', cls)}>{t('designPage.sample')}</span>
+                        </div>
+                    ))}
+                    <div className="flex flex-wrap gap-6 pt-2">
+                        <span className="text-stage-13 tracking-stage-eyebrow text-accent-strong">tracking-stage-eyebrow</span>
+                        <span className="text-stage-13 tracking-stage-meta text-muted">tracking-stage-meta</span>
+                        <span className="font-display text-stage-46 tracking-stage-tight text-accent-strong">tracking-stage-tight</span>
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                    {STAGE_COLORS.map((cls) => (
+                        <div key={cls} className="flex w-32 flex-col gap-1">
+                            <div className="rounded-sm bg-recap-black p-1"><div className={cn('h-10 rounded-xs', cls)} /></div>
+                            {label(cls)}
+                        </div>
+                    ))}
+                    <div className="flex w-32 flex-col gap-1">
+                        <div className="flex h-12 items-center justify-center rounded-sm bg-recap-black text-stage-16 font-semibold text-recap-highlight">{t('designPage.sample')}</div>
+                        {label('text-recap-highlight')}
+                    </div>
+                    <div className="flex w-32 flex-col gap-1">
+                        <div className="flex h-12 items-center justify-center rounded-sm bg-recap-letter font-reading text-stage-16 text-recap-letter-ink">{t('designPage.sample')}</div>
+                        {label('text-recap-letter-ink')}
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                    {STAGE_BACKGROUNDS.map((cls) => (
+                        <div key={cls} className="flex w-48 flex-col gap-1">
+                            <div className={cn('h-[120px] w-48 rounded-sm bg-recap-black', cls === 'bg-recap-hatch' || cls === 'bg-recap-mark' ? 'bg-memories-paper' : null, cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-6 bg-memories-paper p-6 rounded-lg">
+                    {STAGE_RADII.map((cls) => (
+                        <div key={cls} className="flex flex-col gap-2">
+                            <div className={cn('h-16 w-28 border-2 border-recap-heat-2 bg-recap-tint', cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                    {STAGE_SHADOWS.map((cls) => (
+                        <div key={cls} className="flex flex-col gap-2">
+                            <div className={cn('h-16 w-28 bg-memories-paper', cls === 'shadow-recap-ring' ? 'rounded-full w-16' : 'rounded-sm', cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                    <div className="flex flex-col gap-2">
+                        <div className="relative h-16 w-28 overflow-hidden rounded-sm bg-recap-night">
+                            <span className="absolute inset-0 m-auto h-8 w-8 rounded-full border border-recap-on-dark-mid motion-safe:animate-recap-ring" />
+                            <span className="absolute inset-0 m-auto h-6 w-6 rounded-full bg-status-success motion-safe:animate-recap-pulse" />
+                        </div>
+                        {label('animate-recap-ring · animate-recap-pulse')}
+                    </div>
+                </div>
+            </div>
+        </Section>
+    );
+};
+
 /** How long the "Play a wait" demo runs: past `verySlow`, so every stage shows. */
 const LIVE_WAIT_MS = motion.loading.verySlow + 2000;
 
@@ -391,6 +495,8 @@ export const DesignPage: React.FC = () => {
                 <Section title={t('designPage.postcards')}>
                     <PostcardPreview />
                 </Section>
+
+                <RecapStageSection />
 
                 <Section title={t('designPage.landing')}>
                     <div className="flex items-center gap-4">

@@ -35,6 +35,25 @@ describe('DesignPage', () => {
         expect(backs[0]).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('previews the recap stage tokens: every ladder step, colour, background, radius and shadow', () => {
+        render(<DesignPage />);
+        expect(screen.getByRole('heading', { name: 'Recap stage' })).toBeInTheDocument();
+        const preview = screen.getByTestId('recap-stage-preview');
+        for (const step of [11, 12, 13, 14, 15, 16, 18, 22, 25, 30, 34, 38, 42, 46, 60, 72, 84, 132, 170]) {
+            expect(preview.querySelector(`.text-stage-${step}`), String(step)).not.toBeNull();
+        }
+        for (const cls of [
+            'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
+            'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-mid',
+            'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
+            'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+            'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card',
+            'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
+        ]) {
+            expect(preview.querySelector(`.${cls}`), cls).not.toBeNull();
+        }
+    });
+
     it('shows the calendar weekend and holiday swatches and no Sunday decor swatch', () => {
         render(<DesignPage />);
         expect(screen.getByText('calendar.holiday')).toBeInTheDocument();

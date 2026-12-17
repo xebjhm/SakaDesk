@@ -828,7 +828,8 @@
     "displaySample": "Keep every message",
     "loading": "Loading states",
     "playWait": "Play a wait",
-    "postcards": "Memories postcards (sample data)"
+    "postcards": "Memories postcards (sample data)",
+    "recapStage": "Recap stage"
   },
   "letters": {
     "openImage": "Open letter",

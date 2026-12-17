@@ -565,8 +565,9 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   `animate-progress-indeterminate` 1.4 s (the indeterminate `ProgressBar` segment; a static
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
-  (`animate-fan-in` 500 ms on the `ease-standard` curve; every recap slide's motion holds while
-  the player is paused through `animation-play-state`), and the blog feed's
+  (`animate-fan-in` 500 ms on the `ease-standard` curve, and on the recap stage
+  `animate-recap-ring` 2.6 s and `animate-recap-pulse` 1.8 s, see "Recap stage"; every recap
+  slide's motion holds while the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
   timeline rail's zoom; see "The blog feed"). All stop or become static with reduced motion
@@ -1196,6 +1197,71 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   text on it) beside `bg-card shadow-card` slots: the JST time in serif `tabular-nums`, the year in
   `text-caption text-muted` (both metadata) and her words, still or voice. 🎲 is a secondary
   `IconButton`. A thin day is an `EmptyState` with no number. No animation.
+
+### Recap stage
+
+The year recap 2.0 plays on a fixed **1280 × 800** landscape layer that one `transform: scale()`
+fits to the pane. Slides are laid out on that grid in design px: positions and sizes use
+Tailwind's arbitrary position / size utilities (`left-[72px] top-[118px] w-[500px]`,
+`aspect-[…]`, `rotate-[…]`, `translate-…-[…]`); paddings, margins and gaps snap to the default
+spacing scale (at most 2 px drift). Everything else on the layer uses the tokens below, from
+`design/tokens/recap.ts`, written as `--ds-recap-*` variables. Nothing outside the stage uses them.
+
+- **Fixed px type.** The app's text roles (`text-body`, `text-title` …) follow the user's
+  text-size setting; inside a layer that is already scaled they would scale twice. Text on the
+  stage uses only the ladder `text-stage-N`, whose sizes are fixed design px with a default line
+  height; override the line height only with Tailwind's named `leading-*`. A reference size that
+  is not on the ladder snaps to the nearest step (ties go down), and fitted text picks a step,
+  never a continuous size.
+
+| Utility | Size / line height |
+|---|---|
+| `text-stage-11` … `text-stage-18` | 11 / 1.5, 12 / 1.7, 13 / 1.6, 14 / 1.7, 15 / 1.8, 16 / 1.8, 18 / 1.9 (labels, meta, sub-lines, the letter) |
+| `text-stage-22` … `text-stage-46` | 22 / 1.6, 25 / 1.6, 30 / 1.5, 34 / 1.42, 38 / 1.42, 42 / 1.42, 46 / 1.4 (headlines, fitted bubbles and cards) |
+| `text-stage-60` … `text-stage-170` | 60 / 1.1, 72 / 1.2, 84 / 1.05, 132 / 1, 170 / 1 (dates, the big call, the year numeral, the minutes) |
+
+| Utility | Variable | Use |
+|---|---|---|
+| `tracking-stage-eyebrow` / `tracking-stage-meta` / `tracking-stage-tight` | `--ds-recap-tracking-*` | .32em eyebrows; .14em meta (dates, hour labels); −.02em large serif numerals. The only letter-spacing on the stage. |
+| `bg-recap-tint` / `from-recap-tint` | `--ds-recap-tint` (group step 100) | The group wash: the no-photo tile, the warm and you washes. |
+| `bg-recap-heat-1` / `bg-recap-heat-2` / `bg-recap-heat-3` / `bg-recap-heat-4`, `border-recap-heat-2` | `--ds-recap-heat-1..4` (group steps 200 / 300 / 500 / 700) | Year-map heat cells (data state); heat-2 is also the ask bubble's border. |
+| `bg-recap-black` | `--ds-recap-black` | Under the sentence slide's photo. |
+| `bg-recap-highlight` / `text-recap-highlight` | `--ds-recap-highlight` | The letter's highlight yellow; the ★ chip's text on a dark photo. |
+| `bg-recap-cell-line` / `border-recap-cell-line` | `--ds-recap-cell-line` | Year-map cell borders (empty, future, the hatch). |
+| `text-recap-letter-ink` | `--ds-recap-letter-ink` | The letter sheet's warm ink. |
+| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide: chips, segments, hour bars, hairlines. |
+| `bg-recap-warm` | `--ds-recap-warm` (group) | Two corner washes (the group tint, a peach) over paper: first_words, year_map, reminders, for_you, stars. |
+| `bg-recap-you` | `--ds-recap-you` (group) | A blush and the group tint over paper: you. |
+| `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
+| `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group accent over a deep navy. |
+| `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper. |
+| `bg-recap-scrim-side` / `bg-recap-scrim-bottom` / `bg-recap-scrim-top` | `--ds-recap-scrim-*` | sentence: the landscape scrim (text column right, plus the foot); the portrait scrim (foot only); months: behind the numeral at a photo's top. |
+| `bg-recap-hatch` | `--ds-recap-hatch` | year_map: a day before the subscription (`off`). |
+| `bg-recap-mark` | `--ds-recap-mark` | letter: the highlight band under a marked phrase. |
+| `rounded-recap-bubble` / `rounded-recap-ask` / `rounded-recap-bar` / `rounded-recap-card` | `--ds-recap-radius-*` | 30 30 30 8 (first_words bubble), 20 20 20 6 (ask), 10 10 4 4 (hour bar), 20 (cards, the year-map grid). Other radii snap to the app steps (16 → `lg`, 14 → `md`, 8 → `sm`, 6 / 4 / 3 → `xs`). |
+| `shadow-recap-card` | `--ds-recap-shadow-card` | White cards and bubbles. |
+| `shadow-recap-print` | `--ds-recap-shadow-print` | Prints on a surface: photos, tiles, notes, the polaroid, the letter sheet. |
+| `shadow-recap-ask` | `--ds-recap-shadow-ask` (group) | The ask bubble: a drop tinted with the accent's strong step. |
+| `shadow-recap-ring` | `--ds-recap-shadow-ring` | Avatar and pinned-cell rings: a paper gap, an ink ring and a drop that only a large element casts. |
+| `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
+| `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
+| `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
+| `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
+
+- **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
+- **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
+  identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data
+  state (year-map heat cells, the current progress segment: `bg-recap-heat-*`, `bg-accent`) and
+  the one primary action (the cover's ▶). The washes use the single `recap-tint`; the night glow
+  and the ask shadow read the accent. ★ is `text-semantic-star`; decline and answer use the status
+  colours. Text on paper uses `text-primary` / `text-secondary` / `text-muted`.
+- **Group-scoped.** The tint, the heat steps and the four composites that read a group colour
+  (`recap-warm`, `recap-you`, `recap-night`, `recap-ask`) are written by `groupTokenVars`, beside
+  the colour they read: a `var()` inside a custom property resolves where it is declared, so a
+  slide inside `groupScopeStyle(otherGroup)` takes that group's tint and heat with no code of
+  its own.
+- **Motion** holds on Pause and is static in `still` and under reduced motion (`playState`,
+  `heldReveal` in `recap/slides/style.ts`).
 
 ### The group rail and the profile card
 
