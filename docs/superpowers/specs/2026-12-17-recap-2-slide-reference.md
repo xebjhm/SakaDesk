@@ -342,8 +342,9 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      whole hour 0–23 gives way to the busiest drawable hour, or no title when she wrote in none
      (`bad_peak_hour`); a phrase whose `hour` is not 0–23 keeps its card without the hour stamp and
      marks no bar (`bad_phrase_hour`); a median that is not a finite number is left out
-     (`bad_median`). Each logs `data_fallback` once per visit (`kit/useDataFallbacks.ts`); nothing
-     prints "NaN".
+     (`bad_median`). Each logs `data_fallback` once per visit (`kit/useDataFallbacks.ts`); the
+     hours, the peak, the phrase hours and the medians never print "NaN". The counts
+     (`ohayo_days`, `oyasumi_days`, `mata_ashita_days`, `phrases[].count`) are not guarded.
    - **Hours.** `around` is also chosen when only `first_median_min` is served; with no first
      median the sentence is left out.
    - **Colours.** The phrase card's hour is a muted stamp (`Stamp` 12, semibold), not sky700: group
@@ -616,6 +617,11 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      served one draws the first alone and logs `data_fallback` / `bad_forms`. A nickname form served
      without its count takes the plain title `recap.you.titlePlain` (`她這樣叫你。`, `no_count`; never
      `nickname_count` in its place); a `shift_month` outside 1 – 12 takes the two-form title (`bad_month`).
+   - **Second-person rule, accepted limits** (backend `_KIMI` / `_KUN`, design spec Appendix A;
+     invented examples):
+     - `きみ達` is not counted (達 is allowed after 君 only).
+     - A kana word that ends in `きみ` before a particle is counted (`はるきみに会った`).
+     - A hiragana name followed by `君` is counted (`はるか君がね`).
    - **Call.** `font-reading` semibold `text-accent-strong`, `leading-tight`, `mt-6 mb-4`, the opening
      bracket trimmed at the line start (`text-spacing-trim: trim-start`) so the call shares the title's
      left edge. Her forms are `<f1>` / `<f2>` tags in the strings, filled with `HerText` (the nickname
