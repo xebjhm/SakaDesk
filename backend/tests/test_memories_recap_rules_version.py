@@ -25,7 +25,7 @@ RULE_MODULES = (
     "recap_inputs.py",
     "recap.py",
 )
-PINNED = (26, "57a84250d033c9df161ade7e5679f1174a523a5cc7933169bcddddb7ade1f9c7")
+PINNED = (27, "461dea9ffcc963512c413c4ad6ebaa39a32cb251a17aa152587550443e491c73")
 
 
 def rules_digest() -> str:

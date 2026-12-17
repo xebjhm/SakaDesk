@@ -2,7 +2,7 @@
  * The recap's opening gate (Ref §B.0): her photo in a 560 px column fading into the paper, the
  * year, the title, the period, and the ▶ that starts the show. The cover never advances on its
  * own: the player draws no bar, Pause or step zones over it, and its ▶ (or Space / →) calls
- * `onStart`. `cover.video` is not drawn yet (see the R3 plan's open points).
+ * `onStart`. `cover.video` is not drawn yet: its playback comes in wave R3b.
  */
 import React from 'react';
 import { Play } from 'lucide-react';

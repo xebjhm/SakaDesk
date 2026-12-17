@@ -27,7 +27,10 @@ one year. Blocking: it runs in the recap's worker thread.
   period with a media file, oldest first (§6.4).
 - **Faces** (§6.5): ``face_jobs`` lists the worker jobs of one member-year,
   the photo pool then the ★ videos (``face_jobs_for`` from her facts, ``[]``
-  without a period). ``attach_faces`` gives the pool its stored faces. With
+  without a period). ``pending_jobs`` keeps the jobs still to do for a
+  model: a file that does not exist is never queued, nor one that already
+  has a fresh row (one batched store read per kind).
+  ``attach_faces`` gives the pool its stored faces. With
   no model (faces off) it reads nothing: ``state`` ``unavailable``,
   ``identity`` ``off``. Otherwise it stats every pool photo and video
   (``people.media_rel``); a file that does not exist is left out and never
@@ -36,12 +39,16 @@ one year. Blocking: it runs in the recap's worker thread.
   photo rows (``faces.identity``). A photo with a readable row gets its
   ``FaceInfo`` and the row's oriented ``w`` / ``h``; a video whose verdict
   has a ``focus`` becomes a ``recap_photos.Video`` (none without a known
-  identity, so such a room gets no cover video). ``state`` is ``ready``
-  when every existing pool file has a fresh row, else ``partial``
-  (``missing`` counts the others); ``identity`` is the mode, or
-  ``unknown`` without a reference. A store error (``sqlite3.Error``) means
-  no faces for this build: ``state`` ``unavailable``, ``identity`` ``off``,
-  and one warning ``recap.faces_failed`` (``stage="read"``, ``error_type``).
+  identity, so such a room gets no cover video). ``missing`` counts the
+  existing pool files without a fresh row. ``state`` is ``ready`` when
+  ``missing`` is 0 or the worker has finished with every job the request
+  queued (``settled``: a file it could not analyse counts as finished,
+  without faces), else ``partial``; ``identity`` is the mode, or
+  ``unknown`` without a reference. Any exception while reading the store
+  or computing the identity means no faces for this build: ``state``
+  ``unavailable``, ``identity`` ``off``, ``failed`` set, and one warning
+  ``recap.faces_failed`` (``stage`` ``read`` or ``identity``,
+  ``error_type``).
 - **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
   message-less days whose next text comes within two days (facts only);
   ``confirm_quiet`` keeps those whose next text has a cause word
@@ -54,14 +61,14 @@ Logs only ``recap.faces_failed``; ``recap.py`` logs the counts in
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 import structlog
 
 from backend.services.memories import facts as mf
@@ -129,6 +136,7 @@ class InputStats:
     not_her_photos: int = 0
     dim_photos: int = 0
     videos_scored: int = 0
+    faces_failed: bool = False  # FaceData.failed: no faces, not cached
 
 
 def parse_day(raw: str | None) -> date | None:
@@ -400,6 +408,7 @@ class FaceData:
     her: int  # photos whose face is her
     not_her: int  # photos with a face and a known identity that are not her
     dim: int  # photos dim by their stored luma
+    failed: bool = False  # a face step raised: no faces for this build, not cached
 
 
 def _stamps(
@@ -417,8 +426,41 @@ def _stamps(
     return out
 
 
-def _faces_off(photos: Sequence[Photo]) -> FaceData:
-    return FaceData("unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0)
+def pending_jobs(jobs: Sequence[FaceJob], model: str) -> list[FaceJob]:
+    """Blocking: the ``jobs`` still to do for ``model``, in their order.
+
+    A job whose file does not exist is dropped (it is never queued), and so
+    is one whose file already has a fresh row. The rows are read in one
+    batch per kind and service folder (in practice one per kind). May raise
+    ``sqlite3.Error``, like every store read.
+    """
+    groups: dict[tuple[str, str], dict[store.RoomFile, store.Stamp]] = {}
+    for job in jobs:
+        st = store.stamp(job.path)
+        if st is not None:
+            groups.setdefault((job.kind, job.service_dir), {})[
+                (job.member_dir, job.media_file)
+            ] = st
+    fresh: set[tuple[str, str, str, str]] = set()
+    for (kind, sd), wanted in sorted(groups.items()):
+        read = store.photo_rows if kind == "photo" else store.video_rows
+        fresh |= {(kind, sd, *key) for key in read(sd, model, wanted)}
+    return [
+        j
+        for j in jobs
+        if (j.member_dir, j.media_file) in groups.get((j.kind, j.service_dir), {})
+        and j.key not in fresh
+    ]
+
+
+def _faces_off(photos: Sequence[Photo], failed: bool = False) -> FaceData:
+    return FaceData("unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0, failed)
+
+
+def _failed(photos: Sequence[Photo], stage: str, e: BaseException) -> FaceData:
+    """One breadcrumb (a stage code and the error type), and no faces for this build."""
+    logger.warning("recap.faces_failed", stage=stage, error_type=type(e).__name__)
+    return _faces_off(photos, failed=True)
 
 
 def attach_faces(
@@ -426,22 +468,43 @@ def attach_faces(
     photos: Sequence[Photo],
     videos: Sequence[Item],
     model: str | None,
+    *,
+    settled: bool = False,
 ) -> FaceData:
-    """The pool with the store's faces (see the module docstring). Blocking."""
+    """The pool with the store's faces (see the module docstring). Blocking.
+
+    ``settled``: the worker has finished with every job the request queued,
+    so pool files still without a fresh row do not make the pool partial.
+    """
     if model is None:
         return _faces_off(photos)
     sd = str(service_data_dir)
-    want_p = _stamps(service_data_dir, ((p.key[0], p.media_file) for p in photos))
-    want_v = _stamps(service_data_dir, ((m, f.media_file) for m, f in videos))
     try:
+        want_p = _stamps(service_data_dir, ((p.key[0], p.media_file) for p in photos))
+        want_v = _stamps(service_data_dir, ((m, f.media_file) for m, f in videos))
         rows = store.photo_rows(sd, model, want_p)
         vrows = store.video_rows(sd, model, want_v)
         emb, counts = store.embeddings(model)
         per_room: dict[object, int] = {k: n for k, n in counts.items()}
-    except sqlite3.Error as e:
-        logger.warning("recap.faces_failed", stage="read", error_type=type(e).__name__)
-        return _faces_off(photos)
+    except Exception as e:  # noqa: BLE001 - faces never fail a recap
+        return _failed(photos, "read", e)
     missing = len(want_p) - len(rows) + len(want_v) - len(vrows)
+    try:
+        return _with_faces(photos, videos, rows, vrows, emb, per_room, missing, settled)
+    except Exception as e:  # noqa: BLE001 - faces never fail a recap
+        return _failed(photos, "identity", e)
+
+
+def _with_faces(
+    photos: Sequence[Photo],
+    videos: Sequence[Item],
+    rows: Mapping[store.RoomFile, store.PhotoRow],
+    vrows: Mapping[store.RoomFile, store.VideoRow],
+    emb: np.ndarray,
+    per_room: Mapping[object, int],
+    missing: int,
+    settled: bool,
+) -> FaceData:
     bg = identity.background(emb, per_room)
     ident = identity.identity_for([r for r in rows.values() if r.readable], bg)
     out: list[Photo] = []
@@ -477,7 +540,7 @@ def attach_faces(
     ]
     her = sum(1 for fi in known if fi.her is not None and fi.her >= fi.her_min)
     return FaceData(
-        "ready" if missing == 0 else "partial",
+        "ready" if missing == 0 or settled else "partial",
         tuple(out),
         tuple(vids),
         missing,
@@ -500,10 +563,12 @@ def build_inputs(
     quiet_days: frozenset[date],
     load: TextLoader,
     faces_model: str | None = None,
+    faces_settled: bool = False,
 ) -> tuple[SlideInputs, InputStats]:
     """The ``SlideInputs`` of her year (see the module docstring) and its counts.
 
-    ``faces_model`` is the worker's model id, ``None`` when faces are off.
+    ``faces_model`` is the worker's model id, ``None`` when faces are off;
+    ``faces_settled`` is ``attach_faces``'s ``settled``.
     """
     items = period_items(own, period)
     keys: list[Key] = []
@@ -540,7 +605,13 @@ def build_inputs(
     sized = [
         _sized(service_data_dir, p, fact_of[p.key]) for p in pool_photos(items, texts)
     ]
-    fd = attach_faces(service_data_dir, sized, pool_videos(items), faces_model)
+    fd = attach_faces(
+        service_data_dir,
+        sized,
+        pool_videos(items),
+        faces_model,
+        settled=faces_settled,
+    )
     photos = fd.photos
 
     bday = parse_day(summary.birthday)
@@ -581,5 +652,6 @@ def build_inputs(
         not_her_photos=fd.not_her,
         dim_photos=fd.dim,
         videos_scored=len(fd.videos),
+        faces_failed=fd.failed,
     )
     return inp, stats
