@@ -223,7 +223,7 @@ A photo whose paired caption (≤ 60 chars, not promo) names the fan and says th
 - Candidates: text messages ≥ 150 chars, not Q&A, with fewer than two list-marked lines.
 - `heart` = sum of the five best sentence scores (favourite and special-date bonuses excluded). `letter score = heart + 1.5·min(sentences to the fan, 4) + 1.5·min(vulnerability words, 3) + min(reflection words, 6) + min(chars, 600)/150 − 2·list lines − 1.5·promo words − min(event words, 4) − 1.5·min(third-person honorifics, 4) + 4 if ★`.
 - The best candidate is the letter when its `heart` ≥ 8. Highlighted: up to two sentences scoring ≥ 7 (else one ≥ 5, else one ≥ 3), each ≤ 90 chars.
-- A letter that does not fit is shortened by replacing middle paragraphs that hold no highlight with （中略）, longest first.
+- A letter that does not fit is shortened by replacing middle paragraphs that hold no highlight with （中略）, longest first. Only a letter of more than three paragraphs is shortened; the first and the last paragraph are never replaced.
 - Polaroid: the best face photo within ± 10 days (not the hero), else that month's best, else the cover.
 - **No letter** → "she doesn't write long letters, but these were for you": two or three of her best short lines to the fan (≤ 40 display columns).
 
