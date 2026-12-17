@@ -25,6 +25,8 @@ describe('forced colours (UI health #6)', () => {
         '[aria-current="time"]',
         '[aria-selected="true"]',
         '.shadow-card',
+        // A primary button's edge is its gradient and glow, both dropped: the hairline keeps it.
+        '.shadow-accent-glow',
         '[role="dialog"]:not([data-surface="dark"] *)',
         '::-webkit-scrollbar-thumb',
         '::-webkit-scrollbar-thumb:hover',
