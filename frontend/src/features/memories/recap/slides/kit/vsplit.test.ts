@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { dlen } from './text';
-import { uprightDigits, verticalSize, vsplit } from './vsplit';
+import { KEEP_TOGETHER, uprightDigits, verticalSize, vsplit } from './vsplit';
 
 const SKIN = /^[\u{1F3FB}-\u{1F3FF}]/u;
 const NO_BREAK_BEFORE = '、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，\uFE0F\u200D';
@@ -37,14 +37,16 @@ describe('vsplit (Ref §B.11.2)', () => {
     });
 
     it('prefers a cut after a particle to an even cut elsewhere', () => {
-        // 12 widths, target 6: after は (cum 5, dev 1/6) scores 1.6 - .67 = .93; the even cut scores 0.
-        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえは', 'おかきくけこさ']);
+        // 12 widths, target 6: after 日は (cum 5, dev 1/6) scores 1.6 - .67 = .93; the even cut
+        // (お|か, inside a hiragana run) costs the run's penalty.
+        expect(vsplit('あいう日はおかきくけこさ', '').lines).toEqual(['あいう日は', 'おかきくけこさ']);
     });
 
     it('never breaks before a small kana or a closing bracket, nor after an opening one', () => {
         // The even cut (6) would put ょ / 」 at the top of a column; the first equal neighbour (5) wins.
         expect(vsplit('あいうえおきょうかくけこ', '').lines).toEqual(['あいうえお', 'きょうかくけこ']);
-        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえ', 'お」かきくけこ']);
+        // After 」 (cum 7) and before お (cum 5) are both 1/6 off; the one inside the hiragana run costs.
+        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえお」', 'かきくけこ']);
         expect(vsplit('かきくけこ「あいうえおさ', '').lines).toEqual(['かきくけこ', '「あいうえおさ']);
     });
 
@@ -140,6 +142,81 @@ describe('vsplit (Ref §B.11.2)', () => {
             const widest = Math.max(...lines.map((l) => dlen(l, 'ひかり✨')));
             expect(size).toBe(verticalSize(widest, lines.length));
         }
+    });
+});
+
+describe('vsplit keeps words whole (Ref §B.11.2, as built)', () => {
+    it('reported: a greeting after a particle stays whole', () => {
+        // 13 widths, target 6.5: after 今日も (cum 3, dev .54) is a particle after a kanji, within
+        // the ±.6 a cut with a reason may stray; おつかれさま is kept together.
+        expect(vsplit('今日もおつかれさまでした🌙', '').lines).toEqual(['今日も', 'おつかれさまでした🌙']);
+    });
+
+    it('reported: no stranded お before つかれさま', () => {
+        const { lines } = vsplit('きょうも一日おつかれさま、ゆっくり休んでね🌙', '');
+        // 22 widths, 3 columns: the word start before 一 (rule 3) wins the first cut, the 、 the second.
+        expect(lines).toEqual(['きょうも', '一日おつかれさま、', 'ゆっくり休んでね🌙']);
+    });
+
+    it('reported: her own space is the cut', () => {
+        const { lines } = vsplit('%%%、きょうも来てくれてありがとう♡ また明日ね。', 'ゆき');
+        expect(lines[lines.length - 1]).toBe('また明日ね。');
+        expect(lines[lines.length - 2].endsWith('ありがとう♡')).toBe(true);
+    });
+
+    it('reported: no cut inside いつも or となり', () => {
+        const { lines } = vsplit('%%%、いつもとなりで笑ってくれてありがとう、来年もよろしくね', '');
+        expect(lines.join('/')).not.toMatch(/いつもと\/なり|いつ\/も/);
+    });
+
+    it('rule 1: a space is a strong pause, dropped at the column edge', () => {
+        expect(vsplit('あいう えおかきくけこさし', '').lines).toEqual(['あいう', 'えおかきくけこさし']);
+    });
+
+    it('rule 2: the end of a run of marks or emoji is a strong pause; the mark stays above', () => {
+        expect(vsplit('あいう♡えおかきくけこさし', '').lines).toEqual(['あいう♡', 'えおかきくけこさし']);
+        expect(vsplit('あいう🌸✨えおかきくけこさ', '').lines).toEqual(['あいう🌸✨', 'えおかきくけこさ']);
+    });
+
+    it('rule 3: a kanji or katakana after hiragana starts a word', () => {
+        expect(vsplit('あいうえ漢字おかきくけこ', '').lines).toEqual(['あいうえ', '漢字おかきくけこ']);
+        expect(vsplit('あいうえカタおかきくけこ', '').lines).toEqual(['あいうえ', 'カタおかきくけこ']);
+    });
+
+    it('rule 4: a particle counts only after a kanji or katakana', () => {
+        // Inside a hiragana run は earns nothing: the cut goes to the even point.
+        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえはお', 'かきくけこさ']);
+        expect(vsplit('あいうカはおかきくけこさ', '').lines).toEqual(['あいうカは', 'おかきくけこさ']);
+    });
+
+    it('rule 5: no cut inside a keep-together word, longest match first', () => {
+        expect(vsplit('あいうえおやすみかきくけ', '').lines).toEqual(['あいうえ', 'おやすみかきくけ']);
+        // おつかれ alone would allow おつかれ|さま (cum 8 of target 8.5).
+        expect(vsplit('あいうえおつかれさまかきくけこさし', '').lines)
+            .toEqual(['あいうえおつかれさま', 'かきくけこさし']);
+        for (const word of [
+            'おつかれさま', 'おつかれ', 'ありがとう', 'おやすみ', 'おはよう', 'こんにちは', 'こんばんは',
+            'だいすき', 'がんばろう', 'がんばって', 'がんばる', 'がんばれ', 'よろしく', 'うれしい',
+            'たのしい', 'しあわせ', 'ごめんね', 'またね', 'ただいま', 'おかえり', 'いつも', 'これから',
+            'みんな', 'ずっと', 'きょう', 'あした', 'きのう', 'いっしょ', 'ほんとう', 'ほんとに',
+            'たくさん', 'だいじょうぶ', 'わたし', 'あなた', 'きみ',
+        ]) expect(KEEP_TOGETHER, word).toContain(word);
+    });
+
+    it('rule 6: no cut right after an honorific お or ご that begins a word', () => {
+        // お|仕 would be a word start (rule 3) at the even point; お begins a word after 字.
+        expect(vsplit('かきくけ字お仕事あいうえ', '').lines).toEqual(['かきくけ', '字お仕事あいうえ']);
+        expect(vsplit('かきくけ字ご仕事あいうえ', '').lines).toEqual(['かきくけ', '字ご仕事あいうえ']);
+    });
+
+    it('rule 7: a reasonless cut inside a hiragana run costs more than a little balance', () => {
+        // The even cut あ|い costs; after the kanji (cum 5, dev 1/6) has no reason but no cost.
+        expect(vsplit('一二三四五あいうえおかき', '').lines).toEqual(['一二三四五', 'あいうえおかき']);
+    });
+
+    it('rule 7: a cut with a reason may stray up to .6 of a column', () => {
+        // After 一日も (cum 3 of target 6, dev .5): past the plain .45, within .6.
+        expect(vsplit('一日もあいうえおかきくけ', '').lines).toEqual(['一日も', 'あいうえおかきくけ']);
     });
 });
 

@@ -25,23 +25,90 @@ const ink = (alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(INK.slice(i
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
 
 /**
- * The sentence slide's two scrims (Ref §B.11, strengthened in R2 Task 12): the reference's were
- * tuned on a few photos and left white text near 2 : 1 on a bright one. Alphas of
- * {@link SENTENCE_SCRIM_NAVY}; lengths in design px. On a pure white photo `columnEdge` gives
- * 5.2 : 1 and `footTop` 6 : 1 (`recapTokens.test.ts` computes them).
+ * The sentence slide's scrims (Ref §B.11; R2 Task 12, eased after its review): a column scrim
+ * behind the vertical text and a soft corner behind the name, date and label. Alphas of
+ * {@link SENTENCE_SCRIM_NAVY}; lengths in design px. Each is an eased curve written as many stops,
+ * so neither has a plateau, a band edge or a kink, and both keep white text at 4.5 : 1 or more on
+ * a pure white photo where text sits (`recapTokens.test.ts` computes it per line). Each maximum
+ * is a single constant, to be tuned on real photos.
  */
 export const SENTENCE_SCRIM = {
-    /** The column scrim reaches `columnEdge` this far in from its left end, where the text begins. */
-    columnFeather: 280,
-    columnEdge: 0.62,
-    columnEnd: 0.8,
-    /** The foot: a band across the stage's bottom, as the reference's (Ref §B.11.1), taller and stronger. */
-    footHeight: 400,
-    /** The foot keeps at least `footTop` up to this height, then fades out over the rest. */
-    footFull: 200,
-    footBase: 0.72,
-    footTop: 0.66,
+    /** The column scrim rises from 0 this far left of the text to `columnEdge` at the text's left edge. */
+    columnFeather: 320,
+    /** At the text's left edge: 4.83 : 1 for white on a pure white photo. */
+    columnEdge: 0.6,
+    /** The column scrim's maximum, at the stage's right edge. */
+    columnMax: 0.7,
+    /** The corner: an ellipse this wide and tall from the stage's bottom-left corner. */
+    cornerWidth: 1000,
+    cornerHeight: 440,
+    /** The corner's maximum, at the stage's bottom-left corner. */
+    cornerMax: 0.7,
+    /** The widest the meta block (name, date or count line, ★ label) may be; a longer line truncates. */
+    metaWidth: 320,
 } as const;
+
+/** The progress segments' edge on a dark slide (`shadow.segmentEdge`): a 1 px navy ring. */
+export const SEGMENT_EDGE = { alpha: 0.55 } as const;
+
+/** Stops per eased curve (per piece for the column): enough that a straight run between two is not seen. */
+const STOPS = 24;
+const round = (n: number, digits: number) => Number(n.toFixed(digits));
+
+/**
+ * The column scrim's alpha `x` px from its left end, for a box `columnFeather + span` wide whose
+ * right end is the stage's right edge (`span`: the text's width and its right margin). One C¹
+ * curve of two cubic Hermite pieces: from 0 with no slope up to `columnEdge` at the text's left
+ * edge, then on to `columnMax` at the stage's edge with no slope; the slope where they meet is
+ * shared, so there is no kink.
+ */
+export function sentenceColumnAlpha(x: number, span: number): number {
+    const { columnFeather: f, columnEdge: edge, columnMax: max } = SENTENCE_SCRIM;
+    if (x <= 0) return 0;
+    if (x >= f + span) return max;
+    // The shared slope (alpha per px): gentle enough that neither piece overshoots.
+    const m = Math.min(edge / f, (2 * (max - edge)) / span);
+    if (x <= f) {
+        const t = x / f;
+        return edge * (3 * t * t - 2 * t * t * t) + m * f * (t * t * t - t * t);
+    }
+    const t = (x - f) / span;
+    const h00 = 2 * t * t * t - 3 * t * t + 1;
+    const h10 = t * t * t - 2 * t * t + t;
+    return h00 * edge + h10 * m * span + (1 - h00) * max;
+}
+
+/** The column scrim as a gradient for a box `columnFeather + span` wide (see {@link sentenceColumnAlpha}). */
+export function sentenceColumnScrim(span: number): string {
+    const f = SENTENCE_SCRIM.columnFeather;
+    const xs = [
+        ...Array.from({ length: STOPS }, (_, k) => (f * k) / STOPS),
+        ...Array.from({ length: STOPS + 1 }, (_, k) => f + (span * k) / STOPS),
+    ];
+    const stops = xs.map((x) => `${scrimNavy(round(sentenceColumnAlpha(x, span), 3))} ${round(x, 1)}px`);
+    return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+
+/**
+ * The corner's alpha at `x` px from the stage's left and `y` px up from its bottom: an elliptic
+ * falloff `cornerMax · (1 − r⁴)²` (r = 1 on the ellipse), flat at the corner and flat where it
+ * ends, so it shows no edge.
+ */
+export function sentenceCornerAlpha(x: number, y: number): number {
+    const { cornerWidth: w, cornerHeight: h, cornerMax: max } = SENTENCE_SCRIM;
+    const r = Math.hypot(x / w, y / h);
+    return r >= 1 ? 0 : max * (1 - r ** 4) ** 2;
+}
+
+/** The corner as a radial gradient on a stage-sized box (see {@link sentenceCornerAlpha}). */
+function sentenceCorner(): string {
+    const { cornerWidth: w, cornerHeight: h } = SENTENCE_SCRIM;
+    const stops = Array.from({ length: STOPS }, (_, k) => {
+        const r = k / STOPS;
+        return `${scrimNavy(round(sentenceCornerAlpha(r * w, 0), 3))} ${round(r * 100, 2)}%`;
+    });
+    return `radial-gradient(${w}px ${h}px at 0% 100%, ${stops.join(', ')}, transparent 100%)`;
+}
 
 /** The scrims' navy as a colour (`rgba(10, 20, 40, a)`), for computing contrast. */
 export const SENTENCE_SCRIM_NAVY = '#0a1428';
@@ -99,19 +166,11 @@ export const recap = {
         /** letter: tan paper. */
         letter: 'linear-gradient(135deg, #f3e7d3, #ead9bf)',
         /**
-         * sentence: behind the vertical sentence, on a box that ends at the stage's right edge and
-         * starts {@link SENTENCE_SCRIM}`.columnFeather` px left of the text, so the text's left edge
-         * always sits at `columnEdge` and its right at up to `columnEnd`, whatever its width
-         * (both layouts). Strong enough on its own for white text on a pure white photo.
+         * sentence: the soft corner behind the name, the date or count line and the ★ label (both
+         * layouts) on a stage-sized box ({@link sentenceCornerAlpha}). The column scrim depends on
+         * the text's width and is built per slide by {@link sentenceColumnScrim}.
          */
-        scrimSide: `linear-gradient(90deg, transparent, ${scrimNavy(SENTENCE_SCRIM.columnEdge)} ${SENTENCE_SCRIM.columnFeather}px, `
-            + `${scrimNavy(SENTENCE_SCRIM.columnEnd)})`,
-        /**
-         * sentence: the foot under the name, the date or count line and the ★ label (both layouts),
-         * a band `footHeight` tall across the stage's bottom.
-         */
-        scrimBottom: `linear-gradient(0deg, ${scrimNavy(SENTENCE_SCRIM.footBase)}, ${scrimNavy(SENTENCE_SCRIM.footTop)} `
-            + `${SENTENCE_SCRIM.footFull}px, transparent)`,
+        scrimCorner: sentenceCorner(),
         /** months: behind the month numeral at the top of a photo. */
         scrimTop: 'linear-gradient(180deg, rgba(20, 27, 43, 0.46), transparent)',
         /** year_map: a day before the subscription (`off`). */
@@ -139,6 +198,11 @@ export const recap = {
          * vanishes on a small cell, so only the 190 px avatar casts it.
          */
         ring: `0 0 0 3px ${PAPER}, 0 0 0 4.5px ${INK}, 0 24px 50px -10px rgba(0, 0, 0, 0.6)`,
+        /**
+         * The player's progress segments on a dark slide: a 1 px navy ring, so a white segment
+         * reads at 3 : 1 or more against it on a white photo ({@link SEGMENT_EDGE}).
+         */
+        segmentEdge: `0 0 0 1px ${scrimNavy(SEGMENT_EDGE.alpha)}`,
     },
     blur: { hero: '40px' },
     /** Text on a photo (the months numeral, the vertical sentence). */

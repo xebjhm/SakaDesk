@@ -1481,8 +1481,7 @@
       "date": "{{year}} . {{mm}} . {{dd}}",
       "times": "這一年，這句話她寫了 {{count, number}} 次",
       "timesPlain": "這一年，她一再寫下的一句話",
-      "starred": "出自你收藏的訊息",
-      "starLabel": "收藏"
+      "starred": "出自你收藏的訊息"
     }
   },
   "a11y": {

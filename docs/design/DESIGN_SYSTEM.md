@@ -1245,7 +1245,9 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
 | `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group's step 500 (`var(--ds-recap-heat-3)`, one step lighter than the accent) over a deep navy. |
 | `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper. |
-| `bg-recap-scrim-side` / `bg-recap-scrim-bottom` / `bg-recap-scrim-top` | `--ds-recap-scrim-*` | sentence (both layouts): the column scrim, on a box from 280 px left of the vertical text to the stage's right edge, so the text's left edge always sits at navy .62 (.8 at the edge); the foot, a band 400 px tall across the bottom, navy .72 → .66 at 200 px → transparent. Each alone keeps white text at 5.2 : 1 / 6 : 1 on a pure white photo (`SENTENCE_SCRIM` in `tokens/recap.ts`). months: behind the numeral at a photo's top; sentence: behind the progress bar. |
+| `bg-recap-scrim-corner` | `--ds-recap-scrim-corner` | sentence (both layouts): a soft ellipse 820 × 350 px from the stage's bottom-left corner behind the name, the date or count line and the ★ label, navy .7 easing out as `(1 − r⁶)²` to nothing at its rim (many stops, no edge); the meta block is 320 px wide (`SENTENCE_SCRIM.metaWidth`) and truncates a longer line, so the corner keeps every line at 5 : 1 or more on a pure white photo. |
+| `sentenceColumnScrim(span)` (inline `backgroundImage`) | — | sentence (both layouts): the column scrim, on a box from 320 px left of the vertical text to the stage's right edge, built per text width in `tokens/recap.ts`: one eased curve (two C¹ Hermite pieces, many stops) from 0 to navy .6 at the text's left edge (4.83 : 1 on a pure white photo) and on to .7 at the stage's edge. Maxima are single constants in `SENTENCE_SCRIM`. |
+| `bg-recap-scrim-top` | `--ds-recap-scrim-top` | months: behind the numeral at a photo's top. |
 | `bg-recap-hatch` | `--ds-recap-hatch` | year_map: a day before the subscription (`off`). |
 | `bg-recap-mark` | `--ds-recap-mark` | letter: the highlight band under a marked phrase. |
 | `rounded-recap-bubble` / `rounded-recap-ask` / `rounded-recap-bar` / `rounded-recap-card` | `--ds-recap-radius-*` | 30 30 30 8 (first_words bubble), 20 20 20 6 (ask), 10 10 4 4 (hour bar), 20 (cards, the year-map grid). Other radii snap to the app steps (16 → `lg`, 14 → `md`, 8 → `sm`, 6 / 4 / 3 → `xs`). |
@@ -1253,6 +1255,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `shadow-recap-print` | `--ds-recap-shadow-print` | Prints on a surface: photos, tiles, notes, the polaroid, the letter sheet. |
 | `shadow-recap-ask` | `--ds-recap-shadow-ask` (group) | The ask bubble: a drop tinted with the accent's strong step. |
 | `shadow-recap-ring` | `--ds-recap-shadow-ring` | Avatar and pinned-cell rings: a paper gap, an ink ring and a drop that only a large element casts. |
+| `shadow-recap-segment-edge` | `--ds-recap-shadow-segment-edge` | The player's progress segments on a dark slide (not a slide's shadow): a 1 px navy ring at .55, so a white segment reads at 4.08 : 1 against it on a white photo, with no band over the photo (`SEGMENT_EDGE` in `tokens/recap.ts`). |
 | `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
@@ -1289,7 +1292,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   (`top-[calc(22px*var(--recap-scale))]`, left and right alike), segments
   `max(2px, 3 px × scale)` high with `rounded-xs`, a `max(3px, 6 px × scale)` gap. On paper the
   track is `bg-recap-ink-faint`, done `bg-recap-ink-mid`, current `bg-recap-heat-3`; on a dark
-  slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`. Pause and Close
+  slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`, each segment
+  edged with `shadow-recap-segment-edge` so it reads on a white photo. Pause and Close
   sit at `calc(40px * var(--recap-scale))` from the right and `calc(36px * …)` down (`overlay`
   icon buttons on a dark slide). The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
   from `top-12`), under the layer. The cover (a gate) has no bar, zones or Pause.

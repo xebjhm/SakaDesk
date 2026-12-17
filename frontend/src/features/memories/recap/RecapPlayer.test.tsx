@@ -211,7 +211,8 @@ describe('RecapPlayer: progress', () => {
         };
         // her_day is dark: white at .28 / .75 / full.
         const s = tones('dark');
-        for (const seg of [s.done, s.cur, s.todo]) expect(seg).toHaveClass('bg-recap-on-dark-soft');
+        // Each segment of a dark slide has a thin navy edge, so a white one reads on a white photo.
+        for (const seg of [s.done, s.cur, s.todo]) expect(seg).toHaveClass('bg-recap-on-dark-soft', 'shadow-recap-segment-edge');
         expect(s.done.firstElementChild).toHaveClass('bg-recap-on-dark-strong');
         expect(s.cur.firstElementChild).toHaveClass('bg-recap-on-dark');
         fireEvent.keyDown(window, { key: 'ArrowLeft' });
@@ -221,6 +222,8 @@ describe('RecapPlayer: progress', () => {
         tones('light');
         const [done1, done2, cur] = screen.getAllByTestId('recap-progress-segment');
         for (const seg of [done1, done2, cur]) expect(seg).toHaveClass('bg-recap-ink-faint');
+        // On paper the ink needs no edge.
+        for (const seg of [done1, done2, cur]) expect(seg).not.toHaveClass('shadow-recap-segment-edge');
         expect(done1.firstElementChild).toHaveClass('bg-recap-ink-mid');
         expect(done2.firstElementChild).toHaveClass('bg-recap-ink-mid');
         expect(cur.firstElementChild).toHaveClass('bg-recap-heat-3');
@@ -497,7 +500,7 @@ describe('RecapPlayer: stepping', () => {
             right();
             tick(5000);
             fireEvent.scroll(region());
-            expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold', key: 'letter' })]);
+            expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold', key: 'letter', reason: 'scroll' })]);
             tick(60000);
             expect(current()).toBe('letter');
             right();

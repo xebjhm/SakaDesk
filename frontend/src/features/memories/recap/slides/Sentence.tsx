@@ -7,16 +7,18 @@
  * a blurred copy of itself. R2 never flips: her face is not known yet, so the text is always on the
  * right. The two picker actions arrive with R4; nothing here can be pressed.
  *
- * White text on any photo: the column scrim begins its feather a fixed distance left of the text,
- * whatever the text's width, and the foot scrim lies under the name; each alone keeps the text
- * readable on a pure white photo (`SENTENCE_SCRIM`, `tokens/recap.ts`). The text shadow is a finish.
+ * White text on any photo: the column scrim rises along one eased curve from nothing, a fixed
+ * distance left of the text whatever its width, to the stage's right edge; a soft corner eases
+ * out from the bottom-left under the name, the date or count line and the ★ label, whose block is
+ * at most `metaWidth` wide (a longer line truncates). Together they keep the text at 4.5 : 1 or
+ * more on a pure white photo (`SENTENCE_SCRIM`, `tokens/recap.ts`); the rest of the photo, the top
+ * included, is left alone. The text shadow is a finish.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Star } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
-import { SENTENCE_SCRIM } from '../../../../design/tokens/recap';
-import { logRecapPlay } from '../../memoriesLog';
+import { SENTENCE_SCRIM, sentenceColumnScrim } from '../../../../design/tokens/recap';
 import type { RecapPhoto, SentenceData } from '../api';
 import { SENTENCE_RIGHT, sentenceBlock, sentenceMeta } from '../recapCopy';
 import type { SlideProps } from './common';
@@ -25,6 +27,7 @@ import { HerVertical } from './kit/HerText';
 import { isLandscape } from './kit/objpos';
 import { SlideFrame } from './kit/SlideFrame';
 import { StagePhoto } from './kit/StagePhoto';
+import { useDataFallbacks } from './kit/useDataFallbacks';
 import { useSlideClockAt } from './kit/useSlideClock';
 import { vsplit } from './kit/vsplit';
 
@@ -84,11 +87,8 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
     const block = sentenceBlock(lines, size, nickname);
     const meta = sentenceMeta(data, t);
 
-    const fallbacks = [...meta.fallbacks, ...(block.tall ? ['long_sentence'] : [])].join(',');
-    useEffect(() => {
-        // What the slide could not draw as served is drawn plain or wraps; say so by code only.
-        for (const reason of fallbacks ? fallbacks.split(',') : []) logRecapPlay('data_fallback', { key: 'sentence', reason });
-    }, [fallbacks]);
+    // What the slide could not draw as served is drawn plain or wraps; said once per visit, by code only.
+    useDataFallbacks('sentence', [...meta.fallbacks, block.tall ? 'long_sentence' : null]);
 
     const animate = (delayMs: number, className: string) => ({
         className: calm ? undefined : cn(className, 'motion-reduce:animate-none'),
@@ -96,26 +96,22 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
     });
     const push = animate(0, 'animate-recap-push');
     const metaMotion = animate(COLUMNS_AFTER_MS + (lines.length - 1) * COLUMN_STEP_MS + META_AFTER_MS, 'animate-reveal');
-    // From the text's left edge back to the feather's start, and on to the stage's right edge.
-    const scrimWidth = Math.ceil(block.width + SENTENCE_RIGHT + SENTENCE_SCRIM.columnFeather);
+    // From the feather's start, a fixed distance left of the text, to the stage's right edge.
+    const span = block.width + SENTENCE_RIGHT;
+    const scrimWidth = Math.ceil(span + SENTENCE_SCRIM.columnFeather);
 
     return (
         <SlideFrame variant="black" slideKey="sentence">
             <Hero photo={data.photo} push={push} />
 
-            {/* Behind the progress bar; then the text column and the foot. */}
-            <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[120px] bg-recap-scrim-top" />
+            {/* The text column's scrim, then the soft corner under the name. Nothing across the top. */}
             <div
                 data-testid="sentence-scrim-column"
                 aria-hidden="true"
-                className="absolute bottom-0 right-0 top-0 bg-recap-scrim-side"
-                style={{ width: `${scrimWidth}px` }}
+                className="absolute bottom-0 right-0 top-0"
+                style={{ width: `${scrimWidth}px`, backgroundImage: sentenceColumnScrim(span) }}
             />
-            <div
-                data-testid="sentence-scrim-foot"
-                aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[400px] bg-recap-scrim-bottom"
-            />
+            <div data-testid="sentence-scrim-corner" aria-hidden="true" className="absolute inset-0 bg-recap-scrim-corner" />
 
             <HerVertical
                 lines={lines}
@@ -126,26 +122,22 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
                 line={(i) => animate(COLUMNS_AFTER_MS + i * COLUMN_STEP_MS, 'animate-reveal')}
             />
 
-            {/* 440 wide at most, so it stays clear of a five-column sentence (its left edge is at 759 or more). */}
-            <div className="absolute bottom-[44px] left-[56px] max-w-[440px] text-recap-on-dark text-shadow-recap">
+            {/* SENTENCE_SCRIM.metaWidth (320) wide, the box the corner is known to cover; a longer line truncates. */}
+            <div className="absolute bottom-[44px] left-[56px] w-[320px] text-recap-on-dark text-shadow-recap">
                 <div data-testid="sentence-meta" className={metaMotion.className} style={metaMotion.style}>
                     {meta.starred && (
-                        <p data-testid="sentence-starred" className="mb-3 flex items-center gap-2 font-sans text-stage-14 tracking-stage-meta">
-                            <Star
-                                role="img"
-                                aria-label={t('recap.sentence.starLabel')}
-                                strokeWidth={1.75}
-                                className="h-4 w-4 shrink-0 fill-current text-semantic-star"
-                            />
-                            <span>{t('recap.sentence.starred')}</span>
+                        <p data-testid="sentence-starred" className="mb-3 flex items-center gap-2 font-sans text-stage-15 tracking-stage-meta">
+                            {/* Decorative: the label beside it carries the word. */}
+                            <Star aria-hidden="true" strokeWidth={1.75} className="h-4 w-4 shrink-0 fill-current text-semantic-star" />
+                            <span data-testid="sentence-starred-text" className="min-w-0 truncate">{t('recap.sentence.starred')}</span>
                         </p>
                     )}
-                    <p data-testid="sentence-name" className="font-display text-stage-25 font-semibold">{recap.member.name}</p>
+                    <p data-testid="sentence-name" className="truncate font-display text-stage-25 font-semibold">{recap.member.name}</p>
                     {meta.date && (
-                        <p data-testid="sentence-date" className="mt-1 font-sans text-stage-14 tracking-stage-meta">{meta.date}</p>
+                        <p data-testid="sentence-date" className="mt-1 truncate font-sans text-stage-15 tracking-stage-meta">{meta.date}</p>
                     )}
                     {meta.count && (
-                        <p data-testid="sentence-count" className="mt-1 font-display text-stage-15">{t(meta.count.key, meta.count.params)}</p>
+                        <p data-testid="sentence-count" className="mt-1 truncate font-display text-stage-15">{t(meta.count.key, meta.count.params)}</p>
                     )}
                 </div>
             </div>

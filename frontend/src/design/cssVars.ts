@@ -88,7 +88,7 @@ export function staticTokenVars(): Record<string, string> {
     for (const [name, value] of Object.entries(recap.color)) vars[`--ds-recap-${kebab(name)}`] = value;
     for (const [name, value] of Object.entries(recap.background)) vars[`--ds-recap-${kebab(name)}`] = value;
     for (const [name, value] of Object.entries(recap.radius)) vars[`--ds-recap-radius-${name}`] = value;
-    for (const [name, value] of Object.entries(recap.shadow)) vars[`--ds-recap-shadow-${name}`] = value;
+    for (const [name, value] of Object.entries(recap.shadow)) vars[`--ds-recap-shadow-${kebab(name)}`] = value;
     vars['--ds-recap-blur-hero'] = recap.blur.hero;
     vars['--ds-recap-text-shadow'] = recap.textShadow;
     vars['--ds-recap-mask-fade'] = recap.maskFade;

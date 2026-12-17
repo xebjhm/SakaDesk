@@ -994,7 +994,7 @@ export function letterNotes(data: Extract<LetterData, { mode: 'notes' }>): { not
  * English the written date (`August 25, 2026`), since a dotted numeric stamp reads as a version
  * there. Null for a date that does not parse.
  */
-export function sentenceDate(date: string, t: TFunction): string | null {
+function sentenceDate(date: string, t: TFunction): string | null {
     const m = DAY.exec(date);
     if (!m) return null;
     const year = Number(m[1]);
@@ -1038,11 +1038,11 @@ export function sentenceMeta(data: SentenceData, t: TFunction): {
 }
 
 /** The vertical sentence's block (Ref §B.11.1): top 84, at most 650 tall, right 84. */
-export const SENTENCE_BLOCK_H = 650;
+const SENTENCE_BLOCK_H = 650;
 export const SENTENCE_RIGHT = 84;
 /** Column pitch (`leading-stage-vertical`) and a glyph's advance with `tracking-stage-vertical`, in ems. */
-export const SENTENCE_PITCH = 1.9;
-export const SENTENCE_ADVANCE = 1.08;
+const SENTENCE_PITCH = 1.9;
+const SENTENCE_ADVANCE = 1.08;
 
 /**
  * How much room `lines` (from `vsplit`, set at `size`) take: the block's width (one pitch per
