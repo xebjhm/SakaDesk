@@ -823,6 +823,19 @@ export const GALLERY_VARIANTS = {
     'v-sentence-white-portrait': () => sentenceSlide({ text: SENTENCES.longest }, { w: 30, h: 40, media_url: flatPicture(recapTokens.color.onDark, 30, 40) }),
     'v-sentence-black-photo': () => sentenceSlide({ text: SENTENCES.longest }, { media_url: flatPicture(color.viewer.stage, 40, 30) }),
     'v-sentence-photo-fails': () => sentenceSlide({}, { media_url: '' }),
+    // Spec §7.11 / Ref §B.11 flip: her face box decides the side (the stand-in picture rings the box).
+    'v-sentence-face-left': () => sentenceSlide({}, { w: 2000, h: 1000, face: { x: 0.1, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
+    'v-sentence-face-right': () => sentenceSlide({}, { w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
+    'v-sentence-face-centre': () => sentenceSlide({}, { w: 2000, h: 1000, face: { x: 0.25, y: 0, w: 0.5, h: 1 }, is_her: true }),
+    'v-sentence-face-right-longest': () => sentenceSlide({ text: SENTENCES.longest, favorited: true }, { w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
+    'v-sentence-face-right-white': () => sentenceSlide({ text: SENTENCES.longest, favorited: true }, {
+        w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true, media_url: flatPicture(recapTokens.color.onDark, 2000, 1000),
+    }),
+    'v-sentence-face-right-portrait': () => sentenceSlide({}, { w: 1000, h: 2000, face: { x: 0.6, y: 0.1, w: 0.2, h: 0.1 }, is_her: true }),
+    // Not wide enough to fill the stage (1.1 < HERO_FILL_RATIO): drawn as a portrait, the text stays right.
+    'v-sentence-face-right-near-square': () => sentenceSlide({}, { w: 1100, h: 1000, face: { x: 0.7, y: 0.15, w: 0.2, h: 0.25 }, is_her: true }),
+    // The narrowest text on the left.
+    'v-sentence-face-right-short': () => sentenceSlide({ text: SENTENCES.cols1 }, { w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;

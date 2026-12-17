@@ -170,7 +170,7 @@ ink3, 14 px, 「約 2 分鐘 ・ 可隨時暫停」. This is the **one primary a
 
 Common to every slide: R2 has `face: null` on every photo, so the face-aware branches of `objpos`
 / `hero_layout` always take their fallback (`object-position: 50% 25%` unless a slide says
-otherwise; sentence never flips). Implement `objpos(photo, boxW, boxH, fx, fy)` now so R3 only
+otherwise; sentence never flips in R2, R3b flips it, §B.11). Implement `objpos(photo, boxW, boxH, fx, fy)` now so R3 only
 has to fill `face`:
 
 ```
@@ -1080,6 +1080,9 @@ only, 8 s for notes; §E).
      chip text `#ffe08a`.
    - `flip` (face on the right → text left): text at left 84, scrim mirrored (270deg), meta and
      chips at right 56. **R2: never flips.**
+   - As built (R3b): `sentenceLayout` (`kit/textSide.ts`) decides; a portrait hero and a hero
+     without a face box or a size keep the text right; scrims mirrored with `-scale-x-100`; meta
+     right-aligned at right 56.
    **Portrait hero:** `img.bg` the same photo full-bleed, `blur(40px) brightness(.62) saturate(1.2)`,
    `scale(1.3)`; `img.fg` left 0, 600 × 800, `objpos(600, 800, .5, .4)`, mask
    `linear-gradient(90deg, #000 78%, transparent)`; `::after` `linear-gradient(0deg,
