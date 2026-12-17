@@ -1472,6 +1472,48 @@
       "eyebrow": "CHAPTER TWO · PHOTOS FOR YOU",
       "title": "Some photos, she said, were for you."
     },
+    "voice": {
+      "eyebrow": "CHAPTER TWO · HER VOICE",
+      "minutesUnit": "minute",
+      "minutesUnit_other": "minutes",
+      "title": "<c>This year,</c> <c>she called you {{count, number}} time.</c>",
+      "title_other": "<c>This year,</c> <c>she called you {{count, number}} times.</c>",
+      "night": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
+      "night_other": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
+      "longest": "The longest call: {{date}}, {{duration}}.",
+      "status": "Call · {{date}}, {{time}} · {{duration}}",
+      "statusNoTime": "Call · {{date}} · {{duration}}",
+      "statusNoDuration": "Call · {{date}}, {{time}}",
+      "statusDateOnly": "Call · {{date}}",
+      "hintStar": "Press answer to take the call you starred once more",
+      "hintLongest": "Press answer to take the longest call once more",
+      "hintPlain": "Press answer to take this call once more",
+      "hintPlaying": "On the call",
+      "hintPaused": "Paused",
+      "hintEnded": "Call ended",
+      "hintUnavailable": "This call cannot be played right now.",
+      "answer": "Answer",
+      "pause": "Pause the call",
+      "resume": "Continue the call",
+      "decline": "Hang up",
+      "duration": {
+        "hours": "{{count, number}} hour",
+        "hours_other": "{{count, number}} hours",
+        "minutes": "{{count, number}} minute",
+        "minutes_other": "{{count, number}} minutes",
+        "seconds": "{{count, number}} second",
+        "seconds_other": "{{count, number}} seconds",
+        "join": "{{a}} {{b}}"
+      },
+      "durationShort": {
+        "hours": "{{count, number}} hr",
+        "hours_other": "{{count, number}} hr",
+        "minutes": "{{count, number}} min",
+        "minutes_other": "{{count, number}} min",
+        "seconds": "{{count, number}} sec",
+        "seconds_other": "{{count, number}} sec"
+      }
+    },
     "stars": {
       "eyebrow": "CHAPTER THREE · YOUR <star></star>",
       "title": "This year, you kept\n{{count, number}} moment.",

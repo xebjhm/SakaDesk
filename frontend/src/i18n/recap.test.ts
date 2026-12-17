@@ -48,6 +48,14 @@ const FOR_YOU_KEYS: readonly string[] = ['eyebrow', 'title'].map((k) => `recap.f
 const STARS_KEYS: readonly string[] = [
     'eyebrow', 'title', 'starLabel', ...['picture', 'video', 'voice', 'text'].map((k) => `kind.${k}`),
 ].map((k) => `recap.stars.${k}`);
+/** The voice slide's narration, labels and duration parts (Ref §B.8). */
+const VOICE_KEYS: readonly string[] = [
+    'eyebrow', 'minutesUnit', 'title', 'night', 'longest', 'status', 'statusNoTime', 'statusNoDuration', 'statusDateOnly',
+    'hintStar', 'hintLongest', 'hintPlain', 'hintPlaying', 'hintPaused', 'hintEnded', 'hintUnavailable',
+    'answer', 'pause', 'resume', 'decline',
+    ...['hours', 'minutes', 'seconds', 'join'].map((k) => `duration.${k}`),
+    ...['hours', 'minutes', 'seconds'].map((k) => `durationShort.${k}`),
+].map((k) => `recap.voice.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -68,7 +76,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
-    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS,
+    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -456,6 +464,55 @@ describe('recap strings', () => {
 
         it('Japanese never calls the member 彼女', () => {
             for (const dotted of SLIDE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+    });
+
+    describe('voice narration', () => {
+        const COUNTED = [
+            'recap.voice.minutesUnit', 'recap.voice.title', 'recap.voice.night',
+            ...['hours', 'minutes', 'seconds'].flatMap((k) => [`recap.voice.duration.${k}`, `recap.voice.durationShort.${k}`]),
+        ];
+        // Her calls are facts the payload counts: no feeling, no motive, nothing she knows of the reader.
+        const CLAIM = /想你|想念|寂しい|miss(ed)? you|because|因為|因为|ために|為了你|为了你|為咗你|気持ち|心意|feel|特別|特别|special|最愛|最爱|favou?rite/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意|覚えて/i;
+        // The hint names the action, never a colour (high contrast and colour-blind readers).
+        const COLOUR = /綠|绿|緑|\bgreen\b|紅|红|赤|\bred\b/i;
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of VOICE_KEYS) {
+                const text = String(lookup(data, dotted)).replace(/<\/?c>/g, '');
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no feeling or motive, nothing she saw, and the hints name no colour', (code, data) => {
+            for (const dotted of VOICE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(CLAIM);
+                expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+                expect(text, `${code} ${dotted}`).not.toMatch(COLOUR);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the counts and the night span are parameters; the title is two clauses', (code, data) => {
+            for (const dotted of ['recap.voice.title', 'recap.voice.night']) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
+            }
+            expect(String(lookup(data, 'recap.voice.night')), code).toMatch(/\{\{from\}\}[\s\S]*\{\{to\}\}/);
+            const title = String(lookup(data, 'recap.voice.title'));
+            expect(title.replace(/<c>[\s\S]*?<\/c>/g, ''), code).toMatch(/^ ?$/);
+            expect(title.match(/<c>/g), code).toHaveLength(2);
+            for (const dotted of ['status', 'statusNoTime', 'statusNoDuration', 'statusDateOnly'].map((k) => `recap.voice.${k}`)) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{date}}');
+            }
+        });
+
+        it('Japanese never calls the member 彼女', () => {
+            for (const dotted of VOICE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
         });
 
         it('English has the plural form of every counted key', () => {

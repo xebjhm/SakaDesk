@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize, formatCount, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
+import { bubbleSize, formatCount, voiceMinutesSize, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
 import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
@@ -294,6 +294,35 @@ describe('gallery variants', () => {
         }
     });
 
+    it('voice variants: each state their names say, and each minutes step at its largest value', () => {
+        const d = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'voice');
+        expect(d('v-voice-pick-star').pick.why).toBe('star');
+        expect(d('v-voice-pick-longest').pick.why).toBe('longest');
+        expect(d('v-voice-no-night').night_count).toBeNull();
+        expect(d('v-voice-pick-longest').night_count).toBeGreaterThan(0);
+        expect(d('v-voice-no-media').pick.media_url).toBe('');
+        expect(GALLERY_VARIANTS['v-voice-no-avatar']().member.avatar_url).toBeNull();
+        expect(d('v-voice-longest-hour').longest.seconds).toBeGreaterThanOrEqual(3600);
+        expect(d('v-voice-longest-short').longest.seconds).toBeLessThan(60);
+        const unit = (lng: string, n: number) => i18n.getFixedT(lng)('recap.voice.minutesUnit', { count: n });
+        const size = (name: keyof typeof GALLERY_VARIANTS, lng: string) => {
+            const n = d(name).minutes;
+            return voiceMinutesSize(formatCount(n, lng), unit(lng, n));
+        };
+        // Each step's largest value in the language where it is the step's last.
+        expect(size('v-voice-minutes-999', 'en')).toBe(170);
+        expect(size('v-voice-minutes-9999', 'zh-TW')).toBe(170);
+        expect(size('v-voice-minutes-9999', 'en')).toBe(132);
+        expect(size('v-voice-minutes-99999', 'zh-TW')).toBe(132);
+        expect(size('v-voice-minutes-999999', 'ja')).toBe(132);
+        expect(size('v-voice-minutes-9999999', 'en')).toBe(84);
+        // The fullest: every line, the star pick, a call over an hour.
+        const full = d('v-voice-fullest');
+        expect(full.pick.why).toBe('star');
+        expect(full.night_count).toBeGreaterThan(0);
+        expect(full.longest.seconds).toBeGreaterThanOrEqual(3600);
+    });
+
     it('a variant changes only the slide it is about (and the period its map counts)', () => {
         const base = recapCase('full_final');
         // These narrow or reshape the map, so the period's counts are rewritten with it (withRecap).
@@ -301,8 +330,11 @@ describe('gallery variants', () => {
         for (const name of GALLERY_VARIANT_NAMES) {
             const v = GALLERY_VARIANTS[name]();
             const key = slideOfName(name);
-            if (WITH_PERIOD.has(name)) expect({ ...v, slides: [], period: null }).toEqual({ ...base, slides: [], period: null });
-            else expect({ ...v, slides: [] }).toEqual({ ...base, slides: [] });
+            // The voice variants draw the member with a stand-in avatar (the fixture serves none), except the one without.
+            const member = name.startsWith('v-voice-') && name !== 'v-voice-no-avatar' ? { ...base.member, avatar_url: v.member.avatar_url } : base.member;
+            if (name.startsWith('v-voice-') && name !== 'v-voice-no-avatar') expect(v.member.avatar_url, name).toMatch(/^data:image\/svg\+xml,/);
+            if (WITH_PERIOD.has(name)) expect({ ...v, slides: [], period: null }).toEqual({ ...base, member, slides: [], period: null });
+            else expect({ ...v, slides: [] }).toEqual({ ...base, member, slides: [] });
             expect(v.slides.filter((s) => s.key !== key)).toEqual(base.slides.filter((s) => s.key !== key));
         }
     });

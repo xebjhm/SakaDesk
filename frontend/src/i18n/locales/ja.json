@@ -1418,6 +1418,39 @@
       "eyebrow": "第二章 ・ あなたへの写真",
       "title": "あなたに、と届いた写真。"
     },
+    "voice": {
+      "eyebrow": "第二章 ・ 声",
+      "minutesUnit": "分",
+      "title": "<c>この一年、</c><c>{{count, number}}回の電話がありました。</c>",
+      "night": "そのうち{{count, number}}回は、夜{{from}}時から深夜{{to}}時のあいだでした。",
+      "longest": "最長の電話は{{date}}、{{duration}}でした。",
+      "status": "着信 ・ {{date}} {{time}} ・ {{duration}}",
+      "statusNoTime": "着信 ・ {{date}} ・ {{duration}}",
+      "statusNoDuration": "着信 ・ {{date}} {{time}}",
+      "statusDateOnly": "着信 ・ {{date}}",
+      "hintStar": "応答ボタンで、お気に入りにした電話をもう一度",
+      "hintLongest": "応答ボタンで、最長の電話をもう一度",
+      "hintPlain": "応答ボタンで、この電話をもう一度",
+      "hintPlaying": "通話中",
+      "hintPaused": "一時停止中",
+      "hintEnded": "通話終了",
+      "hintUnavailable": "この電話は今は再生できません。",
+      "answer": "応答",
+      "pause": "一時停止",
+      "resume": "再開",
+      "decline": "終了",
+      "duration": {
+        "hours": "{{count, number}}時間",
+        "minutes": "{{mm}}分",
+        "seconds": "{{ss}}秒",
+        "join": "{{a}}{{b}}"
+      },
+      "durationShort": {
+        "hours": "{{count, number}}時間",
+        "minutes": "{{mm}}分",
+        "seconds": "{{ss}}秒"
+      }
+    },
     "stars": {
       "eyebrow": "第三章 ・ あなたの <star></star>",
       "title": "この一年、あなたが残した\n{{count, number}}の瞬間。",

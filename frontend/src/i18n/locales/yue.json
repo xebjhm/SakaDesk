@@ -1418,6 +1418,39 @@
       "eyebrow": "第二章 ・ 俾你嘅相",
       "title": "有啲相，佢話係俾你嘅。"
     },
+    "voice": {
+      "eyebrow": "第二章 ・ 聲音",
+      "minutesUnit": "分鐘",
+      "title": "<c>呢一年，</c><c>佢打俾你 {{count, number}} 次。</c>",
+      "night": "其中 {{count, number}} 次，喺夜晚 {{from}} 點到凌晨 {{to}} 點之間。",
+      "longest": "最長嘅一通：{{date}}，{{duration}}。",
+      "status": "來電 ・ {{date}} {{time}} ・ {{duration}}",
+      "statusNoTime": "來電 ・ {{date}} ・ {{duration}}",
+      "statusNoDuration": "來電 ・ {{date}} {{time}}",
+      "statusDateOnly": "來電 ・ {{date}}",
+      "hintStar": "撳接聽掣，再接一次你收藏嗰一通",
+      "hintLongest": "撳接聽掣，再接一次最長嗰一通",
+      "hintPlain": "撳接聽掣，再接一次呢一通",
+      "hintPlaying": "通話中",
+      "hintPaused": "暫停咗",
+      "hintEnded": "通話完咗",
+      "hintUnavailable": "呢一通而家播唔到。",
+      "answer": "接聽",
+      "pause": "暫停",
+      "resume": "繼續",
+      "decline": "收線",
+      "duration": {
+        "hours": "{{count, number}} 個鐘",
+        "minutes": "{{mm}} 分",
+        "seconds": "{{ss}} 秒",
+        "join": "{{a}} {{b}}"
+      },
+      "durationShort": {
+        "hours": "{{count, number}} 個鐘",
+        "minutes": "{{mm}} 分",
+        "seconds": "{{ss}} 秒"
+      }
+    },
     "stars": {
       "eyebrow": "第三章 ・ 你嘅 <star></star>",
       "title": "呢一年，你留低咗\n{{count, number}} 個瞬間。",
