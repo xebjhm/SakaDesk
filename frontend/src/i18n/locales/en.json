@@ -1295,7 +1295,10 @@
       "oshi": "Oshi",
       "emptyTitle": "To you, next year",
       "emptyTitlePast": "To you, from here on",
-      "emptyBody": "The next message will be waiting for you here."
+      "emptyBody": "The next message will be waiting for you here.",
+      "preparing": "Choosing photos for your recap…",
+      "preparingSlow": "Choosing photos can take a few more seconds.",
+      "preparingVerySlow": "Still choosing photos. The recap appears as soon as it is ready."
     },
     "titles": {
       "morning": "The morning light who said \"good morning\" most",

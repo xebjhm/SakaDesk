@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { flatPicture, galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { flatPicture, galleryEntryStage, galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -104,6 +104,14 @@ describe('galleryQuery', () => {
     it('is null without a case (the design page and its index)', () => {
         expect(galleryQuery('?view=design')).toBeNull();
         expect(galleryQuery('?view=design&slide=months')).toBeNull();
+    });
+});
+
+describe('galleryEntryStage', () => {
+    it('reads the member wait held at a stage, and only a stage the shoot script knows', () => {
+        expect(galleryEntryStage('?view=design&recapEntry=slow')).toBe('slow');
+        expect(galleryEntryStage('?view=design&recapEntry=nope')).toBeNull();
+        expect(galleryEntryStage('?view=design')).toBeNull();
     });
 });
 

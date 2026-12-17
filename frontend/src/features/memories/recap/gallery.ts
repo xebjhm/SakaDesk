@@ -54,6 +54,16 @@ export function galleryQuery(search: string): GalleryQuery | null {
     };
 }
 
+/** The stages the recap's member wait can be held at for a shot (`RecapEntryShot`). */
+export const ENTRY_SHOT_STAGES = ['shown', 'slow', 'verySlow'] as const;
+export type EntryShotStage = (typeof ENTRY_SHOT_STAGES)[number];
+
+/** The member wait's stage from `?view=design&recapEntry=<stage>`, or null when absent or unknown. */
+export function galleryEntryStage(search: string): EntryShotStage | null {
+    const stage = new URLSearchParams(search).get('recapEntry');
+    return (ENTRY_SHOT_STAGES as readonly string[]).includes(stage ?? '') ? (stage as EntryShotStage) : null;
+}
+
 /** The address of a gallery page (relative, so it keeps the dev server's origin). */
 export function galleryHref(recapCase: string, slide?: string): string {
     const q = new URLSearchParams({ view: 'design', recap: recapCase });

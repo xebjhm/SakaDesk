@@ -10,6 +10,7 @@
  *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>] [--call <state>]
  *                          [--reduced-motion]
  *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
+ *   npm run shoot:recap -- --entry shown|slow|verySlow [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -34,6 +35,10 @@
  * prev|next then presses Tab until that step zone has keyboard focus, so its focus ring shows.
  * Saved as `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png` (the whole window).
  *
+ * --entry <stage> shoots the recap's member wait ("choosing photos", `RecapPreparing`) held at that
+ * stage (`&recapEntry=<stage>`), over the recap's atmosphere in a window of --viewport. It takes no
+ * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm].png` (the whole window).
+ *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
  */
 import { mkdir } from 'node:fs/promises';
@@ -51,6 +56,8 @@ const DEFAULT_LANG = 'zh-TW';
 export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 /** The player's step zones (`data-recap-zone` in `RecapPlayer.tsx`). */
 export const ZONES = ['prev', 'next'];
+/** The member wait's stages (`ENTRY_SHOT_STAGES` in `src/features/memories/recap/gallery.ts`). */
+export const ENTRY_STAGES = ['shown', 'slow', 'verySlow'];
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 
@@ -58,7 +65,7 @@ const PLAYER_CASE = 'full_final';
 export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
-        reducedMotion: false, player: false, focus: null,
+        reducedMotion: false, player: false, focus: null, entry: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -97,7 +104,14 @@ export function parseArgs(argv) {
             const v = value();
             if (!ZONES.includes(v)) throw new Error(`--focus is one of ${ZONES.join(', ')}`);
             opts.focus = v;
+        } else if (arg === '--entry') {
+            const v = value();
+            if (!ENTRY_STAGES.includes(v)) throw new Error(`--entry is one of ${ENTRY_STAGES.join(', ')}`);
+            opts.entry = v;
         } else throw new Error(`unknown option ${arg}`);
+    }
+    if (opts.entry !== null && (opts.player || opts.slide !== null || opts.case !== null)) {
+        throw new Error('--entry takes no --player, --slide or --case');
     }
     if (opts.player && !opts.slide) throw new Error('--player needs --slide <key>');
     if (opts.focus !== null && !opts.player) throw new Error('--focus needs --player');
@@ -158,6 +172,30 @@ async function shootPlayer(page, opts, outDir) {
     return true;
 }
 
+/** The member wait page: `RecapPreparing` held at the stage --entry names. */
+export function entryUrl(opts) {
+    return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang, recapEntry: opts.entry })}`;
+}
+
+/** `entry-<stage>[@<W>x<H>][.<lang>][.rm].png`, by the same size, language and `.rm` rules as `playerName`. */
+export function entryName(opts) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    const rm = opts.reducedMotion ? '.rm' : '';
+    return `entry-${opts.entry}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** Shoot the member wait page (the whole window). */
+async function shootEntry(page, opts, outDir) {
+    await page.goto(entryUrl(opts), { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="recap-gallery-entry"][data-ready="true"]').waitFor({ state: 'attached' });
+    await settle(page);
+    const file = path.join(outDir, entryName(opts));
+    await page.screenshot({ path: file });
+    console.info(file);
+}
+
 /** The design page holding the index, in the shot's language. */
 export function indexUrl(opts) {
     return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang })}`;
@@ -202,6 +240,10 @@ async function main() {
     try {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
+        if (opts.entry !== null) {
+            await shootEntry(page, opts, outDir);
+            return;
+        }
         if (opts.player) {
             if (!(await shootPlayer(page, opts, outDir))) process.exitCode = 1;
             return;

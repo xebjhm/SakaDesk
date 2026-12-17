@@ -1263,7 +1263,10 @@
       "oshi": "推し",
       "emptyTitle": "给明年的你",
       "emptyTitlePast": "给往后的你",
-      "emptyBody": "接下来的每一封，都会在这里等你。"
+      "emptyBody": "接下来的每一封，都会在这里等你。",
+      "preparing": "正在为这份回顾挑选照片…",
+      "preparingSlow": "挑选照片有时会多花几秒，请稍等。",
+      "preparingVerySlow": "还在挑选照片，准备好就会显示。"
     },
     "titles": {
       "morning": "最常对你说早安的晨光",

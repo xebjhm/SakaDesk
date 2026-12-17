@@ -263,6 +263,11 @@
     "failed",
     "skipped"
   ],
+  "recap_load.kind": [
+    "ready",
+    "partial",
+    "unavailable"
+  ],
   "recap_play.phase": [
     "open",
     "step",

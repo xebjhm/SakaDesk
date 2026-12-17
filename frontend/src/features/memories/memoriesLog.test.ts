@@ -15,6 +15,7 @@ import {
     NOTIFY_OPEN_MEMORIES_PAGES, NOTIFY_OPEN_MEMORIES_REASONS,
 } from './memoriesLog';
 import { ALBUM_KINDS, CAPSULE_ANCHOR_KINDS, GACHA_RARITIES, GACHA_REASONS, RADIO_PROGRAMS } from './types';
+import { RECAP_FACES } from './recap/api';
 
 /** The backend posts every value in this fixture (`test_client_log_api.py`). */
 const FIXTURE = resolve(__dirname, '../../../../backend/tests/fixtures/memories_log_codes.json');
@@ -47,6 +48,7 @@ function emitted(): Record<string, string[]> {
         'memories_capsule.error_code': [...MEMORIES_CAPSULE_ERROR_CODES],
         'recap_load.target': [...RECAP_LOAD_TARGETS],
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
+        'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],

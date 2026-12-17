@@ -1,6 +1,6 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
+import { entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
     it('shoots in zh-TW by default and passes the language to every page', () => {
@@ -65,6 +65,15 @@ describe('shoot-recap-gallery', () => {
         expect(() => parseArgs(['--player'])).toThrow(/--player needs --slide/);
         expect(() => parseArgs(['--focus', 'next'])).toThrow(/--focus needs --player/);
         expect(() => parseArgs(['--player', '--slide', 'voice', '--focus', 'up'])).toThrow(/--focus is one of prev, next/);
+    });
+
+    it('shoots the recap entry wait at a stage', () => {
+        const opts = parseArgs(['--entry', 'verySlow', '--lang', 'en', '--viewport', '960x640']);
+        expect(entryUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&recapEntry=verySlow');
+        expect(entryName(opts)).toBe('entry-verySlow@960x640.en.png');
+        expect(entryName(parseArgs(['--entry', 'shown']))).toBe('entry-shown.png');
+        expect(() => parseArgs(['--entry', 'later'])).toThrow('--entry is one of shown, slow, verySlow');
+        expect(() => parseArgs(['--entry', 'slow', '--player', '--slide', 'cover'])).toThrow('--entry takes no --player, --slide or --case');
     });
 
     it('refuses an unknown language and the removed --out', () => {

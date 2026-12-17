@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
+import { settleDelay } from '../../../design/loading';
 import { logRecapLoad, logRecapOpening, type RecapLoadOutcome } from '../memoriesLog';
 import type { PollResult } from '../../../utils/pollJson';
 import { fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
 import { RecapPlayer } from './RecapPlayer';
+import { RecapPreparing } from './RecapPreparing';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -51,7 +53,7 @@ function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'emp
 /** The member id when it is a safe log code (`[a-z0-9_]{1,40}`), else undefined. */
 const safeMemberId = (id: string): string | undefined => (/^[a-z0-9_]{1,40}$/.test(id) ? id : undefined);
 
-/** The recap's wait: the staged Memories loading state (`ui_wait` surface `memories_recap`). */
+/** The overview's wait: the staged Memories loading state (`ui_wait` surface `memories_recap`). */
 const Status: React.FC = () => {
     const { t } = useTranslation();
     return (
@@ -162,7 +164,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * first (once per year in this visit; not when a member was opened straight away).
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of
- * the story returns to the member list.
+ * the story returns to the member list. While a member's recap is built, `RecapPreparing` says
+ * that photos are being chosen (spec §6.5).
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -216,23 +219,36 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     useEffect(() => {
         if (!selected) return;
         const controller = new AbortController();
+        const startedAt = performance.now();
+        let hold: ReturnType<typeof setTimeout> | undefined;
+        // A wait that was revealed stays at least `minVisible` (design/loading.ts); a fast one never shows.
+        const commit = (load: Load<RecapPayload>) => {
+            const wait = settleDelay(performance.now() - startedAt);
+            if (wait === 0) setMemberLoad({ path: selected, load });
+            else hold = setTimeout(() => setMemberLoad({ path: selected, load }), wait);
+        };
         setMemberLoad({ path: selected, load: { status: 'loading' } });
         void fetchMemberRecap(service, year, selected, controller.signal).then((res) => {
             const outcome = outcomeOf(res);
             if (outcome === null) return;
+            const waitMs = Math.round(performance.now() - startedAt);
             if (res.status === 'ok') {
                 const count = res.data.slides.length;
                 const memberId = safeMemberId(res.data.member.id);
                 logRecapLoad('member', count ? 'ok' : 'empty', {
-                    count, member_id: memberId, ...(nickname?.trim() ? {} : { fallback: 'no_nickname' }),
+                    count, member_id: memberId, kind: res.data.faces, wait_ms: waitMs,
+                    ...(nickname?.trim() ? {} : { fallback: 'no_nickname' }),
                 });
-                setMemberLoad({ path: selected, load: { status: 'ok', data: res.data } });
+                commit({ status: 'ok', data: res.data });
             } else {
-                logRecapLoad('member', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setMemberLoad({ path: selected, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
+                logRecapLoad('member', outcome, { wait_ms: waitMs, ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}) });
+                commit({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
             }
         });
-        return () => controller.abort();
+        return () => {
+            controller.abort();
+            clearTimeout(hold);
+        };
     // The nickname only labels the breadcrumb; it never refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [service, year, selected, memberAttempt]);
@@ -246,7 +262,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const backToList = () => openMember(null);
 
     if (selected) {
-        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><Status /></div>;
+        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={backToList} /></div>;
         if (recap.status === 'error') {
             return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} /></div>;
         }
