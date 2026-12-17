@@ -211,12 +211,16 @@ describe('DesignPage loading states', () => {
 describe('DesignPage recap slide gallery (dev only)', () => {
     afterEach(() => window.history.replaceState(null, '', '/'));
 
-    it('has the gallery index, which says plainly while no slide is registered', () => {
+    it('has the gallery index: a link per registered slide of each case, and no stage', () => {
         render(<DesignPage />);
         const section = screen.getByTestId('recap-gallery');
         expect(section).toHaveAttribute('id', 'recap-gallery');
         expect(screen.getByRole('heading', { name: 'Recap slides (contract fixture)' })).toBeInTheDocument();
-        expect(section).toHaveTextContent('No recap slide is registered yet.');
+        expect(section).not.toHaveTextContent('No recap slide is registered yet.');
+        expect(section.querySelector('a[data-recap-shot="standard-cover"]')).not.toBeNull();
+        expect(section.querySelector('a[data-recap-shot="standard-first_words"]')).not.toBeNull();
+        // A case with no slides has no row.
+        expect(section.querySelector('a[data-case="tier_none"]')).toBeNull();
         expect(document.querySelector('[data-testid="recap-gallery-layer"]')).toBeNull();
     });
 
@@ -224,12 +228,18 @@ describe('DesignPage recap slide gallery (dev only)', () => {
         window.history.replaceState(null, '', '/?view=design&recap=standard&slide=months');
         const { unmount } = render(<DesignPage />);
         expect(screen.queryByTestId('design-page')).toBeNull();
-        // No slide is registered yet, so the page names what it could not find.
+        // months is not registered yet, so the page names what it could not find.
         expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / months');
         unmount();
         window.history.replaceState(null, '', '/?view=design&recap=standard');
-        render(<DesignPage />);
+        const page = render(<DesignPage />);
         expect(screen.queryByTestId('design-page')).toBeNull();
-        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard');
+        expect(page.container.querySelector('[data-slide-key="cover"]')).not.toBeNull();
+        expect(page.container.querySelector('[data-slide-key="first_words"]')).not.toBeNull();
+        page.unmount();
+        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=cover');
+        const one = render(<DesignPage />);
+        expect(one.container.querySelectorAll('[data-testid="slide-frame"]')).toHaveLength(1);
+        expect(one.container.querySelector('[data-slide-key="cover"]')).not.toBeNull();
     });
 });

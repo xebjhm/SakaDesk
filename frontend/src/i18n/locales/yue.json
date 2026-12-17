@@ -1302,6 +1302,26 @@
         "afternoon": "下晝 {{h}} 點",
         "evening": "夜晚 {{h}} 點"
       }
+    },
+    "cover": {
+      "eyebrow": "{{group}} ・ MEMORIES",
+      "year": "{{year}}",
+      "title": "同 {{name}}\n行過嘅呢一年",
+      "period": "{{start}} — {{end}} ・ {{count, number}} 日",
+      "periodSubscribed": "{{start}} — {{end}} ・ 訂閱 {{count, number}} 日",
+      "tailEnded": "呢啲係到 {{end}} 為止，你哋一齊行過嘅日子。",
+      "tailOngoing": "到 {{yearEnd}} 嘅晚安為止，呢份回顧會繼續慢慢大。",
+      "play": "開始回顧",
+      "hint": "大約 {{count}} 分鐘 ・ 隨時可以暫停",
+      "filmMonth": "{{month}}月"
+    },
+    "firstWords": {
+      "eyebrow": "序 ・ 第一句",
+      "date": "{{month}} 月 {{day}} 日",
+      "titleNewYear": "{{year}} 年，\n佢同你講嘅第一句說話。",
+      "title": "呢一年，\n你收到佢嘅第一句說話。",
+      "sub": "由呢一句開始，到 {{end}}，\n佢一共傳咗 {{count, number}} 則。",
+      "stamp": "{{date}}　{{time}}"
     }
   },
   "a11y": {

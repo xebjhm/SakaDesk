@@ -1302,6 +1302,26 @@
         "afternoon": "午後{{h}}時",
         "evening": "夜{{h}}時"
       }
+    },
+    "cover": {
+      "eyebrow": "{{group}} ・ MEMORIES",
+      "year": "{{year}}",
+      "title": "{{name}}と\n歩いたこの一年",
+      "period": "{{start}} — {{end}} ・ {{count, number}}日間",
+      "periodSubscribed": "{{start}} — {{end}} ・ 購読 {{count, number}}日間",
+      "tailEnded": "{{end}}までの、一緒に歩いてきた日々です。",
+      "tailOngoing": "{{yearEnd}}のおやすみまで、この振り返りは育っていきます。",
+      "play": "振り返りをはじめる",
+      "hint": "約{{count}}分 ・ いつでも一時停止できます",
+      "filmMonth": "{{month}}月"
+    },
+    "firstWords": {
+      "eyebrow": "序 ・ はじめのひとこと",
+      "date": "{{month}}月{{day}}日",
+      "titleNewYear": "{{year}}年、\n彼女がくれた最初のひとこと。",
+      "title": "この一年、\n最初に届いたひとこと。",
+      "sub": "このひとことから{{end}}まで、\n届いたメッセージは{{count, number}}件。",
+      "stamp": "{{date}}　{{time}}"
     }
   },
   "a11y": {

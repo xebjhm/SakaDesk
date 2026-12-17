@@ -13,6 +13,16 @@ const COMMON_KEYS: readonly string[] = [
     ...['midnight', 'lateNight', 'morning', 'noon', 'afternoon', 'evening'].map((p) => `recap.common.hour.${p}`),
 ];
 
+/** The cover's and the first-words slide's narration (Ref §B.0, §B.1). */
+const COVER_KEYS: readonly string[] = [
+    'eyebrow', 'year', 'title', 'period', 'periodSubscribed', 'tailEnded', 'tailOngoing', 'play', 'hint', 'filmMonth',
+].map((k) => `recap.cover.${k}`);
+const FIRST_WORDS_KEYS: readonly string[] = [
+    'eyebrow', 'date', 'titleNewYear', 'title', 'sub', 'stamp',
+].map((k) => `recap.firstWords.${k}`);
+/** Keys that take a `count`: English needs their `_other` form. */
+const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
+
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
@@ -25,7 +35,7 @@ const RECAP_KEYS: readonly string[] = [
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
-    ...COMMON_KEYS,
+    ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -105,5 +115,50 @@ describe('recap strings', () => {
             expect(JSON.stringify(lookup(data, 'recap')), code).not.toMatch(CHRISTMAS);
             expect(String(lookup(data, 'settings.memoriesNotify.recapDesc')), code).not.toMatch(CHRISTMAS);
         }
+    });
+
+    describe('cover and first-words narration', () => {
+        const SLIDE_KEYS = [...COVER_KEYS, ...FIRST_WORDS_KEYS];
+        const MET = /出会|出逢|巡り会|めぐりあ|邂逅|\bmet\b|\bmeet|encounter|遇見|遇见|相遇|相識|相识|認識|认识|識咗|识咗|結識|结识/i;
+        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|一年中|一整年|成年/i;
+        const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意/i;
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: never a meeting, a rank, "every day", or her noticing the fan', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(MET);
+                expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
+                expect(text, `${code} ${dotted}`).not.toMatch(RANK);
+                expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the year and the counts are parameters', (code, data) => {
+            expect(String(lookup(data, 'recap.cover.year')), code).toBe('{{year}}');
+            expect(String(lookup(data, 'recap.firstWords.titleNewYear')), code).toContain('{{year}}');
+            for (const dotted of COUNTED_KEYS) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/\{\{count/);
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of COUNTED_KEYS) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+
+        it('the cover\'s title and the first-words title break lines with \\n, never HTML', () => {
+            for (const [code, data] of Object.entries(locales)) {
+                for (const dotted of ['recap.cover.title', 'recap.firstWords.title', 'recap.firstWords.titleNewYear', 'recap.firstWords.sub']) {
+                    const text = String(lookup(data, dotted));
+                    expect(text, `${code} ${dotted}`).toContain('\n');
+                    expect(text, `${code} ${dotted}`).not.toMatch(/<br/i);
+                }
+            }
+        });
     });
 });

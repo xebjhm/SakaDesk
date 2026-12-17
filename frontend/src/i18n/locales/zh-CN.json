@@ -1302,6 +1302,26 @@
         "afternoon": "下午 {{h}} 点",
         "evening": "晚上 {{h}} 点"
       }
+    },
+    "cover": {
+      "eyebrow": "{{group}} ・ MEMORIES",
+      "year": "{{year}}",
+      "title": "和 {{name}}\n走过的这一年",
+      "period": "{{start}} — {{end}} ・ {{count, number}} 天",
+      "periodSubscribed": "{{start}} — {{end}} ・ 订阅 {{count, number}} 天",
+      "tailEnded": "这是到 {{end}} 为止，你们一起走过的日子。",
+      "tailOngoing": "到 {{yearEnd}} 的晚安为止，这份回顾还会继续长大。",
+      "play": "开始回顾",
+      "hint": "约 {{count}} 分钟 ・ 可随时暂停",
+      "filmMonth": "{{month}}月"
+    },
+    "firstWords": {
+      "eyebrow": "序 ・ 第一句",
+      "date": "{{month}} 月 {{day}} 日",
+      "titleNewYear": "{{year}} 年，\n她对你说的第一句话。",
+      "title": "这一年，\n你收到她的第一句话。",
+      "sub": "从这一句开始，到 {{end}}，\n她一共发了 {{count, number}} 条。",
+      "stamp": "{{date}}　{{time}}"
     }
   },
   "a11y": {

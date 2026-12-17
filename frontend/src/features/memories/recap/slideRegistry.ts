@@ -1,6 +1,8 @@
 import type React from 'react';
 import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './api';
 import type { SlideProps } from './slides/common';
+import { Cover } from './slides/Cover';
+import { FirstWords } from './slides/FirstWords';
 
 /** How long a slide shows when its entry names no duration (spec §3). */
 export const DEFAULT_SLIDE_MS = 8000;
@@ -74,6 +76,9 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 
 /**
  * The recap slides' renderers. A slide with no entry is skipped (and logged) by the player.
- * Empty until the recap 2.0 slides are built, one task each.
+ * The recap 2.0 slides are added one task each.
  */
-export const SLIDE_REGISTRY: SlideRegistry = {};
+export const SLIDE_REGISTRY: SlideRegistry = {
+    cover: { component: Cover, gate: true },
+    first_words: { component: FirstWords },
+};
