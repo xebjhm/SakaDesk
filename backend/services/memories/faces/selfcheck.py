@@ -1,8 +1,10 @@
 """``SakaDesk.exe --self-check-faces``: prove the packaged face stack works (spec §10).
 
 Loads the bundled models (hashes included), runs a generated 640 × 480
-photo through detection, writes a 4 s MP4 (``mp4v``, through OpenCV's FFmpeg
-backend) and reads it back through the video sampler (at least 8 frames).
+photo through detection, writes a 6 s MP4 (``mp4v``) with a writer that asks
+for OpenCV's FFmpeg backend and fails unless that backend opened it, and
+reads the clip back through the video sampler, with the app's own default
+backend (at least :data:`MIN_VIDEO_FRAMES` samples of the 12 it holds).
 It touches nothing of the user's data: it reads only the bundled model files
 and writes only inside a fresh temporary folder, which it removes. Raises
 :class:`SelfCheckFailed` (``stage``: ``photo``, ``writer``, ``video``) or
@@ -20,6 +22,11 @@ from PIL import Image
 
 from backend.services.memories.faces import detector
 from backend.services.memories.faces.detector import FaceEngine
+
+
+CLIP_FPS = 10.0
+CLIP_FRAMES = 60  # 6 s: 12 samples at the sampler's 2 per second
+MIN_VIDEO_FRAMES = 8  # leaves room for a decoder that drops the last frames
 
 
 class SelfCheckFailed(Exception):
@@ -49,13 +56,19 @@ def run(*, engine_factory: Callable[[Path], FaceEngine] | None = None) -> None:
             raise SelfCheckFailed("photo")
         clip = root / "check.mp4"
         writer = cv2.VideoWriter(
-            str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240)
+            str(clip),
+            cv2.CAP_FFMPEG,
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            CLIP_FPS,
+            (320, 240),
         )
-        if not writer.isOpened():
-            raise SelfCheckFailed("writer")
-        for i in range(40):
-            writer.write(np.full((240, 320, 3), (i * 6) % 255, np.uint8))
-        writer.release()
+        try:
+            if not writer.isOpened() or writer.getBackendName() != "FFMPEG":
+                raise SelfCheckFailed("writer")
+            for i in range(CLIP_FRAMES):
+                writer.write(np.full((240, 320, 3), (i * 4) % 255, np.uint8))
+        finally:
+            writer.release()  # an open handle would keep the temporary folder
         video = engine.analyse_video(clip)
-        if video is None or len(video.frames) < 8:
+        if video is None or len(video.frames) < MIN_VIDEO_FRAMES:
             raise SelfCheckFailed("video")

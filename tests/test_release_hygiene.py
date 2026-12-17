@@ -477,21 +477,51 @@ def test_ci_fetches_the_face_models_for_the_backend_tests():
     assert "uv run --no-sources python scripts/fetch_models.py" in workflow
 
 
-def test_ci_caches_the_face_models_and_fetches_only_on_a_miss():
-    """Amendment 7: actions/cache keyed on model_files.py; the fetch runs on a miss."""
+def _steps(job: str) -> list[str]:
+    """The job's steps, each as its text from ``- name:`` / ``- uses:`` to the next."""
+    return ["    - " + s for s in re.split(r"\n    - ", job)[1:]]
+
+
+def test_ci_restores_then_fetches_then_checks_the_face_models_before_the_tests():
+    """Amendment 7 as refined after review: actions/cache keyed on model_files.py,
+    then the plain fetch on every run (it downloads nothing when both hashes match
+    and repairs a damaged cached file), then --check, then the tests."""
     workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
         encoding="utf-8"
     )
     job = workflow.split("\n  test-backend:\n", 1)[1].split("\n  test-frontend:\n")[0]
-    assert re.search(r"uses: actions/cache@[0-9a-f]{40} # v\d", job)
-    assert "path: models/*.onnx" in job
+    steps = _steps(job)
+
+    def index(marker: str) -> int:
+        found = [i for i, s in enumerate(steps) if marker in s]
+        assert len(found) == 1, marker
+        return found[0]
+
+    cache = index("uses: actions/cache@")
+    fetch = index("run: uv run --no-sources python scripts/fetch_models.py\n")
+    check = index("scripts/fetch_models.py --check")
+    tests = index("name: Run Tests with Coverage")
+    assert cache < fetch < check < tests
+    assert re.search(r"uses: actions/cache@[0-9a-f]{40} # v\d", steps[cache])
+    assert "path: models/*.onnx" in steps[cache]
     assert (
         "key: face-models-${{ hashFiles('backend/services/memories/faces/"
-        "model_files.py') }}" in job
+        "model_files.py') }}" in steps[cache]
     )
-    fetch = job.index("scripts/fetch_models.py\n")
-    assert "if: steps.face-models.outputs.cache-hit != 'true'" in job[:fetch]
-    assert job.index("id: face-models") < fetch
-    assert job.index("scripts/fetch_models.py --check") < job.index(
-        "Run Tests with Coverage"
+    for i in (fetch, check):
+        assert "if:" not in steps[i]
+
+
+def test_a_failed_fetch_ends_the_build_with_one_line(tmp_path, monkeypatch, capsys):
+    build = _build_windows()
+
+    def failing(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(build, "run_command", failing)
+    with pytest.raises(SystemExit) as exc:
+        build.fetch_face_models()
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the face models could not be fetched; see the line above.\n"
     )

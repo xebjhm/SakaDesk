@@ -21,8 +21,101 @@ def fake_engine(tmp: Path) -> detector.OpenCVEngine:
     )
 
 
-def test_run_passes_with_a_working_engine():
+@pytest.fixture(autouse=True)
+def _temp_in_tmp_path(monkeypatch, tmp_path):
+    """Every temporary folder of the check lives under this test's ``tmp_path``."""
+    base = tmp_path / "temp"
+    base.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(base))
+    return base
+
+
+def test_run_passes_with_a_working_engine(_temp_in_tmp_path):
     selfcheck.run(engine_factory=fake_engine)
+    assert list(_temp_in_tmp_path.iterdir()) == []
+
+
+def test_the_clip_leaves_room_for_dropped_samples(monkeypatch):
+    """60 frames at 10 fps, sampled twice a second: 12 samples for a floor of 8."""
+    real = detector.OpenCVEngine.analyse_video
+    counts: list[int] = []
+
+    def counting(self, path):
+        result = real(self, path)
+        counts.append(len(result.frames))
+        return result
+
+    monkeypatch.setattr(detector.OpenCVEngine, "analyse_video", counting)
+    selfcheck.run(engine_factory=fake_engine)
+    assert counts == [12]
+    assert selfcheck.MIN_VIDEO_FRAMES == 8
+
+
+def _cv2_with_writer(writer_cls: type) -> object:
+    real = detector._import_cv2()
+
+    class _Cv2:
+        """The real OpenCV, except for the writer."""
+
+        VideoWriter = writer_cls
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(real, name)
+
+    return _Cv2()
+
+
+def test_the_writer_asks_for_ffmpeg_and_refuses_another_backend(monkeypatch):
+    real = detector._import_cv2()
+    calls: list[tuple] = []
+
+    class _Msmf:
+        def __init__(self, *args: object) -> None:
+            calls.append(args)
+            self.released = False
+
+        def isOpened(self) -> bool:  # noqa: N802 - OpenCV's name
+            return True
+
+        def getBackendName(self) -> str:  # noqa: N802 - OpenCV's name
+            return "MSMF"
+
+        def release(self) -> None:
+            self.released = True
+
+    cv2 = _cv2_with_writer(_Msmf)
+    monkeypatch.setattr(selfcheck.detector, "_import_cv2", lambda: cv2)
+    with pytest.raises(selfcheck.SelfCheckFailed) as exc:
+        selfcheck.run(engine_factory=fake_engine)
+    assert exc.value.stage == "writer"
+    assert len(calls) == 1 and calls[0][1] == real.CAP_FFMPEG
+
+
+def test_the_writer_is_released_when_a_write_fails(monkeypatch):
+    writers: list = []
+
+    class _Breaks:
+        def __init__(self, *args: object) -> None:
+            self.released = False
+            writers.append(self)
+
+        def isOpened(self) -> bool:  # noqa: N802 - OpenCV's name
+            return True
+
+        def getBackendName(self) -> str:  # noqa: N802 - OpenCV's name
+            return "FFMPEG"
+
+        def write(self, frame: object) -> None:
+            raise RuntimeError("invented: disk full")
+
+        def release(self) -> None:
+            self.released = True
+
+    cv2 = _cv2_with_writer(_Breaks)
+    monkeypatch.setattr(selfcheck.detector, "_import_cv2", lambda: cv2)
+    with pytest.raises(RuntimeError):
+        selfcheck.run(engine_factory=fake_engine)
+    assert [w.released for w in writers] == [True]
 
 
 def test_run_names_the_failing_stage(monkeypatch):
@@ -48,8 +141,6 @@ def test_a_photo_of_the_wrong_size_fails_the_photo_stage(monkeypatch):
 
 
 def test_a_writer_that_cannot_open_fails_the_writer_stage(monkeypatch):
-    real = detector._import_cv2()
-
     class _Closed:
         def __init__(self, *args: object) -> None:
             pass
@@ -57,15 +148,11 @@ def test_a_writer_that_cannot_open_fails_the_writer_stage(monkeypatch):
         def isOpened(self) -> bool:  # noqa: N802 - OpenCV's name
             return False
 
-    class _Cv2:
-        """The real OpenCV, except for a writer that never opens."""
+        def release(self) -> None:
+            pass
 
-        VideoWriter = _Closed
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(real, name)
-
-    monkeypatch.setattr(selfcheck.detector, "_import_cv2", _Cv2)
+    cv2 = _cv2_with_writer(_Closed)
+    monkeypatch.setattr(selfcheck.detector, "_import_cv2", lambda: cv2)
     with pytest.raises(selfcheck.SelfCheckFailed) as exc:
         selfcheck.run(engine_factory=fake_engine)
     assert exc.value.stage == "writer"

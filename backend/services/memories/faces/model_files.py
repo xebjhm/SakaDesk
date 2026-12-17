@@ -3,8 +3,9 @@
 The models are not committed. ``scripts/fetch_models.py`` downloads them
 from the OpenCV model zoo at :data:`ZOO_COMMIT` into :func:`model_dir` and
 checks :data:`SHA256` (the digests of the files the thresholds of §6 were
-validated with). The Windows build bundles that folder as ``models``
-(``tooling/build_windows.spec``). The detector calls :func:`problem` before
+validated with). The Windows build bundles the two files, by name, as
+``models`` (``tooling/build_windows.spec``); ``tooling/windows/build_windows.py``
+checks their hashes in the built app. The detector calls :func:`problem` before
 loading, so a missing or damaged file makes faces ``unavailable`` instead
 of failing later. Standard library only: the fetch script, the build script
 and the PyInstaller spec load this file by path.
