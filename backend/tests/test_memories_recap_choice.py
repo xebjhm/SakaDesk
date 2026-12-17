@@ -15,8 +15,10 @@ from structlog.testing import capture_logs
 from backend.main import app
 from backend.services import app_state
 from backend.services.memories import index as mi
-from backend.services.memories import people, recap_choice, user_store
+from backend.services.memories import people, recap, recap_choice, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories.faces import store as face_store
+from backend.services.memories.faces import worker as face_worker
 from backend.tests.faces_fakes import photo_result
 from backend.tests.test_memories_recap import (
     CONTRACT,
@@ -109,7 +111,16 @@ async def test_a_chosen_photo_replaces_only_the_slide_photo(full):
     assert after["poster"]["photos"] == before["poster"]["photos"]
     applied = [e for e in logs if e["event"] == "recap.choice_applied"]
     assert applied and applied[0]["photo"] is True and applied[0]["sentence"] is False
-    assert set(applied[0]) <= {"event", "log_level", "photo", "sentence", "year"}
+    assert set(applied[0]) <= {
+        "event",
+        "log_level",
+        "member_id",
+        "photo",
+        "sentence",
+        "year",
+    }
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    assert applied[0]["member_id"] == built["member_id"] is not None
 
 
 @pytest.mark.asyncio
@@ -134,6 +145,9 @@ async def test_a_chosen_sentence_turns_a_phrase_slide_into_a_sentence(svc):
         ("photo", lambda svc: {"photo": (chat(svc), 999999)}),  # no such message
         ("photo", lambda svc: {"photo": (chat(svc), 3000)}),  # a text, not a picture
         ("photo", lambda svc: {"photo": (OTHER_ROOM, PHOTO_IDS[0])}),  # not her room
+        # a picture of hers in the period whose file is missing (IMAGE_SIZES
+        # writes only the first eight PHOTO_IDS)
+        ("photo", lambda svc: {"photo": (chat(svc), PHOTO_IDS[9])}),
         (
             "sentence",
             lambda svc: {"sentence": (chat(svc), 3000, "書いていない文")},
@@ -179,6 +193,18 @@ async def test_a_sentence_outside_the_period_is_stale(full):
     ]
 
 
+@pytest.mark.asyncio
+async def test_a_picture_outside_the_period_is_stale(full):
+    write_room(full, HIKARI, [*full_rows(), pic(3702, "2025-12-20 21:00")])
+    write_images(full, HIKARI, {3702: (40, 30)})
+    await choose(full, photo=(chat(full), 3702))
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"]["photo"] is False
+    assert slides_of(p)["sentence"]["photo"]["message_id"] != 3702
+    assert [e["part"] for e in logs if e["event"] == "recap.choice_stale"] == ["photo"]
+
+
 def test_a_poster_implies_a_sentence_slide_in_every_contract_case():
     data = json.loads(CONTRACT.read_text(encoding="utf-8"))
     for name, r in data["member_recaps"].items():
@@ -209,8 +235,21 @@ async def test_the_cache_follows_the_row(full):
     assert any(e.get("outcome") == "hit" for e in logs if e["event"] == "recap.cache")
     await choose(full, photo=(chat(full), PHOTO_IDS[3]))
     with capture_logs() as logs:
-        await build(full, "空野ひかり", FINAL)
+        chosen = await build(full, "空野ひかり", FINAL)
     assert any(e.get("outcome") == "miss" for e in logs if e["event"] == "recap.cache")
+    # saving the same choice again (a later set_at) keeps the cached payload
+    user_store.set_recap_choice(
+        SERVICE,
+        await person(full),
+        2026,
+        photo=(chat(full), PHOTO_IDS[3]),
+        sentence=None,
+        now=datetime(2026, 12, 21, tzinfo=timezone.utc),
+    )
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert again == chosen
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
 
 
 @pytest.mark.asyncio
@@ -238,35 +277,130 @@ async def test_an_unreadable_choice_store_builds_without_it_and_does_not_cache(
     )
 
 
-@pytest.mark.asyncio
-async def test_a_chosen_photo_outside_the_pool_is_faced_with_the_pool_identity(
-    full, monkeypatch
-):
-    extra_id = 3700
-    write_room(full, HIKARI, [*full_rows(), pic(extra_id, "2026-05-02 12:00")])
-    write_images(full, HIKARI, {extra_id: (40, 30)})
+EXTRA_ID = 3700  # a picture outside the pool (full_rows' ★ texts are 3600-3602)
+
+
+def outside_the_pool(svc, monkeypatch):
+    """Add picture ``EXTRA_ID`` to ``svc`` and keep it out of the face pool.
+
+    ``pool_photos`` calls the module-level ``face_pool``, so the patch
+    reaches both the face jobs and the build.
+    """
+    write_room(svc, HIKARI, [*full_rows(), pic(EXTRA_ID, "2026-05-02 12:00")])
+    write_images(svc, HIKARI, {EXTRA_ID: (40, 30)})
     real_pool = ri.face_pool
     monkeypatch.setattr(
         ri,
         "face_pool",
-        lambda photos: [p for p in real_pool(photos) if p.key[1] != extra_id],
+        lambda photos: [p for p in real_pool(photos) if p.key[1] != EXTRA_ID],
     )
-    await choose(full, photo=(chat(full), extra_id))
-    engine = faces_engine()
-    engine.photos[f"{extra_id}.jpg"] = photo_result(
-        w=40, h=30, faces=[her_face(extra_id)]
+
+
+def her_extra(engine):
+    engine.photos[f"{EXTRA_ID}.jpg"] = photo_result(
+        w=40, h=30, faces=[her_face(EXTRA_ID)]
     )
-    start_faces(EngineFactory(engine))
+    return engine
+
+
+def face_counts(logs):
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    return {
+        "faces_missing": built["faces_missing"],
+        "her_photos": built["her_photos"],
+        "not_her_photos": built["not_her_photos"],
+        "identity": built["identity"],
+        "faces_counted": ident["faces"],
+    }  # not bg_faces: every stored row of the folder joins the background
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_photo_outside_the_pool_is_faced_with_the_pool_identity(
+    full, monkeypatch
+):
+    outside_the_pool(full, monkeypatch)
+    start_faces(EngineFactory(her_extra(faces_engine())))
     try:
-        p = await build(full, "空野ひかり", FINAL)
+        with capture_logs() as logs:
+            before = await build(full, "空野ひかり", FINAL)
+        plain = face_counts(logs)
+        await choose(full, photo=(chat(full), EXTRA_ID))
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
     finally:
         await stop_faces()
     photo = slides_of(p)["sentence"]["photo"]
-    assert photo["message_id"] == extra_id
+    assert photo["message_id"] == EXTRA_ID
     assert photo["w"] == 40 and photo["h"] == 30 and photo["face"] is not None
     assert photo["is_her"] is True
+    assert before["faces"] == p["faces"] == "ready"
+    assert all(x["message_id"] != EXTRA_ID for x in p["poster"]["photos"])
+    # the pool's identity and counts are those of a build without the choice
+    assert face_counts(logs) == plain
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    assert built["extra_missing"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_photo_still_unanalysed_makes_the_build_partial(
+    full, monkeypatch
+):
+    outside_the_pool(full, monkeypatch)
+    engine = her_extra(faces_engine())
+    state = {"busy": None}
+    face_store._reset_for_tests()
+    face_worker.start(
+        engine_factory=EngineFactory(engine),
+        is_busy=lambda: state["busy"],
+        poll_s=0.01,
+    )
+    try:
+        ready = await build(full, "空野ひかり", FINAL)  # the pool's rows are stored
+        assert ready["faces"] == "ready"
+        await choose(full, photo=(chat(full), EXTRA_ID))
+        state["busy"] = "shutdown"  # the worker takes no more jobs
+        monkeypatch.setattr(recap, "FACE_WAIT_S", 0.3)
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert p["faces"] == "partial"
+        photo = slides_of(p)["sentence"]["photo"]
+        assert photo["message_id"] == EXTRA_ID and photo["face"] is None
+        (built,) = [e for e in logs if e["event"] == "recap.build"]
+        assert (built["faces_missing"], built["extra_missing"]) == (0, 1)
+        assert any(
+            e["event"] == "recap.cache_skipped" and e["reason"] == "faces_partial"
+            for e in logs
+        )
+        state["busy"] = None
+        monkeypatch.setattr(recap, "FACE_WAIT_S", 5.0)
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+    finally:
+        await stop_faces()
     assert p["faces"] == "ready"
-    assert all(x["message_id"] != extra_id for x in p["poster"]["photos"])
+    assert slides_of(p)["sentence"]["photo"]["face"] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_settled_wait_without_a_row_for_the_chosen_photo_is_ready(
+    full, monkeypatch
+):
+    outside_the_pool(full, monkeypatch)
+    await choose(full, photo=(chat(full), EXTRA_ID))
+    engine = faces_engine(raise_on={f"{EXTRA_ID}.jpg"})  # analysed, no row stored
+    start_faces(EngineFactory(engine))
+    try:
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    assert p["faces"] == "ready"
+    photo = slides_of(p)["sentence"]["photo"]
+    assert photo["message_id"] == EXTRA_ID and photo["face"] is None
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    assert built["extra_missing"] == 1  # no row, but the wait settled
 
 
 @pytest.mark.asyncio
@@ -414,6 +548,15 @@ def _bad_bodies():
         json.dumps(
             {"photo": {"member_path": own, "message_id": -1}, "sentence": None}
         ).encode("utf-8"),  # negative id
+        json.dumps(
+            {"photo": {"member_path": own, "message_id": 2**63}, "sentence": None}
+        ).encode("utf-8"),  # past SQLite's integer (OverflowError, not 500)
+        json.dumps(
+            {
+                "photo": None,
+                "sentence": {"member_path": own, "message_id": 2**63, "text": "あ"},
+            }
+        ).encode("utf-8"),  # the same for the sentence part
         sentence(""),
         sentence("あ" * 401),
         sentence(5),  # text not a string

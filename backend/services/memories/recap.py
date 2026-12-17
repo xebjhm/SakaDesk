@@ -38,8 +38,12 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
   and the scan included); with none left nothing is queued and nothing
   awaited. It is logged as ``recap.faces_wait`` (``pool``, ``jobs`` queued,
   ``ready``, ``waited_ms``). The worker is read again after the wait, so
-  one that could not load builds without faces. ``faces`` is ``ready`` when
-  no existing pool file lacks a fresh row or the worker finished with every
+  one that could not load builds without faces. The fan's chosen photo,
+  when it is outside the pool, is one more job of that list
+  (:func:`recap_inputs.face_jobs_for`). ``faces`` is ``ready`` when
+  no existing pool file, nor the chosen photo outside the pool, lacks a
+  fresh row (``recap.build``'s ``faces_missing`` counts the pool,
+  ``extra_missing`` the chosen photo), or the worker finished with every
   queued job (a file it could not analyse counts as finished, without
   faces; a job whose result could not be stored, or that was cancelled,
   does not: ``FaceWorker.wait_for``), else ``partial``. A ``partial``
@@ -538,6 +542,7 @@ def _build_sync(
         quiet_days=len(quiet_days),
         faces=faces,
         faces_missing=stats.faces_missing if stats else 0,
+        extra_missing=stats.extra_missing if stats else 0,
         identity=stats.identity if stats else "off",
         her_photos=stats.her_photos if stats else 0,
         not_her_photos=stats.not_her_photos if stats else 0,

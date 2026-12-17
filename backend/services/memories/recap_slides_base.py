@@ -55,10 +55,10 @@ class SlideInputs:
     nickname_messages: int
     videos: tuple[Video, ...] = ()  # ★ videos of the period with a §6.4 verdict
     # The fan's choice (recap_choice.py), resolved for this build; None keeps the app's pick.
-    chosen_photo: Photo | None = (
-        None  # with its size and faces (attach_faces ``extra``)
-    )
+    # The photo comes with its size and faces (attach_faces ``extra``).
+    chosen_photo: Photo | None = None
     chosen_line: Line | None = None
+    member_id: str | None = None  # her first room's member id, for log lines only
 
     @cached_property
     def photo_by_key(self) -> dict[Key, Photo]:
