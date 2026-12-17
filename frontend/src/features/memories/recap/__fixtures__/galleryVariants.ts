@@ -679,6 +679,9 @@ export const GALLERY_VARIANTS = {
     'v-letter-two-15': () => letterFit({ columns: 2, size: 15 }),
     'v-letter-two-14': () => letterFit({ columns: 2, size: 14 }),
     'v-letter-two-13': () => letterFit({ columns: 2, size: 13 }),
+    // The two-column letter whose column break fell inside one of her lines (「…あるか / も。」
+    // opened the right column): her lines are blocks now, kept two lines a side at the break.
+    'v-letter-column-break': () => letterFit({ columns: 2, size: 15 }),
     'v-letter-scroll': () => {
         const text = `${letterAt({ columns: 2, size: 13 })}\n${LETTER_LINES.slice(2, 8).join('\n')}`;
         return letter(text, { highlights: [spanOf(text, LETTER_LINES[9])] });
@@ -694,6 +697,11 @@ export const GALLERY_VARIANTS = {
         return letter(text, { highlights: [first, [first[1], first[1] + LETTER_LINES[10].length]] });
     },
     'v-letter-mark-wrapping': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[8])] }),
+    // A mark over a served line break: drawn as one mark per line, in order.
+    'v-letter-mark-two-lines': () => {
+        const [start] = spanOf(SHORT_LETTER, LETTER_LINES[9]);
+        return letter(SHORT_LETTER, { highlights: [[start, start + LETTER_LINES[9].length + 1 + LETTER_LINES[10].length]] });
+    },
     'v-letter-mark-nickname': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[2])] }),
     'v-letter-mark-astral': () => {
         const text = SHORT_LETTER.replace('%%%へ。', '%%%へ🌸🫶');

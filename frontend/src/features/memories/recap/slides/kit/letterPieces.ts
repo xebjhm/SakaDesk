@@ -7,8 +7,10 @@
  * `String.prototype.slice` and each piece is drawn (and its placeholder replaced) afterwards. A
  * range that cannot be drawn as served is dropped, never repaired, and named by a reason code: not
  * a whole in-bounds non-empty pair (`bad_highlight`), overlapping one already taken
- * (`highlight_overlap`), cutting a surrogate pair or a placeholder in half (`highlight_split`), or
- * touching the cut mark (`highlight_elided`).
+ * (`highlight_overlap`), cutting a character in half (`highlight_split`: inside a grapheme cluster,
+ * such as a surrogate pair, an emoji with VS16 or a skin tone, a ZWJ sequence, or inside a
+ * placeholder), or touching the cut mark (`highlight_elided`). `letterLines` then cuts the pieces
+ * at the served line breaks, one block per line.
  */
 import { splitNickname } from '../../../../messages/utils/nickname';
 
@@ -24,6 +26,21 @@ export interface LetterPiece {
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+interface GraphemeSegmenter { segment(text: string): Iterable<{ index: number }> }
+type SegmenterCtor = new (locale: string | undefined, options: { granularity: 'grapheme' }) => GraphemeSegmenter;
+
+/**
+ * The offsets (UTF-16) where a grapheme cluster starts, or null where `Intl.Segmenter` is missing
+ * (then only a surrogate pair is guarded). The lib target (ES2020) does not type it.
+ */
+function graphemeStarts(text: string): Set<number> | null {
+    const Segmenter = (Intl as unknown as { Segmenter?: SegmenterCtor }).Segmenter;
+    if (!Segmenter) return null;
+    const starts = new Set<number>();
+    for (const { index } of new Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) starts.add(index);
+    return starts;
+}
 
 /** `[start, end)` spans of `needle` in `text`, or of each placeholder. */
 function spansOf(text: string, needle: string): Array<[number, number]> {
@@ -63,7 +80,11 @@ export function letterPieces(text: string, highlights: ReadonlyArray<readonly [n
     };
     const holders = placeholderSpans(text);
     const elided = spansOf(text, ELIDED);
-    const splits = (i: number) => (i > 0 && i < text.length && isLow(text.charCodeAt(i)) && isHigh(text.charCodeAt(i - 1))) || inside(i, holders);
+    const starts = graphemeStarts(text);
+    const midCluster = (i: number) => i > 0 && i < text.length && (starts
+        ? !starts.has(i)
+        : isLow(text.charCodeAt(i)) && isHigh(text.charCodeAt(i - 1)));
+    const splits = (i: number) => midCluster(i) || inside(i, holders);
 
     const valid: Array<[number, number]> = [];
     for (const range of Array.isArray(highlights) ? highlights : []) {
@@ -92,4 +113,20 @@ export function letterPieces(text: string, highlights: ReadonlyArray<readonly [n
     }
     pieces.push(...plain(text.slice(at)));
     return { pieces, fallbacks };
+}
+
+/**
+ * The pieces cut at each served line break (`\n`): one array per line of her letter, drawn as its
+ * own block; an empty line is an empty array. A mark over a line break becomes one mark per line.
+ */
+export function letterLines(pieces: readonly LetterPiece[]): LetterPiece[][] {
+    if (!pieces.length) return [];
+    const lines: LetterPiece[][] = [[]];
+    for (const piece of pieces) {
+        piece.text.split('\n').forEach((part, i) => {
+            if (i > 0) lines.push([]);
+            if (part) lines[lines.length - 1].push({ kind: piece.kind, text: part });
+        });
+    }
+    return lines;
 }

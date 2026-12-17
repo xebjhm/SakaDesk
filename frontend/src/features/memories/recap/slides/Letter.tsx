@@ -1,8 +1,9 @@
 /**
  * Her letter (Ref §B.9): the best-scored long message of her year (`recap_text._consider_letter`)
  * on a paper sheet, with the day she wrote it, its character count as served, the phrases the
- * backend's word list marked drawn as highlights, and a polaroid of a photo from around that day.
- * Without a letter, two or three of her short lines to the fan as paper notes. The slide states
+ * backend's word list marked drawn as highlights, and a polaroid of a photo (`_letter_photo`: the
+ * best within ten days of the letter, else the month's best, else the cover photo; none without
+ * one), captioned with that photo's own month. Without a letter, two or three of her short lines to the fan as paper notes. The slide states
  * only what is served: it never ranks the letter, reads its marks or says why she wrote it.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,7 +18,7 @@ import { playState } from './style';
 import { Eyebrow, SlideSub, SlideTitle, Stamp } from './kit/chrome';
 import { fitLetter, type LetterFit } from './kit/fitLetter';
 import { HerText } from './kit/HerText';
-import { letterPieces, type LetterPiece } from './kit/letterPieces';
+import { letterLines, letterPieces, type LetterPiece } from './kit/letterPieces';
 import { SlideFrame } from './kit/SlideFrame';
 import { StagePhoto } from './kit/StagePhoto';
 import { useSlideClockAt } from './kit/useSlideClock';
@@ -76,9 +77,9 @@ const DateNumeral: React.FC<{ parts: DatePart[] }> = ({ parts }) => (
 );
 
 /** One piece of the letter: her words, her marked words, or the backend's cut mark. */
-const Piece: React.FC<{ piece: LetterPiece; nickname: string; markStyle?: React.CSSProperties; animate: boolean; elided: string }> = ({
-    piece, nickname, markStyle, animate, elided,
-}) => {
+const Piece: React.FC<{
+    piece: LetterPiece; nickname: string; markStyle?: React.CSSProperties; animate: boolean; elided: string; afterMark: boolean;
+}> = ({ piece, nickname, markStyle, animate, elided, afterMark }) => {
     if (piece.kind === 'elided') {
         // Not her words: muted, never marked, and said as what it is.
         return (
@@ -96,6 +97,8 @@ const Piece: React.FC<{ piece: LetterPiece; nickname: string; markStyle?: React.
             // A band behind each line of the phrase (`box-decoration-clone`), drawn left to right.
             className={cn(
                 'bg-transparent bg-recap-mark bg-no-repeat font-semibold text-recap-letter-ink box-decoration-clone',
+                // A mark right after another stands a little apart, so two phrases read as two.
+                afterMark && 'ml-0.5',
                 animate && 'animate-recap-mark motion-reduce:animate-none',
             )}
             style={markStyle}
@@ -107,7 +110,8 @@ const Piece: React.FC<{ piece: LetterPiece; nickname: string; markStyle?: React.
 
 const LetterSheet: React.FC<{
     data: LetterMode; nickname: string; fit: LetterFit; pieces: LetterPiece[]; calm: boolean; paused: boolean; at: number | null;
-}> = ({ data, nickname, fit, pieces, calm, paused, at }) => {
+    onHold?: () => void;
+}> = ({ data, nickname, fit, pieces, calm, paused, at, onHold }) => {
     const { t } = useTranslation();
     const scroll = fit.columns === 'scroll';
     const scroller = useRef<HTMLDivElement>(null);
@@ -118,6 +122,15 @@ const LetterSheet: React.FC<{
         if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
     };
     useEffect(measure, [scroll]);
+    // A reader who scrolls is reading: ask the player to hold the slide until they step on (once
+    // a visit). Focus or hover alone is not a scroll. Never gated by `still` (a motion flag).
+    const askedHold = useRef(false);
+    const onScroll = () => {
+        measure();
+        if (askedHold.current) return;
+        askedHold.current = true;
+        onHold?.();
+    };
 
     let mark = 0;
     const body = (
@@ -130,10 +143,18 @@ const LetterSheet: React.FC<{
                 fit.columns === 2 && 'columns-2 gap-x-12 [column-fill:balance] [column-rule:1px_solid_var(--ds-mem-paper-line)]',
             )}
         >
-            {pieces.map((piece, i) => {
-                const style = piece.kind === 'mark' ? timing(calm, paused, at, MARKS_AFTER_MS + mark++ * MARK_STEP_MS) : undefined;
-                return <Piece key={i} piece={piece} nickname={nickname} markStyle={style} animate={!calm} elided={t('recap.letter.elided')} />;
-            })}
+            {letterLines(pieces).map((line, l) => (
+                // One block per served line, so a column break falls between her lines, never
+                // leaving a single visual line of one on either side (orphans / widows 2).
+                <p key={l} data-testid="letter-line" className="text-pretty [orphans:2] [widows:2]">
+                    {line.length === 0 ? <br /> : line.map((piece, i) => {
+                        // Each mark (a mark over a line break is one per line) draws in order.
+                        const style = piece.kind === 'mark' ? timing(calm, paused, at, MARKS_AFTER_MS + mark++ * MARK_STEP_MS) : undefined;
+                        const afterMark = piece.kind === 'mark' && line[i - 1]?.kind === 'mark';
+                        return <Piece key={i} piece={piece} nickname={nickname} markStyle={style} animate={!calm} elided={t('recap.letter.elided')} afterMark={afterMark} />;
+                    })}
+                </p>
+            ))}
         </div>
     );
 
@@ -141,8 +162,9 @@ const LetterSheet: React.FC<{
         <div
             data-testid="letter-sheet"
             data-columns={String(fit.columns)}
+            // The sheet's area; a fitted letter's paper is its own size, centred in it.
             className={cn(
-                'absolute bottom-[36px] top-[58px]',
+                'absolute bottom-[36px] top-[58px] flex flex-col justify-center',
                 fit.columns === 2 ? 'left-[372px] right-[48px]' : 'left-[520px] right-[170px]',
             )}
         >
@@ -150,9 +172,9 @@ const LetterSheet: React.FC<{
             <div
                 className={cn(
                     'relative overflow-hidden rounded-xs bg-memories-paper shadow-recap-print',
-                    // A fitted letter's sheet hugs it (two columns balance at half its height), never
-                    // shorter than a letter page's top; a scrolling one takes the whole height.
-                    scroll ? 'h-full' : 'max-h-full min-h-[420px]',
+                    // A fitted letter's paper hugs it, equal space above and below (two columns
+                    // balance at about half its height), never a strip; a scrolling one fills the area.
+                    scroll ? 'h-full' : 'max-h-full min-h-[160px] px-11 py-9',
                     !calm && 'animate-reveal motion-reduce:animate-none',
                 )}
                 style={timing(calm, paused, at, 0)}
@@ -171,7 +193,7 @@ const LetterSheet: React.FC<{
                             role="region"
                             aria-label={t('recap.letter.scrollLabel')}
                             tabIndex={0}
-                            onScroll={measure}
+                            onScroll={onScroll}
                             className="pointer-events-auto absolute inset-x-0 bottom-8 top-0 overflow-y-auto overscroll-contain px-11 pb-2 pt-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                         >
                             {body}
@@ -184,14 +206,14 @@ const LetterSheet: React.FC<{
                         />
                     </>
                 ) : (
-                    <div className="px-11 pb-6 pt-9">{body}</div>
+                    body
                 )}
             </div>
         </div>
     );
 };
 
-const LetterView: React.FC<{ data: LetterMode; nickname: string; calm: boolean; paused: boolean }> = ({ data, nickname, calm, paused }) => {
+const LetterView: React.FC<{ data: LetterMode; nickname: string; calm: boolean; paused: boolean; onHold?: () => void }> = ({ data, nickname, calm, paused, onHold }) => {
     const { t } = useTranslation();
     const at = useSlideClockAt();
     const fit = useMemo(() => fitLetter(data.text, nickname), [data.text, nickname]);
@@ -214,7 +236,7 @@ const LetterView: React.FC<{ data: LetterMode; nickname: string; calm: boolean; 
     return (
         <>
             <div data-testid="letter-column" className="absolute left-[60px] top-[96px] w-[300px]">
-                <Eyebrow>{t('recap.letter.eyebrow')}</Eyebrow>
+                <Eyebrow className="text-recap-letter-sepia">{t('recap.letter.eyebrow')}</Eyebrow>
                 {date && <DateNumeral parts={date} />}
                 <SlideTitle size={25} className="mt-4">
                     <span data-testid="letter-title">
@@ -252,7 +274,7 @@ const LetterView: React.FC<{ data: LetterMode; nickname: string; calm: boolean; 
                 </div>
             )}
 
-            <LetterSheet data={data} nickname={nickname} fit={fit} pieces={pieces} calm={calm} paused={paused} at={at} />
+            <LetterSheet data={data} nickname={nickname} fit={fit} pieces={pieces} calm={calm} paused={paused} at={at} onHold={onHold} />
         </>
     );
 };
@@ -271,7 +293,7 @@ const NotesView: React.FC<{ data: NotesMode; nickname: string; calm: boolean; pa
     return (
         <>
             <div data-testid="letter-column" className="absolute left-[60px] top-[96px] w-[300px]">
-                <Eyebrow>{t('recap.letter.notesEyebrow')}</Eyebrow>
+                <Eyebrow className="text-recap-letter-sepia">{t('recap.letter.notesEyebrow')}</Eyebrow>
                 <SlideTitle size={30} className="mt-5">
                     <span data-testid="letter-title">
                         <Trans i18nKey="recap.letter.notesTitle" components={{ c: <Clause /> }} />
@@ -303,13 +325,13 @@ const NotesView: React.FC<{ data: NotesMode; nickname: string; calm: boolean; pa
     );
 };
 
-export const Letter: React.FC<SlideProps<LetterData>> = ({ data, nickname, reducedMotion, paused, still }) => {
+export const Letter: React.FC<SlideProps<LetterData>> = ({ data, nickname, reducedMotion, paused, still, onHoldForMedia }) => {
     const calm = reducedMotion || still;
     return (
         <SlideFrame variant="letter" slideKey="letter">
             {data.mode === 'notes'
                 ? <NotesView data={data} nickname={nickname} calm={calm} paused={paused} />
-                : <LetterView data={data} nickname={nickname} calm={calm} paused={paused} />}
+                : <LetterView data={data} nickname={nickname} calm={calm} paused={paused} onHold={onHoldForMedia} />}
         </SlideFrame>
     );
 };

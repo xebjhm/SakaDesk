@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
@@ -13,7 +13,7 @@ import { Letter } from './Letter';
 
 type LetterMode = Extract<LetterData, { mode: 'letter' }>;
 
-interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string; at?: number }
+interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string; at?: number; onHold?: () => void }
 
 function renderLetter(recap: RecapPayload, opts: Opts = {}) {
     const slide = (
@@ -25,7 +25,7 @@ function renderLetter(recap: RecapPayload, opts: Opts = {}) {
             reducedMotion={opts.reducedMotion ?? false}
             paused={opts.paused ?? false}
             still={opts.still ?? false}
-            onHoldForMedia={() => {}}
+            onHoldForMedia={opts.onHold ?? (() => {})}
             onMediaEnd={() => {}}
         />
     );
@@ -36,6 +36,8 @@ const letterOf = (name: 'full_final' | 'shift_resubscribed' = 'full_final') => s
 const withLetter = (patch: Partial<LetterMode>, name: 'full_final' | 'shift_resubscribed' = 'full_final') =>
     withSlide(recapCase(name), 'letter', patch);
 const sheet = () => screen.getByTestId('letter-sheet');
+/** The letter as drawn: one block per served line, joined back with the line breaks. */
+const drawn = () => screen.getAllByTestId('letter-line').map((l) => l.textContent).join('\n');
 const marks = () => screen.queryAllByTestId('letter-mark');
 const fallbackReasons = () => vi.mocked(clientLog).mock.calls
     .filter(([e, f]) => e === 'recap_play' && (f as { phase: string }).phase === 'data_fallback')
@@ -61,7 +63,8 @@ describe('Letter: letter mode', () => {
     it('names the chapter, the day and the served count on tan paper', () => {
         renderLetter(recapCase('full_final'));
         expect(screen.getByTestId('slide-frame')).toHaveAttribute('data-variant', 'letter');
-        expect(screen.getByText('第三章 ・ 一封信')).toBeInTheDocument();
+        expect(screen.getByText('第三章 ・ 一封信')).toHaveClass('text-recap-letter-sepia');
+        expect(screen.getByText('第三章 ・ 一封信')).not.toHaveClass('text-accent-strong');
         expect(screen.getByTestId('letter-date').textContent).toBe('9月15日');
         expect(within(screen.getByTestId('letter-date')).getAllByTestId('letter-date-unit').map((u) => u.textContent)).toEqual(['月', '日']);
         const title = screen.getByRole('heading');
@@ -74,7 +77,7 @@ describe('Letter: letter mode', () => {
         renderLetter(recapCase('full_final'));
         const data = letterOf();
         const text = screen.getByTestId('letter-text');
-        expect(text.textContent).toBe(data.text.replace(/%%%/g, 'ゆき'));
+        expect(drawn()).toBe(data.text.replace(/%%%/g, 'ゆき'));
         expect(text).toHaveClass('font-reading', 'text-recap-letter-ink', 'whitespace-pre-wrap', '[&_.underline]:whitespace-nowrap');
         for (const piece of within(text).getAllByTestId('memory-text')) expect(piece).toHaveAttribute('lang', 'ja');
         expect(text.querySelectorAll('.underline')).toHaveLength(4);
@@ -108,9 +111,57 @@ describe('Letter: letter mode', () => {
     it('drops a malformed highlight, draws the text whole and says why by code', () => {
         // Inside the placeholder, reversed, then a good one and one overlapping it.
         renderLetter(withLetter({ highlights: [[0, 2], [5, 4], [4, 8], [6, 9]] }));
-        expect(screen.getByTestId('letter-text').textContent).toBe(letterOf().text.replace(/%%%/g, 'ゆき'));
+        expect(drawn()).toBe(letterOf().text.replace(/%%%/g, 'ゆき'));
         expect(marks().map((m) => m.textContent)).toEqual(['。今年も']);
         expect(fallbackReasons()).toEqual(['highlight_split', 'bad_highlight', 'highlight_overlap']);
+    });
+
+    it('draws each served line as its own block that keeps two lines on either side of a column break', () => {
+        renderLetter(withLetter({ text: 'あい\n\n%%%へ\nうえ', highlights: [] }));
+        const lines = screen.getAllByTestId('letter-line');
+        expect(lines.map((l) => l.textContent)).toEqual(['あい', '', 'ゆきへ', 'うえ']);
+        for (const line of lines) expect(line).toHaveClass('[orphans:2]', '[widows:2]', 'text-pretty');
+        // An empty served line keeps one line's height.
+        expect(lines[1].querySelector('br')).not.toBeNull();
+        expect(screen.getByTestId('letter-text').textContent).not.toContain('\n');
+    });
+
+    it('draws a highlight over a line break as one mark per line, in order', () => {
+        renderLetter(withLetter({ text: 'あいう\nえお\nか', highlights: [[1, 6]] }));
+        expect(marks().map((m) => m.textContent)).toEqual(['いう', 'えお']);
+        expect(marks().map((m) => m.closest('[data-testid="letter-line"]'))).toEqual(screen.getAllByTestId('letter-line').slice(0, 2));
+        expect(marks().map((m) => m.style.animationDelay)).toEqual(['1000ms', '1400ms']);
+    });
+
+    it('sets a mark that directly follows another a little apart, so two phrases read as two', () => {
+        renderLetter(withLetter({ text: 'あいうえお', highlights: [[0, 2], [2, 4]] }));
+        expect(marks()[0]).not.toHaveClass('ml-0.5');
+        expect(marks()[1]).toHaveClass('ml-0.5');
+    });
+
+    it('sits a fitted letter on a sheet its own size, centred in the sheet\'s area; a scrolling one fills it', () => {
+        const { unmount } = renderLetter(recapCase('full_final'));
+        expect(sheet()).toHaveClass('flex', 'flex-col', 'justify-center');
+        const paper = sheet().firstElementChild as HTMLElement;
+        expect(paper).toHaveClass('max-h-full', 'py-9');
+        expect(paper).not.toHaveClass('h-full');
+        unmount();
+        renderLetter(withLetter({ text: 'あ'.repeat(1378), highlights: [] }));
+        expect(sheet().firstElementChild).toHaveClass('h-full');
+    });
+
+    it('asks the player to hold once the reader scrolls the letter, not on focus; still or not', () => {
+        for (const still of [false, true]) {
+            const onHold = vi.fn();
+            const { unmount } = renderLetter(withLetter({ text: 'あ'.repeat(1378), highlights: [] }), { onHold, still });
+            const region = screen.getByRole('region', { name: '她的信，可捲動閱讀' });
+            act(() => { region.focus(); });
+            expect(onHold).not.toHaveBeenCalled();
+            fireEvent.scroll(region);
+            fireEvent.scroll(region);
+            expect(onHold).toHaveBeenCalledTimes(1);
+            unmount();
+        }
     });
 
     it('says the reader starred the letter only when it is favourited, the ★ named', () => {
@@ -248,7 +299,7 @@ describe('Letter: letter mode', () => {
 describe('Letter: notes mode', () => {
     it('draws two served notes, each her words with its date, tilted to alternate sides', () => {
         renderLetter(recapCase('notes_mode'));
-        expect(screen.getByText('第三章 ・ 短短幾句')).toBeInTheDocument();
+        expect(screen.getByText('第三章 ・ 短短幾句')).toHaveClass('text-recap-letter-sepia');
         expect(screen.getByRole('heading').textContent).toBe('這幾句短短的話，是對你說的。');
         expect(screen.queryByTestId('letter-sheet')).toBeNull();
         expect(screen.queryByTestId('letter-polaroid')).toBeNull();

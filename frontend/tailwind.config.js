@@ -226,6 +226,7 @@ export default {
                 // Recap stage: the ★ chip on a dark photo, the letter's ink, white on a dark slide.
                 'recap-highlight': 'var(--ds-recap-highlight)',
                 'recap-letter-ink': 'var(--ds-recap-letter-ink)',
+                'recap-letter-sepia': 'var(--ds-recap-letter-sepia)',
                 'recap-on-dark-mid': 'var(--ds-recap-on-dark-mid)',
                 'recap-on-dark-strong': 'var(--ds-recap-on-dark-strong)',
                 'recap-on-dark': 'var(--ds-recap-on-dark)',

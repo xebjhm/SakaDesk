@@ -911,13 +911,15 @@ only, 8 s for notes; §E).
      contract fixture `shift_resubscribed` (an emoji outside the BMP before the mark) reads right
      only in UTF-16. `kit/letterPieces.ts` cuts the text into her words, her marked words and the
      backend's （中略）; a range that is not whole numbers in bounds, empty, reversed, inside a
-     surrogate pair or a placeholder, over （中略） or overlapping an earlier one is dropped and
+     grapheme cluster (`Intl.Segmenter`: a surrogate pair, VS16, a skin tone, a ZWJ sequence) or a
+     placeholder, over （中略） or overlapping an earlier one is dropped and
      logged (`data_fallback` `bad_highlight` / `highlight_split` / `highlight_elided` /
      `highlight_overlap`), the text drawn whole.
    - **Strings** (owner rule: only what the backend guarantees). The letter is the best-scored long
      message, not the longest: nothing says "longest". `真心話` interprets, so the eyebrow is
-     `第三章 ・ 一封信` (letter) / `第三章 ・ 短短幾句` (notes), in the default eyebrow colour (no
-     sepia text token exists). `她不寫長信` is not guaranteed (notes mode also follows when long
+     `第三章 ・ 一封信` (letter) / `第三章 ・ 短短幾句` (notes), in `text-recap-letter-sepia`
+     (`#735730`, 4.84 : 1 on the paper's darkest tone `#ead9bf`; the reference's `#8a6a3c` is
+     3.6 : 1). `她不寫長信` is not guaranteed (notes mode also follows when long
      messages scored under the bar or were lists / Q&A), so the notes title is
      `<c>這幾句短短的話，</c><c>是對你說的。</c>` (every note, outside quotes, holds the fan's name
      slot or a kana second-person word, `ADDR_YOU_PLAIN`; a bare 君 alone does not make a note), at 30. The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
@@ -927,15 +929,23 @@ only, 8 s for notes; §E).
      caption the photo's own month (`recap.letter.polaroid`). （中略） is muted, never marked, and
      read as `recap.letter.elided`.
    - **Layout.** Sizes are the `fitLetter` ladder (`text-stage-16/15/14` one column, `15/14/13` two
-     columns); a letter past two columns at 13 **scrolls** in one column at 14. A fitted sheet hugs
-     its text (at least 420 high); a scrolling one takes the whole height with a chevron while more
-     follows. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each line gets
-     its band; the nickname never splits.
+     columns); a letter past two columns at 13 **scrolls** in one column at 14. A fitted sheet is its
+     text's size (equal padding, at least 160 high) centred vertically in the sheet's area (top 58
+     to bottom 36); a scrolling one takes the whole area with a chevron while more follows. Each
+     served line (between two `\n`) is its own block (`letterLines`), `orphans: 2; widows: 2`
+     and `text-pretty`, so a column break never leaves one visual line of her line on either side;
+     an empty served line is a block of one line's height. A highlight over a line break is one
+     mark per line. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each
+     visual line gets its band; a mark directly after another stands `ml-0.5` apart; the nickname
+     never splits.
    - **Scrolling letter** (the second focus exception): `role="region"` named
      `recap.letter.scrollLabel`, `tabIndex 0`, `pointer-events-auto`, visible focus ring. The wheel
      scrolls it under the pointer; ↑ ↓ Page Up / Down Home End and Space scroll it when focused —
      the player leaves Space to an element inside `[data-recap-scroll]` as it does to a button.
-     ← / → still step (they do not scroll a column). It never scrolls by itself.
+     ← / → still step (they do not scroll a column). It never scrolls by itself. The reader's
+     first scroll of a visit (wheel, key or drag; not focus or hover) calls `onHoldForMedia`: the
+     slide's timer stops and it stays until the reader steps on (→ / ←, the step zones); `still`
+     never gates it.
    - **Motion.** Sheet `animate-reveal`; marks `animate-recap-mark` (new keyframe, background-size
      0 → 100 %, 900 ms standard ease) from 1 s, 400 ms apart; polaroid `animate-fan-in` at 2.2 s on
      an inner box (tilt on the outer). Notes reveal 160 ms apart. Paused holds them; still and

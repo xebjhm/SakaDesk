@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from '../../__fixtures__/v7';
-import { ELIDED, letterPieces, type LetterPiece } from './letterPieces';
+import { ELIDED, letterLines, letterPieces, type LetterPiece } from './letterPieces';
 
 const text = (pieces: LetterPiece[]) => pieces.map((p) => p.text).join('');
 const marks = (pieces: LetterPiece[]) => pieces.filter((p) => p.kind === 'mark').map((p) => p.text);
@@ -93,5 +93,40 @@ describe('letterPieces', () => {
         expect(letterPieces('あい', []).pieces).toEqual([{ kind: 'text', text: 'あい' }]);
         expect(letterPieces('', []).pieces).toEqual([]);
         expect(letterPieces('あい', undefined as unknown as []).pieces).toEqual([{ kind: 'text', text: 'あい' }]);
+    });
+
+    it('never cuts an emoji that is more than one code point: VS16, a skin tone, a ZWJ sequence', () => {
+        // あ❤️い: ❤ U+2764 then VS16 U+FE0F at 2.
+        expect(letterPieces('あ\u2764\uFE0Fい', [[0, 2]]).fallbacks).toEqual(['highlight_split']);
+        expect(letterPieces('あ\u2764\uFE0Fい', [[0, 3]]).pieces.map((p) => p.kind)).toEqual(['mark', 'text']);
+        // あ👍🏽い: the tone (a surrogate pair) after the thumb.
+        expect(letterPieces('あ👍🏽い', [[0, 3]]).fallbacks).toEqual(['highlight_split']);
+        // あ👩‍👧い: woman, ZWJ, girl.
+        expect(letterPieces('あ👩\u200d👧い', [[3, 7]]).fallbacks).toEqual(['highlight_split']);
+        expect(letterPieces('あ👩\u200d👧い', [[1, 6]]).pieces.map((p) => p.text)).toEqual(['あ', '👩\u200d👧', 'い']);
+    });
+});
+
+describe('letterLines', () => {
+    it('cuts the pieces at each served line break: one block per line, an empty line kept', () => {
+        const { pieces } = letterPieces('あい\n\nうえ\nお', [[1, 5]]);
+        expect(letterLines(pieces)).toEqual([
+            [{ kind: 'text', text: 'あ' }, { kind: 'mark', text: 'い' }],
+            [],
+            [{ kind: 'mark', text: 'う' }, { kind: 'text', text: 'え' }],
+            [{ kind: 'text', text: 'お' }],
+        ]);
+    });
+
+    it('splits a highlight over two lines into one mark per line, in order', () => {
+        const { pieces } = letterPieces('あい\nうえ', [[0, 5]]);
+        expect(letterLines(pieces)).toEqual([[{ kind: 'mark', text: 'あい' }], [{ kind: 'mark', text: 'うえ' }]]);
+    });
+
+    it('keeps the cut mark on its own line and an empty text as no line', () => {
+        expect(letterLines(letterPieces('あ\n\n（中略）\n\nい', []).pieces)).toEqual([
+            [{ kind: 'text', text: 'あ' }], [], [{ kind: 'elided', text: '（中略）' }], [], [{ kind: 'text', text: 'い' }],
+        ]);
+        expect(letterLines([])).toEqual([]);
     });
 });
