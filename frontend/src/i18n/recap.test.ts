@@ -9,7 +9,7 @@ const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as const;
 
 /** The formatters' shared strings (`recapCopy.ts`). */
 const COMMON_KEYS: readonly string[] = [
-    'recap.common.monthDay', 'recap.common.duration',
+    'recap.common.monthDay',
     ...['midnight', 'lateNight', 'morning', 'noon', 'afternoon', 'evening'].map((p) => `recap.common.hour.${p}`),
 ];
 
@@ -626,6 +626,76 @@ describe('recap strings', () => {
         it('Japanese never calls the member 彼女; English has the plural count', () => {
             for (const dotted of SENTENCE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
             expect(lookup(en, 'recap.sentence.times_other')).toBeTruthy();
+        });
+    });
+
+    describe('five-locale parity', () => {
+        /** Every `recap.` string of a locale, flattened to dotted keys. */
+        const flat = (node: unknown, prefix: string): [string, unknown][] =>
+            node !== null && typeof node === 'object'
+                ? Object.entries(node as Record<string, unknown>).flatMap(([k, v]) => flat(v, `${prefix}.${k}`))
+                : [[prefix, node]];
+        const strings = (data: unknown) => flat(lookup(data, 'recap'), 'recap');
+        /** A plural (`_one`, `_other` …) or context variant is the same key. */
+        const base = (dotted: string) => dotted.replace(/_(zero|one|two|few|many|other)$/, '');
+        const keysOf = (data: unknown) => [...new Set(strings(data).map(([k]) => base(k)))].sort();
+
+        it.each(Object.entries(locales))('%s has exactly the zh-TW key set under recap.', (_code, data) => {
+            expect(keysOf(data)).toEqual(keysOf(zhTW));
+        });
+
+        it('the key list above names every recap string, so none is left unchecked', () => {
+            expect(keysOf(zhTW)).toEqual([...RECAP_KEYS].filter((k) => k.startsWith('recap.')).sort());
+        });
+
+        it.each(Object.entries(locales))('%s: no value is empty, and none carries an exclamation mark', (_code, data) => {
+            for (const [dotted, value] of strings(data)) {
+                expect(typeof value, dotted).toBe('string');
+                expect(String(value).trim(), dotted).not.toBe('');
+                expect(String(value), dotted).not.toMatch(/[!！]/);
+            }
+        });
+
+        /**
+         * Written before the 彼女 rule and kept for the copy-polish wave, which rewords them with the
+         * owner. Shrink this list as they are fixed; never add to it.
+         */
+        const KANOJO_PENDING: readonly string[] = [
+            'recap.firstWords.titleNewYear', 'recap.herDay.eyebrow', 'recap.herDay.range', 'recap.herDay.around',
+            'recap.yearMap.pin.birthday',
+        ];
+
+        it('no Japanese recap string calls the member 彼女 (but the five awaiting the copy polish)', () => {
+            const found = strings(ja).filter(([, v]) => String(v).includes('彼女')).map(([k]) => base(k));
+            expect([...new Set(found)].sort()).toEqual([...KANOJO_PENDING].sort());
+        });
+
+        /** The parameters a string uses (`{{count}}`, `{{date, datetime}}` → count, date). */
+        const params = (value: unknown) => [...String(value).matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]);
+        /**
+         * A locale may name the whole `date` through i18next's datetime formatter (English names the
+         * month) instead of its parts; the selector passes both, so those parts may differ.
+         */
+        const DATE_PARTS = new Set(['date', 'year', 'month', 'day', 'mm', 'dd']);
+        const paramsOf = (data: unknown) => {
+            const out = new Map<string, Set<string>>();
+            for (const [dotted, value] of strings(data)) {
+                const set = out.get(base(dotted)) ?? new Set<string>();
+                for (const p of params(value)) set.add(p);
+                out.set(base(dotted), set);
+            }
+            return out;
+        };
+
+        it.each(Object.entries(locales))('%s uses the same parameters as zh-TW in every key', (code, data) => {
+            const ref = paramsOf(zhTW);
+            const own = paramsOf(data);
+            for (const [key, refSet] of ref) {
+                const mine = own.get(key) ?? new Set<string>();
+                const formatsDate = mine.has('date') || refSet.has('date');
+                const keep = (set: Set<string>) => [...set].filter((p) => !(formatsDate && DATE_PARTS.has(p))).sort();
+                expect(keep(mine), `${code} ${key}`).toEqual(keep(refSet));
+            }
         });
     });
 });

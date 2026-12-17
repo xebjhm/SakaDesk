@@ -16,7 +16,8 @@ vi.mock('./api', async (importOriginal) => {
     return { ...real, fetchRecapMembers: vi.fn(real.fetchRecapMembers), fetchMemberRecap: vi.fn(real.fetchMemberRecap) };
 });
 import { fetchMemberRecap, fetchRecapMembers } from './api';
-// The real slides arrive one task at a time; stand-ins for every key let the entry play a recap.
+// The entry is tested apart from the slides: stand-ins for every key (`cover` the gate, as in the
+// real registry; `contract.test.ts` renders the real ones) let it play a recap.
 vi.mock('./slideRegistry', async (importOriginal) => {
     const real = await importOriginal<typeof import('./slideRegistry')>();
     const { fakeRegistry } = await import('./__fixtures__/fakeSlides');
@@ -119,7 +120,9 @@ describe('RecapEntry', () => {
         const seen = serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
         await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
-        expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
+        // The cover gate first: it waits for its ▶, with no progress bar over it.
+        expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+        expect(screen.queryByRole('progressbar')).toBeNull();
         expect(seen.member).toEqual([MEMBER_PATH]);
         await userEvent.keyboard('{Escape}');
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
@@ -194,7 +197,7 @@ describe('RecapEntry', () => {
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty', count: 0 })]);
     });
 
-    it('shows the quiet card whenever the recap has no slides, whatever its tier', async () => {
+    it('shows the quiet card for a full member under the four-slide floor (served with no slides)', async () => {
         serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
         expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();

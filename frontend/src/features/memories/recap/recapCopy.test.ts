@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import i18n from '../../../i18n';
 import {
-    bubbleSize, clockOfMinutes, clockOfTime, coverHintCopy, coverPeriodCopy, coverTailCopy, daysInclusive, durationOfSeconds,
-    filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash, withNickname,
+    bubbleSize, clockOfMinutes, clockOfTime, coverHintCopy, coverPeriodCopy, coverTailCopy, daysInclusive,
+    filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash,
     HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
     pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
     isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy,
@@ -26,12 +26,6 @@ describe('recapCopy', () => {
         expect(formatCount(1240, 'ja')).toBe('1,240');
         expect(formatCount(1240, 'en')).toBe('1,240');
         expect(formatCount(7, 'zh-TW')).toBe('7');
-    });
-
-    it('replaces the nickname placeholder (ASCII and fullwidth, literally)', () => {
-        expect(withNickname('%%%、おやすみ ％％％', 'ゆき')).toBe('ゆき、おやすみ ゆき');
-        expect(withNickname('%%%!', '$&')).toBe('$&!');
-        expect(withNickname('%%%ー！🌙', 'ひかり✨')).toBe('ひかり✨ー！🌙');
     });
 });
 
@@ -78,24 +72,6 @@ describe('clockOfTime', () => {
         expect(clockOfTime('00:30')).toBe('0:30');
         expect(clockOfTime('23:40')).toBe('23:40');
         expect(clockOfTime('late')).toBe('late');
-    });
-});
-
-describe('durationOfSeconds', () => {
-    it.each([
-        ['zh-TW', '2 分 05 秒', '0 分 45 秒'],
-        ['ja', '2分05秒', '0分45秒'],
-        ['en', '2 min 05 sec', '0 min 45 sec'],
-        ['zh-CN', '2 分 05 秒', '0 分 45 秒'],
-        ['yue', '2 分 05 秒', '0 分 45 秒'],
-    ])('%s: minutes and zero-padded seconds', (lng, long, short) => {
-        expect(durationOfSeconds(125, tOf(lng))).toBe(long);
-        expect(durationOfSeconds(45, tOf(lng))).toBe(short);
-    });
-
-    it('rounds a fractional second down and keeps hours as minutes', () => {
-        expect(durationOfSeconds(59.9, tOf('zh-TW'))).toBe('0 分 59 秒');
-        expect(durationOfSeconds(3725, tOf('zh-TW'))).toBe('62 分 05 秒');
     });
 });
 
