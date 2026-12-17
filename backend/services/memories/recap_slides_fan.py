@@ -271,13 +271,15 @@ def slide_reminders(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | No
     }
 
 
-def slide_for_you(inp: SlideInputs) -> dict[str, Any] | None:
+def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     """§7.7: pictures whose caption gives them to the fan, three at most.
 
     Qualifying: a picture with a media file and a caption whose
     ``gift_weight`` is above 0, one per ``(date, sig_key(caption))`` in item
     order. Chosen by weight, then ``base_score``, then date, then key; one per
     month; shown in date order. ``total`` counts every qualifying picture.
+    Shown whatever ``reserved`` holds (§5.4); when the slide is shown, each
+    shown caption and each sentence in it are reserved.
     """
     seen: set[tuple[date, str]] = set()
     gifts: list[tuple[int, Photo, str]] = []
@@ -311,19 +313,14 @@ def slide_for_you(inp: SlideInputs) -> dict[str, Any] | None:
     if len(chosen) < MIN_GIFTS:
         skip("for_you", "too_few_gifts")
         return None
-    return {
-        "items": [
-            {
-                "photo": photo_json(inp, p),
-                "caption": _BLANK_LINES.sub(
-                    "\n", heart.normalise_newlines(caption)
-                ).strip(),
-                "date": p.date.isoformat(),
-            }
-            for _, p, caption in sorted(chosen, key=lambda g: (g[1].date, g[1].key))
-        ],
-        "total": len(gifts),
-    }
+    items: list[dict[str, Any]] = []
+    for _, p, caption in sorted(chosen, key=lambda g: (g[1].date, g[1].key)):
+        shown = _BLANK_LINES.sub("\n", heart.normalise_newlines(caption)).strip()
+        reserved.take_all(shown)
+        items.append(
+            {"photo": photo_json(inp, p), "caption": shown, "date": p.date.isoformat()}
+        )
+    return {"items": items, "total": len(gifts)}
 
 
 def _letter_photo(
@@ -453,9 +450,10 @@ def pick_json(inp: SlideInputs, pick: SentencePick) -> dict[str, Any]:
     }
 
 
-def slide_sentence(inp: SlideInputs, hero: Photo | None) -> dict[str, Any] | None:
-    """§7.11: the sentence (below a score of 6, the top phrase) on the hero photo."""
-    pick = the_sentence(inp)
+def slide_sentence(
+    inp: SlideInputs, pick: SentencePick | None, hero: Photo | None
+) -> dict[str, Any] | None:
+    """§7.11: ``pick`` (``the_sentence``, decided once by the caller) on the hero photo."""
     if pick is None:
         skip("sentence", "no_sentence")
         return None

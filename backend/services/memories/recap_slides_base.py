@@ -76,6 +76,12 @@ class Reserved:
         """Reserve ``text``."""
         self._lines.append((text, heart.sig_key(text)))
 
+    def take_all(self, text: str) -> None:
+        """Reserve ``text`` and each sentence in it (``heart.sentence_spans``)."""
+        self.take(text)
+        for sentence, _ in heart.sentence_spans(text):
+            self.take(sentence)
+
 
 def skip(slide: str, reason: str) -> None:
     logger.info("recap.slide_skipped", slide=slide, reason=reason)

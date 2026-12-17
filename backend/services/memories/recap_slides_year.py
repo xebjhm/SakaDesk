@@ -68,16 +68,22 @@ def slide_cover(
     }
 
 
-def slide_first_words(inp: SlideInputs) -> dict[str, Any] | None:
-    """§7.1: her first text of the period, clipped; ``None`` when she wrote none."""
+def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
+    """§7.1: her first text of the period, clipped; ``None`` when she wrote none.
+
+    Always shown when it exists, whatever ``reserved`` holds (§5.4); the
+    shown text and each sentence in it are reserved.
+    """
     for item in inp.items:
         f = item[1]
         text = text_of(inp, item)
         if f.type != "text" or not text.strip():
             continue
         select("first_words", "first_text", 0.0, f.id)
+        shown = clip_text(text)
+        reserved.take_all(shown)
         return {
-            "text": clip_text(text),
+            "text": shown,
             "date": f.jst_date.isoformat(),
             "time": hhmm(f),
             "new_year": f.jst_date.month == 1 and f.jst_date.day <= 3,
