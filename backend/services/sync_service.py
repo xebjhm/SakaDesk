@@ -1562,7 +1562,9 @@ class SyncService:
 
         A built index also asks the thumbnail pre-generation worker for a
         pass over this service (``media_pregen.request_safely``; never
-        raises, waits until this refresh ends).
+        raises, waits until this refresh ends), and the face worker for a feed
+        of this service (``faces.feed.request_service_safely``; never raises,
+        does nothing without a worker or outside the recap season).
 
         Sequential on purpose: birthdays are part of each room's index hash,
         so building the index while the profile refresh is still running made
@@ -1583,6 +1585,10 @@ class SyncService:
             await build_memory_index(sdir)
             # Pre-generate this service's thumbnails once the worker is idle.
             media_pregen.request_safely(self._service)
+            # In the recap season, queue the recap members' pools for faces.
+            from backend.services.memories.faces import feed as faces_feed
+
+            faces_feed.request_service_safely(self._service)
             # Fill the album caches now, so the first album open is warm.
             await warm_album(self._service, sdir)
         finally:

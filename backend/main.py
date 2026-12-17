@@ -43,6 +43,8 @@ configure_logging(
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
+import contextlib  # noqa: E402
+from collections.abc import Sequence  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
 
@@ -155,6 +157,34 @@ async def _stop_all_sync_services() -> None:
         await svc.stop()
 
 
+async def _start_face_worker(services: Sequence[str]) -> None:
+    """Start the face worker, then schedule its start-up feed (spec §6.5).
+
+    The sync coordinator is created first: the worker's busy check reads it
+    from the face thread. A second call keeps the one worker
+    (``worker.start``). A start that raises means faces are off for this
+    session: ``faces_worker_start_failed`` (``error_type``), a worker left
+    half-started is stopped and dropped, no feed is scheduled, and the app
+    starts as usual.
+    """
+    from backend.services.background_tasks import track_background_task
+    from backend.services.memories.faces import feed as faces_feed
+    from backend.services.memories.faces import worker as face_worker
+    from backend.services.sync_coordinator import get_coordinator
+
+    get_coordinator()
+    try:
+        face_worker.start()
+    except Exception as exc:
+        logger.warning("faces_worker_start_failed", error_type=type(exc).__name__)
+        with contextlib.suppress(Exception):
+            await face_worker.stop()
+        return
+    track_background_task(
+        faces_feed.feed_at_startup(services), name="faces_feed_startup"
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage startup and shutdown lifecycle for the application."""
@@ -244,6 +274,11 @@ async def lifespan(app: FastAPI):
     from backend.services import media_pregen
 
     _writer_stops.append(media_pregen.stop)
+    # The face worker (its thread abandoned after worker.STOP_TIMEOUT_S; a
+    # no-op when it never started), before tracked tasks (its feeds) drain.
+    from backend.services.memories.faces import worker as face_worker
+
+    _writer_stops.append(face_worker.stop)
     _writer_stops.append(drain_background_tasks)
 
     background_task = asyncio.create_task(_deferred_blog_backup())
@@ -287,10 +322,13 @@ async def lifespan(app: FastAPI):
         logger.info("memories_notify_skipped", reason="env")
 
     # Thumbnail pre-generation (idle, throttled; stopped via _writer_stops above).
+    # The face worker and its start-up feed (spec §6.5), same env gate.
     if scheduler_allowed_in_env():
         media_pregen.start(get_all_services())
+        await _start_face_worker(get_all_services())
     else:
         logger.info("media_pregen_skipped", reason="env")
+        logger.info("faces_worker_skipped", reason="env")
 
     yield
 

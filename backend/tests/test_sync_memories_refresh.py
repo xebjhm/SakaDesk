@@ -164,3 +164,22 @@ async def test_a_failed_pregen_request_never_fails_the_refresh(tmp_path, monkeyp
         "error_type": "RuntimeError",
         "log_level": "warning",
     } in logs
+
+
+@pytest.mark.asyncio
+async def test_refresh_asks_the_face_worker_for_a_feed(tmp_path, monkeypatch):
+    from backend.services.memories.faces import feed
+
+    asked: list[str] = []
+
+    async def noop(*a):
+        return 0
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", noop)
+    monkeypatch.setattr(feed, "request_service_safely", asked.append)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    await svc._refresh_memories()
+    assert asked == ["hinatazaka46"]
