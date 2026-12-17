@@ -21,11 +21,13 @@ Logs carry slide keys, rule codes, counts, scores and message ids only, never
 her text, a name or a path: ``recap.slide_skipped`` (``slide``, ``reason``),
 ``recap.select`` (``slide``, ``rule``, ``score`` when the rule has one,
 ``message_id``; the cover's ``no_photo``, the letter photo's rule and the
-sentence's ``phrase_repeat`` included), ``recap.reserved_drop`` (``slide``,
-``item``, ``message_id``: a gift caption, a closing sentence or phrase, a
+sentence's last resorts ``sentence_repeat`` and ``phrase_repeat``
+included), ``recap.reserved_drop`` (``slide``, ``item``, ``message_id``: a
+gift caption, a closing sentence or phrase, the ``only_name`` example, a
 pin quote, ★ text or letter highlight left out under §5.4),
-``recap.address`` (``mode``, ``forms``, ``shift_month``) and
-``recap.slide_floor`` (``count``).
+``recap.month_line`` (``month``, ``candidates``, ``too_wide``, ``taken``:
+a month of the range left without a line), ``recap.address`` (``mode``,
+``forms``, ``shift_month``) and ``recap.slide_floor`` (``count``).
 """
 
 from __future__ import annotations
