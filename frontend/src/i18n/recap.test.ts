@@ -42,6 +42,11 @@ const REMINDERS_KEYS: readonly string[] = [
     'eyebrow', 'title', 'sub', 'count',
     ...['umbrella', 'water', 'warm', 'monday', 'easy', 'sleep', 'health', 'side'].map((k) => `topic.${k}`),
 ].map((k) => `recap.reminders.${k}`);
+/** The for_you and stars narration (Ref §B.7, §B.10). */
+const FOR_YOU_KEYS: readonly string[] = ['eyebrow', 'title'].map((k) => `recap.forYou.${k}`);
+const STARS_KEYS: readonly string[] = [
+    'eyebrow', 'title', ...['picture', 'video', 'voice', 'text'].map((k) => `kind.${k}`),
+].map((k) => `recap.stars.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -62,7 +67,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
-    ...YOU_KEYS, ...REMINDERS_KEYS,
+    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -385,6 +390,49 @@ describe('recap strings', () => {
                     expect(text, `${code} ${dotted}`).not.toMatch(/<br/i);
                 }
             }
+        });
+    });
+
+    describe('for_you and stars narration', () => {
+        const SLIDE_KEYS = [...FOR_YOU_KEYS, ...STARS_KEYS];
+        const COUNTED = ['recap.stars.title', ...['picture', 'video', 'voice', 'text'].map((k) => `recap.stars.kind.${k}`)];
+        // The photos are hers by the caption rule only: no motive, no feeling, nothing "best"; the ★ are
+        // the reader's own: nothing she saw or meant, no rank, and the tiles are never "all" of them.
+        const CLAIM = /最好|最棒|最愛|最爱|最喜歡|最喜欢|いちばん|一番|最高|\bbest\b|favou?rite|特別|特别|special|為了你|为了你|為咗你|ために|because|因為|因为|想讓|想让|想要|wanted|気持ち|心意|feel/i;
+        const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|\bmost\b|最多|最常/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意|覚えて/i;
+        const ALL = /全部|所有|すべて|全て|\ball\b|every/i;
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted)).replace(/<\/?(star)>/g, '');
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no motive, no best, no rank, nothing she saw, never "all" of them', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(CLAIM);
+                expect(text, `${code} ${dotted}`).not.toMatch(RANK);
+                expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+                expect(text, `${code} ${dotted}`).not.toMatch(ALL);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the counts are parameters, and the ★ is a tag the slide draws in the star colour', (code, data) => {
+            for (const dotted of COUNTED) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
+            expect(String(lookup(data, 'recap.stars.title')), code).toContain('\n');
+            expect(String(lookup(data, 'recap.stars.eyebrow')), code).toMatch(/<star><\/star>$/);
+            for (const dotted of SLIDE_KEYS) expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/★|☆/);
+        });
+
+        it('Japanese never calls the member 彼女', () => {
+            for (const dotted of SLIDE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
         });
     });
 });

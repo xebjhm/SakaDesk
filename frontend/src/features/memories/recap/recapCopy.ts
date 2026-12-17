@@ -7,8 +7,8 @@
 import type { TFunction } from 'i18next';
 import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
 import type {
-    FirstWordsData, HerDayData, MonthsData, RecapAskTopic, RecapCareTopic, RecapPeriod, RecapPhase, RemindersData, YearMapData,
-    YearMapPin, YouData,
+    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
+    RecapPhoto, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { dlen } from './slides/kit/text';
 
@@ -586,4 +586,71 @@ export function reminderLineSize(text: string, nickname: string): ReminderLineSi
     if (n <= 17) return 25;
     if (n <= 30) return 22;
     return 18;
+}
+
+/** At most three gifts are drawn (the backend serves two or three, one per month). */
+export const MAX_FOR_YOU_PRINTS = 3;
+
+/** The gifts in served order; more than three are capped (`bad_items`). */
+export function forYouItems(data: ForYouData): { items: ForYouData['items']; fallback: string | null } {
+    const over = data.items.length > MAX_FOR_YOU_PRINTS;
+    return { items: data.items.slice(0, MAX_FOR_YOU_PRINTS), fallback: over ? 'bad_items' : null };
+}
+
+/** The ★ kinds in the order the slide names them (Ref §B.10). */
+export const STAR_KINDS: readonly RecapMessageType[] = ['picture', 'video', 'voice', 'text'];
+
+export interface StarKind {
+    type: RecapMessageType;
+    n: number;
+}
+
+/**
+ * The kinds the reader starred, in {@link STAR_KINDS} order: a kind absent or served as 0 is left
+ * out; a kind this app cannot name (a newer backend) is left out and flagged (`unknown`).
+ */
+export function starKinds(data: StarsData): { kinds: StarKind[]; unknown: boolean } {
+    const served = data.by_type as Record<string, number | undefined>;
+    const kinds = STAR_KINDS.flatMap((type) => {
+        const n = served[type];
+        return typeof n === 'number' && n > 0 ? [{ type, n }] : [];
+    });
+    const unknown = Object.keys(served).some((key) => !(STAR_KINDS as readonly string[]).includes(key));
+    return { kinds, unknown };
+}
+
+/** One kind with its count (`recap.stars.kind.*`; English pluralises the word). */
+export function starKindCopy(kind: StarKind): CopyLine {
+    return { key: `recap.stars.kind.${kind.type}`, params: { count: kind.n } };
+}
+
+/** The title: how many moments the reader kept (the served total, every ★ of the period). */
+export function starsTitleCopy(data: StarsData): CopyLine {
+    return { key: 'recap.stars.title', params: { count: data.total } };
+}
+
+/** At most six tiles (Ref §B.10). */
+export const MAX_STAR_TILES = 6;
+
+export type StarTile = { kind: 'photo'; photo: RecapPhoto } | { kind: 'text'; text: string; date: string };
+
+/** The tiles as served: the ★ photos, then her ★ texts; more than six are capped (`bad_tiles`). */
+export function starTiles(data: StarsData): { tiles: StarTile[]; fallback: string | null } {
+    const all: StarTile[] = [
+        ...data.photos.map((photo): StarTile => ({ kind: 'photo', photo })),
+        ...data.texts.map(({ text, date }): StarTile => ({ kind: 'text', text, date })),
+    ];
+    return { tiles: all.slice(0, MAX_STAR_TILES), fallback: all.length > MAX_STAR_TILES ? 'bad_tiles' : null };
+}
+
+export type StarsTotalSize = 170 | 132 | 84;
+
+/**
+ * The total's numeral: 170 up to three digits, 132 up to five ("1,240"), else 84, so the numeral
+ * and its ★ stay inside the 420 px column.
+ */
+export function starsTotalSize(total: number): StarsTotalSize {
+    if (total < 1000) return 170;
+    if (total < 100_000) return 132;
+    return 84;
 }

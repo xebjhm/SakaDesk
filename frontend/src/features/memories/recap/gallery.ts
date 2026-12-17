@@ -107,7 +107,8 @@ export function galleryRecap(recap: RecapPayload): RecapPayload {
         }
         if (!node || typeof node !== 'object') return;
         const o = node as Record<string, unknown>;
-        if (isPhoto(o)) o.media_url = pictureFor(o as unknown as RecapPhoto);
+        // A photo served without a URL keeps none, so a variant can show one that fails to load.
+        if (isPhoto(o) && o.media_url !== '') o.media_url = pictureFor(o as unknown as RecapPhoto);
         Object.values(o).forEach(walk);
     };
     walk(copy);

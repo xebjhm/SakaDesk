@@ -1464,6 +1464,25 @@
         "health": "Look after yourself",
         "side": "On your side"
       }
+    },
+    "forYou": {
+      "eyebrow": "CHAPTER TWO · PHOTOS FOR YOU",
+      "title": "Some photos, she said, were for you."
+    },
+    "stars": {
+      "eyebrow": "CHAPTER THREE · YOUR <star></star>",
+      "title": "This year, you kept\n{{count, number}} moment.",
+      "title_other": "This year, you kept\n{{count, number}} moments.",
+      "kind": {
+        "picture": "{{count, number}} photo",
+        "picture_other": "{{count, number}} photos",
+        "video": "{{count, number}} video",
+        "video_other": "{{count, number}} videos",
+        "voice": "{{count, number}} voice message",
+        "voice_other": "{{count, number}} voice messages",
+        "text": "{{count, number}} message",
+        "text_other": "{{count, number}} messages"
+      }
     }
   },
   "a11y": {

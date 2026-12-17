@@ -1411,6 +1411,20 @@
         "health": "保重身體",
         "side": "企喺你呢邊"
       }
+    },
+    "forYou": {
+      "eyebrow": "第二章 ・ 俾你嘅相",
+      "title": "有啲相，佢話係俾你嘅。"
+    },
+    "stars": {
+      "eyebrow": "第三章 ・ 你嘅 <star></star>",
+      "title": "呢一年，你留低咗\n{{count, number}} 個瞬間。",
+      "kind": {
+        "picture": "相片 {{count, number}}",
+        "video": "影片 {{count, number}}",
+        "voice": "語音 {{count, number}}",
+        "text": "文字 {{count, number}}"
+      }
     }
   },
   "a11y": {
