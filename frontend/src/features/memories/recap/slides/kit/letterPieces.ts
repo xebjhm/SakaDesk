@@ -117,7 +117,8 @@ export function letterPieces(text: string, highlights: ReadonlyArray<readonly [n
 
 /**
  * The pieces cut at each served line break (`\n`): one array per line of her letter, drawn as its
- * own block; an empty line is an empty array. A mark over a line break becomes one mark per line.
+ * own block; an empty line is an empty array, except at the very end, where none is kept. A mark
+ * over a line break becomes one mark per line.
  */
 export function letterLines(pieces: readonly LetterPiece[]): LetterPiece[][] {
     if (!pieces.length) return [];
@@ -128,5 +129,7 @@ export function letterLines(pieces: readonly LetterPiece[]): LetterPiece[][] {
             if (part) lines[lines.length - 1].push({ kind: piece.kind, text: part });
         });
     }
+    // Line breaks at the very end draw nothing (`fitLetter` does not count them either).
+    while (lines.length > 1 && lines[lines.length - 1].length === 0) lines.pop();
     return lines;
 }

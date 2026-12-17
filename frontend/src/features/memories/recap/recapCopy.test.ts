@@ -836,11 +836,25 @@ describe('letter copy', () => {
     });
 
     it('draws the served notes, at most three, and names what it could not draw as served', () => {
-        expect(letterNotes(notes())).toEqual({ notes: notes().notes, fallback: null });
+        const byDate = <T extends { date: string }>(list: T[]) => [...list].sort((a, b) => a.date.localeCompare(b.date));
+        expect(letterNotes(notes())).toEqual({ notes: byDate(notes().notes), fallback: null });
         const four = [...notes().notes, ...notes().notes];
         expect(MAX_NOTES).toBe(3);
-        expect(letterNotes({ ...notes(), notes: four })).toEqual({ notes: four.slice(0, 3), fallback: 'bad_notes' });
+        expect(letterNotes({ ...notes(), notes: four })).toEqual({ notes: byDate(four.slice(0, 3)), fallback: 'bad_notes' });
         expect(letterNotes({ ...notes(), notes: notes().notes.slice(0, 1) })).toEqual({ notes: notes().notes.slice(0, 1), fallback: 'few_notes' });
         expect(letterNotes({ ...notes(), notes: [] })).toEqual({ notes: [], fallback: 'few_notes' });
+    });
+
+    it('draws the notes in date order, earliest first (served in score order; nothing ranks them)', () => {
+        const n = (text: string, date: string) => ({ text, date });
+        const served = [n('c', '2026-11-02'), n('a', '2026-03-08'), n('b', '2026-06-21')];
+        expect(letterNotes({ mode: 'notes', notes: served }).notes.map((x) => x.text)).toEqual(['a', 'b', 'c']);
+        // Stable: same-day notes keep their served order.
+        const tie = [n('x', '2026-05-01'), n('y', '2026-05-01'), n('w', '2026-01-01')];
+        expect(letterNotes({ mode: 'notes', notes: tie }).notes.map((x) => x.text)).toEqual(['w', 'x', 'y']);
+        // The cap keeps the first three served, then orders them.
+        expect(letterNotes({ mode: 'notes', notes: [...served, n('d', '2026-01-01')] }).notes.map((x) => x.text)).toEqual(['a', 'b', 'c']);
+        // The served array is not changed.
+        expect(served.map((x) => x.text)).toEqual(['c', 'a', 'b']);
     });
 });
