@@ -32,6 +32,7 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import recap, recap_inputs, recap_lexicon
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories import recap_slides
+from backend.services.memories.faces import identity as face_identity
 from backend.services.memories.faces import store as face_store
 from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.detector import VideoFrame
@@ -2552,7 +2553,7 @@ async def test_a_store_error_while_listing_the_jobs_builds_without_faces(
         ((face_store, "generation"), "token"),
         ((ri, "pending_jobs"), "jobs"),
         ((face_store, "embeddings"), "read"),
-        ((recap_inputs.identity, "identity_for"), "identity"),
+        ((face_identity, "identity_for"), "identity"),
     ],
 )
 async def test_an_unexpected_error_in_a_face_step_never_fails_the_recap(
@@ -2581,7 +2582,7 @@ async def test_an_unexpected_error_in_a_face_step_never_fails_the_recap(
 
 def test_a_failed_attach_is_marked_failed(full, monkeypatch):
     items, photos = _pool(full)
-    monkeypatch.setattr(recap_inputs.identity, "identity_for", lambda *a: 1 / 0)
+    monkeypatch.setattr(face_identity, "identity_for", lambda *a: 1 / 0)
     with capture_logs() as logs:
         fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
     assert fd.failed and fd.state == "unavailable" and fd.photos == tuple(photos)
@@ -2598,3 +2599,172 @@ def test_settled_jobs_make_a_pool_with_missing_rows_ready(full):
         full, photos, ri.pool_videos(items), "fake-model:1", settled=True
     )
     assert settled.state == "ready" and settled.missing == 10
+
+
+# --- faces: the wave review's fix round ----------------------------------------
+
+
+def seed_room(service_dir, member_dir, n, near, seed0):
+    """``n`` analysed one-face photos of one person under one store key."""
+    for k in range(n):
+        face_store.put_photo(
+            str(service_dir),
+            member_dir,
+            f"{member_dir}/種{k}.jpg",
+            (1, 1),
+            "fake-model:1",
+            photo_result(
+                w=40,
+                h=30,
+                faces=[
+                    face_at(
+                        10, 5, 16, 16, emb=unit_vec(seed0 + k, near=near, noise=0.04)
+                    )
+                ],
+            ),
+        )
+
+
+def identity_log(logs):
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    return ident
+
+
+@pytest.mark.asyncio
+async def test_rows_under_an_earlier_output_folder_never_steer_the_mode(
+    full, faces_on, tmp_path
+):
+    """One fan, one member, the output folder moved three times: still raw mode."""
+    her_room = (await summary_of(full, "空野ひかり")).member_dirs[0]
+    for k, old in enumerate(("前の出力1", "前の出力2", "前の出力3")):
+        seed_room(tmp_path / old / SVC_NAME, her_room, 25, HER_DIR, 800 + 100 * k)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("raw", 9, 1)
+    # only the current folder's ten analysed faces; her one room is short of 20
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (10, 0)
+    assert sum(1 for ph in every_photo(p) if ph["is_her"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_her_own_rooms_alone_keep_raw_mode(full, faces_on):
+    for k, room in enumerate(
+        (("35 空野 ひかり", "59 空野 ひかり"), ("36 空野 ひかり", "60 空野 ひかり"))
+    ):
+        write_room(full, room, [m(9000 + k, "2026-04-01 20:00", chatter(k))])
+    summary = await summary_of(full, "空野ひかり")
+    assert len(summary.member_dirs) == 3
+    for k, room in enumerate(summary.member_dirs):
+        seed_room(full, room, 20, HER_DIR, 900 + 100 * k)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("raw", 9, 1)
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (70, 1)
+
+
+@pytest.mark.asyncio
+async def test_her_room_and_two_other_members_rooms_give_centred_mode(full, faces_on):
+    her_room = (await summary_of(full, "空野ひかり")).member_dirs[0]
+    seed_room(full, her_room, 20, HER_DIR, 900)
+    seed_room(full, "40 海辺 しずく/64 海辺 しずく", 20, unit_vec(300), 1000)
+    seed_room(full, "50 森川 つむぎ/70 森川 つむぎ", 20, unit_vec(400), 1100)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("centred", 9, 1)
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (70, 3)
+    assert isinstance(ident["bg_faces"], int) and isinstance(ident["bg_rooms"], int)
+
+
+@pytest.mark.asyncio
+async def test_faces_that_cannot_be_imported_build_with_faces_off(full, monkeypatch):
+    """numpy or the face store cannot be imported: faces off, as without models."""
+    import sys
+
+    import backend.services.memories.faces as faces_pkg
+
+    plain = await build(full, "空野ひかり", PARTIAL - timedelta(days=1))
+    monkeypatch.delattr(faces_pkg, "worker")
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.worker", None)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", PARTIAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [("import", "ModuleNotFoundError")]
+    assert identity_log(logs)["mode"] == "off"
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == [
+        "import"
+    ]
+    assert again["faces"] == "unavailable"
+    assert every_photo(again) == every_photo(plain)  # the quality-only picks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target, stage",
+    [
+        ((ri, "face_jobs_for"), "jobs"),
+        ((face_worker.FaceWorker, "enqueue"), "jobs"),
+        ((face_worker.FaceWorker, "wait_for"), "wait"),
+    ],
+)
+async def test_a_failing_job_list_queue_or_wait_builds_without_faces(
+    full, faces_on, monkeypatch, target, stage
+):
+    def boom(*a, **k):
+        raise ValueError("invented failure")
+
+    monkeypatch.setattr(*target, boom)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [(stage, "ValueError")]
+    assert identity_log(logs)["mode"] == "off"
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_jobs_are_queued_before_the_quiet_days_scan(
+    full, faces_on, monkeypatch
+):
+    order: list[str] = []
+    real_enqueue = face_worker.FaceWorker.enqueue
+    real_quiet = recap._quiet_days
+
+    def enqueue(self, jobs, priority):
+        order.append(f"enqueue:{len(jobs)}")
+        return real_enqueue(self, jobs, priority)
+
+    async def quiet(*a):
+        order.append("scan")
+        return await real_quiet(*a)
+
+    real_wait = face_worker.FaceWorker.wait_for
+
+    async def wait_for(self, jobs, timeout_s):
+        order.append("wait")
+        return await real_wait(self, jobs, timeout_s)
+
+    monkeypatch.setattr(face_worker.FaceWorker, "enqueue", enqueue)
+    monkeypatch.setattr(face_worker.FaceWorker, "wait_for", wait_for)
+    monkeypatch.setattr(recap, "_quiet_days", quiet)
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "ready"
+    assert order == ["enqueue:10", "scan", "wait"]
