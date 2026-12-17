@@ -31,8 +31,9 @@ missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
 and bump it (``test_faces_detector.py`` pins the pair): the store then
 recomputes every row. Thread-unsafe: one engine belongs to one thread (the
 face worker). Logs carry codes only: ``faces.image_unreadable``
-(``error_type`` or ``reason="too_large"``), ``faces.video_unreadable`` (``reason``), ``faces.embed_failed`` (debug) and
-``faces.video_copied`` (debug).
+(``error_type`` or ``reason="too_large"``), ``faces.video_unreadable``
+(``reason``), ``faces.embed_failed`` (debug) and ``faces.video_copied``
+(debug).
 """
 
 from __future__ import annotations
@@ -236,11 +237,12 @@ class OpenCVEngine:
 
     def load(self) -> None:
         """Import OpenCV, check both files, create both models; ``FacesUnavailable`` otherwise."""
+        # A failed (re)load, at any step, leaves the engine not ready and frees the old models.
+        self._cv2 = self._det = self._rec = None
         try:
             cv2 = _import_cv2()
         except Exception as exc:  # noqa: BLE001 - ImportError, a broken DLL, anything
             raise FacesUnavailable("import_error") from exc
-        self._cv2 = None  # a failed (re)load leaves the engine not ready
         if self._check_files:
             try:
                 bad = model_files.problem(self._dir)

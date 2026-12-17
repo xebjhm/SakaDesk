@@ -95,12 +95,11 @@ def _no_real_face_models(request, monkeypatch):
     bytes through ``detector._model_bytes``, looked up at call time. Here it
     refuses the bundled models folder with a ``BaseException`` (so the
     engine's ``except Exception`` cannot turn it into ``load_failed``). Costs
-    nothing when ``detector`` was never imported (it does not import ``cv2``).
+    little: importing ``detector`` does not import ``cv2`` (a test pins it).
     """
-    detector = sys.modules.get("backend.services.memories.faces.detector")
-    if detector is None or request.node.path.name == "test_faces_integration.py":
+    if request.node.path.name == "test_faces_integration.py":
         return
-    from backend.services.memories.faces import model_files
+    from backend.services.memories.faces import detector, model_files
 
     real = detector._model_bytes
     bundled = model_files.model_dir().resolve()
