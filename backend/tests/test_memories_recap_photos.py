@@ -1,5 +1,6 @@
 """Photo model, quality score and picks of the year recap (spec 6.3, 6.5)."""
 
+import json
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -799,3 +800,42 @@ def test_image_size_survives_a_corrupt_exif_block(
     with structlog.testing.capture_logs() as logs:
         assert rp.image_size(path) is None
     assert logs[0]["error"] == "error"
+
+
+SIDE_CASES = Path(__file__).parent / "fixtures" / "recap_text_side.json"
+
+
+def test_text_overlap_matches_the_shared_side_cases(monkeypatch: pytest.MonkeyPatch):
+    """The frontend's ``slides/kit/textSide.ts`` reads the same table (one rule, two ports)."""
+    cases = json.loads(SIDE_CASES.read_text(encoding="utf-8"))
+    assert len(cases) >= 8
+    both = rp.TEXT_SIDES
+    for c in cases:
+        w, h, f = c["w"], c["h"], c["face"]
+        faces = None
+        if f is not None:
+            pw, ph = (
+                w or 1000,
+                h or 1000,
+            )  # a box in pixels needs some size; unknown size gives 0 anyway
+            box = (f["x"] * pw, f["y"] * ph, f["w"] * pw, f["h"] * ph)
+            if c.get("her_box"):  # her box wins over a decoy main face
+                faces = replace(
+                    face(count=3), main_box=(0.0, 0.0, 200.0, 200.0), her_box=box
+                )
+            else:
+                faces = replace(face(), main_box=box)
+        p = photo(1, D, w=w, h=h, faces=faces)
+        assert rp.text_overlap(p) == pytest.approx(c["overlap"], abs=1e-4), c["name"]
+        # The side: each side measured alone by the real function, then the keep-right rule.
+        alone = []
+        for one in both:
+            monkeypatch.setattr(rp, "TEXT_SIDES", (one,))
+            alone.append(rp.text_overlap(p))
+        monkeypatch.setattr(rp, "TEXT_SIDES", both)
+        side = "left" if alone[1] < alone[0] - rp.SIDE_MARGIN else "right"
+        assert side == c["side"], c["name"]
+        if "fills_stage" in c:
+            assert rp._fills_stage(p) is c["fills_stage"], c["name"]
+            if not c["fills_stage"]:  # no landscape bonus and no overlap penalty
+                assert rp._hero_score(p, None, rp.text_overlap) == rp.base_score(p)
