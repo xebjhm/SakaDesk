@@ -770,16 +770,8 @@ async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_recap_christmas_and_ready(svc, monkeypatch):
+async def test_recap_ready(svc, monkeypatch):
     stub_recap_years(monkeypatch, [2026])
-
-    async def ready_stub(service, sdir, *, now):
-        return True
-
-    monkeypatch.setattr(nc, "christmas_ready", ready_stub)
-    (xmas,) = nr.recap_occasions(HINATA, date(2026, 12, 25), SLOT)
-    plan = one_number(await nc.recap_plan(ctx("en"), HINATA, svc, xmas))
-    assert plan.title == "The Christmas page is open" and plan.subject == "christmas"
     (ready,) = nr.recap_occasions(HINATA, date(2027, 1, 5), SLOT)
     plan = one_number(
         await nc.recap_plan(
@@ -825,46 +817,6 @@ async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
     assert result == nc.Skipped(occ, "no_recap")
     (event,) = [e for e in no_text_in_logs if e.get("reason") == "no_recap"]
     assert event["kind"] == "recap" and event["member_id"] is None
-
-
-@pytest.mark.asyncio
-async def test_christmas_waits_for_her_stub_within_the_day(svc):
-    # Noon: her Christmas message has not been synced yet.
-    room(svc, KANE, year_of_messages(2026))
-    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 25), SLOT)
-    noon = datetime(2026, 12, 25, 3, 0, tzinfo=timezone.utc)
-    with time_machine.travel(noon, tick=False):
-        assert await nc.christmas_ready(HINATA, svc, now=noon) is False
-        assert await nc.recap_plan(ctx(now=noon), HINATA, svc, occ) is None
-    # Evening: the sync brings her messages of the afternoon and night.
-    room(
-        svc,
-        KANE,
-        [
-            *year_of_messages(2026),
-            # two Christmas messages: the recap's one sentence (s12) may take one
-            msg(50, "2026-12-25T05:00:00Z", content="メリークリスマス！"),
-            msg(52, "2026-12-25T06:00:00Z", content="クリスマスケーキ食べたよ"),
-            msg(51, "2026-12-25T11:00:00Z", content="おやすみなさい"),
-        ],
-    )
-    night = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)  # 21:00 JST
-    with time_machine.travel(night, tick=False):
-        assert await nc.christmas_ready(HINATA, svc, now=night) is True
-        plan = one_number(await nc.recap_plan(ctx(now=night), HINATA, svc, occ))
-    assert plan.title == "クリスマスのページが開きました"
-
-
-@pytest.mark.asyncio
-async def test_christmas_ready_is_false_before_christmas(svc):
-    room(
-        svc,
-        KANE,
-        [*year_of_messages(2026), msg(50, "2026-12-24T10:00:00Z", content="メリクリ")],
-    )
-    eve = datetime(2026, 12, 24, 14, 0, tzinfo=timezone.utc)  # 23:00 JST, sealed
-    with time_machine.travel(eve, tick=False):
-        assert await nc.christmas_ready(HINATA, svc, now=eve) is False
 
 
 # --- cards -------------------------------------------------------------------------------

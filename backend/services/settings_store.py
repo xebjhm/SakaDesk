@@ -51,7 +51,7 @@ _SETTINGS_DEFAULTS: dict[str, Any] = {
     "memories_notify_on_this_day": True,
     "memories_notify_birthday": True,  # Day-of plus the 7-day and 1-day reminders
     "memories_notify_anniversary": True,  # Subscription anniversaries and milestones
-    "memories_notify_recap": True,  # Recap open / Christmas / ready
+    "memories_notify_recap": True,  # Recap open / ready
     "memories_notify_cards": False,  # Foil card unlocks (opt-in)
     "memories_notify_time": "12:00",  # JST "HH:MM"; read via resolve_memories_notify_time
     "ui_zoom": 100,  # Interface zoom, % (one of UI_ZOOM_STEPS); read via resolve_ui_zoom
