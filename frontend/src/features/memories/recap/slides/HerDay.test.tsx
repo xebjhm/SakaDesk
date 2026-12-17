@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+
+vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+
 import i18n from '../../../../i18n';
+import { clientLog } from '../../../../utils/clientLog';
 import type { HerDayData, RecapPayload } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
 import { SLIDE_REGISTRY } from '../slideRegistry';
@@ -29,7 +33,10 @@ const dayWith = (patch: Partial<HerDayData>, opts?: Opts) => renderDay(withSlide
 const bars = () => screen.getAllByTestId('day-bar');
 const title = () => screen.getByRole('heading', { level: 2 }).textContent;
 
-beforeEach(async () => { await i18n.changeLanguage('zh-TW'); });
+beforeEach(async () => {
+    vi.mocked(clientLog).mockClear();
+    await i18n.changeLanguage('zh-TW');
+});
 
 describe('HerDay', () => {
     it('is registered as a timed light slide on the default duration', () => {
@@ -179,10 +186,48 @@ describe('HerDay', () => {
         expect(her.querySelector('.underline')).toHaveTextContent('ゆき🌙');
     });
 
-    it('says she has no fixed greeting instead of cards when no phrase is served', () => {
+    it('says she has no set catchphrase when no phrase and no greeting line is served', () => {
         day('pronoun_notes');
         expect(screen.queryAllByTestId('day-phrase')).toHaveLength(0);
-        expect(screen.getByTestId('day-no-phrase').textContent).toBe('她沒有固定的招呼語，說法隨著日子變換。');
+        expect(screen.getByTestId('day-no-phrase').textContent).toBe('她沒有固定的口頭禪，每天說的話都不太一樣。');
+    });
+
+    it('draws no catchphrase line under a greeting or また明日 line', () => {
+        dayWith({ phrases: [], ohayo_days: 40, oyasumi_days: null, mata_ashita_days: null });
+        expect(screen.getByTestId('day-greet')).toBeInTheDocument();
+        expect(screen.queryByTestId('day-no-phrase')).toBeNull();
+        dayWith({ phrases: [], ohayo_days: null, oyasumi_days: null, mata_ashita_days: 31 });
+        expect(screen.queryByTestId('day-no-phrase')).toBeNull();
+    });
+
+    it('never prints NaN for malformed hours, peak or phrase hours, and says so by code once', () => {
+        dayWith({
+            hours: [...new Array(20).fill(1), Number.NaN, 40, 2, 1],
+            peak_hour: Number.NaN,
+            first_median_min: Number.NaN,
+            phrases: [{ text: 'またね🌙', count: 9, hour: Number.NaN }],
+        });
+        expect(document.body.textContent).not.toMatch(/NaN/);
+        expect(title()).toBe('晚上 9 點，\n是她最常出現的時間。'); // 21:00, the busiest drawable hour
+        expect(screen.getByTestId('day-phrase')).toBeInTheDocument();
+        expect(screen.queryByTestId('day-phrase-hour')).toBeNull();
+        expect(bars()).toHaveLength(24);
+        expect(screen.queryByTestId('day-time')).toBeNull();
+        const logs = vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play').map(([, f]) => f);
+        expect(logs).toEqual(['bad_hours', 'bad_peak_hour', 'bad_phrase_hour', 'bad_median'].map((reason) => ({
+            phase: 'data_fallback', key: 'her_day', reason,
+        })));
+    });
+
+    it('draws no title when no hour can stand for the peak', () => {
+        dayWith({ hours: new Array(24).fill(0), peak_hour: 99, phrases: [] });
+        expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+        expect(document.body.textContent).not.toMatch(/NaN|undefined/);
+    });
+
+    it('logs nothing for well-formed data', () => {
+        day('full_final');
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalled();
     });
 
     it('draws a sparse day in full: 24 columns, the floor where she never wrote', () => {

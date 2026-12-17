@@ -189,7 +189,7 @@ The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading
 - Hour histogram (5:00 → 4:00), the peak hour as the heading.
 - Median time of her first and last message of a day (messages before 5:00 belong to the previous day); shown as a range when they are ≥ 90 min apart.
 - Days with おはよう / おやすみ (each shown when ≥ 10); evenings with また明日 (a date counts when a message of it holding また明日 was sent from 17:00 to 04:59; before 05:00 it belongs to the day before; shown when ≥ 30).
-- Up to three signature phrases with their counts: among phrases said at least 40 % as often as the top one, the best of each time of day (5–11, 12–17, 18–21, night) that is not a prefix variant of another; then the most said; ordered through the day. None → "she has no fixed greeting; every day is different".
+- Up to three signature phrases with their counts: among phrases said at least 40 % as often as the top one, the best of each time of day (5–11, 12–17, 18–21, night) that is not a prefix variant of another; then the most said; ordered through the day. None, and no greeting or また明日 line drawn → "she has no set catchphrase; her words were different every day" (the rule knows no sentence came back often enough, nothing about greetings).
 
 ### 7.3 `year_map`
 - A row per month from the period's first month to December (to the last month when ended), 31 cells. Cell states: four intensity levels (quartiles of her daily counts; a count at a cut is drawn at the lower level, so the darkest level holds only the days above the top cut), ★ day, no message, **not subscribed** (hatched), before the period, not yet, pinned.

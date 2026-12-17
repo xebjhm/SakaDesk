@@ -26,7 +26,7 @@ export function barHeight(hours: readonly number[], hour: number): number {
     return Math.min(BAR_MAX, Math.max(BAR_MIN, Math.round(((hours[hour] ?? 0) / top) * BAR_MAX)));
 }
 
-/** The bars drawn white: the peak and each phrase card's hour, only where she wrote at all. */
-export function markedHours(hours: readonly number[], peak: number, phrases: readonly { hour: number }[]): Set<number> {
-    return new Set([peak, ...phrases.map((p) => p.hour)].filter((h) => (hours[h] ?? 0) > 0));
+/** The bars drawn white: the peak and each phrase card's hour (a missing one marks nothing), only where she wrote at all. */
+export function markedHours(hours: readonly number[], peak: number | null, phrases: readonly { hour: number | null }[]): Set<number> {
+    return new Set([peak, ...phrases.map((p) => p.hour)].filter((h): h is number => h !== null && (hours[h] ?? 0) > 0));
 }

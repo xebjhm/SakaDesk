@@ -3,7 +3,7 @@ import i18n from '../../../i18n';
 import {
     bubbleSize, clockOfMinutes, clockOfTime, coverHintCopy, coverPeriodCopy, coverTailCopy, daysInclusive,
     filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash,
-    HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
+    HER_GREETINGS, herDayDrawable, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
     pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
     isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy,
     youAskPills, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youOnlyNameCopy, youSubCopy, youTitleCopy,
@@ -200,8 +200,9 @@ const DAY_DATA: HerDayData = {
 describe('her_day copy', () => {
     it('titles the slide with the peak hour named for its part of the day', () => {
         expect(herDayTitleCopy(DAY_DATA, tOf('zh-TW'))).toEqual({ key: 'recap.herDay.title', params: { hour: '晚上 9 點' } });
-        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 0 }, tOf('zh-TW')).params).toEqual({ hour: '深夜 12 點' });
-        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 12 }, tOf('zh-TW')).params).toEqual({ hour: '中午 12 點' });
+        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 0 }, tOf('zh-TW'))?.params).toEqual({ hour: '深夜 12 點' });
+        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 12 }, tOf('zh-TW'))?.params).toEqual({ hour: '中午 12 點' });
+        expect(herDayTitleCopy({ peak_hour: null }, tOf('zh-TW'))).toBeNull();
     });
 
     it('speaks of a range from 90 minutes between the medians, of "around" below it', () => {
@@ -246,9 +247,38 @@ describe('her_day copy', () => {
         expect(herDayMataCopy(DAY_DATA)).toBeNull();
     });
 
-    it('says she has no fixed greeting exactly when no phrase is served', () => {
+    it('says she has no set catchphrase only with no phrase and no greeting or また明日 line', () => {
         expect(herDayNoPhraseCopy({ ...DAY_DATA, phrases: [] })).toEqual({ key: 'recap.herDay.noPhrase' });
         expect(herDayNoPhraseCopy(DAY_DATA)).toBeNull();
+        expect(herDayNoPhraseCopy({ ...DAY_DATA, phrases: [], ohayo_days: 40 })).toBeNull();
+        expect(herDayNoPhraseCopy({ ...DAY_DATA, phrases: [], oyasumi_days: 12 })).toBeNull();
+        expect(herDayNoPhraseCopy({ ...DAY_DATA, phrases: [], mata_ashita_days: 31 })).toBeNull();
+    });
+
+    it('keeps served her_day data as it is when it is drawable', () => {
+        expect(herDayDrawable(DAY_DATA)).toEqual({ data: DAY_DATA, fallbacks: [] });
+    });
+
+    it('guards malformed hours, peak, phrase hours and medians, one code each', () => {
+        const bad = {
+            ...DAY_DATA,
+            hours: [...DAY_DATA.hours.slice(0, 20), Number.NaN, 30.5, -2],
+            peak_hour: Number.NaN,
+            first_median_min: Number.NaN,
+            phrases: [{ text: 'おつかれさま🌙', count: 22, hour: 25 }, { text: 'またね', count: 9, hour: 7 }],
+        };
+        const { data, fallbacks } = herDayDrawable(bad);
+        expect(fallbacks).toEqual(['bad_hours', 'bad_peak_hour', 'bad_phrase_hour', 'bad_median']);
+        expect(data.hours).toHaveLength(24);
+        expect(data.hours.slice(20)).toEqual([0, 0, 0, 0]);
+        expect(data.peak_hour).toBe(0); // the busiest drawable hour (every other hour holds 1)
+        expect(data.phrases.map((p) => p.hour)).toEqual([null, 7]);
+        expect(data.first_median_min).toBeNull();
+        expect(data.last_median_min).toBe(1287);
+        expect(herDayDrawable({ ...DAY_DATA, hours: new Array(24).fill(0), peak_hour: -1 }).data.peak_hour).toBeNull();
+        expect(herDayDrawable({ ...DAY_DATA, peak_hour: 1.5 }).fallbacks).toEqual(['bad_peak_hour']);
+        expect(herDayDrawable({ ...DAY_DATA, hours: 'x' as unknown as number[], phrases: null as unknown as [] }).fallbacks)
+            .toEqual(['bad_hours']);
     });
 });
 

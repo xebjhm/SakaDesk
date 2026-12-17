@@ -314,7 +314,8 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    **Gaps.** none blocking; `peak_hour` ties are resolved by the backend.
 5. **States / motion.** 8 s. Bars grow from 0 height in column order 5 → 4 (staggered 30 ms,
    glide), then phrase cards drop in. Paused / still: final state. Reduced motion: static.
-6. **Thin data.** 0 phrases → no cards, the `noPhrase` sub line appears. A sparse histogram still
+6. **Thin data.** 0 phrases → no cards, the `noPhrase` sub line appears (as built: only without a
+   greeting or `mataAshita` line, §7 below). A sparse histogram still
    draws 24 columns (min height 3). Screenshot of a short-range member shows only `around` + night
    greeting — valid.
 7. **As built (R2 Task 6).**
@@ -324,8 +325,19 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `有 {{count}} 個晚上，她說了「<ja>{{phrase}}</ja>」。`. おはよう / おやすみ / また明日 are
      parameters (`HER_GREETINGS` in `recapCopy.ts`), drawn through `<Trans>` with `lang="ja"` in the
      reading serif; no locale writes or translates them (早安 / 晚安 above are superseded).
-   - **`noPhrase`** reads `她沒有固定的招呼語，說法隨著日子變換。`: "每天說的都不一樣" claimed every
-     day, which no field says (copy rules).
+   - **`noPhrase`** reads `她沒有固定的口頭禪，每天說的話都不太一樣。` (final round): its rule is
+     "no sentence of hers came back often enough to be a phrase card", so it speaks of a
+     catchphrase, never of greetings, and is drawn only when `phrases` is empty **and** neither the
+     greeting line nor the `mataAshita` line is drawn (`herDayNoPhraseCopy`), so it never sits under
+     a greeting count. Gallery: `v-her-day-no-phrases` (drawn), `v-her-day-greeting-no-phrases`
+     (not drawn).
+   - **Malformed data** (final round, `herDayDrawable`): `hours` entries that are not whole numbers
+     ≥ 0 draw as 0 (`bad_hours`, also for a list that is not 24 long); a `peak_hour` that is not a
+     whole hour 0–23 gives way to the busiest drawable hour, or no title when she wrote in none
+     (`bad_peak_hour`); a phrase whose `hour` is not 0–23 keeps its card without the hour stamp and
+     marks no bar (`bad_phrase_hour`); a median that is not a finite number is left out
+     (`bad_median`). Each logs `data_fallback` once per visit (`kit/useDataFallbacks.ts`); nothing
+     prints "NaN".
    - **Hours.** `around` is also chosen when only `first_median_min` is served; with no first
      median the sentence is left out.
    - **Colours.** The phrase card's hour is a muted stamp (`Stamp` 12, semibold), not sky700: group

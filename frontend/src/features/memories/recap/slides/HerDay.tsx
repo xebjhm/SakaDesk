@@ -8,7 +8,7 @@ import { Trans, useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
 import type { HerDayData } from '../api';
 import {
-    clockOfMinutes, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy, type CopyLine,
+    clockOfMinutes, herDayDrawable, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy, type CopyLine,
 } from '../recapCopy';
 import type { SlideProps } from './common';
 import { heldReveal, playState } from './style';
@@ -16,6 +16,7 @@ import { Eyebrow, SlideSub, SlideTitle, Stamp } from './kit/chrome';
 import { HerText } from './kit/HerText';
 import { HOUR_ORDER, barHeight, hourTick, markedHours } from './kit/hours';
 import { SlideFrame } from './kit/SlideFrame';
+import { useDataFallbacks } from './kit/useDataFallbacks';
 
 /** The bars grow one column after another, this far apart; the cards come in after the last. */
 const BAR_STEP_MS = 30;
@@ -39,9 +40,12 @@ const Line: React.FC<{ line: CopyLine; testId: string }> = ({ line, testId }) =>
     </span>
 );
 
-export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reducedMotion, paused, still }) => {
+export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data: served, nickname, reducedMotion, paused, still }) => {
     const { t } = useTranslation();
     const calm = reducedMotion || still;
+    // What could not be drawn as served is left out (never "NaN"); say so once per visit, by code only.
+    const { data, fallbacks } = herDayDrawable(served);
+    useDataFallbacks('her_day', fallbacks);
     const title = herDayTitleCopy(data, t);
     const time = herDayTimeCopy(data);
     const greet = herDayGreetCopy(data);
@@ -49,7 +53,7 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reduc
     const noPhrase = herDayNoPhraseCopy(data);
     const marked = markedHours(data.hours, data.peak_hour, data.phrases);
     // The chart is one picture: its summary is the title and her hours, as the narration says them.
-    const summary = [t(title.key, title.params), time && t(time.key, time.params)]
+    const summary = [title && t(title.key, title.params), time && t(time.key, time.params)]
         .filter(Boolean).join(' ').replace(/\n/g, ' ');
     const cards = heldReveal(calm, paused, CARDS_DELAY_MS);
 
@@ -57,7 +61,7 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reduc
         <SlideFrame variant="day" slideKey="her_day">
             <div className="absolute left-[72px] top-[84px] w-[620px]">
                 <Eyebrow>{t('recap.herDay.eyebrow')}</Eyebrow>
-                <SlideTitle className="phrase-break text-pretty mt-4">{t(title.key, title.params)}</SlideTitle>
+                {title && <SlideTitle className="phrase-break text-pretty mt-4">{t(title.key, title.params)}</SlideTitle>}
                 <SlideSub className="phrase-break text-pretty text-stage-16">
                     {time && <span data-testid="day-time" className="block">{t(time.key, time.params)}</span>}
                     {greet && <Line line={greet} testId="day-greet" />}
@@ -78,9 +82,11 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data, nickname, reduc
                             data-testid="day-phrase"
                             className="max-w-[500px] rounded-lg bg-memories-paper px-5 py-3.5 shadow-recap-print"
                         >
-                            <Stamp size={12} className="block font-semibold">
-                                <span data-testid="day-phrase-hour">{clockOfMinutes(phrase.hour * 60)}</span>
-                            </Stamp>
+                            {phrase.hour !== null && (
+                                <Stamp size={12} className="block font-semibold">
+                                    <span data-testid="day-phrase-hour">{clockOfMinutes(phrase.hour * 60)}</span>
+                                </Stamp>
+                            )}
                             <p className="flex items-baseline">
                                 <HerText
                                     as="span"

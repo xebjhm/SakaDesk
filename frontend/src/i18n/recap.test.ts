@@ -220,6 +220,9 @@ describe('recap strings', () => {
         const RANKED = new Set(['recap.herDay.title', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.latest']);
         // "Yet to come" names the days after a running period's end (a state on the map, not a thin field).
         const FUTURE = 'recap.yearMap.legendFuture';
+        // The no-catchphrase line (final round, copy given by the controller) says her words varied from
+        // day to day: "every day" there is about variety, not a claim that she wrote daily.
+        const VARIETY = 'recap.herDay.noPhrase';
         // Her greetings are parameters inside a <ja> tag, never written (or translated) into the copy.
         const GREETING_KEYS = ['greetBoth', 'greetMorningOnly', 'greetNightOnly', 'mataAshita'].map((k) => `recap.herDay.${k}`);
 
@@ -233,7 +236,7 @@ describe('recap strings', () => {
         it.each(Object.entries(locales))('%s: no "every day", no rank but the served ones, no "only / still", nothing she noticed', (code, data) => {
             for (const dotted of SLIDE_KEYS) {
                 const text = String(lookup(data, dotted));
-                expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
+                if (dotted !== VARIETY) expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
                 expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
                 if (!RANKED.has(dotted)) expect(text, `${code} ${dotted}`).not.toMatch(RANK);
                 if (dotted !== FUTURE) expect(text, `${code} ${dotted}`).not.toMatch(ABSENCE);
