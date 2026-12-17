@@ -27,6 +27,7 @@ from backend.services.memories.recap_slides_base import (
     own_chars,
     photo_json,
     photo_of,
+    reserved_drop,
     select,
     skip,
     text_of,
@@ -59,10 +60,13 @@ def slide_cover(
 ) -> dict[str, Any]:
     """§7 cover: the cover photo and a film strip of month-best photos (month order).
 
-    The ★ video arrives in a later wave (``video`` is ``None``).
+    The ★ video arrives in a later wave (``video`` is ``None``). A cover
+    without a photo is logged as rule ``no_photo``.
     """
-    if cover is not None:
-        select("cover", "cover", 0.0, cover.key[1])
+    if cover is None:
+        select("cover", "no_photo")
+    else:
+        select("cover", "cover", message_id=cover.key[1])
     return {
         "photo": None if cover is None else photo_json(inp, cover),
         "video": None,
@@ -85,7 +89,7 @@ def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | 
         text = text_of(inp, item)
         if f.type != "text" or not text.strip():
             continue
-        select("first_words", "first_text", 0.0, f.id)
+        select("first_words", "first_text", message_id=f.id)
         shown = clip_text(text)
         reserved.take_all(shown)
         return {
@@ -205,7 +209,7 @@ def _pins(
         if day in pins:
             return
         pins[day] = {"date": day.isoformat(), "kind": kind, "quote": quote, **extra}
-        select("year_map", kind, 0.0, None)
+        select("year_map", kind)
 
     if counts:
         top = max(sorted(counts), key=lambda d: counts[d])  # ties: the earliest
@@ -244,6 +248,7 @@ def _pins(
             continue
         if reserved.taken(quote):
             p["quote"] = None
+            reserved_drop("year_map", p["kind"])
         else:
             reserved.take(quote)
     return shown
@@ -393,7 +398,11 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         if len(wall) + len(texts) >= STAR_TILES:
             break
         text = inp.texts(member_dir, f.id)
-        if f.type == "text" and text.strip() and not reserved.taken(text):
+        if f.type != "text" or not text.strip():
+            continue
+        if reserved.taken(text):
+            reserved_drop("stars", "text", f.id)
+        else:
             clipped = clip_text(text, limit=STAR_TEXT_LIMIT, lines=STAR_TEXT_LINES)
             texts.append({"text": clipped, "date": f.jst_date.isoformat()})
     if len(starred) < STARS_MIN:

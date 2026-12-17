@@ -3,9 +3,10 @@
 ``SlideInputs`` holds one member-year; ``Reserved`` enforces spec §5.4 (one
 line, one place); ``photo_json`` / ``line_json`` build the §9 ``Photo`` and
 ``Sentence`` objects. The log helpers emit ``recap.slide_skipped``
-(``slide``, ``reason``) and ``recap.select`` (``slide``, ``rule``, ``score``,
-``message_id``): codes, counts, scores and ids only, never her text, a name
-or a path.
+(``slide``, ``reason``), ``recap.select`` (``slide``, ``rule``, ``score``
+when the rule has one, ``message_id``) and ``recap.reserved_drop``
+(``slide``, ``item``, ``message_id``): codes, counts, scores and ids only,
+never her text, a name or a path.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ class SlideInputs:
         [str, int], str
     ]  # (member_dir, message id) -> her text ("" when none)
     year_text: YearText
-    photos: tuple[Photo, ...]  # every non-promo picture of the period with a media file
+    photos: tuple[Photo, ...]  # the face pool plus the pictures given to the fan
     paths: Mapping[str, str]  # member_dir -> chat path (payload "member_path")
     birthday: date | None  # her birthday in ``year`` (None when unknown)
     quiet_days: frozenset[date]  # collective quiet days of the service
@@ -87,10 +88,24 @@ def skip(slide: str, reason: str) -> None:
     logger.info("recap.slide_skipped", slide=slide, reason=reason)
 
 
-def select(slide: str, rule: str, score: float, message_id: int | None) -> None:
-    logger.info(
-        "recap.select", slide=slide, rule=rule, score=score, message_id=message_id
-    )
+def select(
+    slide: str,
+    rule: str,
+    score: float | None = None,
+    message_id: int | None = None,
+) -> None:
+    """Log a pick; ``score`` is omitted when the rule has no real score."""
+    if score is None:
+        logger.info("recap.select", slide=slide, rule=rule, message_id=message_id)
+    else:
+        logger.info(
+            "recap.select", slide=slide, rule=rule, score=score, message_id=message_id
+        )
+
+
+def reserved_drop(slide: str, item: str, message_id: int | None = None) -> None:
+    """Log a line left out because an earlier slide already shows it (§5.4)."""
+    logger.info("recap.reserved_drop", slide=slide, item=item, message_id=message_id)
 
 
 def text_of(inp: SlideInputs, item: Item) -> str:
