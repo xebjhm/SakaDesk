@@ -1426,7 +1426,8 @@
         "video": "影片 {{count, number}}",
         "voice": "語音 {{count, number}}",
         "text": "文字 {{count, number}}"
-      }
+      },
+      "starLabel": "收藏"
     }
   },
   "a11y": {

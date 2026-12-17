@@ -9,6 +9,7 @@ import {
     youAskPills, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youOnlyNameCopy, youSubCopy, youTitleCopy,
     reminderCards, reminderLineSize,
     forYouItems, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, MAX_FOR_YOU_PRINTS, MAX_STAR_TILES, STAR_KINDS,
+    starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextColumns, starTextLines, starTextSize, STARS_TOTAL_COLUMN,
 } from './recapCopy';
 import type {
     FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
@@ -548,22 +549,42 @@ describe('stars selectors', () => {
     it('names the kinds present, in the order picture, video, voice, text', () => {
         expect(STAR_KINDS).toEqual(['picture', 'video', 'voice', 'text']);
         // Served as {picture, text, voice}: drawn picture, voice, text.
-        expect(starKinds(served())).toEqual({ kinds: [{ type: 'picture', n: 2 }, { type: 'voice', n: 1 }, { type: 'text', n: 3 }], unknown: false });
+        expect(starKinds(served())).toEqual({ kinds: [{ type: 'picture', n: 2 }, { type: 'voice', n: 1 }, { type: 'text', n: 3 }], unknown: false, missing: false });
         expect(starKinds(stars({ by_type: { text: 4, video: 1, voice: 2, picture: 9 } })).kinds.map((k) => k.type))
             .toEqual(['picture', 'video', 'voice', 'text']);
     });
 
-    it('leaves out a kind served as zero, and an unknown kind (flagged)', () => {
-        expect(starKinds(stars({ by_type: { picture: 5, video: 0 } }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: false });
+    it('leaves out a kind served as zero, and an unknown kind (flagged only when counted)', () => {
+        expect(starKinds(stars({ by_type: { picture: 5, video: 0 } }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: false, missing: false });
         const odd = { picture: 5, sticker: 2 } as unknown as StarsData['by_type'];
-        expect(starKinds(stars({ by_type: odd }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: true });
+        expect(starKinds(stars({ by_type: odd }))).toEqual({ kinds: [{ type: 'picture', n: 5 }], unknown: true, missing: false });
+        const oddZero = { picture: 5, sticker: 0 } as unknown as StarsData['by_type'];
+        expect(starKinds(stars({ by_type: oddZero })).unknown).toBe(false);
+    });
+
+    it('draws no kinds for a missing by_type, without throwing', () => {
+        for (const by_type of [null, undefined] as unknown as StarsData['by_type'][]) {
+            expect(starKinds(stars({ by_type }))).toEqual({ kinds: [], unknown: false, missing: true });
+            expect(starsFallbacks(stars({ by_type }))).toEqual(['no_kinds']);
+        }
+    });
+
+    it('notices a total at odds with the kinds or the tiles', () => {
+        // Served: picture 2 + text 3 + voice 1 = 6, five tiles.
+        expect(starsTotalMismatch(served())).toBe(false);
+        expect(starsTotalMismatch(stars({ total: 7 }))).toBe(true);
+        expect(starsTotalMismatch(stars({ total: 4, by_type: { picture: 4 } }))).toBe(true);
+        expect(starsFallbacks(served())).toEqual([]);
+        expect(starsFallbacks(stars({ total: 7 }))).toEqual(['kinds_mismatch']);
+        const odd = { picture: 2, text: 3, voice: 1, sticker: 2 } as unknown as StarsData['by_type'];
+        expect(starsFallbacks(stars({ by_type: odd, total: 8 }))).toEqual(['unknown_type']);
     });
 
     it('says each kind with its count as a parameter', () => {
         expect(starKindCopy({ type: 'voice', n: 3 })).toEqual({ key: 'recap.stars.kind.voice', params: { count: 3 } });
         expect(tOf('zh-TW')('recap.stars.kind.picture', { count: 1240 })).toBe('照片 1,240');
         expect(tOf('en')('recap.stars.kind.picture', { count: 1 })).toBe('1 photo');
-        expect(tOf('en')('recap.stars.kind.text', { count: 4 })).toBe('4 messages');
+        expect(tOf('en')('recap.stars.kind.text', { count: 4 })).toBe('4 text messages');
     });
 
     it('titles the slide with the served total', () => {
@@ -588,9 +609,46 @@ describe('stars selectors', () => {
         expect(out.fallback).toBe('bad_tiles');
     });
 
-    it.each([[5, 170], [999, 170], [1000, 132], [99_999, 132], [100_000, 84]] as const)(
-        'sizes a total of %i at %i so it fits its column', (total, size) => {
-            expect(starsTotalSize(total)).toBe(size);
-        },
-    );
+    it.each([
+        ['5', 170], ['999', 170], ['1,000', 132], ['9,999', 132], ['10,000', 84], ['999,999', 84],
+        ['1,000,000', 72], ['9,999,999', 72], ['10,000,000', 60],
+    ] as const)('sizes a total of %s at %i, the largest step that keeps it and its ★ in the column', (shown, size) => {
+        expect(starsTotalSize(shown)).toBe(size);
+        expect(starsTotalWidth(shown, size)).toBeLessThanOrEqual(STARS_TOTAL_COLUMN);
+        // The step above it would not fit (170 is the top).
+        const above = { 132: 170, 84: 132, 72: 84, 60: 72 } as Record<number, number>;
+        if (above[size]) expect(starsTotalWidth(shown, above[size])).toBeGreaterThan(STARS_TOTAL_COLUMN);
+    });
+
+    it('measures a total as grouped: digits wider than separators, plus the ★ and its gap', () => {
+        expect(starsTotalWidth('1,240', 100)).toBeCloseTo(100 * (4 * 0.55 + 0.3) + 76);
+    });
+});
+
+describe('starTextSize', () => {
+    it('holds a step\'s columns, one short for phrase breaks and emoji', () => {
+        expect(starTextColumns(22)).toBe(7);
+        expect(starTextColumns(18)).toBe(9);
+        expect(starTextLines('あ'.repeat(14) + '\n' + 'い', 'ゆき', 22)).toBe(3);
+    });
+
+    it.each([
+        ['one line of 28 columns: four lines at 22', 'あ'.repeat(28), 22],
+        ['29 columns: five at 22, four at 18', 'あ'.repeat(29), 18],
+        ['54 columns: six at 18', 'あ'.repeat(54), 18],
+        ['55 columns: seven at 18, so 15', 'あ'.repeat(55), 15],
+        ['three short served lines: three at 22', 'あ\nい\nう', 22],
+        ['five served lines: too many for 22', 'あ\nい\nう\nえ\nお', 18],
+    ] as const)('%s', (_label, text, size) => {
+        expect(starTextSize(text, 'ゆき')).toBe(size);
+    });
+
+    it('measures the nickname as drawn, and steps down when it would not fit one line whole', () => {
+        // 26 + the two-letter name = 28 → 22; the mask (5) makes it 31 → 18.
+        const text = '%%%' + 'あ'.repeat(26);
+        expect(starTextSize(text, 'ゆき')).toBe(22);
+        expect(starTextSize(text, '')).toBe(18);
+        // A long Latin name (8.25 columns) is wider than a 22 line (7) but fits one at 18 (9).
+        expect(starTextSize('%%%、おつかれさま', 'Alexandria Rose')).toBe(18);
+    });
 });

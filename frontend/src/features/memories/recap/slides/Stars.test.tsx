@@ -50,7 +50,12 @@ describe('Stars', () => {
         stars('shift_resubscribed');
         expect(screen.getByTestId('slide-frame')).toHaveAttribute('data-variant', 'warm');
         expect(screen.getByTestId('stars-eyebrow').textContent).toBe('第三章 ・ 你的 ');
-        expect(within(screen.getByTestId('stars-eyebrow')).getByTestId('star-mark')).toHaveClass('text-semantic-star');
+        const mark = within(screen.getByTestId('stars-eyebrow')).getByTestId('star-mark');
+        expect(mark).toHaveClass('text-semantic-star');
+        // The eyebrow's ★ is a word ("your stars"), so a screen reader hears it.
+        expect(mark).toHaveAttribute('role', 'img');
+        expect(mark).toHaveAttribute('aria-label', '收藏');
+        expect(within(screen.getByTestId('stars-total-line')).getByTestId('star-mark')).toHaveAttribute('aria-hidden', 'true');
         expect(total()).toHaveTextContent(/^6$/);
         expect(total()).toHaveClass('text-stage-170', 'text-accent-strong');
         expect(within(screen.getByTestId('stars-total-line')).getByTestId('star-mark')).toHaveClass('text-semantic-star', 'fill-current');
@@ -65,13 +70,14 @@ describe('Stars', () => {
     });
 
     it('lists only the kinds present, in the order picture, video, voice, text, each with its icon and count', () => {
-        stars('shift_resubscribed');
+        const served = stars('shift_resubscribed');
         const kinds = screen.getAllByTestId('star-kind');
         expect(kinds.map((k) => k.dataset.kind)).toEqual(['picture', 'voice', 'text']);
         expect(kinds.map((k) => k.textContent)).toEqual(['照片 2', '語音 1', '文字 3']);
         for (const k of kinds) expect(k.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        served.unmount();
         renderStars(GALLERY_VARIANTS['v-stars-all-types']());
-        expect(screen.getAllByTestId('star-kind').slice(3).map((k) => k.dataset.kind)).toEqual(['picture', 'video', 'voice', 'text']);
+        expect(screen.getAllByTestId('star-kind').map((k) => k.dataset.kind)).toEqual(['picture', 'video', 'voice', 'text']);
     });
 
     it('leaves an unknown kind out and says so, never showing its key', () => {
@@ -91,7 +97,7 @@ describe('Stars', () => {
         const text = within(tiles()[2]).getByTestId('memory-text');
         expect(text).toHaveAttribute('lang', 'ja');
         expect(text).toHaveTextContent('新しいカフェで季節のケーキを食べたよ🍰');
-        expect(text).toHaveClass('font-reading', 'phrase-break', 'line-clamp-[8]');
+        expect(text).toHaveClass('font-reading', 'phrase-break', 'line-clamp-8', 'text-stage-22');
         for (const tile of tiles()) expect(within(tile).getByTestId('star-mark')).toHaveClass('text-semantic-star');
     });
 
@@ -103,21 +109,68 @@ describe('Stars', () => {
     });
 
     it.each([
-        ['v-stars-one', 1, 'row'], ['v-stars-two', 2, 'row'], ['v-stars-three', 3, 'row'],
-        ['v-stars-four', 4, 'grid'], ['v-stars-five', 5, 'grid'], ['v-stars-six', 6, 'grid'],
-    ] as const)('%s: %i tiles, laid out as one capped %s or two rows', (variant, n, layout) => {
+        ['v-stars-one', 1, 'row', '1'], ['v-stars-two', 2, 'row', '2'], ['v-stars-three', 3, 'row', '3'],
+        ['v-stars-four', 4, 'rows', '2+2'], ['v-stars-five', 5, 'rows', '3+2'], ['v-stars-six', 6, 'rows', '3+3'],
+    ] as const)('%s: %i tiles in %s, centred (%s)', (variant, n, layout, rows) => {
         renderStars(GALLERY_VARIANTS[variant]());
         expect(tiles()).toHaveLength(n);
-        expect(screen.getByTestId('star-tiles')).toHaveAttribute('data-layout', layout);
-        // One row: every tile capped at 4 : 5 and the row centred, never one tall row.
-        if (layout === 'row') for (const tile of tiles()) expect(tile).toHaveClass('h-[280px]', 'w-[224px]');
+        const area = screen.getByTestId('star-tiles');
+        expect(area).toHaveAttribute('data-layout', layout);
+        expect(area).toHaveAttribute('data-rows', rows);
+        expect(area).toHaveClass('justify-center', 'content-center');
+        // One row: every tile capped at 4 : 5, never one tall row; two rows: the full row height.
+        for (const tile of tiles()) expect(tile).toHaveClass(layout === 'row' ? 'h-[280px]' : 'h-[329px]', 'w-[224px]');
+        // Four tiles: the area is two tiles wide, so they wrap two and two.
+        if (n === 4) expect(area).toHaveClass('left-[640px]', 'right-[176px]');
+        else expect(area).toHaveClass('left-[520px]', 'right-[56px]');
     });
 
+    it.each([['v-stars-text-22', 'text-stage-22'], ['v-stars-text-18', 'text-stage-18'], ['v-stars-text-15', 'text-stage-15']] as const)(
+        '%s: her line sized by what the tile holds (%s), clamped at eight lines',
+        (variant, size) => {
+            renderStars(GALLERY_VARIANTS[variant]());
+            const texts = tiles().filter((t) => t.dataset.kind === 'text').map((t) => within(t).getByTestId('memory-text'));
+            expect(texts).toHaveLength(2);
+            for (const text of texts) expect(text).toHaveClass(size, 'line-clamp-8', 'leading-relaxed');
+        },
+    );
+
     it('draws only photos, or only her texts', () => {
-        renderStars(GALLERY_VARIANTS['v-stars-photos-only']());
+        const photos = renderStars(GALLERY_VARIANTS['v-stars-photos-only']());
         expect(tiles().every((t) => t.dataset.kind === 'photo')).toBe(true);
+        photos.unmount();
         renderStars(GALLERY_VARIANTS['v-stars-texts-only']());
-        expect(screen.getAllByTestId('star-tile').slice(6).every((t) => t.dataset.kind === 'text')).toBe(true);
+        expect(tiles()).toHaveLength(6);
+        expect(tiles().every((t) => t.dataset.kind === 'text')).toBe(true);
+    });
+
+    it('draws a total at odds with the kinds or the tiles as served, and says so', () => {
+        renderStars(withStars('shift_resubscribed', { total: 9 }));
+        expect(total()).toHaveTextContent(/^9$/);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'stars', reason: 'kinds_mismatch' });
+    });
+
+    it('draws no kinds line for a missing by_type, without throwing, and says so', () => {
+        renderStars(withStars('shift_resubscribed', { by_type: null as unknown as StarsData['by_type'] }));
+        expect(screen.queryByTestId('star-kinds')).toBeNull();
+        expect(tiles()).toHaveLength(5);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'stars', reason: 'no_kinds' });
+    });
+
+    it('skips an unknown kind served as zero without a breadcrumb', () => {
+        const odd = { picture: 2, text: 3, voice: 1, sticker: 0 } as unknown as StarsData['by_type'];
+        renderStars(withStars('shift_resubscribed', { by_type: odd }));
+        expect(screen.getAllByTestId('star-kind')).toHaveLength(3);
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['v-stars-total-999', '999', 'text-stage-170'], ['v-stars-total-9999', '9,999', 'text-stage-132'],
+        ['v-stars-total-999999', '999,999', 'text-stage-84'], ['v-stars-total-9999999', '9,999,999', 'text-stage-72'],
+    ] as const)('%s: the grouped total at the step that keeps it in its column', (variant, shown, size) => {
+        renderStars(GALLERY_VARIANTS[variant]());
+        expect(total()).toHaveTextContent(new RegExp(`^${shown}$`));
+        expect(total()).toHaveClass(size);
     });
 
     it('caps more than six served tiles at six and says so', () => {
@@ -156,7 +209,7 @@ describe('Stars', () => {
         await i18n.changeLanguage('en');
         const { unmount } = stars('shift_resubscribed');
         expect(screen.getByRole('heading').textContent).toBe('This year, you kept\n6 moments.');
-        expect(screen.getAllByTestId('star-kind').map((k) => k.textContent)).toEqual(['2 photos', '1 voice message', '3 messages']);
+        expect(screen.getAllByTestId('star-kind').map((k) => k.textContent)).toEqual(['2 photos', '1 voice message', '3 text messages']);
         expect(within(tiles()[2]).getByTestId('memory-text')).toHaveTextContent('新しいカフェで季節のケーキを食べたよ🍰');
         unmount();
         await i18n.changeLanguage('ja');

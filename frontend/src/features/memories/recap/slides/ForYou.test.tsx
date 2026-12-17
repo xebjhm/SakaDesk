@@ -71,11 +71,12 @@ describe('ForYou', () => {
     });
 
     it('tilts the prints on their outer box: two prints take the first two tilts, three all three', () => {
-        renderForYou(recapCase('full_final'));
+        const two = renderForYou(recapCase('full_final'));
         expect(prints()[0]).toHaveClass('-rotate-2');
         expect(prints()[1]).toHaveClass('translate-y-2.5', 'rotate-[0.8deg]');
+        two.unmount();
         renderForYou(GALLERY_VARIANTS['v-for-you-three']());
-        const three = screen.getAllByTestId('for-you-print').slice(2);
+        const three = prints();
         expect(three).toHaveLength(3);
         expect(three[2]).toHaveClass('rotate-2');
     });
@@ -111,6 +112,13 @@ describe('ForYou', () => {
         reduced.unmount();
         renderForYou(recapCase('full_final'), { paused: true });
         expect(inner(0).style.animationPlayState).toBe('paused');
+    });
+
+    it('keeps a long nickname whole inside a clamped caption', () => {
+        renderForYou(GALLERY_VARIANTS['v-for-you-nickname-clamped'](), { nickname: 'Alexandria Rose' });
+        const caption = within(prints()[0]).getByTestId('memory-text');
+        expect(caption.querySelector('.underline')).toHaveTextContent('Alexandria Rose');
+        expect(caption).toHaveClass('line-clamp-3', '[&_.underline]:whitespace-nowrap');
     });
 
     it('has nothing focusable and logs nothing for served data', () => {

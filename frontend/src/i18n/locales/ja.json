@@ -1426,7 +1426,8 @@
         "video": "動画 {{count, number}}",
         "voice": "ボイス {{count, number}}",
         "text": "テキスト {{count, number}}"
-      }
+      },
+      "starLabel": "お気に入り"
     }
   },
   "a11y": {

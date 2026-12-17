@@ -27,6 +27,11 @@ export default {
             lineHeight: {
                 'stage-vertical': 'var(--ds-recap-leading-vertical)',
             },
+            // Eight lines: the recap stars slide's ★ text tile holds the longest served ★ line
+            // (Tailwind's own steps stop at 6).
+            lineClamp: {
+                8: '8',
+            },
             // The recap wash colour as a gradient stop (group-scoped).
             gradientColorStops: {
                 'recap-tint': 'var(--ds-recap-tint)',

@@ -857,10 +857,15 @@ only, 8 s for notes; §E).
    gaps at the end.
 7. **As built (R2 Task 9).**
    - **Selectors** (`recapCopy.ts`): `starKinds` (the kinds served above 0 in the order picture, video,
-     voice, text; an unknown key is left out and logs `data_fallback` / `unknown_type`), `starKindCopy`,
-     `starsTitleCopy` (the served `total`), `starTiles` (photos then texts as served, at most six,
-     `MAX_STAR_TILES`; more log `bad_tiles`), `starsTotalSize` (170 below 1,000, 132 below 100,000,
-     else 84, so the numeral and its ★ stay in the 420 px column).
+     voice, text; an unknown key served above 0 is left out and logs `data_fallback` / `unknown_type`,
+     one served as 0 is skipped quietly; a missing `by_type` draws no kinds line and logs `no_kinds`),
+     `starsFallbacks` (also `kinds_mismatch` when the kinds do not add up to `total` or `total` is below
+     the tiles served; the slide still draws what is served), `starKindCopy`, `starsTitleCopy` (the
+     served `total`), `starTiles` (photos then texts as served, at most six, `MAX_STAR_TILES`; more log
+     `bad_tiles`), `starsTotalSize` (fit-based: the largest of 170, 132, 84, 72, 60 at which the grouped
+     total, at `TOTAL_DIGIT_EM` .55 em a digit and `TOTAL_SEPARATOR_EM` .3 em a separator, plus the 12 px
+     gap and 64 px ★, stays inside the 420 px column: 170 to "999", 132 to "9,999", 84 to "999,999",
+     72 to "9,999,999"; review I1 found 132 overflowing from 10,000) and `starTextSize` (below).
    - **Left column** left 72, top 118, width 420: the eyebrow with the ★ as a `<star>` tag (the `Star`
      icon in `text-semantic-star`, never the accent the eyebrow is set in); the total grouped
      (`formatCount`), serif light `text-accent-strong`, with a filled `Star` 64 px; the title at 30
@@ -868,17 +873,24 @@ only, 8 s for notes; §E).
      `Mic`, `MessageSquare`; §D.3 names none for them) and `recap.stars.kind.*` with the count as a
      parameter (English pluralises the word). There is no `recap.stars.kindJoin`: each kind leads
      with its icon and a `gap-x-4` parts them (a joining dot dangled at the English wrap).
-   - **Tiles.** Four to six: `grid grid-cols-3 grid-rows-2 gap-4` in left 520, right 56, top 70,
-     bottom 56 (224 × 329 each, the last row left-aligned with gaps at the end). One to three: one
-     row centred both ways, each tile 224 × 280 (4 : 5). Tile `bg-memories-paper shadow-recap-print`;
+   - **Tiles.** Four to six: two rows of 224 × 329, each row centred (owner decision D1, replacing
+     "gaps at the end" above): 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3, by `flex flex-wrap justify-center
+     content-center gap-4` in left 520, right 56, top 70, bottom 56 (four tiles narrow the area to
+     left 640, right 176, two tiles wide, so they wrap two and two). One to three: one row centred
+     both ways, each tile 224 × 280 (4 : 5). Tile `bg-memories-paper shadow-recap-print`;
      photo tiles `p-2` with `StagePhoto` (the default crop) on `bg-memories-washi`; text tiles
-     `px-4 pt-8 pb-4`, her line `HerText` 15 `leading-relaxed`, vertically centred, phrase-broken,
-     `line-clamp-[8]` (a served line, 60 characters or three lines, takes up to seven). The ★ sits
+     `px-4 pt-8 pb-4`, her line `HerText` `leading-relaxed`, vertically centred, phrase-broken,
+     `line-clamp-8` (a theme step; a served line, 60 characters or three lines, takes up to seven at
+     15). Its size is `starTextSize` (owner decision D2): 22 when it takes at most four lines of the
+     192 px text column, 18 at most six, else 15, lines counted per served line by `dlen` after the
+     nickname at `floor(192 / size) − 1` columns (7 at 22, 9 at 18), and a step is skipped when the
+     nickname alone would not fit one line there (it is never split). The ★ sits
      top-right on a small paper disc (`rounded-pill bg-memories-paper p-1 shadow-recap-print`) so it
      reads over a photo. Tilts on the outer `li` (odd `-rotate-[1.4deg]`, even `rotate-[1.2deg]`);
      `animate-fan-in` on the inner box, 300 ms + 80 ms apart (there is no `star-fall` utility),
      held by Pause, none when still or reduced. Tiles show no dates.
-   - **Strings.** zh-TW as above, the eyebrow `第三章 ・ 你的 <star></star>`. The title speaks of what
+   - **Strings.** zh-TW as above, the eyebrow `第三章 ・ 你的 <star></star>`; that ★ is `role="img"`
+     named by `recap.stars.starLabel` (收藏 / お気に入り / stars), the others are `aria-hidden`. The title speaks of what
      the reader kept (the ★ are theirs) and the count is the served total, so the six tiles are never
      said to be all of them; nothing ranks them.
 
