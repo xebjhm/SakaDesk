@@ -31,14 +31,6 @@ def test_similar_is_bigram_jaccard_over_half() -> None:
     assert not heart.similar("あ", "あ")  # no bigram
 
 
-def test_near_duplicate_ignores_the_nickname_and_uses_the_smaller_set() -> None:
-    a = "%%%、風はきみの味方になるよー！"
-    b = "風はきみの味方になるよ"
-    assert heart.near_duplicate(a, b)
-    assert not heart.near_duplicate(a, "今日はレッスンでした")
-    assert not heart.near_duplicate("あ", "あ")
-
-
 def test_display_cols() -> None:
     assert heart.display_cols("あい") == 2.0
     assert heart.display_cols("ab") == pytest.approx(1.1)

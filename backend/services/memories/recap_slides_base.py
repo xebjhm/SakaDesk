@@ -69,10 +69,18 @@ class Reserved:
     text's own bigrams occur in the reserved line. So a fragment or a variant
     of something shown is taken, while a longer line that merely contains a
     short reserved sentence is not.
+
+    ``holds`` is the test for a text of several lines (a ★ tile, the
+    late-night pin quote): it is true when a **picked** line (reserved
+    through ``take``, core of at least ``RESERVE_NEAR_MIN`` characters)
+    occurs whole in the text. Lines reserved through ``take_all`` (her first
+    words, gift captions and their sentences) are exempt, so a text that
+    merely contains one of her stock sentences is not held.
     """
 
     def __init__(self) -> None:
         self._lines: list[tuple[str, set[str]]] = []  # (sig key, bigrams)
+        self._picked: list[str] = []  # cores of picked lines, >= RESERVE_NEAR_MIN
 
     def taken(self, text: str) -> bool:
         """True when ``text`` repeats a reserved line."""
@@ -83,12 +91,23 @@ class Reserved:
             key == k or (x and y and len(x & y) / len(x) >= 0.5) for k, y in self._lines
         )
 
+    def holds(self, text: str) -> bool:
+        """True when a picked line occurs whole in ``text`` (keys, no nickname)."""
+        core = heart.sig_key(text).replace("%%%", "")
+        return any(c in core for c in self._picked)
+
     def take(self, text: str) -> None:
-        """Reserve ``text``."""
+        """Reserve ``text`` as a picked line."""
+        core = self._take(text)
+        if len(core) >= RESERVE_NEAR_MIN:
+            self._picked.append(core)
+
+    def _take(self, text: str) -> str:
         key = heart.sig_key(text)
         core = key.replace("%%%", "")
         y = heart.bigrams(core) if len(core) >= RESERVE_NEAR_MIN else set()
         self._lines.append((key, y))
+        return core
 
     def take_all(self, text: str) -> None:
         """Reserve ``text`` and each sentence in it (``heart.sentence_spans``).
@@ -97,10 +116,10 @@ class Reserved:
         nickname is empty) is not reserved on its own, so it does not take
         every name-only message; the whole ``text`` still is.
         """
-        self.take(text)
+        self._take(text)
         for sentence, _ in heart.sentence_spans(text):
             if heart.sig_key(sentence).replace("%%%", ""):
-                self.take(sentence)
+                self._take(sentence)
 
 
 def skip(slide: str, reason: str) -> None:

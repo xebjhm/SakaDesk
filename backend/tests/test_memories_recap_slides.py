@@ -287,7 +287,7 @@ def test_a_short_caption_sentence_does_not_empty_the_months() -> None:
     )
 
 
-def test_reserved_takes_near_duplicates_only() -> None:
+def test_reserved_takes_variants_and_equal_keys_only() -> None:
     r = rs.Reserved()
     r.take("%%%と一緒に見た夕焼けを忘れないよ🌇")
     assert r.taken("%%%と一緒に見た夕焼けを忘れないね")
@@ -2179,3 +2179,90 @@ def test_a_month_without_a_line_says_why() -> None:
         set(e) <= {"event", "log_level", "month", "candidates", "too_wide", "taken"}
         for e in _events(logs, "recap.month_line")
     )
+
+
+# --- §5.4: a text of several lines that holds a shown line whole is a repeat -------
+
+
+def _stars_with(first: str, reserved: rs.Reserved) -> list[str]:
+    facts = [fact(i, date(2026, 3, i), fav=True) for i in range(1, 6)]
+    texts = {
+        1: first,
+        2: "雨の日も楽しかった☔",
+        3: "新しい靴を買ったよ👟",
+        4: "おいしいケーキ🍰",
+        5: "またあしたね🌙",
+    }
+    out = rs.slide_stars(inputs(facts, texts), reserved)
+    assert out is not None
+    return [t["text"] for t in out["texts"]]
+
+
+def test_a_star_tile_holding_the_sentence_of_the_year_is_dropped() -> None:
+    reserved = rs.Reserved()
+    reserved.take(THE_LINE.text)  # the closing line
+    text = "今日は朝から撮影でした📷\n" + THE_LINE.text + "\nまた明日ね、おやすみなさい"
+    with capture_logs() as logs:
+        shown = _stars_with(text, reserved)
+    assert all(THE_LINE.text not in t for t in shown)
+    assert ("stars", "text", 1) in [
+        (e["slide"], e["item"], e["message_id"])
+        for e in _events(logs, "recap.reserved_drop")
+    ]
+
+
+def test_a_long_starred_first_message_is_not_shown_twice() -> None:
+    rest = [
+        "冬休みは家族で温泉に行ってきたよ",
+        "雪景色がとってもきれいだったなぁ",
+        "新しい振り付けを覚えるのに必死です",
+        "春になったらお花見にも行きたいな",
+        "最近はパン作りにはまっているの",
+        "次のイベントで会えるのを楽しみにしてる",
+        "風邪をひかないように暖かくしてね",
+        "今日も一日おつかれさまでした",
+    ]
+    text = "あけましておめでとう🎍\n今年も%%%とたくさんお話ししたいな\n" + "\n".join(
+        rest
+    )
+    facts = [fact(i, date(2026, 1, i), fav=True) for i in range(1, 6)]
+    texts = {
+        1: text,
+        2: "雨の日も楽しかった☔",
+        3: "新しい靴を買ったよ👟",
+        4: "おいしいケーキ🍰",
+        5: "またあしたね🌙",
+    }
+    inp = inputs(facts, texts)
+    reserved = rs.Reserved()
+    assert rs.slide_first_words(inp, reserved) is not None
+    out = rs.slide_stars(inp, reserved)
+    assert out is not None
+    assert all("今年も%%%とたくさん" not in t["text"] for t in out["texts"])
+
+
+def test_a_late_night_quote_holding_a_shown_line_is_dropped() -> None:
+    late = "まだ起きてる？今日は朝からずっとダンスの練習をしていたよ🌙\n眠れない夜だね"
+    inp = _map_case()
+    inp = replace(
+        inp,
+        texts=lambda member_dir, i: late
+        if i == 5
+        else _map_case().texts(member_dir, i),
+    )
+    reserved = rs.Reserved()
+    reserved.take("眠れない夜だね")  # a picked line shown earlier
+    out = rs.slide_year_map(inp, None, reserved)
+    assert out is not None
+    latest = next(p for p in out["pins"] if p["kind"] == "latest")
+    assert latest["quote"] is None
+    fresh = rs.slide_year_map(inp, None, rs.Reserved())
+    assert fresh is not None
+    assert next(p for p in fresh["pins"] if p["kind"] == "latest")["quote"]
+
+
+def test_a_star_tile_holding_a_stock_sentence_of_her_first_words_still_shows() -> None:
+    reserved = rs.Reserved()
+    reserved.take_all("あけましておめでとう🎍\n今年もよろしくお願いします")
+    text = "ライブに来てくれてありがとう🎤\n今年もよろしくお願いします\nまたね"
+    assert _stars_with(text, reserved)[0] == text
