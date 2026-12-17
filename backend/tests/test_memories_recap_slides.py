@@ -2152,3 +2152,30 @@ def test_a_bare_name_sentence_in_first_words_keeps_the_name_only_example() -> No
     out = rs.slide_you(inputs(yt=yt), whole)
     assert out is not None
     assert out["only_name"] == {"n": 2, "text": None, "date": None}
+
+
+def test_a_month_without_a_line_says_why() -> None:
+    inp, photos, lines = _months_case()
+    lines[5] = [line(LONG31, date(2026, 5, 3), 17)]  # too wide
+    lines[6] = [
+        line("桜を見たら%%%のこと思い出したよ🌸", date(2026, 6, 4), 18),  # month 4's
+        line(LONG31, date(2026, 6, 5), 19),
+    ]
+    reserved = rs.Reserved()
+    reserved.take("チョコを作ったよ%%%に届けたいな🍫")  # shown earlier
+    with capture_logs() as logs:
+        rs.slide_months(inp, photos, reserved)
+    crumbs = [
+        {k: e[k] for k in ("month", "candidates", "too_wide", "taken")}
+        for e in _events(logs, "recap.month_line")
+    ]
+    assert crumbs == [
+        {"month": 2, "candidates": 1, "too_wide": 0, "taken": 1},
+        {"month": 5, "candidates": 1, "too_wide": 1, "taken": 0},
+        {"month": 6, "candidates": 2, "too_wide": 1, "taken": 1},
+        {"month": 7, "candidates": 0, "too_wide": 0, "taken": 0},
+    ]
+    assert all(
+        set(e) <= {"event", "log_level", "month", "candidates", "too_wide", "taken"}
+        for e in _events(logs, "recap.month_line")
+    )
