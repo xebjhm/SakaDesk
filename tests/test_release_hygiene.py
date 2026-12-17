@@ -10,10 +10,12 @@ UI assets may live there (a real paid-message export shipped from v0.1.0 to
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -219,7 +221,7 @@ def _patch_build(build, monkeypatch, tmp_path, events):
 def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
     tmp_path, monkeypatch
 ):
-    """OD-6: PyInstaller, then the bundle gate, then the self-check."""
+    """OD-6 and R3 Task 9: PyInstaller, then each bundle gate before its self-check."""
     build = _build_windows()
     _ui_build(tmp_path / "frontend" / "dist")
     _bundle(tmp_path)
@@ -230,6 +232,12 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
         build,
         "verify_update_verifier_bundled",
         lambda app: (events.append("gate"), real_gate(app))[1],
+    )
+    monkeypatch.setattr(
+        build, "verify_face_models_bundled", lambda app: events.append("faces-gate")
+    )
+    monkeypatch.setattr(
+        build, "verify_notices_bundled", lambda app: events.append("notices-gate")
     )
 
     def fake_run(cmd, **kwargs):
@@ -243,6 +251,9 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
         "pyinstaller",
         "gate",
         ("self-check", [expected, "--self-check-updater"], 120),
+        "faces-gate",
+        "notices-gate",
+        ("self-check", [expected, "--self-check-faces"], 300),
     ]
 
 
@@ -280,3 +291,207 @@ def test_sakadesk_requires_the_pysaka_with_contained_downloads_and_quiet_syncs()
     the chat ETag survives it (acceptance F-1)."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert "pysaka==0.4.10" in pyproject["project"]["dependencies"]
+
+
+# --- R3 Task 9: the face stack in the Windows build -------------------------
+
+
+def test_the_spec_bundles_the_face_stack():
+    spec = (ROOT / "tooling" / "build_windows.spec").read_text(encoding="utf-8")
+    assert "'cv2'" in spec and "'numpy'" in spec
+    assert "model_files.py" in spec and "THIRD_PARTY_NOTICES.md" in spec
+
+
+def _spec_analysis(monkeypatch) -> dict:
+    """Run tooling/build_windows.spec with PyInstaller stubbed; return Analysis' kwargs."""
+    hooks = ModuleType("PyInstaller.utils.hooks")
+    collected: list[str] = []
+
+    def collect_all(pkg, **kwargs):
+        collected.append(pkg)
+        return [], [], []
+
+    hooks.collect_all = collect_all  # type: ignore[attr-defined]
+    for name in ("PyInstaller", "PyInstaller.utils"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+    seen: dict = {}
+
+    def analysis(scripts, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(
+            pure=[], zipped_data=[], scripts=[], binaries=[], zipfiles=[], datas=[]
+        )
+
+    namespace = {
+        "SPECPATH": str(ROOT / "tooling"),
+        "Analysis": analysis,
+        "PYZ": lambda *a, **k: None,
+        "EXE": lambda *a, **k: None,
+        "COLLECT": lambda *a, **k: None,
+    }
+    path = ROOT / "tooling" / "build_windows.spec"
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
+    seen["collected"] = collected
+    return seen
+
+
+def test_the_spec_bundles_the_two_models_by_name_and_the_notices(monkeypatch):
+    """Never a pattern: an interrupted download leaves a .part file in models/."""
+    from backend.services.memories.faces import model_files as mf
+
+    seen = _spec_analysis(monkeypatch)
+    models = ROOT / "models"
+    face_datas = [d for d in seen["datas"] if Path(d[0]).parent == models]
+    assert face_datas == [
+        (str(models / mf.YUNET_FILE), mf.BUNDLE_DIR),
+        (str(models / mf.SFACE_FILE), mf.BUNDLE_DIR),
+    ]
+    assert (str(ROOT / "THIRD_PARTY_NOTICES.md"), ".") in seen["datas"]
+    assert not any("*" in src for src, _ in seen["datas"])
+    assert {"cv2", "numpy"} <= set(seen["collected"])
+    spec = (ROOT / "tooling" / "build_windows.spec").read_text(encoding="utf-8")
+    assert "*.onnx" not in spec and "'models' / '*'" not in spec
+
+
+def test_the_build_fetches_the_models_before_pyinstaller(tmp_path, monkeypatch):
+    build = _build_windows()
+    calls = []
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(build, "run_command", lambda cmd, **k: calls.append(cmd))
+    build.fetch_face_models()
+    assert calls[0][-1] == str(tmp_path / "scripts" / "fetch_models.py")
+
+
+def test_main_fetches_then_builds_then_packs(monkeypatch):
+    build = _build_windows()
+    events: list[str] = []
+    monkeypatch.setattr(build, "fetch_face_models", lambda: events.append("fetch"))
+    monkeypatch.setattr(build, "build_exe", lambda: events.append("exe"))
+    monkeypatch.setattr(build, "build_installer", lambda: events.append("installer"))
+    monkeypatch.setattr(build, "get_version", lambda: "1.2.3")
+    build.main()
+    assert events == ["fetch", "exe", "installer"]
+
+
+def test_the_model_files_module_is_loaded_by_path():
+    from backend.services.memories.faces import model_files as mf
+
+    loaded = _build_windows()._model_files()
+    assert loaded.SHA256 == mf.SHA256 and loaded.BUNDLE_DIR == mf.BUNDLE_DIR
+
+
+def test_the_build_stops_without_the_face_models(tmp_path, capsys):
+    app = tmp_path / "SakaDesk"
+    (app / "_internal").mkdir(parents=True)
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_face_models_bundled(app)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out.startswith(
+        "ERROR: the face models are missing or damaged"
+    )
+
+
+def test_the_build_accepts_bundled_face_models(tmp_path, monkeypatch):
+    build = _build_windows()
+    asked: list[Path] = []
+    fake = SimpleNamespace(
+        BUNDLE_DIR="models", problem=lambda d: asked.append(d) or None
+    )
+    monkeypatch.setattr(build, "_model_files", lambda: fake)
+    build.verify_face_models_bundled(tmp_path / "SakaDesk")
+    assert asked == [tmp_path / "SakaDesk" / "_internal" / "models"]
+
+
+def _notices_bundle(tmp_path: Path, text: str | None) -> Path:
+    app = tmp_path / "SakaDesk"
+    (app / "_internal").mkdir(parents=True)
+    if text is not None:
+        (app / "_internal" / "THIRD_PARTY_NOTICES.md").write_text(
+            text, encoding="utf-8"
+        )
+    return app
+
+
+@pytest.mark.parametrize("text", [None, "an older notice"])
+def test_the_build_stops_without_the_notices(tmp_path, capsys, text):
+    app = _notices_bundle(tmp_path, text)
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_notices_bundled(app)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out.startswith(
+        "ERROR: THIRD_PARTY_NOTICES.md is missing or out of date"
+    )
+
+
+def test_the_build_accepts_the_bundled_notices(tmp_path):
+    source = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    _build_windows().verify_notices_bundled(_notices_bundle(tmp_path, source))
+
+
+@pytest.mark.parametrize("outcome", [1, "timeout"])
+def test_the_build_stops_when_the_faces_self_check_fails(
+    tmp_path, monkeypatch, capsys, outcome
+):
+    build = _build_windows()
+
+    def fake_run(cmd, **kwargs):
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return subprocess.CompletedProcess(cmd, outcome)
+
+    monkeypatch.setattr(build.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        build.run_faces_self_check(tmp_path)
+    assert capsys.readouterr().out == (
+        "ERROR: face detection failed its self-check in the built app\n"
+    )
+
+
+def test_the_build_continues_when_the_faces_self_check_passes(
+    tmp_path, monkeypatch, capsys
+):
+    build = _build_windows()
+    monkeypatch.setattr(
+        build.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0)
+    )
+    build.run_faces_self_check(tmp_path)
+    assert capsys.readouterr().out == "Face detection self-check passed\n"
+
+
+def test_the_installer_puts_the_notices_next_to_the_exe_without_a_page():
+    """Amendment 6: installed next to the exe; the installer shows no extra page."""
+    iss = (ROOT / "tooling" / "windows" / "setup.iss").read_text(encoding="utf-8")
+    assert (
+        'Source: "..\\..\\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; '
+        "Flags: ignoreversion" in iss.splitlines()
+    )
+    for page in ("LicenseFile", "InfoBeforeFile", "InfoAfterFile"):
+        assert page not in iss
+
+
+def test_ci_fetches_the_face_models_for_the_backend_tests():
+    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "uv run --no-sources python scripts/fetch_models.py" in workflow
+
+
+def test_ci_caches_the_face_models_and_fetches_only_on_a_miss():
+    """Amendment 7: actions/cache keyed on model_files.py; the fetch runs on a miss."""
+    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
+        encoding="utf-8"
+    )
+    job = workflow.split("\n  test-backend:\n", 1)[1].split("\n  test-frontend:\n")[0]
+    assert re.search(r"uses: actions/cache@[0-9a-f]{40} # v\d", job)
+    assert "path: models/*.onnx" in job
+    assert (
+        "key: face-models-${{ hashFiles('backend/services/memories/faces/"
+        "model_files.py') }}" in job
+    )
+    fetch = job.index("scripts/fetch_models.py\n")
+    assert "if: steps.face-models.outputs.cache-hit != 'true'" in job[:fetch]
+    assert job.index("id: face-models") < fetch
+    assert job.index("scripts/fetch_models.py --check") < job.index(
+        "Run Tests with Coverage"
+    )

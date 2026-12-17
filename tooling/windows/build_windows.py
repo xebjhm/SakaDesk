@@ -122,6 +122,85 @@ def run_updater_self_check(app_dir: Path) -> None:
     print("Update signature checker self-check passed")
 
 
+# The recap's face stack (spec §10): two pinned model files, OpenCV (imported
+# lazily by backend/services/memories/faces/detector.py) and the licence texts.
+# Each slip would only show when a user opens a recap, so stop the build.
+FACES_SELF_CHECK_TIMEOUT_S = 300
+NOTICES = "THIRD_PARTY_NOTICES.md"
+
+
+def _model_files():
+    """backend/services/memories/faces/model_files.py loaded by path (stdlib only)."""
+    import importlib.util
+
+    path = (
+        PROJECT_ROOT / "backend" / "services" / "memories" / "faces" / "model_files.py"
+    )
+    spec = importlib.util.spec_from_file_location("model_files", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fetch_face_models():
+    """Download (or verify) the face models before PyInstaller bundles them.
+
+    ``scripts/fetch_models.py`` downloads only a missing or wrong file and
+    checks both pinned SHA-256 hashes; a non-zero exit stops the build.
+    """
+    run_command(
+        [sys.executable, str(PROJECT_ROOT / "scripts" / "fetch_models.py")],
+        cwd=PROJECT_ROOT,
+    )
+
+
+def verify_face_models_bundled(app_dir: Path) -> None:
+    """Stop the build when the frozen app lacks the pinned face models."""
+    mf = _model_files()
+    if mf.problem(app_dir / "_internal" / mf.BUNDLE_DIR) is not None:
+        sys.stdout.write(
+            f"ERROR: the face models are missing or damaged in {app_dir.name}; "
+            "run scripts/fetch_models.py.\n"
+        )
+        sys.exit(1)
+
+
+def verify_notices_bundled(app_dir: Path) -> None:
+    """Stop the build unless the frozen app holds the repository's notices file."""
+    bundled = app_dir / "_internal" / NOTICES
+    source = PROJECT_ROOT / NOTICES
+    if not bundled.is_file() or bundled.read_bytes() != source.read_bytes():
+        sys.stdout.write(
+            f"ERROR: {NOTICES} is missing or out of date in {app_dir.name}; "
+            "check the PyInstaller spec.\n"
+        )
+        sys.exit(1)
+
+
+def run_faces_self_check(app_dir: Path) -> None:
+    """Stop the build unless ``SakaDesk.exe --self-check-faces`` exits 0 in time.
+
+    The frozen app loads the bundled models, detects on a generated photo and
+    writes and reads back a generated MP4 in a temporary folder, before it
+    opens a window or does anything else. A non-zero exit, or no answer within
+    ``FACES_SELF_CHECK_TIMEOUT_S`` seconds, ends the build with code 1.
+    """
+    try:
+        done = subprocess.run(
+            [str(app_dir / "SakaDesk.exe"), "--self-check-faces"],
+            timeout=FACES_SELF_CHECK_TIMEOUT_S,
+        )
+        failed = done.returncode != 0
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        sys.stdout.write(
+            "ERROR: face detection failed its self-check in the built app\n"
+        )
+        sys.exit(1)
+    print("Face detection self-check passed")
+
+
 def build_exe():
     """Build the executable with PyInstaller."""
     print("--- Building Executable with PyInstaller ---")
@@ -148,6 +227,9 @@ def build_exe():
     run_command(cmd, cwd=PROJECT_ROOT)
     verify_update_verifier_bundled(DIST_DIR / "SakaDesk")
     run_updater_self_check(DIST_DIR / "SakaDesk")
+    verify_face_models_bundled(DIST_DIR / "SakaDesk")
+    verify_notices_bundled(DIST_DIR / "SakaDesk")
+    run_faces_self_check(DIST_DIR / "SakaDesk")
 
 
 def _validate_version(version: str) -> None:
@@ -173,6 +255,7 @@ def build_installer():
 
 
 def main():
+    fetch_face_models()
     build_exe()
     build_installer()
     version = get_version()

@@ -14,6 +14,23 @@ datas = [
     # Tray icon, loaded by tray.py from sys._MEIPASS/assets when frozen.
     (str(project_root / 'tooling' / 'windows' / 'SakaDesk.ico'), 'assets'),
 ]
+
+import importlib.util as _ilu
+
+_mf_spec = _ilu.spec_from_file_location(
+    'model_files', project_root / 'backend' / 'services' / 'memories' / 'faces' / 'model_files.py'
+)
+model_files = _ilu.module_from_spec(_mf_spec)
+_mf_spec.loader.exec_module(model_files)
+# Face models (fetched by scripts/fetch_models.py; build_windows.py fetches
+# first). By name, never by pattern: an interrupted download leaves a .part
+# file in models/. build_windows.py checks both hashes in the bundle.
+for _name in (model_files.YUNET_FILE, model_files.SFACE_FILE):
+    datas.append((str(project_root / 'models' / _name), model_files.BUNDLE_DIR))
+# Licence texts of the bundled third-party components (the installer also puts
+# a copy next to the exe; build_windows.py checks this one).
+datas.append((str(project_root / 'THIRD_PARTY_NOTICES.md'), '.'))
+
 binaries = []
 hiddenimports = [
     'uvicorn.logging',
@@ -63,6 +80,10 @@ packages_to_collect = [
     # System tray (tray.py imports both lazily); PIL loads the tray icon.
     'pystray',
     'PIL',
+    # Face detection for the recap: faces/detector.py imports cv2 lazily
+    # (inside OpenCVEngine.load), so static analysis would miss it.
+    'cv2',
+    'numpy',
 ]
 
 def _not_backend_tests(name):

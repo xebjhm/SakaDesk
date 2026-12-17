@@ -84,6 +84,22 @@ jobs:
     - name: Check the environment matches uv.lock
       run: uv run --no-sources python tooling/ci/check_locked_versions.py
 
+    # The face integration test runs the real models (spec §10). They change
+    # only with their pins, so the cache key is model_files.py.
+    - name: Restore the face models
+      id: face-models
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: models/*.onnx
+        key: face-models-${{ hashFiles('backend/services/memories/faces/model_files.py') }}
+
+    - name: Fetch the face models (pinned SHA-256)
+      if: steps.face-models.outputs.cache-hit != 'true'
+      run: uv run --no-sources python scripts/fetch_models.py
+
+    - name: Verify the face models (no network)
+      run: uv run --no-sources python scripts/fetch_models.py --check
+
     - name: Run Tests with Coverage
       run: |
         uv run --no-sources pytest -v --tb=short \
