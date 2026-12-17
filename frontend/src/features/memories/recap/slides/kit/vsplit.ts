@@ -8,17 +8,21 @@
  * sequence), between two ASCII letters, inside a listed word ({@link KEEP_TOGETHER} or
  * {@link ATTACHED}, longest match first over both), before an attached word unless a pause comes
  * before it, or between an honorific お / ご and what it honours (a kanji right after it, or a word
- * it begins).
+ * it begins), or before a particle that leans on the word before a run of emoji (の always; は が
+ * を に で と も へ や when no hiragana follows it: 花火😊の夏).
  *
  * Among the allowed cuts the score prefers a pause (、。！？, her own space, the end of a run of
- * emoji or ♡ ♥ ☆ ★ ♪, or the へ of an opening address: the nickname, さん / ちゃん / くん, へ),
+ * emoji or ♡ ♥ ☆ ★ ♪ unless a leaning particle follows it, or the へ of an opening address: the nickname, さん / ちゃん / くん, へ),
  * then a word start (a kanji or katakana after hiragana, a listed independent word, or the
  * nickname after hiragana), then a particle after a word the rules can see (a kanji, a katakana,
  * the nickname or the end of a listed word; を is a particle wherever it stands; し and て are not
  * particles: after a kanji they are a verb's kana). A reasonless cut before a hiragana that leans
  * on what comes before (a word the rules can see, or a kanji's single kana that is not a particle:
- * 話し|たい) costs most (`glue`); one inside any other hiragana run costs (`run`). A pause may stray
- * ±.85 of a column from its even width, another reason ±.6, a cut without one ±.45.
+ * 話し|たい) costs most (`glue`); one inside any other hiragana run costs (`run`). A cut with a
+ * reason (a pause or another) may stray ±.6 of a column from its even width, one without ±.45; only
+ * when no cut with a reason lies within that reach may a pause stray up to ±.85 (a far pause is a
+ * fallback). When a column comes out narrower than .45 of the even width (a stub), the sentence is
+ * laid out again with one column fewer, taken when its ladder size is not smaller.
  *
  * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
  * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
@@ -45,6 +49,8 @@ const MAX_DEVIATION = { pause: 0.85, reason: 0.6, plain: 0.45 } as const;
 const SCORE = { pause: 3.5, wordStart: 2, particle: 1.6, run: -1.5, glue: -3 } as const;
 /** Score lost per share of a column the cut strays from its even width. */
 const BALANCE = 4;
+/** A column narrower than this share of the even width is a stub: one column fewer is tried. */
+const STUB = 0.45;
 
 /**
  * Common kana words of her messages that no column may split (longest match first). The rules
@@ -97,8 +103,6 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const cum = [0];
     for (const t of tok) cum.push(cum[cum.length - 1] + tokenWidth(t, nickname));
     const total = cum[tok.length];
-    const ncols = total <= 9 ? 1 : total <= 20 ? 2 : total <= 34 ? 3 : total <= 50 ? 4 : 5;
-    const target = total / ncols;
 
     /** Regional indicators in the run that ends just before token `i` (flags pair from the run's start). */
     const indicatorsBefore = (i: number): number => {
@@ -143,8 +147,18 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         const mid = tok.slice(1, i - 1).join('');
         return mid === '' || mid === 'さん' || mid === 'ちゃん' || mid === 'くん';
     };
-    /** Does a phrase end just before token `i` (a pause, her space, a run of marks)? */
-    const pause = (i: number): boolean => STRONG.has(tok[i - 1]) || tok[i - 1] === ' ' || marksEnd(i);
+    /**
+     * Is token `i` a particle that leans on the word before a run of emoji (花火😊の夏): の always,
+     * another (はがをにでともへや) when no hiragana follows it. It starts no column, and the end of
+     * the run is no pause there.
+     */
+    const leans = (i: number): boolean => {
+        if (!marksEnd(i)) return false;
+        if (tok[i] === 'の') return true;
+        return PARTICLES.has(tok[i]) && !isHiragana(tok[i + 1]);
+    };
+    /** Does a phrase end just before token `i` (a pause, her space, a run of marks not leant on)? */
+    const pause = (i: number): boolean => STRONG.has(tok[i - 1]) || tok[i - 1] === ' ' || (marksEnd(i) && !leans(i));
     /** Is token `i` an honorific お / ご that begins a word (before a kanji, whatever precedes it)? */
     const honorific = (i: number): boolean =>
         HONORIFICS.has(tok[i]) && (isKanjiOrKatakana(tok[i + 1]) || i === 0 || isKanjiOrKatakana(tok[i - 1]) || pause(i) || particle(i - 1));
@@ -162,7 +176,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const ok = (i: number): boolean => {
         const cur = tok[i];
         const prev = tok[i - 1];
-        if (inside.has(i) || honorific(i - 1)) return false;
+        if (inside.has(i) || honorific(i - 1) || leans(i)) return false;
         if (startsAttached.has(i) && !pause(i)) return false;
         if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
         if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;
@@ -171,12 +185,15 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         return true;
     };
 
-    const cuts: number[] = [];
-    let last = 0;
-    for (let k = 1; k < ncols; k += 1) {
-        const want = k * target;
+    /**
+     * The best cut after `last` for the boundary at `want` (columns `target` wide), or -1. With
+     * `far` false a pause or another reason may stray `MAX_DEVIATION.reason`, a reasonless cut
+     * `.plain`; with `far` true a pause may stray `.pause`. Returns the cut and whether it has a reason.
+     */
+    const bestCut = (last: number, want: number, target: number, far: boolean): { at: number; reasoned: boolean } => {
         let best = -1;
         let bestQ = -Infinity;
+        let reasoned = false;
         // A cut at the very end would leave an empty column, so cuts run up to the last token.
         for (let i = last + 1; i < tok.length; i += 1) {
             if (!ok(i)) continue;
@@ -184,7 +201,8 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
             // a cut near its point that leaves the column before it long loses to a nearer one.
             const dev = Math.max(Math.abs(cum[i] - want), Math.abs(cum[i] - cum[last] - target)) / target;
             const why = reason(i);
-            if (dev > (why === null ? MAX_DEVIATION.plain : why === SCORE.pause ? MAX_DEVIATION.pause : MAX_DEVIATION.reason)) continue;
+            const reach = why === null ? MAX_DEVIATION.plain : why === SCORE.pause && far ? MAX_DEVIATION.pause : MAX_DEVIATION.reason;
+            if (dev > reach) continue;
             const run = why === null && isHiragana(tok[i - 1]) && isHiragana(tok[i]);
             // A hiragana right after a word the rules can see, or after a kanji's one kana, leans on it.
             const glue = why === null && isHiragana(tok[i]) && (knownEnd(i)
@@ -193,27 +211,57 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
             if (q > bestQ) {
                 bestQ = q;
                 best = i;
+                reasoned = why !== null;
             }
         }
-        if (best < 0) {
-            for (let i = last + 1; i < tok.length; i += 1) {
-                if (ok(i) && cum[i] >= want) {
-                    best = i;
-                    break;
+        return { at: best, reasoned };
+    };
+
+    /** The sentence laid out in `ncols` columns: its lines, ladder size and narrowest column (share of the even width). */
+    const layout = (ncols: number): { lines: string[]; size: VerticalSize; narrowest: number } => {
+        const target = total / ncols;
+        const cuts: number[] = [];
+        let last = 0;
+        for (let k = 1; k < ncols; k += 1) {
+            const want = k * target;
+            // A far pause is a fallback: only when no cut with a reason lies within the ordinary reach.
+            let cut = bestCut(last, want, target, false);
+            if (!cut.reasoned) {
+                const far = bestCut(last, want, target, true);
+                if (far.at >= 0 && far.reasoned) cut = far;
+            }
+            let best = cut.at;
+            if (best < 0) {
+                for (let i = last + 1; i < tok.length; i += 1) {
+                    if (ok(i) && cum[i] >= want) {
+                        best = i;
+                        break;
+                    }
                 }
             }
+            if (best <= last) continue;
+            cuts.push(best);
+            last = best;
         }
-        if (best <= last) continue;
-        cuts.push(best);
-        last = best;
-    }
 
-    const bounds = [0, ...cuts, tok.length];
-    const lines = bounds.slice(1)
-        .map((end, n) => tok.slice(bounds[n], end).join('').trim())
-        .filter((line) => line !== '');
-    const widest = Math.max(0, ...lines.map((line) => dlen(line, nickname)));
-    return { lines, size: verticalSize(widest || 1, ncols) };
+        const bounds = [0, ...cuts, tok.length];
+        const lines = bounds.slice(1)
+            .map((end, n) => tok.slice(bounds[n], end).join('').trim())
+            .filter((line) => line !== '');
+        const widths = lines.map((line) => dlen(line, nickname));
+        const widest = Math.max(0, ...widths);
+        return { lines, size: verticalSize(widest || 1, ncols), narrowest: Math.min(...widths) / target };
+    };
+
+    const ncols = total <= 9 ? 1 : total <= 20 ? 2 : total <= 34 ? 3 : total <= 50 ? 4 : 5;
+    const chosen = layout(ncols);
+    // No stub column: a column under .45 of the even width asks for one column fewer, taken when
+    // its ladder size is not smaller.
+    if (ncols > 1 && chosen.lines.length > 1 && chosen.narrowest < STUB) {
+        const fewer = layout(ncols - 1);
+        if (fewer.size >= chosen.size) return { lines: fewer.lines, size: fewer.size };
+    }
+    return { lines: chosen.lines, size: chosen.size };
 }
 
 /** A line of vertical text with its 1–2 digit numbers marked to stand upright (`text-combine-upright`). */

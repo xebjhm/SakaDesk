@@ -51,7 +51,13 @@ describe('vsplit (Ref §B.11.2)', () => {
     });
 
     it('takes the first allowed cut past the target when none is within the deviation limit', () => {
-        expect(vsplit(`あ${'っ'.repeat(10)}い`, '').lines).toEqual([`あ${'っ'.repeat(10)}`, 'い']);
+        // One column would be smaller (42), so the short second column stays.
+        expect(vsplit(`あ${'っ'.repeat(10)}いう`, '')).toEqual({ lines: [`あ${'っ'.repeat(10)}`, 'いう'], size: 46 });
+    });
+
+    it('lays out one column fewer when a column is a stub and the size does not drop', () => {
+        // い alone is under .45 of the even width; one column is 46 too.
+        expect(vsplit(`あ${'っ'.repeat(10)}い`, '')).toEqual({ lines: [`あ${'っ'.repeat(10)}い`], size: 46 });
     });
 
     it('skips a cut it cannot make', () => {
@@ -337,6 +343,51 @@ describe('vsplit keeps words whole on her closing sentences (Ref §B.11.2, final
                         expect(seam.includes(`${word.slice(0, cut)}|${word.slice(cut)}`), `${seam} splits ${word}`).toBe(false);
                     }
                 }
+            }
+        }
+    });
+});
+
+// Invented sentences only. Emoji written as escapes so the sequences are exact.
+const FAMILY = '\u{1F468}‍\u{1F469}‍\u{1F467}';
+const FLAG_JP = '\u{1F1EF}\u{1F1F5}';
+const KEYCAP = '#️⃣';
+const SMILE = '☺️';
+const FOLLOW = {
+    star: '%%%、いつも見つけてくれてありがとう\u{1F31F}',
+    fireworks: `%%%と見た花火${SMILE}、家族みんな${FAMILY}で${FLAG_JP}の夏を楽しんだよ${KEYCAP}`,
+    live: 'ライブ\u{1F3A4}が楽しみだね、%%%も来てくれるかな',
+    seasons: '夏\u{1F33B}も冬⛄も%%%といっしょがいいな',
+    thinking: 'ねぇ、%%%のことをずっと考えていたよ',
+    cold: '今日は寒いね\u{1F60A}でも心はあったかいよ',
+    love: 'だいすきだよ\u{1F497}はやく会いたいな',
+    farPause: 'あしたもいっしょにいきたいんだけどなー、%%%はどうかな',
+    thanks: 'みんな\u{1F495}のおかげで今日もがんばれたよ',
+} as const;
+
+describe('vsplit: a far pause is a fallback, a particle leans on its emoji run, no stub column (Ref §B.11.2, follow-up)', () => {
+    it.each([
+        [FOLLOW.star, 1, 46, ['%%%、いつも見つけてくれて', 'ありがとう\u{1F31F}']],
+        [FOLLOW.star, 2, 42, ['%%%、いつも', '見つけてくれてありがとう\u{1F31F}']],
+        [FOLLOW.star, 5, 46, ['%%%、', 'いつも見つけてくれて', 'ありがとう\u{1F31F}']],
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.fireworks, w, 46, [`%%%と見た花火${SMILE}、`, `家族みんな${FAMILY}で${FLAG_JP}の`, `夏を楽しんだよ${KEYCAP}`]] as const),
+        [FOLLOW.live, 1, 46, ['ライブ\u{1F3A4}が楽しみだね、', '%%%も来てくれるかな']],
+        [FOLLOW.live, 2, 46, ['ライブ\u{1F3A4}が楽しみだね、', '%%%も来てくれるかな']],
+        [FOLLOW.live, 5, 46, ['ライブ\u{1F3A4}が楽しみだね、', '%%%も', '来てくれるかな']],
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.seasons, w, 46, ['夏\u{1F33B}も冬⛄も%%%と', 'いっしょがいいな']] as const),
+        [FOLLOW.thinking, 5, 46, ['ねぇ、%%%のことを', 'ずっと考えていたよ']],
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.cold, w, 46, ['今日は寒いね\u{1F60A}', 'でも心はあったかいよ']] as const),
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.love, w, 46, ['だいすきだよ\u{1F497}', 'はやく会いたいな']] as const),
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.farPause, w, 46, ['あしたもいっしょに', 'いきたいんだけどなー、', '%%%はどうかな']] as const),
+        ...([1, 2, 5] as const).map((w) => [FOLLOW.thanks, w, 46, ['みんな\u{1F495}のおかげで', '今日もがんばれたよ']] as const),
+    ] as const)('%s at width %i: [%i] %j', (text, w, size, lines) => {
+        expect(at(text, w as Width)).toEqual({ size, lines: [...lines] });
+    });
+
+    it('no column starts with の after a run of emoji', () => {
+        for (const w of [1, 2, 5] as const) {
+            for (const text of Object.values(FOLLOW)) {
+                for (const line of at(text, w).lines.slice(1)) expect(line[0], line).not.toBe('の');
             }
         }
     });
