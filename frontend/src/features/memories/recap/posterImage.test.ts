@@ -196,20 +196,14 @@ describe('saveBlob', () => {
 
     it('posts the bytes to the local handoff and opens the download URL in the iframe', async () => {
         const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ token: TOKEN })));
-        await expect(savePng(blob, 'sakadesk-recap-2026-金村.png', fetchImpl as unknown as typeof fetch))
+        await expect(savePng(blob, 'sakadesk-recap-2026-空野.png', fetchImpl as unknown as typeof fetch))
             .resolves.toEqual({ outcome: 'handed_off' });
         const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
         expect(url).toBe('/api/memories/export?kind=png');
         expect(init).toEqual(expect.objectContaining({ method: 'POST', body: blob }));
         expect(openDownloadUrl).toHaveBeenCalledWith(
-            `/api/memories/export/${TOKEN}?filename=${encodeURIComponent('sakadesk-recap-2026-金村.png')}`,
+            `/api/memories/export/${TOKEN}?filename=${encodeURIComponent('sakadesk-recap-2026-空野.png')}`,
         );
-    });
-
-    it('passes the kind through for R8 exports', async () => {
-        const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ token: TOKEN })));
-        await saveBlob(new Blob(['g']), 'gif', 'a.gif', fetchImpl as unknown as typeof fetch);
-        expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe('/api/memories/export?kind=gif');
     });
 
     it.each([

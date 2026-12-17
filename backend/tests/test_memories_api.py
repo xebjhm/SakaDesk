@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import io
 import json
 import threading
 from datetime import datetime
@@ -18,7 +16,7 @@ from fastapi.testclient import TestClient
 from backend.api import memories as api
 from backend.main import app
 from backend.services import app_state
-from backend.services.memories import exports, share_gif
+from backend.services.memories import exports
 from backend.services.memories import index as mi
 from backend.tests.test_memories_recap import (
     FINAL,
@@ -157,9 +155,10 @@ def test_member_of_another_service_is_404(out):
     assert r.status_code == 404
 
 
-# --- export and share-GIF uploads ----------------------------------------------------
+# --- export uploads ----------------------------------------------------
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+GIF = b"GIF89a" + b"\x00" * 32
 
 
 @pytest.fixture
@@ -167,20 +166,6 @@ def store():
     exports.store.clear()
     yield exports.store
     exports.store.clear()
-
-
-def png_frame() -> str:
-    from PIL import Image
-
-    buf = io.BytesIO()
-    Image.new("RGB", (54, 96), (10, 120, 190)).save(buf, "PNG")
-    return base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def gif_body(**over) -> bytes:
-    frames = [png_frame()] * 2
-    payload = {"frames": frames, "fps": 15, "width": 54, "height": 96, **over}
-    return json.dumps(payload).encode("utf-8")
 
 
 def chunked(data: bytes, size: int = 1024):
@@ -203,14 +188,11 @@ async def test_upload_bodies_are_joined_off_the_event_loop(store, monkeypatch):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as c:
-        r1 = await c.post("/api/memories/export", params={"kind": "png"}, content=PNG)
-        r2 = await c.post("/api/memories/share/gif", content=gif_body())
-    assert r1.status_code == 200 and r2.status_code == 200
-    assert on_loop == [False, False]  # both joined in a worker thread
-    fetched = client.get(f"/api/memories/export/{r1.json()['token']}")
+        r = await c.post("/api/memories/export", params={"kind": "png"}, content=PNG)
+    assert r.status_code == 200
+    assert on_loop == [False]  # joined in a worker thread
+    fetched = client.get(f"/api/memories/export/{r.json()['token']}")
     assert fetched.status_code == 200 and fetched.content == PNG
-    gif = client.get(f"/api/memories/export/{r2.json()['token']}")
-    assert gif.content.startswith(b"GIF89a")
 
 
 @pytest.mark.parametrize(
@@ -223,7 +205,6 @@ async def test_upload_bodies_are_joined_off_the_event_loop(store, monkeypatch):
             "MAX_BYTES",
             "Export too large",
         ),
-        ("/api/memories/share/gif", {}, share_gif, "MAX_BODY_BYTES", "too_large"),
     ],
 )
 @pytest.mark.parametrize("declared", [True, False])
@@ -241,16 +222,13 @@ def test_upload_over_the_cap_is_413(
 
 
 def test_export_whose_bytes_do_not_match_the_kind_is_400(store):
+    r = client.post("/api/memories/export", params={"kind": "png"}, content=GIF)
+    assert r.status_code == 400
+
+
+def test_export_of_another_kind_is_422(store):
     r = client.post("/api/memories/export", params={"kind": "gif"}, content=PNG)
-    assert r.status_code == 400
-
-
-def test_share_gif_invalid_and_oversized_results(store, monkeypatch):
-    r = client.post("/api/memories/share/gif", content=gif_body(fps=0))
-    assert r.status_code == 400
-    monkeypatch.setattr(exports, "MAX_BYTES", 16)
-    r = client.post("/api/memories/share/gif", content=gif_body())
-    assert r.status_code == 413 and r.json()["detail"] == "gif_too_large"
+    assert r.status_code == 422
 
 
 def test_unknown_export_token_is_404(store):

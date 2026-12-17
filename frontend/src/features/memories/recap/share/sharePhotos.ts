@@ -41,7 +41,7 @@ export function isFrosted(x: unknown): x is FrostedImage {
     return typeof x === 'object' && x !== null && frosted.has(x);
 }
 
-/** Registers a canvas composed only of frosted images (the collage layer). */
+/** Registers a canvas composed only of frosted images (the poster's blurred photo). */
 export function markFrosted(canvas: HTMLCanvasElement): FrostedImage {
     frosted.add(canvas);
     return canvas as FrostedImage;
