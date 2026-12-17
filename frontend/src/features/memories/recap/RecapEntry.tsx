@@ -71,14 +71,18 @@ const Status: React.FC = () => {
     );
 };
 
-/** A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. */
-const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void }> = ({ failure, onRetry }) => {
+/**
+ * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. A
+ * member's load also offers Back (`onBack`) under it, so the card is never a dead end.
+ */
+const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBack?: () => void }> = ({ failure, onRetry, onBack }) => {
     const { t } = useTranslation();
-    return failure === 'timeout' ? (
+    const variant = onBack ? 'dialog' : 'pane';
+    const block = failure === 'timeout' ? (
         <StatusBlock
             kind="timeout"
             surface="memories_recap"
-            variant="pane"
+            variant={variant}
             title={t('memories.common.timeout')}
             hint={t('memories.common.timeoutHint')}
             onRetry={onRetry}
@@ -88,11 +92,18 @@ const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void }> = 
         <StatusBlock
             kind="error"
             surface="memories_recap"
-            variant="pane"
+            variant={variant}
             title={t('recap.entry.loadFailed')}
             onRetry={onRetry}
             retryLabel={t('common.retry')}
         />
+    );
+    if (!onBack) return block;
+    return (
+        <div className="flex flex-1 flex-col items-center justify-center p-6">
+            {block}
+            <Button variant="ghost" size="sm" onClick={onBack}>{t('recap.entry.back')}</Button>
+        </div>
     );
 };
 
@@ -170,7 +181,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of
  * the story returns to the member list. While a member's recap is built, `RecapPreparing` says
- * that photos are being chosen (spec §6.5).
+ * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
+ * Esc, its end, the quiet card's Back, the wait's Back, the failed card's Back) returns focus to
+ * that member's row; a member's failed load offers Back beside Retry.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -198,7 +211,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
-    // The member whose wait the fan left with Back: focus returns to her row (else the heading).
+    // The member the fan left (any way back): focus returns to her row once the list shows it.
     const returnFocus = useRef<string | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
@@ -277,38 +290,45 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         setRun((n) => n + 1);
         setSelected(path);
     };
-    const backToList = () => openMember(null);
-    // The wait's Back: back to the list, with focus on the row the fan opened.
-    const leaveWait = () => {
+    // Every way out of a member (the player's Close / Esc and its end, the quiet card's Back, the
+    // wait's Back, the failed card's Back): back to the list, with focus on the row the fan opened.
+    const backToRow = () => {
         returnFocus.current = selected;
-        backToList();
+        openMember(null);
     };
 
     useEffect(() => {
         const path = returnFocus.current;
         const list = listRef.current;
         if (path === null || list === null) return;
-        returnFocus.current = null;
         const row = Array.from(list.querySelectorAll<HTMLElement>('[data-member-path]')).find((el) => el.dataset.memberPath === path);
-        (row ?? list.querySelector<HTMLElement>('h2'))?.focus();
+        if (row) {
+            row.focus();
+            returnFocus.current = null;
+            return;
+        }
+        // No row yet: the heading holds focus meanwhile. The row is remembered until the overview
+        // has loaded (a list without her row lets it go).
+        list.querySelector<HTMLElement>('h2')?.focus();
+        if (overview.status !== 'loading') returnFocus.current = null;
     }, [selected, overview]);
 
     if (selected) {
-        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={leaveWait} /></div>;
+        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={backToRow} /></div>;
         if (recap.status === 'error') {
-            return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} /></div>;
+            return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} onBack={backToRow} /></div>;
         }
         const data = recap.data;
         if (data.slides.length === 0) {
             return (
                 <div data-testid="recap-entry" className="flex flex-1">
-                    <NotYet past={past} action={<Button variant="secondary" onClick={backToList}>{t('recap.entry.back')}</Button>} />
+                    <NotYet past={past} action={<Button variant="secondary" onClick={backToRow}>{t('recap.entry.back')}</Button>} />
                 </div>
             );
         }
         // The player logs `recap_play` `end` itself; the poster arrives in a later wave.
         return (
-            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} serviceId={service} onClose={backToList} onEnd={backToList} />
+            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} serviceId={service} onClose={backToRow} onEnd={backToRow} />
         );
     }
 
