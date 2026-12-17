@@ -165,7 +165,7 @@ The cover plays the best video with score ≥ 0.3, muted, looping `[start, start
 
 ## 7. Slides
 
-Keys are new (`RECAP_VERSION = "7"`); the 1.0 slide components, copy functions, fixtures and tests are removed. Narration is in the UI language; her words are never translated (`lang="ja"`, nickname substituted).
+Keys are new (`PAYLOAD_VERSION = 7`, served as `version`); the 1.0 slide components, copy functions, fixtures and tests are removed. Narration is in the UI language; her words are never translated (`lang="ja"`, nickname substituted).
 
 | # | Key | Shows | Show condition |
 |---|---|---|---|
@@ -344,7 +344,7 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `subscriptions.py` | + `streaks` | — |
 | `user_store.py` | + recap choices | `app_state` |
 
-- **Cache.** `recap_cache` stays; `_data_hash` additionally folds in `recap_lexicon.fingerprint()`, the member's face-store state (rows present for the pool, model id), the stat of `subscriptions.json` and the fan's choice row.
+- **Cache.** `recap_cache` stays; `_data_hash` folds `PAYLOAD_VERSION` (the served contract number), `RULES_VERSION` (bumped whenever a rule module changes; a ratchet test pins it to a digest of the eleven recap modules' sources), `recap_lexicon.fingerprint()`, the stat of `subscriptions.json`, each room's member-index hash, the phase and the JST date; later waves add the member's face-store state (rows present for the pool, model id) and the fan's choice row. `letters.json` and `transcriptions.json` are not read by recap 2.0 and are not folded in.
 - **Packaging.** `cv2` and `numpy` join `packages_to_collect` in `tooling/build_windows.spec`; the two model files are added to `datas`. Models are **not committed**: `scripts/fetch_models.py` downloads them from the OpenCV model zoo and verifies pinned SHA-256 hashes; the Windows build and CI run it, and a developer runs it once. Third-party notices gain OpenCV (Apache-2.0), numpy (BSD-3) and the two models. The first packaged build must prove that photo detection *and* video decoding work inside the PyInstaller bundle.
 - **Frontend**, under `frontend/src/features/memories/recap/`: `slides/` is replaced by one component per key plus `slideRegistry.ts`; `poster/` holds `PosterView`, `fitPoster.ts` (the pure function of §8.2 with an injected text measurer), `PosterPicker`, and the reuse of `posterImage.ts` and `sharePhotos.frostImage`; `share/` is deleted except what `poster/` reuses; `recapCopy.ts` is rewritten for the new keys. `RecapEntry`, `availability.ts`, `Opening*` keep their roles.
 
