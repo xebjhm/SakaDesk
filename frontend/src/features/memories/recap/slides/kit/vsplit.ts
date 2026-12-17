@@ -35,6 +35,10 @@
  * 4. An emoji run that trails her words starts no column: no cut right before a pictograph or a
  *    regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
  *    pause mark (、。！？!?) or a space. A cut inside a long emoji run stays allowed.
+ * 5. A two-kana particle is one particle (への, との, での, では, にも, には; not とも, とは, へも, へは:
+ *    ともだち, と + はなす): after a particle the rules are sure of, its second kana starts no column
+ *    and the cut after it has the particle reason, unless a listed word starts there (はじめて,
+ *    もらって) or the next kana only continues a word (にもっと, とのんびり).
  *
  * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
  * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
@@ -52,6 +56,13 @@ const NO_BREAK_BEFORE = new Set(Array.from('、。！？!?」』）)]〜~ー…�
 const NO_BREAK_AFTER = new Set(Array.from('「『（(['));
 const STRONG = new Set(Array.from('、。！？!?'));
 const PARTICLES = new Set(Array.from('はがをにでともへや'));
+/**
+ * Two-kana particles read as one (への, との, での, では, にも, には): the first kana and the kana
+ * that may follow it. とも, とは, へも and へは are left out on purpose: ともだち, と + はなす.
+ */
+const COMPOUND: Readonly<Record<string, string>> = { へ: 'の', と: 'の', で: 'のは', に: 'もは' };
+/** A kana that only continues a word (a small kana, ん, ー): the kana before it is no particle's end. */
+const WORD_INNER = new Set(Array.from('っゃゅょぁぃぅぇぉんー'));
 /** Marks that end a phrase like an emoji does. */
 const MARKS = new Set(Array.from('♡♥☆★♪'));
 const HONORIFICS = new Set(Array.from('おご'));
@@ -76,6 +87,7 @@ export const KEEP_TOGETHER: readonly string[] = [
     'たのしい', 'しあわせ', 'ごめんね', 'またね', 'ただいま', 'おかえり', 'いつも', 'これから',
     'みんな', 'ずっと', 'きょう', 'あした', 'きのう', 'いっしょ', 'ほんとう', 'ほんとに',
     'たくさん', 'だいじょうぶ', 'わたし', 'あなた', 'きみ', 'そば', 'やっぱり', 'こうして', 'こうやって',
+    'はじめて', 'もらって', 'もらった',
 ].sort((a, b) => b.length - a.length);
 /**
  * Words that lean on the word before them (a verb's helper, an ending, a bound noun): never split,
@@ -181,6 +193,14 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     };
     /** Is token `i` a particle that surely is one (を anywhere; another after a word the rules can see)? */
     const particle = (i: number): boolean => i >= 0 && (tok[i] === 'を' || (PARTICLES.has(tok[i]) && knownEnd(i)));
+    /**
+     * Is token `i` the second kana of a two-kana particle (%%%への, みんなにも)? Only after a
+     * particle the rules are sure of, not where a listed word starts, and not when the kana after
+     * it only continues a word (にもっと, とのんびり).
+     */
+    const compound = (i: number): boolean =>
+        i >= 1 && particle(i - 1) && (COMPOUND[tok[i - 1]] ?? '').includes(tok[i])
+        && !WORD_INNER.has(tok[i + 1]) && !startsWord.has(i) && !startsAttached.has(i);
     /** Does the sentence open by addressing the reader (the nickname, さん / ちゃん / くん, then へ)? */
     const address = (i: number): boolean => {
         if (tok[i - 1] !== 'へ' || !isNicknamePlaceholder(tok[0] ?? '')) return false;
@@ -210,7 +230,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         if (pause(i) || address(i)) return SCORE.pause;
         if (isKanjiOrKatakana(tok[i]) && isHiragana(tok[i - 1])) return SCORE.wordStart;
         if (startsWord.has(i) || (isNicknamePlaceholder(tok[i] ?? '') && isHiragana(tok[i - 1]))) return SCORE.wordStart;
-        if (particle(i - 1)) return SCORE.particle;
+        if (particle(i - 1) || compound(i - 1)) return SCORE.particle;
         return null;
     };
 
@@ -218,7 +238,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const ok = (i: number): boolean => {
         const cur = tok[i];
         const prev = tok[i - 1];
-        if (inside.has(i) || honorific(i - 1) || leans(i) || marksStart(i)) return false;
+        if (inside.has(i) || honorific(i - 1) || leans(i) || marksStart(i) || compound(i)) return false;
         if (startsAttached.has(i) && !pause(i)) return false;
         if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
         if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;

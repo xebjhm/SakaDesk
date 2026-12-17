@@ -1145,6 +1145,13 @@ only, 8 s for notes; §E).
    - *A trailing emoji run starts no column* (follow-up 2): no cut right before a pictograph or a
      regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
      pause mark (、。！？!?) or a space; a cut inside a long emoji run stays allowed.
+   - *A two-kana particle is one particle* (follow-up 3): への, との, での, では, にも, には
+     (とも, とは, へも, へは are left out: ともだち, と + はなす). After a particle the rules are
+     sure of, its second kana starts no column and the cut after it has the particle reason
+     (1.6), unless a listed word starts there (`KEEP_TOGETHER` gains はじめて, もらって, もらった)
+     or the next kana only continues a word (a small kana, ん, ー: にもっと, とのんびり). Known
+     limit: after に, an unlisted kana word that begins with も or は is read as にも / には
+     (`%%%にもみじを…` keeps `にも` together).
    A rule cannot see every word: a hiragana word missing from the lists, or a kanji compound, can
    still be cut. Both lists grow only from cases seen on real sentences (the final round's four of
    seventeen real sentences cut inside a word; checked at four nickname widths), a word at a time,
