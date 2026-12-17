@@ -206,7 +206,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.cover.period` | `{{start}} — {{end}} ・ {{count}} 天` | `days_subscribed` = the days from `start` to `end` (both counted) |
    | `recap.cover.periodSubscribed` | `{{start}} — {{end}} ・ 訂閱 {{count}} 天` | `days_subscribed` < the days from `start` to `end` |
    | `recap.cover.tailEnded` | `這是到 {{end}} 為止，你們一起走過的日子。` | `period.ended` |
-   | `recap.cover.tailOngoing` | `到 {{yearEnd}} 的晚安為止，這份回顧還會繼續長大。` (`yearEnd` = Dec 31 of the year, formatted) | not ended and `phase` `partial`; not ended and `final` → no tail |
+   | `recap.cover.tailOngoing` | `到 {{yearEnd}}的晚安為止，這份回顧還會繼續長大。` (`yearEnd` = Dec 31 of the year, formatted) | not ended and `phase` `partial`; not ended and `final` → no tail |
    | `recap.cover.play` | `開始回顧` (▶ is the icon) | — |
    | `recap.cover.hint` | `約 {{count}} 分鐘 ・ 可隨時暫停` (minutes = ⌈slides after the cover × 8 s / 60⌉, at least 1) | — |
    | `recap.cover.live` | `你收藏的影片` (▶ icon) | video shown (R3) |
@@ -238,23 +238,31 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - `time` under the bubble: sans 13 px, `letter-spacing .14em`, ink3, margin-top 12.
 2. **Typography.** eyebrow; `.date` serif 300, **84 px**, lh 1.05, sky700, margin `22px 0 20px`,
    nowrap; its `small` (time) 30 px, margin-left 16, ink3. `.h` **35 px**. `.sub` default.
-   Bubble font size by code-point length n of the (nickname-substituted) text:
-   **46** if n ≤ 12, **37** if ≤ 30, **29** if ≤ 56, else **23** (→ `text-recap-fit-1..4`).
+   Bubble font size by the drawn length n of her text (`dlen` with the nickname in place of
+   the placeholder, not the raw string), on the stage ladder as built (R2 Task 5,
+   `bubbleSize` in `recapCopy.ts`): **46** if n ≤ 12, **38** if ≤ 30, **30** if ≤ 56, else
+   **22** (`text-stage-46 / 38 / 30 / 22`). The bubble is `shadow-recap-card`, padding
+   `py-7 px-9`, `leading-relaxed`, and breaks Japanese by phrase (`phrase-break text-pretty`,
+   the nickname kept on one line).
 3. **Strings.**
    | Key | zh-TW | Condition |
    |---|---|---|
    | `recap.firstWords.eyebrow` | `序 ・ 第一句` | |
-   | `recap.firstWords.date` | `{{month}} 月 {{day}} 日` + small `{{time}}` | |
+   | `recap.firstWords.date` | `{{month}} 月 {{day}} 日` + small `{{time}}` (en: short month, `Jan 2`) | |
    | `recap.firstWords.titleNewYear` | `{{year}} 年，\n她對你說的第一句話。` | `new_year` |
    | `recap.firstWords.title` | `這一年，\n你收到她的第一句話。` | otherwise |
-   | `recap.firstWords.sub` | `從這一句開始，到 {{end}}，\n她一共傳了 {{count}} 則。` | count formatted with grouping |
-   | `recap.firstWords.stamp` | `{{month}}/{{day}}　{{time}}` (full-width space) | under bubble |
+   | `recap.firstWords.sub` | `從這一句開始，到 {{end}}，\n她一共傳了 {{count, number}} 則。` | `count` = `first_words.count_from`, grouped; omitted when `period` is null |
+   | `recap.firstWords.stamp` | `{{date}}　{{time}}` (full-width space; `date` = `M/D` from `monthDaySlash`) | under bubble |
 4. **Data.** `first_words.text` (already clipped to 84 chars / 4 lines with …), `.date`, `.time`
    ("H:MM", JST), `.new_year`; `period.end`; `member.avatar_url`, `member.name`.
-   **Gaps.** No per-slide count → use `period.messages` (same number the prototype used).
+   **Count.** As built, the sub-line counts `first_words.count_from` (her messages from this
+   one to `period.end`, Decisions §1), not `period.messages`.
    `avatar_url` null in fixture → `Avatar` primitive's initial fallback.
-5. **States / motion.** Default 8 s. Bubble scales in from its tail corner (`transform-origin:
-   bottom left`, 0.96 → 1, glide); date counts nothing (no count-up). Reduced motion static.
+5. **States / motion.** Default 8 s. As built, the bubble enters with the existing
+   `animate-fan-in` (translateY 12 px + scale .92 → its own transform, `--ds-ease-standard`)
+   from `origin-bottom-left`, held by Pause through `playState`; no new keyframes for the
+   reference's 0.96 → 1 scale. The date counts nothing (no count-up). Still and reduced
+   motion render the final state.
 6. **Thin data.** Slide absent when no self-written text. Very short text (n ≤ 12) at 46 px is
    intended; the bubble shrink-wraps.
 
