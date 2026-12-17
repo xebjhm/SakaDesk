@@ -37,9 +37,37 @@ def rules_digest() -> str:
     return h.hexdigest()
 
 
+def ratchet_problem(version: int, digest: str, pinned: tuple[int, str]) -> str | None:
+    """What is wrong with ``(version, digest)`` against the pinned pair, if anything.
+
+    While the digest differs and the version is still the pinned one, the
+    message asks for a bump and offers no pair (so nobody re-pins without
+    bumping); once the version is greater, it gives the pair to pin.
+    """
+    if (version, digest) == pinned:
+        return None
+    if version < pinned[0]:
+        return f"RULES_VERSION {version} is lower than the pinned {pinned[0]}"
+    if version == pinned[0]:
+        return (
+            "a recap rule module changed: bump RULES_VERSION in recap.py "
+            f"(now {version}), then run this test again for the pair to pin"
+        )
+    return f"RULES_VERSION was bumped: pin the new pair here: PINNED = ({version}, {digest!r})"
+
+
 def test_rules_version_matches_the_rule_modules():
-    pair = (recap.RULES_VERSION, rules_digest())
-    assert pair == PINNED, (
-        "a recap rule module changed: bump RULES_VERSION in recap.py, then pin "
-        f"the new pair here: PINNED = ({recap.RULES_VERSION}, {pair[1]!r})"
-    )
+    problem = ratchet_problem(recap.RULES_VERSION, rules_digest(), PINNED)
+    assert problem is None, problem
+
+
+def test_the_ratchet_asks_for_a_bump_before_offering_a_pair():
+    pinned = (3, "a" * 64)
+    assert ratchet_problem(3, "a" * 64, pinned) is None
+    changed = ratchet_problem(3, "b" * 64, pinned)
+    assert changed is not None and "bump RULES_VERSION" in changed
+    assert "b" * 64 not in changed  # no pair to paste before the bump
+    bumped = ratchet_problem(4, "b" * 64, pinned)
+    assert bumped is not None and f"PINNED = (4, {'b' * 64!r})" in bumped
+    behind = ratchet_problem(2, "a" * 64, pinned)
+    assert behind is not None and "lower than the pinned" in behind
