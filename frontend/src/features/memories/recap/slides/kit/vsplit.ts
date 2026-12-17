@@ -29,6 +29,12 @@
  *    続きみたい hold no きみ, so no cut is drawn between the kanji and its kana.
  * 2. The opening address needs a real stop after へ: before の or a particle (%%%への…, %%%へも…)
  *    the へ is a plain particle and the cut after it is no pause.
+ * 3. One column fewer when a cut has no reason: a layout with a plain or last-resort cut (and no
+ *    stub) is laid out again with one column fewer, taken when its size is not smaller and it has
+ *    fewer reasonless cuts. The stub rule above stays as it is.
+ * 4. An emoji run that trails her words starts no column: no cut right before a pictograph or a
+ *    regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
+ *    pause mark (、。！？!?) or a space. A cut inside a long emoji run stays allowed.
  *
  * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
  * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
@@ -161,6 +167,18 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         while (j >= 0 && (isModifier(cpOf(tok[j])) || tok[j] === '\u{200D}')) j -= 1;
         return j >= 0 && (isPictograph(tok[j]) || isRegionalIndicator(cpOf(tok[j])));
     };
+    /**
+     * Does a run of emoji or marks start at token `i` right after her words (no pause, space or
+     * other emoji before it, skipping joiners and modifiers)? It trails them: no column starts there.
+     */
+    const marksStart = (i: number): boolean => {
+        const cur = tok[i];
+        if (!(isPictograph(cur) || isRegionalIndicator(cpOf(cur)))) return false;
+        let j = i - 1;
+        while (j >= 0 && (isModifier(cpOf(tok[j])) || tok[j] === '\u{200D}')) j -= 1;
+        if (j < 0) return false;
+        return !(isPictograph(tok[j]) || isRegionalIndicator(cpOf(tok[j])) || STRONG.has(tok[j]) || tok[j] === ' ');
+    };
     /** Is token `i` a particle that surely is one (を anywhere; another after a word the rules can see)? */
     const particle = (i: number): boolean => i >= 0 && (tok[i] === 'を' || (PARTICLES.has(tok[i]) && knownEnd(i)));
     /** Does the sentence open by addressing the reader (the nickname, さん / ちゃん / くん, then へ)? */
@@ -200,7 +218,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     const ok = (i: number): boolean => {
         const cur = tok[i];
         const prev = tok[i - 1];
-        if (inside.has(i) || honorific(i - 1) || leans(i)) return false;
+        if (inside.has(i) || honorific(i - 1) || leans(i) || marksStart(i)) return false;
         if (startsAttached.has(i) && !pause(i)) return false;
         if (NO_BREAK_BEFORE.has(cur) || isModifier(cpOf(cur))) return false;
         if (prev === '\u{200D}' || NO_BREAK_AFTER.has(prev)) return false;
@@ -241,10 +259,14 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         return { at: best, reasoned };
     };
 
-    /** The sentence laid out in `ncols` columns: its lines, ladder size and narrowest column (share of the even width). */
-    const layout = (ncols: number): { lines: string[]; size: VerticalSize; narrowest: number } => {
+    /**
+     * The sentence laid out in `ncols` columns: its lines, ladder size, narrowest column (share of
+     * the even width) and how many of its cuts have no reason (plain or last-resort cuts).
+     */
+    const layout = (ncols: number): { lines: string[]; size: VerticalSize; narrowest: number; plain: number } => {
         const target = total / ncols;
         const cuts: number[] = [];
+        let plain = 0;
         let last = 0;
         for (let k = 1; k < ncols; k += 1) {
             const want = k * target;
@@ -264,6 +286,7 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
                 }
             }
             if (best <= last) continue;
+            if (!cut.reasoned || cut.at < 0) plain += 1;
             cuts.push(best);
             last = best;
         }
@@ -274,16 +297,19 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
             .filter((line) => line !== '');
         const widths = lines.map((line) => dlen(line, nickname));
         const widest = Math.max(0, ...widths);
-        return { lines, size: verticalSize(widest || 1, ncols), narrowest: Math.min(...widths) / target };
+        return { lines, size: verticalSize(widest || 1, ncols), narrowest: Math.min(...widths) / target, plain };
     };
 
     const ncols = total <= 9 ? 1 : total <= 20 ? 2 : total <= 34 ? 3 : total <= 50 ? 4 : 5;
     const chosen = layout(ncols);
     // No stub column: a column under .45 of the even width asks for one column fewer, taken when
-    // its ladder size is not smaller.
-    if (ncols > 1 && chosen.lines.length > 1 && chosen.narrowest < STUB) {
+    // its ladder size is not smaller. A cut without a reason asks too, and one column fewer is then
+    // taken when its size is not smaller and it has fewer reasonless cuts.
+    const stub = chosen.narrowest < STUB;
+    if (ncols > 1 && chosen.lines.length > 1 && (stub || chosen.plain > 0)) {
         const fewer = layout(ncols - 1);
-        if (fewer.size >= chosen.size) return { lines: fewer.lines, size: fewer.size };
+        const better = fewer.size >= chosen.size && (stub || fewer.plain < chosen.plain);
+        if (better) return { lines: fewer.lines, size: fewer.size };
     }
     return { lines: chosen.lines, size: chosen.size };
 }
