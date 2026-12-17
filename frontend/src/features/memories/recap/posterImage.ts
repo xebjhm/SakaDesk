@@ -22,7 +22,7 @@
  */
 import { openDownloadUrl } from '../../../utils/download';
 
-/** Width in pixels of an exported poster (a 9:16 stage gives 1080 × 1920). */
+/** The export's width in px: the 448 × 560 poster (4:5) gives 1080 × 1350. */
 export const POSTER_EXPORT_WIDTH = 1080;
 /** Upper bound of embedded font slices (a poster's text needs far fewer). */
 export const MAX_FONT_FACES = 64;
@@ -341,9 +341,9 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** The export kinds the local handoff accepts (`backend/services/memories/exports.py`). */
-export type ExportKind = 'png' | 'gif' | 'webm' | 'mp4';
+export type ExportKind = 'png';
 
-const EXPORT_MIME: Record<ExportKind, string> = { png: 'image/png', gif: 'image/gif', webm: 'video/webm', mp4: 'video/mp4' };
+const EXPORT_MIME: Record<ExportKind, string> = { png: 'image/png' };
 
 /** Why a handoff failed (a log code). */
 export type SaveErrorCode = 'export_rejected' | 'export_too_large' | 'export_timeout' | 'export_network' | 'export_cancelled';

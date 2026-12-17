@@ -275,7 +275,7 @@ The poster opens on the first candidate photo that passes step 1 (else step 2, e
 - **Share version** is a preset: blur on, nickname off. Off means the sentence shows 『＊＊＊』 (`NICKNAME_MASK`) and the "with …" line disappears.
 - The blurred photo is produced by the existing `frostImage` pipeline (a 32 px copy, blurred), so the saved file holds no recoverable photo; the rule of the Memories spec — no raw member photo in a share export — still holds for the share version.
 - With blur off, a line under the buttons says the image contains her original photo and is meant for the fan's own keeping.
-- Removed: `ShareDialog`, `ShareRenderer`, the collage and colour styles, GIF / WebM export, `share_gif.py` and `POST /api/memories/share/gif`.
+- Removed: `ShareDialog`, `ShareRenderer`, the collage and colour styles, GIF / WebM export, `share_gif.py`, `POST /api/memories/share/gif`, the `recap_share` log event and the export kinds other than PNG.
 
 ## 9. Payload and API
 

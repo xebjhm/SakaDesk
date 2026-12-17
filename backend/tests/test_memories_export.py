@@ -18,8 +18,6 @@ client = TestClient(app)
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 GIF = b"GIF89a" + b"\x00" * 32
-WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 32
-MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32
 T0 = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
 
 
@@ -43,9 +41,6 @@ def post(data: bytes, kind: str = "png"):
     ("kind", "data", "media"),
     [
         ("png", PNG, "image/png"),
-        ("gif", GIF, "image/gif"),
-        ("webm", WEBM, "video/webm"),
-        ("mp4", MP4, "video/mp4"),
     ],
 )
 def test_round_trip_serves_attachment(kind, data, media):
@@ -71,10 +66,14 @@ def test_entry_survives_a_repeated_request():
 
 
 def test_magic_mismatch_is_rejected():
-    assert post(PNG, "gif").status_code == 400
+    assert post(GIF, "png").status_code == 400
     assert post(b"not an image", "png").status_code == 400
-    assert post(GIF, "mp4").status_code == 400
     assert len(exports.store) == 0
+
+
+def test_magic_matches_knows_only_png():
+    assert exports.magic_matches("png", PNG)
+    assert not exports.magic_matches("gif", GIF)
 
 
 def test_unknown_kind_is_rejected():
@@ -118,10 +117,10 @@ def test_eviction_keeps_the_newest_eight():
 
 def test_cjk_filename_is_kept_and_extension_forced():
     token = post(PNG).json()["token"]
-    name = "2026年 金村 美玖🌸.gif"
+    name = "2026年 空野 ひかり🌸.gif"
     g = client.get(f"/api/memories/export/{token}", params={"filename": name})
     disposition = g.headers["content-disposition"]
-    expected = quote("2026年 金村 美玖🌸.png", safe="")
+    expected = quote("2026年 空野 ひかり🌸.png", safe="")
     assert f"filename*=UTF-8''{expected}" in disposition
     # The ASCII fallback keeps only what ASCII can carry.
     assert 'filename="2026.png"' in disposition
@@ -133,11 +132,11 @@ def test_cjk_filename_is_kept_and_extension_forced():
         ("../../etc/passwd", "png", "etcpasswd.png"),
         ("..\\..\\win.ini", "png", "win.png"),
         ("a\x00b\r\nc‮.png", "png", "abc.png"),
-        ('re<cap>:"x"|?*.mp4', "mp4", "recapx.mp4"),
-        ("poster.exe", "gif", "poster.gif"),
+        ('re<cap>:"x"|?*.mp4', "png", "recapx.png"),
+        ("poster.exe", "png", "poster.png"),
         ("...", "png", "sakadesk-memories.png"),
-        (None, "webm", "sakadesk-memories.webm"),
-        ("金村 美玖", "png", "金村 美玖.png"),
+        (None, "png", "sakadesk-memories.png"),
+        ("空野 ひかり", "png", "空野 ひかり.png"),
         ("x" * 300, "png", "x" * exports.MAX_STEM_CHARS + ".png"),
     ],
 )
@@ -150,14 +149,14 @@ def test_logs_carry_no_token_or_filename(caplog, capsys):
 
     with capture_logs() as logs:
         token = post(PNG).json()["token"]
-        client.get(f"/api/memories/export/{token}", params={"filename": "金村.png"})
+        client.get(f"/api/memories/export/{token}", params={"filename": "空野.png"})
         client.get("/api/memories/export/missing")
     events = [e for e in logs if e["event"].startswith("memories.export")]
     assert [e["outcome"] for e in events] == ["stored", "served", "not_found"]
     for e in events:
         flat = repr(e)
         assert token not in flat
-        assert "金村" not in flat
+        assert "空野" not in flat
         assert set(e) <= {"event", "log_level", "kind", "size_kb", "evicted", "outcome"}
 
 

@@ -1,4 +1,4 @@
-"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff and the share GIF.
+"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff.
 
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
@@ -42,7 +42,6 @@ from backend.services.memories import (
     radio,
     recap_choice,
     same_time,
-    share_gif,
     then_now,
     timeline,
     user_store,
@@ -133,11 +132,6 @@ async def _read_capped(request: Request, cap: int) -> list[bytes] | None:
             return None
         chunks.append(chunk)
     return chunks
-
-
-def _assemble_share_gif(chunks: list[bytes]) -> tuple[bytes, int]:
-    """Blocking: join the body and assemble the GIF (runs in a worker thread)."""
-    return share_gif.assemble_gif(_join_body(chunks))
 
 
 @router.get("/{service}/recap/years")
@@ -1009,7 +1003,7 @@ async def hub_route(service: str) -> dict:
 async def export_store(
     request: Request, kind: exports.ExportKind = Query(...)
 ) -> dict[str, str]:
-    """Hold a rendered export (PNG, GIF, WebM, MP4) in memory for a download.
+    """Hold a rendered PNG export in memory for a download.
 
     The body is the raw file. Its signature must match ``kind`` (else 400) and it
     may be at most ``exports.MAX_BYTES`` (else 413). Returns ``{"token": ...}``
@@ -1038,50 +1032,6 @@ async def export_store(
         "memories.export.stored",
         kind=kind,
         size_kb=total // 1024,
-        evicted=evicted,
-        outcome="stored",
-    )
-    return {"token": token}
-
-
-@router.post("/share/gif")
-async def share_gif_store(request: Request) -> dict[str, str]:
-    """Assemble the recap's share GIF from PNG frames and hold it for a download.
-
-    The body is ``{"frames": [b64 png, ...], "fps", "width", "height",
-    "durations_ms"?}`` (see ``share_gif``). It may be at most
-    ``share_gif.MAX_BODY_BYTES`` (else 413, checked while streaming); invalid input
-    is 400 with a reason code as the detail. The GIF goes straight into the export
-    store, so the response is ``{"token": ...}`` exactly like ``POST /export`` and
-    the frontend opens ``GET /export/{token}``. A GIF over ``exports.MAX_BYTES`` is
-    413. Nothing is written to disk.
-    """
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > share_gif.MAX_BODY_BYTES:
-        logger.warning("memories.share.reject", reason="too_large")
-        raise HTTPException(status_code=413, detail="too_large")
-    chunks = await _read_capped(request, share_gif.MAX_BODY_BYTES)
-    if chunks is None:
-        logger.warning("memories.share.reject", reason="too_large")
-        raise HTTPException(status_code=413, detail="too_large")
-    try:
-        data, frames = await asyncio.to_thread(_assemble_share_gif, chunks)
-    except share_gif.ShareGifError as e:
-        logger.warning("memories.share.reject", reason=e.code)
-        raise HTTPException(status_code=e.status, detail=e.code) from None
-    if len(data) > exports.MAX_BYTES:
-        logger.warning(
-            "memories.share.reject",
-            reason="gif_too_large",
-            frames=frames,
-            size_kb=len(data) // 1024,
-        )
-        raise HTTPException(status_code=413, detail="gif_too_large")
-    token, evicted = exports.store.put("gif", data)
-    logger.info(
-        "memories.share.gif",
-        frames=frames,
-        size_kb=len(data) // 1024,
         evicted=evicted,
         outcome="stored",
     )
