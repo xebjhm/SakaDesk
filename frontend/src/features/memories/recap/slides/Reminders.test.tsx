@@ -189,7 +189,7 @@ describe('Reminders', () => {
         await i18n.changeLanguage('en');
         const { unmount } = renderReminders(GALLERY_VARIANTS['v-reminders-four']());
         expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Things she reminded you of.');
-        expect(screen.getAllByTestId('reminder-count').map((c) => c.textContent)).toEqual(['12times', '10times', '8times', '6times']);
+        expect(screen.getAllByTestId('reminder-count').map((c) => c.textContent)).toEqual(['12 times', '10 times', '8 times', '6 times']);
         expect(screen.getAllByTestId('reminder-label')[0]).toHaveTextContent('Take an umbrella');
         expect(screen.getAllByTestId('reminder-date')[0]).toHaveTextContent('February 10');
         expect(lineOf(cards()[0])).toHaveTextContent('ゆき、傘もってね☔');
