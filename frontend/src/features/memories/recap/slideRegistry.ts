@@ -10,6 +10,7 @@ import { Letter } from './slides/Letter';
 import { Months } from './slides/Months';
 import { monthsDurationMs } from './slides/kit/monthsClock';
 import { Reminders } from './slides/Reminders';
+import { Sentence } from './slides/Sentence';
 import { Stars } from './slides/Stars';
 import { Voice } from './slides/Voice';
 import { YearMap } from './slides/YearMap';
@@ -104,4 +105,6 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     // Fourteen seconds to read a letter; the default eight for two or three short notes.
     letter: { component: Letter, durationMs: letterDurationMs },
     stars: { component: Stars },
+    // The closing picture: white text on her photo, so the player's chrome takes its light form.
+    sentence: { component: Sentence, dark: true },
 };

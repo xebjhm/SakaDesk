@@ -1477,6 +1477,13 @@
         "text": "テキスト {{count, number}}"
       },
       "starLabel": "お気に入り"
+    },
+    "sentence": {
+      "date": "{{year}} . {{mm}} . {{dd}}",
+      "times": "この一年で{{count, number}}回書かれたことば",
+      "timesPlain": "この一年、くり返し書かれたことば",
+      "starred": "お気に入りにしたメッセージから",
+      "starLabel": "お気に入り"
     }
   },
   "a11y": {

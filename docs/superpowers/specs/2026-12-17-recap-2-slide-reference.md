@@ -1082,6 +1082,44 @@ only, 8 s for notes; §E).
    columns reveal right → left (column-wise fade, 250 ms each). Paused / still / reduced: final.
    Chips need `pointer-events-auto` and must sit above the zone buttons (z 30 layer, §C.2).
 6. **Thin data.** Shown only with a sentence and a hero photo. One-column text (≤ 9 widths) at 46 px.
+7. **As built (R2 Task 12).**
+   - **Strings** (owner rule: only what the backend guarantees). `phrase_count` is how many of her
+     sentences of the year (Q&A messages and lines inside multi-line quotes not read) have the
+     phrase's key (`recap_text._read_message`, `_phrases`): a count of times she wrote it, not of
+     lines to the fan, so `這一年，她對你說了 {{count}} 次` became `recap.sentence.times`
+     `這一年，這句話她寫了 {{count, number}} 次` (English plural `_other`); a count that is not a
+     whole number above 0 draws `recap.sentence.timesPlain` `這一年，她一再寫下的一句話` (a phrase
+     is said at least five times, `PHRASE_MIN_COUNT`) and logs `data_fallback` `bad_count`.
+     `favorited` is the ★ of the line's message (`Line.favorited`), so `你收藏的一句` became
+     `recap.sentence.starred` `出自你收藏的訊息`, its ★ a `Star` in `text-semantic-star` named
+     by `recap.sentence.starLabel`; sentence mode only. `recap.sentence.date` is the reference's
+     stamp `{{year}} . {{mm}} . {{dd}}` in zh-TW / zh-CN / yue / ja and the written date in English
+     (`August 25, 2026`); a date that does not parse is left out (`bad_date`). No eyebrow, no
+     `another` / `anotherPhoto` keys or chips (R4), nothing about `chosen_by_fan`.
+   - **Layout.** `SlideFrame` `black`. Landscape (or unknown size): `StagePhoto` full-bleed
+     (`objpos(1280, 800, .34, .42)`). Portrait: the photo 600 × 800 at the left with
+     `mask-recap-fade`, over a plain decorative copy full-bleed (`blur-recap-hero brightness-75
+     scale-125`; Tailwind steps, the reference's .62 / saturate 1.2 are not on a scale) that hides
+     itself when the photo fails, so a failed photo leaves the ground, the `StagePhoto` mark and every
+     line of text, logged once. Her sentence: `vsplit` + `HerVertical` as built, `font-semibold
+     text-recap-on-dark text-shadow-recap`, right 84, top 84, `max-h-[650px]` (a column the backend
+     cannot serve wraps rather than leave the stage; `sentenceBlock` logs `long_sentence`). The meta
+     at left 56, bottom 44, at most 440 wide: the ★ label (sans 14, meta tracking), the name
+     (serif 25 semibold), then the date (sans 14) or the count line (serif 15), all white.
+   - **Scrims** (the reference's left white text near 2 : 1 on a bright photo). Two, the same in both
+     layouts, each enough alone on a pure white photo (`SENTENCE_SCRIM`, computed in
+     `recapTokens.test.ts`): `bg-recap-scrim-side` on a box from 280 px left of the text to the
+     stage's right edge, so the text's left edge always sits at navy .62 (5.2 : 1) and its right at
+     up to .8, whatever the column count; `bg-recap-scrim-bottom`, a band 400 tall across the foot,
+     .72 at the bottom and .66 up to 200 px (6 : 1 where the name, date and label sit). Plus
+     `bg-recap-scrim-top` 120 tall behind the progress bar.
+   - **Motion.** `animate-recap-push` (scale 1.04 → 1, 8 s = `DEFAULT_SLIDE_MS`, on an inner box);
+     each column `animate-reveal` from 400 ms, 250 ms apart, first (rightmost) first, through
+     `HerVertical`'s `line` hook; the meta 300 ms after the last column. `heldAt` (`style.ts`) holds
+     them on Pause and at the gallery's `&at`; `still` and reduced motion draw no animation.
+   - **Thin data.** One column needs width ≤ 9 with at least ten kept characters (`_sentences`), so it
+     happens only with a nickname shorter than its placeholder, or Latin letters.
+
 
 ---
 

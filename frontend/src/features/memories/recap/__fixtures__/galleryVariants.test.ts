@@ -5,7 +5,10 @@ import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { fitLetter } from '../slides/kit/fitLetter';
 import { letterPieces } from '../slides/kit/letterPieces';
-import type { LetterData, VoiceData } from '../api';
+import type { LetterData, SentenceData, VoiceData } from '../api';
+import { vsplit } from '../slides/kit/vsplit';
+import { isLandscape } from '../slides/kit/objpos';
+import { sentenceBlock } from '../recapCopy';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
@@ -418,6 +421,55 @@ describe('gallery variants', () => {
             expect(new Set(list.map((n) => n.date)).size, name).toBe(list.length);
             for (const n of list) expect(dlen(n.text, 'ゆきのん'), n.text).toBeLessThanOrEqual(40);
         }
+    });
+
+    it('sentence variants: what the backend could serve, each column count at its widest, each photo', () => {
+        const data = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'sentence') as SentenceData;
+        const nick = (name: keyof typeof GALLERY_VARIANTS) => galleryNickname(name, NICK);
+        // heart.sig_key: NFKC, kana / kanji / alphanumerics / % only (the placeholder counts three).
+        const kept = (text: string) => (text.normalize('NFKC').match(/[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9%]/g) ?? []).length;
+        const names = GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-sentence-'));
+        for (const name of names) {
+            const d = data(name);
+            const text = d.sentence.text;
+            // One sentence (heart.sentence_spans cuts after 。！？!?): none inside, at most one at the end.
+            expect(text.slice(0, -1), name).not.toMatch(/[。！？!?]/);
+            if (d.mode === 'sentence') {
+                expect(kept(text), name).toBeGreaterThanOrEqual(10);
+                expect(kept(text), name).toBeLessThanOrEqual(64);
+                expect(d.sentence.date, name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+            } else {
+                // recap_text._phrases: a key of 3 – 22 characters, said at least five times.
+                expect(kept(text), name).toBeLessThanOrEqual(22);
+                expect(d.phrase_count, name).toBeGreaterThanOrEqual(5);
+                expect(d.sentence).toMatchObject({ date: null, message_id: null, member_path: null, favorited: false });
+            }
+            // Nothing leaves the 650 px block.
+            const { lines, size } = vsplit(text, nick(name));
+            expect(sentenceBlock(lines, size, nick(name)).tall, name).toBe(false);
+        }
+        const width = (name: keyof typeof GALLERY_VARIANTS) => dlen(data(name).sentence.text, NICK);
+        const cols = (name: keyof typeof GALLERY_VARIANTS) => vsplit(data(name).sentence.text, NICK).lines.length;
+        expect([width('v-sentence-cols-1'), width('v-sentence-cols-2'), width('v-sentence-cols-3'), width('v-sentence-cols-4')]).toEqual([9, 20, 34, 50]);
+        expect([1, 2, 3, 4].map((n) => cols(`v-sentence-cols-${n}` as keyof typeof GALLERY_VARIANTS))).toEqual([1, 2, 3, 4]);
+        expect(cols('v-sentence-longest')).toBe(5);
+        expect(width('v-sentence-longest')).toBeGreaterThan(70);
+        expect(data('v-sentence-fullest').sentence.favorited).toBe(true);
+        expect(data('v-sentence-not-starred').sentence.favorited).toBe(false);
+        expect(data('v-sentence-phrase').mode).toBe('phrase');
+        // The photos: portrait, very tall, panorama, size unknown (drawn as landscape), flat white and black, broken.
+        expect(isLandscape(data('v-sentence-portrait').photo)).toBe(false);
+        expect(data('v-sentence-portrait-tall').photo).toMatchObject({ w: 600, h: 1800 });
+        expect(data('v-sentence-panorama').photo).toMatchObject({ w: 3000, h: 1000 });
+        expect(data('v-sentence-unknown-size').photo).toMatchObject({ w: null, h: null });
+        expect(data('v-sentence-white-photo').photo.media_url).toMatch(/^data:image\/svg\+xml,/);
+        expect(data('v-sentence-black-photo').photo.media_url).toMatch(/^data:image\/svg\+xml,/);
+        expect(data('v-sentence-photo-fails').photo.media_url).toBe('');
+        expect(galleryNickname('v-sentence-nickname-latin', NICK)).toBe('Alexandria Rose');
+        expect(galleryNickname('v-sentence-nickname-blank', NICK)).toBe('');
+        // The nickname lands at a column's start and at a column's end.
+        expect(vsplit(data('v-sentence-nickname-start').sentence.text, NICK).lines[1].startsWith('%%%')).toBe(true);
+        expect(vsplit(data('v-sentence-nickname-end').sentence.text, NICK).lines[0]).toMatch(/%%%、$/);
     });
 
     it('a variant changes only the slide it is about (and the period its map counts)', () => {

@@ -60,6 +60,10 @@ const VOICE_KEYS: readonly string[] = [
 const LETTER_KEYS: readonly string[] = [
     'eyebrow', 'notesEyebrow', 'date', 'title', 'titlePlain', 'starred', 'starLabel', 'polaroid', 'notesTitle', 'elided', 'scrollLabel',
 ].map((k) => `recap.letter.${k}`);
+/** The sentence slide's meta lines and label (Ref §B.11). */
+const SENTENCE_KEYS: readonly string[] = [
+    'date', 'times', 'timesPlain', 'starred', 'starLabel',
+].map((k) => `recap.sentence.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -80,7 +84,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
-    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS,
+    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -583,6 +587,45 @@ describe('recap strings', () => {
 
         it('English has the plural form of the counted title', () => {
             expect(lookup(en, 'recap.letter.title_other')).toBeTruthy();
+        });
+    });
+    describe('sentence narration', () => {
+        // phrase_count counts her sentences of the year with the phrase's key (recap_text._read_message);
+        // nothing says they were to the fan, that she said them aloud, or ranks the phrase.
+        const TO_YOU = /對你|对你|同你|to you|あなたに|君に|きみに/i;
+        const CLAIM = /最|most|一番|いちばん|every ?day|毎日|每天|每日|特別|特别|special|真心|本音/i;
+        const STARRED_LINE = /你收藏的一句|你收藏嘅一句|you starred this (one|line)|お気に入りの一文/i;
+
+        it.each(Object.entries(locales))('%s: numbers are parameters, no exclamation mark, no ★ glyph', (code, data) => {
+            for (const dotted of SENTENCE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+                expect(text, `${code} ${dotted}`).not.toMatch(/★|☆|%%%|％％％/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the count line says only how often she wrote it this year', (code, data) => {
+            const times = String(lookup(data, 'recap.sentence.times'));
+            expect(times, code).toContain('{{count, number}}');
+            for (const dotted of ['recap.sentence.times', 'recap.sentence.timesPlain']) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(TO_YOU);
+                expect(text, `${code} ${dotted}`).not.toMatch(CLAIM);
+            }
+            expect(String(lookup(data, 'recap.sentence.timesPlain')), code).not.toMatch(/\{\{/);
+            // The ★ is on the message, not on the line: never "the line you starred".
+            expect(String(lookup(data, 'recap.sentence.starred')), code).not.toMatch(STARRED_LINE);
+        });
+
+        it.each(Object.entries(locales))('%s: the date is the year and the served month and day as parameters', (code, data) => {
+            const date = String(lookup(data, 'recap.sentence.date'));
+            if (code === 'en') expect(date).toBe('{{date, datetime}}');
+            else expect(date, code).toBe('{{year}} . {{mm}} . {{dd}}');
+        });
+
+        it('Japanese never calls the member 彼女; English has the plural count', () => {
+            for (const dotted of SENTENCE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
+            expect(lookup(en, 'recap.sentence.times_other')).toBeTruthy();
         });
     });
 });

@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GROUP_IDS, color, groupTokens, memories, recap } from './tokens';
 import { groupTokenVars, staticTokenVars } from './cssVars';
+import { contrastRatio } from './contrast';
+import { mixHex } from './tokens/accent';
+import { SENTENCE_SCRIM, SENTENCE_SCRIM_NAVY } from './tokens/recap';
 import { cn } from '../utils/classnames';
 
 // The recap stage tokens (DESIGN_SYSTEM.md "Recap stage"): the fixed-px type ladder of the
@@ -92,7 +95,8 @@ describe('recap stage static variables', () => {
         expect(v['--ds-recap-shadow-card']).toBe('0 2px 4px rgba(41, 51, 69, 0.05), 0 20px 36px -22px rgba(13, 60, 100, 0.4)');
         expect(v['--ds-recap-shadow-print']).toBe('0 1px 2px rgba(0, 0, 0, 0.08), 0 16px 28px -14px rgba(41, 51, 69, 0.5)');
         expect(v['--ds-recap-text-shadow']).toBe('0 2px 18px rgba(0, 0, 0, 0.45)');
-        expect(v['--ds-recap-scrim-bottom']).toBe('linear-gradient(0deg, rgba(10, 20, 40, 0.45), transparent 30%)');
+        expect(v['--ds-recap-scrim-side']).toBe('linear-gradient(90deg, transparent, rgba(10, 20, 40, 0.62) 280px, rgba(10, 20, 40, 0.8))');
+        expect(v['--ds-recap-scrim-bottom']).toBe('linear-gradient(0deg, rgba(10, 20, 40, 0.72), rgba(10, 20, 40, 0.66) 200px, transparent)');
         expect(v['--ds-recap-scrim-top']).toBe('linear-gradient(180deg, rgba(20, 27, 43, 0.46), transparent)');
         expect(v['--ds-recap-shadow-ring']).toMatch(/, 0 24px 50px -10px rgba\(0, 0, 0, 0\.6\)$/);
     });
@@ -103,7 +107,6 @@ describe('recap stage static variables', () => {
         expect(recap.background.hatch).toBe('repeating-linear-gradient(135deg, #c9d3e4 0 2px, transparent 2px 5px)');
         expect(recap.background.day).toContain('#ffe3c4 0%');
         expect(recap.background.day).toContain('#141b33 100%');
-        expect(recap.background.scrimSide).toContain('rgba(10, 20, 40, 0.78) 100%');
         expect(recap.maskFade).toBe('linear-gradient(90deg, #000 78%, transparent)');
     });
 
@@ -243,6 +246,34 @@ describe('recap stage utilities (tailwind.config.js)', () => {
     });
 });
 
+describe('the sentence scrims (Ref §B.11, R2 Task 12)', () => {
+    // The worst photo is pure white; the scrim alone must carry the text (a text shadow is a finish).
+    const white = recap.color.onDark;
+    const onWhitePhoto = (alpha: number) => contrastRatio(white, mixHex(white, SENTENCE_SCRIM_NAVY, alpha))!;
+
+    it('names the navy the gradients are written in', () => {
+        expect(recap.background.scrimSide).toContain('rgba(10, 20, 40, ');
+        expect([1, 3, 5].map((i) => parseInt(SENTENCE_SCRIM_NAVY.slice(i, i + 2), 16))).toEqual([10, 20, 40]);
+    });
+
+    it('keeps white text at 4.5 : 1 on a pure white photo where any text sits', () => {
+        // The column scrim at the text's left edge (and darker to its right).
+        expect(onWhitePhoto(SENTENCE_SCRIM.columnEdge)).toBeGreaterThanOrEqual(4.5);
+        // The foot up to footFull, where the name, the date or count line and the ★ label sit.
+        expect(onWhitePhoto(SENTENCE_SCRIM.footTop)).toBeGreaterThanOrEqual(4.5);
+        expect(SENTENCE_SCRIM.footBase).toBeGreaterThanOrEqual(SENTENCE_SCRIM.footTop);
+        expect(SENTENCE_SCRIM.columnEnd).toBeGreaterThanOrEqual(SENTENCE_SCRIM.columnEdge);
+        // The reference's scrims, for the record: about 2 : 1 at the foot's text, under 3 : 1 at its column.
+        expect(onWhitePhoto(0.38)).toBeLessThan(3);
+    });
+
+    it('runs the push-in once, as long as the slide, on the standard easing', () => {
+        expect(sectionBody('animation')).toContain("'recap-push': 'recap-push 8s var(--ds-ease-standard) both'");
+        expect(sectionBody('keyframes')).toContain("'recap-push': { '0%': { transform: 'scale(1.04)' }, '100%': { transform: 'scale(1)' } }");
+        expect(cn('animate-reveal', 'animate-recap-push')).toBe('animate-recap-push');
+    });
+});
+
 describe('recap stage utilities in cn()', () => {
     it('keeps text-stage-30 next to a colour utility', () => {
         expect(cn('text-stage-30', 'text-primary')).toBe('text-stage-30 text-primary');
@@ -296,7 +327,7 @@ describe('recap stage documentation', () => {
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
         'blur-recap-hero', 'text-shadow-recap', 'mask-recap-fade', 'animate-recap-ring', 'animate-recap-pulse',
-        'bg-recap-ink', 'animate-recap-grow', 'animate-recap-mark',
+        'bg-recap-ink', 'animate-recap-grow', 'animate-recap-mark', 'animate-recap-push',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
     });

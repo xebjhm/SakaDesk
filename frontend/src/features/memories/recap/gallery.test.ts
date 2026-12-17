@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { flatPicture, galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -57,6 +57,18 @@ describe('galleryRecap', () => {
         const out = galleryRecap(recap);
         expect(slideOf(out, 'for_you').items[0].photo.media_url).toBe('');
         expect(slideOf(out, 'for_you').items[1].photo.media_url).toMatch(/^data:image\/svg\+xml,/);
+    });
+});
+
+describe('flatPicture', () => {
+    it('is one flat colour at the given size, and galleryRecap keeps it', () => {
+        const white = flatPicture('#ffffff', 40, 30);
+        expect(decode(white)).toContain('viewBox="0 0 40 30"');
+        expect(decode(white)).toContain('fill="#ffffff"');
+        const recap = recapCase('full_final');
+        const sentence = recap.slides.find((s) => s.key === 'sentence')!.data as { photo: RecapPhoto };
+        sentence.photo.media_url = white;
+        expect((galleryRecap(recap).slides.find((s) => s.key === 'sentence')!.data as { photo: RecapPhoto }).photo.media_url).toBe(white);
     });
 });
 

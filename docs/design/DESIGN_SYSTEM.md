@@ -566,7 +566,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
   (`animate-fan-in` 500 ms on the `ease-standard` curve, and on the recap stage
-  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s, `animate-recap-grow` 600 ms and `animate-recap-mark` 900 ms, see "Recap stage"; every recap
+  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s, `animate-recap-grow` 600 ms, `animate-recap-mark` 900 ms and `animate-recap-push` 8 s, see "Recap stage"; every recap
   slide's motion holds while the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
@@ -1242,7 +1242,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
 | `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group's step 500 (`var(--ds-recap-heat-3)`, one step lighter than the accent) over a deep navy. |
 | `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper. |
-| `bg-recap-scrim-side` / `bg-recap-scrim-bottom` / `bg-recap-scrim-top` | `--ds-recap-scrim-*` | sentence: the landscape scrim (text column right, plus the foot); the portrait scrim (foot only); months: behind the numeral at a photo's top. |
+| `bg-recap-scrim-side` / `bg-recap-scrim-bottom` / `bg-recap-scrim-top` | `--ds-recap-scrim-*` | sentence (both layouts): the column scrim, on a box from 280 px left of the vertical text to the stage's right edge, so the text's left edge always sits at navy .62 (.8 at the edge); the foot, a band 400 px tall across the bottom, navy .72 → .66 at 200 px → transparent. Each alone keeps white text at 5.2 : 1 / 6 : 1 on a pure white photo (`SENTENCE_SCRIM` in `tokens/recap.ts`). months: behind the numeral at a photo's top; sentence: behind the progress bar. |
 | `bg-recap-hatch` | `--ds-recap-hatch` | year_map: a day before the subscription (`off`). |
 | `bg-recap-mark` | `--ds-recap-mark` | letter: the highlight band under a marked phrase. |
 | `rounded-recap-bubble` / `rounded-recap-ask` / `rounded-recap-bar` / `rounded-recap-card` | `--ds-recap-radius-*` | 30 30 30 8 (first_words bubble), 20 20 20 6 (ask), 10 10 4 4 (hour bar), 20 (cards, the year-map grid). Other radii snap to the app steps (16 → `lg`, 14 → `md`, 8 → `sm`, 6 / 4 / 3 → `xs`). |
@@ -1254,6 +1254,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
 | `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
+| `animate-recap-push` | — | sentence: the hero photo's slow push-in (scale 1.04 → 1), once, 8 s (the slide's length) on `var(--ds-ease-standard)`, `both`. |
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
 | `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
 

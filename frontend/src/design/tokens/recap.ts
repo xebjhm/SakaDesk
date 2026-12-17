@@ -24,6 +24,28 @@ const ink = (alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(INK.slice(i
 /** The scrim navy of the sentence slide (Ref §B.11). */
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
 
+/**
+ * The sentence slide's two scrims (Ref §B.11, strengthened in R2 Task 12): the reference's were
+ * tuned on a few photos and left white text near 2 : 1 on a bright one. Alphas of
+ * {@link SENTENCE_SCRIM_NAVY}; lengths in design px. On a pure white photo `columnEdge` gives
+ * 5.2 : 1 and `footTop` 6 : 1 (`recapTokens.test.ts` computes them).
+ */
+export const SENTENCE_SCRIM = {
+    /** The column scrim reaches `columnEdge` this far in from its left end, where the text begins. */
+    columnFeather: 280,
+    columnEdge: 0.62,
+    columnEnd: 0.8,
+    /** The foot: a band across the stage's bottom, as the reference's (Ref §B.11.1), taller and stronger. */
+    footHeight: 400,
+    /** The foot keeps at least `footTop` up to this height, then fades out over the rest. */
+    footFull: 200,
+    footBase: 0.72,
+    footTop: 0.66,
+} as const;
+
+/** The scrims' navy as a colour (`rgba(10, 20, 40, a)`), for computing contrast. */
+export const SENTENCE_SCRIM_NAVY = '#0a1428';
+
 const HIGHLIGHT = '#ffe08a';
 const CELL_LINE = '#c9d3e4';
 
@@ -76,11 +98,20 @@ export const recap = {
             + 'linear-gradient(90deg, #ffe3c4 0%, #d9eefb 14%, #bfe2f8 40%, #d3c8ee 56%, #8d8fd0 66%, #3c4680 78%, #141b33 100%)',
         /** letter: tan paper. */
         letter: 'linear-gradient(135deg, #f3e7d3, #ead9bf)',
-        /** sentence (landscape hero): darkens the text column on the right and the foot. */
-        scrimSide: `linear-gradient(90deg, transparent 38%, ${scrimNavy(0.62)} 78%, ${scrimNavy(0.78)} 100%), `
-            + `linear-gradient(0deg, ${scrimNavy(0.5)}, transparent 30%)`,
-        /** sentence (portrait hero): darkens the foot only. */
-        scrimBottom: `linear-gradient(0deg, ${scrimNavy(0.45)}, transparent 30%)`,
+        /**
+         * sentence: behind the vertical sentence, on a box that ends at the stage's right edge and
+         * starts {@link SENTENCE_SCRIM}`.columnFeather` px left of the text, so the text's left edge
+         * always sits at `columnEdge` and its right at up to `columnEnd`, whatever its width
+         * (both layouts). Strong enough on its own for white text on a pure white photo.
+         */
+        scrimSide: `linear-gradient(90deg, transparent, ${scrimNavy(SENTENCE_SCRIM.columnEdge)} ${SENTENCE_SCRIM.columnFeather}px, `
+            + `${scrimNavy(SENTENCE_SCRIM.columnEnd)})`,
+        /**
+         * sentence: the foot under the name, the date or count line and the ★ label (both layouts),
+         * a band `footHeight` tall across the stage's bottom.
+         */
+        scrimBottom: `linear-gradient(0deg, ${scrimNavy(SENTENCE_SCRIM.footBase)}, ${scrimNavy(SENTENCE_SCRIM.footTop)} `
+            + `${SENTENCE_SCRIM.footFull}px, transparent)`,
         /** months: behind the month numeral at the top of a photo. */
         scrimTop: 'linear-gradient(180deg, rgba(20, 27, 43, 0.46), transparent)',
         /** year_map: a day before the subscription (`off`). */

@@ -437,6 +437,8 @@ export default {
                 'recap-grow': { '0%': { transform: 'scaleY(0)' } },
                 // Recap letter: a highlight band drawn left to right (with box-decoration-clone, each line of a wrapped mark).
                 'recap-mark': { '0%': { backgroundSize: '0% 100%' }, '100%': { backgroundSize: '100% 100%' } },
+                // Recap sentence: the hero photo's slow push-in (scale 1.04 → 1) over the slide's eight seconds.
+                'recap-push': { '0%': { transform: 'scale(1.04)' }, '100%': { transform: 'scale(1)' } },
                 heartbeat: {
                     '0%, 100%': { transform: 'scale(1)' },
                     '15%': { transform: 'scale(1.3)' },
@@ -465,6 +467,8 @@ export default {
                 'recap-pulse': 'recap-pulse 1.8s var(--ds-ease-standard) infinite',
                 'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both',
                 'recap-mark': 'recap-mark 900ms var(--ds-ease-standard) both',
+                // As long as the slide (DEFAULT_SLIDE_MS, slideRegistry.ts; Sentence.test.tsx pins the match).
+                'recap-push': 'recap-push 8s var(--ds-ease-standard) both',
             },
             scale: {
                 97: '0.97',
