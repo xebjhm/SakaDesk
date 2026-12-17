@@ -461,10 +461,13 @@ describe('recap classes resolve in the config', () => {
         ring: ['ringColor'],
         leading: ['lineHeight'],
         tracking: ['letterSpacing'],
+        mask: [],
     };
-    /** The body of a theme section, braces matched, so a one-line section ends on its own line. */
+    /** Prefixes whose classes are plugin utilities (`addUtilities({ '.mask-recap-fade': … })`), not theme keys. */
+    const UTILITY_PREFIXES = new Set(['mask']);
+    /** The body of a theme section (found at any indent), braces matched, so a one-line section ends on its own line. */
     const section = (name: string): string => {
-        const start = config.indexOf(`            ${name}: {`);
+        const start = config.search(new RegExp(`(?<![\\w-])${name}\\s*:\\s*\\{`));
         if (start < 0) return '';
         let depth = 0;
         for (let i = config.indexOf('{', start); i < config.length; i += 1) {
@@ -482,10 +485,22 @@ describe('recap classes resolve in the config', () => {
         expect(sources.length).toBeGreaterThan(20);
     });
 
+    it('finds every theme section it reads', () => {
+        for (const name of Object.values(SECTIONS).flat()) expect(section(name), name).not.toBe('');
+    });
+
+    it('checks the mask utilities too', () => {
+        const masks = sources.flatMap((f) => [...readFileSync(resolve(root, f), 'utf-8').matchAll(CLASS)])
+            .filter(([, prefix]) => prefix === 'mask');
+        expect(masks.map(([cls]) => cls)).toContain('mask-recap-fade');
+    });
+
     it.each(sources)('%s', (file) => {
         const text = readFileSync(resolve(root, file), 'utf-8');
         for (const [, prefix, key] of text.matchAll(CLASS)) {
-            const found = SECTIONS[prefix].some((name) => section(name).includes(`'${key}':`));
+            const found = UTILITY_PREFIXES.has(prefix)
+                ? config.includes(`'.${prefix}-${key}'`)
+                : SECTIONS[prefix].some((name) => section(name).includes(`'${key}':`));
             expect(found, `${prefix}-${key} in ${file}`).toBe(true);
         }
     });

@@ -292,8 +292,8 @@ describe('vsplit keeps words whole on her closing sentences (Ref §B.11.2, final
         expect(lines.some((l) => l.startsWith('くださ') || l.startsWith('くれ') || l.startsWith('てくださ'))).toBe(false);
     });
 
-    it('rules 3 and 5: the nickname is a word start', () => {
-        expect(at(SET.kudasaru, 1)).toEqual({
+    it.each([1, 2, 5] as const)('rules 3 and 5: the nickname is a word start (width %i)', (w) => {
+        expect(at(SET.kudasaru, w)).toEqual({
             size: 30, lines: ['いつも応援してくださるみなさんがいて、', '%%%はずっと', '見まもっていてくれて、', 'とても心強いです。'],
         });
     });

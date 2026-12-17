@@ -737,6 +737,23 @@ def test_you_skips_reserved_and_needs_two_bubbles() -> None:
     assert rs.slide_you(inputs(yt=no_address), rs.Reserved()) is None
 
 
+def test_you_needs_a_form_at_the_floor_of_five_messages() -> None:
+    # Invented lines. 4 messages with きみ: under the floor, no form, no slide; 5 makes the slide.
+    c1 = line("きみの毎日が楽しいものでありますように", date(2026, 8, 1), 31)
+    c2 = line("きみに会えてほんとうにうれしかった", date(2026, 9, 1), 32)
+
+    def year(messages: int) -> YearText:
+        return YearText(
+            candidates=[c1, c2],
+            pronouns=Counter({"きみ": messages}),
+            pronoun_months={"きみ": Counter({3: messages})},
+            you_sentences=30,
+        )
+
+    assert rs.slide_you(inputs(yt=year(4)), rs.Reserved()) is None
+    assert rs.slide_you(inputs(yt=year(5)), rs.Reserved()) is not None
+
+
 def test_you_pronoun_mode_folds_kanji_and_retries_at_forty() -> None:
     wide = "君と見た花火がずっと忘れられないくらい綺麗で本当に幸せだった🎆"
     c1 = line(wide, date(2026, 8, 1), 31)
