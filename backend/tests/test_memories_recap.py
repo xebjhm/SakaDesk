@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import itertools
 import json
 import sqlite3
 import time
@@ -1681,13 +1682,11 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         "tier_none": await build(none, "空野ひかり", FINAL),
     }
     engine = faces_engine(videos={"4000.mp4": video_result(her_run())})
-    face_store._reset_for_tests()
-    face_worker.start(engine_factory=lambda: engine, is_busy=lambda: None, poll_s=0.01)
+    start_faces(EngineFactory(engine))
     try:
         recaps["faces_ready"] = await build(faces_svc, "空野ひかり", FINAL)
     finally:
-        await face_worker.stop()
-        face_worker._reset_for_tests()
+        await stop_faces()
     assert recaps["faces_ready"]["faces"] == "ready"
     assert slides_of(recaps["faces_ready"])["cover"]["video"] is not None
     assert all(
@@ -1971,6 +1970,17 @@ def _fast_face_polls(monkeypatch):
     face_store._reset_for_tests()
 
 
+class EngineFactory:
+    """An engine factory carrying ``model_id``, as ``OpenCVEngine`` does in production."""
+
+    def __init__(self, engine: FakeEngine) -> None:
+        self.engine = engine
+        self.model_id = engine.model_id
+
+    def __call__(self) -> FakeEngine:
+        return self.engine
+
+
 def start_faces(engine_factory, busy=None):
     face_store._reset_for_tests()
     return face_worker.start(
@@ -1989,8 +1999,8 @@ async def stop_faces():
 
 @pytest_asyncio.fixture
 async def faces_on():
-    engine = faces_engine()
-    w = start_faces(lambda: engine)
+    w = start_faces(EngineFactory(faces_engine()))
+    assert w.model_id == "fake-model:1"  # the first token already names the model
     yield w
     await stop_faces()
 
@@ -2036,12 +2046,14 @@ async def test_faces_ready_fill_face_boxes_and_keep_a_stranger_out(full, faces_o
         "not_her": 1,
     }
     (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
-    assert wait["ready"] is True and wait["jobs"] == 12
+    # the two pool pictures without a file are never queued
+    assert wait["ready"] is True and (wait["pool"], wait["jobs"]) == (12, 10)
     assert set(wait) == {
         "event",
         "log_level",
         "member_id",
         "year",
+        "pool",
         "jobs",
         "ready",
         "waited_ms",
@@ -2087,11 +2099,9 @@ async def test_a_paused_worker_gives_a_partial_uncached_payload_within_the_budge
             for e in logs
         )
         (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
-        assert wait["ready"] is False and wait["jobs"] == 12
+        assert wait["ready"] is False and (wait["pool"], wait["jobs"]) == (12, 10)
         (built,) = [e for e in logs if e["event"] == "recap.build"]
-        assert (
-            built["faces_missing"] == 10
-        )  # two pool pictures have no file: not counted
+        assert built["faces_missing"] == 10  # files without a fresh row
         with capture_logs() as logs:
             await build(full, "空野ひかり", FINAL)
         assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
@@ -2100,15 +2110,20 @@ async def test_a_paused_worker_gives_a_partial_uncached_payload_within_the_budge
 
 
 @pytest.mark.asyncio
-async def test_the_budget_counts_from_the_request_start(full, monkeypatch):
-    monkeypatch.setattr(recap, "FACE_WAIT_S", 0.0)
-    start_faces(faces_engine, busy="shutdown")
+@pytest.mark.parametrize("wait_s, given", [(5.0, 3.5), (1.0, 0.0)])
+async def test_the_budget_counts_from_the_request_start(
+    full, monkeypatch, wait_s, given
+):
+    """A stepping clock: 1.5 s pass between the request's start and the wait."""
+    monkeypatch.setattr(recap, "FACE_WAIT_S", wait_s)
+    ticks = itertools.chain([100.0], itertools.repeat(101.5))
+    monkeypatch.setattr(recap, "_clock", lambda: next(ticks))
+    start_faces(EngineFactory(faces_engine()), busy="shutdown")
     seen = []
-    real = face_worker.FaceWorker.wait_for
 
     async def spy(self, jobs, timeout_s):
         seen.append(timeout_s)
-        return await real(self, jobs, timeout_s)
+        return False
 
     monkeypatch.setattr(face_worker.FaceWorker, "wait_for", spy)
     try:
@@ -2116,7 +2131,7 @@ async def test_the_budget_counts_from_the_request_start(full, monkeypatch):
     finally:
         await stop_faces()
     assert p["faces"] == "partial"
-    assert len(seen) == 1 and seen[0] == 0.0  # the job list's time is spent already
+    assert seen == [given]
 
 
 @pytest.mark.asyncio
@@ -2155,7 +2170,7 @@ async def test_a_starred_video_of_her_becomes_the_cover_video(svc):
     assert video["focus"] == {"x": 0.5, "y": 0.375}
     assert video["media_url"].endswith(f"{VIDEO_ID}.mp4")
     (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
-    assert wait["jobs"] == 13
+    assert (wait["pool"], wait["jobs"]) == (13, 11)
     (built,) = [e for e in logs if e["event"] == "recap.build"]
     assert built["videos_scored"] == 1
 
@@ -2233,7 +2248,9 @@ def test_a_broken_face_store_means_no_faces_for_this_build(full, monkeypatch):
     monkeypatch.setattr(face_store, "photo_rows", locked)
     with capture_logs() as logs:
         fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
-    assert fd == ri.FaceData("unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0)
+    assert fd == ri.FaceData(
+        "unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0, True
+    )
     assert logs == [
         {
             "event": "recap.faces_failed",
@@ -2296,30 +2313,29 @@ async def test_an_unreadable_store_generation_skips_faces_and_the_cache(
 
 
 @pytest.mark.asyncio
-async def test_a_store_failing_after_the_build_is_not_cached(
+async def test_a_store_failing_after_the_wait_builds_without_faces(
     full, faces_on, monkeypatch
 ):
     real_token, real_gen = recap._faces_token, face_store.generation
     calls = []
 
-    def broken():
-        raise sqlite3.OperationalError("database is locked")
+    def generation():
+        if len(calls) >= 2:  # the token read after the wait
+            raise sqlite3.OperationalError("database is locked")
+        return real_gen()
 
     def token(model):
         calls.append(model)
-        if len(calls) < 2:
-            return real_token(model)
-        face_store.generation = broken
-        try:
-            return real_token(model)
-        finally:
-            face_store.generation = real_gen
+        return real_token(model)
 
+    monkeypatch.setattr(face_store, "generation", generation)
     monkeypatch.setattr(recap, "_faces_token", token)
     with capture_logs() as logs:
         p = await build(full, "空野ひかり", FINAL)
-    assert p["faces"] == "ready" and len(calls) == 2
+    assert p["faces"] == "unavailable" and p["slides"] and len(calls) == 2
     assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == ["token"]
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    assert ident["mode"] == "off"
     assert any(
         e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
         for e in logs
@@ -2388,3 +2404,197 @@ def test_face_jobs_put_the_newest_six_starred_videos_last(svc):
 
 def test_faces_token_is_off_without_a_model():
     assert recap._faces_token(None) == "faces-off"
+
+
+# --- faces: fixes after review ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_store_write_during_the_build_makes_the_next_request_miss(
+    full, faces_on, monkeypatch
+):
+    real = ri.attach_faces
+
+    def attach_then_write(*a, **k):
+        out = real(*a, **k)
+        face_store.put_photo(
+            "elsewhere", "room", "room/写真.jpg", (1, 1), faces_on.model_id, None
+        )
+        return out
+
+    monkeypatch.setattr(ri, "attach_faces", attach_then_write)
+    await build(full, "空野ひかり", FINAL)
+    monkeypatch.setattr(ri, "attach_faces", real)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_worker_could_not_analyse_does_not_keep_the_recap_partial(
+    full,
+):
+    engine = faces_engine(raise_on={f"{PHOTO_IDS[3]}.jpg"})
+    start_faces(EngineFactory(engine))
+    try:
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert p["faces"] == "ready"
+        (built,) = [e for e in logs if e["event"] == "recap.build"]
+        assert built["faces"] == "ready" and built["faces_missing"] == 1
+        assert not any(e["event"] == "recap.cache_skipped" for e in logs)
+        with capture_logs() as logs:
+            again = await build(full, "空野ひかり", FINAL)
+        assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+        assert again["faces"] == "ready"
+    finally:
+        await stop_faces()
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_pool_queues_nothing_and_does_not_wait(
+    full, faces_on, monkeypatch
+):
+    await build(full, "空野ひかり", FINAL)
+    # a new day: the cache misses, the store has every row
+    queued = []
+    real = face_worker.FaceWorker.enqueue
+    monkeypatch.setattr(
+        face_worker.FaceWorker,
+        "enqueue",
+        lambda self, jobs, priority: queued.append(len(jobs))
+        or real(self, jobs, priority),
+    )
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL + timedelta(days=1))
+    assert p["faces"] == "ready" and queued == []
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    assert (wait["pool"], wait["jobs"], wait["ready"], wait["waited_ms"]) == (
+        12,
+        0,
+        True,
+        0,
+    )
+
+
+def test_pending_jobs_drop_missing_files_and_fresh_rows(full, monkeypatch):
+    jobs = _face_jobs(full)
+    model = "fake-model:1"
+    assert len(ri.pending_jobs(jobs, model)) == 10  # two pool files do not exist
+    done = next(j for j in jobs if j.path.exists())
+    face_store.put_photo(
+        done.service_dir,
+        done.member_dir,
+        done.media_file,
+        face_store.stamp(done.path),
+        model,
+        photo_result(w=40, h=30),
+    )
+    left = ri.pending_jobs(jobs, model)
+    assert len(left) == 9 and done not in left
+    assert len(ri.pending_jobs(jobs, "another-model:2")) == 10
+    calls = {"photo_rows": 0, "video_rows": 0}
+    for name in calls:
+        real = getattr(face_store, name)
+
+        def counting(*a, _name=name, _real=real, **k):
+            calls[_name] += 1
+            return _real(*a, **k)
+
+        monkeypatch.setattr(face_store, name, counting)
+    ri.pending_jobs(jobs, model)
+    assert calls == {"photo_rows": 1, "video_rows": 0}  # one batched read per kind
+
+
+def test_pending_jobs_keep_a_video_without_a_fresh_row(svc):
+    write_room(svc, HIKARI, [*full_rows(), starred_video()])
+    write_video(svc)
+    jobs = _face_jobs(svc)
+    (video,) = [j for j in ri.pending_jobs(jobs, "fake-model:1") if j.kind == "video"]
+    face_store.put_video(
+        video.service_dir,
+        video.member_dir,
+        video.media_file,
+        face_store.stamp(video.path),
+        "fake-model:1",
+        video_result(her_run()),
+    )
+    assert not [j for j in ri.pending_jobs(jobs, "fake-model:1") if j.kind == "video"]
+
+
+@pytest.mark.asyncio
+async def test_a_store_error_while_listing_the_jobs_builds_without_faces(
+    full, faces_on, monkeypatch
+):
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(face_store, "photo_rows", locked)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [("jobs", "OperationalError")]
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target, stage",
+    [
+        ((face_store, "generation"), "token"),
+        ((ri, "pending_jobs"), "jobs"),
+        ((face_store, "embeddings"), "read"),
+        ((recap_inputs.identity, "identity_for"), "identity"),
+    ],
+)
+async def test_an_unexpected_error_in_a_face_step_never_fails_the_recap(
+    full, faces_on, monkeypatch, target, stage
+):
+    def boom(*a, **k):
+        raise ValueError("invented failure")
+
+    monkeypatch.setattr(*target, boom)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        {k: e[k] for k in ("stage", "error_type")}
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [{"stage": stage, "error_type": "ValueError"}]
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+
+
+def test_a_failed_attach_is_marked_failed(full, monkeypatch):
+    items, photos = _pool(full)
+    monkeypatch.setattr(recap_inputs.identity, "identity_for", lambda *a: 1 / 0)
+    with capture_logs() as logs:
+        fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
+    assert fd.failed and fd.state == "unavailable" and fd.photos == tuple(photos)
+    assert [e["stage"] for e in logs] == ["identity"]
+    off = ri.attach_faces(full, photos, ri.pool_videos(items), None)
+    assert not off.failed
+
+
+def test_settled_jobs_make_a_pool_with_missing_rows_ready(full):
+    items, photos = _pool(full)
+    fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
+    assert fd.state == "partial" and fd.missing == 10
+    settled = ri.attach_faces(
+        full, photos, ri.pool_videos(items), "fake-model:1", settled=True
+    )
+    assert settled.state == "ready" and settled.missing == 10
