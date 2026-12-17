@@ -18,6 +18,7 @@ import type {
     RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapSentence, RecapSlideKey, RecapYears,
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
+import { hasRecap } from './api';
 import { SLIDE_KEYS } from './slideRegistry';
 
 type Check = (value: unknown, path: string, errors: string[]) => void;
@@ -54,7 +55,7 @@ const recordOf = (key: Check, check: Check): Check => (v, p, e) => {
         check(x, `${p}.${k}`, e);
     }
 };
-function obj<T>(shape: Shape<T>, optional: readonly (keyof T)[] = []): Check {
+function obj<T>(shape: Shape<T>): Check {
     return (v, p, e) => {
         if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(e, p, 'object', v);
         const record = v as Record<string, unknown>;
@@ -62,11 +63,8 @@ function obj<T>(shape: Shape<T>, optional: readonly (keyof T)[] = []): Check {
             if (!(key in shape)) e.push(`${p}.${key}: not in the TS type`);
         }
         for (const [key, check] of Object.entries(shape) as [string, Check][]) {
-            if (!(key in record)) {
-                if (!optional.includes(key as keyof T)) e.push(`${p}.${key}: missing`);
-                continue;
-            }
-            check(record[key], `${p}.${key}`, e);
+            if (key in record) check(record[key], `${p}.${key}`, e);
+            else e.push(`${p}.${key}: missing`);
         }
     };
 }
@@ -288,9 +286,11 @@ describe('backend recap payloads (v7) match the frontend types', () => {
         expect(tiers).toContain('none');
     });
 
-    it('a member has slides exactly when the quiet card does not apply, and no poster without slides', () => {
+    it('a member has slides exactly when she has a recap (full / standard), and no poster without slides', () => {
+        // Both directions: every full / standard case has slides, every short / none case has none.
+        expect(typed.some(([, r]) => hasRecap(r)) && typed.some(([, r]) => !hasRecap(r))).toBe(true);
         for (const [name, r] of typed) {
-            if (r.tier === 'none' || r.tier === 'short') expect(r.slides, name).toEqual([]);
+            expect(r.slides.length > 0, name).toBe(hasRecap(r));
             if (r.slides.length === 0) expect(r.poster, name).toBeNull();
         }
     });
