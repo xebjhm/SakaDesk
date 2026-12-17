@@ -38,7 +38,9 @@
  * 5. A two-kana particle is one particle (への, との, での, では, にも, には; not とも, とは, へも, へは:
  *    ともだち, と + はなす): after a particle the rules are sure of, its second kana starts no column
  *    and the cut after it has the particle reason, unless a listed word starts there (はじめて,
- *    もらって) or the next kana only continues a word (にもっと, とのんびり).
+ *    もらって) or the next kana only continues a word (にもっと, とのんびり). Known limit: an
+ *    unlisted kana word that begins with the second kana is read as the particle (に + もみじ,
+ *    と + のりもの), because the particle is far the commoner reading after the nickname.
  *
  * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
  * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
