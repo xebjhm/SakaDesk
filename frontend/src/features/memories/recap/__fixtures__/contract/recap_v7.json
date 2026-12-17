@@ -5359,10 +5359,10 @@
    },
    "period": {
     "days_subscribed": 284,
-    "days_with_messages": 56,
+    "days_with_messages": 57,
     "end": "2026-10-11",
     "ended": true,
-    "messages": 58,
+    "messages": 59,
     "start": "2026-01-01"
    },
    "phase": "final",
@@ -5483,7 +5483,7 @@
      }
     ],
     "weekly": [
-     2,
+     3,
      2,
      1,
      1,
@@ -5630,17 +5630,17 @@
     },
     {
      "data": {
-      "count_from": 58,
-      "date": "2026-01-03",
+      "count_from": 59,
+      "date": "2026-01-02",
       "new_year": true,
-      "text": "今年もたくさんお話ししようね🎍",
-      "time": "09:00"
+      "text": "%%%ー！",
+      "time": "08:00"
      },
      "key": "first_words"
     },
     {
      "data": {
-      "first_median_min": 1262,
+      "first_median_min": 1261,
       "hours": [
        0,
        0,
@@ -5650,7 +5650,7 @@
        0,
        0,
        0,
-       0,
+       1,
        1,
        0,
        0,
@@ -5679,6 +5679,7 @@
     {
      "data": {
       "counts": {
+       "2026-01-02": 1,
        "2026-01-03": 1,
        "2026-01-05": 1,
        "2026-01-08": 1,
@@ -5956,13 +5957,13 @@
        "あなた"
       ],
       "mode": "two",
-      "nickname_count": 3,
+      "nickname_count": 4,
       "only_name": {
-       "date": "2026-02-02",
-       "n": 2,
-       "text": "%%%ー！"
+       "date": null,
+       "n": 3,
+       "text": null
       },
-      "you_sentences": 19
+      "you_sentences": 20
      },
      "key": "you"
     },

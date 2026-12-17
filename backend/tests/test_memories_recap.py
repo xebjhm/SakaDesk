@@ -1457,8 +1457,13 @@ def pronoun_rows():
 
 
 def two_forms_rows():
-    """Standard tier: きみ and あなた all year, a birthday, notes, the name alone."""
-    rows = [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
+    """Standard tier: きみ and あなた all year, a birthday, notes, the name alone.
+
+    Her first words are the name alone, and so is every other name-only
+    message: the name-only example has nothing left to show.
+    """
+    rows = [m(2, "2026-01-02 08:00", "%%%ー！")]
+    rows += [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
     rows += [
         m(20 + j, f"2026-{1 + j:02d}-08 20:00", t) for j, t in enumerate(KIMI_LINES)
     ]
@@ -1468,7 +1473,7 @@ def two_forms_rows():
     ]
     rows += [
         m(60, "2026-02-02 21:00", "%%%ー！"),
-        m(61, "2026-04-04 21:00", "ねぇ%%%"),
+        m(61, "2026-04-04 21:00", "%%%〜！"),
         m(62, "2026-06-06 21:00", "%%%に会えて幸せな一年でした✨"),
         m(63, "2026-04-15 12:00", "今日は誕生日！ケーキでお祝いしてもらったよ🎂"),
         m(64, "2026-04-15 20:00", "誕生日を一緒にお祝いしてくれてうれしい🎉"),
@@ -1487,6 +1492,7 @@ CONTRACT_VARIANTS = {
     "you:pronoun",
     "asks:two_topics",
     "only_name",
+    "only_name:text_null",
     "bubble:form",
     "bubble:ask",
     "bubble:note",
@@ -1534,6 +1540,8 @@ def contract_variants(recaps: dict) -> set[str]:
                 out.add("asks:two_topics")
             if you["only_name"]:
                 out.add("only_name")
+                if you["only_name"]["text"] is None:
+                    out.add("only_name:text_null")
             out |= {"bubble:" + b["kind"] for b in you["bubbles"]}
         if ym := sl.get("year_map"):
             if ym["off"] and ym["month_from"] > 1:
