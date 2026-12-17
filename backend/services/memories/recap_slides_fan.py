@@ -304,8 +304,10 @@ def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None
     ``gift_weight`` is above 0, one per ``(date, sig_key(caption))`` in item
     order. Chosen by weight, then ``base_score``, then date, then key; one per
     month; shown in date order. ``total`` counts every qualifying picture.
-    Shown whatever ``reserved`` holds (§5.4); when the slide is shown, each
-    shown caption and each sentence in it are reserved.
+    While choosing, a gift whose shown caption is already ``reserved`` (her
+    first words, §5.4) is skipped (``recap.reserved_drop``) and the next gift
+    may take its month. When the slide is shown, each shown caption and each
+    sentence in it are reserved.
     """
     seen: set[tuple[date, str]] = set()
     gifts: list[tuple[int, Photo, str]] = []
@@ -322,7 +324,8 @@ def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None
         if photo is None:
             continue
         seen.add(mark)
-        gifts.append((weight, photo, caption))
+        shown = _BLANK_LINES.sub("\n", heart.normalise_newlines(caption)).strip()
+        gifts.append((weight, photo, shown))
     chosen: list[tuple[int, Photo, str]] = []
     months: set[int] = set()
     ranked = sorted(
@@ -330,6 +333,9 @@ def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None
     )
     for gift in ranked:
         if gift[1].date.month in months:
+            continue
+        if reserved.taken(gift[2]):
+            reserved_drop("for_you", "caption", gift[1].key[1])
             continue
         months.add(gift[1].date.month)
         chosen.append(gift)
@@ -340,8 +346,7 @@ def slide_for_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None
         skip("for_you", "too_few_gifts")
         return None
     items: list[dict[str, Any]] = []
-    for _, p, caption in sorted(chosen, key=lambda g: (g[1].date, g[1].key)):
-        shown = _BLANK_LINES.sub("\n", heart.normalise_newlines(caption)).strip()
+    for _, p, shown in sorted(chosen, key=lambda g: (g[1].date, g[1].key)):
         reserved.take_all(shown)
         items.append(
             {"photo": photo_json(inp, p), "caption": shown, "date": p.date.isoformat()}
@@ -463,13 +468,29 @@ class SentencePick:
     phrase: Phrase | None
 
 
-def the_sentence(inp: SlideInputs) -> SentencePick | None:
-    """The top sentence when it scores >= 6, else the top phrase, else ``None``."""
+def the_sentence(inp: SlideInputs, reserved: Reserved) -> SentencePick | None:
+    """§7.11: the closing line, yielding to lines already ``reserved``.
+
+    The first of ``year_text.sentences`` scoring at least
+    ``SENTENCE_MIN_SCORE`` that is not taken (mode ``sentence``); else the
+    most said eligible phrase (``phrase_ranking``) that is not taken (mode
+    ``phrase``); else ``top_phrase`` even though an earlier slide shows it
+    (logged as rule ``phrase_repeat``); else ``None``. Each line skipped is
+    logged as a ``recap.reserved_drop``.
+    """
     yt = inp.year_text
-    if yt.sentences and yt.sentences[0].score >= SENTENCE_MIN_SCORE:
-        top = yt.sentences[0]
-        return SentencePick("sentence", top.text, top, None)
+    for ln in yt.sentences:
+        if ln.score < SENTENCE_MIN_SCORE:
+            break
+        if not reserved.taken(ln.text):
+            return SentencePick("sentence", ln.text, ln, None)
+        reserved_drop("sentence", "sentence", ln.key[1])
+    for ph in yt.phrase_ranking:
+        if not reserved.taken(ph.text):
+            return SentencePick("phrase", ph.text, None, ph)
+        reserved_drop("sentence", "phrase")
     if yt.top_phrase is not None:
+        select("sentence", "phrase_repeat")
         return SentencePick("phrase", yt.top_phrase.text, None, yt.top_phrase)
     return None
 

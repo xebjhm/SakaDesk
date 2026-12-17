@@ -1,11 +1,11 @@
 """The year recap's slides and poster data (spec §5.4, §7, §8.3, §9).
 
-The entry point: ``build_slides`` takes the sentence decision once
-(``recap_slides_fan.the_sentence``, kept next to ``slide_sentence`` so that
-no builder module imports this one) and passes the pick to
-``slide_sentence`` and ``poster_block``, then the photos and
-the order of the §5.4 reservations, and emits the slides in ``SLIDE_KEYS``
-order with the poster block (``poster_block``). The builders live in
+The entry point: ``build_slides`` owns the order of the §5.4 reservations
+(first words, gift captions, then the sentence decision, taken once by
+``recap_slides_fan.the_sentence``, kept next to ``slide_sentence`` so that
+no builder module imports this one), the photos, and the pick passed to
+``slide_sentence`` and ``poster_block``; it emits the slides in
+``SLIDE_KEYS`` order with the poster block. The builders live in
 ``recap_slides_year`` (her year) and ``recap_slides_fan`` (what she says to
 the fan) on top of ``recap_slides_base``; the public names are re-exported
 here through ``__all__``.
@@ -20,8 +20,9 @@ tie-break and no ``set`` is iterated to choose.
 Logs carry slide keys, rule codes, counts, scores and message ids only, never
 her text, a name or a path: ``recap.slide_skipped`` (``slide``, ``reason``),
 ``recap.select`` (``slide``, ``rule``, ``score`` when the rule has one,
-``message_id``; the cover's ``no_photo`` and the letter photo's rule
-included), ``recap.reserved_drop`` (``slide``, ``item``, ``message_id``: a
+``message_id``; the cover's ``no_photo``, the letter photo's rule and the
+sentence's ``phrase_repeat`` included), ``recap.reserved_drop`` (``slide``,
+``item``, ``message_id``: a gift caption, a closing sentence or phrase, a
 pin quote, ★ text or letter highlight left out under §5.4),
 ``recap.address`` (``mode``, ``forms``, ``shift_month``) and
 ``recap.slide_floor`` (``count``).
@@ -129,8 +130,8 @@ def poster_block(
     """§8.3 / §9 poster: alternative sentences and photos, and the weekly counts.
 
     ``pick`` is the sentence decision ``build_slides`` took once
-    (``the_sentence``). ``sentences``: in ``phrase`` mode the phrase first, then
-    ``year_text.sentences``; eight at most. ``photos``:
+    (``the_sentence``). ``sentences``: the pick first, then the other
+    ``year_text.sentences`` (the pick is not repeated); eight at most. ``photos``:
     ``recap_photos.poster_photos`` (the hero first). ``weekly[i]`` counts the
     messages of days ``7i … 7i+6`` from January 1 (the 53rd week also takes
     the year's last day). ``None`` without a sentence or a photo.
@@ -142,8 +143,10 @@ def poster_block(
     if not photos:
         skip("poster", "no_photo")
         return None
-    sentences = [] if pick.line is not None else [pick_json(inp, pick)]
-    sentences += [line_json(inp, ln) for ln in inp.year_text.sentences]
+    sentences = [pick_json(inp, pick)]
+    sentences += [
+        line_json(inp, ln) for ln in inp.year_text.sentences if ln != pick.line
+    ]
     jan_1 = date(inp.year, 1, 1)
     weekly = [0] * WEEKS
     for _, f in inp.items:
@@ -160,29 +163,29 @@ def build_slides(
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """Every shown slide as ``{key, data}`` in ``SLIDE_KEYS`` order, and the poster.
 
-    The sentence is decided once, here (its date steers the hero photo; the
-    same pick goes to ``slide_sentence`` and ``poster_block``), then the
-    photos (hero, cover, month best). Slides that reserve lines are built in
-    the order of §5.4 — sentence, first words, gift captions, you,
-    reminders, months, letter notes (and letter highlights checked),
-    year-map pin quotes, star texts — the sentence reserving its text only
-    when its slide is shown. ``first_words`` and ``for_you`` are always shown
-    (a reservation never changes them) and reserve what they show. Fewer
-    than ``MIN_SLIDES`` slides besides the cover gives ``([], None)`` and
-    logs ``recap.slide_floor``.
+    Slides that reserve lines are built in the order of §5.4 — first words,
+    gift captions, the sentence, you, reminders, months, letter notes (and
+    letter highlights checked), year-map pin quotes, star texts. A fact is
+    never changed by a pick: ``first_words`` is always shown, the gifts
+    yield only to her first words, and every later line yields to what is
+    shown before it. The sentence is decided once, after the gifts and
+    before the photos (its date steers the hero photo; the same pick goes to
+    ``slide_sentence`` and ``poster_block``), and reserves its text only when
+    its slide is shown. Fewer than ``MIN_SLIDES`` slides besides the cover
+    gives ``([], None)`` and logs ``recap.slide_floor``.
     """
-    pick = the_sentence(inp)
+    reserved = Reserved()
+    built: dict[str, dict[str, Any] | None] = {}
+    built["first_words"] = slide_first_words(inp, reserved)
+    built["for_you"] = slide_for_you(inp, reserved)
+    pick = the_sentence(inp, reserved)
     sentence_day = None if pick is None or pick.line is None else pick.line.date
     hero = pick_hero(inp.photos, sentence_day)
     cover = pick_cover(inp.photos, hero)
     months = month_best(inp.photos)
-    reserved = Reserved()
-    built: dict[str, dict[str, Any] | None] = {}
     built["sentence"] = slide_sentence(inp, pick, hero)
     if pick is not None and built["sentence"] is not None:
         reserved.take(pick.text)
-    built["first_words"] = slide_first_words(inp, reserved)
-    built["for_you"] = slide_for_you(inp, reserved)
     built["you"] = slide_you(inp, reserved)
     built["reminders"] = slide_reminders(inp, reserved)
     built["months"] = slide_months(inp, months, reserved)
