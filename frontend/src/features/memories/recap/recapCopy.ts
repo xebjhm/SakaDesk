@@ -7,7 +7,7 @@
 import type { TFunction } from 'i18next';
 import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
 import type {
-    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
+    FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
     RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { dlen } from './slides/kit/text';
@@ -884,4 +884,91 @@ export function voiceMinutesWidth(shown: string, unit: string, size: number): nu
  */
 export function voiceMinutesSize(shown: string, unit: string): VoiceMinutesSize {
     return VOICE_MINUTES_SIZES.find((size) => voiceMinutesWidth(shown, unit, size) <= VOICE_MINUTES_COLUMN) ?? 60;
+}
+
+// ---------------------------------------------------------------------------------------------
+// letter (Ref §B.9)
+
+/** The letter's time on screen (spec §3), and the short notes' (Ref §E.8 as decided). */
+export const LETTER_MS = 14000;
+export const NOTES_MS = 8000;
+
+/** The registry's duration: 14 s to read a letter, the default 8 s for two or three notes. */
+export function letterDurationMs(data: LetterData): number {
+    return data.mode === 'letter' ? LETTER_MS : NOTES_MS;
+}
+
+/** A piece of a date numeral: a number (or an English date) at full size, or a small unit beside it. */
+export interface DatePart {
+    text: string;
+    small: boolean;
+}
+
+const SMALL = /<small>([^<]*)<\/small>/g;
+
+/** An interpolated string cut at its `<small>` tags (the tags hold the copy's own words only). */
+function smallParts(text: string): DatePart[] {
+    const parts: DatePart[] = [];
+    let last = 0;
+    for (const m of text.matchAll(SMALL)) {
+        const at = m.index ?? 0;
+        if (at > last) parts.push({ text: text.slice(last, at), small: false });
+        parts.push({ text: m[1], small: true });
+        last = at + m[0].length;
+    }
+    if (last < text.length) parts.push({ text: text.slice(last), small: false });
+    return parts;
+}
+
+/**
+ * The letter's day as its large numeral (`recap.letter.date`): zh / ja / yue the month and day
+ * with small 月 / 日, English the short month and the day (`Sep 15`), so it stays inside the
+ * 300 px column at 60. Null for a date that does not parse.
+ */
+export function letterDate(date: string, t: TFunction): DatePart[] | null {
+    const m = DAY.exec(date);
+    if (!m) return null;
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    return smallParts(t('recap.letter.date', {
+        month, day, date: new Date(Date.UTC(Number(m[1]), month - 1, day)),
+        formatParams: { date: { month: 'short', day: 'numeric', timeZone: 'UTC' } },
+    }));
+}
+
+/**
+ * The letter's title: the served `chars` (every character of the whole letter as she typed it,
+ * spaces and the nickname not counted). A count that is not a whole number above 0 takes the
+ * plain title (`bad_chars`); the frontend never recounts.
+ */
+export function letterTitleCopy(data: Extract<LetterData, { mode: 'letter' }>): CopyLine & { fallback: string | null } {
+    if (!Number.isInteger(data.chars) || data.chars <= 0) return { key: 'recap.letter.titlePlain', fallback: 'bad_chars' };
+    return { key: 'recap.letter.title', params: { count: data.chars }, fallback: null };
+}
+
+/**
+ * The polaroid's caption: the photo's own year and month (`recap.letter.polaroid`; the photo may
+ * come from another month than the letter), English naming the month. Null for a date that does
+ * not parse.
+ */
+export function letterPhotoMonth(date: string, t: TFunction): string | null {
+    const m = DAY.exec(date);
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    return t('recap.letter.polaroid', {
+        year, month, date: new Date(Date.UTC(year, month - 1, 1)),
+        formatParams: { date: { year: 'numeric', month: 'long', timeZone: 'UTC' } },
+    });
+}
+
+/** The backend serves two or three notes (`recap_slides_fan.NOTES` / `MIN_NOTES`). */
+export const MAX_NOTES = 3;
+const MIN_NOTES = 2;
+
+/** The notes in served order, at most three; more are capped (`bad_notes`), fewer than two drawn as served (`few_notes`). */
+export function letterNotes(data: Extract<LetterData, { mode: 'notes' }>): { notes: Extract<LetterData, { mode: 'notes' }>['notes']; fallback: string | null } {
+    const served = Array.isArray(data.notes) ? data.notes : [];
+    const fallback = served.length > MAX_NOTES ? 'bad_notes' : served.length < MIN_NOTES ? 'few_notes' : null;
+    return { notes: served.slice(0, MAX_NOTES), fallback };
 }

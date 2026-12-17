@@ -1451,6 +1451,19 @@
         "seconds": "{{ss}}秒"
       }
     },
+    "letter": {
+      "eyebrow": "第三章 ・ 一通の手紙",
+      "notesEyebrow": "第三章 ・ 短いことば",
+      "date": "{{month}}<small>月</small>{{day}}<small>日</small>",
+      "title": "<c>その日、{{count, number}}文字の</c><c>手紙が届きました。</c>",
+      "titlePlain": "<c>その日、</c><c>手紙が届きました。</c>",
+      "starred": "この手紙に<star></star>をつけました。",
+      "starLabel": "お気に入り",
+      "polaroid": "{{year}}年{{month}}月",
+      "notesTitle": "<c>あなたに宛てた、</c><c>短いことば。</c>",
+      "elided": "ここで手紙の一部が省略されています。",
+      "scrollLabel": "手紙（スクロールできます）"
+    },
     "stars": {
       "eyebrow": "第三章 ・ あなたの <star></star>",
       "title": "この一年、あなたが残した\n{{count, number}}の瞬間。",

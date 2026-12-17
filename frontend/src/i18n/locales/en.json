@@ -1514,6 +1514,20 @@
         "seconds_other": "{{count, number}} sec"
       }
     },
+    "letter": {
+      "eyebrow": "CHAPTER THREE · A LETTER",
+      "notesEyebrow": "CHAPTER THREE · A FEW LINES",
+      "date": "{{date, datetime}}",
+      "title": "<c>That day, she wrote</c> <c>a letter of {{count, number}} character.</c>",
+      "title_other": "<c>That day, she wrote</c> <c>a letter of {{count, number}} characters.</c>",
+      "titlePlain": "<c>That day,</c> <c>she wrote a letter.</c>",
+      "starred": "You gave this letter a <star></star>.",
+      "starLabel": "star",
+      "polaroid": "{{date, datetime}}",
+      "notesTitle": "<c>A few short lines,</c> <c>written to you.</c>",
+      "elided": "Part of the letter is left out here.",
+      "scrollLabel": "Her letter, scrollable"
+    },
     "stars": {
       "eyebrow": "CHAPTER THREE · YOUR <star></star>",
       "title": "This year, you kept\n{{count, number}} moment.",

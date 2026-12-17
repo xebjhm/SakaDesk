@@ -204,7 +204,9 @@ export interface VoiceData {
 }
 
 /**
- * `letter`: her longest letter. `text` may be shortened with （中略）; `highlights` are
+ * `letter`: her best-scored long message of the year (`recap_text._consider_letter`: a text of
+ * at least 150 characters, scored by its warmest sentences; not the longest). `text` may be
+ * shortened with （中略）; `highlights` are
  * `[start, end)` UTF-16 offsets into `text` as served (before the nickname is substituted);
  * `chars` counts the whole letter as she typed it. `notes`: short notes instead.
  */

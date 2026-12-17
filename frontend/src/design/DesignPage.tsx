@@ -189,6 +189,12 @@ const RecapStageSection: React.FC = () => {
                         </div>
                         {label('animate-recap-grow')}
                     </div>
+                    <div className="flex flex-col gap-2">
+                        <div className="flex h-16 w-28 items-center justify-center rounded-sm bg-recap-letter p-2">
+                            <span lang="ja" className="bg-recap-mark bg-no-repeat font-reading text-small font-semibold text-recap-letter-ink box-decoration-clone motion-safe:animate-recap-mark">ありがとう</span>
+                        </div>
+                        {label('animate-recap-mark')}
+                    </div>
                 </div>
             </div>
         </Section>

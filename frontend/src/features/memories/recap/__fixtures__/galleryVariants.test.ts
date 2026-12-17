@@ -3,6 +3,9 @@ import type { RecapSlideKey } from '../api';
 import { bubbleSize, formatCount, voiceMinutesSize, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
 import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
+import { fitLetter } from '../slides/kit/fitLetter';
+import { letterPieces } from '../slides/kit/letterPieces';
+import type { LetterData } from '../api';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
@@ -321,6 +324,66 @@ describe('gallery variants', () => {
         expect(full.pick.why).toBe('star');
         expect(full.night_count).toBeGreaterThan(0);
         expect(full.longest.seconds).toBeGreaterThanOrEqual(3600);
+    });
+
+    it('letter variants: each fit at its largest text, the marks, the cut, the photo, the notes', () => {
+        type L = Extract<LetterData, { mode: 'letter' }>;
+        type N = Extract<LetterData, { mode: 'notes' }>;
+        const data = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'letter') as L;
+        const notes = (name: keyof typeof GALLERY_VARIANTS) => (slideOf(GALLERY_VARIANTS[name](), 'letter') as N).notes;
+        const fits = [
+            ['v-letter-one-16', 1, 16, 1, 15], ['v-letter-one-15', 1, 15, 1, 14], ['v-letter-one-14', 1, 14, 2, 15],
+            ['v-letter-two-15', 2, 15, 2, 14], ['v-letter-two-14', 2, 14, 2, 13], ['v-letter-two-13', 2, 13, 'scroll', 14],
+        ] as const;
+        for (const [name, columns, size, nextColumns, nextSize] of fits) {
+            const text = data(name).text;
+            expect(fitLetter(text, NICK), name).toEqual({ columns, size });
+            // The largest that still takes it: one more character takes the next fit.
+            expect(fitLetter(`${text}🌸`, NICK), name).toEqual({ columns: nextColumns, size: nextSize });
+        }
+        expect(fitLetter(data('v-letter-scroll').text, NICK)).toEqual({ columns: 'scroll', size: 14 });
+        expect(fitLetter(data('v-letter-fullest').text, NICK)).toEqual({ columns: 2, size: 13 });
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-letter-') && !n.startsWith('v-letter-notes'))) {
+            const d = data(name);
+            // Every mark is drawable, and the count is the letter's own characters (no spaces, no nickname).
+            expect(letterPieces(d.text, d.highlights).fallbacks, name).toEqual([]);
+            if (name !== 'v-letter-elided') expect(d.chars, name).toBe(Array.from(d.text.replace(/%%%/g, '').replace(/\s/g, '')).length);
+            // A letter over the backend's fit limit has at most three paragraphs (else it would be cut with （中略）).
+            if (dlen(d.text, 'ゆきのん') > 520) expect(d.text.split(/\n\s*\n/).length, name).toBeLessThanOrEqual(3);
+        }
+        const marked = (name: keyof typeof GALLERY_VARIANTS) => {
+            const d = data(name);
+            return letterPieces(d.text, d.highlights).pieces.filter((p) => p.kind === 'mark').map((p) => p.text);
+        };
+        expect(data('v-letter-mark-start').highlights[0][0]).toBe(0);
+        expect(data('v-letter-mark-end').highlights[0][1]).toBe(data('v-letter-mark-end').text.length);
+        const [a, b] = data('v-letter-marks-adjacent').highlights;
+        expect(a[1]).toBe(b[0]);
+        expect(dlen(marked('v-letter-mark-wrapping')[0], NICK)).toBeGreaterThan(31);
+        expect(marked('v-letter-mark-nickname')[0]).toContain('%%%');
+        const astral = data('v-letter-mark-astral');
+        expect(astral.text.slice(0, astral.highlights[0][0])).toMatch(/[\u{10000}-\u{10FFFF}]/u);
+        expect(marked('v-letter-mark-astral')[0]).toMatch(/^春に不安で/);
+        expect(data('v-letter-elided').text).toContain('（中略）');
+        expect(data('v-letter-favorited').favorited).toBe(true);
+        expect(data('v-letter-not-favorited').favorited).toBe(false);
+        expect(data('v-letter-no-photo').photo).toBeNull();
+        expect(data('v-letter-photo-portrait').photo!.h!).toBeGreaterThan(data('v-letter-photo-portrait').photo!.w!);
+        expect(data('v-letter-photo-landscape').photo!.w!).toBeGreaterThan(data('v-letter-photo-landscape').photo!.h!);
+        expect(galleryNickname('v-letter-nickname-latin', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
+        expect(data('v-letter-nickname-latin').text).toContain('%%%');
+        expect(data('v-letter-fullest').favorited).toBe(true);
+        expect(notes('v-letter-notes-two')).toHaveLength(2);
+        expect(notes('v-letter-notes-three')).toHaveLength(3);
+        // The backend's widest note: 40 display columns with the nickname counted 4 (`heart.display_cols`).
+        for (const n of notes('v-letter-notes-longest')) expect(dlen(n.text, 'ゆきのん'), n.text).toBe(40);
+        expect(notes('v-letter-notes-nickname').some((n) => n.text.includes('%%%'))).toBe(true);
+        expect(galleryNickname('v-letter-notes-nickname', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-letter-notes'))) {
+            const list = notes(name);
+            expect(new Set(list.map((n) => n.date)).size, name).toBe(list.length);
+            for (const n of list) expect(dlen(n.text, 'ゆきのん'), n.text).toBeLessThanOrEqual(40);
+        }
     });
 
     it('a variant changes only the slide it is about (and the period its map counts)', () => {

@@ -24,6 +24,13 @@ const useFixedTime: () => number | null = import.meta.env.DEV
     : function useNoFixedTime() { return null; };
 
 /**
+ * The gallery's fixed time (`&at`) or null, for a slide whose motion is CSS animations rather
+ * than a clock (the letter): it draws its animations at that time, held. Always null in a
+ * production build.
+ */
+export const useSlideClockAt: () => number | null = useFixedTime;
+
+/**
  * Milliseconds the slide has played. `running` false holds the clock (paused, `still`, reduced
  * motion); true runs it from the time banked so far.
  */

@@ -22,10 +22,11 @@
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
 import type {
-    ForYouData, HerDayData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin,
+    ForYouData, HerDayData, LetterData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin,
     YouBubble, YouData,
 } from '../api';
 import { pictureFor } from '../gallery';
+import { fitLetter, type LetterFit } from '../slides/kit/fitLetter';
 import { recapCase, slideOf, withSlide } from './v7';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
@@ -332,6 +333,114 @@ function voice(patch: Partial<Omit<VoiceData, 'pick'>> & { pick?: Partial<VoiceD
 /** The pick as the reader's newest ★ voice (a different call from the longest). */
 const STAR_PICK: Partial<VoiceData['pick']> = { why: 'star', date: '2026-09-30', time: '21:45', seconds: 94, message_id: 3412 };
 
+// ---------------------------------------------------------------------------------------------
+// letter (Ref §B.9)
+
+type LetterMode = Extract<LetterData, { mode: 'letter' }>;
+
+/** The nickname the gallery draws with (`SlideGallery`): letters are fitted at its width. */
+const GALLERY_NICK = 'ゆき';
+
+/** Synthetic lines of a letter, one per line as she would write them; some name the fan. */
+const LETTER_LINES = [
+    '%%%へ。',
+    '今年も一年、本当にありがとう。',
+    '春に不安で眠れなかった夜も、%%%がくれた言葉を読み返していたよ。',
+    '夏はたくさん汗をかいて、たくさん笑った気がする🌻',
+    'ステージの袖でいつも、あの日のメッセージを思い出していました。',
+    '秋になってからは、好きな本を読む時間が少しずつ増えたの📚',
+    '新しいお店を見つけたら、つい%%%にも教えたくなっちゃう。',
+    '冬が近づいて、温かい飲み物がおいしい季節になったね☕',
+    'うまく言葉にできない日もあったけど、ここに書くと気持ちが軽くなるんだ。',
+    '%%%がいてくれたから、わたしは今日もがんばれています。',
+    'これからも、ゆっくりでいいから一緒に歩いていこうね。',
+    '寒くなるから、体調には気をつけてね🧣',
+    '来月はね、ちょっとだけうれしいお知らせがあるかも。',
+    '毎晩ここを開くのが、わたしの小さな楽しみになりました🌙',
+    'いつか直接ありがとうを言える日を楽しみにしているね。',
+    '今日の空はとってもきれいで、写真を撮りたくなったよ。',
+];
+
+/** Short closings that top a letter up to the last width its fit takes; 🌸 fills the last one or two. */
+const LETTER_CLOSINGS = ['これからもよろしくね。', 'またあしたね。', 'ありがとう。', 'またね。', '🌸'];
+
+/** The order fitLetter tries its outcomes in: a later rank needs more room. */
+const FIT_ORDER: readonly string[] = ['1-16', '1-15', '1-14', '2-15', '2-14', '2-13', 'scroll-14'];
+const fitRank = (fit: LetterFit) => FIT_ORDER.indexOf(`${fit.columns}-${fit.size}`);
+
+/** Her lines in at most three paragraphs (a longer letter the backend would shorten with （中略）). */
+function letterText(lines: readonly string[]): string {
+    const third = Math.ceil(lines.length / 3);
+    const paras = [lines.slice(0, third), lines.slice(third, 2 * third), lines.slice(2 * third)].filter((p) => p.length);
+    return paras.map((p) => p.join('\n')).join('\n\n');
+}
+
+/**
+ * The longest letter of synthetic lines that still takes `target` at the gallery's nickname: whole
+ * lines while they fit, then the closings, then 🌸 to the last width (one more 🌸 takes the next fit).
+ */
+export function letterAt(target: LetterFit): string {
+    const rank = fitRank(target);
+    const lines: string[] = [];
+    const fits = (candidate: string[]) => fitRank(fitLetter(letterText(candidate), GALLERY_NICK)) <= rank;
+    for (let i = 0; fits([...lines, LETTER_LINES[i % LETTER_LINES.length]]); i++) lines.push(LETTER_LINES[i % LETTER_LINES.length]);
+    for (const closing of LETTER_CLOSINGS) {
+        while (lines.length && fits([...lines.slice(0, -1), lines[lines.length - 1] + closing])) lines[lines.length - 1] += closing;
+    }
+    return letterText(lines);
+}
+
+/** The characters she typed: no whitespace, no placeholder (the backend's `own_chars`). */
+const ownChars = (text: string) => Array.from(text.replace(/%%%|％％％/g, '').replace(/\s/g, '')).length;
+
+/** `[start, end)` in UTF-16 code units of the first `phrase` in `text`. */
+function spanOf(text: string, phrase: string): [number, number] {
+    const at = text.indexOf(phrase);
+    if (at < 0) throw new Error(`no ${phrase} in the letter`);
+    return [at, at + phrase.length];
+}
+
+/** The base's letter with `text` (its count kept true) and `patch`. */
+function letter(text: string, patch: Partial<LetterMode> = {}): RecapPayload {
+    return withSlide(base(), 'letter', { text, chars: ownChars(text), highlights: [], ...patch });
+}
+
+/** A letter at the largest text of `target`, one line of hers marked. */
+function letterFit(target: LetterFit, patch: Partial<LetterMode> = {}): RecapPayload {
+    const text = letterAt(target);
+    return letter(text, { highlights: [spanOf(text, LETTER_LINES[9])], ...patch });
+}
+
+/** The base's letter photo with its own size (portrait 3 : 4, landscape 4 : 3). */
+function letterPhoto(shape: 'portrait' | 'landscape'): LetterMode['photo'] {
+    const photo = structuredClone((slideOf(base(), 'letter') as LetterMode).photo!);
+    return { ...photo, w: shape === 'landscape' ? 40 : 30, h: shape === 'landscape' ? 30 : 40 };
+}
+
+/** A short letter for the mark variants: nine of the lines in three paragraphs (one that wraps at 16). */
+const SHORT_LETTER = letterText([0, 1, 2, 8, 4, 5, 9, 10, 11].map((i) => LETTER_LINES[i]));
+
+/** Synthetic notes as the backend serves them: to the fan, at most 40 columns (the nickname counts 4). */
+const NOTES = [
+    { text: '%%%の言葉に、いつも救われてるよ🕊️', date: '2026-03-08' },
+    { text: 'あなたがいるから、毎日がんばれる🎈', date: '2026-06-21' },
+    { text: 'きみの笑顔を思い出すと、元気が出るんだ', date: '2026-11-02' },
+];
+/** Three notes at the 40 columns the backend allows (`recap_slides_fan.NOTE_COLS`). */
+const LONGEST_NOTES = [
+    { text: '%%%がいてくれたから、今年もここまで笑顔でがんばってこられたよ。ありがとうね', date: '2026-02-14' },
+    { text: 'あなたの言葉を読み返すたびに、明日もがんばろうって思えるの。いつもありがとうね。', date: '2026-07-07' },
+    { text: 'きみが応援してくれるから、苦手なこともちょっとずつ好きになれた気がするんだよね。', date: '2026-12-01' },
+];
+
+const notes = (list: ReadonlyArray<{ text: string; date: string }>): RecapPayload => {
+    const recap = base();
+    const slide = recap.slides.find((s) => s.key === 'letter')!;
+    // The whole data is replaced: a notes slide carries none of the letter's fields.
+    slide.data = { mode: 'notes', notes: structuredClone([...list]) } satisfies LetterData;
+    return recap;
+};
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -539,6 +648,50 @@ export const GALLERY_VARIANTS = {
         longest: { date: '2026-09-30', time: '23:58', seconds: 7325 },
         pick: { ...STAR_PICK, seconds: 7325 },
     }),
+    // Ref §B.9: each fit outcome and size at the longest letter that still takes it (one more 🌸
+    // takes the next), and one past two columns (it scrolls); a mark at the very start and the very
+    // end, two adjacent, one wrapping over lines, one holding the nickname, one after an emoji
+    // outside the BMP; the backend's （中略）; favourited and not; no photo, a portrait and a
+    // landscape photo; a long Latin nickname; the fullest. Notes: two and three, the longest the
+    // backend serves (40 columns each), the nickname in a note (a long one).
+    'v-letter-one-16': () => letterFit({ columns: 1, size: 16 }),
+    'v-letter-one-15': () => letterFit({ columns: 1, size: 15 }),
+    'v-letter-one-14': () => letterFit({ columns: 1, size: 14 }),
+    'v-letter-two-15': () => letterFit({ columns: 2, size: 15 }),
+    'v-letter-two-14': () => letterFit({ columns: 2, size: 14 }),
+    'v-letter-two-13': () => letterFit({ columns: 2, size: 13 }),
+    'v-letter-scroll': () => {
+        const text = `${letterAt({ columns: 2, size: 13 })}\n${LETTER_LINES.slice(2, 8).join('\n')}`;
+        return letter(text, { highlights: [spanOf(text, LETTER_LINES[9])] });
+    },
+    'v-letter-mark-start': () => {
+        const text = SHORT_LETTER.slice(LETTER_LINES[0].length + 1);
+        return letter(text, { highlights: [[0, LETTER_LINES[1].length]] });
+    },
+    'v-letter-mark-end': () => letter(SHORT_LETTER, { highlights: [[SHORT_LETTER.length - LETTER_LINES[11].length, SHORT_LETTER.length]] }),
+    'v-letter-marks-adjacent': () => {
+        const text = SHORT_LETTER.replace(`${LETTER_LINES[9]}\n`, LETTER_LINES[9]);
+        const first = spanOf(text, LETTER_LINES[9]);
+        return letter(text, { highlights: [first, [first[1], first[1] + LETTER_LINES[10].length]] });
+    },
+    'v-letter-mark-wrapping': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[8])] }),
+    'v-letter-mark-nickname': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[2])] }),
+    'v-letter-mark-astral': () => {
+        const text = SHORT_LETTER.replace('%%%へ。', '%%%へ🌸🫶');
+        return letter(text, { highlights: [spanOf(text, LETTER_LINES[2])] });
+    },
+    'v-letter-elided': () => withSlide(base(), 'letter', structuredClone(slideOf(recapCase('shift_resubscribed'), 'letter'))),
+    'v-letter-favorited': () => withSlide(base(), 'letter', { favorited: true }),
+    'v-letter-not-favorited': () => withSlide(base(), 'letter', { favorited: false }),
+    'v-letter-no-photo': () => withSlide(base(), 'letter', { photo: null }),
+    'v-letter-photo-portrait': () => withSlide(base(), 'letter', { photo: letterPhoto('portrait') }),
+    'v-letter-photo-landscape': () => withSlide(base(), 'letter', { photo: letterPhoto('landscape') }),
+    'v-letter-nickname-latin': () => letter(SHORT_LETTER, { highlights: [spanOf(SHORT_LETTER, LETTER_LINES[2])], favorited: true }),
+    'v-letter-fullest': () => letterFit({ columns: 2, size: 13 }, { favorited: true, photo: letterPhoto('portrait') }),
+    'v-letter-notes-two': () => notes(NOTES.slice(0, 2)),
+    'v-letter-notes-three': () => notes(NOTES),
+    'v-letter-notes-longest': () => notes(LONGEST_NOTES),
+    'v-letter-notes-nickname': () => notes([NOTES[0], LONGEST_NOTES[0], NOTES[2]]),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
@@ -550,6 +703,8 @@ export const GALLERY_VARIANT_NICKNAMES: Partial<Record<GalleryVariantName, strin
     'v-for-you-nickname': 'Alexandria Rose',
     'v-for-you-nickname-clamped': 'Alexandria Rose',
     'v-stars-nickname': 'Alexandria Rose',
+    'v-letter-nickname-latin': 'Alexandria Rose',
+    'v-letter-notes-nickname': 'Alexandria Rose',
 };
 
 /** The nickname a gallery case is drawn with: its own when it names one, else `fallback`. */

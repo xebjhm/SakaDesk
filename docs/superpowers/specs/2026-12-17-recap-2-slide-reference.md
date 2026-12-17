@@ -877,6 +877,43 @@ margin-bottom 6, `md(date)`. `.h` margin-top 22. Data `{mode:'notes', notes[{tex
 Duration: default 8 s (spec gives 14 s to `letter` as a key — recommend 14 s for the letter mode
 only, 8 s for notes; §E).
 
+7. **As built (R2 Task 11).**
+   - **Offsets.** `highlights` are **UTF-16 code units** into the served text before the nickname
+     is substituted (`recap_slides_base.utf16_spans`), not code points as §4 above says; the
+     contract fixture `shift_resubscribed` (an emoji outside the BMP before the mark) reads right
+     only in UTF-16. `kit/letterPieces.ts` cuts the text into her words, her marked words and the
+     backend's （中略）; a range that is not whole numbers in bounds, empty, reversed, inside a
+     surrogate pair or a placeholder, over （中略） or overlapping an earlier one is dropped and
+     logged (`data_fallback` `bad_highlight` / `highlight_split` / `highlight_elided` /
+     `highlight_overlap`), the text drawn whole.
+   - **Strings** (owner rule: only what the backend guarantees). The letter is the best-scored long
+     message, not the longest: nothing says "longest". `真心話` interprets, so the eyebrow is
+     `第三章 ・ 一封信` (letter) / `第三章 ・ 短短幾句` (notes), in the default eyebrow colour (no
+     sepia text token exists). `她不寫長信` is not guaranteed (notes mode also follows when long
+     messages scored under the bar or were lists / Q&A), so the notes title is
+     `<c>這幾句短短的話，</c><c>是對你說的。</c>` (every note matches `ADDR_YOU`: the fan's name or
+     a second-person form), at 30. The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
+     的信。</c>` with the served `chars` (the whole letter, nickname and spaces not counted);
+     `titlePlain` without a number when `chars` is not a whole number above 0 (`bad_chars`).
+     The date is a large numeral with small units (`recap.letter.date`, `<small>`), the polaroid
+     caption the photo's own month (`recap.letter.polaroid`). （中略） is muted, never marked, and
+     read as `recap.letter.elided`.
+   - **Layout.** Sizes are the `fitLetter` ladder (`text-stage-16/15/14` one column, `15/14/13` two
+     columns); a letter past two columns at 13 **scrolls** in one column at 14. A fitted sheet hugs
+     its text (at least 420 high); a scrolling one takes the whole height with a chevron while more
+     follows. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each line gets
+     its band; the nickname never splits.
+   - **Scrolling letter** (the second focus exception): `role="region"` named
+     `recap.letter.scrollLabel`, `tabIndex 0`, `pointer-events-auto`, visible focus ring. The wheel
+     scrolls it under the pointer; ↑ ↓ Page Up / Down Home End and Space scroll it when focused —
+     the player leaves Space to an element inside `[data-recap-scroll]` as it does to a button.
+     ← / → still step (they do not scroll a column). It never scrolls by itself.
+   - **Motion.** Sheet `animate-reveal`; marks `animate-recap-mark` (new keyframe, background-size
+     0 → 100 %, 900 ms standard ease) from 1 s, 400 ms apart; polaroid `animate-fan-in` at 2.2 s on
+     an inner box (tilt on the outer). Notes reveal 160 ms apart. Paused holds them; still and
+     reduced motion draw the final state; the gallery's `&at` holds them at that time
+     (`useSlideClockAt`). Duration 14 s letter, 8 s notes (`letterDurationMs`).
+
 ### B.10 stars (`f9`, `.favs.warm`)
 1. **Composition.** `.l` left 72, top 118, width 420. `.fgrid` left 520, right 56, top 70, bottom
    56; 3 columns, rows `1fr`, gap 16. Tile: paper, padding 8, shadow `0 1px 2px rgba(0,0,0,.08),

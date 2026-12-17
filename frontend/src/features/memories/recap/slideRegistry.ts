@@ -1,10 +1,12 @@
 import type React from 'react';
 import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './api';
+import { letterDurationMs } from './recapCopy';
 import type { SlideProps } from './slides/common';
 import { Cover } from './slides/Cover';
 import { FirstWords } from './slides/FirstWords';
 import { ForYou } from './slides/ForYou';
 import { HerDay } from './slides/HerDay';
+import { Letter } from './slides/Letter';
 import { Months } from './slides/Months';
 import { monthsDurationMs } from './slides/kit/monthsClock';
 import { Reminders } from './slides/Reminders';
@@ -99,5 +101,7 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     for_you: { component: ForYou },
     // Eight seconds unless the reader answers the call; then it waits for the audio (onHoldForMedia).
     voice: { component: Voice, dark: true },
+    // Fourteen seconds to read a letter; the default eight for two or three short notes.
+    letter: { component: Letter, durationMs: letterDurationMs },
     stars: { component: Stars },
 };

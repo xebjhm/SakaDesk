@@ -12,9 +12,10 @@ import {
     starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextClamp, starTextColumns, starTextStep, STARS_TOTAL_COLUMN, STAR_TEXT_ROOM,
     voiceDuration, voiceFallbacks, voiceHintCopy, voiceLongestCopy, voiceMediaUrl, voiceMinutesSize, voiceMinutesWidth, voiceNightCopy,
     voiceStatusCopy, voiceTitleCopy, VOICE_MINUTES_COLUMN, VOICE_NIGHT_FROM, VOICE_NIGHT_TO,
+    letterDate, letterDurationMs, letterNotes, letterPhotoMonth, letterTitleCopy, LETTER_MS, MAX_NOTES, NOTES_MS,
 } from './recapCopy';
 import type {
-    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
+    FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapPeriod, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { recapCase, slideOf } from './__fixtures__/v7';
 
@@ -767,5 +768,61 @@ describe('voiceMinutesSize', () => {
 
     it('measures the numeral as grouped, plus the gap and the unit at 30', () => {
         expect(voiceMinutesWidth('1,240', '分鐘', 100)).toBeCloseTo(100 * (4 * 0.55 + 0.3) + 14 + 2 * 30);
+    });
+});
+
+describe('letter copy', () => {
+    type Letter = Extract<LetterData, { mode: 'letter' }>;
+    type Notes = Extract<LetterData, { mode: 'notes' }>;
+    const letter = (): Letter => slideOf(recapCase('full_final'), 'letter') as Letter;
+    const notes = (): Notes => slideOf(recapCase('notes_mode'), 'letter') as Notes;
+
+    it('plays a letter for 14 s and notes for 8 s', () => {
+        expect(LETTER_MS).toBe(14000);
+        expect(NOTES_MS).toBe(8000);
+        expect(letterDurationMs(letter())).toBe(14000);
+        expect(letterDurationMs(notes())).toBe(8000);
+    });
+
+    it.each([
+        ['zh-TW', '9月15日', [false, true, false, true]],
+        ['ja', '9月15日', [false, true, false, true]],
+        ['zh-CN', '9月15日', [false, true, false, true]],
+        ['yue', '9月15日', [false, true, false, true]],
+        ['en', 'Sep 15', [false]],
+    ] as const)('names the letter\'s day in %s with its units small', (lng, joined, smalls) => {
+        const parts = letterDate('2026-09-15', tOf(lng))!;
+        expect(parts.map((p) => p.text).join('')).toBe(joined);
+        expect(parts.map((p) => p.small)).toEqual(smalls);
+    });
+
+    it('draws no day for a date that does not parse', () => {
+        expect(letterDate('2026-9-15', tOf('zh-TW'))).toBeNull();
+        expect(letterDate('', tOf('en'))).toBeNull();
+    });
+
+    it('states the served character count, or a plain title for a count that cannot be shown', () => {
+        expect(letterTitleCopy(letter())).toEqual({ key: 'recap.letter.title', params: { count: 164 }, fallback: null });
+        expect(letterTitleCopy({ ...letter(), chars: 0 })).toEqual({ key: 'recap.letter.titlePlain', fallback: 'bad_chars' });
+        expect(letterTitleCopy({ ...letter(), chars: 12.5 })).toEqual({ key: 'recap.letter.titlePlain', fallback: 'bad_chars' });
+    });
+
+    it.each([
+        ['zh-TW', '2026 ・ 10 月'], ['zh-CN', '2026 ・ 10 月'], ['yue', '2026 ・ 10 月'], ['ja', '2026年10月'], ['en', 'October 2026'],
+    ] as const)('captions the polaroid with the photo\'s own month in %s', (lng, caption) => {
+        expect(letterPhotoMonth('2026-10-14', tOf(lng))).toBe(caption);
+    });
+
+    it('leaves the polaroid uncaptioned for a photo date that does not parse', () => {
+        expect(letterPhotoMonth('soon', tOf('zh-TW'))).toBeNull();
+    });
+
+    it('draws the served notes, at most three, and names what it could not draw as served', () => {
+        expect(letterNotes(notes())).toEqual({ notes: notes().notes, fallback: null });
+        const four = [...notes().notes, ...notes().notes];
+        expect(MAX_NOTES).toBe(3);
+        expect(letterNotes({ ...notes(), notes: four })).toEqual({ notes: four.slice(0, 3), fallback: 'bad_notes' });
+        expect(letterNotes({ ...notes(), notes: notes().notes.slice(0, 1) })).toEqual({ notes: notes().notes.slice(0, 1), fallback: 'few_notes' });
+        expect(letterNotes({ ...notes(), notes: [] })).toEqual({ notes: [], fallback: 'few_notes' });
     });
 });
