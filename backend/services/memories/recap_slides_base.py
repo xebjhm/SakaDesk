@@ -23,7 +23,7 @@ from backend.services.memories import heart
 from backend.services.memories.facts import Fact
 from backend.services.memories.people import media_url_of
 from backend.services.memories.recap_period import Period
-from backend.services.memories.recap_photos import HER, Photo
+from backend.services.memories.recap_photos import Photo, Video
 from backend.services.memories.recap_text import Line, YearText
 
 logger = structlog.get_logger(__name__)
@@ -53,6 +53,7 @@ class SlideInputs:
     birthday: date | None  # her birthday in ``year`` (None when unknown)
     quiet_days: frozenset[date]  # collective quiet days of the service
     nickname_messages: int
+    videos: tuple[Video, ...] = ()  # ★ videos of the period with a §6.4 verdict
 
     @cached_property
     def photo_by_key(self) -> dict[Key, Photo]:
@@ -215,14 +216,24 @@ def month_range(period: Period) -> range:
 def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
     """The ``Photo`` object of spec §9.
 
-    ``face`` is her box, else the main face box, else ``None``; ``is_her`` is
-    ``None`` without face info or a known identity, else ``her >= HER``.
-    ``w`` / ``h`` are ``None`` when the file was unreadable.
+    ``face`` is her box, else the main counted face's box, in fractions of
+    ``w`` / ``h`` (four decimals); ``None`` without a box or a size.
+    ``is_her`` is ``None`` without face info or a known identity, else
+    ``her >= her_min`` of the identity mode. ``w`` / ``h`` are ``None`` when
+    the file was unreadable.
     """
     f = p.faces
     box = None
     if f is not None:
         box = f.her_box or (f.main_box if f.count >= 1 else None)
+    face = None
+    if box is not None and p.w and p.h:
+        face = {
+            "x": round(box[0] / p.w, 4),
+            "y": round(box[1] / p.h, 4),
+            "w": round(box[2] / p.w, 4),
+            "h": round(box[3] / p.h, 4),
+        }
     return {
         "message_id": p.key[1],
         "member_path": inp.paths[p.key[0]],
@@ -230,10 +241,8 @@ def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
         "date": p.date.isoformat(),
         "w": p.w,
         "h": p.h,
-        "face": None
-        if box is None
-        else {"x": box[0], "y": box[1], "w": box[2], "h": box[3]},
-        "is_her": None if f is None or f.her is None else f.her >= HER,
+        "face": face,
+        "is_her": None if f is None or f.her is None else f.her >= f.her_min,
         "favorited": p.favorited,
     }
 

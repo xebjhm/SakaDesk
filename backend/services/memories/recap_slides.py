@@ -43,6 +43,7 @@ from backend.services.memories.recap_photos import (
     pick_cover,
     pick_hero,
     poster_photos,
+    text_overlap,
 )
 from backend.services.memories.recap_slides_base import (
     Item,
@@ -182,7 +183,7 @@ def build_slides(
     built["for_you"] = slide_for_you(inp, reserved)
     pick = the_sentence(inp, reserved)
     sentence_day = None if pick is None or pick.line is None else pick.line.date
-    hero = pick_hero(inp.photos, sentence_day)
+    hero = pick_hero(inp.photos, sentence_day, text_overlap=text_overlap)
     cover = pick_cover(inp.photos, hero)
     months = month_best(inp.photos)
     built["sentence"] = slide_sentence(inp, pick, hero)

@@ -8,6 +8,18 @@ cannot. Face data (``Photo.faces``) is optional; without it a photo is scored on
 Tie-break for every pick and every ordering in this module (``_rank``): the
 higher score first, then the newer ``ts``, then the higher ``key``
 (``(member_dir, id)`` compared as a tuple).
+
+Brightness floor: a photo whose stored luma says near-black (mean below
+``LUMA_MEAN_MIN``) or near-blank (standard deviation below ``LUMA_STD_MIN``)
+is *dim* and is never picked while a candidate that is not dim exists
+(``lit``); a photo without a store row is never dim.
+
+Text overlap: ``text_overlap`` is the share of her face the closing
+sentence would cover when the hero fills the 1280 x 800 stage (the
+frontend's ``w >= 1.15 h``), on the better of the two text sides.
+
+Video pick: ``pick_video`` takes the best candidate whose §6.4 score is at
+least ``VIDEO_MIN_SCORE``.
 """
 
 from collections import defaultdict
@@ -27,6 +39,15 @@ Box = tuple[float, float, float, float]  # x, y, w, h in image pixels
 HER = 0.30
 HER_SURE = 0.45
 POOL_MIN_HER = 6
+
+LUMA_MEAN_MIN = 40.0  # 0–255 on the detection image: below is near-black (a night sky)
+LUMA_STD_MIN = 18.0  # below is near-blank (a plain wall, a flat graphic)
+VIDEO_MIN_SCORE = 0.3
+STAGE_W, STAGE_H = 1280, 800
+TEXT_SIDES = ((0.34, (0.64, 1.0)), (0.66, (0.0, 0.36)))  # (face aim, text zone)
+FACE_HALF = 0.68  # half extent of the face band, as a share of the face width
+SIDE_MARGIN = 0.05  # the second side must be this much better to win
+HERO_FILL_RATIO = 1.15  # the closing slide fills the stage from w >= 1.15 h
 
 _PHOTO_SCORE_CAP = 400
 _POOL_BEST_PER_MONTH = 10
@@ -85,12 +106,27 @@ def _is_her(p: Photo) -> bool:
     return f is not None and f.her is not None and f.her >= f.her_min
 
 
-def _is_landscape(p: Photo) -> bool:
-    return p.w is not None and p.h is not None and p.w > p.h
-
-
 def _is_portrait(p: Photo) -> bool:
     return p.w is not None and p.h is not None and p.h > p.w
+
+
+def _fills_stage(p: Photo) -> bool:
+    """True when the closing slide draws ``p`` full-stage: ``w >= HERO_FILL_RATIO * h``."""
+    return p.w is not None and p.h is not None and p.w >= HERO_FILL_RATIO * p.h
+
+
+def is_dim(p: Photo) -> bool:
+    """Near-black or near-blank by the stored luma; ``False`` when unknown."""
+    f = p.faces
+    if f is None or f.luma_mean is None or f.luma_std is None:
+        return False
+    return f.luma_mean < LUMA_MEAN_MIN or f.luma_std < LUMA_STD_MIN
+
+
+def lit(photos: Sequence[Photo]) -> list[Photo]:
+    """``photos`` without the dim ones, unless every one is dim (then all of them)."""
+    keep = [p for p in photos if not is_dim(p)]
+    return keep if keep else list(photos)
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
@@ -153,9 +189,12 @@ def base_score(p: Photo) -> float:
 
 
 def pick_pool(photos: Sequence[Photo]) -> list[Photo]:
-    """The "her" photos when at least ``POOL_MIN_HER`` exist, otherwise all."""
+    """The bright "her" photos when at least ``POOL_MIN_HER`` "her" photos exist, else ``lit(photos)``."""
     mine = [p for p in photos if _is_her(p)]
-    return mine if len(mine) >= POOL_MIN_HER else list(photos)
+    bright = [p for p in mine if not is_dim(p)]
+    if len(mine) >= POOL_MIN_HER and bright:
+        return bright
+    return lit(photos)
 
 
 def nearness(p: Photo, day: date | None) -> float:
@@ -171,9 +210,9 @@ def _hero_score(
     sentence_day: date | None,
     text_overlap: Callable[[Photo], float] | None,
 ) -> float:
-    """Hero score: base + nearness (+ 1.5 - 10 * overlap when landscape)."""
+    """Hero score: base + nearness (+ 1.5 - 10 * overlap when it fills the stage)."""
     s = base_score(p) + nearness(p, sentence_day)
-    if _is_landscape(p):
+    if _fills_stage(p):
         s += 1.5 - 10 * (text_overlap(p) if text_overlap else 0.0)
     return s
 
@@ -212,13 +251,13 @@ def pick_cover(photos: Sequence[Photo], hero: Photo | None) -> Photo | None:
 
 
 def month_best(photos: Sequence[Photo]) -> dict[int, Photo]:
-    """Per month of ``Photo.date`` the best base; "her" photos first when any."""
+    """Per month of ``Photo.date`` the best base: bright "her" photos, else ``lit`` of all."""
     by_month: dict[int, list[Photo]] = defaultdict(list)
     for p in photos:
         by_month[p.date.month].append(p)
     out: dict[int, Photo] = {}
     for month, items in by_month.items():
-        candidates = [p for p in items if _is_her(p)] or items
+        candidates = [p for p in items if _is_her(p) and not is_dim(p)] or lit(items)
         out[month] = max(candidates, key=lambda p: _rank(p, base_score(p)))
     return out
 
@@ -283,3 +322,56 @@ def face_pool(photos: Sequence[Photo]) -> list[Photo]:
         for p in (*best, *rest):
             chosen.setdefault(p.key, p)
     return sorted(chosen.values(), key=lambda p: (p.ts, p.key))
+
+
+def _face_x(w: int, cx: float, s: float, aim: float) -> float:
+    """Centre of the face on the stage (0..1) when aimed at ``aim`` and clamped to the photo."""
+    over = w * s - STAGE_W
+    off = min(max(cx * s - aim * STAGE_W, 0.0), over)
+    return (cx * s - off) / STAGE_W
+
+
+def text_overlap(p: Photo) -> float:
+    """§6.3 hero: the share of her face (her box, else the main face) under the sentence.
+
+    The hero is cover-fitted to the 1280 x 800 stage with the face aimed at
+    34 % (text on the right, zone 64-100 %) or at 66 % (text on the left,
+    zone 0-36 %). The face band is ``FACE_HALF`` x its width on each side
+    of its centre. The right side is kept unless the left one overlaps at
+    least ``SIDE_MARGIN`` less. 0 without face data or size.
+    """
+    f = p.faces
+    if f is None or f.count < 1 or not p.w or not p.h:
+        return 0.0
+    box = f.her_box or f.main_box
+    cx = box[0] + box[2] / 2
+    s = max(STAGE_W / p.w, STAGE_H / p.h)
+    half = box[2] * s / STAGE_W * FACE_HALF
+    best: float | None = None
+    for aim, (z0, z1) in TEXT_SIDES:
+        c = _face_x(p.w, cx, s, aim)
+        a, b = c - half, c + half
+        ov = max(0.0, min(b, z1) - max(a, z0)) / max(b - a, 1e-6)
+        if best is None or ov < best - SIDE_MARGIN:
+            best = ov
+    return best if best is not None else 0.0
+
+
+@dataclass(frozen=True)
+class Video:
+    """A ★ video of the period with its §6.4 verdict (``focus`` in fractions of the frame)."""
+
+    key: Key
+    date: date
+    ts: datetime
+    media_file: str
+    score: float
+    start: float
+    end: float
+    focus: tuple[float, float]
+
+
+def pick_video(videos: Sequence[Video]) -> Video | None:
+    """§6.4: the best video scoring at least ``VIDEO_MIN_SCORE`` (ties: newer, higher key)."""
+    ok = [v for v in videos if v.score >= VIDEO_MIN_SCORE]
+    return max(ok, key=lambda v: (v.score, v.ts, v.key), default=None)

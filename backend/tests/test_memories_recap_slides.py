@@ -15,10 +15,11 @@ from structlog.testing import capture_logs
 
 from backend.services.memories import heart
 from backend.services.memories import recap_slides as rs
+from backend.services.memories import recap_slides_fan as rsf
 from backend.services.memories.facts import Fact
 from backend.services.memories.lexicon import GREETING_BITS
 from backend.services.memories.recap_period import Period
-from backend.services.memories.recap_photos import FaceInfo, Photo
+from backend.services.memories.recap_photos import FaceInfo, Photo, Video
 from backend.services.memories.recap_text import (
     Letter,
     Line,
@@ -215,7 +216,7 @@ def test_photo_json_with_size_and_her_box() -> None:
         "date": "2026-03-04",
         "w": 1200,
         "h": 800,
-        "face": {"x": 10.0, "y": 20.0, "w": 30.0, "h": 40.0},
+        "face": {"x": 0.0083, "y": 0.025, "w": 0.025, "h": 0.05},
         "is_her": True,
         "favorited": True,
     }
@@ -226,7 +227,7 @@ def test_photo_json_main_box_and_unknown_or_other_identity() -> None:
     other = FaceInfo(1, (1.0, 2.0, 3.0, 4.0), 0.9, True, 0.1, None)
     a = rs.photo_json(inputs(), pic(1, date(2026, 3, 4), faces=unknown))
     b = rs.photo_json(inputs(), pic(1, date(2026, 3, 4), faces=other))
-    assert a["face"] == {"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}
+    assert a["face"] == {"x": 0.0008, "y": 0.0025, "w": 0.0025, "h": 0.005}
     assert a["is_her"] is None
     assert b["is_her"] is False
     none = FaceInfo(0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None)
@@ -2016,7 +2017,9 @@ def test_a_cover_without_a_photo_and_placeholder_scores_are_not_logged() -> None
     crumbs = _events(logs, "recap.select")
     assert [(e["slide"], e["rule"]) for e in crumbs] == [
         ("cover", "no_photo"),
+        ("cover_video", "none"),
         ("cover", "cover"),
+        ("cover_video", "none"),
     ]
     assert all("score" not in e for e in crumbs)
 
@@ -2391,3 +2394,65 @@ def test_a_bubble_form_is_found_with_the_pronoun_patterns() -> None:
     assert fan._form_of("そんな君に会いたい", forms) == "きみ"
     assert fan._form_of("あなたに会いたい", forms) == "あなた"
     assert fan._form_of("%%%さん、おはよう", ["%%%さん"]) == "%%%さん"
+
+
+def test_photo_json_face_needs_a_size_and_follows_the_mode() -> None:
+    raw = FaceInfo(
+        1, (10.0, 20.0, 30.0, 40.0), 0.9, True, 0.5, None, her_min=0.60, her_sure=None
+    )
+    j = rs.photo_json(inputs(), pic(5, date(2026, 3, 4), w=None, h=None, faces=raw))
+    assert j["face"] is None and j["is_her"] is False
+
+
+def test_cover_plays_the_best_video() -> None:
+    v = Video(
+        (MEMBER, 70),
+        date(2026, 5, 1),
+        datetime(2026, 5, 1, 3, tzinfo=timezone.utc),
+        "m/v70.mp4",
+        0.62,
+        1.5,
+        6.0,
+        (0.4, 0.3),
+    )
+    low = replace(v, key=(MEMBER, 71), score=0.2)
+    inp = replace(inputs(), videos=(v, low))
+    with capture_logs() as logs:
+        data = rs.slide_cover(inp, None, {})
+    assert data["video"] == {
+        "media_url": MEDIA + "m/v70.mp4",
+        "start": 1.5,
+        "end": 6.0,
+        "focus": {"x": 0.4, "y": 0.3},
+    }
+    assert {
+        "event": "recap.select",
+        "slide": "cover_video",
+        "rule": "video",
+        "score": 0.62,
+        "message_id": 70,
+        "log_level": "info",
+    } in logs
+    only_low = replace(inputs(), videos=(low,))
+    with capture_logs() as logs:
+        assert rs.slide_cover(only_low, None, {})["video"] is None
+    assert any(
+        e["slide"] == "cover_video" and e["rule"] == "none"
+        for e in logs
+        if e["event"] == "recap.select"
+    )
+
+
+def test_letter_photo_skips_a_dim_neighbour() -> None:
+    dark = pic(
+        1,
+        date(2026, 9, 15),
+        faces=FaceInfo(
+            0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None, luma_mean=8.0, luma_std=3.0
+        ),
+    )
+    ok = pic(2, date(2026, 9, 20))
+    photo_, rule = rsf._letter_photo(
+        inputs(photos=[dark, ok]), date(2026, 9, 15), None, {}, None
+    )
+    assert photo_ == ok and rule == "near"

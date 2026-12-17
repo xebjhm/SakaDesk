@@ -20,7 +20,7 @@ import structlog
 
 from backend.services.memories import heart
 from backend.services.memories import recap_lexicon as rl
-from backend.services.memories.recap_photos import Photo, base_score, nearness
+from backend.services.memories.recap_photos import Photo, base_score, lit, nearness
 from backend.services.memories.recap_slides_base import (
     Reserved,
     SlideInputs,
@@ -386,7 +386,8 @@ def _letter_photo(
 ) -> tuple[Photo | None, str]:
     """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
 
-    Among those with a counted face when any has one, else all of them, by
+    Dim photos (near-black or near-blank) are dropped first unless every one
+    is dim. Among those with a counted face when any has one, else all of them, by
     ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
     Else that month's best, else the cover; never the hero, so possibly
     ``None``. Returns the photo and the rule that supplied it: ``near_face``,
@@ -396,11 +397,13 @@ def _letter_photo(
     def free(p: Photo | None) -> bool:
         return p is not None and (hero is None or p.key != hero.key)
 
-    near = [
-        p
-        for p in inp.photos
-        if abs((p.date - day).days) <= LETTER_PHOTO_DAYS and free(p)
-    ]
+    near = lit(
+        [
+            p
+            for p in inp.photos
+            if abs((p.date - day).days) <= LETTER_PHOTO_DAYS and free(p)
+        ]
+    )
     faced = [p for p in near if p.faces is not None and p.faces.count >= 1]
     if near:
         best = max(
