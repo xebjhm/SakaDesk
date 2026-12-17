@@ -334,7 +334,9 @@ describe('RecapPlayer', () => {
         expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_held', index: 0, key: 'voice' })]);
         fireEvent.keyDown(window, { key: ' ' });
         expect(current()).toBe('sentence');
-        expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'step', index: 1, reason: 'media' })]);
+        const mediaSteps = playLogs().filter(([, f]) => f?.phase === 'step' && f?.reason === 'media');
+        expect(mediaSteps).toHaveLength(1);
+        expect(mediaSteps[0]).toEqual(['recap_play', expect.objectContaining({ phase: 'step', index: 1, reason: 'media' })]);
     });
 
     it('a held media end is dropped by a manual step', () => {

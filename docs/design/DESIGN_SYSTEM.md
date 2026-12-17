@@ -1175,8 +1175,7 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `sepiaClass`), and between them an arrow over the time apart (「1 年 8 天」, `font-display
   text-small text-secondary`, never 0; the voice row adds 「長了 N 秒」 in `text-caption`), under a panel header with the serif title and, on the right (wrapping below when narrow), a
   `text-small text-secondary` subtitle with the whole span. A side opens her day (`MemberDayDialog`). No motion beyond the
-  shared lift on hover (`motion-reduce:` none). `ThenNowPair` (stacked cards, the older one in
-  full sepia, a shared keyword as a `<mark>`) has no caller since the recap 1.0 slides were removed.
+  shared lift on hover (`motion-reduce:` none).
 - **歷年同一天** (`features/memories/day/YearLanes.tsx`, `yearLanesLayout.ts`): the day view's third mode
   `Pill`. A sticky `w-12` hour axis (`text-caption tabular-nums text-muted`; `z-30`, above the `z-20` year headers, its top cell sticky too so the corner stays fixed both ways) beside one `w-56` column
   per year (a sticky serif year over its date with the weekday and its message count), each a `bg-sunken` lane holding the
