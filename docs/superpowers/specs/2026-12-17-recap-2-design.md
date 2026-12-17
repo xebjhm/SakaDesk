@@ -195,7 +195,7 @@ The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading
 - A row per month from the period's first month to December (to the last month when ended), 31 cells. Cell states: four intensity levels (quartiles of her daily counts; a count at a cut is drawn at the lower level, so the darkest level holds only the days above the top cut), ★ day, no message, **not subscribed** (hatched), before the period, not yet, pinned.
 - Footnote: "of {days_subscribed} days, {days_with_messages} had a message from her · {n} messages".
 - Pins, collected in this order and then shown in date order, at most five: the day she wrote most (with the day's best line); her birthday if she posted (Feb 29 is pinned on Feb 28 in a common year); the letter's day; the latest message of the year (0:30–4:59; its quote joins her lines with a space); a collective quiet day on which she too sent nothing and that is not a not-subscribed day; then, if fewer than four and she sent that many, the day of her 1,000th message; if fewer than three, the first message.
-- **Collective quiet day**: only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, mentions a disaster word (地震, 台風, 豪雨, 被災…). The day is pinned when it counts for at least min(3, recap-eligible members of the service). Copy: "no messages that day; the members' next messages mentioned a disaster" (only what the rule computes: not when they wrote, nor what they asked).
+- **Collective quiet day** (a day of restraint, 自粛): only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, has a cause word: a disaster (地震, 台風, 豪雨, 被災…), an accident or incident (事故, 事件, 火災…), mourning (訃報, ご冥福, 追悼…) or restraint itself (自粛, お見舞い). The day is pinned when it counts for at least min(3, recap-eligible members of the service) and never for fewer than two members: one member's day off is not a collective pause. Copy: "no messages that day; when a major disaster or incident happens, entertainers in Japan customarily hold back their updates (自粛)" — the first half is a fact of her own map, the second a general custom; the rule is what links them, and the copy names no cause, no member and no count.
 
 ### 7.4 `months`
 For each month in range: the month-best photo (§6.3) and the first of the month's eight candidate lines (§5.3) of ≤ 30 display columns that §5.4 allows. A month with neither is skipped; a month with only one of them still shows.
@@ -448,7 +448,11 @@ CARE_TOPICS = {
     "side": r"味方|応援して(る|ます|いる)|そばにいる(よ|から|ね)", "health": r"体調.{0,8}気をつけ|お身体|ご自愛"}
 REQUEST   = r"てね|でね|なさい|ように|んだよ|なよ|ましょう|ください|からね"
 MATA_ASHITA = r"また明日|またあした"
-DISASTER  = r"地震|被災|災害|お見舞い|台風|豪雨|津波"
+QUIET_CAUSE = r"地震|余震|震度|津波|台風|豪雨|洪水|噴火|災害|被災|避難"  # disaster
+              r"|事故|事件|火災|墜落|爆発"                            # accident or incident
+              r"|訃報|ご冥福|お悔やみ|追悼|哀悼|黙祷|黙とう|逝去|亡くなら"  # mourning
+              r"|自粛|お見舞い"                                      # restraint itself
+# not cause words: 無事 心配 不安 祈 送れなくて 控え 大雨 大雪 停電
 
 # for_you: prefilter, then weight
 GIFT_YOU  = r"%%%|あなた|きみ"

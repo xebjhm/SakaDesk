@@ -63,3 +63,34 @@ def test_index_version_does_not_depend_on_this_module():
     importlib.reload(rl)
     assert mi.INDEX_VERSION == before
     assert mi._lexicon_fingerprint() in before
+
+
+def test_quiet_cause_reaches_every_grave_cause():
+    from backend.services.memories import heart
+
+    for text in (
+        "大きな地震があったけど大丈夫？",  # disaster
+        "台風が近づいているから気をつけてね",
+        "近くで事故があって驚いたよ",  # accident or incident
+        "悲しい訃報に言葉がありません",  # mourning
+        "心からご冥福をお祈りします",
+        "昨日は更新を自粛していました",  # restraint itself
+        "被災された方にお見舞い申し上げます",
+    ):
+        assert rl.QUIET_CAUSE.search(heart.nfkc(text)), text
+    # a compatibility form folds through nfkc (⾃ is the Kangxi radical)
+    assert not rl.QUIET_CAUSE.search("⾃粛します")
+    assert rl.QUIET_CAUSE.search(heart.nfkc("⾃粛します"))
+    assert not hasattr(rl, "DISASTER")
+
+
+def test_quiet_cause_skips_everyday_words_after_a_day_off():
+    for text in (
+        "控えめに言って最高",
+        "昨日は送れなくてごめんね",
+        "無事に終わりました",
+        "大雨だったね",
+        "停電してびっくりした",
+        "ちょっと心配だったけど大丈夫",
+    ):
+        assert not rl.QUIET_CAUSE.search(text), text

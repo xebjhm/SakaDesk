@@ -17,6 +17,11 @@ order and each date counted once under the first rule that claimed it:
    any proven date is skipped whole (her silence is established for part of
    it, so the rest stays neutral).
 
+A collective quiet day (spec §7.3) is a date that counts for at least
+``quiet_threshold(eligible)`` members: ``min(QUIET_MEMBERS, eligible)`` and
+never fewer than ``QUIET_MIN_MEMBERS``; with fewer eligible members there is
+none.
+
 All dates are the recap's JST calendar dates; the caller converts.
 """
 
@@ -30,7 +35,8 @@ ENDED_AFTER_DAYS = 21
 LEADING_GAP_DAYS = 21
 INFER_MIN_RUN = 7
 INFER_P = 0.01
-QUIET_MEMBERS = 3
+QUIET_MEMBERS = 3  # a collective quiet day counts for min(3, eligible) members
+QUIET_MIN_MEMBERS = 2  # and never for fewer: one day off is not a collective pause
 
 _ONE_DAY = timedelta(days=1)
 
@@ -190,12 +196,26 @@ def missing_days(period: Period, message_days: Mapping[date, int]) -> list[date]
     ]
 
 
+def quiet_threshold(eligible: int) -> int | None:
+    """Members a collective quiet day needs: ``min(QUIET_MEMBERS, eligible)``.
+
+    ``None`` (no collective quiet day) below ``QUIET_MIN_MEMBERS`` eligible
+    members, so the threshold is never below two.
+    """
+    if eligible < QUIET_MIN_MEMBERS:
+        return None
+    return min(QUIET_MEMBERS, eligible)
+
+
 def collective_quiet_days(
     per_member: Mapping[str, AbstractSet[date]], eligible: int
 ) -> set[date]:
-    """Dates present for at least ``min(3, eligible)`` members; empty when none eligible."""
-    if eligible < 1:
+    """Dates present for at least ``quiet_threshold(eligible)`` members.
+
+    Empty with fewer than ``QUIET_MIN_MEMBERS`` eligible members.
+    """
+    threshold = quiet_threshold(eligible)
+    if threshold is None:
         return set()
-    threshold = min(QUIET_MEMBERS, eligible)
     tally = Counter(d for dates in per_member.values() for d in dates)
     return {d for d, n in tally.items() if n >= threshold}
