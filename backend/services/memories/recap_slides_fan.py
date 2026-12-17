@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+import structlog
+
 from backend.services.memories import heart
 from backend.services.memories.recap_photos import Photo, base_score, nearness
 from backend.services.memories.recap_slides_base import (
@@ -25,9 +27,10 @@ from backend.services.memories.recap_slides_base import (
     own_chars,
     photo_json,
     photo_of,
-    utf16_spans,
+    reserved_drop,
     select,
     skip,
+    utf16_spans,
 )
 from backend.services.memories.recap_text import (
     Address,
@@ -40,6 +43,8 @@ from backend.services.memories.recap_text import (
     reminders,
     shorten_letter,
 )
+
+logger = structlog.get_logger(__name__)
 
 BUBBLES = 6
 BUBBLE_COLS = (26.0, 40.0)  # the second only when fewer than two bubbles fit
@@ -164,6 +169,12 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     if address is None:
         skip("you", "no_address")
         return None
+    logger.info(
+        "recap.address",
+        mode=address.mode,
+        forms=len(address.forms),
+        shift_month=address.shift_month,
+    )
     bubbles = _Bubbles(reserved)
     summary = ask_summary(yt)
     top = [] if summary is None else summary[1][:MAX_ASK_TOPICS]
@@ -344,13 +355,14 @@ def _letter_photo(
     hero: Photo | None,
     months: Mapping[int, Photo],
     cover: Photo | None,
-) -> Photo | None:
+) -> tuple[Photo | None, str]:
     """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
 
     Among those with a counted face when any has one, else all of them, by
     ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
     Else that month's best, else the cover; never the hero, so possibly
-    ``None``.
+    ``None``. Returns the photo and the rule that supplied it: ``near_face``,
+    ``near``, ``month_best``, ``cover`` or ``none``.
     """
 
     def free(p: Photo | None) -> bool:
@@ -363,14 +375,15 @@ def _letter_photo(
     ]
     faced = [p for p in near if p.faces is not None and p.faces.count >= 1]
     if near:
-        return max(
+        best = max(
             faced or near,
             key=lambda p: (base_score(p) + nearness(p, day), p.ts, p.key),
         )
+        return best, "near_face" if faced else "near"
     month = months.get(day.month)
     if free(month):
-        return month
-    return cover if free(cover) else None
+        return month, "month_best"
+    return (cover, "cover") if free(cover) else (None, "none")
 
 
 def slide_letter(
@@ -396,9 +409,15 @@ def slide_letter(
         text, all_spans = shorten_letter(
             letter.text, letter.highlights, limit=LETTER_LIMIT_COLS
         )
-        spans = [(a, b) for a, b in all_spans if not reserved.taken(text[a:b])]
-        photo = _letter_photo(inp, letter.date, hero, months, cover)
+        spans = []
+        for a, b in all_spans:
+            if reserved.taken(text[a:b]):
+                reserved_drop("letter", "highlight", letter.key[1])
+            else:
+                spans.append((a, b))
+        photo, rule = _letter_photo(inp, letter.date, hero, months, cover)
         select("letter", "letter", letter.score, letter.key[1])
+        select("letter_photo", rule, message_id=None if photo is None else photo.key[1])
         return {
             "mode": "letter",
             "text": text,
@@ -481,7 +500,7 @@ def slide_sentence(
     if pick.line is not None:
         select("sentence", pick.mode, pick.line.score, pick.line.key[1])
     else:
-        select("sentence", pick.mode, 0.0, None)
+        select("sentence", pick.mode)
     data: dict[str, Any] = {"mode": pick.mode, "sentence": pick_json(inp, pick)}
     if pick.phrase is not None:
         data["phrase_count"] = pick.phrase.count

@@ -19,7 +19,11 @@ tie-break and no ``set`` is iterated to choose.
 
 Logs carry slide keys, rule codes, counts, scores and message ids only, never
 her text, a name or a path: ``recap.slide_skipped`` (``slide``, ``reason``),
-``recap.select`` (``slide``, ``rule``, ``score``, ``message_id``) and
+``recap.select`` (``slide``, ``rule``, ``score`` when the rule has one,
+``message_id``; the cover's ``no_photo`` and the letter photo's rule
+included), ``recap.reserved_drop`` (``slide``, ``item``, ``message_id``: a
+pin quote, ★ text or letter highlight left out under §5.4),
+``recap.address`` (``mode``, ``forms``, ``shift_month``) and
 ``recap.slide_floor`` (``count``).
 """
 

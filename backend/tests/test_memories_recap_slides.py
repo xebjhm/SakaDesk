@@ -1775,3 +1775,78 @@ def test_you_ask_bubbles_carry_no_form() -> None:
     out = rs.slide_you(inputs(yt=yt, nick=30), rs.Reserved())
     assert out is not None
     assert {(b["kind"], b["form"]) for b in out["bubbles"]} == {("ask", None)}
+
+
+# --- breadcrumbs for decisions (owner rule: every decision leaves a trace) ---------
+
+
+def _events(logs: list[dict], name: str) -> list[dict]:
+    return [e for e in logs if e["event"] == name]
+
+
+def test_reserved_drops_leave_a_breadcrumb() -> None:
+    with capture_logs() as logs:
+        slides, _ = rs.build_slides(_full_case())
+    drops = _events(logs, "recap.reserved_drop")
+    kinds = {(e["slide"], e["item"]) for e in drops}
+    # the top day's quote and the first letter highlight repeat THE_LINE
+    assert ("year_map", "top_day") in kinds
+    assert ("letter", "highlight") in kinds
+    assert all(
+        set(e) <= {"event", "log_level", "slide", "item", "message_id"} for e in drops
+    )
+    reserved = rs.Reserved()
+    reserved.take("★をつけてくれて嬉しい🌟")
+    with capture_logs() as logs:
+        rs.slide_stars(_full_case(), reserved)
+    [star] = _events(logs, "recap.reserved_drop")
+    assert (star["slide"], star["item"], star["message_id"]) == ("stars", "text", 30)
+
+
+def test_the_address_mode_is_logged() -> None:
+    early = [line(KIMI[k], date(2026, 3, 1 + k), 60 + k) for k in range(2)]
+    late = [line(ANATA[1 + k], date(2026, 6, 1 + k), 80 + k) for k in range(2)]
+    yt = YearText(
+        candidates=[*early, *late],
+        pronouns=Counter({"きみ": 20, "あなた": 20}),
+        pronoun_months={
+            "きみ": Counter({3: 10, 4: 5}),
+            "あなた": Counter({6: 12, 7: 8}),
+        },
+    )
+    with capture_logs() as logs:
+        rs.slide_you(inputs(yt=yt), rs.Reserved())
+    [crumb] = _events(logs, "recap.address")
+    assert (crumb["mode"], crumb["forms"], crumb["shift_month"]) == ("shift", 2, 6)
+
+
+def test_the_letter_photo_rule_is_logged() -> None:
+    d = date(2026, 5, 15)
+    face = FaceInfo(1, (0.0, 0.0, 300.0, 300.0), 0.9, True, None, None)
+    yt = YearText(letter=_letter(LETTER_TEXT, d))
+    cases = [
+        ([pic(2, d, faces=face)], {}, None, "near_face"),
+        ([pic(2, d)], {}, None, "near"),
+        ([], {5: pic(5, date(2026, 5, 30))}, None, "month_best"),
+        ([], {}, pic(6, date(2026, 1, 1)), "cover"),
+        ([], {}, None, "none"),
+    ]
+    for photos, months, cover, rule in cases:
+        with capture_logs() as logs:
+            rs.slide_letter(
+                inputs(yt=yt, photos=photos), rs.Reserved(), None, months, cover
+            )
+        [crumb] = _events(logs, "recap.select")[-1:]
+        assert (crumb["slide"], crumb["rule"]) == ("letter_photo", rule)
+
+
+def test_a_cover_without_a_photo_and_placeholder_scores_are_not_logged() -> None:
+    with capture_logs() as logs:
+        rs.slide_cover(inputs(), None, {})
+        rs.slide_cover(inputs(), pic(1, date(2026, 3, 1)), {})
+    crumbs = _events(logs, "recap.select")
+    assert [(e["slide"], e["rule"]) for e in crumbs] == [
+        ("cover", "no_photo"),
+        ("cover", "cover"),
+    ]
+    assert all("score" not in e for e in crumbs)
