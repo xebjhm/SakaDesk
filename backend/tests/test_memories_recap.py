@@ -1085,18 +1085,22 @@ async def test_night_title_counts_nights_not_messages(svc, monkeypatch):
 @pytest.mark.asyncio
 async def test_recap_years_lists_years_with_a_recap(full):
     svc = full
-    # 12 messages in 2024 after the room's subscription start: a short year.
+    # 12 messages in 2024 after the room's subscription start: a short year
+    # has no recap (the quiet-member card only), so it stays off the shelf.
     write_room(
         svc,
         SHIZUKU,
         [m(k, f"2024-02-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 13)],
     )
-    # 12 messages in 2023, all before the stored subscription start: the
-    # window is not cut by it, so 2023 is a short year on the shelf.
+    # 30 messages in 2023, all before the stored subscription start: the
+    # window is not cut by it, so 2023 is a standard year on the shelf.
     write_room(
         svc,
         TSUMUGI,
-        [m(k, f"2023-03-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 13)],
+        [
+            m(k, f"2023-{1 + k // 28:02d}-{1 + k % 28:02d} 20:00", f"話{k}🌷")
+            for k in range(30)
+        ],
     )
     # 9 messages in 2022: below the short tier.
     write_room(
@@ -1107,9 +1111,9 @@ async def test_recap_years_lists_years_with_a_recap(full):
     write_subs(svc, {"34": "2024-07-24", "40": "2024-01-10", "50": "2024-03-01"})
     with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
         years = await recap.recap_years(svc, now=datetime.now(timezone.utc))
-    assert years == [2023, 2024, 2026]
+    assert years == [2023, 2026]
     crumb = next(e for e in logs if e["event"] == "recap.years")
-    assert crumb["count"] == 3
+    assert crumb["count"] == 2
 
 
 @pytest.mark.asyncio
@@ -1676,8 +1680,8 @@ async def test_tier_is_the_same_in_the_recap_overview_and_years(svc, monkeypatch
     tiers26 = {x["name"]: x["tier"] for x in o26["members"]}
     tiers25 = {x["name"]: x["tier"] for x in o25["members"]}
     assert p["tier"] == tiers26["空野 ひかり"] == "standard"
-    assert tiers25 == {"海辺 しずく": "short"}  # listed although before her start
-    assert years == [2025, 2026]
+    assert tiers25 == {"海辺 しずく": "short"}  # counted although before her start
+    assert years == [2026]  # a year of only short members has no recap
 
 
 def test_facts_window_edges():
