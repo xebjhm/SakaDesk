@@ -485,7 +485,8 @@ def test_address_mode_nickname() -> None:
 def test_address_mode_nickname_by_share_without_a_counted_form() -> None:
     yt = rt.YearText(you_sentences=8)
     mode = rt.address_mode(yt, nickname_messages=5)
-    assert mode == rt.Address("nickname", ("%%%",), None, (0,))
+    # no counted form: the count is her messages using the nickname, never 0
+    assert mode == rt.Address("nickname", ("%%%",), None, (5,))
     assert rt.address_mode(rt.YearText(you_sentences=9), nickname_messages=5) is None
 
 

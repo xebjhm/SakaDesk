@@ -162,8 +162,9 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     otherwise the bubbles are reserved. A bubble's ``kind`` is ``form``
     (with the ``form`` it illustrates), ``ask`` or ``note`` (``form``
     ``None``). ``only_name``: see ``_only_name`` (its example is never a
-    line shown already). ``form_counts`` are ``Address.counts``: how often she wrote
-    each shown form.
+    line shown already). ``form_counts`` are ``Address.counts``: how often
+    she wrote each shown form (for a nickname with no counted form, her
+    messages using the nickname; never 0).
     """
     yt = inp.year_text
     address = address_mode(yt, nickname_messages=inp.nickname_messages)
