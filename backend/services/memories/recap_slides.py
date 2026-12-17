@@ -39,6 +39,7 @@ import structlog
 
 from backend.services.memories.recap_photos import (
     Photo,
+    is_dim,
     month_best,
     pick_cover,
     pick_hero,
@@ -54,6 +55,7 @@ from backend.services.memories.recap_slides_base import (
     skip,
 )
 from backend.services.memories.recap_slides_fan import (
+    _letter_photo,
     LETTER_LIMIT_COLS,
     SENTENCE_MIN_SCORE,
     SentencePick,
@@ -161,6 +163,36 @@ def poster_block(
     }
 
 
+def _log_floor(
+    inp: SlideInputs, hero: Photo | None, cover: Photo | None, letter: Photo | None
+) -> None:
+    """One ``recap.select`` line (``slide="photos"``, ``rule="dim"``) for the brightness floor.
+
+    Counts and booleans only: ``photos`` and ``dim`` count the pool, and
+    ``hero_dim`` / ``cover_dim`` / ``letter_dim`` say whether the photo
+    finally picked is dim (``None`` when there is no such pick). Logged only
+    when face data gave at least one luma value.
+    """
+    if not any(
+        p.faces is not None and p.faces.luma_mean is not None for p in inp.photos
+    ):
+        return
+
+    def dim(p: Photo | None) -> bool | None:
+        return None if p is None else is_dim(p)
+
+    logger.info(
+        "recap.select",
+        slide="photos",
+        rule="dim",
+        photos=len(inp.photos),
+        dim=sum(1 for p in inp.photos if is_dim(p)),
+        hero_dim=dim(hero),
+        cover_dim=dim(cover),
+        letter_dim=dim(letter),
+    )
+
+
 def build_slides(
     inp: SlideInputs,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
@@ -201,6 +233,11 @@ def build_slides(
     built["year_map"] = slide_year_map(inp, letter_day, reserved)
     built["stars"] = slide_stars(inp, reserved)
     built["cover"] = slide_cover(inp, cover, months)
+    letter = inp.year_text.letter
+    letter_photo = None
+    if letter is not None and built["letter"] is not None:
+        letter_photo = _letter_photo(inp, letter.date, hero, months, cover)[0]
+    _log_floor(inp, hero, cover, letter_photo)
     built["her_day"] = slide_her_day(inp)
     built["voice"] = slide_voice(inp)
     slides: list[dict[str, Any]] = []

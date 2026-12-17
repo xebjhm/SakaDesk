@@ -9,19 +9,24 @@ Tie-break for every pick and every ordering in this module (``_rank``): the
 higher score first, then the newer ``ts``, then the higher ``key``
 (``(member_dir, id)`` compared as a tuple).
 
-Brightness floor: a photo whose stored luma says near-black (mean below
+Brightness floor (``_floor``, applied by each pick to its own candidates
+after that pick's exclusions): a photo whose stored luma says near-black (mean below
 ``LUMA_MEAN_MIN``) or near-blank (standard deviation below ``LUMA_STD_MIN``)
-is *dim* and is never picked while a candidate that is not dim exists
-(``lit``); a photo without a store row is never dim.
+is *dim*. A pick takes, in this order: the candidates that are "her" and
+not dim (only where the pick prefers "her" photos), else the candidates that
+are not dim, else every candidate; so a pick is ``None`` only when no
+candidate is left. A photo without a store row is never dim.
 
 Text overlap: ``text_overlap`` is the share of her face the closing
 sentence would cover when the hero fills the 1280 x 800 stage (the
-frontend's ``w >= 1.15 h``), on the better of the two text sides.
+frontend's ``w >= 1.15 h``), on the better of the two text sides, over the
+part of her face that lies on the stage.
 
 Video pick: ``pick_video`` takes the best candidate whose §6.4 score is at
 least ``VIDEO_MIN_SCORE``.
 """
 
+import struct
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -47,6 +52,8 @@ STAGE_W, STAGE_H = 1280, 800
 TEXT_SIDES = ((0.34, (0.64, 1.0)), (0.66, (0.0, 0.36)))  # (face aim, text zone)
 FACE_HALF = 0.68  # half extent of the face band, as a share of the face width
 SIDE_MARGIN = 0.05  # the second side must be this much better to win
+_EXIF_ORIENTATION = 0x0112
+_QUARTER_TURNS = (5, 6, 7, 8)
 HERO_FILL_RATIO = 1.15  # the closing slide fills the stage from w >= 1.15 h
 
 _PHOTO_SCORE_CAP = 400
@@ -130,11 +137,24 @@ def lit(photos: Sequence[Photo]) -> list[Photo]:
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
-    """Width and height from the image header, or ``None`` when unreadable."""
+    """Width and height as the picture is displayed, or ``None`` when unreadable.
+
+    The header size with width and height swapped when the EXIF orientation
+    is 5 to 8 (a quarter turn), the coordinate system of the face boxes.
+    """
     try:
         with Image.open(path) as img:
-            return img.size
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            w, h = img.size
+            if img.getexif().get(_EXIF_ORIENTATION) in _QUARTER_TURNS:
+                w, h = h, w
+            return w, h
+    except (
+        OSError,
+        ValueError,
+        SyntaxError,
+        struct.error,
+        Image.DecompressionBombError,
+    ) as exc:
         logger.info("recap_photo_size_unreadable", error=type(exc).__name__)
         return None
 
@@ -188,13 +208,31 @@ def base_score(p: Photo) -> float:
     return quality(p) + identity + favourite
 
 
+def _her_room(photos: Sequence[Photo]) -> bool:
+    """True when at least ``POOL_MIN_HER`` of ``photos`` are "her"."""
+    return sum(1 for p in photos if _is_her(p)) >= POOL_MIN_HER
+
+
+def _floor(candidates: Sequence[Photo], her_first: bool) -> list[Photo]:
+    """What a pick may choose from: bright "her" photos, else bright ones, else all.
+
+    The first step applies only when ``her_first``; the second is ``lit``.
+    A pick calls this on its own candidates after its exclusions, so the
+    result is empty only when ``candidates`` is.
+    """
+    if her_first:
+        mine = [p for p in candidates if _is_her(p) and not is_dim(p)]
+        if mine:
+            return mine
+    return lit(candidates)
+
+
 def pick_pool(photos: Sequence[Photo]) -> list[Photo]:
-    """The bright "her" photos when at least ``POOL_MIN_HER`` "her" photos exist, else ``lit(photos)``."""
-    mine = [p for p in photos if _is_her(p)]
-    bright = [p for p in mine if not is_dim(p)]
-    if len(mine) >= POOL_MIN_HER and bright:
-        return bright
-    return lit(photos)
+    """The room's candidates before any exclusion: ``_floor(photos, her_first)``.
+
+    ``her_first`` holds when at least ``POOL_MIN_HER`` photos are "her".
+    """
+    return _floor(photos, _her_room(photos))
 
 
 def nearness(p: Photo, day: date | None) -> float:
@@ -235,7 +273,7 @@ def pick_hero(
     *,
     text_overlap: Callable[[Photo], float] | None = None,
 ) -> Photo | None:
-    """The sentence's photo: base, landscape bonus less text overlap, nearness."""
+    """The sentence's photo: base, nearness, and when it fills the stage a bonus less text overlap."""
     pool = pick_pool(photos)
     return max(
         pool,
@@ -246,7 +284,8 @@ def pick_hero(
 
 def pick_cover(photos: Sequence[Photo], hero: Photo | None) -> Photo | None:
     """The cover: the pool minus the hero; portrait, single face, other day."""
-    rest = [p for p in pick_pool(photos) if hero is None or p.key != hero.key]
+    rest = [p for p in photos if hero is None or p.key != hero.key]
+    rest = _floor(rest, _her_room(photos))
     return max(rest, key=lambda p: _rank(p, _cover_score(p, hero)), default=None)
 
 
@@ -257,7 +296,7 @@ def month_best(photos: Sequence[Photo]) -> dict[int, Photo]:
         by_month[p.date.month].append(p)
     out: dict[int, Photo] = {}
     for month, items in by_month.items():
-        candidates = [p for p in items if _is_her(p) and not is_dim(p)] or lit(items)
+        candidates = _floor(items, True)
         out[month] = max(candidates, key=lambda p: _rank(p, base_score(p)))
     return out
 
@@ -272,16 +311,19 @@ def poster_photos(
     """Poster candidates: the hero first, then by base and nearness, one per date.
 
     A given hero always comes first and takes its date, even when it is not in
-    ``pick_pool(photos)`` (the fan may choose a photo outside the pool). The
-    rest come from ``pick_pool(photos)``.
+    the room's candidates (the fan may choose a photo outside them). The rest
+    are the photos other than the hero and its date, through ``_floor``.
     """
     out: list[Photo] = []
     taken: set[date] = set()
     if hero is not None:
         out.append(hero)
         taken.add(hero.date)
+    rest = [
+        p for p in photos if hero is None or (p.key != hero.key and p.date != hero.date)
+    ]
     ordered = sorted(
-        pick_pool(photos),
+        _floor(rest, _her_room(photos)),
         key=lambda p: _rank(p, base_score(p) + nearness(p, sentence_day)),
         reverse=True,
     )
@@ -338,7 +380,8 @@ def text_overlap(p: Photo) -> float:
     34 % (text on the right, zone 64-100 %) or at 66 % (text on the left,
     zone 0-36 %). The face band is ``FACE_HALF`` x its width on each side
     of its centre. The right side is kept unless the left one overlaps at
-    least ``SIDE_MARGIN`` less. 0 without face data or size.
+    least ``SIDE_MARGIN`` less. The band is clipped to the stage before the
+    share is taken. 0 without face data or size.
     """
     f = p.faces
     if f is None or f.count < 1 or not p.w or not p.h:
@@ -350,7 +393,7 @@ def text_overlap(p: Photo) -> float:
     best: float | None = None
     for aim, (z0, z1) in TEXT_SIDES:
         c = _face_x(p.w, cx, s, aim)
-        a, b = c - half, c + half
+        a, b = max(c - half, 0.0), min(c + half, 1.0)
         ov = max(0.0, min(b, z1) - max(a, z0)) / max(b - a, 1e-6)
         if best is None or ov < best - SIDE_MARGIN:
             best = ov

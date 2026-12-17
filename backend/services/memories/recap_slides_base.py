@@ -216,8 +216,11 @@ def month_range(period: Period) -> range:
 def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
     """The ``Photo`` object of spec §9.
 
-    ``face`` is her box, else the main counted face's box, in fractions of
-    ``w`` / ``h`` (four decimals); ``None`` without a box or a size.
+    ``face`` is her box, else the main counted face's box, clipped to the
+    picture and given in fractions of ``w`` / ``h`` (four decimals, all in
+    0-1); ``None`` without a box, without a size or when the box lies
+    outside the picture. ``w`` / ``h`` are the displayed size (EXIF
+    orientation applied).
     ``is_her`` is ``None`` without face info or a known identity, else
     ``her >= her_min`` of the identity mode. ``w`` / ``h`` are ``None`` when
     the file was unreadable.
@@ -228,12 +231,15 @@ def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
         box = f.her_box or (f.main_box if f.count >= 1 else None)
     face = None
     if box is not None and p.w and p.h:
-        face = {
-            "x": round(box[0] / p.w, 4),
-            "y": round(box[1] / p.h, 4),
-            "w": round(box[2] / p.w, 4),
-            "h": round(box[3] / p.h, 4),
-        }
+        x0, y0 = max(box[0], 0.0), max(box[1], 0.0)
+        x1, y1 = min(box[0] + box[2], float(p.w)), min(box[1] + box[3], float(p.h))
+        if x1 > x0 and y1 > y0:
+            face = {
+                "x": round(x0 / p.w, 4),
+                "y": round(y0 / p.h, 4),
+                "w": round((x1 - x0) / p.w, 4),
+                "h": round((y1 - y0) / p.h, 4),
+            }
     return {
         "message_id": p.key[1],
         "member_path": inp.paths[p.key[0]],

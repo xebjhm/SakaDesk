@@ -2456,3 +2456,127 @@ def test_letter_photo_skips_a_dim_neighbour() -> None:
         inputs(photos=[dark, ok]), date(2026, 9, 15), None, {}, None
     )
     assert photo_ == ok and rule == "near"
+
+
+def test_photo_json_face_is_clipped_to_the_picture() -> None:
+    def face_of(box: tuple[float, float, float, float]):
+        fi = FaceInfo(1, box, 0.9, True, None, None)
+        return rs.photo_json(
+            inputs(), pic(1, date(2026, 3, 4), w=1000, h=500, faces=fi)
+        )["face"]
+
+    assert face_of((-100.0, 0.0, 300.0, 100.0)) == {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 0.2,
+        "h": 0.2,
+    }
+    assert face_of((900.0, 0.0, 300.0, 100.0)) == {
+        "x": 0.9,
+        "y": 0.0,
+        "w": 0.1,
+        "h": 0.2,
+    }
+    assert face_of((0.0, -50.0, 100.0, 100.0)) == {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 0.1,
+        "h": 0.1,
+    }
+    assert face_of((0.0, 450.0, 100.0, 200.0)) == {
+        "x": 0.0,
+        "y": 0.9,
+        "w": 0.1,
+        "h": 0.1,
+    }
+    assert face_of((1000.0, 0.0, 50.0, 50.0)) is None  # wholly outside
+    assert face_of((-80.0, 0.0, 80.0, 50.0)) is None
+
+
+def _dim() -> FaceInfo:
+    return FaceInfo(
+        0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None, luma_mean=8.0, luma_std=3.0
+    )
+
+
+def _bright() -> FaceInfo:
+    return FaceInfo(
+        0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None, luma_mean=120.0, luma_std=40.0
+    )
+
+
+def _cover_id(inp: rs.SlideInputs) -> int | None:
+    slides, _ = rs.build_slides(inp)
+    cover = next(s["data"]["photo"] for s in slides if s["key"] == "cover")
+    return None if cover is None else cover["message_id"]
+
+
+def test_the_cover_is_the_dim_photo_when_the_hero_took_the_only_bright_one() -> None:
+    base = _full_case()
+    photos = (
+        pic(1, date(2026, 5, 5), faces=_dim()),
+        pic(2, date(2026, 5, 6), faces=_bright()),
+    )
+    assert _cover_id(replace(base, photos=photos)) == 1
+
+
+def test_the_cover_is_the_bright_photo_that_is_left() -> None:
+    base = _full_case()
+    her = FaceInfo(1, (10.0, 10.0, 100.0, 100.0), 0.9, True, 0.5, None)
+    hers = [
+        pic(
+            i,
+            date(2026, 5, 1 + i),
+            faces=replace(her, luma_mean=5.0, luma_std=2.0),
+        )
+        for i in range(1, 6)
+    ]
+    bright_her = pic(
+        6, date(2026, 5, 8), faces=replace(her, luma_mean=90.0, luma_std=40.0)
+    )
+    other = pic(
+        9,
+        date(2026, 5, 9),
+        faces=FaceInfo(
+            1,
+            (10.0, 10.0, 100.0, 100.0),
+            0.9,
+            True,
+            0.1,
+            None,
+            luma_mean=90.0,
+            luma_std=40.0,
+        ),
+    )
+    inp = replace(base, photos=(*hers, bright_her, other))
+    assert _cover_id(inp) == 9
+
+
+def test_the_floor_leaves_one_breadcrumb_with_counts_and_booleans() -> None:
+    base = _full_case()
+    photos = (
+        pic(1, date(2026, 9, 2), faces=_dim()),
+        pic(2, date(2026, 9, 3), faces=_bright()),
+        pic(3, date(2026, 5, 5)),
+    )
+    with capture_logs() as logs:
+        rs.build_slides(replace(base, photos=photos))
+    [crumb] = [e for e in logs if e.get("slide") == "photos"]
+    assert crumb == {
+        "event": "recap.select",
+        "slide": "photos",
+        "rule": "dim",
+        "photos": 3,
+        "dim": 1,
+        "hero_dim": False,
+        "cover_dim": False,
+        "letter_dim": False,
+        "log_level": "info",
+    }
+    with capture_logs() as logs:  # no luma value anywhere: no line
+        rs.build_slides(replace(base, photos=(pic(3, date(2026, 5, 5)),)))
+    assert not [e for e in logs if e.get("slide") == "photos"]
+    with capture_logs() as logs:  # no picks at all: None
+        rs.build_slides(replace(base, photos=(pic(1, date(2026, 9, 2), faces=_dim()),)))
+    [crumb] = [e for e in logs if e.get("slide") == "photos"]
+    assert crumb["hero_dim"] is True and crumb["cover_dim"] is None

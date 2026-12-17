@@ -386,8 +386,8 @@ def _letter_photo(
 ) -> tuple[Photo | None, str]:
     """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
 
-    Dim photos (near-black or near-blank) are dropped first unless every one
-    is dim. Among those with a counted face when any has one, else all of them, by
+    Dim photos (near-black or near-blank) are dropped first (after the hero
+    is excluded) unless every one is dim. Among those with a counted face when any has one, else all of them, by
     ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
     Else that month's best, else the cover; never the hero, so possibly
     ``None``. Returns the photo and the rule that supplied it: ``near_face``,
