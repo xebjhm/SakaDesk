@@ -370,3 +370,82 @@ def test_write_side_inputs_streaks_with_and_without_sub_starts(tmp_path):
     write_side_inputs(tmp_path, streaks={"2": rows})
     assert load_subscription_starts(tmp_path) == {}
     assert load_streaks(tmp_path) == {"2": rows}
+
+
+def _events(logs, name):
+    return [e for e in logs if e["event"] == name]
+
+
+def test_load_streaks_logs_dropped_entries_per_group(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    good = _streak("2025-03-01", "2025-03-02", "2025-04-01")
+    groups = {
+        "1": {"streaks": [good, "bad", {"start": "x"}]},
+        "2": {"streaks": [good]},
+        "3": {"streaks": "oops"},
+        "4": {"earliest_start": "2025-01-01"},
+    }
+    path.write_text(json.dumps({"groups": groups}), encoding="utf-8")
+    with capture_logs() as logs:
+        assert set(load_streaks(tmp_path)) == {"1", "2"}
+    dropped = _events(logs, "subscription_streaks_dropped")
+    assert sorted((e["group_id"], e["reason"]) for e in dropped) == [
+        ("1", "malformed"),
+        ("3", "not_a_list"),
+    ]
+    assert [e["count"] for e in dropped if e["group_id"] == "1"] == [2]
+
+
+@pytest.mark.asyncio
+async def test_archive_logs_when_stored_streaks_are_not_a_list(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({"groups": {"34": {"last_checked": "2026-11-09", "streaks": 5}}}),
+        encoding="utf-8",
+    )
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+        )
+    (ev,) = _events(logs, "subscription_streaks_dropped")
+    assert ev["group_id"] == "34" and ev["reason"] == "not_a_list"
+
+
+def test_load_streaks_normalises_dates_before_sorting(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    compact = _streak("20250301", "20250302", "20250401")
+    later = _streak("2025-12-01", "2025-12-02", "2025-12-03")
+    path.write_text(
+        json.dumps({"groups": {"1": {"streaks": [later, compact]}}}),
+        encoding="utf-8",
+    )
+    assert load_streaks(tmp_path) == {
+        "1": [_streak("2025-03-01", "2025-03-02", "2025-04-01"), later]
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seen_from", [None, "bad", 5])
+async def test_matching_streak_without_valid_seen_from_is_repaired(tmp_path, seen_from):
+    row = {"start": "2025-03-01", "seen_to": "2026-11-09"}
+    if seen_from is not None:
+        row["seen_from"] = seen_from
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps(
+            {"groups": {"34": {"last_checked": "2026-11-09", "streaks": [row]}}}
+        ),
+        encoding="utf-8",
+    )
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+        )
+    assert load_streaks(tmp_path) == {
+        "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
+    }
+    assert len(_events(logs, "subscription_streak_repaired")) == 1
