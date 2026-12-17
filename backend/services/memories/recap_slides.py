@@ -1,8 +1,9 @@
 """The year recap's slides and poster data (spec §5.4, §7, §8.3, §9).
 
-The entry point: ``build_slides`` takes the sentence decision first
-(``recap_slides_fan.the_sentence``, kept next to ``slide_sentence``, which
-shares it, so that no builder module imports this one), then the photos and
+The entry point: ``build_slides`` takes the sentence decision once
+(``recap_slides_fan.the_sentence``, kept next to ``slide_sentence`` so that
+no builder module imports this one) and passes the pick to
+``slide_sentence`` and ``poster_block``, then the photos and
 the order of the §5.4 reservations, and emits the slides in ``SLIDE_KEYS``
 order with the poster block (``poster_block``). The builders live in
 ``recap_slides_year`` (her year) and ``recap_slides_fan`` (what she says to
@@ -47,6 +48,7 @@ from backend.services.memories.recap_slides_base import (
 from backend.services.memories.recap_slides_fan import (
     LETTER_LIMIT_COLS,
     SENTENCE_MIN_SCORE,
+    SentencePick,
     pick_json,
     slide_for_you,
     slide_letter,
@@ -89,6 +91,8 @@ __all__ = [
     "slide_letter",
     "slide_stars",
     "slide_sentence",
+    "SentencePick",
+    "the_sentence",
     "poster_block",
     "build_slides",
 ]
@@ -113,17 +117,20 @@ WEEKS = 53
 
 
 def poster_block(
-    inp: SlideInputs, hero: Photo | None, sentence_day: date | None
+    inp: SlideInputs,
+    pick: SentencePick | None,
+    hero: Photo | None,
+    sentence_day: date | None,
 ) -> dict[str, Any] | None:
     """§8.3 / §9 poster: alternative sentences and photos, and the weekly counts.
 
-    ``sentences``: in ``phrase`` mode the phrase first, then
+    ``pick`` is the sentence decision ``build_slides`` took once
+    (``the_sentence``). ``sentences``: in ``phrase`` mode the phrase first, then
     ``year_text.sentences``; eight at most. ``photos``:
     ``recap_photos.poster_photos`` (the hero first). ``weekly[i]`` counts the
     messages of days ``7i … 7i+6`` from January 1 (the 53rd week also takes
     the year's last day). ``None`` without a sentence or a photo.
     """
-    pick = the_sentence(inp)
     if pick is None:
         skip("poster", "no_sentence")
         return None
@@ -149,13 +156,16 @@ def build_slides(
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """Every shown slide as ``{key, data}`` in ``SLIDE_KEYS`` order, and the poster.
 
-    The sentence is decided first (its date steers the hero photo), then the
+    The sentence is decided once, here (its date steers the hero photo; the
+    same pick goes to ``slide_sentence`` and ``poster_block``), then the
     photos (hero, cover, month best). Slides that reserve lines are built in
-    the order of §5.4 — sentence, you, reminders, months, letter notes (and
-    letter highlights checked), year-map pin quotes, star texts — the
-    sentence reserving its text only when its slide is shown. Fewer than
-    ``MIN_SLIDES`` slides besides the cover gives ``([], None)`` and logs
-    ``recap.slide_floor``.
+    the order of §5.4 — sentence, first words, gift captions, you,
+    reminders, months, letter notes (and letter highlights checked),
+    year-map pin quotes, star texts — the sentence reserving its text only
+    when its slide is shown. ``first_words`` and ``for_you`` are always shown
+    (a reservation never changes them) and reserve what they show. Fewer
+    than ``MIN_SLIDES`` slides besides the cover gives ``([], None)`` and
+    logs ``recap.slide_floor``.
     """
     pick = the_sentence(inp)
     sentence_day = None if pick is None or pick.line is None else pick.line.date
@@ -164,9 +174,11 @@ def build_slides(
     months = month_best(inp.photos)
     reserved = Reserved()
     built: dict[str, dict[str, Any] | None] = {}
-    built["sentence"] = slide_sentence(inp, hero)
+    built["sentence"] = slide_sentence(inp, pick, hero)
     if pick is not None and built["sentence"] is not None:
         reserved.take(pick.text)
+    built["first_words"] = slide_first_words(inp, reserved)
+    built["for_you"] = slide_for_you(inp, reserved)
     built["you"] = slide_you(inp, reserved)
     built["reminders"] = slide_reminders(inp, reserved)
     built["months"] = slide_months(inp, months, reserved)
@@ -176,9 +188,7 @@ def build_slides(
     built["year_map"] = slide_year_map(inp, letter_day, reserved)
     built["stars"] = slide_stars(inp, reserved)
     built["cover"] = slide_cover(inp, cover, months)
-    built["first_words"] = slide_first_words(inp)
     built["her_day"] = slide_her_day(inp)
-    built["for_you"] = slide_for_you(inp)
     built["voice"] = slide_voice(inp)
     slides: list[dict[str, Any]] = []
     for key in SLIDE_KEYS:
@@ -188,4 +198,4 @@ def build_slides(
     if len(slides) - 1 < MIN_SLIDES:
         logger.info("recap.slide_floor", count=len(slides) - 1)
         return [], None
-    return slides, poster_block(inp, hero, sentence_day)
+    return slides, poster_block(inp, pick, hero, sentence_day)
