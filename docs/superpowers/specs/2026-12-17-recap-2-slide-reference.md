@@ -61,8 +61,9 @@ approved (half-width spaces around numbers are part of the string).
 - **Shadows** are four: `shadow-recap-card` (white cards and bubbles), `shadow-recap-print`
   (photos, tiles, notes, the letter sheet), `shadow-recap-ask` (accent-tinted) and
   `shadow-recap-ring` (avatar and pinned-cell rings).
-- **Letter-spacing** is three steps: `tracking-stage-eyebrow` (.32em), `tracking-stage-meta`
-  (.14em), `tracking-stage-tight` (−.02em).
+- **Letter-spacing** is four steps: `tracking-stage-eyebrow` (.32em), `tracking-stage-meta`
+  (.14em), `tracking-stage-tight` (−.02em), `tracking-stage-vertical` (.08em, the vertical
+  sentence, with its column pitch `leading-stage-vertical`, 1.9).
 - The full utility list is in the plan (Task 2).
 
 ### 3. Open questions of §E, resolved
