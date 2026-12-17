@@ -6,7 +6,7 @@
  */
 import type { TFunction } from 'i18next';
 import { replaceNickname } from '../../messages/utils/nickname';
-import type { FirstWordsData, RecapPeriod, RecapPhase } from './api';
+import type { FirstWordsData, HerDayData, RecapPeriod, RecapPhase, YearMapData, YearMapPin } from './api';
 import { dlen } from './slides/kit/text';
 
 /** An i18n key and its parameters, for the slide to pass to `t`. */
@@ -170,4 +170,119 @@ export function bubbleSize(text: string, nickname: string): BubbleSize {
     if (n <= 30) return 38;
     if (n <= 56) return 30;
     return 22;
+}
+
+// ---------------------------------------------------------------------------------------------
+// her_day (Ref §B.2) and year_map (Ref §B.3)
+
+/**
+ * Her greetings the backend counts (`ohayo_days`, `oyasumi_days`, `mata_ashita_days`). They are her
+ * words, never translated: a sentence carries one as a parameter inside a `<ja>` tag, which the
+ * slide draws with `lang="ja"` in the reading serif.
+ */
+export const HER_GREETINGS = { ohayo: 'おはよう', oyasumi: 'おやすみ', mataAshita: 'また明日' } as const;
+
+/** Minutes between her median first and last message from which her day is told as a range. */
+export const RANGE_MIN_MINUTES = 90;
+
+/** The her_day title: the peak hour, named for its part of the day. */
+export function herDayTitleCopy(data: HerDayData, t: TFunction): CopyLine {
+    return { key: 'recap.herDay.title', params: { hour: hourLabel(data.peak_hour, t) } };
+}
+
+/**
+ * Her usual hours: "from … to …" when her median first and last messages are at least 90 minutes
+ * apart, else "around" the first; nothing without a first median. The medians may pass 24 h
+ * (a message before 5:00 belongs to the day before); the clock wraps them.
+ */
+export function herDayTimeCopy(data: HerDayData): CopyLine | null {
+    const first = data.first_median_min;
+    const last = data.last_median_min;
+    if (first === null) return null;
+    if (last !== null && last - first >= RANGE_MIN_MINUTES) {
+        return { key: 'recap.herDay.range', params: { first: clockOfMinutes(first), last: clockOfMinutes(last) } };
+    }
+    return { key: 'recap.herDay.around', params: { first: clockOfMinutes(first) } };
+}
+
+/** One greeting sentence by which of her morning and night counts are served (each is null below its threshold). */
+export function herDayGreetCopy(data: HerDayData): CopyLine | null {
+    const morning = data.ohayo_days;
+    const night = data.oyasumi_days;
+    const { ohayo, oyasumi } = HER_GREETINGS;
+    if (morning !== null && night !== null) return { key: 'recap.herDay.greetBoth', params: { morning, night, ohayo, oyasumi } };
+    if (morning !== null) return { key: 'recap.herDay.greetMorningOnly', params: { count: morning, ohayo } };
+    if (night !== null) return { key: 'recap.herDay.greetNightOnly', params: { count: night, oyasumi } };
+    return null;
+}
+
+/** The evenings she said また明日, when that count is served. */
+export function herDayMataCopy(data: HerDayData): CopyLine | null {
+    const count = data.mata_ashita_days;
+    return count === null ? null : { key: 'recap.herDay.mataAshita', params: { count, phrase: HER_GREETINGS.mataAshita } };
+}
+
+/** The line that stands in for her phrase cards when none is served. */
+export function herDayNoPhraseCopy(data: HerDayData): CopyLine | null {
+    return data.phrases.length === 0 ? { key: 'recap.herDay.noPhrase' } : null;
+}
+
+/** The year map's foot: the period's subscribed days, the days with her messages and her messages. */
+export function yearMapFootCopy(data: YearMapData, period: RecapPeriod): CopyLine {
+    return {
+        key: data.off.length > 0 ? 'recap.yearMap.footSubscribed' : 'recap.yearMap.foot',
+        params: { days: period.days_subscribed, present: period.days_with_messages, count: period.messages },
+    };
+}
+
+/** A month row's label (zh-TW `2月`, en `Feb`; `recap.yearMap.month`). */
+export function yearMapMonth(month: number, year: number, t: TFunction): string {
+    return t('recap.yearMap.month', {
+        month, date: new Date(Date.UTC(year, month - 1, 1)),
+        formatParams: { date: { month: 'short', timeZone: 'UTC' } },
+    });
+}
+
+/** The message the `thousandth` pin marks. */
+const THOUSANDTH = 1000;
+
+/** What a pin marks, as the card's label. */
+export function pinLabelCopy(pin: YearMapPin): CopyLine {
+    switch (pin.kind) {
+        case 'top_day': return { key: 'recap.yearMap.pin.topDay', params: { count: pin.n } };
+        case 'birthday': return { key: 'recap.yearMap.pin.birthday' };
+        case 'letter': return { key: 'recap.yearMap.pin.letter', params: { count: pin.chars } };
+        case 'latest': return { key: 'recap.yearMap.pin.latest', params: { time: clockOfTime(pin.time) } };
+        case 'quiet': return { key: 'recap.yearMap.pin.quiet' };
+        case 'thousandth': return { key: 'recap.yearMap.pin.thousandth', params: { n: THOUSANDTH } };
+        case 'first': return { key: 'recap.yearMap.pin.first' };
+    }
+}
+
+/** One pin card: every pin of one date, numbered in served (date) order. */
+export interface PinCard {
+    date: string;
+    /** 1-based; the same number is drawn in the day's cell. */
+    number: number;
+    labels: CopyLine[];
+    /** Her line of that day: the first quote served among the date's pins, placeholder kept. */
+    quote: string | null;
+    /** A collective quiet day: the card says why instead of quoting her. */
+    quiet: boolean;
+}
+
+/** The pin cards: pins that share a date merge into one card (labels in order, the first served quote). */
+export function yearMapPinCards(pins: readonly YearMapPin[]): PinCard[] {
+    const cards: PinCard[] = [];
+    for (const pin of pins) {
+        let card = cards.find((c) => c.date === pin.date);
+        if (!card) {
+            card = { date: pin.date, number: cards.length + 1, labels: [], quote: null, quiet: false };
+            cards.push(card);
+        }
+        card.labels.push(pinLabelCopy(pin));
+        if (card.quote === null && pin.quote !== null) card.quote = pin.quote;
+        if (pin.kind === 'quiet') card.quiet = true;
+    }
+    return cards;
 }

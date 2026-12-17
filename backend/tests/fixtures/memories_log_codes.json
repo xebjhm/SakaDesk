@@ -277,7 +277,8 @@
     "voice_clip",
     "voice_error",
     "voice_end",
-    "photo_error"
+    "photo_error",
+    "data_fallback"
   ],
   "recap_poster.phase": [
     "open",

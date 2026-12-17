@@ -1359,6 +1359,49 @@
       "sub": "From this one to {{end}},\nshe sent {{count, number}} message.",
       "sub_other": "From this one to {{end}},\nshe sent {{count, number}} messages.",
       "stamp": "{{date}} · {{time}}"
+    },
+    "herDay": {
+      "eyebrow": "CHAPTER ONE · HER DAY",
+      "title": "{{hour}},\nwhen she wrote most often.",
+      "range": "Her day usually began with a message at {{first}} and ended with one at {{last}}.",
+      "around": "She usually appeared around {{first}}.",
+      "greetBoth": "This year she said “<ja>{{ohayo}}</ja>” to you on {{morning}} days and “<ja>{{oyasumi}}</ja>” on {{night}} days.",
+      "greetMorningOnly": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} day.",
+      "greetMorningOnly_other": "This year she said “<ja>{{ohayo}}</ja>” to you on {{count}} days.",
+      "greetNightOnly": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} day.",
+      "greetNightOnly_other": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
+      "mataAshita": "On {{count}} evening, she said “<ja>{{phrase}}</ja>”.",
+      "mataAshita_other": "On {{count}} evenings, she said “<ja>{{phrase}}</ja>”.",
+      "noPhrase": "She had no set greeting; her words changed with the days.",
+      "phraseCount": "× {{count}} time",
+      "phraseCount_other": "× {{count}} times"
+    },
+    "yearMap": {
+      "eyebrow": "CHAPTER ONE · THE YEAR",
+      "title": "A few days of the year stood apart.",
+      "foot": "Of {{days, number}} days, {{present, number}} brought a message from her\n{{count, number}} message in all",
+      "foot_other": "Of {{days, number}} days, {{present, number}} brought a message from her\n{{count, number}} messages in all",
+      "footSubscribed": "Of the {{days, number}} days you were subscribed, {{present, number}} brought a message from her\n{{count, number}} message in all",
+      "footSubscribed_other": "Of the {{days, number}} days you were subscribed, {{present, number}} brought a message from her\n{{count, number}} messages in all",
+      "month": "{{date, datetime}}",
+      "legend": "One cell, one day · the deeper the colour, the more she wrote that day",
+      "legendNone": "No message",
+      "legendOff": "Not subscribed",
+      "legendStar": "Days you starred",
+      "legendFuture": "Yet to come",
+      "pin": {
+        "topDay": "The day she wrote most ({{count, number}} message)",
+        "topDay_other": "The day she wrote most ({{count, number}} messages)",
+        "birthday": "Her birthday",
+        "letter": "She wrote a letter of {{count, number}} character",
+        "letter_other": "She wrote a letter of {{count, number}} characters",
+        "latest": "Her latest message ({{time}})",
+        "quiet": "A quiet day",
+        "quietNote": "* No messages that day. The next day, the members’ first messages asked if everyone was safe.",
+        "thousandth": "Her {{n, number}}th message",
+        "first": "The first message",
+        "join": " · "
+      }
     }
   },
   "a11y": {

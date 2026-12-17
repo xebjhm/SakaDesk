@@ -175,6 +175,8 @@ export default {
                 'recap-on-dark': 'var(--ds-recap-on-dark)',
                 'recap-ink-faint': 'var(--ds-recap-ink-faint)',
                 'recap-ink-mid': 'var(--ds-recap-ink-mid)',
+                // The stage ink itself as a fill: a pinned year-map cell, a pin card's number disc.
+                'recap-ink': 'var(--ds-text-primary)',
             },
             textColor: {
                 // Memories fun wave (semantic): ink on the radio night (the on-air lamp is non-text only).
@@ -423,6 +425,8 @@ export default {
                     '0%': { boxShadow: '0 0 0 0 color-mix(in srgb, var(--ds-semantic-success-solid) 55%, transparent)' },
                     '100%': { boxShadow: '0 0 0 18px transparent' },
                 },
+                // Recap her_day: an hour bar growing from the floor (the end state is the bar's own transform).
+                'recap-grow': { '0%': { transform: 'scaleY(0)' } },
                 heartbeat: {
                     '0%, 100%': { transform: 'scale(1)' },
                     '15%': { transform: 'scale(1.3)' },
@@ -449,6 +453,7 @@ export default {
                 sparkle: 'sparkle-burst 900ms 350ms cubic-bezier(0.2, 0.7, 0.3, 1) both',
                 'recap-ring': 'recap-ring 2.6s var(--ds-ease-standard) infinite',
                 'recap-pulse': 'recap-pulse 1.8s var(--ds-ease-standard) infinite',
+                'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both',
             },
             scale: {
                 97: '0.97',

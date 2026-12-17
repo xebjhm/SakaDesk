@@ -317,6 +317,28 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
 6. **Thin data.** 0 phrases → no cards, the `noPhrase` sub line appears. A sparse histogram still
    draws 24 columns (min height 3). Screenshot of a short-range member shows only `around` + night
    greeting — valid.
+7. **As built (R2 Task 6).**
+   - **Her greetings stay hers.** The greeting sentences name her words, not a translation:
+     `greetBoth` `這一年，她對你說了 {{morning}} 天「<ja>{{ohayo}}</ja>」、{{night}} 天「<ja>{{oyasumi}}</ja>」。`,
+     `greetMorningOnly` / `greetNightOnly` the same with `{{count}}`, `mataAshita`
+     `有 {{count}} 個晚上，她說了「<ja>{{phrase}}</ja>」。`. おはよう / おやすみ / また明日 are
+     parameters (`HER_GREETINGS` in `recapCopy.ts`), drawn through `<Trans>` with `lang="ja"` in the
+     reading serif; no locale writes or translates them (早安 / 晚安 above are superseded).
+   - **`noPhrase`** reads `她沒有固定的招呼語，說法隨著日子變換。`: "每天說的都不一樣" claimed every
+     day, which no field says (copy rules).
+   - **Hours.** `around` is also chosen when only `first_median_min` is served; with no first
+     median the sentence is left out.
+   - **Colours.** The phrase card's hour is a muted stamp (`Stamp` 12, semibold), not sky700: group
+     colour is for identity, data state and the primary action only. Bars: `bg-recap-on-dark-mid`
+     with a `border-recap-on-dark-strong` edge; marked bars `bg-recap-on-dark` + `shadow-recap-print`.
+     Ticks `text-muted` for 5 – 19, `text-recap-on-dark-strong` from 20.
+   - **Type.** Sub 16.5 → `text-stage-16`; title and sub break Japanese by phrase
+     (`phrase-break text-pretty`). Phrase cards are `max-w-[500px]` (they never reach the head's
+     620 px column) and her phrase wraps by phrase there instead of `nowrap`.
+   - **Motion.** Bars grow with the new `animate-recap-grow` (600 ms, `origin-bottom`, 30 ms per
+     column); the cards `animate-reveal` after the last bar. Pause holds both; still / reduced motion
+     draw the final state.
+   - **Accessibility.** The chart is one `role="img"` labelled by the title and the hours sentence.
 
 ### B.3 year_map (`f3`, `.map.warm`)
 1. **Composition.**
@@ -378,6 +400,36 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    cards rise. Reduced motion static.
 6. **Thin data.** Few months → `.big` cells. No pins → pin row omitted, grid centres. One pin →
    one card in a 3-column grid (left-aligned).
+7. **As built (R2 Task 6).**
+   - **Cells** (`slides/kit/yearGrid.ts`, served dates compared as strings, no time zone): `missing`
+     (`invisible`, keeps its column), `outside` (before `period.start`, or after `period.end` when
+     ended: an empty slot), `future` (after the end of a running period: `border-2 border-dotted
+     border-recap-cell-line`), `heat` 1 – 4 (`bg-recap-heat-N`, cut exactly as above), `off`
+     (`bg-recap-hatch`), `none` (`border-2 border-recap-cell-line bg-card`). A pinned day is
+     `bg-recap-ink text-inverse shadow-recap-ring` with its card number over any state; a ★ day
+     carries a filled `Star` (`text-semantic-star`) at its top-right corner (top −8, right −6). The
+     1.5 px borders snap to `border-2`; the large-cell gap 9 snaps to 8 (`gap-2`, both sizes), so 31
+     large cells stay inside the 72 px margins. `shadow-recap-ring`'s drop layer (−10 px spread)
+     vanishes on a 19 / 24 px cell: no smaller ring was needed.
+   - **New fill.** `bg-recap-ink` (`var(--ds-text-primary)`) for the pinned cell and the number disc.
+   - **Legend** items show exactly when a drawn day has that state (`none`, `off`, ★, `future`);
+     a pinned quiet day counts as `none`. Samples match the cells.
+   - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
+     `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
+     as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
+     shows `quietNote` (narration); a card without a quote shows its label only. The card row is
+     exactly as wide as the calendar card (`w-0 min-w-full`) in `max(n, 3)` columns.
+   - **Surfaces.** The grid card and the pin cards are paper (`bg-memories-paper`, hairline
+     `border-memories-paper`); radius 18 → `rounded-recap-card`, 14 → `rounded-md`. Foot 13.5 →
+     `text-stage-13 leading-relaxed`; pin label 15.5 → 15; quote 14.5 → 14 `leading-relaxed`.
+   - **Motion.** Rows `animate-reveal` 40 ms apart; pinned cells `animate-pop` and the card row
+     `animate-reveal` after the last row; Pause holds them; still / reduced motion draw the final state.
+   - **Accessibility and fallbacks.** The calendar is one `role="img"` labelled by the foot (the
+     title without a period); the legend and cards stay readable. Without a period, with a pin date
+     not on the map, or with an undrawable month range the slide draws its plain form and logs
+     `recap_play` `data_fallback` with `no_period` / `bad_date` / `bad_months`.
+   - **Title** stays even in the (never served) case of no pins: `top_day` is pinned whenever she
+     wrote at all.
 
 ### B.4 months (`f3b`, `.months`, plain paper)
 1. **Composition (grid state).** Padding `60px 56px 36px`, flex column. eyebrow; `.h` serif

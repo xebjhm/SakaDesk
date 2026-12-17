@@ -1323,6 +1323,41 @@
       "title": "呢一年，\n你收到佢嘅第一句說話。",
       "sub": "由呢一句開始，到 {{end}}，\n佢一共傳咗 {{count, number}} 則。",
       "stamp": "{{date}}　{{time}}"
+    },
+    "herDay": {
+      "eyebrow": "第一章 ・ 佢嘅一日",
+      "title": "{{hour}}，\n係佢最常出現嘅時間。",
+      "range": "佢嘅一日，通常由 {{first}} 嘅第一則開始，到 {{last}} 嘅最後一則結束。",
+      "around": "佢通常喺 {{first}} 左右出現。",
+      "greetBoth": "呢一年，佢同你講咗 {{morning}} 日「<ja>{{ohayo}}</ja>」、{{night}} 日「<ja>{{oyasumi}}</ja>」。",
+      "greetMorningOnly": "呢一年，佢同你講咗 {{count}} 日「<ja>{{ohayo}}</ja>」。",
+      "greetNightOnly": "呢一年，佢同你講咗 {{count}} 日「<ja>{{oyasumi}}</ja>」。",
+      "mataAshita": "有 {{count}} 個夜晚，佢講咗「<ja>{{phrase}}</ja>」。",
+      "noPhrase": "佢冇固定嘅招呼語，講法跟住日子轉。",
+      "phraseCount": "× {{count}} 次"
+    },
+    "yearMap": {
+      "eyebrow": "第一章 ・ 呢一年",
+      "title": "呢一年入面，有幾日特別唔同。",
+      "foot": "{{days, number}} 日入面，有 {{present, number}} 日收到佢嘅訊息\n一共 {{count, number}} 則",
+      "footSubscribed": "訂閱咗嘅 {{days, number}} 日入面，有 {{present, number}} 日收到佢嘅訊息\n一共 {{count, number}} 則",
+      "month": "{{month}}月",
+      "legend": "一格一日 ・ 顏色越深，嗰日佢講得越多",
+      "legendNone": "冇收到訊息",
+      "legendOff": "冇訂閱",
+      "legendStar": "你收藏嘅日子",
+      "legendFuture": "未到",
+      "pin": {
+        "topDay": "講得最多嘅一日（{{count, number}} 則）",
+        "birthday": "佢嘅生日",
+        "letter": "佢寫咗一封 {{count, number}} 字嘅信",
+        "latest": "最夜嘅一則（{{time}}）",
+        "quiet": "靜靜嘅一日",
+        "quietNote": "＊呢日冇訊息。第二日成員嘅第一則，係問大家平唔平安。",
+        "thousandth": "第 {{n, number}} 則訊息",
+        "first": "第一則訊息",
+        "join": "・"
+      }
     }
   },
   "a11y": {

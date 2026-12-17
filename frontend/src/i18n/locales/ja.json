@@ -1323,6 +1323,41 @@
       "title": "この一年、\n最初に届いたひとこと。",
       "sub": "このひとことから{{end}}まで、\n届いたメッセージは{{count, number}}件。",
       "stamp": "{{date}}　{{time}}"
+    },
+    "herDay": {
+      "eyebrow": "第一章 ・ 彼女の一日",
+      "title": "{{hour}}、\nいちばんよく現れる時間。",
+      "range": "彼女の一日は、たいてい{{first}}ごろに始まり、{{last}}ごろに終わります。",
+      "around": "彼女はたいてい{{first}}ごろに現れます。",
+      "greetBoth": "この一年、「<ja>{{ohayo}}</ja>」は{{morning}}日、「<ja>{{oyasumi}}</ja>」は{{night}}日。",
+      "greetMorningOnly": "この一年、「<ja>{{ohayo}}</ja>」は{{count}}日。",
+      "greetNightOnly": "この一年、「<ja>{{oyasumi}}</ja>」は{{count}}日。",
+      "mataAshita": "「<ja>{{phrase}}</ja>」と言った夜が{{count}}日ありました。",
+      "noPhrase": "決まったあいさつはなく、言葉は日によって変わりました。",
+      "phraseCount": "× {{count}}回"
+    },
+    "yearMap": {
+      "eyebrow": "第一章 ・ この一年",
+      "title": "この一年には、特別な日がいくつかありました。",
+      "foot": "{{days, number}}日のうち、メッセージが届いたのは{{present, number}}日\nあわせて{{count, number}}件",
+      "footSubscribed": "購読していた{{days, number}}日のうち、メッセージが届いたのは{{present, number}}日\nあわせて{{count, number}}件",
+      "month": "{{month}}月",
+      "legend": "ひとマスが一日 ・ 色が濃いほど、その日のメッセージが多い",
+      "legendNone": "メッセージなし",
+      "legendOff": "購読していない日",
+      "legendStar": "お気に入りにした日",
+      "legendFuture": "これからの日",
+      "pin": {
+        "topDay": "いちばんたくさん届いた日（{{count, number}}件）",
+        "birthday": "彼女の誕生日",
+        "letter": "{{count, number}}文字の手紙",
+        "latest": "いちばん遅い時間のメッセージ（{{time}}）",
+        "quiet": "静かな一日",
+        "quietNote": "＊この日はメッセージがありませんでした。翌日のメンバーの最初のメッセージは、みんなの無事をたずねるものでした。",
+        "thousandth": "{{n, number}}件目のメッセージ",
+        "first": "最初のメッセージ",
+        "join": "・"
+      }
     }
   },
   "a11y": {

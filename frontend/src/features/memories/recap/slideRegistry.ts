@@ -3,6 +3,8 @@ import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './ap
 import type { SlideProps } from './slides/common';
 import { Cover } from './slides/Cover';
 import { FirstWords } from './slides/FirstWords';
+import { HerDay } from './slides/HerDay';
+import { YearMap } from './slides/YearMap';
 
 /** How long a slide shows when its entry names no duration (spec §3). */
 export const DEFAULT_SLIDE_MS = 8000;
@@ -81,4 +83,6 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 export const SLIDE_REGISTRY: SlideRegistry = {
     cover: { component: Cover, gate: true },
     first_words: { component: FirstWords },
+    her_day: { component: HerDay },
+    year_map: { component: YearMap },
 };

@@ -3,8 +3,10 @@ import i18n from '../../../i18n';
 import {
     bubbleSize, clockOfMinutes, clockOfTime, coverHintCopy, coverPeriodCopy, coverTailCopy, daysInclusive, durationOfSeconds,
     filmMonth, firstWordsDate, firstWordsSubCopy, firstWordsTitleCopy, formatCount, hourLabel, monthDay, monthDaySlash, withNickname,
+    HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
+    pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
 } from './recapCopy';
-import type { FirstWordsData, RecapPeriod } from './api';
+import type { FirstWordsData, HerDayData, RecapPeriod, YearMapData, YearMapPin } from './api';
 
 const tOf = (lng: string) => i18n.getFixedT(lng);
 
@@ -186,5 +188,128 @@ describe('first-words copy', () => {
         expect(bubbleSize('%%%' + 'あ'.repeat(10), 'ゆき')).toBe(46);
         expect(bubbleSize('%%%' + 'あ'.repeat(10), 'ゆきちゃん')).toBe(38);
         expect(bubbleSize('%%%' + 'あ'.repeat(10), ' ')).toBe(38);
+    });
+});
+
+const DAY_DATA: HerDayData = {
+    hours: Array.from({ length: 24 }, (_, h) => (h === 21 ? 30 : 1)),
+    peak_hour: 21,
+    first_median_min: 1282,
+    last_median_min: 1287,
+    ohayo_days: null,
+    oyasumi_days: null,
+    mata_ashita_days: null,
+    phrases: [{ text: '今日もおつかれさま🌙', count: 22, hour: 21 }],
+};
+
+describe('her_day copy', () => {
+    it('titles the slide with the peak hour named for its part of the day', () => {
+        expect(herDayTitleCopy(DAY_DATA, tOf('zh-TW'))).toEqual({ key: 'recap.herDay.title', params: { hour: '晚上 9 點' } });
+        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 0 }, tOf('zh-TW')).params).toEqual({ hour: '深夜 12 點' });
+        expect(herDayTitleCopy({ ...DAY_DATA, peak_hour: 12 }, tOf('zh-TW')).params).toEqual({ hour: '中午 12 點' });
+    });
+
+    it('speaks of a range from 90 minutes between the medians, of "around" below it', () => {
+        expect(herDayTimeCopy({ ...DAY_DATA, first_median_min: 430, last_median_min: 520 })).toEqual({
+            key: 'recap.herDay.range', params: { first: '7:10', last: '8:40' },
+        });
+        expect(herDayTimeCopy({ ...DAY_DATA, first_median_min: 430, last_median_min: 519 })).toEqual({
+            key: 'recap.herDay.around', params: { first: '7:10' },
+        });
+    });
+
+    it('wraps a median past midnight (the day runs to 4:59 of the next)', () => {
+        expect(herDayTimeCopy({ ...DAY_DATA, first_median_min: 430, last_median_min: 1500 })).toEqual({
+            key: 'recap.herDay.range', params: { first: '7:10', last: '1:00' },
+        });
+    });
+
+    it('says nothing of her hours without medians', () => {
+        expect(herDayTimeCopy({ ...DAY_DATA, first_median_min: null, last_median_min: null })).toBeNull();
+        // Only the first one served: the "around" form, which needs nothing else.
+        expect(herDayTimeCopy({ ...DAY_DATA, last_median_min: null })).toEqual({ key: 'recap.herDay.around', params: { first: '21:22' } });
+    });
+
+    it('chooses one greeting sentence by which counts are served, her words as she wrote them', () => {
+        expect(herDayGreetCopy({ ...DAY_DATA, ohayo_days: 120, oyasumi_days: 98 })).toEqual({
+            key: 'recap.herDay.greetBoth',
+            params: { morning: 120, night: 98, ohayo: HER_GREETINGS.ohayo, oyasumi: HER_GREETINGS.oyasumi },
+        });
+        expect(herDayGreetCopy({ ...DAY_DATA, ohayo_days: 12 })).toEqual({
+            key: 'recap.herDay.greetMorningOnly', params: { count: 12, ohayo: 'おはよう' },
+        });
+        expect(herDayGreetCopy({ ...DAY_DATA, oyasumi_days: 10 })).toEqual({
+            key: 'recap.herDay.greetNightOnly', params: { count: 10, oyasumi: 'おやすみ' },
+        });
+        expect(herDayGreetCopy(DAY_DATA)).toBeNull();
+    });
+
+    it('says また明日 only when its count is served', () => {
+        expect(herDayMataCopy({ ...DAY_DATA, mata_ashita_days: 30 })).toEqual({
+            key: 'recap.herDay.mataAshita', params: { count: 30, phrase: 'また明日' },
+        });
+        expect(herDayMataCopy(DAY_DATA)).toBeNull();
+    });
+
+    it('says she has no fixed greeting exactly when no phrase is served', () => {
+        expect(herDayNoPhraseCopy({ ...DAY_DATA, phrases: [] })).toEqual({ key: 'recap.herDay.noPhrase' });
+        expect(herDayNoPhraseCopy(DAY_DATA)).toBeNull();
+    });
+});
+
+const MAP_DATA: YearMapData = {
+    month_from: 1, month_to: 12, counts: { '2026-01-01': 1 }, quartiles: [1, 2, 3], off: [], star_days: [], pins: [],
+};
+
+describe('year_map copy', () => {
+    it('foots the map with the period\'s days and messages', () => {
+        expect(yearMapFootCopy(MAP_DATA, PERIOD)).toEqual({
+            key: 'recap.yearMap.foot', params: { days: 342, present: 195, count: 224 },
+        });
+    });
+
+    it('says "subscribed" days when some days were not subscribed', () => {
+        expect(yearMapFootCopy({ ...MAP_DATA, off: ['2026-05-11'] }, PERIOD).key).toBe('recap.yearMap.footSubscribed');
+    });
+
+    it.each([
+        ['zh-TW', '2月'], ['ja', '2月'], ['en', 'Feb'], ['zh-CN', '2月'], ['yue', '2月'],
+    ])('%s: names a month row', (lng, feb) => {
+        expect(yearMapMonth(2, 2026, tOf(lng))).toBe(feb);
+    });
+
+    it.each([
+        [{ date: '2026-05-05', kind: 'top_day', quote: null, n: 12 }, { key: 'recap.yearMap.pin.topDay', params: { count: 12 } }],
+        [{ date: '2026-04-15', kind: 'birthday', quote: null }, { key: 'recap.yearMap.pin.birthday' }],
+        [{ date: '2026-09-15', kind: 'letter', quote: null, chars: 1640 }, { key: 'recap.yearMap.pin.letter', params: { count: 1640 } }],
+        [{ date: '2026-09-03', kind: 'latest', quote: null, time: '03:15' }, { key: 'recap.yearMap.pin.latest', params: { time: '3:15' } }],
+        [{ date: '2026-07-28', kind: 'quiet', quote: null }, { key: 'recap.yearMap.pin.quiet' }],
+        [{ date: '2026-10-17', kind: 'thousandth', quote: null }, { key: 'recap.yearMap.pin.thousandth', params: { n: 1000 } }],
+        [{ date: '2026-01-01', kind: 'first', quote: null }, { key: 'recap.yearMap.pin.first' }],
+    ] as Array<[YearMapPin, unknown]>)('labels a %o pin', (pin, want) => {
+        expect(pinLabelCopy(pin)).toEqual(want);
+    });
+
+    it('merges the pins of one date into one card: labels in order, the first quote that is served', () => {
+        const pins: YearMapPin[] = [
+            { date: '2026-01-01', kind: 'first', quote: null },
+            { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
+            { date: '2026-05-05', kind: 'birthday', quote: 'おめでとう%%%🎂' },
+            { date: '2026-05-05', kind: 'thousandth', quote: 'ありがとう' },
+            { date: '2026-07-28', kind: 'quiet', quote: null },
+        ];
+        expect(yearMapPinCards(pins)).toEqual([
+            { date: '2026-01-01', number: 1, labels: [{ key: 'recap.yearMap.pin.first' }], quote: null, quiet: false },
+            {
+                date: '2026-05-05', number: 2, quote: 'おめでとう%%%🎂', quiet: false,
+                labels: [
+                    { key: 'recap.yearMap.pin.topDay', params: { count: 3 } },
+                    { key: 'recap.yearMap.pin.birthday' },
+                    { key: 'recap.yearMap.pin.thousandth', params: { n: 1000 } },
+                ],
+            },
+            { date: '2026-07-28', number: 3, labels: [{ key: 'recap.yearMap.pin.quiet' }], quote: null, quiet: true },
+        ]);
+        expect(yearMapPinCards([])).toEqual([]);
     });
 });
