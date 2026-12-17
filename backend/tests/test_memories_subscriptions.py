@@ -639,3 +639,39 @@ async def test_writer_moves_an_undecodable_file_aside(tmp_path, fresh_guard):
     [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
     assert crumb["action"] == "moved_aside"
     assert crumb["error_type"] == "UnicodeDecodeError"
+
+
+@pytest.mark.asyncio
+async def test_file_io_runs_off_the_event_loop_and_writes_the_same(
+    tmp_path, monkeypatch
+):
+    write_side_inputs(tmp_path, sub_starts={"34": "2024-07-24"})
+    ran: list[str] = []
+    real = subs_mod.asyncio.to_thread
+
+    async def to_thread(func, *a, **k):
+        ran.append(func.__name__)
+        return await real(func, *a, **k)
+
+    monkeypatch.setattr(subs_mod.asyncio, "to_thread", to_thread)
+    n = await archive_subscription_starts(
+        _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+    )
+    assert n == 1
+    assert ran == ["_groups_for_update", "_write_atomic"]
+    assert json.loads(_subs_path(tmp_path).read_text(encoding="utf-8")) == {
+        "groups": {
+            "34": {"earliest_start": "2024-07-24"},
+            "3": {
+                "last_checked": "2026-11-10",
+                "earliest_start": "2025-03-01",
+                "streaks": [
+                    {
+                        "start": "2025-03-01",
+                        "seen_from": "2026-11-10",
+                        "seen_to": "2026-11-10",
+                    }
+                ],
+            },
+        }
+    }
