@@ -8,7 +8,7 @@ import type React from 'react';
 export const TITLE_CLASS = 'font-display text-heading font-semibold';
 
 /** `animate-reveal` with an optional stagger, or nothing with reduced motion. */
-export function reveal(reducedMotion: boolean, delayMs = 0): { className: string; style?: React.CSSProperties } {
+function reveal(reducedMotion: boolean, delayMs = 0): { className: string; style?: React.CSSProperties } {
     if (reducedMotion) return { className: '' };
     return {
         className: 'animate-reveal motion-reduce:animate-none',

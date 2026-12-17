@@ -645,7 +645,7 @@ describe('recap strings', () => {
                 ? Object.entries(node as Record<string, unknown>).flatMap(([k, v]) => flat(v, `${prefix}.${k}`))
                 : [[prefix, node]];
         const strings = (data: unknown) => flat(lookup(data, 'recap'), 'recap');
-        /** A plural (`_one`, `_other` …) or context variant is the same key. */
+        /** A plural variant (`_zero` … `_other`) is the same key; the recap strings have no context variants. */
         const base = (dotted: string) => dotted.replace(/_(zero|one|two|few|many|other)$/, '');
         const keysOf = (data: unknown) => [...new Set(strings(data).map(([k]) => base(k)))].sort();
 
@@ -683,9 +683,14 @@ describe('recap strings', () => {
         const params = (value: unknown) => [...String(value).matchAll(/\{\{\s*(\w+)/g)].map((m) => m[1]);
         /**
          * A locale may name the whole `date` through i18next's datetime formatter (English names the
-         * month) instead of its parts; the selector passes both, so those parts may differ.
+         * month) where another spells it from its parts; the selector passes both. Only on such a
+         * key, where exactly one side formats the date and the other spells it from parts, does the
+         * formatted `date` stand for those parts; every other parameter is still compared. Wherever
+         * both sides take `date` (formatted or as a ready string), it is compared like any other.
          */
         const DATE_PARTS = new Set(['date', 'year', 'month', 'day', 'mm', 'dd']);
+        /** A whole date through i18next's datetime formatter (`{{date, datetime}}`). */
+        const FORMATTED_DATE = /\{\{\s*date\s*,\s*datetime/;
         const paramsOf = (data: unknown) => {
             const out = new Map<string, Set<string>>();
             for (const [dotted, value] of strings(data)) {
@@ -696,15 +701,58 @@ describe('recap strings', () => {
             return out;
         };
 
-        it.each(Object.entries(locales))('%s uses the same parameters as zh-TW in every key', (code, data) => {
+        /** The keys (plural variants folded) on which a locale formats a whole date. */
+        const formattingKeys = (data: unknown) =>
+            new Set(strings(data).filter(([, v]) => FORMATTED_DATE.test(String(v))).map(([k]) => base(k)));
+        /** The keys of `data` whose parameters differ from zh-TW's (`code key`), under the rule above. */
+        const paramMismatches = (code: string, data: unknown): string[] => {
             const ref = paramsOf(zhTW);
             const own = paramsOf(data);
+            const refFormats = formattingKeys(zhTW);
+            const ownFormats = formattingKeys(data);
+            /** Spells the date from its parts: no `date` of its own, at least one part. */
+            const spells = (set: Set<string>) => !set.has('date') && [...set].some((p) => DATE_PARTS.has(p));
+            const out: string[] = [];
             for (const [key, refSet] of ref) {
                 const mine = own.get(key) ?? new Set<string>();
-                const formatsDate = mine.has('date') || refSet.has('date');
-                const keep = (set: Set<string>) => [...set].filter((p) => !(formatsDate && DATE_PARTS.has(p))).sort();
-                expect(keep(mine), `${code} ${key}`).toEqual(keep(refSet));
+                const standsFor = (ownFormats.has(key) && !refFormats.has(key) && spells(refSet))
+                    || (refFormats.has(key) && !ownFormats.has(key) && spells(mine));
+                const keep = (set: Set<string>) => [...set].filter((p) => !(standsFor && DATE_PARTS.has(p))).sort();
+                if (keep(mine).join() !== keep(refSet).join()) out.push(`${code} ${key}`);
             }
+            return out;
+        };
+
+        it.each(Object.entries(locales))('%s uses the same parameters as zh-TW in every key', (code, data) => {
+            expect(paramMismatches(code, data)).toEqual([]);
+        });
+
+        /** A copy of `data` with one recap string replaced (the real files are never edited). */
+        const altered = (data: unknown, dotted: string, value: string) => {
+            const copy = structuredClone(data) as Record<string, unknown>;
+            const parts = dotted.split('.');
+            const leaf = parts.pop()!;
+            (parts.reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], copy) as Record<string, unknown>)[leaf] = value;
+            return copy;
+        };
+
+        it.each([
+            ['drops {{date}} from the call status', 'recap.voice.status', '着信 ・ {{time}} ・ {{duration}}'],
+            ['drops {{date}} from the first-words stamp', 'recap.firstWords.stamp', '{{time}}'],
+            ['drops {{count}} from a counted line', 'recap.cover.hint', '約数分 ・ いつでも一時停止できます'],
+            ['renames a parameter that is no date', 'recap.voice.status', '着信 ・ {{date}} {{clock}} ・ {{duration}}'],
+        ])('catches a locale that %s', (_what, dotted, value) => {
+            expect(paramMismatches('ja', altered(ja, dotted, value))).toEqual([`ja ${dotted}`]);
+        });
+
+        it('lets a whole formatted date stand for the parts only where one side formats it', () => {
+            // English names the month through the datetime formatter where zh-TW spells the parts.
+            const formatted = strings(en).filter(([, v]) => FORMATTED_DATE.test(String(v))).map(([k]) => base(k));
+            expect([...new Set(formatted)].sort()).toEqual([
+                'recap.common.monthDay', 'recap.cover.filmMonth', 'recap.firstWords.date', 'recap.letter.date',
+                'recap.letter.polaroid', 'recap.months.label', 'recap.sentence.date', 'recap.yearMap.month', 'recap.you.shiftMonth',
+            ]);
+            expect(paramMismatches('en', en)).toEqual([]);
         });
     });
 });
