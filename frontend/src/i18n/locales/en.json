@@ -1454,8 +1454,8 @@
       "eyebrow": "CHAPTER TWO · REMINDERS",
       "title": "Things she reminded you of.",
       "sub": "Nothing big.\nBut she said it again and again.",
-      "count": "{{count, number}}<small>time</small>",
-      "count_other": "{{count, number}}<small>times</small>",
+      "count": "{{count, number}}<small> time</small>",
+      "count_other": "{{count, number}}<small> times</small>",
       "topic": {
         "umbrella": "Take an umbrella",
         "water": "Drink enough water",
