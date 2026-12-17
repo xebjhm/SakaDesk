@@ -132,7 +132,9 @@ class VideoRow:
         return bool(self.frames)
 
 
-_memo: dict[str, tuple[int, np.ndarray, Mapping[tuple[str, str], int]]] = {}
+_memo: dict[
+    tuple[str, str | None], tuple[int, np.ndarray, Mapping[tuple[str, str], int]]
+] = {}
 
 
 def _reset_for_tests() -> None:
@@ -416,29 +418,40 @@ def generation() -> int:
     return int(row[0])
 
 
-def embeddings(model: str) -> tuple[np.ndarray, Mapping[tuple[str, str], int]]:
+def embeddings(
+    model: str, parent: str | None = None
+) -> tuple[np.ndarray, Mapping[tuple[str, str], int]]:
     """The embeddings of the photos' counted faces for ``model``, and the counts per room.
 
-    Only photos contribute (a video's faces are not part of the matrix). The
-    rows are ordered by ``(service_dir, member_dir, media_file)``, so each
-    room's rows are contiguous and ``rooms`` lists the rooms in matrix order.
-    Memoised until the next write (the generation). Rows of another model and
-    malformed rows are left out (the latter counted in one
+    Only photos contribute (a video's faces are not part of the matrix). With
+    ``parent``, only rows whose ``service_dir`` lies directly in that folder
+    (the current output folder) are read; rows left behind under an earlier
+    output folder are not. The rows are ordered by ``(service_dir,
+    member_dir, media_file)``, so each room's rows are contiguous and
+    ``rooms`` lists the rooms in matrix order. Memoised per ``(model,
+    parent)`` until the next write (the generation). Rows of another model
+    and malformed rows are left out (the latter counted in one
     ``faces.store_skipped``). The matrix and the mapping are read-only.
     """
     gen = generation()
-    hit = _memo.get(model)
+    hit = _memo.get((model, parent))
     if hit is not None and hit[0] == gen:
         return hit[1], hit[2]
     parts: list[np.ndarray] = []
     rooms: dict[tuple[str, str], int] = {}
     skipped = 0
+    inside: dict[str, bool] = {}
     with contextlib.closing(_connect()) as c:
         for service_dir, member_dir, n, blob in c.execute(
             "SELECT service_dir, member_dir, n, faces FROM photo_faces "
             "WHERE model=? AND n > 0 ORDER BY service_dir, member_dir, media_file",
             (model,),
         ):
+            if parent is not None:
+                if service_dir not in inside:
+                    inside[service_dir] = str(Path(service_dir).parent) == parent
+                if not inside[service_dir]:
+                    continue
             if not _photo_ok(n, blob):
                 skipped += 1
                 continue
@@ -454,5 +467,5 @@ def embeddings(model: str) -> tuple[np.ndarray, Mapping[tuple[str, str], int]]:
     )
     emb.setflags(write=False)
     frozen = types.MappingProxyType(rooms)
-    _memo[model] = (gen, emb, frozen)
+    _memo[(model, parent)] = (gen, emb, frozen)
     return emb, frozen

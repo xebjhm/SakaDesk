@@ -26,21 +26,26 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
   slide inputs were built: ``ready``, ``partial`` or ``unavailable``.
   Without slide inputs (a short or none tier, or no period) it is ``ready``
   when faces are on and ``unavailable`` when off. Faces are on while the
-  face worker (``faces.worker.active()``) is available. On a cache miss
-  with a recap tier, the member-year's pool jobs
-  (:func:`recap_inputs.face_jobs_for`) are cut to those still to do
-  (:func:`recap_inputs.pending_jobs`: no missing file, no fresh row). Those
-  are queued at ``P_RECAP`` and awaited for at most :data:`FACE_WAIT_S`
-  counted from the request's start (the job list's time included); with
-  none left nothing is queued and nothing awaited. It is logged as
-  ``recap.faces_wait`` (``pool``, ``jobs`` queued, ``ready``,
-  ``waited_ms``). The worker is read again after the wait, so one that
-  could not load builds without faces. ``faces`` is ``ready`` when no
-  existing pool file lacks a fresh row or the worker finished with every
+  face worker (``faces.worker.active()``) is available. The face modules
+  (numpy, the face store, the worker) are imported only inside the face
+  steps, so an app whose numpy cannot be imported starts and builds every
+  recap with faces off. On a cache miss with a recap tier, the
+  member-year's pool jobs (:func:`recap_inputs.face_jobs_for`) are cut to
+  those still to do (:func:`recap_inputs.pending_jobs`: no missing file, no
+  fresh row) and queued at ``P_RECAP`` before the service's quiet days are
+  scanned, so the worker runs during the scan. Then they are awaited for at
+  most :data:`FACE_WAIT_S` counted from the request's start (the job list
+  and the scan included); with none left nothing is queued and nothing
+  awaited. It is logged as ``recap.faces_wait`` (``pool``, ``jobs`` queued,
+  ``ready``, ``waited_ms``). The worker is read again after the wait, so
+  one that could not load builds without faces. ``faces`` is ``ready`` when
+  no existing pool file lacks a fresh row or the worker finished with every
   queued job (a file it could not analyse counts as finished, without
-  faces); ``partial`` only when the wait ended with jobs pending. A
-  ``partial`` payload is never cached; nor is one built while a face step
-  failed (``recap.faces_failed``: ``stage`` ``token``, ``jobs``, ``read`` or
+  faces; a job whose result could not be stored, or that was cancelled,
+  does not: ``FaceWorker.wait_for``), else ``partial``. A ``partial``
+  payload is never cached; nor is one built while a face step failed
+  (``recap.faces_failed``: ``stage`` ``import`` (the face modules),
+  ``token``, ``jobs`` (listing or queueing the jobs), ``wait``, ``read`` or
   ``identity``, ``error_type``; any exception): such a build runs without
   faces, and a recap request never fails because of a face step.
 - ``member`` is ``{id, name, avatar_url, graduated}`` (the newest room's
@@ -56,9 +61,9 @@ never fewer than two, none with fewer than two eligible — is a collective
 quiet day (a day of restraint, 自粛). Computed only on a recap cache miss and
 cached in process like the other service-wide scans; one scan per service
 and year runs at a time, and texts are read only for the days enough
-members share. A cached recap is keyed
-by her own rooms only, so a change in the quiet days caused by other members'
-messages reaches it on the next JST day (the hash carries the date).
+members share. A cached recap is keyed by her own rooms only, so a change
+in the quiet days caused by other members' messages reaches it on the next
+JST day (the hash carries the date).
 
 Payloads are cached in the memory-index DB (``recap_cache``), keyed by service,
 person (sorted room folders) and year. ``data_hash`` folds ``PAYLOAD_VERSION``,
@@ -78,8 +83,7 @@ JST day or phase changes the date and phase; any face-store write or a
 change of the faces' model or availability changes the faces token; a
 changed word list changes the lexicon fingerprint; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
-order) must bump
-``RULES_VERSION``, which the ratchet test
+order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
 twelve rule modules' sources. ``letters.json`` and ``transcriptions.json``
 are not read by recap 2.0 and are not part of the hash. The in-process scan
@@ -89,19 +93,18 @@ caches fold the same two versions.
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
 as the recap. The subscription start only feeds the ``first`` title metric
 and the star order's subscription-age tie-break. They and the quiet days
-scan every member, so their
-results are cached in process, keyed by every room's member-index
-``data_hash``, the people (rooms, subscription start), the JST date of ``now``
-and, for the overview, the year and the oshi names; for the quiet days, the
-year and the stat of ``subscriptions.json``.
+scan every member, so their results are cached in process, keyed by every
+room's member-index ``data_hash``, the people (rooms, subscription start),
+the JST date of ``now`` and, for the overview, the year and the oshi names;
+for the quiet days, the year and the stat of ``subscriptions.json``.
 
 Logs carry ids, codes, counts and milliseconds only -- never text, names or
 paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 ``faces_partial`` / ``faces_failed``), ``recap.faces_wait``,
 ``recap.faces_failed``, ``recap.build`` (with the face counts),
-``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``; with the slide
-inputs only), ``recap.built``, ``recap.quiet_days``, ``recap.overview``,
-``recap.titles``,
+``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
+background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
+``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
 ``recap.years`` (and the slide modules' ``recap.select`` /
 ``recap.slide_skipped``).
 """
@@ -120,7 +123,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -130,8 +133,6 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories import recap_lexicon
-from backend.services.memories.faces import store as face_store
-from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
     quiet_threshold,
@@ -140,6 +141,9 @@ from backend.services.memories.recap_period import (
 )
 from backend.services.memories.recap_slides import build_slides
 from backend.services.memories.selection import JST
+
+if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
+    from backend.services.memories.faces.worker import FaceJob, FaceWorker
 
 logger = structlog.get_logger(__name__)
 
@@ -201,8 +205,9 @@ def assign_titles(
     """Distinct role titles that are literally true superlatives.
 
     ``metrics[member][title]`` is higher-is-better. A value qualifies when it
-    is not ``None`` and, for counts, above 0. A member *leads* a title when their qualifying value is
-    the top value among all members in ``metrics`` (ties all lead).
+    is not ``None`` and, for counts, above 0. A member *leads* a title when
+    their qualifying value is the top value among all members in
+    ``metrics`` (ties all lead).
 
     Only leaders can hold a title; each member holds at most one title and each
     title goes to at most one member. Among those pairs the assignment titles
@@ -274,10 +279,21 @@ def _subscriptions_stat(service_data_dir: Path) -> str:
     return _stat(service_data_dir / "memories" / "subscriptions.json")
 
 
-def _face_worker() -> face_worker.FaceWorker | None:
-    """The app's face worker while it is available (faces on), else ``None``."""
+def _face_worker() -> FaceWorker | None:
+    """The app's face worker while it is available (faces on), else ``None``.
+
+    Imports the face modules: raises what that import raises (numpy or the
+    face store cannot be imported); the caller treats it as faces off.
+    """
+    from backend.services.memories.faces import worker as face_worker
+
     fw = face_worker.active()
     return fw if fw is not None and fw.available() else None
+
+
+def _import_failed(e: BaseException) -> None:
+    """The breadcrumb of a face import that failed: faces are off for this build."""
+    logger.warning("recap.faces_failed", stage="import", error_type=type(e).__name__)
 
 
 def _faces_token(model: str | None) -> str:
@@ -289,6 +305,8 @@ def _faces_token(model: str | None) -> str:
     if model is None:
         return "faces-off"
     try:
+        from backend.services.memories.faces import store as face_store
+
         return f"{model}:{face_store.generation()}"
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         logger.warning("recap.faces_failed", stage="token", error_type=type(e).__name__)
@@ -481,6 +499,8 @@ def _build_sync(
             faces=stats.faces_counted,
             her=stats.her_photos,
             not_her=stats.not_her_photos,
+            bg_faces=stats.bg_faces,
+            bg_rooms=stats.bg_rooms,
         )
     logger.info(
         "recap.build",
@@ -629,17 +649,36 @@ def _face_todo(
     year: int,
     now: datetime,
     model: str,
-) -> tuple[int, list[face_worker.FaceJob]] | None:
-    """Blocking: ``(pool size, jobs still to do)``; ``None`` when the store failed.
+) -> tuple[int, list[FaceJob]] | None:
+    """Blocking: ``(pool size, jobs still to do)``; ``None`` when a step failed.
 
-    The failure leaves one ``recap.faces_failed`` (``stage="jobs"``).
+    Listing the pool's jobs or reading the store may fail (any exception):
+    that leaves one ``recap.faces_failed`` (``stage="jobs"``).
     """
-    jobs = ri.face_jobs_for(service_data_dir, summary, tagged, year, now)
     try:
+        jobs = ri.face_jobs_for(service_data_dir, summary, tagged, year, now)
         return len(jobs), ri.pending_jobs(jobs, model)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         logger.warning("recap.faces_failed", stage="jobs", error_type=type(e).__name__)
         return None
+
+
+def _enqueue(fw: FaceWorker, todo: list[FaceJob]) -> FaceWorker | None:
+    """Queue ``todo`` at ``P_RECAP``: ``fw``, or ``None`` when that failed.
+
+    A failure (any exception) leaves one ``recap.faces_failed``
+    (``stage="jobs"``).
+    """
+    if not todo:
+        return fw
+    try:
+        from backend.services.memories.faces.worker import P_RECAP
+
+        fw.enqueue(todo, P_RECAP)
+    except Exception as e:  # noqa: BLE001 - faces never fail a recap
+        logger.warning("recap.faces_failed", stage="jobs", error_type=type(e).__name__)
+        return None
+    return fw
 
 
 async def build_member_recap(
@@ -664,12 +703,16 @@ async def build_member_recap(
     phase = phase_flags(year, now)
     cacheable = all(idx.data_hash for idx in rooms.values())
     person = people.person_key(summary)
-    fw = _face_worker()
+    faces_failed = False
+    try:
+        fw = _face_worker()
+    except Exception as e:  # noqa: BLE001 - faces never fail a recap
+        _import_failed(e)
+        fw, faces_failed = None, True
     model = fw.model_id if fw else None
     token = await asyncio.to_thread(_faces_token, model)
-    faces_failed = _token_failed(model, token)
-    if faces_failed:
-        fw = None  # no faces for this build
+    if _token_failed(model, token):
+        faces_failed, fw = True, None  # no faces for this build
     if cacheable:
         data_hash = await asyncio.to_thread(
             _data_hash, service_data_dir, rooms, phase, now, token
@@ -686,12 +729,11 @@ async def build_member_recap(
     )
     tagged = await mf.get_person_facts(service_data_dir, summary)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
-    quiet: frozenset[date] = frozenset()
     recap_tier = tier_for(len(window)) in RECAP_TIERS
-    if recap_tier:
-        quiet = await _quiet_days(service_data_dir, year, now)
-    settled = False
+    pool = 0
+    todo: list[FaceJob] = []
     if fw is not None and recap_tier:
+        # Queued before the quiet-days scan, so the worker runs during it.
         listed = await asyncio.to_thread(
             _face_todo, service_data_dir, summary, tagged, year, now, fw.model_id
         )
@@ -699,12 +741,25 @@ async def build_member_recap(
             faces_failed, fw = True, None
         else:
             pool, todo = listed
-            waited = _clock()
-            settled = True  # nothing to do, or the worker finished with it all
-            if todo:
-                fw.enqueue(todo, face_worker.P_RECAP)
-                budget = max(0.0, FACE_WAIT_S - (waited - started))
+            fw = _enqueue(fw, todo)
+            faces_failed = fw is None
+    quiet: frozenset[date] = frozenset()
+    if recap_tier:
+        quiet = await _quiet_days(service_data_dir, year, now)
+    settled = False
+    if fw is not None and recap_tier:
+        waited = _clock()
+        settled = True  # nothing to do, or the worker finished with it all
+        if todo:
+            budget = max(0.0, FACE_WAIT_S - (waited - started))
+            try:
                 settled = await fw.wait_for(todo, budget)
+            except Exception as e:  # noqa: BLE001 - faces never fail a recap
+                logger.warning(
+                    "recap.faces_failed", stage="wait", error_type=type(e).__name__
+                )
+                faces_failed, fw, settled = True, None, False
+        if fw is not None:
             logger.info(
                 "recap.faces_wait",
                 member_id=member_id,
@@ -806,8 +861,9 @@ async def build_members_overview(
     start). The subscription start feeds only the ``first`` title metric and
     the star order's subscription-age tie-break.
     Titles go only to members whose tier is ``short`` or above (a ``short``
-    member has no recap of her own but is titled) who truly lead the title (:func:`assign_titles`, tie-break by star order); only title
-    keys are returned, never ranks or values. Cached in process (see the module
+    member has no recap of her own but is titled) who truly lead the title
+    (:func:`assign_titles`, tie-break by star order); only title keys are
+    returned, never ranks or values. Cached in process (see the module
     docstring).
     """
     phase = phase_flags(year, now)

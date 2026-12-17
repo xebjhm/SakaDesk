@@ -289,10 +289,11 @@ def test_a_room_with_enough_solo_photos_keeps_the_reference_it_had():
     assert np.array_equal(ident.ref, old_reference(idn.project(solo, RAW)))
 
 
-def test_her_at_a_third_of_the_faces_is_unknown_not_the_companion():
+def test_her_alone_too_rarely_is_unknown_not_the_companion():
+    """Her in 12 of the 20 faces (60 %), but alone in only four photos."""
     companion = [unit_vec(700 + i, near=OTHER_DIR, noise=0.04) for i in range(8)]
-    rows = solo_rows(4)  # her alone four times
-    rows += [  # then pairs: the companion twice as often as her
+    rows = solo_rows(4)  # her alone four times, one short of REF_MIN_SOLO
+    rows += [  # then eight pairs of her and the companion
         row([sf(emb=companion[i]), sf(emb=her(40 + i))], name=f"d{i}.jpg")
         for i in range(8)
     ]
@@ -469,11 +470,12 @@ def _nan_face(seed=5) -> StoredFace:
 
 
 def test_a_nan_row_in_the_background_is_dropped_and_logged():
-    emb = np.stack([unit_vec(i) for i in range(60)]).astype(np.float32)
+    # room "a" has one row more, so it still holds 20 finite faces without it
+    emb = np.stack([unit_vec(i) for i in range(61)]).astype(np.float32)
     emb[7, 0] = np.nan
     with structlog.testing.capture_logs() as logs:
-        bg = idn.background(emb, {"a": 20, "b": 20, "c": 20})
-    assert bg.centred and bg.faces == 59 and np.isfinite(bg.mu).all()
+        bg = idn.background(emb, {"a": 21, "b": 20, "c": 20})
+    assert bg.centred and bg.faces == 60 and np.isfinite(bg.mu).all()
     assert np.allclose(bg.mu, np.delete(emb, 7, axis=0).mean(axis=0))
     assert logs == [
         {
@@ -561,3 +563,87 @@ def test_a_25_fps_step_is_still_one_run_and_end_stays_in_the_clip():
     assert v.score > 0 and (v.start, v.end) == (0.0, 2.42)
     assert v.end <= 4 * 0.48 + idn.FRAME_STEP_S
     assert idn.RUN_GAP_S == 1.5 * idn.FRAME_STEP_S
+
+
+# ------------------------------------------------ rooms of the mode decision
+
+
+def test_her_own_rooms_count_as_one_room():
+    emb = np.stack([unit_vec(i) for i in range(60)])
+    rooms = {"her-1": 20, "her-2": 20, "her-3": 20}
+    alone = idn.background(emb, rooms, own={"her-1", "her-2", "her-3"})
+    assert not alone.centred and alone.rooms == 1 and alone.faces == 60
+    with_others = {"her-1": 20, "other-1": 20, "other-2": 20}
+    mixed = idn.background(emb, with_others, own={"her-1"})
+    assert mixed.centred and mixed.rooms == 3
+
+
+def test_a_room_whose_rows_are_mostly_dropped_does_not_count():
+    emb = np.stack([unit_vec(i) for i in range(60)]).astype(np.float32)
+    emb[0:5, 0] = np.nan  # room "a" keeps 15 finite faces
+    bg = idn.background(emb, {"a": 20, "b": 20, "c": 20})
+    assert not bg.centred and bg.rooms == 2 and bg.faces == 55
+
+
+def test_rows_after_the_last_room_belong_to_no_room():
+    emb = np.stack([unit_vec(i) for i in range(70)])
+    bg = idn.background(emb, {"a": 20, "b": 20, "c": 20})
+    assert bg.centred and bg.rooms == 3 and bg.faces == 70
+    short = idn.background(emb[:50], {"a": 20, "b": 20, "c": 20})
+    assert not short.centred and short.rooms == 2 and short.faces == 50
+
+
+# ------------------------------------------------ thresholds a test must catch
+
+
+def timed_frames(times):
+    """Her face in a frame at each of ``times`` (seconds)."""
+    return tuple(
+        StoredFrame(t, 1, StoredFace((150.0, 100.0, 100.0, 100.0), 0.9, her(500 + i)))
+        for i, t in enumerate(times)
+    )
+
+
+def test_a_run_just_short_of_run_min_scores_nothing():
+    # 1.45 s from the first frame to the last, plus one step: 1.95 s < RUN_MIN_S
+    short = idn.video_verdict(vrow(timed_frames([0.0, 0.5, 1.0, 1.45])), known_raw())
+    assert short.score == 0.0 and short.focus is None
+
+
+def test_a_face_just_above_four_percent_is_a_good_size():
+    # 80.5 px square in a 400 x 400 frame: 4.05 % of the frame, inside SIZE_GOOD
+    fr = frames([True] * 8, box=(0.0, 0.0, 80.5, 80.5))
+    v = idn.video_verdict(vrow(fr), known_raw())
+    assert v.score == pytest.approx(4 / 6 * 1.0, abs=1e-4)
+
+
+def test_a_vote_just_short_of_the_share_is_not_carried():
+    # 10 of 29 face frames are her: 34.5 %, below VOTE_SHARE (35 %)
+    fr = frames([True] * 29, stranger_at=set(range(10, 29)))
+    v = idn.video_verdict(vrow(fr), known_raw())
+    assert not v.voted and v.her_frames == 10
+
+
+@pytest.mark.parametrize(("gap", "seconds"), [(0.75, 3.75), (0.76, 2.5)])
+def test_run_gap_boundary(gap, seconds):
+    """A gap of exactly RUN_GAP_S keeps one run; a longer one splits it."""
+    times = [0.0, 0.5, 0.5 + gap, 1.0 + gap, 1.5 + gap, 2.0 + gap, 2.5 + gap]
+    v = idn.video_verdict(vrow(timed_frames(times)), known_raw())
+    assert v.end - v.start == pytest.approx(seconds)
+
+
+def arc_pool(n: int, seed: int, power: float, span: float) -> np.ndarray:
+    """Unit faces spread along an arc away from her: the kept set drifts slowly."""
+    rng = np.random.default_rng(seed)
+    a = HER_DIR.astype(np.float64)
+    b = OTHER_DIR.astype(np.float64) - float(OTHER_DIR @ HER_DIR) * a
+    b /= np.linalg.norm(b)
+    t = rng.random(n) ** power * span
+    return idn.project(np.cos(t)[:, None] * a + np.sin(t)[:, None] * b, RAW)
+
+
+def test_ref_rounds_is_pinned_from_the_high_side_too(monkeypatch):
+    E = arc_pool(200, 10, 0.7, 1.5)
+    base = idn.reference(E)
+    monkeypatch.setattr(idn, "REF_ROUNDS", 6)
+    assert not np.array_equal(idn.reference(E), base)

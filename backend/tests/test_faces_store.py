@@ -322,3 +322,23 @@ def test_memo_is_per_model_and_sees_another_connection():
 def test_frame_time_is_rounded_to_hundredths():
     got = store.unpack_frames(store.pack_frames([VideoFrame(1.23456, 0, None)]))
     assert got[0].t == 1.23
+
+
+def test_embeddings_read_only_the_current_output_folder(tmp_path):
+    """With ``parent``, rows under another output folder are not read (spec §6.2)."""
+    f = photo_result(faces=[face_at(0, 0, 9, 9, emb=unit_vec(1))])
+    now = str(tmp_path / "出力" / "日向坂46")
+    other_service = str(tmp_path / "出力" / "櫻坂46")
+    moved = str(tmp_path / "前の出力" / "日向坂46")
+    store.put_photo(now, "a", "a/1.jpg", (1, 1), M, f)
+    store.put_photo(other_service, "b", "b/1.jpg", (1, 1), M, f)
+    store.put_photo(moved, "a", "a/1.jpg", (1, 1), M, f)
+    every, _ = store.embeddings(M)
+    emb, rooms = store.embeddings(M, parent=str(tmp_path / "出力"))
+    assert every.shape == (3, 128) and emb.shape == (2, 128)
+    assert rooms == {(other_service, "b"): 1, (now, "a"): 1}
+    # memoised per filter: each answer stays the same object until a write
+    assert store.embeddings(M, parent=str(tmp_path / "出力"))[0] is emb
+    assert store.embeddings(M)[0] is every
+    store.put_photo(now, "a", "a/2.jpg", (1, 1), M, f)
+    assert store.embeddings(M, parent=str(tmp_path / "出力"))[0].shape == (3, 128)

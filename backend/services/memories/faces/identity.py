@@ -1,12 +1,17 @@
 """Is it her, and where is her face (spec §6.2, §6.4). Numpy only.
 
-- **Background** (:func:`background`): ``μ`` = the mean embedding of every
-  counted photo face in the store. **Centred mode** when at least
+- **Background** (:func:`background`): ``μ`` = the mean embedding of the
+  counted photo faces in the store's rows of the current output folder (the
+  caller reads only those: ``store.embeddings`` with ``parent``). A
+  **room** is one ``(service_dir, member_dir)`` key of the store: one
+  member's 1:1 chat folder in one service; her own rooms (all her chat
+  folders in this service) count as one room. A room's faces are the
+  finite rows of it that entered ``μ``. **Centred mode** when at least
   :data:`CENTRED_MIN_ROOMS` rooms hold at least :data:`CENTRED_MIN_FACES`
   counted faces each: embeddings become ``normalise(e − μ)``; "her" at
   similarity ≥ :data:`HER_CENTRED`, "clearly her" ≥ :data:`HER_SURE_CENTRED`.
-  **Raw mode** otherwise (``μ`` would be her own face): no centring, "her"
-  ≥ :data:`HER_RAW`, no "clearly her".
+  **Raw mode** otherwise (``μ`` would be mostly her own face): no
+  centring, "her" ≥ :data:`HER_RAW`, no "clearly her".
 - **Her reference** (:func:`identity_for`, :func:`reference`): built only
   from the faces of her pool's photos that show exactly one counted face.
   No reference is built from group photos: it can settle on a companion who
@@ -15,10 +20,12 @@
   mean of its neighbours, then five rounds keeping the faces above the 0.3
   quantile of similarity to the mean. Fewer than :data:`REF_MIN_SOLO` such
   photos, or fewer than :data:`REF_MIN_FACES` counted faces in the pool in
-  all: identity unknown (``ref`` is ``None``). The limit that remains: when
-  another person is alone in as many of her one-face photos as she is, the
-  two cannot be told apart and the cluster that comes first in the order of
-  the rows is taken.
+  all: identity unknown (``ref`` is ``None``). The limit that remains: one
+  recurring other person who is alone in many of her one-face photos pulls
+  the reference towards that person. Alone in nearly as many of them as
+  she is, that person already passes partly as her; alone in as many, the
+  two cannot be told apart and the cluster that comes first in the order
+  of the rows is taken.
 - **Per photo** (:func:`face_info`): ``her`` = similarity of the largest
   counted face; when any face reaches the mode's threshold, that face is the
   **her-box** and ``her`` = the best similarity. "Fully inside" allows
@@ -56,8 +63,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import structlog
@@ -101,25 +109,40 @@ class Background:
     mu: np.ndarray | None  # mean embedding of the finite counted photo faces
     centred: bool  # centred mode (True) or raw mode (False)
     faces: int  # finite counted photo faces behind ``mu``
-    rooms: int  # rooms with at least CENTRED_MIN_FACES counted faces
+    rooms: int  # rooms with at least CENTRED_MIN_FACES finite faces (hers as one)
+
+
+_OWN = object()  # the one room her own rooms count as
 
 
 def _skipped(where: str, rows: int) -> None:
     logger.warning("faces.identity_skipped", where=where, rows=rows)
 
 
-def background(emb: np.ndarray, per_room: Mapping[object, int]) -> Background:
-    """``μ`` and the mode from every counted photo face (``emb``) and the per-room counts.
+def background(
+    emb: np.ndarray,
+    per_room: Mapping[Any, int],
+    own: Collection[Any] = frozenset(),
+) -> Background:
+    """``μ`` and the mode from the counted photo faces (``emb``) and the per-room counts.
 
-    Rows that are not finite are dropped (one ``faces.identity_skipped``
-    warning with their count). Centred mode needs ``CENTRED_MIN_ROOMS`` rooms
-    holding at least ``CENTRED_MIN_FACES`` counted faces each in ``per_room``.
+    ``per_room`` gives each room's number of rows of ``emb`` in row order
+    (each room's rows contiguous, as ``store.embeddings`` returns them); rows
+    after the last room belong to no room. Rows that are not finite are
+    dropped (one ``faces.identity_skipped`` warning with their count) and do
+    not count for their room. The rooms in ``own`` (hers) count as one room.
+    Centred mode needs ``CENTRED_MIN_ROOMS`` rooms holding at least
+    ``CENTRED_MIN_FACES`` finite faces each.
     """
-    rooms = sum(1 for n in per_room.values() if n >= CENTRED_MIN_FACES)
-    if len(emb) == 0:
-        return Background(None, False, 0, rooms)
     emb = np.asarray(emb, dtype=np.float64)
-    good = np.isfinite(emb).all(axis=1)
+    good = np.isfinite(emb).all(axis=1) if len(emb) else np.zeros(0, dtype=bool)
+    counts: dict[Any, int] = {}
+    start = 0
+    for key, n in per_room.items():
+        merged = _OWN if key in own else key
+        counts[merged] = counts.get(merged, 0) + int(good[start : start + n].sum())
+        start += n
+    rooms = sum(1 for n in counts.values() if n >= CENTRED_MIN_FACES)
     if not good.all():
         _skipped("background", int((~good).sum()))
         emb = emb[good]

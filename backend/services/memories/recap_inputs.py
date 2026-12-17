@@ -25,18 +25,22 @@ one year. Blocking: it runs in the recap's worker thread.
   unreadable).
 - **Videos** (``pool_videos``): the newest ``VIDEO_POOL`` ★ videos of the
   period with a media file, oldest first (§6.4).
-- **Faces** (§6.5): ``face_jobs`` lists the worker jobs of one member-year,
-  the photo pool then the ★ videos (``face_jobs_for`` from her facts, ``[]``
-  without a period). ``pending_jobs`` keeps the jobs still to do for a
-  model: a file that does not exist is never queued, nor one that already
-  has a fresh row (one batched store read per kind).
-  ``attach_faces`` gives the pool its stored faces. With
-  no model (faces off) it reads nothing: ``state`` ``unavailable``,
-  ``identity`` ``off``. Otherwise it stats every pool photo and video
-  (``people.media_rel``); a file that does not exist is left out and never
-  counted as missing. It reads the fresh rows, builds the background from
-  ``store.embeddings(model)`` and her identity from the pool's readable
-  photo rows (``faces.identity``). A photo with a readable row gets its
+- **Faces** (§6.5): the face modules (they need numpy) are imported inside
+  the functions that use them, never at module import. ``face_jobs`` lists
+  the worker jobs of one member-year, the photo pool then the ★ videos
+  (``face_jobs_for`` from her facts, ``[]`` without a period).
+  ``pending_jobs`` keeps the jobs still to do for a model: a file that does
+  not exist is never queued, nor one that already has a fresh row (one
+  batched store read per kind). ``attach_faces`` gives the pool its stored
+  faces. With no model (faces off) it reads nothing: ``state``
+  ``unavailable``, ``identity`` ``off``. Otherwise it stats every pool
+  photo and video (``people.media_rel``); a file that does not exist is
+  left out and never counted as missing. It reads the fresh rows, builds
+  the background from ``store.embeddings(model, parent=...)`` (only the
+  rows of the current output folder: the parent of ``service_data_dir``),
+  with her own rooms (her ``member_dirs`` and the pool's rooms) counted as
+  one room, and her identity from the pool's readable photo rows
+  (``faces.identity``). A photo with a readable row gets its
   ``FaceInfo`` and the row's oriented ``w`` / ``h``; a video whose verdict
   has a ``focus`` becomes a ``recap_photos.Video`` (none without a known
   identity, so such a room gets no cover video). ``missing`` counts the
@@ -48,7 +52,8 @@ one year. Blocking: it runs in the recap's worker thread.
   or computing the identity means no faces for this build: ``state``
   ``unavailable``, ``identity`` ``off``, ``failed`` set, and one warning
   ``recap.faces_failed`` (``stage`` ``read`` or ``identity``,
-  ``error_type``).
+  ``error_type``). ``bg_faces`` and ``bg_rooms`` are the background's
+  faces and full rooms (``identity.Background``).
 - **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
   message-less days whose next text comes within two days (facts only);
   ``confirm_quiet`` keeps those whose next text has a cause word
@@ -67,8 +72,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
 import structlog
 
 from backend.services.memories import facts as mf
@@ -85,8 +90,6 @@ from backend.services.memories.recap_period import (
     build_period,
     missing_days,
 )
-from backend.services.memories.faces import identity, store
-from backend.services.memories.faces.worker import FaceJob
 from backend.services.memories.recap_photos import (
     Photo,
     Video,
@@ -97,6 +100,12 @@ from backend.services.memories.recap_photos import (
 from backend.services.memories.recap_slides import SlideInputs
 from backend.services.memories.recap_text import TextMessage, analyse_year, gift_weight
 from backend.services.memories.selection import JST
+
+if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
+    import numpy as np
+
+    from backend.services.memories.faces import store
+    from backend.services.memories.faces.worker import FaceJob
 
 logger = structlog.get_logger(__name__)
 
@@ -137,6 +146,8 @@ class InputStats:
     dim_photos: int = 0
     videos_scored: int = 0
     faces_failed: bool = False  # FaceData.failed: no faces, not cached
+    bg_faces: int = 0  # FaceData.bg_faces
+    bg_rooms: int = 0  # FaceData.bg_rooms
 
 
 def parse_day(raw: str | None) -> date | None:
@@ -350,6 +361,8 @@ def face_jobs(
     service_data_dir: Path, items: Sequence[Item], load: TextLoader
 ) -> list[FaceJob]:
     """The worker jobs of one member-year: the photo pool, then the ★ videos."""
+    from backend.services.memories.faces.worker import FaceJob
+
     caption_keys = [
         (rel, f.caption_id)
         for rel, f in items
@@ -409,12 +422,16 @@ class FaceData:
     not_her: int  # photos with a face and a known identity that are not her
     dim: int  # photos dim by their stored luma
     failed: bool = False  # a face step raised: no faces for this build, not cached
+    bg_faces: int = 0  # faces behind the background's mean (identity.Background)
+    bg_rooms: int = 0  # full rooms of the mode decision (identity.Background)
 
 
 def _stamps(
     service_data_dir: Path, pairs: Iterable[tuple[str, str | None]]
 ) -> dict[tuple[str, str], store.Stamp]:
     """``(member_dir, media_file)`` -> stamp of every pool file that exists."""
+    from backend.services.memories.faces import store
+
     out: dict[tuple[str, str], store.Stamp] = {}
     for member_dir, media_file in pairs:
         rel = people.media_rel(media_file)
@@ -434,6 +451,8 @@ def pending_jobs(jobs: Sequence[FaceJob], model: str) -> list[FaceJob]:
     batch per kind and service folder (in practice one per kind). May raise
     ``sqlite3.Error``, like every store read.
     """
+    from backend.services.memories.faces import store
+
     groups: dict[tuple[str, str], dict[store.RoomFile, store.Stamp]] = {}
     for job in jobs:
         st = store.stamp(job.path)
@@ -470,27 +489,42 @@ def attach_faces(
     model: str | None,
     *,
     settled: bool = False,
+    rooms: Sequence[str] = (),
 ) -> FaceData:
     """The pool with the store's faces (see the module docstring). Blocking.
 
     ``settled``: the worker has finished with every job the request queued,
     so pool files still without a fresh row do not make the pool partial.
+    ``rooms``: her room folders in this service (with the rooms of the
+    pool's files, they are her own rooms of the mode decision).
     """
     if model is None:
         return _faces_off(photos)
     sd = str(service_data_dir)
     try:
+        from backend.services.memories.faces import store
+
         want_p = _stamps(service_data_dir, ((p.key[0], p.media_file) for p in photos))
         want_v = _stamps(service_data_dir, ((m, f.media_file) for m, f in videos))
         rows = store.photo_rows(sd, model, want_p)
         vrows = store.video_rows(sd, model, want_v)
-        emb, counts = store.embeddings(model)
-        per_room: dict[object, int] = {k: n for k, n in counts.items()}
+        emb, counts = store.embeddings(model, parent=str(service_data_dir.parent))
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         return _failed(photos, "read", e)
     missing = len(want_p) - len(rows) + len(want_v) - len(vrows)
+    own = {*rooms, *(p.key[0] for p in photos), *(m for m, _ in videos)}
     try:
-        return _with_faces(photos, videos, rows, vrows, emb, per_room, missing, settled)
+        return _with_faces(
+            photos,
+            videos,
+            rows,
+            vrows,
+            emb,
+            counts,
+            frozenset((sd, m) for m in own),
+            missing,
+            settled,
+        )
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         return _failed(photos, "identity", e)
 
@@ -501,11 +535,14 @@ def _with_faces(
     rows: Mapping[store.RoomFile, store.PhotoRow],
     vrows: Mapping[store.RoomFile, store.VideoRow],
     emb: np.ndarray,
-    per_room: Mapping[object, int],
+    per_room: Mapping[tuple[str, str], int],
+    own: frozenset[tuple[str, str]],
     missing: int,
     settled: bool,
 ) -> FaceData:
-    bg = identity.background(emb, per_room)
+    from backend.services.memories.faces import identity
+
+    bg = identity.background(emb, per_room, own=own)
     ident = identity.identity_for([r for r in rows.values() if r.readable], bg)
     out: list[Photo] = []
     for p in photos:
@@ -549,6 +586,8 @@ def _with_faces(
         her,
         len(known) - her,
         sum(1 for p in out if is_dim(p)),
+        bg_faces=bg.faces,
+        bg_rooms=bg.rooms,
     )
 
 
@@ -611,6 +650,7 @@ def build_inputs(
         pool_videos(items),
         faces_model,
         settled=faces_settled,
+        rooms=summary.member_dirs,
     )
     photos = fd.photos
 
@@ -653,5 +693,7 @@ def build_inputs(
         dim_photos=fd.dim,
         videos_scored=len(fd.videos),
         faces_failed=fd.failed,
+        bg_faces=fd.bg_faces,
+        bg_rooms=fd.bg_rooms,
     )
     return inp, stats
