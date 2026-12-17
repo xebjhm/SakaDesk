@@ -2,13 +2,15 @@
  * The cover's ★ clip (spec §6.4, Ref §B.0): the fan's starred video in which her face held
  * longest, muted, looping [start, end) of the clip, cropped so her mean face centre sits where the
  * photo's face does (`COVER_FOCUS`). The photo under it stays as poster and fallback: the clip
- * fades in on its first frame, and a clip that fails to load, decode or play goes away for this
- * visit, badge and all. A window that cannot play (`end <= start`, or `start` at or past the
- * clip's duration) gives up the same way, quietly.
+ * fades in on its first frame, and a clip that fails to load or play, or whose picture cannot be
+ * decoded (an `error`, or metadata with no picture size: a WebView that drops a video track it
+ * cannot decode and plays the sound), goes away for this visit, badge and all. A window that
+ * cannot play (`end <= start`, or `start` at or past the clip's duration) gives up the same way,
+ * quietly.
  *
  * It autoplays only when the cover shows normally (no reduced motion, not `still`, not paused,
  * window visible); reduced motion turning on mid-visit stops it unless the fan has pressed the
- * button. The badge's button pauses it or starts it on purpose (WCAG 2.2.2). The badge shows from
+ * button (`reduced_motion` is logged only when it stops the clip). The badge's button pauses it or starts it on purpose (WCAG 2.2.2). The badge shows from
  * the start when calm (it is the only way to start the clip), otherwise from the clip's first
  * frame, and then stays until a failure. A failure while focus is in the badge calls `onGone`
  * (the cover moves focus to its ▶); one after the fan's own press is also announced politely.
@@ -112,8 +114,9 @@ export const CoverVideo: React.FC<CoverVideoProps> = ({ video, reducedMotion, st
     useEffect(() => {
         // Reduced motion (at open or turned on mid-visit) stops the clip unless the fan chose it.
         if (!reducedMotion || failedRef.current) return;
-        if (!pressed.current) setWanted(false);
         setOffered(true);
+        if (pressed.current) return;
+        setWanted(false);
         log('reduced_motion');
     }, [reducedMotion]);
 
@@ -165,7 +168,12 @@ export const CoverVideo: React.FC<CoverVideoProps> = ({ video, reducedMotion, st
                                 fail('bad_window');
                                 return;
                             }
-                            if (el.videoWidth && el.videoHeight) setSize({ w: el.videoWidth, h: el.videoHeight });
+                            // No picture size: the picture cannot be decoded (only the sound would play).
+                            if (!el.videoWidth || !el.videoHeight) {
+                                fail('media_error');
+                                return;
+                            }
+                            setSize({ w: el.videoWidth, h: el.videoHeight });
                             if (el.currentTime < video.start || el.currentTime >= video.end) restart(el);
                         }}
                         onTimeUpdate={(e) => {
