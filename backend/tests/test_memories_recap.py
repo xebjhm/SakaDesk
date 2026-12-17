@@ -2062,6 +2062,38 @@ async def test_faces_ready_fill_face_boxes_and_keep_a_stranger_out(full, faces_o
 
 
 @pytest.mark.asyncio
+async def test_a_member_the_feed_analysed_needs_no_recap_job(
+    full, faces_on, monkeypatch
+):
+    """The seam: the feed and the recap agree on job keys and freshness."""
+    from backend.services.memories.faces import feed
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(feed.people, "service_data_dir", lambda service: full)
+    monkeypatch.setattr(feed.oshi_mod, "oshi_names", no_oshi)
+    with time_machine.travel(FINAL, tick=False):
+        queued = await feed.feed_service(SERVICE, now=FINAL, year=2026)
+    assert queued == 10
+    assert await until_drained(faces_on)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    assert (wait["pool"], wait["jobs"], wait["ready"]) == (12, 0, True)
+    assert p["faces"] == "ready"
+
+
+async def until_drained(w, timeout: float = 5.0) -> bool:
+    for _ in range(int(timeout / 0.005)):
+        snap = w.snapshot()
+        if snap["pending"] == 0 and snap["done"] >= snap["queued"]:
+            return True
+        await asyncio.sleep(0.005)
+    return False
+
+
+@pytest.mark.asyncio
 async def test_ready_faces_are_cached_until_the_store_changes(full, faces_on):
     await build(full, "空野ひかり", FINAL)
     with capture_logs() as logs:
