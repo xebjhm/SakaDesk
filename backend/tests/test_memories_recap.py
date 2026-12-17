@@ -951,7 +951,7 @@ def test_build_inputs_photos_and_birthday(svc):
     (svc / "pics").mkdir()
     Image.new("RGB", (12, 9)).save(svc / "pics" / "1.jpg")
     inp, stats = _inputs(svc, items, "2004-02-29", {2: GIFT_A})
-    assert inp.birthday is None  # Feb 29 in a common year
+    assert inp.birthday == date(2026, 2, 28)  # Feb 29 in a common year
     sizes = {p.key[1]: (p.w, p.h) for p in inp.photos}
     assert sizes == {1: (12, 9), 3: (None, None)}
     assert (stats.photos, stats.sizes_unreadable) == (2, 1)

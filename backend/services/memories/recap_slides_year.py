@@ -165,8 +165,12 @@ def _pins(
 ) -> list[dict[str, Any]]:
     """§7.3 pins: collected in order, one per date (the earlier kind wins), by date, five at most.
 
-    A shown pin's quote that ``reserved`` holds becomes ``None``; a quote that
-    is shown is reserved (date order).
+    The ``latest`` quote is her text clipped to 40 chars / two lines, the
+    lines joined with a space. A collective quiet day is pinned only on a day
+    of the period on which she sent nothing and that is not in
+    ``period.off`` (the first such day). A shown pin's quote that
+    ``reserved`` holds becomes ``None``; a quote that is shown is reserved
+    (date order).
     """
     yt = inp.year_text
     pins: dict[date, dict[str, Any]] = {}
@@ -194,10 +198,16 @@ def _pins(
         pin(
             item[1].jst_date,
             "latest",
-            clip_text(text, limit=40, lines=2),
+            clip_text(text, limit=40, lines=2).replace("\n", " "),
             time=hhmm(item[1]),
         )
-    quiet = sorted(d for d in inp.quiet_days if inp.period.start <= d <= inp.period.end)
+    quiet = sorted(
+        d
+        for d in inp.quiet_days
+        if inp.period.start <= d <= inp.period.end
+        and counts.get(d, 0) == 0
+        and d not in inp.period.off
+    )
     if quiet:
         pin(quiet[0], "quiet", None)
     if len(pins) < 4 and len(inp.items) >= THOUSANDTH:
