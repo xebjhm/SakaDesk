@@ -1104,7 +1104,9 @@ only, 8 s for notes; §E).
      inside a listed word — `KEEP_TOGETHER` (39 independent kana words, e.g. おつかれさま, そば,
      やっぱり, こうして, こうやって) or `ATTACHED` (15 words that lean on the word before: くれ,
      くださ, だけど, けど, こと, よう, おかげ, から, ので, です, ます, でした, ました, たい, ない),
-     longest match first over both, left to right; before an `ATTACHED` word unless a pause comes
+     longest match first over both, left to right (`きみ` only where the pronoun ends, the
+     backend's `_YOU_END`: before はがをにのもへとでや, って / たち / だけ / … / なの, a non-word
+     character or the end, so 好きみたい / 続きみたい hold none; follow-up 2); before an `ATTACHED` word unless a pause comes
      before it; between an honorific お / ご and a kanji right after it (whatever comes before), or
      after an お / ご that begins a word (at the start, or after a kanji, katakana, a pause or a
      counted particle); before a particle that leans on the word before a run of emoji — の
@@ -1114,7 +1116,8 @@ only, 8 s for notes; §E).
      nickname, or a listed word ends there.
    - *Reasons*: a pause, 3.5 — after 、。！？!?, after her own space (dropped at the column edge),
      after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above) unless a leaning particle follows, or after the へ of a sentence that
-     opens with the nickname (+ さん / ちゃん / くん) + へ (an address); a word start, 2 — a kanji or
+     opens with the nickname (+ さん / ちゃん / くん) + へ (an address) when what follows へ is not
+     の or a particle (`%%%への…`, `%%%へも…` are no address; follow-up 2); a word start, 2 — a kanji or
      katakana after hiragana, the start of a `KEEP_TOGETHER` word, or the nickname after a
      hiragana; a particle, 1.6 — を anywhere, はがにでともへや only right after a word the rules
      can see (し and て left the set: after a kanji they are a verb's kana, 話し, 応援して).

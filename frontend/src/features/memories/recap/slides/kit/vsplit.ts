@@ -24,6 +24,12 @@
  * fallback). When a column comes out narrower than .45 of the even width (a stub), the sentence is
  * laid out again with one column fewer, taken when its ladder size is not smaller.
  *
+ * Review follow-up rules:
+ * 1. きみ is a listed word only where the pronoun ends (the backend's `_YOU_END`): 好きみたい and
+ *    続きみたい hold no きみ, so no cut is drawn between the kanji and its kana.
+ * 2. The opening address needs a real stop after へ: before の or a particle (%%%への…, %%%へも…)
+ *    the へ is a plain particle and the cut after it is no pause.
+ *
  * These are rules, not a dictionary: a cut can still land inside a word the rules cannot see (a
  * hiragana word missing from the lists, a kanji compound). The lists grow only from cases seen on
  * real sentences, a word at a time.
@@ -72,6 +78,15 @@ export const KEEP_TOGETHER: readonly string[] = [
 export const ATTACHED: readonly string[] = [
     'くれ', 'くださ', 'だけど', 'けど', 'こと', 'よう', 'おかげ', 'から', 'ので', 'です', 'ます', 'でした', 'ました', 'たい', 'ない',
 ].sort((a, b) => b.length - a.length);
+/**
+ * きみ is a listed word only where the pronoun ends, mirroring the backend's `_YOU_END`
+ * (`recap_lexicon.py`): before one of these particles, one of these endings, a character that is
+ * not hiragana, katakana or kanji, or the end of the text. So 好きみたい / 続きみたい hold no きみ.
+ */
+const KIMI_PARTICLES = new Set(Array.from('はがをにのもへとでや'));
+const KIMI_ENDINGS: readonly string[] = [
+    'って', 'たち', 'だけ', 'こそ', 'より', 'から', 'しか', 'じゃ', 'なら', 'だよ', 'だね', 'だか', 'だっ', 'です', 'さえ', 'まで', 'とか', 'なの',
+];
 /** Both lists, longest match first. */
 const LEXICON = [...KEEP_TOGETHER.map((w) => ({ w, attached: false })), ...ATTACHED.map((w) => ({ w, attached: true }))]
     .sort((a, b) => b.w.length - a.w.length);
@@ -111,13 +126,20 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
         return n;
     };
 
+    /** Does the pronoun きみ end just before token `i` (the backend's `_YOU_END`, see `KIMI_ENDINGS`)? */
+    const kimiEnds = (i: number): boolean => {
+        const next = tok[i];
+        if (next === undefined || KIMI_PARTICLES.has(next)) return true;
+        if (!isHiragana(next) && !isKanjiOrKatakana(next)) return true;
+        return KIMI_ENDINGS.includes(tok.slice(i, i + 2).join(''));
+    };
     /** The listed words found left to right (longest match first): cuts inside them, their starts and ends. */
     const inside = new Set<number>();
     const startsWord = new Set<number>(); // an independent word (KEEP_TOGETHER) starts at this token
     const startsAttached = new Set<number>(); // an ATTACHED word starts at this token
     const endsWord = new Set<number>(); // a listed word ends just before this token
     for (let i = 0; i < tok.length;) {
-        const hit = LEXICON.find(({ w }) => tok.slice(i, i + w.length).join('') === w);
+        const hit = LEXICON.find(({ w }) => tok.slice(i, i + w.length).join('') === w && (w !== 'きみ' || kimiEnds(i + w.length)));
         if (!hit) {
             i += 1;
             continue;
@@ -144,6 +166,8 @@ export function vsplit(text: string, nickname: string): { lines: string[]; size:
     /** Does the sentence open by addressing the reader (the nickname, さん / ちゃん / くん, then へ)? */
     const address = (i: number): boolean => {
         if (tok[i - 1] !== 'へ' || !isNicknamePlaceholder(tok[0] ?? '')) return false;
+        // %%%への… / %%%へも…: へ is a plain particle there, not the end of an address.
+        if (tok[i] === 'の' || PARTICLES.has(tok[i])) return false;
         const mid = tok.slice(1, i - 1).join('');
         return mid === '' || mid === 'さん' || mid === 'ちゃん' || mid === 'くん';
     };

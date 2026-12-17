@@ -392,3 +392,50 @@ describe('vsplit: a far pause is a fallback, a particle leans on its emoji run, 
         }
     });
 });
+
+// Invented sentences only.
+describe('vsplit: きみ ends like the pronoun, a real address, no reasonless cut, a trailing emoji run (Ref §B.11.2, follow-up 2)', () => {
+    it.each([
+        ['あたらしい曲が好きみたいでよかった、またきいてね', 46, ['あたらしい曲が', '好きみたいでよかった、', 'またきいてね']],
+        ['この話の続きみたいな夢をみたんだ、ふしぎだね', 46, ['この話の続きみたいな', '夢をみたんだ、', 'ふしぎだね']],
+        ['今日きみに会えてほんとうにうれしかったよ', 46, ['今日きみに会えて', 'ほんとうにうれしかったよ']],
+        ['きみたちのおかげで今日もしあわせだよ', 46, ['きみたちのおかげで', '今日もしあわせだよ']],
+    ] as const)('G1: %s', (text, size, lines) => {
+        for (const w of [1, 2, 5] as const) expect(at(text, w)).toEqual({ size, lines: [...lines] });
+    });
+
+    const SAN_NO = '%%%さんへのありがとうをいっぱいこめてうたいました';
+    const HE_NO = '%%%へのプレゼントをえらぶのがたのしくてしかたないよ';
+    const HE_MO = '%%%へもみんなへもありがとうを伝えたいな';
+    const SAN_SPACE = '%%%さんへ いつも応援してくれてありがとう';
+    const HE_COMMA = '%%%へ、今日もおつかれさまでした';
+    const CHAN_FLOWER = '%%%ちゃんへ\u{1F338}きょうもいちにちがんばったね';
+
+    it.each([
+        [SAN_NO, 2, 42, ['%%%さんへの', 'ありがとうを', 'いっぱいこめてうたいました']],
+        [SAN_NO, 5, 42, ['%%%さんへの', 'ありがとうを', 'いっぱいこめてうたいました']],
+        [HE_NO, 5, 46, ['%%%への', 'プレゼントをえらぶのが', 'たのしくてしかたないよ']],
+        [HE_MO, 5, 46, ['%%%へも', 'みんなへも', 'ありがとうを伝えたいな']],
+        [HE_MO, 1, 46, ['%%%へもみんなへも', 'ありがとうを伝えたいな']],
+        [HE_MO, 2, 46, ['%%%へもみんなへも', 'ありがとうを伝えたいな']],
+        [SAN_SPACE, 2, 46, ['%%%さんへ', 'いつも応援してくれて', 'ありがとう']],
+        [SAN_SPACE, 5, 46, ['%%%さんへ', 'いつも応援してくれて', 'ありがとう']],
+        [SAN_SPACE, 1, 38, ['%%%さんへ', 'いつも応援してくれてありがとう']],
+        [HE_COMMA, 2, 46, ['%%%へ、', '今日もおつかれさまでした']],
+        [HE_COMMA, 5, 46, ['%%%へ、', '今日もおつかれさまでした']],
+        [CHAN_FLOWER, 2, 46, ['%%%ちゃんへ\u{1F338}', 'きょうも', 'いちにちがんばったね']],
+        [CHAN_FLOWER, 1, 38, ['%%%ちゃんへ\u{1F338}', 'きょうもいちにちがんばったね']],
+    ] as const)('G2–G4: %s at width %i: [%i] %j', (text, w, size, lines) => {
+        expect(at(text, w)).toEqual({ size, lines: [...lines] });
+    });
+
+    it.each([
+        [SAN_NO, 1, '%%%さんへの', 46],
+        [HE_NO, 1, '%%%へのプレゼントを', 46],
+        [HE_NO, 2, '%%%へのプレゼントを', 46],
+    ] as const)('G2: %s at width %i opens with %s', (text, w, first, size) => {
+        const got = at(text, w);
+        expect(got.lines[0]).toBe(first);
+        expect(got.size).toBe(size);
+    });
+});
