@@ -36,7 +36,8 @@ const MONTHS_KEYS: readonly string[] = [
 const YOU_KEYS: readonly string[] = [
     'eyebrow', 'call.one', 'call.two', 'call.shift', 'titleHonorific', 'titleNickname', 'titleName', 'titleShift',
     'titleTwoNone', 'titleTwoRare', 'titlePronounNone', 'titlePronounRare', 'shiftMonth', 'asks', 'subNickname',
-    'subSentences', 'onlyName', ...['eat', 'doing', 'sleep', 'like', 'watch', 'day'].map((k) => `topic.${k}`),
+    'subSentences', 'onlyName', 'titlePlain', 'topicCount',
+    ...['eat', 'doing', 'sleep', 'like', 'watch', 'day'].map((k) => `topic.${k}`),
 ].map((k) => `recap.you.${k}`);
 const REMINDERS_KEYS: readonly string[] = [
     'eyebrow', 'title', 'sub', 'count',
@@ -312,7 +313,7 @@ describe('recap strings', () => {
         const SLIDE_KEYS = [...YOU_KEYS, ...REMINDERS_KEYS];
         const COUNTED = [
             'recap.you.titleHonorific', 'recap.you.titleNickname', 'recap.you.titleName', 'recap.you.asks',
-            'recap.you.subSentences', 'recap.you.onlyName', 'recap.reminders.count',
+            'recap.you.subSentences', 'recap.you.onlyName', 'recap.you.topicCount', 'recap.reminders.count',
         ];
         /** Her forms are tags the slide fills with her words (`<f1>` / `<f2>`), never written into the copy. */
         const FORM_KEYS: Record<string, string[]> = {
@@ -333,7 +334,7 @@ describe('recap strings', () => {
 
         it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
             for (const dotted of SLIDE_KEYS) {
-                const text = String(lookup(data, dotted)).replace(/<\/?(f1|f2|arrow|b|small)>/g, '');
+                const text = String(lookup(data, dotted)).replace(/<\/?(f1|f2|arrow|b|small|c|t)>/g, '');
                 expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
             }
         });
@@ -353,11 +354,13 @@ describe('recap strings', () => {
             for (const [dotted, tags] of Object.entries(FORM_KEYS)) {
                 const text = String(lookup(data, dotted));
                 for (const tag of tags) expect(text, `${code} ${dotted}`).toContain(`<${tag}></${tag}>`);
-                expect(text.replace(/<(f1|f2|arrow)><\/\1>/g, ''), `${code} ${dotted}`).not.toMatch(/<|きみ|あなた|君|%%%|％％％/);
+                // The clause (`<c>`) and tight-bracket (`<t>`) wrappers carry the copy's own words only.
+                const bare = text.replace(/<(f1|f2|arrow)><\/\1>/g, '').replace(/<\/?(c|t)>/g, '');
+                expect(bare, `${code} ${dotted}`).not.toMatch(/<|きみ|あなた|君|%%%|％％％/);
             }
             expect(String(lookup(data, 'recap.you.call.shift')), code).toContain('<arrow></arrow>');
             // The titles that name no form carry no tag.
-            for (const dotted of ['titleHonorific', 'titleNickname', 'titleName'].map((k) => `recap.you.${k}`)) {
+            for (const dotted of ['titleHonorific', 'titleNickname', 'titleName', 'titlePlain'].map((k) => `recap.you.${k}`)) {
                 expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/<f[12]>/);
             }
         });
@@ -370,7 +373,31 @@ describe('recap strings', () => {
             for (const dotted of ['recap.you.asks', 'recap.you.onlyName']) {
                 expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/<b>[^<]*\{\{count, number\}\}[^<]*<\/b>/);
             }
-            expect(String(lookup(data, 'recap.reminders.count')), code).toMatch(/^\{\{count, number\}\}<small>[^<{}]+<\/small>$/);
+            for (const dotted of ['recap.reminders.count', 'recap.you.topicCount']) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/^\{\{count, number\}\}<small>[^<{}]+<\/small>$/);
+            }
+            // The plain title states no count.
+            expect(String(lookup(data, 'recap.you.titlePlain')), code).not.toMatch(/\{\{/);
+        });
+
+        it.each(Object.entries(locales))('%s: the shift, two-form and pronoun titles are made of whole clauses', (code, data) => {
+            for (const dotted of ['titleShift', 'titleTwoNone', 'titleTwoRare', 'titlePronounNone', 'titlePronounRare'].map((k) => `recap.you.${k}`)) {
+                const text = String(lookup(data, dotted));
+                const clauses = text.match(/<c>[\s\S]*?<\/c>/g) ?? [];
+                // Every word is inside a clause; between clauses only a line break or a space.
+                expect(text.replace(/<c>[\s\S]*?<\/c>/g, ''), `${code} ${dotted}`).toMatch(/^[ \n]*$/);
+                expect(clauses.length, `${code} ${dotted}`).toBeGreaterThanOrEqual(2);
+                for (const clause of clauses) expect(clause.slice(3, -4), `${code} ${dotted}`).not.toMatch(/<\/?c>|\n/);
+            }
+            // The shift call trims the brackets beside its arrow.
+            expect(String(lookup(data, 'recap.you.call.shift')), code).toBe('「<f1></f1><t>」</t><arrow></arrow><t>「</t><f2></f2>」');
+        });
+
+        it('English joins two forms without a comma before "and"', () => {
+            for (const dotted of ['titleTwoNone', 'titleTwoRare'].map((k) => `recap.you.${k}`)) {
+                expect(String(lookup(en, dotted)), dotted).not.toMatch(/,\s*(<\/c>\s*<c>)?and/);
+                expect(String(lookup(en, dotted)), dotted).toMatch(/and “<f2><\/f2>”/);
+            }
         });
 
         it('Japanese never calls the member 彼女', () => {

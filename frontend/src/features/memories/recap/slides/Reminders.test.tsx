@@ -32,6 +32,11 @@ type Card = RemindersData['cards'][number];
 const withCards = (cards: Card[]) => withSlide(recapCase('full_final'), 'reminders', { cards });
 const cards = () => screen.getAllByTestId('reminder-card');
 const lineOf = (card: HTMLElement) => within(card).getByTestId('memory-text');
+/** Four cards (each one column wide), the first carrying `text`. */
+const fourWith = (text: string) => {
+    const four = slideOf(GALLERY_VARIANTS['v-reminders-four'](), 'reminders').cards;
+    return withCards([{ ...four[0], text }, ...four.slice(1)]);
+};
 
 beforeEach(async () => {
     await i18n.changeLanguage('zh-TW');
@@ -77,13 +82,41 @@ describe('Reminders', () => {
         ['eighteen wide', 'あ'.repeat(18), 22],
         ['thirty wide', 'あ'.repeat(30), 22],
         ['thirty-one wide', 'あ'.repeat(31), 18],
-    ])('sizes her line by its drawn length: %s → %i', (_label, text, size) => {
-        renderReminders(withCards([{ topic: 'umbrella', n: 3, text, date: '2026-03-13' }]));
+    ])('sizes her line in a one-column card by its drawn length: %s → %i', (_label, text, size) => {
+        renderReminders(fourWith(text));
+        expect(cards()[0]).toHaveAttribute('data-wide', 'false');
         expect(lineOf(cards()[0])).toHaveClass(`text-stage-${size}`);
     });
 
+    it.each([
+        ['thirty-four wide', 'あ'.repeat(34), 25],
+        ['thirty-five wide', 'あ'.repeat(35), 22],
+        ['sixty wide', 'あ'.repeat(60), 22],
+        ['sixty-one wide', 'あ'.repeat(61), 18],
+    ])('sizes her line in a card spanning both columns at doubled thresholds: %s → %i', (_label, text, size) => {
+        const three = slideOf(recapCase('full_final'), 'reminders').cards;
+        renderReminders(withCards([three[0], three[1], { ...three[2], text }]));
+        expect(cards()[2]).toHaveAttribute('data-wide', 'true');
+        expect(lineOf(cards()[2])).toHaveClass(`text-stage-${size}`);
+    });
+
+    it('sets her line in the middle between the head and the date', () => {
+        renderReminders(recapCase('full_final'));
+        const body = within(cards()[0]).getByTestId('reminder-body');
+        expect(body).toHaveClass('flex-1', 'flex-col', 'justify-center');
+        expect(body).toContainElement(lineOf(cards()[0]));
+        expect(lineOf(cards()[0])).not.toHaveClass('mt-auto');
+        // The date closes the card, after the body.
+        expect(body.nextElementSibling).toContainElement(within(cards()[0]).getByTestId('reminder-date'));
+    });
+
+    it('balances a label\'s lines', () => {
+        renderReminders(recapCase('full_final'));
+        expect(within(cards()[0]).getByTestId('reminder-label')).toHaveClass('text-balance');
+    });
+
     it('measures the nickname as drawn: 15 + a two-wide name is 17 (25), + the five-wide mask is 20 (22)', () => {
-        const recap = withCards([{ topic: 'umbrella', n: 3, text: '%%%' + 'あ'.repeat(15), date: '2026-03-13' }]);
+        const recap = fourWith('%%%' + 'あ'.repeat(15));
         const { unmount } = renderReminders(recap, { nickname: 'ゆき' });
         expect(lineOf(cards()[0])).toHaveClass('text-stage-25');
         unmount();
@@ -120,6 +153,14 @@ describe('Reminders', () => {
         expect(screen.getByTestId('reminder-cards').textContent).not.toMatch(/weather|recap\./);
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'reminders', reason: 'unknown_topic' });
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'reminders', reason: 'bad_cards' });
+    });
+
+    it('draws a repeated topic once (the first), and says so by code', () => {
+        const three = slideOf(recapCase('full_final'), 'reminders').cards;
+        renderReminders(withCards([...three, { ...three[1], n: 99 }]));
+        expect(cards().map((c) => c.dataset.topic)).toEqual(['umbrella', 'water', 'warm']);
+        expect(screen.getAllByTestId('reminder-count').map((c) => c.textContent)).not.toContain('99次');
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'reminders', reason: 'dup_topic' });
     });
 
     it('logs nothing for served data and has nothing focusable; the icons are decoration', () => {

@@ -2,7 +2,8 @@
  * The small things she reminded the fan of (Ref §B.6): a title on the left, and on the right one
  * card per topic in served order (the backend ranks them) with its icon, its label, how many
  * times she said it, and one of her lines with its date. Three cards: the third spans both
- * columns; one or two: one row at the height of the larger layouts' rows.
+ * columns; one or two: one row at the height of the larger layouts' rows. Her line sits in the
+ * vertical middle between the head and the date, its size by what the card can hold.
  */
 import React, { useEffect, useMemo } from 'react';
 import {
@@ -52,7 +53,7 @@ export const Reminders: React.FC<SlideProps<RemindersData>> = ({ data, nickname,
         <SlideFrame variant="warm" slideKey="reminders">
             <div className="absolute left-[72px] top-[118px] w-[400px]">
                 <Eyebrow>{t('recap.reminders.eyebrow')}</Eyebrow>
-                <SlideTitle size={38} className="phrase-break mt-5 text-pretty">{t('recap.reminders.title')}</SlideTitle>
+                <SlideTitle size={38} className="phrase-break mt-5 text-balance">{t('recap.reminders.title')}</SlideTitle>
                 <SlideSub className="phrase-break text-pretty">{t('recap.reminders.sub')}</SlideSub>
             </div>
 
@@ -65,15 +66,17 @@ export const Reminders: React.FC<SlideProps<RemindersData>> = ({ data, nickname,
             >
                 {cards.map((card, i) => {
                     const Icon = CARE_ICON[card.topic];
+                    const wide = cards.length === 1 || (cards.length === 3 && i === 2);
                     const deal = heldReveal(calm, paused, i * CARD_STEP_MS);
                     return (
                         <li
                             key={card.topic}
                             data-testid="reminder-card"
                             data-topic={card.topic}
+                            data-wide={wide}
                             className={cn(
                                 'flex min-h-0 flex-col rounded-recap-card bg-card px-6 pb-5 pt-5 shadow-recap-card',
-                                (cards.length === 1 || (cards.length === 3 && i === 2)) && 'col-span-2',
+                                wide && 'col-span-2',
                                 !twoRows && SINGLE_ROW_CARD,
                                 deal.className,
                             )}
@@ -81,21 +84,24 @@ export const Reminders: React.FC<SlideProps<RemindersData>> = ({ data, nickname,
                         >
                             <p className="flex items-center gap-2.5 font-sans text-stage-15 font-medium text-secondary">
                                 <Icon aria-hidden="true" strokeWidth={1.75} className="h-[26px] w-[26px] shrink-0" />
-                                <span data-testid="reminder-label" className="min-w-0 flex-1 break-words">{t(`recap.reminders.topic.${card.topic}`)}</span>
+                                <span data-testid="reminder-label" className="min-w-0 flex-1 text-balance break-words">{t(`recap.reminders.topic.${card.topic}`)}</span>
                                 <span data-testid="reminder-count" className="shrink-0 whitespace-nowrap font-display text-stage-30 font-normal text-accent-strong">
                                     <Trans i18nKey="recap.reminders.count" values={{ count: card.n }} components={{ small: <CountWord /> }} />
                                 </span>
                             </p>
-                            <HerText
-                                as="p"
-                                text={card.text}
-                                nickname={nickname}
-                                className={cn(
-                                    'mt-auto line-clamp-4 pt-3.5 font-medium text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap',
-                                    LINE_TEXT[reminderLineSize(card.text, nickname)], 'leading-relaxed',
-                                )}
-                            />
-                            <Stamp size={12} className="mt-2 block">
+                            {/* The space between the head and the date; her line in its middle. */}
+                            <div data-testid="reminder-body" className="flex min-h-0 flex-1 flex-col justify-center py-3">
+                                <HerText
+                                    as="p"
+                                    text={card.text}
+                                    nickname={nickname}
+                                    className={cn(
+                                        'line-clamp-4 font-medium text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap',
+                                        LINE_TEXT[reminderLineSize(card.text, nickname, wide)], 'leading-relaxed',
+                                    )}
+                                />
+                            </div>
+                            <Stamp size={12} className="block">
                                 <span data-testid="reminder-date">{monthDay(card.date, t)}</span>
                             </Stamp>
                         </li>

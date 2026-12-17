@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
@@ -160,8 +160,12 @@ describe('You', () => {
             expect(asks.querySelector('b')).toHaveTextContent('12 次');
             const pills = screen.getAllByTestId('you-pill');
             expect(pills.map((p) => p.dataset.topic)).toEqual(['eat', 'sleep']);
-            expect(pills[0]).toHaveTextContent('吃了什麼4');
-            expect(pills[1]).toHaveTextContent('睡了沒、醒了沒3');
+            expect(pills[0]).toHaveTextContent('吃了什麼4次');
+            expect(pills[1]).toHaveTextContent('睡了沒、醒了沒3次');
+            // The count carries its unit, quieter than the number, and stays whole.
+            const count = within(pills[0]).getByTestId('you-pill-count');
+            expect(count).toHaveClass('whitespace-nowrap');
+            expect(count.querySelector('small')).toHaveTextContent('次');
             // Labels, not buttons: nothing to press, nothing focusable; the icon is decoration.
             expect(screen.getByTestId('you-pills').querySelectorAll('button, [tabindex]')).toHaveLength(0);
             expect(pills[0].querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -225,6 +229,17 @@ describe('You', () => {
             expect(three).not.toHaveClass('ml-11');
             expect(six).not.toHaveClass('ml-11');
             expect(screen.getByTestId('you-bubbles')).toHaveAttribute('data-size', '22');
+        });
+
+        it('never indents a two-line bubble, and an indented one is narrower by its indent', () => {
+            renderYou(GALLERY_VARIANTS['v-you-long-bubbles']());
+            const [, , three] = bubbles();
+            expect(three).not.toHaveClass('ml-11');
+            expect(three).toHaveClass('max-w-full');
+            cleanup();
+            you('full_final');
+            expect(bubbles()[2]).toHaveClass('ml-11', 'max-w-[calc(100%-44px)]');
+            expect(bubbles()[2]).not.toHaveClass('max-w-full');
         });
 
         it('merges the name-only example in by its date, dashed, when fewer than six are served', () => {
@@ -316,12 +331,61 @@ describe('You', () => {
         expect(screen.getByTestId('you-title').textContent).toBe('At first she called you \u201cきみ\u201d.\nFrom June on, it was \u201cあなた\u201d.');
         expect(screen.getByTestId('you-asks').textContent).toBe('She asked about you 12 times.');
         expect(screen.getByTestId('you-only-name').textContent).toBe('2 times, her message was just your name.');
-        expect(screen.getAllByTestId('you-pill')[0]).toHaveTextContent('What you ate4');
+        expect(screen.getAllByTestId('you-pill')[0]).toHaveTextContent('What you ate4 times');
         expect(call()).toHaveTextContent('「きみ」「あなた」');
         expect(within(bubbles()[0]).getByTestId('memory-text')).toHaveTextContent('きみは昨日ちゃんと寝れた？😴');
         unmount();
         await i18n.changeLanguage('ja');
         renderYou(recapCase('full_final'));
         expect(screen.getByTestId('you-title').textContent).toBe('名前をそのまま、32回呼ばれました。');
+    });
+
+    it('in Japanese a pill counts in 回', async () => {
+        await i18n.changeLanguage('ja');
+        you('shift_resubscribed');
+        expect(screen.getAllByTestId('you-pill')[0]).toHaveTextContent('4回');
+    });
+
+    describe('title clauses', () => {
+        it('marks each clause as a whole inline block, so a line breaks between clauses', () => {
+            renderYou(GALLERY_VARIANTS['v-you-two-never']());
+            const clauses = within(title()).getAllByTestId('you-clause');
+            expect(clauses.map((c) => c.textContent)).toEqual(['這一年，', '她沒有叫過你的暱稱。', '她叫你「きみ」，', '也叫你「あなた」。']);
+            clauses.forEach((c) => expect(c).toHaveClass('inline-block', 'max-w-full'));
+            expect(title().textContent).toBe('這一年，她沒有叫過你的暱稱。\n她叫你「きみ」，也叫你「あなた」。');
+            // A line that starts with an opening bracket is trimmed like the call.
+            expect(title().closest('h2')).toHaveClass('[text-spacing-trim:trim-start]');
+        });
+
+        it('marks the shift and pronoun titles too; the nickname mode\'s one clause has none', () => {
+            you('shift_resubscribed');
+            expect(within(title()).getAllByTestId('you-clause').map((c) => c.textContent))
+                .toEqual(['起初，', '她叫你「きみ」。', '從 6 月起，', '變成「あなた」。']);
+            cleanup();
+            renderYou(GALLERY_VARIANTS['v-you-pronoun-rarely']());
+            expect(within(title()).getAllByTestId('you-clause')).toHaveLength(3);
+            cleanup();
+            you('full_final');
+            expect(within(title()).queryAllByTestId('you-clause')).toHaveLength(0);
+        });
+    });
+
+    it('trims the brackets beside the shift\'s arrow so its gaps read as a word gap', () => {
+        you('shift_resubscribed');
+        // Half-width forms of the two brackets (OpenType `halt`), then a word-sized margin each side.
+        const tight = Array.from(call().querySelectorAll('span')).filter((el) => el.className === "[font-feature-settings:'halt']");
+        expect(tight.map((el) => el.textContent)).toEqual(['」', '「']);
+        expect(within(call()).getByTestId('you-call-arrow')).toHaveClass('mx-3');
+    });
+
+    it('takes the plain title when a served field cannot be stated, and says so by code', () => {
+        renderYou(withYou('full_final', { form_counts: [] }));
+        expect(title().textContent).toBe('她這樣叫你。');
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'you', reason: 'no_count' });
+        cleanup();
+        renderYou(withYou('shift_resubscribed', { shift_month: 13 }));
+        expect(title().textContent).toBe('她叫你「きみ」，也叫你「あなた」。\n你的暱稱，她也叫過。');
+        expect(title().textContent).not.toMatch(/13/);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'you', reason: 'bad_month' });
     });
 });

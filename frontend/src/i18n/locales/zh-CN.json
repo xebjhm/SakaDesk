@@ -1372,16 +1372,16 @@
       "call": {
         "one": "「<f1></f1>」",
         "two": "「<f1></f1>」「<f2></f2>」",
-        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+        "shift": "「<f1></f1><t>」</t><arrow></arrow><t>「</t><f2></f2>」"
       },
       "titleHonorific": "她这样称呼你，{{count, number}} 次。",
       "titleNickname": "她这样叫你，{{count, number}} 次。",
       "titleName": "她直接叫你的名字，{{count, number}} 次。",
-      "titleShift": "起初，她叫你「<f1></f1>」。\n从 {{month}}起，变成「<f2></f2>」。",
-      "titleTwoNone": "这一年，她没有叫过你的昵称。\n她叫你「<f1></f1>」，也叫你「<f2></f2>」。",
-      "titleTwoRare": "她叫你「<f1></f1>」，也叫你「<f2></f2>」。\n你的昵称，她也叫过。",
-      "titlePronounNone": "这一年，她没有叫过你的昵称。\n她叫你「<f1></f1>」。",
-      "titlePronounRare": "她叫你「<f1></f1>」。\n你的昵称，她也叫过。",
+      "titleShift": "<c>起初，</c><c>她叫你「<f1></f1>」。</c>\n<c>从 {{month}}起，</c><c>变成「<f2></f2>」。</c>",
+      "titleTwoNone": "<c>这一年，</c><c>她没有叫过你的昵称。</c>\n<c>她叫你「<f1></f1>」，</c><c>也叫你「<f2></f2>」。</c>",
+      "titleTwoRare": "<c>她叫你「<f1></f1>」，</c><c>也叫你「<f2></f2>」。</c>\n<c>你的昵称，</c><c>她也叫过。</c>",
+      "titlePronounNone": "<c>这一年，</c><c>她没有叫过你的昵称。</c>\n<c>她叫你「<f1></f1>」。</c>",
+      "titlePronounRare": "<c>她叫你「<f1></f1>」。</c>\n<c>你的昵称，</c><c>她也叫过。</c>",
       "shiftMonth": "{{month}} 月",
       "asks": "她问起你的事，<b>{{count, number}} 次</b>。",
       "subNickname": "这些，是她对你说过的话。",
@@ -1394,7 +1394,9 @@
         "like": "喜欢哪一个",
         "watch": "看了没、听了没",
         "day": "今天过得好吗"
-      }
+      },
+      "titlePlain": "她这样叫你。",
+      "topicCount": "{{count, number}}<small>次</small>"
     },
     "reminders": {
       "eyebrow": "第二章 ・ 叮咛",

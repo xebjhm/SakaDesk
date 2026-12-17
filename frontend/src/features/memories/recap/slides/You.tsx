@@ -42,12 +42,13 @@ const HER_BOX = 'phrase-break text-pretty [&_.underline]:whitespace-nowrap';
 
 /**
  * Where each bubble leans (Ref §B.5): the odd ones to the left edge tilted back, the even ones to
- * the right edge tilted forward, and every third indented 44 px unless that would wrap its line
- * (`youBubbleFit`). Static decoration: it does not move.
+ * the right edge tilted forward, and every third indented 44 px when it stays one line with the
+ * indent (`youBubbleFit`). An indented bubble is 44 px narrower than the column, so even a line
+ * wider than estimated wraps inside the column instead of pushing out of it. Static decoration.
  */
 function bubbleLean(i: number, indent: boolean): string {
     const odd = i % 2 === 0;
-    return cn(odd ? 'self-start -rotate-1' : 'self-end rotate-1', indent && 'ml-11');
+    return cn(odd ? 'self-start -rotate-1' : 'self-end rotate-1', indent ? 'ml-11 max-w-[calc(100%-44px)]' : 'max-w-full');
 }
 
 /**
@@ -75,9 +76,56 @@ const Bold: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
     <b className="font-semibold text-primary">{children}</b>
 );
 
+/**
+ * A title's clause (`<c>`): kept whole on its line, so a line breaks between clauses; a clause
+ * wider than the column (a long Latin nickname) wraps inside itself.
+ */
+const Clause: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+    <span data-testid="you-clause" className="inline-block max-w-full">{children}</span>
+);
+
+/** A clause (`<c>…</c>`) or one of her forms (`<f1></f1>` / `<f2></f2>`) in a title string. */
+const TITLE_TAG = /<c>([\s\S]*?)<\/c>|<(f1|f2)><\/\2>/g;
+
+/**
+ * Draws a title string made of clauses. Not through `<Trans>`: its parser turns the `\n` between
+ * two clauses (a whitespace-only text node) into a space, and the title's line break is that `\n`
+ * (the title keeps `\n` breaks, `whitespace-pre-line`). The strings hold only these two tags and
+ * text; the count and month are already interpolated by `t`.
+ */
+function titleNodes(text: string, form: (tag: 'f1' | 'f2') => React.ReactNode): React.ReactNode[] {
+    const nodes: React.ReactNode[] = [];
+    let last = 0;
+    for (const match of text.matchAll(TITLE_TAG)) {
+        const at = match.index ?? 0;
+        if (at > last) nodes.push(text.slice(last, at));
+        nodes.push(
+            match[1] !== undefined
+                ? <Clause key={at}>{titleNodes(match[1], form)}</Clause>
+                : <React.Fragment key={at}>{form(match[2] as 'f1' | 'f2')}</React.Fragment>,
+        );
+        last = at + match[0].length;
+    }
+    if (last < text.length) nodes.push(text.slice(last));
+    return nodes;
+}
+
+/**
+ * The brackets beside the shift's arrow (`<t>`): set in their half-width forms (OpenType `halt`),
+ * so the gaps around the arrow are its own margin, a word gap, and not two bracket spaces as well.
+ */
+const TightBracket: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+    <span className="[font-feature-settings:'halt']">{children}</span>
+);
+
+/** A pill count's unit (`<small>`): quieter than the number. */
+const PillUnit: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+    <small className="ml-0.5 text-stage-11 font-normal text-muted">{children}</small>
+);
+
 /** The shift's arrow in the big call (`<arrow>`): an icon sized to the call, not a glyph. */
 const CallArrow: React.FC<{ children?: React.ReactNode }> = () => (
-    <ArrowRight data-testid="you-call-arrow" aria-hidden="true" strokeWidth={1.75} className="mx-1 inline h-[0.7em] w-[0.7em] align-middle" />
+    <ArrowRight data-testid="you-call-arrow" aria-hidden="true" strokeWidth={1.75} className="mx-3 inline h-[0.7em] w-[0.7em] align-middle" />
 );
 
 const Bubble: React.FC<{
@@ -86,7 +134,7 @@ const Bubble: React.FC<{
 }> = ({ item, index, nickname, size, lines, indent, calm, paused }) => (
     // The lean is on the outer box, the pop on the inner one, so the animation never drops the tilt.
     // As wide as the column allows (less the indent), so a served line of 26 columns stays on one line.
-    <li data-testid="you-bubble" data-kind={item.kind} className={cn('max-w-full', bubbleLean(index, indent))}>
+    <li data-testid="you-bubble" data-kind={item.kind} className={bubbleLean(index, indent)}>
         <div
             className={cn(
                 'rounded-recap-ask border-2 bg-card px-5 pb-4 pt-3.5 shadow-recap-ask',
@@ -125,6 +173,7 @@ export const You: React.FC<SlideProps<YouData>> = ({ data, recap, nickname, redu
 
     const fallbacks = [
         call?.fallback ?? (call === null ? 'no_forms' : null),
+        title?.fallback ?? null,
         unknown ? 'unknown_topic' : null,
         bubbles.fallback,
         fit.tight ? 'bubbles_tall' : null,
@@ -160,13 +209,13 @@ export const You: React.FC<SlideProps<YouData>> = ({ data, recap, nickname, redu
                         )}
                         style={callMotion.style}
                     >
-                        <Trans i18nKey={call.key} components={{ ...formsOf(call.forms, !callWraps), arrow: <CallArrow /> }} />
+                        <Trans i18nKey={call.key} components={{ ...formsOf(call.forms, !callWraps), arrow: <CallArrow />, t: <TightBracket /> }} />
                     </p>
                 )}
                 {title && (
-                    <SlideTitle size={30} className="phrase-break text-pretty">
+                    <SlideTitle size={30} className="phrase-break text-pretty [text-spacing-trim:trim-start]">
                         <span data-testid="you-title">
-                            <Trans i18nKey={title.key} values={title.params} components={formsOf(title.forms)} />
+                            {titleNodes(t(title.key, title.params), (tag) => formsOf(title.forms)[tag])}
                         </span>
                     </SlideTitle>
                 )}
@@ -188,7 +237,9 @@ export const You: React.FC<SlideProps<YouData>> = ({ data, recap, nickname, redu
                                 >
                                     <Icon aria-hidden="true" strokeWidth={1.75} className="h-4 w-4" />
                                     <span>{t(`recap.you.topic.${topic.key}`)}</span>
-                                    <span className="font-semibold text-primary">{topic.n}</span>
+                                    <span data-testid="you-pill-count" className="whitespace-nowrap font-semibold text-primary">
+                                        <Trans i18nKey="recap.you.topicCount" values={{ count: topic.n }} components={{ small: <PillUnit /> }} />
+                                    </span>
                                 </li>
                             );
                         })}
