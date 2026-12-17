@@ -2134,3 +2134,21 @@ def test_identical_variant_and_fragment_lines_are_still_taken() -> None:
     assert r.taken("%%%と一緒に見た夕焼けを忘れないよ🌇")  # identical
     assert r.taken("%%%と一緒に見た夕焼けを忘れないね")  # a variant
     assert r.taken("一緒に見た夕焼け")  # a shorter fragment, both keys >= 6
+
+
+def test_a_bare_name_sentence_in_first_words_keeps_the_name_only_example() -> None:
+    n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
+    n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
+    a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
+    b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ー！")
+    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a, b])
+    reserved = rs.Reserved()
+    reserved.take_all("%%%！\nあけましておめでとう🎍")  # the name is one sentence
+    out = rs.slide_you(inputs(yt=yt), reserved)
+    assert out is not None
+    assert out["only_name"] == {"n": 2, "text": "%%%〜！", "date": "2026-02-02"}
+    whole = rs.Reserved()
+    whole.take_all("%%%〜！！")  # first words that are nothing but the name
+    out = rs.slide_you(inputs(yt=yt), whole)
+    assert out is not None
+    assert out["only_name"] == {"n": 2, "text": None, "date": None}
