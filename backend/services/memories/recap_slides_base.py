@@ -63,42 +63,38 @@ class SlideInputs:
 class Reserved:
     """Lines already shown by an earlier slide (§5.4: one line, one place).
 
-    A text is taken when it has the same ``heart.sig_key`` as a reserved line,
-    or when it is a ``heart.near_duplicate`` of one and both keys, without the
-    nickname placeholder, have at least ``RESERVE_NEAR_MIN`` characters (a
-    short line matches by exact key only).
+    A tested text is taken when its ``heart.sig_key`` equals a reserved
+    line's, or when both keys, without the nickname placeholder, have at
+    least ``RESERVE_NEAR_MIN`` characters and at least half of the **tested**
+    text's own bigrams occur in the reserved line. So a fragment or a variant
+    of something shown is taken, while a longer line that merely contains a
+    short reserved sentence is not.
     """
 
     def __init__(self) -> None:
-        self._lines: list[tuple[str, str]] = []  # (text, sig key)
+        self._lines: list[tuple[str, set[str]]] = []  # (sig key, bigrams)
 
     def taken(self, text: str) -> bool:
         """True when ``text`` repeats a reserved line."""
         key = heart.sig_key(text)
-        long = _near_key_len(key) >= RESERVE_NEAR_MIN
+        core = key.replace("%%%", "")
+        x = heart.bigrams(core) if len(core) >= RESERVE_NEAR_MIN else set()
         return any(
-            key == k
-            or (
-                long
-                and _near_key_len(k) >= RESERVE_NEAR_MIN
-                and heart.near_duplicate(text, t)
-            )
-            for t, k in self._lines
+            key == k or (x and y and len(x & y) / len(x) >= 0.5) for k, y in self._lines
         )
 
     def take(self, text: str) -> None:
         """Reserve ``text``."""
-        self._lines.append((text, heart.sig_key(text)))
+        key = heart.sig_key(text)
+        core = key.replace("%%%", "")
+        y = heart.bigrams(core) if len(core) >= RESERVE_NEAR_MIN else set()
+        self._lines.append((key, y))
 
     def take_all(self, text: str) -> None:
         """Reserve ``text`` and each sentence in it (``heart.sentence_spans``)."""
         self.take(text)
         for sentence, _ in heart.sentence_spans(text):
             self.take(sentence)
-
-
-def _near_key_len(key: str) -> int:
-    return len(key.replace("%%%", ""))
 
 
 def skip(slide: str, reason: str) -> None:

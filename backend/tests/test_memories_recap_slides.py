@@ -2078,3 +2078,59 @@ def test_a_shown_sentence_beats_a_shown_phrase() -> None:
         pick = rs.the_sentence(inputs(yt=yt), reserved)
     assert pick is not None and pick.mode == "sentence" and pick.line == THE_LINE
     assert _rules(logs) == ["sentence_repeat"]
+
+
+# --- §5.4: a line is a repeat when most of *it* was shown ---------------------------
+
+
+def test_a_gift_caption_holding_a_stock_sentence_of_her_first_words_is_kept() -> None:
+    facts, texts, pool = _gift_case()
+    texts[101] = "%%%にだけ見せちゃう浴衣姿だよ📸 今年もよろしくね"
+    inp = inputs([facts[0], facts[2]], texts, photos=pool)  # two gifts: Mar, Apr
+    reserved = rs.Reserved()
+    reserved.take_all("あけましておめでとう🎍\n今年もよろしくね")  # her first words
+    out = rs.slide_for_you(inp, reserved)
+    assert out is not None  # both gifts kept, so the slide is shown
+    assert [it["caption"] for it in out["items"]] == [
+        texts[101],
+        "%%%に送るね🌷\nまたね",
+    ]
+
+
+def test_the_best_sentence_closes_although_her_first_words_hold_its_stock_word() -> (
+    None
+):
+    best = line(
+        "今年もよろしくね、%%%に出会えて本当によかったと思う🌸",
+        date(2026, 5, 5),
+        500,
+        score=9,
+    )
+    second = line(
+        "おつかれさま、%%%がいるから明日もがんばれるよ", date(2026, 6, 6), 501, score=8
+    )
+    third = line(
+        "ありがとう、%%%と過ごす時間が私の宝物です", date(2026, 7, 7), 502, score=7
+    )
+    reserved = rs.Reserved()
+    reserved.take_all(
+        "今年もよろしくね！おつかれさま！ありがとう！"
+    )  # three stock sentences
+    pick = rs.the_sentence(
+        inputs(yt=YearText(sentences=[best, second, third])), reserved
+    )
+    assert pick is not None and pick.line == best
+
+
+def test_short_first_words_do_not_take_a_longer_line_ending_the_same() -> None:
+    r = rs.Reserved()
+    r.take_all("いつもありがとう")  # a key of 8 characters
+    assert not r.taken("%%%が応援してくれるから頑張れる、いつもありがとう")
+
+
+def test_identical_variant_and_fragment_lines_are_still_taken() -> None:
+    r = rs.Reserved()
+    r.take("%%%と一緒に見た夕焼けを忘れないよ🌇")
+    assert r.taken("%%%と一緒に見た夕焼けを忘れないよ🌇")  # identical
+    assert r.taken("%%%と一緒に見た夕焼けを忘れないね")  # a variant
+    assert r.taken("一緒に見た夕焼け")  # a shorter fragment, both keys >= 6

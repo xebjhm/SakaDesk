@@ -39,20 +39,21 @@ def sig_key(s: str) -> str:
     return _TRAILING.sub("", k)
 
 
-def _bigrams(k: str) -> set[str]:
+def bigrams(k: str) -> set[str]:
+    """The set of two-character substrings of ``k``."""
     return {k[i : i + 2] for i in range(len(k) - 1)}
 
 
 def similar(a: str, b: str) -> bool:
     """Return True when two sig keys share more than half of their bigrams (Jaccard)."""
-    x, y = _bigrams(a), _bigrams(b)
+    x, y = bigrams(a), bigrams(b)
     return bool(x and y) and len(x & y) / len(x | y) > 0.5
 
 
 def near_duplicate(a: str, b: str) -> bool:
     """Return True when two raw sentences, minus the nickname, share at least half of the smaller one's bigrams."""
-    x = _bigrams(sig_key(a).replace("%%%", ""))
-    y = _bigrams(sig_key(b).replace("%%%", ""))
+    x = bigrams(sig_key(a).replace("%%%", ""))
+    y = bigrams(sig_key(b).replace("%%%", ""))
     return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.5
 
 
