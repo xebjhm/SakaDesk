@@ -203,12 +203,12 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.cover.eyebrow` | `{{group}} ・ MEMORIES` | always |
    | `recap.cover.year` | `{{year}}` (no text; numeral only) | — |
    | `recap.cover.title` | `和 {{name}}<br>走過的這一年` (line break before 走) | always |
-   | `recap.cover.period` | `{{start}} — {{end}} ・ {{days}} 天` | not subscribed gap absent |
-   | `recap.cover.periodSubscribed` | `{{start}} — {{end}} ・ 訂閱 {{days}} 天` | `off` non-empty |
+   | `recap.cover.period` | `{{start}} — {{end}} ・ {{count}} 天` | `days_subscribed` = the days from `start` to `end` (both counted) |
+   | `recap.cover.periodSubscribed` | `{{start}} — {{end}} ・ 訂閱 {{count}} 天` | `days_subscribed` < the days from `start` to `end` |
    | `recap.cover.tailEnded` | `這是到 {{end}} 為止，你們一起走過的日子。` | `period.ended` |
-   | `recap.cover.tailOngoing` | `到 12 月 31 日的晚安為止，這份回顧還會繼續長大。` | not ended |
+   | `recap.cover.tailOngoing` | `到 {{yearEnd}} 的晚安為止，這份回顧還會繼續長大。` (`yearEnd` = Dec 31 of the year, formatted) | not ended and `phase` `partial`; not ended and `final` → no tail |
    | `recap.cover.play` | `開始回顧` (▶ is the icon) | — |
-   | `recap.cover.hint` | `約 2 分鐘 ・ 可隨時暫停` | — |
+   | `recap.cover.hint` | `約 {{count}} 分鐘 ・ 可隨時暫停` (minutes = ⌈slides after the cover × 8 s / 60⌉, at least 1) | — |
    | `recap.cover.live` | `你收藏的影片` (▶ icon) | video shown (R3) |
    | `recap.cover.filmMonth` | `{{month}}月` | each film figure |
    Line breaks: put `\n` in the string and render with `whitespace-pre-line`; never `<br>` HTML.
@@ -219,7 +219,8 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      (`data/services.ts`); the member's service is known to the page. No backend change.
    - Elapsed days: prototype prints `elapsed` (days from start to end/today) and prefixes 訂閱 when
      there are unsubscribed days. Use `period.days_subscribed` always and choose the 訂閱 variant
-     when `year_map.off.length > 0`. Recommend: keep this; no backend field.
+     when it is smaller than the days from `period.start` to `period.end`, both counted (as built
+     in R2 Task 5; the cover reads only `period`, not another slide's data). No backend field.
 5. **States / motion.** Spec §3: the cover **does not auto-advance**, has **no progress bar**, and
    waits for ▶ (button, Space or →). Enter: text column `reveal` stagger (eyebrow → year → title →
    meta → button), film figures fade up 60 ms apart; reduced motion = static.

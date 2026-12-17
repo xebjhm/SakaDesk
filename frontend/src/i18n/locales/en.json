@@ -1334,6 +1334,30 @@
         "afternoon": "{{h}} p.m.",
         "evening": "{{h}} p.m."
       }
+    },
+    "cover": {
+      "eyebrow": "{{group}} · MEMORIES",
+      "year": "{{year}}",
+      "title": "The year you walked\nwith {{name}}",
+      "period": "{{start}} – {{end}} · {{count, number}} day",
+      "period_other": "{{start}} – {{end}} · {{count, number}} days",
+      "periodSubscribed": "{{start}} – {{end}} · {{count, number}} day subscribed",
+      "periodSubscribed_other": "{{start}} – {{end}} · {{count, number}} days subscribed",
+      "tailEnded": "These are the days you walked together, up to {{end}}.",
+      "tailOngoing": "Until the good night of {{yearEnd}}, this recap keeps growing.",
+      "play": "Start the recap",
+      "hint": "About {{count}} minute · pause any time",
+      "hint_other": "About {{count}} minutes · pause any time",
+      "filmMonth": "{{date, datetime}}"
+    },
+    "firstWords": {
+      "eyebrow": "PROLOGUE · THE FIRST LINE",
+      "date": "{{date, datetime}}",
+      "titleNewYear": "In {{year}},\nher first words to you.",
+      "title": "This year,\nher first words to you.",
+      "sub": "From this one to {{end}},\nshe sent {{count, number}} message.",
+      "sub_other": "From this one to {{end}},\nshe sent {{count, number}} messages.",
+      "stamp": "{{date}} · {{time}}"
     }
   },
   "a11y": {
