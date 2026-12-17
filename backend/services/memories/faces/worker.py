@@ -21,18 +21,23 @@
   and loads it again, and a failed re-load is a failed load.
 - **Priority queue**: :data:`P_PICK` < :data:`P_RECAP` < :data:`P_OSHI` <
   :data:`P_BACKGROUND` (lower first, then first queued). A file queued again
-  keeps its better priority, and nothing is queued twice; a file queued
-  again while it is the job in progress always gets a new entry (that pass
-  finds a fresh row unless the file changed meanwhile).
+  keeps its better priority (a worse one never demotes it), and nothing is
+  queued twice; a file queued again while it is the job in progress always
+  gets a new entry, at the better of the asked priority and the one of the
+  pass in progress (that pass finds a fresh row unless the file changed
+  meanwhile).
 - **Pause**: before every job the predicate (default
   ``media_pregen.default_is_busy``) is asked. Its ``budget_full`` (the
   thumbnail cache) never pauses this worker. A job at :data:`P_RECAP` or
   better yields only to ``shutdown`` (the fan is waiting on it); a background
   job yields to every other reason. While paused the thread checks again
   every ``poll_s``, or at once when a job is queued. Each pause and resume
-  logs ``faces.pause`` once (``state``, ``reason``, ``paused_ms``); an
-  urgent job served while the pause holds logs ``state="preempted"`` and
-  the pause goes on (its ``paused_ms`` covers all of it). A predicate that
+  logs ``faces.pause`` once (``state``, ``reason``, ``paused_ms``); the
+  first urgent job served while the pause holds logs ``state="preempted"``
+  once for that preemption and the pause goes on (its ``paused_ms`` covers
+  all of it). When the queue runs dry during a preemption, nothing is left
+  to hold back: the pause ends (``state="ended"``, ``paused_reason``
+  cleared). A predicate that
   raises counts as not busy (``faces.busy_check_failed``).
 - **Per job** (each outcome is a :meth:`FaceWorker.snapshot` count):
   ``missing`` (no file before the analysis, or gone during it and nothing
@@ -210,7 +215,9 @@ class FaceWorker:
         self._pending: dict[JobKey, tuple[int, int, FaceJob]] = {}
         self._queued_gen = 0  # raised by every enqueue that added a job
         self._seq = itertools.count()
-        self._current: tuple[JobKey, int] | None = None  # the job in progress
+        # The job in progress: (key, seq, priority).
+        self._current: tuple[JobKey, int, int] | None = None
+        self._preempting = False  # an urgent job already ran during this pause
         self._state = "idle"
         self._reason: str | None = None
         self._counts: Counter[str] = Counter()
@@ -254,15 +261,21 @@ class FaceWorker:
                 return 0
             for job in jobs:
                 have = self._pending.get(job.key)
-                in_progress = have is not None and self._current == (
-                    job.key,
-                    have[1],
+                cur = self._current
+                in_progress = (
+                    have is not None
+                    and cur is not None
+                    and cur[:2] == (job.key, have[1])
                 )
                 if have is not None and have[0] <= priority and not in_progress:
                     continue
+                if in_progress and cur is not None:
+                    priority_of = min(priority, cur[2])  # never less urgent
+                else:
+                    priority_of = priority
                 seq = next(self._seq)
-                self._pending[job.key] = (priority, seq, job)
-                heapq.heappush(self._heap, (priority, seq, job.key))
+                self._pending[job.key] = (priority_of, seq, job)
+                heapq.heappush(self._heap, (priority_of, seq, job.key))
                 added += 1
             if added:
                 self._counts["queued"] += added
@@ -381,6 +394,7 @@ class FaceWorker:
         while not self._stopping():
             nxt = self._next()
             if nxt is None:
+                self._end_pause()
                 self._flush_batch()
                 engine = self._unload_if_idle(engine, last_used)
                 self._wait_for_work(engine, last_used)
@@ -400,7 +414,7 @@ class FaceWorker:
                 if self._stopping():
                     return  # stopped during the load: start nothing
             with self._cv:
-                self._current = (job.key, seq)
+                self._current = (job.key, seq, priority)
             self._process(engine, job)
             last_used = time.monotonic()
             self._finish(job.key, seq)
@@ -497,6 +511,7 @@ class FaceWorker:
             if self._state in _FINAL:
                 return
             self._state = "paused"  # also back from a preemption: no new breadcrumb
+            self._preempting = False
             if reason == self._reason:
                 return
             if self._reason is None:
@@ -511,16 +526,34 @@ class FaceWorker:
             if reason is None:
                 return
             preempted = busy is not None
-            if not preempted:
-                self._reason = None
             if self._state not in _FINAL:
                 self._state = "running" if loaded else "idle"
+            if preempted:
+                if self._preempting:
+                    return  # one line per preemption, not per urgent job
+                self._preempting = True
+            else:
+                self._reason = None
+                self._preempting = False
         logger.info(
             "faces.pause",
             state="preempted" if preempted else "resumed",
             reason=reason,
             paused_ms=round((time.monotonic() - self._paused_at) * 1000),
         )
+
+    def _end_pause(self) -> None:
+        """The queue ran dry during a preemption: nothing is left to hold back."""
+        with self._cv:
+            reason, self._reason = self._reason, None
+            self._preempting = False
+        if reason is not None:
+            logger.info(
+                "faces.pause",
+                state="ended",
+                reason=reason,
+                paused_ms=round((time.monotonic() - self._paused_at) * 1000),
+            )
 
     def _process(self, engine: FaceEngine, job: FaceJob) -> None:
         started = time.monotonic()

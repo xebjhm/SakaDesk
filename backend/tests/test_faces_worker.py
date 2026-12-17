@@ -99,6 +99,9 @@ def test_queue_keeps_the_better_priority_and_never_doubles(tmp_path):
     assert w.enqueue([a], P_BACKGROUND) == 0
     assert w.enqueue([a], P_OSHI) == 1
     assert w.snapshot()["pending"] == 1 and w.pending([a]) == 1
+    assert w.enqueue([a], P_BACKGROUND) == 0  # a worse priority never demotes it
+    nxt = w._next()
+    assert nxt is not None and nxt[0] == P_OSHI
 
 
 @pytest.mark.asyncio
@@ -784,7 +787,7 @@ async def test_wait_for_takes_odd_timeouts(tmp_path):
     assert await w.wait_for(j, -1.0) is False
     assert await w.wait_for(j, math.nan) is False
     w.start()
-    assert await w.wait_for(j, math.inf) is True
+    assert await asyncio.wait_for(w.wait_for(j, math.inf), 5.0) is True
     await w.stop()
 
 
@@ -967,3 +970,56 @@ async def test_the_shutdown_flag_empties_the_queue(tmp_path):
         None,
     )
     await w.stop()
+
+
+# --- follow-up after the re-review ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_worse_re_enqueue_of_the_job_in_progress_keeps_it_urgent(tmp_path):
+    """N1: a sync's feed never demotes the file a recap is waiting for."""
+    eng = GatedEngine()
+    w = make(eng, busy=lambda: "sync")
+    a = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(a, P_RECAP)
+    w.start()
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    assert w.enqueue(a, P_BACKGROUND) == 1  # the extra pass, at the better priority
+    eng.release.set()
+    assert await w.wait_for(a, 1.0)  # the sync never ended
+    snap = w.snapshot()
+    assert eng.seen == ["a.jpg"] and (snap["done"], snap["skipped"]) == (1, 1)
+    await w.stop()
+
+
+@pytest.mark.asyncio
+async def test_one_preempted_line_per_preemption_and_a_dry_queue_ends_the_pause(
+    tmp_path,
+):
+    """N2 + N3."""
+    eng = FakeEngine()
+    w = make(eng, busy=lambda: "sync")
+    bg, u1, u2 = jobs(tmp_path, ["bg.jpg", "u1.jpg", "u2.jpg"])
+    with capture_logs() as logs:
+        w.enqueue([bg], P_BACKGROUND)
+        w.start()
+        assert await until(lambda: w.snapshot()["state"] == "paused")
+        w.enqueue([u1, u2], P_RECAP)
+        assert await w.wait_for([u1, u2], 5.0)
+        assert await until(lambda: w.snapshot()["state"] == "paused")  # back on bg
+        states = [e["state"] for e in list(logs) if e["event"] == "faces.pause"]
+        assert states == ["paused", "preempted"]  # one line for both urgent jobs
+        w.enqueue([bg], P_RECAP)  # nothing is left to hold back
+        assert await w.wait_for([bg], 5.0)
+        assert await until(lambda: logged(logs, "faces.pause", state="ended"))
+        snap = w.snapshot()
+        assert (snap["state"], snap["paused_reason"]) == ("running", None)
+        await w.stop()
+    pauses = [e for e in logs if e["event"] == "faces.pause"]
+    assert [(e["state"], e["reason"]) for e in pauses] == [
+        ("paused", "sync"),
+        ("preempted", "sync"),
+        ("preempted", "sync"),
+        ("ended", "sync"),
+    ]
+    assert eng.seen == ["u1.jpg", "u2.jpg", "bg.jpg"]
