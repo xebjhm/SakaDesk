@@ -146,12 +146,19 @@ def fetch_face_models():
     """Download (or verify) the face models before PyInstaller bundles them.
 
     ``scripts/fetch_models.py`` downloads only a missing or wrong file and
-    checks both pinned SHA-256 hashes; a non-zero exit stops the build.
+    checks both pinned SHA-256 hashes. It logs one line per failed file; a
+    non-zero exit then ends the build with code 1 and one more line, no traceback.
     """
-    run_command(
-        [sys.executable, str(PROJECT_ROOT / "scripts" / "fetch_models.py")],
-        cwd=PROJECT_ROOT,
-    )
+    try:
+        run_command(
+            [sys.executable, str(PROJECT_ROOT / "scripts" / "fetch_models.py")],
+            cwd=PROJECT_ROOT,
+        )
+    except subprocess.CalledProcessError:
+        sys.stdout.write(
+            "ERROR: the face models could not be fetched; see the line above.\n"
+        )
+        sys.exit(1)
 
 
 def verify_face_models_bundled(app_dir: Path) -> None:
