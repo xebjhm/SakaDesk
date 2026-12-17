@@ -235,6 +235,22 @@ describe('RecapPlayer: progress', () => {
         expect(screen.getAllByTestId('recap-progress-segment')).toHaveLength(3);
     });
 
+    it('backs the pause and close with the badge pill on a dark slide only (the photo may be white there)', () => {
+        const registry = fakeRegistry(SLIDE_KEYS, { her_day: { dark: true } });
+        render(player({ registry }));
+        right();
+        // first_words is paper: the ghost buttons need no backing.
+        const controls = () => screen.getByTestId('recap-controls');
+        expect(controls()).not.toHaveClass('bg-recap-badge');
+        expect(controls()).not.toHaveClass('rounded-pill');
+        right();
+        // her_day is dark: one pill behind both buttons, the buttons' own fill untouched.
+        expect(controls()).toHaveClass('rounded-pill', 'bg-recap-badge');
+        for (const b of within(controls()).getAllByRole('button')) expect(b).not.toHaveClass('bg-recap-badge');
+        right();
+        expect(controls()).not.toHaveClass('bg-recap-badge');
+    });
+
     it('follows the slide\'s dark flag (a value or a function of the data)', () => {
         const registry = fakeRegistry(SLIDE_KEYS, { her_day: { dark: true }, year_map: { dark: (d) => d !== null } });
         render(player({ registry }));

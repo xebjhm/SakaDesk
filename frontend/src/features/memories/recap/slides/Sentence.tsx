@@ -6,8 +6,8 @@
  * A landscape hero (or one of unknown size) fills the stage; a portrait one stands at the left over
  * a blurred copy of itself. The text takes the side of a landscape hero away from her face
  * (`kit/textSide.ts`, the backend's own geometry): on the left, the text sits at left 84, both scrims
- * are mirrored and the name moves to the bottom-right; a portrait hero, or one without a face box,
- * keeps the text right. The side is logged once per visit (`layout`). The two picker actions arrive
+ * are mirrored and the name moves to the bottom-right; a portrait hero, or one without a face box
+ * or without a size, keeps the text right. Each side drawn is logged once per visit (`layout`). The two picker actions arrive
  * with R4; nothing here can be pressed.
  *
  * White text on any photo: the column scrim rises along one eased curve from nothing, a fixed
@@ -25,7 +25,7 @@ import { cn } from '../../../../utils/classnames';
 import { SENTENCE_SCRIM, sentenceColumnScrim } from '../../../../design/tokens/recap';
 import { logRecapPlay } from '../../memoriesLog';
 import type { RecapPhoto, SentenceData } from '../api';
-import { SENTENCE_RIGHT, sentenceBlock, sentenceMeta } from '../recapCopy';
+import { SENTENCE_INSET, sentenceBlock, sentenceMeta } from '../recapCopy';
 import type { SlideProps } from './common';
 import { heldAt } from './style';
 import { HerVertical } from './kit/HerText';
@@ -97,11 +97,13 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
     const meta = sentenceMeta(data, t);
     const placement = useMemo(() => sentenceLayout(data.photo), [data.photo]);
     const left = placement.side === 'left';
-    // The side, once per visit, by code (React's StrictMode runs the effect twice on one mount).
-    const sideLogged = useRef(false);
+    // Each side it draws, once per visit, by code: a photo changed while mounted logs its new side
+    // (React's StrictMode runs the effect twice on one mount; the set keeps that to one line).
+    const sidesLogged = useRef(new Set<string>());
     useEffect(() => {
-        if (sideLogged.current) return;
-        sideLogged.current = true;
+        const code = `${left ? 'left' : 'right'}:${placement.fallback ?? ''}`;
+        if (sidesLogged.current.has(code)) return;
+        sidesLogged.current.add(code);
         logRecapPlay('layout', {
             key: 'sentence',
             reason: left ? 'text_left' : 'text_right',
@@ -119,7 +121,7 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
     const push = animate(0, 'animate-recap-push');
     const metaMotion = animate(COLUMNS_AFTER_MS + (lines.length - 1) * COLUMN_STEP_MS + META_AFTER_MS, 'animate-reveal');
     // From the feather's start, a fixed distance beyond the text's inner edge, to the stage's edge on its side.
-    const span = block.width + SENTENCE_RIGHT;
+    const span = block.width + SENTENCE_INSET;
     const scrimWidth = Math.ceil(span + SENTENCE_SCRIM.columnFeather);
 
     return (
