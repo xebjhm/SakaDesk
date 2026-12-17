@@ -1273,6 +1273,286 @@ def notes_rows():
     return rows
 
 
+# A re-subscriber (lapsed May 11-31, recorded streaks) who writes きみ until
+# April and あなた from June: shift mode, a hatched hole, a thousandth message.
+SHIFT_START, SHIFT_END = date(2026, 2, 1), date(2026, 12, 8)
+SHIFT_HOLE = (date(2026, 5, 11), date(2026, 5, 31))
+SHIFT_QUIET = date(2026, 7, 28)
+SHIFT_STREAKS = [
+    {"start": "2026-02-01", "seen_from": "2026-02-01", "seen_to": "2026-05-10"},
+    {"start": "2026-06-01", "seen_from": "2026-06-01", "seen_to": "2026-12-08"},
+]
+KIMI_LINES = (
+    "きみと散歩するのが楽しみ🐾",
+    "料理を作ったらきみに食べてほしい",
+    "きみの好きな本を読み始めたよ📚",
+    "映画館できみを思い出した🎬",
+    "旅行の写真をきみに見せたい",
+    "きみの毎日が楽しいものでありますように",
+    "きみと同じ空を見てる気がする",
+    "きみに会える日が待ち遠しいな",
+    "きみの声が聞けたら元気が出るのに",
+    "きみが笑ってくれるとうれしい😊",
+)
+ANATA_LINES = (
+    "あなたと海に行きたいな🌊",
+    "山登りはあなたも好き？ううん、きっと好き",
+    "街の灯りがあなたみたいに優しい",
+    "あなたの毎日が穏やかでありますように",
+    "あなたに届けたい歌がたくさんある🎶",
+    "あなたと見た夕焼けを覚えてる🌇",
+    "あなたがいるから頑張れるよ",
+    "あなたの好きな季節はもうすぐだね🍂",
+    "あなたに会えて本当によかった💐",
+    "あなたの笑顔を思い浮かべてる",
+    "あなたと過ごす時間が宝物です",
+    "あなたにも見せたい景色がある🏞️",
+)
+KIMI_ASKS = (
+    "きみは今日なに食べた？🍙",
+    "きみはお昼ごはん何にした？",
+    "きみは夜ご飯なに食べた？",
+    "きみは昨日ちゃんと寝れた？😴",
+    "きみは朝ちゃんと起きれた？⏰",
+)
+ANATA_ASKS = (
+    "あなたはランチどこで食べた？",
+    "あなたは今日ちゃんと寝れそう？",
+    "あなたは週末なにしてた？",
+    "あなたは明日なにする予定？",
+    "あなたは最近なに読んだ？📖",
+    "あなたは元気にしてる？",
+)
+SHIFT_STARRED = (
+    "新しいカフェで季節のケーキを食べたよ🍰",
+    "今日は雲がとってもきれいだった☁️",
+    "レッスンで新しい振りを覚えたよ💃",
+)
+SHIFT_LETTER = "\n\n".join(
+    [
+        "%%%へ🌸",
+        "今年はいろんなことがあって、春から夏にかけては毎日がとても忙しくて、"
+        "朝早くからレッスンに通って夜遅くまで練習をして、帰り道に見上げた月がきれいで、"
+        "また明日も頑張ろうって思える日がたくさんありました。" * 2,
+        "秋になってからは少しずつ気持ちに余裕ができて、好きな本を読んだり、"
+        "新しいお店を探したりする時間も増えて、季節の移り変わりを感じながら"
+        "毎日を過ごしていました。" * 2,
+        "冬が近づいてきて、寒い日が続くようになったけれど、温かい飲み物を片手に"
+        "今年一年のことを思い返していると、本当にたくさんの思い出があったなって"
+        "しみじみ感じています。" * 2,
+        "季節がめぐるたびに、あなたと過ごした日々を思い出して胸が温かくなるの。"
+        "あなたが見つけてくれて、わたしは本当に救われたよ。"
+        "あなたが応援してくれたから、毎日が本当に幸せで、心からありがとうって思っています🫶",
+    ]
+)
+
+
+def shift_rows():
+    """Full tier, 1,000+ messages: shift, recorded hole, quiet day, letter."""
+    rows: list[dict] = []
+    k = 0
+    d = SHIFT_START
+    hole = {SHIFT_HOLE[0] + timedelta(days=i) for i in range(21)}
+    while d <= SHIFT_END:
+        if d not in hole and d != SHIFT_QUIET:
+            day = d.isoformat()
+            rows += [
+                m(10000 + 4 * k, f"{day} 07:10", f"おはよう☀️{chatter(k)}"),
+                m(10001 + 4 * k, f"{day} 13:00", chatter(k + 3)),
+                m(10002 + 4 * k, f"{day} 19:00", chatter(k + 5)),
+                m(10003 + 4 * k, f"{day} 23:40", "おやすみ🌙またあした"),
+            ]
+            k += 1
+        d += timedelta(days=1)
+    rows.append(
+        m(9000, "2026-07-29 06:00", "地震があったけど大丈夫だった？無事でいてね")
+    )
+    rows += [
+        m(9100 + j, f"2026-{2 + j % 3:02d}-{10 + j:02d} 20:30", t)
+        for j, t in enumerate(KIMI_LINES)
+    ]
+    rows += [
+        m(9200 + j, f"2026-{6 + j % 6:02d}-{10 + j:02d} 20:30", t)
+        for j, t in enumerate(ANATA_LINES)
+    ]
+    rows += [
+        m(9300 + j, f"2026-{2 + j % 3:02d}-{3 + j:02d} 18:30", t)
+        for j, t in enumerate(KIMI_ASKS)
+    ]
+    rows += [
+        m(9400 + j, f"2026-{6 + j:02d}-04 18:30", t) for j, t in enumerate(ANATA_ASKS)
+    ]
+    rows += [
+        m(9500, "2026-03-03 21:00", "%%%ー！"),
+        m(9501, "2026-09-09 21:00", "ねぇ%%%"),
+        m(9502, "2026-10-20 22:00", SHIFT_LETTER),
+    ]
+    rows += [
+        m(9600 + j, f"2026-08-08 1{j}:20", f"夏祭りの準備{j + 1}日目だよ🏮")
+        for j in range(5)
+    ]
+    rows.append(
+        m(9610, "2026-08-08 20:45", "浴衣で花火を見たよ、夜空がとってもきれいだった🎆")
+    )
+    rows += [
+        m(9700 + j, f"2026-{4 + 3 * j:02d}-21 16:00", t, fav=True)
+        for j, t in enumerate(SHIFT_STARRED)
+    ]
+    rows += [
+        voice(
+            9800 + j,
+            f"2026-{2 + j:02d}-25 {(12, 23, 12, 23, 12)[j]}:00",
+            70.0,
+            fav=j == 2,
+        )
+        for j in range(5)
+    ]
+    rows += [
+        pic(
+            9900 + j,
+            f"2026-{(2, 3, 4, 6, 7, 9, 10, 11)[j]:02d}-12 12:00",
+            fav=j in (1, 4),
+        )
+        for j in range(8)
+    ]
+    return rows
+
+
+SHIFT_IMAGES = {9900 + j: (30, 40) for j in range(8)}  # portrait only
+
+
+def pronoun_rows():
+    """Standard tier: きみ only, and notes that name the fan instead."""
+    rows = [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
+    rows += [
+        m(20 + j, f"2026-{2 + 3 * j:02d}-08 20:00", t)
+        for j, t in enumerate(KIMI_LINES[:3])
+    ]
+    rows += [
+        m(30, "2026-03-15 21:00", "%%%に会えて幸せな一年でした✨"),
+        m(31, "2026-06-15 21:00", "%%%がいてくれて心強いよ🌈"),
+        m(32, "2026-09-15 21:00", "%%%のおかげで毎日笑顔🌻"),
+    ]
+    rows += every(9, date(2026, 1, 5), date(2026, 11, 30), 100)[:30]
+    rows += [pic(200 + j, f"2026-{2 + 2 * j:02d}-11 12:00") for j in range(5)]
+    return rows
+
+
+def two_forms_rows():
+    """Standard tier: きみ and あなた all year, a birthday, notes, the name alone."""
+    rows = [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
+    rows += [
+        m(20 + j, f"2026-{1 + j:02d}-08 20:00", t) for j, t in enumerate(KIMI_LINES)
+    ]
+    rows += [
+        m(40 + j, f"2026-{1 + j:02d}-18 20:00", t)
+        for j, t in enumerate(ANATA_LINES[:6])
+    ]
+    rows += [
+        m(60, "2026-02-02 21:00", "%%%ー！"),
+        m(61, "2026-04-04 21:00", "ねぇ%%%"),
+        m(62, "2026-06-06 21:00", "%%%に会えて幸せな一年でした✨"),
+        m(63, "2026-04-15 12:00", "今日は誕生日！ケーキでお祝いしてもらったよ🎂"),
+        m(64, "2026-04-15 20:00", "誕生日を一緒にお祝いしてくれてうれしい🎉"),
+        m(65, "2026-09-03 03:15", "眠れなくて星を数えてたよ🌌"),
+    ]
+    rows += every(9, date(2026, 1, 5), date(2026, 11, 30), 100)[:30]
+    rows += [pic(200 + j, f"2026-{2 + 2 * j:02d}-11 12:00") for j in range(5)]
+    return rows
+
+
+CONTRACT_VARIANTS = {
+    # every variant the frontend wave needs a real example of (brief 4.8)
+    "you:nickname",
+    "you:two",
+    "you:shift",
+    "you:pronoun",
+    "asks:two_topics",
+    "only_name",
+    "bubble:form",
+    "bubble:ask",
+    "bubble:note",
+    "year_map:off_and_month_from",
+    "pin:top_day",
+    "pin:birthday",
+    "pin:letter",
+    "pin:latest",
+    "pin:quiet",
+    "pin:thousandth",
+    "pin:first",
+    "pins:two_quotes",
+    "stars:texts",
+    "voice:star",
+    "voice:longest",
+    "voice:night",
+    "voice:night_null",
+    "her_day:greetings",
+    "her_day:greetings_null",
+    "letter:emoji_before_highlight",
+    "letter:elided",
+    "months:photo_null",
+    "months:line_null",
+    "hero:landscape",
+    "hero:portrait",
+    "cover:photo_null",
+    "tier:short",
+    "tier:none",
+}
+
+
+def contract_variants(recaps: dict) -> set[str]:
+    """The variants of ``CONTRACT_VARIANTS`` that the cases carry."""
+    out: set[str] = set()
+    quotes = 0
+    for rec in recaps.values():
+        if not rec["slides"] and rec["tier"] in ("short", "none"):
+            out.add("tier:" + rec["tier"])
+        sl = slides_of(rec)
+        if "cover" in sl and sl["cover"]["photo"] is None:
+            out.add("cover:photo_null")
+        if you := sl.get("you"):
+            out.add("you:" + you["mode"])
+            if you["asks"] and len(you["asks"]["topics"]) >= 2:
+                out.add("asks:two_topics")
+            if you["only_name"]:
+                out.add("only_name")
+            out |= {"bubble:" + b["kind"] for b in you["bubbles"]}
+        if ym := sl.get("year_map"):
+            if ym["off"] and ym["month_from"] > 1:
+                out.add("year_map:off_and_month_from")
+            out |= {"pin:" + p["kind"] for p in ym["pins"]}
+            quotes += sum(1 for p in ym["pins"] if p["quote"] is not None)
+        if (st := sl.get("stars")) and st["texts"]:
+            out.add("stars:texts")
+        if v := sl.get("voice"):
+            out.add("voice:" + v["pick"]["why"])
+            out.add("voice:night" + ("_null" if v["night_count"] is None else ""))
+        if hd := sl.get("her_day"):
+            greet = (hd["ohayo_days"], hd["oyasumi_days"], hd["mata_ashita_days"])
+            if all(g is not None for g in greet):
+                out.add("her_day:greetings")
+            if all(g is None for g in greet):
+                out.add("her_day:greetings_null")
+        if (lt := sl.get("letter")) and lt["mode"] == "letter":
+            units = lt["text"].encode("utf-16-le")
+            for a, _ in lt["highlights"]:
+                before = units[: 2 * a].decode("utf-16-le")
+                if any(ord(c) > 0xFFFF for c in before):
+                    out.add("letter:emoji_before_highlight")
+            if "（中略）" in lt["text"]:
+                out.add("letter:elided")
+        if mo := sl.get("months"):
+            out |= {"months:photo_null" for c in mo["cells"] if c["photo"] is None}
+            out |= {"months:line_null" for c in mo["cells"] if c["line"] is None}
+        if se := sl.get("sentence"):
+            w, h = se["photo"]["w"], se["photo"]["h"]
+            if w and h and w != h:
+                out.add("hero:landscape" if w > h else "hero:portrait")
+    if quotes >= 2:
+        out.add("pins:two_quotes")
+    return out
+
+
 @pytest.mark.asyncio
 async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     """Real v7 payloads for the frontend's next wave (``recap_v7.json``).
@@ -1309,6 +1589,23 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     write_room(phrase, HIKARI, phrase_rows())
     notes = service("notes")
     write_room(notes, HIKARI, notes_rows())
+    shift = service("shift")
+    write_room(shift, HIKARI, shift_rows())
+    write_images(shift, HIKARI, SHIFT_IMAGES)
+    write_subs(shift, {"34": "2026-02-01"}, {"34": SHIFT_STREAKS})
+    two = service("two")
+    write_room(two, HIKARI, two_forms_rows())
+    write_images(two, HIKARI, {200 + j: (40, 30) for j in range(5)})
+    arch.write_side_inputs(two, birthdays={"空野ひかり": "2004-04-15"})
+    pronoun = service("pronoun")
+    write_room(pronoun, HIKARI, pronoun_rows())
+    write_images(pronoun, HIKARI, {200 + j: (40, 30) for j in range(5)})
+    short = service("short")
+    write_room(
+        short,
+        HIKARI,
+        [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(12)],
+    )
     none = service("none")
     write_room(
         none, HIKARI, [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(3)]
@@ -1320,12 +1617,17 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         "standard": await build(standard, "空野ひかり", FINAL),
         "phrase_fallback": await build(phrase, "空野ひかり", FINAL),
         "notes_mode": await build(notes, "空野ひかり", FINAL),
+        "shift_resubscribed": await build(shift, "空野ひかり", FINAL),
+        "two_forms": await build(two, "空野ひかり", FINAL),
+        "pronoun_notes": await build(pronoun, "空野ひかり", FINAL),
+        "tier_short": await build(short, "空野ひかり", FINAL),
         "tier_none": await build(none, "空野ひかり", FINAL),
     }
     assert recaps["standard"]["tier"] == "standard"
     assert slides_of(recaps["phrase_fallback"])["sentence"]["mode"] == "phrase"
     assert slides_of(recaps["notes_mode"])["letter"]["mode"] == "notes"
     assert recaps["tier_none"]["slides"] == []
+    assert CONTRACT_VARIANTS - contract_variants(recaps) == set()
     with time_machine.travel(PARTIAL, tick=False):
         now = datetime.now(timezone.utc)
         overview = await recap.build_members_overview(SERVICE, full_svc, 2026, now=now)

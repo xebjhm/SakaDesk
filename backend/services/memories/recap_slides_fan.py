@@ -22,8 +22,10 @@ from backend.services.memories.recap_slides_base import (
     Reserved,
     SlideInputs,
     line_json,
+    own_chars,
     photo_json,
     photo_of,
+    utf16_spans,
     select,
     skip,
 )
@@ -146,12 +148,16 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     """§7.5: how she addresses the fan, what she asks, and up to six bubbles.
 
     Bubbles, one per date and none ``reserved``: first up to four questions
-    (when ``ask_summary`` holds; from its four top topics), then per form the lines that show it — from
-    ``year_text.notes`` and her ``you`` candidates holding the form (best
-    score first) — within the forms' quotas and, with a shift, from the form's
-    own side; then notes that show no form. All at most 26 display columns,
-    retried at 40 when fewer than two fit. ``None`` without an address or with
-    fewer than two bubbles; otherwise the bubbles are reserved.
+    (when ``ask_summary`` holds; from its four top topics), then per form
+    the lines that show it — from ``year_text.notes`` and her ``you``
+    candidates holding the form (best score first) — within the forms'
+    quotas and, with a shift, from the form's own side; then notes that show
+    no form. All at most 26 display columns, retried at 40 when fewer than
+    two fit. ``None`` without an address or with fewer than two bubbles;
+    otherwise the bubbles are reserved. A bubble's ``kind`` is ``form``
+    (with the ``form`` it illustrates), ``ask`` or ``note`` (``form``
+    ``None``). ``form_counts`` are ``Address.counts``: how often she wrote
+    each shown form.
     """
     yt = inp.year_text
     address = address_mode(yt, nickname_messages=inp.nickname_messages)
@@ -198,7 +204,11 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         reserved.take(ln.text)
         rule = kind if kind in ("ask", "note") else "form"
         select("you", rule, ln.score, ln.key[1])
-    data: dict[str, Any] = {"mode": address.mode, "forms": list(address.forms)}
+    data: dict[str, Any] = {
+        "mode": address.mode,
+        "forms": list(address.forms),
+        "form_counts": list(address.counts),
+    }
     if address.mode == "shift":
         data["shift_month"] = address.shift_month
     data["nickname_count"] = inp.nickname_messages
@@ -224,7 +234,12 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         }
     )
     data["bubbles"] = [
-        {"text": ln.text, "date": ln.date.isoformat(), "kind": kind}
+        {
+            "text": ln.text,
+            "date": ln.date.isoformat(),
+            "kind": kind if kind in ("ask", "note") else "form",
+            "form": None if kind in ("ask", "note") else kind,
+        }
         for ln, kind in picked
     ]
     return data
@@ -368,7 +383,10 @@ def slide_letter(
     """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
 
     The letter's text is always shown whole (exempt from §5.4); a highlight
-    span whose sentence ``reserved`` holds is dropped. Without a letter: up to
+    span whose sentence ``reserved`` holds is dropped. ``highlights`` are
+    ``[start, end)`` UTF-16 code units into ``text`` as served (with
+    ``%%%``), by start; ``chars`` counts her own characters (``own_chars``:
+    the nickname placeholder counts 0). Without a letter: up to
     three ``year_text.notes`` (score order) that are not reserved, at most 40
     display columns, one per date; ``None`` below two, else the notes are
     reserved.
@@ -385,8 +403,8 @@ def slide_letter(
             "mode": "letter",
             "text": text,
             "date": letter.date.isoformat(),
-            "chars": letter.chars,
-            "highlights": [[a, b] for a, b in spans],
+            "chars": own_chars(letter.text),
+            "highlights": utf16_spans(text, spans),
             "favorited": letter.favorited,
             "photo": None if photo is None else photo_json(inp, photo),
         }

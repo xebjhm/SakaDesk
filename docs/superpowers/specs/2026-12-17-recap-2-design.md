@@ -48,7 +48,7 @@ Binding principles (in addition to §1 of the Memories spec):
 **Period.** All dates are JST.
 
 - `start = max(Jan 1, subscription_start)`; if her first non-promo message in the year is earlier, or more than 21 days later, `start` = the date of that first message. (A lapse at the start of the year is not her silence.)
-- `end` = the date of her last message in the window. `ended` = min(today, Dec 31 of the year) − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended and "this recap keeps growing until Dec 31" otherwise.
+- `end` = the date of her last message in the window. `ended` = min(today, Dec 31 of the year) − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended; when not ended it says "this recap keeps growing until Dec 31" only in the `partial` phase, and neither in the `final` phase.
 
 **Unsubscribed days.** A day without a message is either her silence or a day the fan was not subscribed, and only the first is hers. The app tells them apart in three ways, in this order.
 
@@ -290,19 +290,33 @@ A Photo's `w` / `h` are `null` when the image file could not be read.
 `slides[].data` per key (her text always carries the `%%%` placeholder):
 
 - `cover`: `{ photo, video: {media_url, start, end, focus: {x, y}} | null, film: [{month, photo}] }`
-- `first_words`: `{ text, date, time, new_year }`
-- `her_day`: `{ hours: [int × 24], peak_hour, first_median_min, last_median_min, ohayo_days, oyasumi_days, mata_ashita_days, phrases: [{text, count, hour}] }`
+- `first_words`: `{ text, date, time, new_year, count_from }`
+- `her_day`: `{ hours: [int × 24], peak_hour, first_median_min, last_median_min, ohayo_days: int | null, oyasumi_days: int | null, mata_ashita_days: int | null, phrases: [{text, count, hour}] }`
 - `year_map`: `{ month_from, month_to, counts: {date: n}, quartiles: [3], off: [date], star_days: [date], pins: [{date, kind, quote, n?, time?, chars?}] }`
 - `months`: `{ cells: [{month, photo | null, line: Sentence | null}] }`
-- `you`: `{ mode: "nickname" | "pronoun" | "two" | "shift", forms: [str], shift_month?, nickname_count, you_sentences, asks: {n, topics: [{key, n}]} | null, only_name: {n, text, date} | null, bubbles: [{text, date, kind}] }`
+- `you`: `{ mode: "nickname" | "pronoun" | "two" | "shift", forms: [str], form_counts: [int], shift_month?, nickname_count, you_sentences, asks: {n, topics: [{key, n}]} | null, only_name: {n, text, date} | null, bubbles: [{text, date, kind: "form" | "ask" | "note", form: str | null}] }`
 - `reminders`: `{ cards: [{topic, n, text, date}] }`
 - `for_you`: `{ items: [{photo, caption, date}], total }`
-- `voice`: `{ count, minutes, night_count, longest: {date, seconds}, pick: {message, why: "star" | "longest"} }`
+- `voice`: `{ count, minutes, night_count: int | null, longest: {date, time, seconds}, pick: {message_id, member_path, media_url, date, time, seconds, why: "star" | "longest"} }`
 - `letter`: `{ mode: "letter", text, date, chars, highlights: [[start, end]], favorited, photo }` or `{ mode: "notes", notes: [{text, date}] }`
 - `stars`: `{ total, by_type, photos: [Photo], texts: [{text, date}] }`
 - `sentence`: `{ mode: "sentence" | "phrase", sentence: Sentence, phrase_count?, photo, chosen_by_fan }`
 
 New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}/sentences?member=&q=&offset=`, `GET …/recap/{year}/photo-face?member=&message_id=`, `PUT` / `DELETE …/recap/{year}/choice?member=`. `…/recap/{year}/members` loses `christmas_open`; `…/recap/years` is unchanged.
+
+**Semantics** (what the frontend may rely on; written from the code):
+
+- **Quiet-member card.** It is shown exactly when `slides` is empty: tier `short` or `none`, no period, or fewer than four slides after the cover. `tier` alone is not the signal (a `full` member can fall below the floor). `poster` is `null` whenever `slides` is empty; it is also `null` when slides exist but there is no sentence (no candidate and no signature phrase) or no photo at all.
+- **Cover wording.** `period.ended` and `phase` together select it: ended → "until M/D"; not ended and `partial` → "keeps growing until Dec 31"; not ended and `final` → neither.
+- **Dates and times.** Every date is a JST calendar date `YYYY-MM-DD`; every time is JST `HH:MM` (zero-padded). Her text always carries the `%%%` placeholder.
+- **`first_words.count_from`** — the number of counted messages (the population of `period.messages`) from this message on, inclusive.
+- **`her_day`.** `first_median_min` / `last_median_min` are minutes from 0:00 of the day a message belongs to (a message before 5:00 belongs to the previous day), so 300–1739; both are `null` without messages. `ohayo_days`, `oyasumi_days` and `mata_ashita_days` are `null` below 10, 10 and 30 days; the frontend shows a line exactly when its number is not `null`.
+- **`voice.night_count`** is `null` below 3 (§7.8). `voice.pick.time` and `voice.longest.time` are the JST time of that voice message (the call card shows the date and time of the call).
+- **`you`.** `form_counts` is aligned with `forms`: how many times she wrote each shown form (occurrences outside quotes, 君 counted as きみ; for the nickname, occurrences of that name form). `nickname_count` counts all messages that use the nickname. A `form` bubble carries the form it illustrates; `ask` and `note` bubbles carry `form: null`.
+- **`cover.photo`** may be `null` (no photo in the period). In phrase mode the `Sentence` has `date`, `message_id` and `member_path` `null` (and `favorited` false).
+- **Photo.** `w` / `h` may be `null` (the file could not be read); `face` and `is_her` are `null` until the faces wave.
+- **`letter`.** `text` is shortened (middle paragraphs replaced with （中略）) only when the letter has more than three paragraphs, so it may still exceed the fit limit and the slide must cope. `highlights` are `[start, end)` offsets in **UTF-16 code units** into `text` as served (with the `%%%` placeholder, before any substitution), sorted by `start`, non-overlapping. `chars` counts her own characters (NFKC; each `%%%` / `％％％` counts 0), so it does not depend on the fan's nickname; the `letter` pin's `chars` is the same number.
+- **Pins.** `{date, kind, quote}` plus the optional field of the kind: `top_day` has `n` (her messages that day) and the day's best line as `quote`; `birthday` and `thousandth` have the day's best line as `quote`; `latest` has `time` and her clipped text (lines joined with a space) as `quote`; `letter` has `chars` and `quote: null`; `quiet` and `first` have `quote: null`. A quote is also `null` when the day has no best line or the line is already shown on an earlier slide (§5.4).
 
 The backend contract test writes `recap_v7.json`. The frontend's `contract.test.ts` switches to it, and the old `recap_payloads.json` is deleted, in the next wave.
 

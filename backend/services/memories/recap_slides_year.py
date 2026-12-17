@@ -24,6 +24,7 @@ from backend.services.memories.recap_slides_base import (
     hhmm,
     line_json,
     month_range,
+    own_chars,
     photo_json,
     photo_of,
     select,
@@ -40,6 +41,9 @@ MAX_PINS = 5
 MONTH_LINE_COLS = 30.0
 MIN_MONTH_CELLS = 4
 MIN_MONTH_LINES = 3
+OHAYO_MIN_DAYS = 10  # her_day: a greeting count is served from these on (§7.2)
+OYASUMI_MIN_DAYS = 10
+MATA_ASHITA_MIN_DAYS = 30
 VOICE_MIN = 5
 VOICE_MIN_SECONDS = 300.0
 NIGHT_MIN = 3
@@ -72,7 +76,9 @@ def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | 
     """§7.1: her first text of the period, clipped; ``None`` when she wrote none.
 
     Always shown when it exists, whatever ``reserved`` holds (§5.4); the
-    shown text and each sentence in it are reserved.
+    shown text and each sentence in it are reserved. ``count_from`` is the
+    number of counted messages (``period.messages``) from this one on,
+    inclusive.
     """
     for item in inp.items:
         f = item[1]
@@ -87,6 +93,7 @@ def slide_first_words(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | 
             "date": f.jst_date.isoformat(),
             "time": hhmm(f),
             "new_year": f.jst_date.month == 1 and f.jst_date.day <= 3,
+            "count_from": len(inp.items) - inp.items.index(item),
         }
     skip("first_words", "no_text")
     return None
@@ -109,11 +116,18 @@ def _median_min(values: list[int]) -> int | None:
     return int(round(statistics.median(values))) if values else None
 
 
+def _at_least(n: int, minimum: int) -> int | None:
+    return n if n >= minimum else None
+
+
 def slide_her_day(inp: SlideInputs) -> dict[str, Any]:
     """§7.2: hour histogram, peak hour, median first / last minute, greetings, phrases.
 
     ``peak_hour`` is the hour with the most messages; ties go to the hour that
-    comes first in her day (from 05:00).
+    comes first in her day (from 05:00). The median minutes count from 0:00
+    of the day a message belongs to (before 05:00: the previous day), so
+    300–1739. ``ohayo_days`` / ``oyasumi_days`` / ``mata_ashita_days`` are
+    ``None`` below 10 / 10 / 30 days.
     """
     hours = [0] * 24
     for _, f in inp.items:
@@ -126,13 +140,15 @@ def slide_her_day(inp: SlideInputs) -> dict[str, Any]:
         "peak_hour": peak,
         "first_median_min": _median_min([min(v) for v in per_day.values()]),
         "last_median_min": _median_min([max(v) for v in per_day.values()]),
-        "ohayo_days": len(
-            {f.jst_date for _, f in inp.items if f.has_greeting("ohayo")}
+        "ohayo_days": _at_least(
+            len({f.jst_date for _, f in inp.items if f.has_greeting("ohayo")}),
+            OHAYO_MIN_DAYS,
         ),
-        "oyasumi_days": len(
-            {f.jst_date for _, f in inp.items if f.has_greeting("oyasumi")}
+        "oyasumi_days": _at_least(
+            len({f.jst_date for _, f in inp.items if f.has_greeting("oyasumi")}),
+            OYASUMI_MIN_DAYS,
         ),
-        "mata_ashita_days": yt.mata_ashita_days,
+        "mata_ashita_days": _at_least(yt.mata_ashita_days, MATA_ASHITA_MIN_DAYS),
         "phrases": [
             {"text": p.text, "count": p.count, "hour": p.hour} for p in yt.phrases
         ],
@@ -197,7 +213,7 @@ def _pins(
     if inp.birthday is not None and counts.get(inp.birthday):
         pin(inp.birthday, "birthday", best_quote(inp.birthday))
     if letter_day is not None and yt.letter is not None:
-        pin(letter_day, "letter", None, chars=yt.letter.chars)
+        pin(letter_day, "letter", None, chars=own_chars(yt.letter.text))
     late = _latest(inp)
     if late is not None:
         item, text = late
@@ -309,9 +325,9 @@ def slide_months(
 def slide_voice(inp: SlideInputs) -> dict[str, Any] | None:
     """§7.8: her voice messages with a media file; at least five and five minutes.
 
-    ``night_count`` (22:00–03:59) is reported only from three, else 0. The
-    longest call ties to the earlier; the pick is the newest ★ voice, else
-    the longest.
+    ``night_count`` (22:00–03:59) is reported only from three, else
+    ``None``. The longest call ties to the earlier; the pick is the newest ★
+    voice, else the longest. Times are JST ``HH:MM``.
     """
     voices = [it for it in inp.items if it[1].type == "voice" and it[1].media_file]
     seconds = sum(f.duration_s or 0.0 for _, f in voices)
@@ -330,19 +346,19 @@ def slide_voice(inp: SlideInputs) -> dict[str, Any] | None:
     return {
         "count": len(voices),
         "minutes": int(seconds / 60 + 0.5),  # half up
-        "night_count": night if night >= NIGHT_MIN else 0,
+        "night_count": _at_least(night, NIGHT_MIN),
         "longest": {
             "date": longest[1].jst_date.isoformat(),
+            "time": hhmm(longest[1]),
             "seconds": round(longest[1].duration_s or 0.0),
         },
         "pick": {
-            "message": {
-                "id": f.id,
-                "member_path": inp.paths[member_dir],
-                "media_url": media_url_of(inp.service, f.media_file),
-                "date": f.jst_date.isoformat(),
-                "seconds": round(f.duration_s or 0.0),
-            },
+            "message_id": f.id,
+            "member_path": inp.paths[member_dir],
+            "media_url": media_url_of(inp.service, f.media_file),
+            "date": f.jst_date.isoformat(),
+            "time": hhmm(f),
+            "seconds": round(f.duration_s or 0.0),
             "why": why,
         },
     }
