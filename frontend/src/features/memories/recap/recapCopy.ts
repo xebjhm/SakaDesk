@@ -629,16 +629,43 @@ export interface StarKind {
 
 /**
  * The kinds the reader starred, in {@link STAR_KINDS} order: a kind absent or served as 0 is left
- * out; a kind this app cannot name (a newer backend) is left out and flagged (`unknown`).
+ * out; a kind this app cannot name (a newer backend) served above 0 is left out and flagged
+ * (`unknown`); a `by_type` that is missing or not an object draws no kinds (`missing`).
  */
-export function starKinds(data: StarsData): { kinds: StarKind[]; unknown: boolean } {
-    const served = data.by_type as Record<string, number | undefined>;
+export function starKinds(data: StarsData): { kinds: StarKind[]; unknown: boolean; missing: boolean } {
+    const served = data.by_type as Record<string, unknown> | null | undefined;
+    if (!served || typeof served !== 'object') return { kinds: [], unknown: false, missing: true };
+    const counted = (n: unknown): n is number => typeof n === 'number' && n > 0;
     const kinds = STAR_KINDS.flatMap((type) => {
         const n = served[type];
-        return typeof n === 'number' && n > 0 ? [{ type, n }] : [];
+        return counted(n) ? [{ type, n }] : [];
     });
-    const unknown = Object.keys(served).some((key) => !(STAR_KINDS as readonly string[]).includes(key));
-    return { kinds, unknown };
+    const unknown = Object.entries(served).some(([key, n]) => !(STAR_KINDS as readonly string[]).includes(key) && counted(n));
+    return { kinds, unknown, missing: false };
+}
+
+/**
+ * Whether the served total disagrees with what else is served: the kinds do not add up to it, or
+ * it is smaller than the tiles served. The slide still draws what is served; it only says so.
+ */
+export function starsTotalMismatch(data: StarsData): boolean {
+    const served = data.by_type as Record<string, unknown> | null | undefined;
+    const tiles = (data.photos?.length ?? 0) + (data.texts?.length ?? 0);
+    if (data.total < tiles) return true;
+    if (!served || typeof served !== 'object') return false;
+    const sum = Object.values(served).reduce<number>((a, n) => a + (typeof n === 'number' ? n : 0), 0);
+    return sum !== data.total;
+}
+
+/** The slide's data_fallback reasons, in a fixed order: what it could not draw as served. */
+export function starsFallbacks(data: StarsData): string[] {
+    const { unknown, missing } = starKinds(data);
+    return [
+        missing ? 'no_kinds' : null,
+        unknown ? 'unknown_type' : null,
+        starsTotalMismatch(data) ? 'kinds_mismatch' : null,
+        starTiles(data).fallback,
+    ].filter((r): r is string => r !== null);
 }
 
 /** One kind with its count (`recap.stars.kind.*`; English pluralises the word). */
@@ -665,14 +692,59 @@ export function starTiles(data: StarsData): { tiles: StarTile[]; fallback: strin
     return { tiles: all.slice(0, MAX_STAR_TILES), fallback: all.length > MAX_STAR_TILES ? 'bad_tiles' : null };
 }
 
-export type StarsTotalSize = 170 | 132 | 84;
+/** The total's steps on the ladder, largest first (60 is the floor). */
+export const STARS_TOTAL_SIZES = [170, 132, 84, 72, 60] as const;
+export type StarsTotalSize = (typeof STARS_TOTAL_SIZES)[number];
+/** The left column the numeral and its ★ share (Ref §B.10 `.l`). */
+export const STARS_TOTAL_COLUMN = 420;
+/** The ★ after the numeral (64 px) and the gap before it (12 px). */
+export const STARS_TOTAL_MARK = 64 + 12;
+/**
+ * Widths in ems of the serif light numeral, a little over the drawn glyphs (a digit is about .5 em,
+ * a group separator about .25 em), so a total at a boundary keeps a margin from the tiles.
+ */
+export const TOTAL_DIGIT_EM = 0.55;
+export const TOTAL_SEPARATOR_EM = 0.3;
+
+/** How wide the total `shown` (already grouped for the UI language) and its ★ are at `size`. */
+export function starsTotalWidth(shown: string, size: number): number {
+    const ems = Array.from(shown).reduce((w, ch) => w + (/\d/.test(ch) ? TOTAL_DIGIT_EM : TOTAL_SEPARATOR_EM), 0);
+    return size * ems + STARS_TOTAL_MARK;
+}
 
 /**
- * The total's numeral: 170 up to three digits, 132 up to five ("1,240"), else 84, so the numeral
- * and its ★ stay inside the 420 px column.
+ * The total's numeral: the largest step at which the grouped total and its ★ stay inside the
+ * 420 px column (170 to "999", 132 to "9,999", 84 to "999,999", 72 to "9,999,999"), else 60.
  */
-export function starsTotalSize(total: number): StarsTotalSize {
-    if (total < 1000) return 170;
-    if (total < 100_000) return 132;
-    return 84;
+export function starsTotalSize(shown: string): StarsTotalSize {
+    return STARS_TOTAL_SIZES.find((size) => starsTotalWidth(shown, size) <= STARS_TOTAL_COLUMN) ?? 60;
+}
+
+/** Her ★ line's steps, largest first; 15 is today's size, with the eight-line clamp. */
+export type StarTextSize = 22 | 18 | 15;
+/** The text tile's column: 224 px less its 16 px sides. */
+export const STAR_TEXT_COLUMN = 224 - 2 * 16;
+/** The lines each larger step may take inside the tile (the row tile, 280 px, is the shorter). */
+const STAR_TEXT_STEPS: ReadonlyArray<{ size: StarTextSize; lines: number }> = [{ size: 22, lines: 4 }, { size: 18, lines: 6 }];
+
+/** Columns a line of the tile holds at `size`, one short for phrase breaks and emoji. */
+export function starTextColumns(size: number): number {
+    return Math.floor(STAR_TEXT_COLUMN / size) - 1;
+}
+
+/** Lines her text takes at `size` (each served line at least one), measured as drawn. */
+export function starTextLines(text: string, nickname: string, size: number): number {
+    const cols = starTextColumns(size);
+    return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(dlen(line, nickname) / cols)), 0);
+}
+
+/**
+ * Her ★ line's size by what the tile holds: the largest step at which it takes no more lines than
+ * the step allows and the nickname (never split) fits one line; else 15.
+ */
+export function starTextSize(text: string, nickname: string): StarTextSize {
+    // The drawn name's width (the nickname, or the mask when blank) when she wrote it in.
+    const name = /%%%|％％％/.test(text) ? dlen('%%%', nickname) : 0;
+    const step = STAR_TEXT_STEPS.find(({ size, lines }) => name <= starTextColumns(size) && starTextLines(text, nickname, size) <= lines);
+    return step?.size ?? 15;
 }

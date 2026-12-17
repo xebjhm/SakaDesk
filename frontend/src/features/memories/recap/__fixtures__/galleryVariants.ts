@@ -291,6 +291,20 @@ function stars(photos: number, texts: RecapDatedText[], byType: StarsData['by_ty
 
 const MANY_STARS: StarsData['by_type'] = { picture: 812, video: 36, voice: 54, text: 338 };
 
+/** A total of `total` ★ (three of them texts), drawn over four photos and two lines. */
+const starsTotal = (total: number) => stars(4, STAR_TEXTS.slice(0, 2), { picture: total - 3, text: 3 });
+
+/** Her ★ lines at each size of the text tile: short (22), middle (18), as long as served (15). */
+const STAR_TEXTS_22: RecapDatedText[] = [STAR_TEXTS[0], STAR_TEXTS[2]];
+const STAR_TEXTS_18: RecapDatedText[] = [
+    STAR_TEXTS[1],
+    { text: 'きょうは雨だったけど、帰り道にふと空を見たら大きな虹が出ていたよ🌈', date: '2026-07-09' },
+];
+const STAR_TEXTS_15: RecapDatedText[] = [
+    LONG_STAR_TEXT,
+    { text: 'さむくなってきたから、あったかくしてね。わたしはきょう、マフラーをあたらしくしたよ🧣ふわふわでうれしい。あしたも寒そう', date: '2026-11-18' },
+];
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -443,6 +457,8 @@ export const GALLERY_VARIANTS = {
         return recap;
     },
     'v-for-you-fullest': () => forYou([GIFT_CAPTIONS.clamped, GIFT_CAPTIONS.full, GIFT_CAPTIONS.nickname]),
+    // The long Latin nickname inside the clamped caption: the clamp still ends on a whole line.
+    'v-for-you-nickname-clamped': () => forYou([GIFT_CAPTIONS.clamped, GIFT_CAPTIONS.full, GIFT_CAPTIONS.nickname]),
     // Ref §B.10: one to six tiles (three and fewer in one capped row); only photos, only her
     // lines; one kind and every kind; the longest line; the nickname in a line (a long one); a
     // total far above the tiles; the fullest (six tiles, every kind, a large total, the longest line).
@@ -460,6 +476,19 @@ export const GALLERY_VARIANTS = {
     'v-stars-nickname': () => stars(2, [NICKNAME_STAR_TEXT, STAR_TEXTS[2]], { picture: 4, text: 3 }),
     'v-stars-many': () => stars(4, STAR_TEXTS.slice(0, 2), MANY_STARS),
     'v-stars-fullest': () => stars(4, [LONG_STAR_TEXT, NICKNAME_STAR_TEXT], MANY_STARS),
+    // The total at the largest value of each step and the first of the next (the numeral and its
+    // ★ stay in the 420 px column: 170 to 999, 132 to 9,999, 84 to 999,999, 72 to 9,999,999).
+    'v-stars-total-999': () => starsTotal(999),
+    'v-stars-total-1000': () => starsTotal(1000),
+    'v-stars-total-9999': () => starsTotal(9999),
+    'v-stars-total-10000': () => starsTotal(10000),
+    'v-stars-total-999999': () => starsTotal(999_999),
+    'v-stars-total-1000000': () => starsTotal(1_000_000),
+    'v-stars-total-9999999': () => starsTotal(9_999_999),
+    // Her ★ line at each size of the text tile (two photos, two lines, so two rows).
+    'v-stars-text-22': () => stars(2, STAR_TEXTS_22, { picture: 4, text: 3 }),
+    'v-stars-text-18': () => stars(2, STAR_TEXTS_18, { picture: 4, text: 3 }),
+    'v-stars-text-15': () => stars(2, STAR_TEXTS_15, { picture: 4, text: 3 }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
@@ -469,6 +498,7 @@ export const GALLERY_VARIANT_NICKNAMES: Partial<Record<GalleryVariantName, strin
     'v-you-nickname-latin': 'Alexandria Rose',
     'v-you-nickname-blank': '',
     'v-for-you-nickname': 'Alexandria Rose',
+    'v-for-you-nickname-clamped': 'Alexandria Rose',
     'v-stars-nickname': 'Alexandria Rose',
 };
 

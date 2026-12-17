@@ -46,7 +46,7 @@ const REMINDERS_KEYS: readonly string[] = [
 /** The for_you and stars narration (Ref §B.7, §B.10). */
 const FOR_YOU_KEYS: readonly string[] = ['eyebrow', 'title'].map((k) => `recap.forYou.${k}`);
 const STARS_KEYS: readonly string[] = [
-    'eyebrow', 'title', ...['picture', 'video', 'voice', 'text'].map((k) => `kind.${k}`),
+    'eyebrow', 'title', 'starLabel', ...['picture', 'video', 'voice', 'text'].map((k) => `kind.${k}`),
 ].map((k) => `recap.stars.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];

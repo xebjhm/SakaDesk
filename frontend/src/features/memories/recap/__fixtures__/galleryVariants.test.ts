@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
+import { bubbleSize, formatCount, starTextSize, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
 import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
@@ -237,6 +237,9 @@ describe('gallery variants', () => {
         expect(items('v-for-you-landscape').every((i) => i.photo.w! > i.photo.h!)).toBe(true);
         expect(items('v-for-you-missing-photo')[1].photo.media_url).toBe('');
         expect(items('v-for-you-fullest')).toHaveLength(3);
+        expect(items('v-for-you-nickname-clamped')[0].caption).toContain('%%%');
+        expect(galleryNickname('v-for-you-nickname-clamped', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
+        expect(dlen(items('v-for-you-nickname-clamped')[0].caption, 'Alexandria Rose')).toBeGreaterThan(57);
     });
 
     it('stars variants: one to six tiles, only photos, only texts, one and every kind, a long text, the nickname, a large total', () => {
@@ -260,6 +263,23 @@ describe('gallery variants', () => {
         expect(galleryNickname('v-stars-nickname', NICK)).toMatch(/^[A-Za-z ]{12,}$/);
         expect(data('v-stars-many').total).toBe(1240);
         expect(count('v-stars-fullest')).toBe(6);
+        // The totals at each step's boundaries, sized as their names say.
+        const totalSize = (name: keyof typeof GALLERY_VARIANTS) => starsTotalSize(formatCount(data(name).total, 'zh-TW'));
+        expect(totalSize('v-stars-total-999')).toBe(170);
+        expect(totalSize('v-stars-total-1000')).toBe(132);
+        expect(totalSize('v-stars-total-9999')).toBe(132);
+        expect(totalSize('v-stars-total-10000')).toBe(84);
+        expect(totalSize('v-stars-total-999999')).toBe(84);
+        expect(totalSize('v-stars-total-1000000')).toBe(72);
+        expect(totalSize('v-stars-total-9999999')).toBe(72);
+        // Her lines at each text size; every served-shape line within 60 characters / three lines.
+        for (const [name, size] of [['v-stars-text-22', 22], ['v-stars-text-18', 18], ['v-stars-text-15', 15]] as const) {
+            for (const t of data(name).texts) {
+                expect(starTextSize(t.text, NICK), `${name} ${t.text}`).toBe(size);
+                expect(Array.from(t.text).length).toBeLessThanOrEqual(60);
+                expect(t.text.split('\n').length).toBeLessThanOrEqual(3);
+            }
+        }
         // The total is the sum of its kinds, and never below the five the backend shows the slide from.
         for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-stars-'))) {
             const d = data(name);

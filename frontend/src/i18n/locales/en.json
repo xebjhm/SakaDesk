@@ -1483,9 +1483,10 @@
         "video_other": "{{count, number}} videos",
         "voice": "{{count, number}} voice message",
         "voice_other": "{{count, number}} voice messages",
-        "text": "{{count, number}} message",
-        "text_other": "{{count, number}} messages"
-      }
+        "text": "{{count, number}} text message",
+        "text_other": "{{count, number}} text messages"
+      },
+      "starLabel": "stars"
     }
   },
   "a11y": {

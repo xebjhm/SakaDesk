@@ -11,7 +11,8 @@ import { cn } from '../../../../utils/classnames';
 import { logRecapPlay } from '../../memoriesLog';
 import type { RecapMessageType, StarsData } from '../api';
 import {
-    formatCount, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, type StarTile, type StarsTotalSize,
+    formatCount, starKindCopy, starKinds, starTextSize, starTiles, starsFallbacks, starsTitleCopy, starsTotalSize,
+    type StarTextSize, type StarTile, type StarsTotalSize,
 } from '../recapCopy';
 import type { SlideProps } from './common';
 import { playState } from './style';
@@ -23,27 +24,43 @@ import { StagePhoto } from './kit/StagePhoto';
 /** The kinds' icons (Ref §D.3 names none for them; these are the app's message-type glyphs). */
 const KIND_ICON: Record<RecapMessageType, LucideIcon> = { picture: ImageIcon, video: Video, voice: Mic, text: MessageSquare };
 
-const TOTAL_TEXT: Record<StarsTotalSize, string> = { 170: 'text-stage-170', 132: 'text-stage-132', 84: 'text-stage-84' };
+const TOTAL_TEXT: Record<StarsTotalSize, string> = {
+    170: 'text-stage-170', 132: 'text-stage-132', 84: 'text-stage-84', 72: 'text-stage-72', 60: 'text-stage-60',
+};
+const LINE_TEXT: Record<StarTextSize, string> = { 22: 'text-stage-22', 18: 'text-stage-18', 15: 'text-stage-15' };
 
 /**
- * The tiles' grid (left 520, right 56, top 70, bottom 56; three columns, two rows, a 16 px gap)
- * makes each tile 224 × 329. Three tiles or fewer stand in one centred row, capped at 4 : 5
- * (224 × 280), so a lone row never stretches to the grid's full height. The photo fills the tile
- * inside its 8 px paper edge.
+ * The tile area is left 520, right 56, top 70, bottom 56 (704 × 674). Four to six tiles stand in
+ * two rows of 224 × 329 (two rows and a 16 px gap fill the height), each row centred: 2 + 2,
+ * 3 + 2, 3 + 3. Three tiles or fewer stand in one centred row, capped at 4 : 5 (224 × 280), so a
+ * lone row never stretches to the area's full height. The photo fills the tile inside its 8 px edge.
  */
 const TILE_W = 224;
-const GRID_TILE_H = 329;
+const ROWS_TILE_H = 329;
 const ROW_TILE_H = 280;
 const TILE_EDGE = 8;
 const ROW_MAX = 3;
+/** Rows of tiles by count: one row up to three, then the first row takes three (two of four). */
+const rowsOf = (n: number): number[] => (n <= ROW_MAX ? [n] : n === 4 ? [2, 2] : [ROW_MAX, n - ROW_MAX]);
+/** Four tiles: the area narrowed to two tiles and their gap (464), centred, so they wrap 2 + 2. */
+const AREA = 'left-[520px] right-[56px]';
+const AREA_TWO_WIDE = 'left-[640px] right-[176px]';
 
 /** The tiles fall in one after another, this far apart, once the total has come in. */
 const TILE_STEP_MS = 80;
 const TILES_AFTER_MS = 300;
 
-/** The ★ (Ref §D.3): filled, always the fixed star colour, never the group's. */
-const StarMark: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className }) => (
-    <Star data-testid="star-mark" aria-hidden="true" strokeWidth={1.75} className={cn('shrink-0 fill-current text-semantic-star', className)} />
+/**
+ * The ★ (Ref §D.3): filled, always the fixed star colour, never the group's. Decorative unless it
+ * carries a word (`label`): in the eyebrow it stands for "your stars".
+ */
+const StarMark: React.FC<{ className?: string; label?: string; children?: React.ReactNode }> = ({ className, label }) => (
+    <Star
+        data-testid="star-mark"
+        strokeWidth={1.75}
+        {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+        className={cn('shrink-0 fill-current text-semantic-star', className)}
+    />
 );
 
 const Tile: React.FC<{ tile: StarTile; index: number; row: boolean; nickname: string; calm: boolean; paused: boolean }> = ({
@@ -53,7 +70,11 @@ const Tile: React.FC<{ tile: StarTile; index: number; row: boolean; nickname: st
     <li
         data-testid="star-tile"
         data-kind={tile.kind}
-        className={cn('min-h-0 min-w-0', row && 'h-[280px] w-[224px]', index % 2 === 0 ? '-rotate-[1.4deg]' : 'rotate-[1.2deg]')}
+        className={cn(
+            'min-h-0 min-w-0 w-[224px]',
+            row ? 'h-[280px]' : 'h-[329px]',
+            index % 2 === 0 ? '-rotate-[1.4deg]' : 'rotate-[1.2deg]',
+        )}
     >
         <div
             className={cn(
@@ -67,17 +88,20 @@ const Tile: React.FC<{ tile: StarTile; index: number; row: boolean; nickname: st
                 <StagePhoto
                     photo={tile.photo}
                     boxW={TILE_W - 2 * TILE_EDGE}
-                    boxH={(row ? ROW_TILE_H : GRID_TILE_H) - 2 * TILE_EDGE}
+                    boxH={(row ? ROW_TILE_H : ROWS_TILE_H) - 2 * TILE_EDGE}
                     className="bg-memories-washi"
                 />
             ) : (
-                // A served ★ line is at most 60 characters or three lines: about twelve columns a line, it
-                // takes up to seven lines here; eight (195 px) fit the shorter row tile under the ★ (280 − 48).
+                // Her words are the tile: a short line large, a long one at 15. Eight lines hold the
+                // longest served ★ line (60 characters or three lines) at 15, in the shorter row tile too.
                 <HerText
                     as="p"
                     text={tile.text}
                     nickname={nickname}
-                    className="line-clamp-[8] text-stage-15 leading-relaxed text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap"
+                    className={cn(
+                        'line-clamp-8 text-primary phrase-break text-pretty [&_.underline]:whitespace-nowrap',
+                        LINE_TEXT[starTextSize(tile.text, nickname)], 'leading-relaxed',
+                    )}
                 />
             )}
             <span className="absolute right-2.5 top-2 flex rounded-pill bg-memories-paper p-1 shadow-recap-print">
@@ -90,31 +114,36 @@ const Tile: React.FC<{ tile: StarTile; index: number; row: boolean; nickname: st
 export const Stars: React.FC<SlideProps<StarsData>> = ({ data, nickname, reducedMotion, paused, still }) => {
     const { t, i18n } = useTranslation();
     const calm = reducedMotion || still;
-    const { kinds, unknown } = useMemo(() => starKinds(data), [data]);
-    const { tiles, fallback } = useMemo(() => starTiles(data), [data]);
-    const title = starsTitleCopy(data);
-    const row = tiles.length <= ROW_MAX;
-
-    const fallbacks = [unknown ? 'unknown_type' : null, fallback].filter((r): r is string => r !== null).join(',');
+    const { kinds } = useMemo(() => starKinds(data), [data]);
+    const { tiles } = useMemo(() => starTiles(data), [data]);
+    const fallbacks = useMemo(() => starsFallbacks(data), [data]);
     useEffect(() => {
-        // A kind this app cannot name is left out, and tiles past six are not drawn; say so by code only.
-        for (const reason of fallbacks ? fallbacks.split(',') : []) logRecapPlay('data_fallback', { key: 'stars', reason });
+        // What the slide could not draw as served, or a total at odds with the rest: by code only.
+        for (const reason of fallbacks) logRecapPlay('data_fallback', { key: 'stars', reason });
     }, [fallbacks]);
+
+    const title = starsTitleCopy(data);
+    const total = formatCount(data.total, i18n.language);
+    const rows = rowsOf(tiles.length);
+    const row = rows.length === 1;
 
     return (
         <SlideFrame variant="warm" slideKey="stars">
             <div className="absolute left-[72px] top-[118px] w-[420px]">
                 <Eyebrow>
                     <span data-testid="stars-eyebrow">
-                        <Trans i18nKey="recap.stars.eyebrow" components={{ star: <StarMark className="inline-block h-[1.15em] w-[1.15em] align-text-bottom" /> }} />
+                        <Trans
+                            i18nKey="recap.stars.eyebrow"
+                            components={{ star: <StarMark label={t('recap.stars.starLabel')} className="inline-block h-[1.15em] w-[1.15em] align-text-bottom" /> }}
+                        />
                     </span>
                 </Eyebrow>
                 <p data-testid="stars-total-line" className="mt-4 flex items-baseline whitespace-nowrap">
                     <span
                         data-testid="stars-total"
-                        className={cn('font-display font-light tracking-stage-tight text-accent-strong', TOTAL_TEXT[starsTotalSize(data.total)])}
+                        className={cn('font-display font-light tracking-stage-tight text-accent-strong', TOTAL_TEXT[starsTotalSize(total)])}
                     >
-                        {formatCount(data.total, i18n.language)}
+                        {total}
                     </span>
                     <StarMark className="ml-3 h-16 w-16" />
                 </p>
@@ -138,10 +167,11 @@ export const Stars: React.FC<SlideProps<StarsData>> = ({ data, nickname, reduced
 
             <ol
                 data-testid="star-tiles"
-                data-layout={row ? 'row' : 'grid'}
+                data-layout={row ? 'row' : 'rows'}
+                data-rows={rows.join('+')}
                 className={cn(
-                    'absolute bottom-[56px] left-[520px] right-[56px] top-[70px]',
-                    row ? 'flex items-center justify-center gap-4' : 'grid grid-cols-3 grid-rows-2 gap-4',
+                    'absolute bottom-[56px] top-[70px] flex flex-wrap content-center items-center justify-center gap-4',
+                    tiles.length === 4 ? AREA_TWO_WIDE : AREA,
                 )}
             >
                 {tiles.map((tile, i) => (
