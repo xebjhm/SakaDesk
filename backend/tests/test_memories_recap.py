@@ -1419,7 +1419,9 @@ def shift_rows():
     rows += [
         voice(
             9800 + j,
-            f"2026-{2 + j:02d}-25 {(12, 23, 12, 23, 12)[j]}:00",
+            # May's call before the recorded hole (May 11 - 31), not inside it
+            f"2026-{2 + j:02d}-{(25, 25, 25, 8, 25)[j]:02d} "
+            f"{(12, 23, 12, 23, 12)[j]}:00",
             70.0,
             fav=j == 2,
         )
@@ -1519,6 +1521,8 @@ CONTRACT_VARIANTS = {
     "hero:landscape",
     "hero:portrait",
     "cover:photo_null",
+    "cover:final_open",
+    "poster:null_with_slides",
     "tier:short",
     "tier:none",
 }
@@ -1532,6 +1536,10 @@ def contract_variants(recaps: dict) -> set[str]:
         if not rec["slides"] and rec["tier"] in ("short", "none"):
             out.add("tier:" + rec["tier"])
         sl = slides_of(rec)
+        if sl and rec["poster"] is None:
+            out.add("poster:null_with_slides")
+        if sl and rec["phase"] == "final" and not rec["period"]["ended"]:
+            out.add("cover:final_open")
         if "cover" in sl and sl["cover"]["photo"] is None:
             out.add("cover:photo_null")
         if you := sl.get("you"):
@@ -1611,6 +1619,12 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     )
     standard = service("standard")
     write_room(standard, HIKARI, standard_rows())
+    final_open = service("final_open")  # final phase, still writing at year end
+    write_room(
+        final_open,
+        HIKARI,
+        [*standard_rows(), m(990, "2026-12-20 20:00", chatter(3))],
+    )
     phrase = service("phrase")
     write_room(phrase, HIKARI, phrase_rows())
     notes = service("notes")
@@ -1641,6 +1655,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         "full_partial": await build(full_svc, "空野ひかり", PARTIAL),
         "full_final": await build(full_svc, "空野ひかり", FINAL),
         "standard": await build(standard, "空野ひかり", FINAL),
+        "final_open": await build(final_open, "空野ひかり", FINAL),
         "phrase_fallback": await build(phrase, "空野ひかり", FINAL),
         "notes_mode": await build(notes, "空野ひかり", FINAL),
         "shift_resubscribed": await build(shift, "空野ひかり", FINAL),
