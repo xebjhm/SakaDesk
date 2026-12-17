@@ -1564,7 +1564,10 @@ class SyncService:
         pass over this service (``media_pregen.request_safely``; never
         raises, waits until this refresh ends), and the face worker for a feed
         of this service (``faces.feed.request_service_safely``; never raises,
-        does nothing without a worker or outside the recap season).
+        does nothing without a worker or outside the recap season). When the
+        feed module cannot be imported (the face libraries are missing or
+        broken), one ``faces.feed_failed`` (``service``, ``error_type``) is
+        logged and the refresh goes on to warm the album.
 
         Sequential on purpose: birthdays are part of each room's index hash,
         so building the index while the profile refresh is still running made
