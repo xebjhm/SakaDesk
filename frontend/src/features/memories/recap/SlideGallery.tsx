@@ -7,7 +7,8 @@
  * (`variantSlideKey`). `&recap=<case>` draws that case's registered slides (a variant's own
  * slide only), each on its own 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
  * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs;
- * `&at=<ms>` draws that one slide playing, its own clock (`useSlideClock`) held at that time.
+ * `&at=<ms>` draws that one slide playing, its own clock (`useSlideClock`) held at that time;
+ * `&call=<state>` draws the voice slide's call at a state only a press reaches, without sound.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
 import React, { useMemo } from 'react';
@@ -18,6 +19,7 @@ import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVari
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
+import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
 import { SlideClockAt } from './slides/kit/useSlideClock';
 
 /** The fan's nickname in the gallery (sample data); a named variant may draw another (`galleryNickname`). */
@@ -34,27 +36,32 @@ interface SlideOnLayerProps {
     nickname: string;
     /** Draw it playing at this fixed time on its own clock instead of at its final frame. */
     atMs?: number | null;
+    /** The voice slide's call held at this state (`SlideCallAt`). */
+    call?: CallShotState | null;
 }
 
 /**
  * One slide at its final frame (`still`, not paused), with the callbacks the player would give it;
- * with `atMs`, playing (not `still`) with its own clock held at that time (`SlideClockAt`).
+ * with `atMs`, playing (not `still`) with its own clock held at that time (`SlideClockAt`); with
+ * `call`, the voice slide's call held at that state (`SlideCallAt`), drawn without sound.
  */
-const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, nickname, atMs = null }) => {
+const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, nickname, atMs = null, call = null }) => {
     const Slide = entry.component;
     const callbacks = entry.gate ? { onStart: noop } : { onHoldForMedia: noop, onMediaEnd: noop };
     return (
         <SlideClockAt.Provider value={atMs}>
-            <Slide
-                data={slide.data}
-                recap={recap}
-                nickname={nickname}
-                serviceId={serviceId}
-                reducedMotion={false}
-                paused={false}
-                still={atMs === null}
-                {...callbacks}
-            />
+            <SlideCallAt.Provider value={call}>
+                <Slide
+                    data={slide.data}
+                    recap={recap}
+                    nickname={nickname}
+                    serviceId={serviceId}
+                    reducedMotion={false}
+                    paused={false}
+                    still={atMs === null}
+                    {...callbacks}
+                />
+            </SlideCallAt.Provider>
         </SlideClockAt.Provider>
     );
 };
@@ -172,7 +179,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
 
     const { slide, entry } = picked[0];
     const shot = `${query.recapCase}-${slide.key}`;
-    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} atMs={query.atMs ?? null} />;
+    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} atMs={query.atMs ?? null} call={query.call ?? null} />;
     if (query.fit) {
         return (
             <div data-testid="recap-gallery-single" data-recap-shot={shot} className="h-screen w-screen overflow-hidden bg-memories-paper">

@@ -8,8 +8,11 @@ export interface ShootOptions {
     lang: string;
     /** A fixed time (ms) on the slide's own clock (`--at`), or null for the final frame. */
     at: number | null;
+    /** The voice call held at a state (`--call`: playing, paused, ended, failed), or null. */
+    call: string | null;
 }
 export const LANGS: string[];
+export const CALLS: string[];
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;

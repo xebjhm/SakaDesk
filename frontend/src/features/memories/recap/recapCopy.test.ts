@@ -10,9 +10,11 @@ import {
     reminderCards, reminderLineSize,
     forYouItems, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, MAX_FOR_YOU_PRINTS, MAX_STAR_TILES, STAR_KINDS,
     starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextClamp, starTextColumns, starTextStep, STARS_TOTAL_COLUMN, STAR_TEXT_ROOM,
+    voiceDuration, voiceFallbacks, voiceHintCopy, voiceLongestCopy, voiceMediaUrl, voiceMinutesSize, voiceMinutesWidth, voiceNightCopy,
+    voiceStatusCopy, voiceTitleCopy, VOICE_MINUTES_COLUMN, VOICE_NIGHT_FROM, VOICE_NIGHT_TO,
 } from './recapCopy';
 import type {
-    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
+    FirstWordsData, ForYouData, HerDayData, MonthsData, RecapPeriod, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { recapCase, slideOf } from './__fixtures__/v7';
 
@@ -659,5 +661,111 @@ describe('starTextStep', () => {
         expect(starTextStep('%%%' + 'あ'.repeat(5), '').size).toBe(16);
         // A long Latin name (8.25 ems) and a comma: 9.25 → 16.
         expect(starTextStep('%%%、', 'Alexandria Rose').size).toBe(16);
+    });
+});
+
+describe('voice copy', () => {
+    const voice = (): VoiceData => slideOf(recapCase('full_final'), 'voice');
+    const pickOf = (patch: Partial<VoiceData['pick']>): VoiceData['pick'] => ({ ...voice().pick, ...patch });
+
+    it('the title carries the served count; the night line is drawn only for a count above zero', () => {
+        expect(voiceTitleCopy(voice())).toEqual({ key: 'recap.voice.title', params: { count: 6 } });
+        // The backend counts 22:00–03:59 (recap_slides_year.py): the line says exactly that span.
+        expect(VOICE_NIGHT_FROM).toBe(10);
+        expect(VOICE_NIGHT_TO).toBe(4);
+        expect(voiceNightCopy({ ...voice(), night_count: 6 })).toEqual({ key: 'recap.voice.night', params: { count: 6, from: 10, to: 4 } });
+        expect(voiceNightCopy({ ...voice(), night_count: null })).toBeNull();
+        // Never "0 of them": a served 0 (outside the contract) draws no line.
+        expect(voiceNightCopy({ ...voice(), night_count: 0 })).toBeNull();
+        expect(voiceNightCopy({ ...voice(), night_count: 2.5 })).toBeNull();
+    });
+
+    it('formats a duration: seconds alone under a minute, minutes and seconds, hours when an hour or more', () => {
+        const zh = tOf('zh-TW');
+        const en = tOf('en');
+        const ja = tOf('ja');
+        expect(voiceDuration(45, zh)).toBe('45 秒');
+        expect(voiceDuration(5, zh)).toBe('5 秒');
+        expect(voiceDuration(65, zh)).toBe('1 分 05 秒');
+        expect(voiceDuration(120, zh)).toBe('2 分');
+        expect(voiceDuration(3600, zh)).toBe('1 小時');
+        expect(voiceDuration(3725, zh)).toBe('1 小時 02 分 05 秒');
+        expect(voiceDuration(3605, zh)).toBe('1 小時 5 秒');
+        expect(voiceDuration(65, ja)).toBe('1分05秒');
+        expect(voiceDuration(3725, ja)).toBe('1時間02分05秒');
+        expect(voiceDuration(1, en)).toBe('1 second');
+        expect(voiceDuration(45, en)).toBe('45 seconds');
+        expect(voiceDuration(61, en)).toBe('1 minute 1 second');
+        expect(voiceDuration(65, en)).toBe('1 minute 5 seconds');
+        expect(voiceDuration(7325, en)).toBe('2 hours 2 minutes 5 seconds');
+        expect(voiceDuration(65, en, 'short')).toBe('1 min 5 sec');
+        expect(voiceDuration(3725, en, 'short')).toBe('1 hr 2 min 5 sec');
+        expect(voiceDuration(65, zh, 'short')).toBe('1 分 05 秒');
+        // Whole seconds as served; a fraction is dropped, never rounded up.
+        expect(voiceDuration(59.9, zh)).toBe('59 秒');
+        expect(voiceDuration(0, en)).toBe('0 seconds');
+    });
+
+    it('the longest line names its date and duration', () => {
+        expect(voiceLongestCopy(voice(), tOf('zh-TW'))).toEqual({ key: 'recap.voice.longest', params: { date: '3 月 20 日', duration: '1 分 05 秒' } });
+    });
+
+    it('the status line uses the served time when it is a clock, and the duration when it is above zero', () => {
+        const zh = tOf('zh-TW');
+        expect(voiceStatusCopy(pickOf({}), zh)).toEqual({ key: 'recap.voice.status', params: { date: '3 月 20 日', time: '23:30', duration: '1 分 05 秒' } });
+        expect(voiceStatusCopy(pickOf({ time: '07:05' }), zh).params?.time).toBe('7:05');
+        expect(voiceStatusCopy(pickOf({ time: null as unknown as string }), zh)).toEqual({ key: 'recap.voice.statusNoTime', params: { date: '3 月 20 日', duration: '1 分 05 秒' } });
+        expect(voiceStatusCopy(pickOf({ time: '' }), zh).key).toBe('recap.voice.statusNoTime');
+        expect(voiceStatusCopy(pickOf({ seconds: 0 }), zh)).toEqual({ key: 'recap.voice.statusNoDuration', params: { date: '3 月 20 日', time: '23:30' } });
+        expect(voiceStatusCopy(pickOf({ seconds: 0, time: '' }), zh)).toEqual({ key: 'recap.voice.statusDateOnly', params: { date: '3 月 20 日' } });
+        expect(voiceStatusCopy(pickOf({}), tOf('en')).params?.duration).toBe('1 min 5 sec');
+    });
+
+    it('the hint follows the call: the pick\'s reason while ringing, then what the call is doing', () => {
+        expect(voiceHintCopy('star', 'ringing').key).toBe('recap.voice.hintStar');
+        expect(voiceHintCopy('longest', 'ringing').key).toBe('recap.voice.hintLongest');
+        expect(voiceHintCopy('other' as 'star', 'ringing').key).toBe('recap.voice.hintPlain');
+        expect(voiceHintCopy('star', 'playing').key).toBe('recap.voice.hintPlaying');
+        expect(voiceHintCopy('star', 'paused').key).toBe('recap.voice.hintPaused');
+        expect(voiceHintCopy('star', 'ended').key).toBe('recap.voice.hintEnded');
+        expect(voiceHintCopy('star', 'declined').key).toBe('recap.voice.hintEnded');
+        expect(voiceHintCopy('longest', 'failed').key).toBe('recap.voice.hintUnavailable');
+        expect(voiceHintCopy('longest', 'unavailable').key).toBe('recap.voice.hintUnavailable');
+    });
+
+    it('the media URL is the served one, or none when it is empty', () => {
+        expect(voiceMediaUrl(pickOf({}))).toMatch(/^\/api\/content\/media\//);
+        expect(voiceMediaUrl(pickOf({ media_url: '' }))).toBeNull();
+        expect(voiceMediaUrl(pickOf({ media_url: null as unknown as string }))).toBeNull();
+    });
+
+    it('names what it could not draw as served, by code', () => {
+        expect(voiceFallbacks(voice())).toEqual([]);
+        expect(voiceFallbacks({ ...voice(), pick: pickOf({ media_url: '' }) })).toEqual(['no_media']);
+        expect(voiceFallbacks({ ...voice(), night_count: 0 })).toEqual(['bad_night']);
+        expect(voiceFallbacks({ ...voice(), night_count: 9 })).toEqual(['night_mismatch']);
+        expect(voiceFallbacks({ ...voice(), pick: pickOf({ time: '' }) })).toEqual(['no_time']);
+        expect(voiceFallbacks({ ...voice(), pick: pickOf({ seconds: 0 }) })).toEqual(['no_seconds']);
+        expect(voiceFallbacks({ ...voice(), pick: pickOf({ why: 'other' as 'star' }) })).toEqual(['bad_why']);
+    });
+});
+
+describe('voiceMinutesSize', () => {
+    // The unit beside the numeral is the UI language's: 分鐘 (2 ems), 分 (1), minutes (7 Latin letters).
+    it.each([
+        ['分鐘', '9,999', 170], ['分鐘', '10,000', 132], ['分鐘', '99,999', 132], ['分鐘', '100,000', 84],
+        ['分鐘', '9,999,999', 84],
+        ['分', '9,999', 170], ['分', '10,000', 132], ['分', '999,999', 132], ['分', '1,000,000', 84],
+        ['minutes', '999', 170], ['minutes', '1,000', 132], ['minutes', '9,999', 132], ['minutes', '10,000', 84],
+        ['minutes', '9,999,999', 84], ['minutes', '10,000,000', 72],
+    ] as const)('%s %s → %i', (unit, shown, size) => {
+        expect(voiceMinutesSize(shown, unit)).toBe(size);
+        expect(voiceMinutesWidth(shown, unit, size)).toBeLessThanOrEqual(VOICE_MINUTES_COLUMN);
+        const above = { 132: 170, 84: 132, 72: 84, 60: 72 } as Record<number, number>;
+        if (above[size]) expect(voiceMinutesWidth(shown, unit, above[size])).toBeGreaterThan(VOICE_MINUTES_COLUMN);
+    });
+
+    it('measures the numeral as grouped, plus the gap and the unit at 30', () => {
+        expect(voiceMinutesWidth('1,240', '分鐘', 100)).toBeCloseTo(100 * (4 * 0.55 + 0.3) + 14 + 2 * 30);
     });
 });

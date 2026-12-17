@@ -22,9 +22,10 @@
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
 import type {
-    ForYouData, HerDayData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, YearMapData, YearMapPin,
+    ForYouData, HerDayData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin,
     YouBubble, YouData,
 } from '../api';
+import { pictureFor } from '../gallery';
 import { recapCase, slideOf, withSlide } from './v7';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
@@ -312,6 +313,25 @@ const STAR_TEXTS_15: RecapDatedText[] = [
     { text: 'さむくなってきたから、あったかくしてね。わたしはきょう、マフラーをあたらしくしたよ🧣ふわふわでうれしい。あしたも寒そう', date: '2026-11-18' },
 ];
 
+/** A stand-in avatar (no file): the gallery's generated picture, square, as the member's face. */
+const AVATAR_URL = pictureFor({
+    message_id: 7, member_path: '', media_url: '', date: '2026-01-01', w: 400, h: 400, face: null, is_her: null, favorited: false,
+});
+
+/**
+ * The base's voice slide with `patch` merged (the pick's fields under `pick`), drawn with the
+ * stand-in avatar unless `avatar` is false (the fixture serves none).
+ */
+function voice(patch: Partial<Omit<VoiceData, 'pick'>> & { pick?: Partial<VoiceData['pick']> } = {}, avatar = true): RecapPayload {
+    const recap = base();
+    const served = slideOf(recap, 'voice');
+    const next = withSlide(recap, 'voice', { ...patch, pick: { ...served.pick, ...patch.pick } });
+    return avatar ? withRecap(next, { member: { ...next.member, avatar_url: AVATAR_URL } }) : next;
+}
+
+/** The pick as the reader's newest ★ voice (a different call from the longest). */
+const STAR_PICK: Partial<VoiceData['pick']> = { why: 'star', date: '2026-09-30', time: '21:45', seconds: 94, message_id: 3412 };
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -497,6 +517,28 @@ export const GALLERY_VARIANTS = {
     'v-stars-text-18': () => stars(2, STAR_TEXTS_18, { picture: 4, text: 3 }),
     'v-stars-text-16': () => stars(2, STAR_TEXTS_16, { picture: 4, text: 3 }),
     'v-stars-text-15': () => stars(2, STAR_TEXTS_15, { picture: 4, text: 3 }),
+    // Ref §B.8: the pick by star and by longest; with and without the night line; no audio; no
+    // avatar (the contract always serves the pick's time, so a call without one is not a variant:
+    // `Voice.test.tsx` covers it); the minutes numeral at each step's largest value (170 to 999 in
+    // English, to 9,999 with 分鐘; 132 to 9,999 / 99,999; 84 to 9,999,999); a longest call over
+    // an hour and one under a minute; the fullest (the longest lines in every language).
+    'v-voice-pick-star': () => voice({ pick: STAR_PICK }),
+    'v-voice-pick-longest': () => voice(),
+    'v-voice-no-night': () => voice({ night_count: null }),
+    'v-voice-no-media': () => voice({ pick: { media_url: '' } }),
+    'v-voice-no-avatar': () => voice({}, false),
+    'v-voice-minutes-999': () => voice({ minutes: 999, count: 412 }),
+    'v-voice-minutes-9999': () => voice({ minutes: 9999, count: 1240 }),
+    'v-voice-minutes-99999': () => voice({ minutes: 99_999, count: 9_812 }),
+    'v-voice-minutes-999999': () => voice({ minutes: 999_999, count: 98_120 }),
+    'v-voice-minutes-9999999': () => voice({ minutes: 9_999_999, count: 981_200 }),
+    'v-voice-longest-hour': () => voice({ longest: { date: '2026-03-20', time: '23:30', seconds: 3725 }, pick: { seconds: 3725 } }),
+    'v-voice-longest-short': () => voice({ longest: { date: '2026-03-20', time: '23:30', seconds: 48 }, pick: { seconds: 48 } }),
+    'v-voice-fullest': () => voice({
+        count: 1234, minutes: 999, night_count: 456,
+        longest: { date: '2026-09-30', time: '23:58', seconds: 7325 },
+        pick: { ...STAR_PICK, seconds: 7325 },
+    }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;

@@ -7,7 +7,7 @@
  * It starts nothing itself: run the dev server first (`npm run dev -- --port 5173 --strictPort`).
  *
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
- *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>]
+ *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>] [--at <ms>] [--call <state>]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -17,7 +17,9 @@
  * language other than the default adds `.<lang>` before `.png`. --at <ms> draws each slide playing
  * with its own clock held at that time (`&at=`) and adds `-at<ms>` after the key, so a played-out
  * state (months one at a time) can be looked at. A slide with no clock of its own is then drawn not
- * still either: its entrance motion runs from page load, so use --at only on a slide with a clock. When nothing matches
+ * still either: its entrance motion runs from page load, so use --at only on a slide with a clock. --call <state>
+ * (playing, paused, ended, failed) holds the voice slide's call at that state (`&call=`, drawn without sound) and adds
+ * `-call-<state>` after the key. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
@@ -34,10 +36,12 @@ const TIMEOUT_MS = 60_000;
 /** The UI languages (`SUPPORTED_LANGUAGES`); the default is the reference's own. */
 export const LANGS = ['zh-TW', 'en', 'ja', 'zh-CN', 'yue'];
 const DEFAULT_LANG = 'zh-TW';
+/** The voice call states the gallery can hold (`CALL_SHOT_STATES` in `slides/kit/callShot.ts`). */
+export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
-    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null };
+    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         const value = () => {
@@ -65,6 +69,10 @@ export function parseArgs(argv) {
             const v = value();
             if (!/^\d+$/.test(v)) throw new Error('--at is a whole number of milliseconds, e.g. 4500');
             opts.at = Number(v);
+        } else if (arg === '--call') {
+            const v = value();
+            if (!CALLS.includes(v)) throw new Error(`--call is one of ${CALLS.join(', ')}`);
+            opts.call = v;
         } else throw new Error(`unknown option ${arg}`);
     }
     return opts;
@@ -75,6 +83,7 @@ export function shotUrl(opts, recapCase, key) {
     const q = new URLSearchParams({ view: 'design', lang: opts.lang, recap: recapCase, slide: key });
     if (opts.fit) q.set('stage', 'fit');
     if (opts.at !== null) q.set('at', String(opts.at));
+    if (opts.call !== null) q.set('call', opts.call);
     return `${opts.base}/?${q}`;
 }
 
@@ -84,15 +93,16 @@ export function indexUrl(opts) {
 }
 
 /**
- * `<case>-<key>[-at<ms>][@<W>x<H>][.<lang>].png`: the clock time when held, the size when fitted or
- * at another viewport, the language when not the default.
+ * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>].png`: the clock time when held, the call's
+ * state when held, the size when fitted or at another viewport, the language when not the default.
  */
 export function shotName(opts, recapCase, key) {
     const { width, height } = opts.viewport;
     const sized = opts.fit || width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const at = opts.at === null ? '' : `-at${opts.at}`;
-    return `${recapCase}-${key}${at}${sized ? `@${width}x${height}` : ''}${lang}.png`;
+    const call = opts.call === null ? '' : `-call-${opts.call}`;
+    return `${recapCase}-${key}${at}${call}${sized ? `@${width}x${height}` : ''}${lang}.png`;
 }
 
 /** Wait until web fonts and every picture on the page are loaded, so the shot is final. */

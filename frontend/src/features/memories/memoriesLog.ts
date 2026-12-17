@@ -278,11 +278,12 @@ export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
  * `reason` the trigger (`auto`, `key`, `click`, `media`, `start`: a gate's own ▶) or why a slide was
- * skipped (`not_built`, `no_media`) or a voice clip failed (`media_error`,
- * `play_rejected`) or a voice sequence was stopped by another Memories voice
- * starting (`preempted`, on `voice_end`), `fallback` a fallback code. The
- * `voice_*` phases trace the voice slide: ▶ pressed (`count` clips), a clip
- * started (`index`), a clip failed, the sequence finished or was preempted.
+ * skipped (`not_built`; `declined`: the voice call was declined unanswered) or the voice call failed
+ * (`media_error`, `play_rejected`) or how it ended (on `voice_end`: `declined`, `preempted` by another
+ * Memories voice starting, `left` when the slide was left mid-call; none when the audio ended),
+ * `fallback` a fallback code. The `voice_*` phases trace the voice slide's call: answer pressed
+ * (`voice_start`, `reason` the pick's `star` / `longest`), the audio started (`voice_clip`, `index` 0),
+ * it failed, it ended.
  * `resume` with `reason` `gate`: a step onto the cover cleared the pause (the
  * cover has no Pause). `media_hold`: a slide started media on demand, so its timer stops until the
  * media ends. `media_held`: a media slide's playback ended while the player was

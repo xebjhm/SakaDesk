@@ -9,6 +9,7 @@ import { Months } from './slides/Months';
 import { monthsDurationMs } from './slides/kit/monthsClock';
 import { Reminders } from './slides/Reminders';
 import { Stars } from './slides/Stars';
+import { Voice } from './slides/Voice';
 import { YearMap } from './slides/YearMap';
 import { You } from './slides/You';
 
@@ -96,5 +97,7 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     you: { component: You },
     reminders: { component: Reminders },
     for_you: { component: ForYou },
+    // Eight seconds unless the reader answers the call; then it waits for the audio (onHoldForMedia).
+    voice: { component: Voice, dark: true },
     stars: { component: Stars },
 };

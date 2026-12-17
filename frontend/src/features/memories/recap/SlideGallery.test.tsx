@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import i18n from '../../../i18n';
-import type { CoverData, MonthsData } from './api';
+import type { CoverData, MonthsData, VoiceData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
@@ -10,6 +10,7 @@ import { GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
 import { SlideGallery, SlideGalleryPage } from './SlideGallery';
 import { useSlideClock } from './slides/kit/useSlideClock';
+import { useCallShot } from './slides/kit/callShot';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
@@ -26,6 +27,9 @@ const ClockSlide: React.FC<SlideProps<MonthsData>> = ({ still, paused }) => {
     const at = useSlideClock(!still && !paused, () => null);
     return <p data-testid="clock-slide" data-still={String(still)} data-paused={String(paused)} data-clock-at={String(at)} />;
 };
+
+/** A stand-in voice slide: shows the call state the gallery holds it at. */
+const CallSlide: React.FC<SlideProps<VoiceData>> = () => <p data-testid="call-slide" data-call={String(useCallShot())} />;
 
 const REGISTRY: SlideRegistry = {
     cover: { component: PhotoCover, gate: true },
@@ -149,6 +153,15 @@ describe('SlideGalleryPage', () => {
         expect(months).toHaveAttribute('data-still', 'false');
         expect(months).toHaveAttribute('data-paused', 'false');
         expect(months).toHaveAttribute('data-clock-at', '4500');
+    });
+
+    it('with call=<state> holds the voice slide\'s call at that state; without it the slide starts its own', () => {
+        const registry: SlideRegistry = { ...REGISTRY, voice: { component: CallSlide } };
+        const page = render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: 'voice', fit: false, call: 'failed' }} registry={registry} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('call-slide')).toHaveAttribute('data-call', 'failed');
+        page.unmount();
+        render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: 'voice', fit: false }} registry={registry} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('call-slide')).toHaveAttribute('data-call', 'null');
     });
 
     it('with stage=fit renders it through RecapStage filling the window, with the entry\'s dark flag', () => {

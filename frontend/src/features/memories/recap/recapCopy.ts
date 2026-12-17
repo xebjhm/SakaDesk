@@ -8,7 +8,7 @@ import type { TFunction } from 'i18next';
 import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
 import type {
     FirstWordsData, ForYouData, HerDayData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
-    RecapPhoto, RemindersData, StarsData, YearMapData, YearMapPin, YouData,
+    RecapPhoto, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
 import { dlen } from './slides/kit/text';
 
@@ -750,4 +750,138 @@ export function starTextStep(text: string, nickname: string): { size: StarTextSi
     const size = STAR_TEXT_SIZES.find((step) => step === 15
         || (lines.length <= starTextClamp(step) && lines.every((line) => dlen(line, nickname) <= starTextColumns(step)))) ?? 15;
     return { size, clamp: starTextClamp(size) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// voice (Ref §B.8)
+
+/**
+ * The night the backend counts (`recap_slides_year.slide_voice`: 22:00–03:59 JST), so the night
+ * line names exactly that span. Change both together.
+ */
+export const VOICE_NIGHT_FROM = 10;
+export const VOICE_NIGHT_TO = 4;
+
+/** What the call is doing: rings until answered, then plays, is paused by the reader, or is over. */
+export type VoiceCallState = 'ringing' | 'playing' | 'paused' | 'ended' | 'declined' | 'failed' | 'unavailable';
+
+/** "This year she called you {count} times" (her voice messages: this app calls them her calls). */
+export function voiceTitleCopy(data: VoiceData): CopyLine {
+    return { key: 'recap.voice.title', params: { count: data.count } };
+}
+
+const isPositiveInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
+
+/** How many came late at night: only for a served count above zero (null below the backend's three). */
+export function voiceNightCopy(data: VoiceData): CopyLine | null {
+    if (!isPositiveInt(data.night_count)) return null;
+    return { key: 'recap.voice.night', params: { count: data.night_count, from: VOICE_NIGHT_FROM, to: VOICE_NIGHT_TO } };
+}
+
+/**
+ * Whole seconds as the UI language says a length of time: seconds alone under a minute, then
+ * minutes and seconds, then hours, minutes and seconds; a unit that is zero is left out (`2 分`,
+ * `1 小時 5 秒`). Chinese and Japanese pad the unit after a larger one (`1 分 05 秒`). `long` is
+ * the sentence form (English "1 minute 5 seconds"); `short` the status line's ("1 min 5 sec").
+ */
+export function voiceDuration(seconds: number, t: TFunction, form: 'long' | 'short' = 'long'): string {
+    const whole = Math.max(0, Math.floor(seconds));
+    const h = Math.floor(whole / 3600);
+    const m = Math.floor((whole % 3600) / 60);
+    const s = whole % 60;
+    const base = form === 'long' ? 'recap.voice.duration' : 'recap.voice.durationShort';
+    const parts: string[] = [];
+    if (h > 0) parts.push(t(`${base}.hours`, { count: h }));
+    if (m > 0) parts.push(t(`${base}.minutes`, { count: m, mm: h > 0 ? pad2(m) : String(m) }));
+    if (s > 0 || parts.length === 0) parts.push(t(`${base}.seconds`, { count: s, ss: m > 0 ? pad2(s) : String(s) }));
+    return parts.reduce((a, b) => t('recap.voice.duration.join', { a, b }));
+}
+
+/** "The longest call: {date}, {duration}." */
+export function voiceLongestCopy(data: VoiceData, t: TFunction): CopyLine {
+    return {
+        key: 'recap.voice.longest',
+        params: { date: monthDay(data.longest.date, t), duration: voiceDuration(data.longest.seconds, t) },
+    };
+}
+
+const CLOCK = /^\d{2}:\d{2}$/;
+const hasClock = (time: unknown): time is string => typeof time === 'string' && CLOCK.test(time);
+
+/** The call card's status: its date, its time when served as a clock, its length when above zero. */
+export function voiceStatusCopy(pick: VoiceData['pick'], t: TFunction): CopyLine {
+    const date = monthDay(pick.date, t);
+    const time = hasClock(pick.time) ? clockOfTime(pick.time) : null;
+    const duration = isPositiveInt(pick.seconds) ? voiceDuration(pick.seconds, t, 'short') : null;
+    if (time !== null && duration !== null) return { key: 'recap.voice.status', params: { date, time, duration } };
+    if (duration !== null) return { key: 'recap.voice.statusNoTime', params: { date, duration } };
+    if (time !== null) return { key: 'recap.voice.statusNoDuration', params: { date, time } };
+    return { key: 'recap.voice.statusDateOnly', params: { date } };
+}
+
+/**
+ * The line under the buttons: while ringing, which call answering plays (the reader's ★ or the
+ * longest); then what the call is doing. Names the action, never a colour.
+ */
+export function voiceHintCopy(why: VoiceData['pick']['why'], state: VoiceCallState): CopyLine {
+    switch (state) {
+        case 'ringing':
+            return { key: why === 'star' ? 'recap.voice.hintStar' : why === 'longest' ? 'recap.voice.hintLongest' : 'recap.voice.hintPlain' };
+        case 'playing':
+            return { key: 'recap.voice.hintPlaying' };
+        case 'paused':
+            return { key: 'recap.voice.hintPaused' };
+        case 'ended':
+        case 'declined':
+            return { key: 'recap.voice.hintEnded' };
+        default:
+            return { key: 'recap.voice.hintUnavailable' };
+    }
+}
+
+/** The call's audio, or null when none is served. */
+export function voiceMediaUrl(pick: VoiceData['pick']): string | null {
+    return typeof pick.media_url === 'string' && pick.media_url !== '' ? pick.media_url : null;
+}
+
+/**
+ * What the slide draws differently from the payload, by code: no audio to play (`no_media`), a
+ * night count the contract never serves (`bad_night`: 0 or not a whole number) or above the calls
+ * (`night_mismatch`, drawn as served), a pick without a clock time (`no_time`) or a length
+ * (`no_seconds`), an unknown pick reason (`bad_why`).
+ */
+export function voiceFallbacks(data: VoiceData): string[] {
+    const out: string[] = [];
+    if (voiceMediaUrl(data.pick) === null) out.push('no_media');
+    const night = data.night_count;
+    if (night !== null && !isPositiveInt(night)) out.push('bad_night');
+    else if (night !== null && night > data.count) out.push('night_mismatch');
+    if (!hasClock(data.pick.time)) out.push('no_time');
+    if (!isPositiveInt(data.pick.seconds)) out.push('no_seconds');
+    if (data.pick.why !== 'star' && data.pick.why !== 'longest') out.push('bad_why');
+    return out;
+}
+
+/** The minutes numeral's steps on the ladder, largest first (60 is the floor). */
+export const VOICE_MINUTES_SIZES = [170, 132, 84, 72, 60] as const;
+export type VoiceMinutesSize = (typeof VOICE_MINUTES_SIZES)[number];
+/** The left column the numeral and its unit share (Ref §B.8 `.l`). */
+export const VOICE_MINUTES_COLUMN = 520;
+/** The unit's size (Ref §B.8 `small`, 30) and the gap before it (a space at 30 and 4 px). */
+export const VOICE_UNIT_SIZE = 30;
+export const VOICE_UNIT_GAP = 14;
+
+/** How wide the grouped minutes `shown` at `size`, the gap and the `unit` at 30 are. */
+export function voiceMinutesWidth(shown: string, unit: string, size: number): number {
+    const ems = Array.from(shown).reduce((w, ch) => w + (/\d/.test(ch) ? TOTAL_DIGIT_EM : TOTAL_SEPARATOR_EM), 0);
+    return size * ems + VOICE_UNIT_GAP + dlen(unit, '') * VOICE_UNIT_SIZE;
+}
+
+/**
+ * The minutes numeral: the largest step at which the grouped minutes, the gap and the unit (the UI
+ * language's word, longest in English) stay inside the 520 px column, else 60. With 分鐘: 170 to
+ * "9,999", 132 to "99,999"; with "minutes": 170 to "999", 132 to "9,999", 84 to "9,999,999".
+ */
+export function voiceMinutesSize(shown: string, unit: string): VoiceMinutesSize {
+    return VOICE_MINUTES_SIZES.find((size) => voiceMinutesWidth(shown, unit, size) <= VOICE_MINUTES_COLUMN) ?? 60;
 }

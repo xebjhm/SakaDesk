@@ -1418,6 +1418,39 @@
       "eyebrow": "第二章 ・ 给你的照片",
       "title": "有些照片，她说是给你的。"
     },
+    "voice": {
+      "eyebrow": "第二章 ・ 声音",
+      "minutesUnit": "分钟",
+      "title": "<c>这一年，</c><c>她打给你 {{count, number}} 次。</c>",
+      "night": "其中 {{count, number}} 次，在晚上 {{from}} 点到凌晨 {{to}} 点之间。",
+      "longest": "最长的一通：{{date}}，{{duration}}。",
+      "status": "来电 ・ {{date}} {{time}} ・ {{duration}}",
+      "statusNoTime": "来电 ・ {{date}} ・ {{duration}}",
+      "statusNoDuration": "来电 ・ {{date}} {{time}}",
+      "statusDateOnly": "来电 ・ {{date}}",
+      "hintStar": "按接听键，再接一次你收藏的那一通",
+      "hintLongest": "按接听键，再接一次最长的那一通",
+      "hintPlain": "按接听键，再接一次这一通",
+      "hintPlaying": "通话中",
+      "hintPaused": "已暂停",
+      "hintEnded": "通话结束",
+      "hintUnavailable": "这一通现在无法播放。",
+      "answer": "接听",
+      "pause": "暂停",
+      "resume": "继续",
+      "decline": "挂断",
+      "duration": {
+        "hours": "{{count, number}} 小时",
+        "minutes": "{{mm}} 分",
+        "seconds": "{{ss}} 秒",
+        "join": "{{a}} {{b}}"
+      },
+      "durationShort": {
+        "hours": "{{count, number}} 小时",
+        "minutes": "{{mm}} 分",
+        "seconds": "{{ss}} 秒"
+      }
+    },
     "stars": {
       "eyebrow": "第三章 ・ 你的 <star></star>",
       "title": "这一年，你留下了\n{{count, number}} 个瞬间。",

@@ -76,6 +76,11 @@ describe('galleryQuery', () => {
         expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit&at=0')?.atMs).toBe(0);
         expect(galleryQuery('?view=design&recap=standard&at=4500')?.atMs).toBeNull();
         for (const bad of ['-5', '1.5', 'soon', '']) expect(galleryQuery(`?view=design&recap=standard&slide=months&at=${bad}`)?.atMs).toBeNull();
+        // The voice call held at a state, for one slide only, and only a state a press reaches.
+        expect(galleryQuery('?view=design&recap=full_final&slide=voice&call=playing')?.call).toBe('playing');
+        expect(galleryQuery('?view=design&recap=full_final&slide=voice&call=failed')?.call).toBe('failed');
+        expect(galleryQuery('?view=design&recap=full_final&call=playing')?.call).toBeUndefined();
+        for (const bad of ['ringing', 'loud', '']) expect(galleryQuery(`?view=design&recap=full_final&slide=voice&call=${bad}`)?.call).toBeUndefined();
     });
 
     it('is null without a case (the design page and its index)', () => {

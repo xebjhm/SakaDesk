@@ -31,6 +31,15 @@ describe('shoot-recap-gallery', () => {
         expect(() => parseArgs(['--at', '1.5'])).toThrow(/--at is a whole number/);
     });
 
+    it('holds the voice call at --call and names the shot after the state', () => {
+        expect(parseArgs([]).call).toBeNull();
+        const call = parseArgs(['--case', 'full_final', '--slide', 'voice', '--call', 'playing']);
+        expect(shotUrl(call, 'full_final', 'voice')).toBe('http://localhost:5173/?view=design&lang=zh-TW&recap=full_final&slide=voice&call=playing');
+        expect(shotName(call, 'full_final', 'voice')).toBe('full_final-voice-call-playing.png');
+        expect(shotName(parseArgs(['--call', 'failed', '--lang', 'en']), 'full_final', 'voice')).toBe('full_final-voice-call-failed.en.png');
+        expect(() => parseArgs(['--call', 'ringing'])).toThrow(/--call is one of playing, paused, ended, failed/);
+    });
+
     it('refuses an unknown language and the removed --out', () => {
         expect(() => parseArgs(['--lang', 'fr'])).toThrow(/--lang is one of zh-TW, en, ja, zh-CN, yue/);
         expect(() => parseArgs(['--lang'])).toThrow(/needs a value/);
