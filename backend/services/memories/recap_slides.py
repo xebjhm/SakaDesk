@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import cached_property
 from typing import Any
 
 import structlog
@@ -34,6 +35,7 @@ from backend.services.memories.recap_photos import (
     Photo,
     base_score,
     month_best,
+    nearness,
     pick_cover,
     pick_hero,
     poster_photos,
@@ -70,6 +72,7 @@ MIN_BUBBLES = 2
 ASK_BUBBLES = 4
 MIN_ONLY_NAME = 2
 MIN_ASK_TOPICS_SHOWN = 2
+MAX_ASK_TOPICS = 4
 MIN_REMINDERS = 3
 GIFTS = 3
 MIN_GIFTS = 2
@@ -128,6 +131,11 @@ class SlideInputs:
     quiet_days: frozenset[date]  # collective quiet days of the service
     nickname_messages: int
 
+    @cached_property
+    def photo_by_key(self) -> dict[Key, Photo]:
+        """The pool photos by key, built once."""
+        return {p.key: p for p in self.photos}
+
 
 class Reserved:
     """Lines already shown by an earlier slide (§5.4: one line, one place).
@@ -178,9 +186,9 @@ def _photo_of(inp: SlideInputs, item: Item) -> Photo | None:
     """
     member_dir, f = item
     key = (member_dir, f.id)
-    for p in inp.photos:
-        if p.key == key:
-            return p
+    pooled = inp.photo_by_key.get(key)
+    if pooled is not None:
+        return pooled
     if f.media_file is None:
         return None
     return Photo(
@@ -350,9 +358,16 @@ def _latest(inp: SlideInputs) -> tuple[Item, str] | None:
 
 
 def _pins(
-    inp: SlideInputs, counts: Mapping[date, int], letter_day: date | None
+    inp: SlideInputs,
+    counts: Mapping[date, int],
+    letter_day: date | None,
+    reserved: Reserved,
 ) -> list[dict[str, Any]]:
-    """§7.3 pins: collected in order, one per date (the earlier kind wins), by date, five at most."""
+    """§7.3 pins: collected in order, one per date (the earlier kind wins), by date, five at most.
+
+    A shown pin's quote that ``reserved`` holds becomes ``None``; a quote that
+    is shown is reserved (date order).
+    """
     yt = inp.year_text
     pins: dict[date, dict[str, Any]] = {}
 
@@ -390,11 +405,25 @@ def _pins(
         pin(day, "thousandth", best_quote(day))
     if len(pins) < 3 and inp.items:
         pin(inp.items[0][1].jst_date, "first", None)
-    return [pins[d] for d in sorted(pins)][:MAX_PINS]
+    shown = [pins[d] for d in sorted(pins)][:MAX_PINS]
+    for p in shown:
+        quote = p["quote"]
+        if quote is None:
+            continue
+        if reserved.taken(quote):
+            p["quote"] = None
+        else:
+            reserved.take(quote)
+    return shown
 
 
-def slide_year_map(inp: SlideInputs, letter_day: date | None) -> dict[str, Any]:
-    """§7.3: daily counts, intensity cut points, off and ★ days, and the pins."""
+def slide_year_map(
+    inp: SlideInputs, letter_day: date | None, reserved: Reserved
+) -> dict[str, Any]:
+    """§7.3: daily counts, intensity cut points, off and ★ days, and the pins.
+
+    Pin quotes follow §5.4: one already shown elsewhere is dropped.
+    """
     counts = Counter(f.jst_date for _, f in inp.items)
     p = inp.period
     return {
@@ -406,7 +435,7 @@ def slide_year_map(inp: SlideInputs, letter_day: date | None) -> dict[str, Any]:
         "star_days": sorted(
             {f.jst_date.isoformat() for _, f in inp.items if f.favorited}
         ),
-        "pins": _pins(inp, counts, letter_day),
+        "pins": _pins(inp, counts, letter_day, reserved),
     }
 
 
@@ -496,13 +525,15 @@ def _form_of(text: str, forms: Sequence[str]) -> str | None:
     return next((f for f in forms if f in norm or f in folded), None)
 
 
-def _ask_bubbles(yt: YearText, topics: Sequence[str], bubbles: _Bubbles) -> None:
+def _ask_bubbles(
+    yt: YearText, topics: Sequence[str], bubbles: _Bubbles, limit: float
+) -> None:
     """Up to four questions, one per topic first, spread over the year.
 
     The four slots go round the topics in order (capped by each topic's
     examples); a topic with ``w`` slots tries the examples at the centres of
     ``w`` equal parts of its date-ordered list first, then the rest in date
-    order.
+    order. Called once per column limit; questions already picked count.
     """
     exs = {
         t: sorted(yt.ask_examples.get(t, []), key=lambda ln: (ln.date, ln.key))
@@ -523,11 +554,11 @@ def _ask_bubbles(yt: YearText, topics: Sequence[str], bubbles: _Bubbles) -> None
         w, n = want[t], len(lines)
         order = [(2 * q + 1) * n // (2 * w) for q in range(w)]
         order += [i for i in range(n) if i not in order]
-        got = 0
+        got = sum(1 for ln, kind in bubbles.picked if kind == "ask" and ln in lines)
         for i in order:
             if got >= w:
                 break
-            if bubbles.add(lines[i], "ask", BUBBLE_COLS[0]):
+            if bubbles.add(lines[i], "ask", limit):
                 got += 1
 
 
@@ -553,7 +584,7 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     """§7.5: how she addresses the fan, what she asks, and up to six bubbles.
 
     Bubbles, one per date and none ``reserved``: first up to four questions
-    (when ``ask_summary`` holds), then per form the lines that show it — from
+    (when ``ask_summary`` holds; from its four top topics), then per form the lines that show it — from
     ``year_text.notes`` and her ``you`` candidates holding the form (best
     score first) — within the forms' quotas and, with a shift, from the form's
     own side; then notes that show no form. All at most 26 display columns,
@@ -567,9 +598,8 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         return None
     bubbles = _Bubbles(reserved)
     summary = ask_summary(yt)
-    if summary is not None:
-        _ask_bubbles(yt, [t for t, _ in summary[1]], bubbles)
-    quota = _quotas(address, BUBBLES - len(bubbles.picked))
+    top = [] if summary is None else summary[1][:MAX_ASK_TOPICS]
+    quota: dict[str, int] | None = None
     pool = list(yt.notes)
     for wanted in address.forms:
         pool += sorted(
@@ -583,6 +613,9 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     for limit in BUBBLE_COLS:
         if limit != BUBBLE_COLS[0] and len(bubbles.picked) >= MIN_BUBBLES:
             break
+        _ask_bubbles(yt, [t for t, _ in top], bubbles, limit)
+        if quota is None:
+            quota = _quotas(address, BUBBLES - len(bubbles.picked))
         for ln in pool:
             form = _form_of(ln.text, address.forms)
             if (
@@ -613,8 +646,8 @@ def slide_you(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         if summary is None
         else {
             "n": summary[0],
-            "topics": [{"key": t, "n": n} for t, n in summary[1]]
-            if len(summary[1]) >= MIN_ASK_TOPICS_SHOWN
+            "topics": [{"key": t, "n": n} for t, n in top]
+            if len(top) >= MIN_ASK_TOPICS_SHOWN
             else [],
         }
     )
@@ -763,7 +796,7 @@ def slide_voice(inp: SlideInputs) -> dict[str, Any] | None:
     _select("voice", why, f.duration_s or 0.0, f.id)
     return {
         "count": len(voices),
-        "minutes": round(seconds / 60),
+        "minutes": int(seconds / 60 + 0.5),  # half up
         "night_count": night if night >= NIGHT_MIN else 0,
         "longest": {
             "date": longest[1].jst_date.isoformat(),
@@ -792,20 +825,32 @@ def _letter_photo(
     months: Mapping[int, Photo],
     cover: Photo | None,
 ) -> Photo | None:
-    """The best ``base_score`` photo within ten days of ``day`` that is not the hero.
+    """§7.9 polaroid: the best photo within ten days of ``day`` that is not the hero.
 
-    Else that month's best, else the cover. Ties: the newer ``ts``, then the
-    higher key.
+    Among those with a counted face when any has one, else all of them, by
+    ``base_score + nearness`` (ties: the newer ``ts``, then the higher key).
+    Else that month's best, else the cover; never the hero, so possibly
+    ``None``.
     """
+
+    def free(p: Photo | None) -> bool:
+        return p is not None and (hero is None or p.key != hero.key)
+
     near = [
         p
         for p in inp.photos
-        if abs((p.date - day).days) <= LETTER_PHOTO_DAYS
-        and (hero is None or p.key != hero.key)
+        if abs((p.date - day).days) <= LETTER_PHOTO_DAYS and free(p)
     ]
+    faced = [p for p in near if p.faces is not None and p.faces.count >= 1]
     if near:
-        return max(near, key=lambda p: (base_score(p), p.ts, p.key))
-    return months.get(day.month) or cover
+        return max(
+            faced or near,
+            key=lambda p: (base_score(p) + nearness(p, day), p.ts, p.key),
+        )
+    month = months.get(day.month)
+    if free(month):
+        return month
+    return cover if free(cover) else None
 
 
 def slide_letter(
@@ -817,15 +862,18 @@ def slide_letter(
 ) -> dict[str, Any] | None:
     """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
 
-    Without a letter: up to three ``year_text.notes`` (score order) that are
-    not reserved, at most 40 display columns, one per date; ``None`` below
-    two, else the notes are reserved.
+    The letter's text is always shown whole (exempt from §5.4); a highlight
+    span whose sentence ``reserved`` holds is dropped. Without a letter: up to
+    three ``year_text.notes`` (score order) that are not reserved, at most 40
+    display columns, one per date; ``None`` below two, else the notes are
+    reserved.
     """
     letter = inp.year_text.letter
     if letter is not None:
-        text, spans = shorten_letter(
-            letter.text, letter.highlights, limit=int(LETTER_LIMIT_COLS)
+        text, all_spans = shorten_letter(
+            letter.text, letter.highlights, limit=LETTER_LIMIT_COLS
         )
+        spans = [(a, b) for a, b in all_spans if not reserved.taken(text[a:b])]
         photo = _letter_photo(inp, letter.date, hero, months, cover)
         _select("letter", "letter", letter.score, letter.key[1])
         return {
@@ -866,13 +914,15 @@ def slide_letter(
 # --- 10 stars ------------------------------------------------------------------------------------
 
 
-def slide_stars(inp: SlideInputs) -> dict[str, Any] | None:
+def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     """§7.10: the fan's ★ of the period by type, and up to six tiles.
 
     Tiles: ★ pictures with a media file, one per date first, best
     ``base_score`` first (ties: newer ``ts``, then higher key), shown in date
     order; then ★ texts in item order, clipped to 60 characters / three
-    lines. Shown from five ★ and three tiles.
+    lines, skipping a text ``reserved`` holds (§5.4); shown texts are
+    reserved. ``total`` and ``by_type`` count every ★. Shown from five ★ and
+    three tiles.
     """
     starred = [it for it in inp.items if it[1].favorited]
     photos: list[Photo] = []
@@ -893,7 +943,7 @@ def slide_stars(inp: SlideInputs) -> dict[str, Any] | None:
         if len(wall) + len(texts) >= STAR_TILES:
             break
         text = inp.texts(member_dir, f.id)
-        if f.type == "text" and text.strip():
+        if f.type == "text" and text.strip() and not reserved.taken(text):
             clipped = clip_text(text, limit=STAR_TEXT_LIMIT, lines=STAR_TEXT_LINES)
             texts.append({"text": clipped, "date": f.jst_date.isoformat()})
     if len(starred) < STARS_MIN:
@@ -902,6 +952,8 @@ def slide_stars(inp: SlideInputs) -> dict[str, Any] | None:
     if len(wall) + len(texts) < MIN_STAR_TILES:
         _skip("stars", "too_few_tiles")
         return None
+    for t in texts:
+        reserved.take(t["text"])
     return {
         "total": len(starred),
         "by_type": dict(Counter(f.type for _, f in starred)),
@@ -1010,7 +1062,8 @@ def build_slides(
 
     The sentence is decided first (its date steers the hero photo), then the
     photos (hero, cover, month best). Slides that reserve lines are built in
-    the order of §5.4 — sentence, you, reminders, months, letter notes — the
+    the order of §5.4 — sentence, you, reminders, months, letter notes (and
+    letter highlights checked), year-map pin quotes, star texts — the
     sentence reserving its text only when its slide is shown. Fewer than
     ``MIN_SLIDES`` slides besides the cover gives ``([], None)`` and logs
     ``recap.slide_floor``.
@@ -1030,13 +1083,14 @@ def build_slides(
     built["months"] = slide_months(inp, months, reserved)
     built["letter"] = slide_letter(inp, reserved, hero, months, cover)
     letter = inp.year_text.letter
+    letter_day = None if letter is None else letter.date
+    built["year_map"] = slide_year_map(inp, letter_day, reserved)
+    built["stars"] = slide_stars(inp, reserved)
     built["cover"] = slide_cover(inp, cover, months)
     built["first_words"] = slide_first_words(inp)
     built["her_day"] = slide_her_day(inp)
-    built["year_map"] = slide_year_map(inp, None if letter is None else letter.date)
     built["for_you"] = slide_for_you(inp)
     built["voice"] = slide_voice(inp)
-    built["stars"] = slide_stars(inp)
     slides: list[dict[str, Any]] = []
     for key in SLIDE_KEYS:
         data = built[key]

@@ -328,7 +328,7 @@ def _highlights(kept: list[_Sentence]) -> tuple[tuple[int, int], ...]:
 
 
 def shorten_letter(
-    text: str, highlights: Sequence[tuple[int, int]], *, limit: int
+    text: str, highlights: Sequence[tuple[int, int]], *, limit: float
 ) -> tuple[str, tuple[tuple[int, int], ...]]:
     """Fit a letter to ``limit`` display columns by eliding middle paragraphs.
 
