@@ -9,6 +9,7 @@ every wait has a timeout, and the ``db`` fixture fails a test that leaves a
 from __future__ import annotations
 
 import asyncio
+import math
 import sqlite3
 import threading
 from pathlib import Path
@@ -146,17 +147,23 @@ async def test_background_jobs_wait_for_sync_but_a_recap_does_not(tmp_path):
     with capture_logs() as logs:
         w.enqueue([bg], P_BACKGROUND)
         w.start()
-        assert not await w.wait_for([bg], 0.05)
-        assert w.snapshot()["state"] == "paused"
+        assert await until(lambda: w.snapshot()["state"] == "paused")
         assert w.snapshot()["paused_reason"] == "sync"
+        assert not await w.wait_for([bg], 0.02)
         w.enqueue([urgent], P_RECAP)
         assert await w.wait_for([urgent], 5.0)
         assert eng.seen == ["u.jpg"]
         busy["reason"] = None
         assert await w.wait_for([bg], 5.0)
         await w.stop()
-    states = [(e["state"], e["reason"]) for e in logs if e["event"] == "faces.pause"]
-    assert ("paused", "sync") in states and ("resumed", "sync") in states
+    pauses = [e for e in logs if e["event"] == "faces.pause"]
+    # M9: the urgent job is a preemption inside one pause, not a resume + new pause
+    assert [(e["state"], e["reason"]) for e in pauses] == [
+        ("paused", "sync"),
+        ("preempted", "sync"),
+        ("resumed", "sync"),
+    ]
+    assert pauses[2]["paused_ms"] >= pauses[1]["paused_ms"]
 
 
 @pytest.mark.asyncio
@@ -243,6 +250,8 @@ async def test_outcomes_are_counted_and_stored(tmp_path):
         1,
     )
     assert logged(logs, "faces.item_failed", stage="analyse", error_type="RuntimeError")
+    assert logged(logs, "faces.item_missing", stage="before", log_level="info")
+    assert snap["store_failed"] == snap["failed_before"] == snap["cancelled"] == 0
     wanted = {
         ("room", "room/face.jpg"): store.stamp(face.path),
         ("room", "room/bad.jpg"): store.stamp(bad.path),
@@ -305,7 +314,7 @@ async def test_an_idle_worker_drops_the_models_and_loads_them_again(tmp_path):
         await w.stop()
     assert eng.loads == 2 and len(built) == 2 and eng.seen == ["a.jpg", "b.jpg"]
     (ev,) = [e for e in logs if e.get("state") == "idle_unloaded"]
-    assert set(ev) <= {"event", "log_level", "state", "idle_s"}
+    assert set(ev) <= {"event", "log_level", "state", "idle_s", "forgotten"}
 
 
 @pytest.mark.asyncio
@@ -334,15 +343,18 @@ async def test_a_failed_reload_turns_faces_off_without_retrying(tmp_path):
 @pytest.mark.asyncio
 async def test_a_long_pause_also_drops_the_models(tmp_path):
     busy: dict[str, str | None] = {"reason": None}
-    eng = FakeEngine()
+    eng = GatedEngine()
     w = make(eng, busy=lambda: busy["reason"], idle_unload_s=0.02)
     a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
     with capture_logs() as logs:
         w.enqueue([a], P_RECAP)
         w.start()
-        assert await w.wait_for([a], 5.0)
+        assert await asyncio.to_thread(eng.entered.wait, 5.0)
+        # b is queued and the sync starts before a ends: the queue never runs dry
         busy["reason"] = "sync"
         w.enqueue([b], P_BACKGROUND)
+        eng.release.set()
+        assert await w.wait_for([a], 5.0)
         assert await until(lambda: logged(logs, "faces.state", state="idle_unloaded"))
         snap = w.snapshot()
         assert (snap["state"], snap["paused_reason"]) == ("paused", "sync")
@@ -350,6 +362,11 @@ async def test_a_long_pause_also_drops_the_models(tmp_path):
         assert await w.wait_for([b], 5.0)
         await w.stop()
     assert eng.loads == 2
+    events = [(e["event"], e.get("state")) for e in logs]
+    paused = events.index(("faces.pause", "paused"))
+    assert (
+        events.index(("faces.state", "idle_unloaded")) > paused
+    )  # dropped in the pause
 
 
 def test_model_id_needs_no_loaded_engine():
@@ -387,7 +404,7 @@ async def test_a_store_error_fails_one_job_and_may_be_tried_again(
         w.start()
         assert await w.wait_for([a, b, c], 5.0)
         snap = w.snapshot()
-        assert (snap["failed"], snap["done"]) == (2, 1)
+        assert (snap["store_failed"], snap["failed"], snap["done"]) == (2, 0, 1)
         assert not is_fresh(a, eng.model_id) and is_fresh(b, eng.model_id)
         broken.update(put=False, fresh=False)
         w.enqueue([a, c], P_RECAP)  # a store error is not remembered
@@ -411,10 +428,13 @@ async def test_an_analysis_failure_is_not_retried_in_the_same_run(tmp_path):
     w.enqueue([boom], P_RECAP)
     w.start()
     assert await w.wait_for([boom], 5.0)
-    w.enqueue([boom], P_PICK)
-    assert await w.wait_for([boom], 5.0)
+    with capture_logs() as logs:
+        w.enqueue([boom], P_PICK)
+        assert await w.wait_for([boom], 5.0)
+    assert logged(logs, "faces.item_failed_before", kind="photo", log_level="info")
     assert eng.seen == ["boom.jpg"]
-    assert (w.snapshot()["failed"], w.snapshot()["skipped"]) == (1, 1)
+    snap = w.snapshot()
+    assert (snap["failed"], snap["failed_before"], snap["skipped"]) == (1, 1, 0)
     boom.path.write_bytes(b"changed")  # a changed file is tried again
     w.enqueue([boom], P_PICK)
     assert await w.wait_for([boom], 5.0)
@@ -437,11 +457,13 @@ async def test_a_file_that_vanishes_during_analysis_is_missing_not_unreadable(tm
     (v,) = jobs(tmp_path, ["v.jpg"])
     st = store.stamp(v.path)
     assert st is not None
-    w.enqueue([v], P_RECAP)
-    w.start()
-    assert await w.wait_for([v], 5.0)
+    with capture_logs() as logs:
+        w.enqueue([v], P_RECAP)
+        w.start()
+        assert await w.wait_for([v], 5.0)
     snap = w.snapshot()
     assert (snap["missing"], snap["unreadable"]) == (1, 0)
+    assert logged(logs, "faces.item_missing", stage="during", log_level="info")
     assert not store.fresh("photo", "svc", "room", "room/v.jpg", st, eng.model_id)
     await w.stop()
 
@@ -499,16 +521,16 @@ def test_clearing_leftovers_removes_only_regular_files(tmp_path):
     outside = tmp_path / "outside.mp4"
     outside.write_bytes(b"x")
     (d / "link.mp4").symlink_to(outside)
-    assert fw.clear_leftover_copies(d) == 2
+    assert fw.clear_leftover_copies(d) == (2, 0)
     assert sorted(p.name for p in d.iterdir()) == ["link.mp4", "sub"]
     assert (d / "sub" / "keep.mp4").exists() and outside.exists()
-    assert fw.clear_leftover_copies(tmp_path / "absent") == 0
+    assert fw.clear_leftover_copies(tmp_path / "absent") == (0, 0)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "own.mp4").write_bytes(b"x")
     linked = tmp_path / "linked_tmp"
     linked.symlink_to(elsewhere, target_is_directory=True)
-    assert fw.clear_leftover_copies(linked) == 0
+    assert fw.clear_leftover_copies(linked) == (0, 0)
     assert (elsewhere / "own.mp4").exists()
 
 
@@ -521,7 +543,7 @@ def test_clearing_leftovers_ignores_errors(tmp_path, monkeypatch):
         raise PermissionError("invented")
 
     monkeypatch.setattr(fw.os, "unlink", refuse)
-    assert fw.clear_leftover_copies(d) == 0
+    assert fw.clear_leftover_copies(d) == (0, 1)
 
 
 @pytest.mark.asyncio
@@ -532,7 +554,9 @@ async def test_the_thread_clears_leftover_copies_once_at_start(tmp_path):
     w = make(FakeEngine())
     with capture_logs() as logs:
         w.start()
-        assert await until(lambda: logged(logs, "faces.tmp_cleared", removed=1))
+        assert await until(
+            lambda: logged(logs, "faces.tmp_cleared", removed=1, failed=0)
+        )
         await w.stop()
     assert not (d / "clip-left.mp4").exists()
     w2 = make(FakeEngine())
@@ -611,7 +635,8 @@ async def test_stop_during_a_job_is_prompt_and_stores_nothing_after(tmp_path):
     assert w.snapshot()["state"] == "running"
     waiter = asyncio.create_task(w.wait_for(a, 30.0))
     stopping = asyncio.create_task(w.stop())
-    assert await until(lambda: w.snapshot()["state"] == "stopped")
+    # prompt: well before the gate's own 5 s timeout could end the analysis
+    assert await until(lambda: w.snapshot()["state"] == "stopped", timeout=1.0)
     assert await asyncio.wait_for(waiter, 1.0) is False  # wait_for sees it at once
     assert not w.available() and w.enqueue(a, P_PICK) == 0
     eng.release.set()
@@ -690,23 +715,6 @@ async def test_a_better_priority_runs_the_file_once_at_that_priority(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_file_queued_again_later_keeps_its_new_place(tmp_path):
-    eng = FakeEngine()
-    w = make(eng)
-    a, x = jobs(tmp_path, ["a.jpg", "x.jpg"])
-    w.enqueue([a], P_BACKGROUND)
-    w.enqueue([a], P_OSHI)  # leaves a stale background entry behind
-    w.start()
-    assert await w.wait_for([a], 5.0)
-    a.path.write_bytes(b"changed")
-    w.enqueue([x], P_BACKGROUND)
-    w.enqueue([a], P_BACKGROUND)
-    assert await w.wait_for([a, x], 5.0)
-    assert eng.seen == ["a.jpg", "x.jpg", "a.jpg"]
-    await w.stop()
-
-
-@pytest.mark.asyncio
 async def test_the_shutdown_flag_ends_the_thread(monkeypatch):
     monkeypatch.setattr(fw, "IDLE_WAIT_S", 0.01)
     w = make(FakeEngine())
@@ -716,4 +724,246 @@ async def test_the_shutdown_flag_ends_the_thread(monkeypatch):
     await asyncio.to_thread(w.thread.join, 5.0)  # type: ignore[union-attr]
     assert not w.thread.is_alive()  # type: ignore[union-attr]
     assert w.snapshot()["state"] == "stopped" and not w.available()
+    await w.stop()
+
+
+# --- fixes after review ------------------------------------------------------------
+
+
+def test_a_stale_entry_never_jumps_the_queue(tmp_path):
+    """I2 / race 4, without a thread: validity is the entry's seq, not its priority."""
+    w = make(FakeEngine())
+    a, x = jobs(tmp_path, ["a.jpg", "x.jpg"])
+    w.enqueue([a], P_BACKGROUND)
+    w.enqueue([a], P_OSHI)  # the background entry is now stale
+    nxt = w._next()
+    assert nxt is not None and nxt[2] is a and nxt[0] == P_OSHI
+    w._finish(a.key, nxt[1])
+    w.enqueue([x], P_BACKGROUND)
+    w.enqueue([a], P_BACKGROUND)
+    nxt = w._next()
+    assert nxt is not None and nxt[2] is x
+
+
+class StepClock:
+    """A loop clock that jumps ``step`` seconds on every reading."""
+
+    def __init__(self, real, step: float) -> None:
+        self.real, self.step, self.jumps = real, step, 0.0
+
+    def __call__(self) -> float:
+        self.jumps += self.step
+        return self.real() + self.jumps
+
+
+@pytest.mark.asyncio
+async def test_wait_for_stops_at_its_deadline_on_the_loop_clock(tmp_path, monkeypatch):
+    """I1: polls counted are not enough; a slow loop must not stretch the budget."""
+    w = make(FakeEngine())
+    j = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(j, P_BACKGROUND)  # never started: stays pending
+    checks: list[int] = []
+    real = w._settled
+
+    def counted(js):
+        checks.append(1)
+        return real(js)
+
+    monkeypatch.setattr(w, "_settled", counted)
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "time", StepClock(loop.time, 0.4))
+    assert await w.wait_for(j, 1.0) is False
+    assert len(checks) <= 3  # the poll count alone allows 500 checks here
+
+
+@pytest.mark.asyncio
+async def test_wait_for_takes_odd_timeouts(tmp_path):
+    w = make(FakeEngine())
+    j = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(j, P_RECAP)
+    assert await w.wait_for(j, -1.0) is False
+    assert await w.wait_for(j, math.nan) is False
+    w.start()
+    assert await w.wait_for(j, math.inf) is True
+    await w.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_during_the_load_runs_nothing_and_stays_stopped(tmp_path):
+    """M1 + race 5: no analysis after a stop, and the load's end never revives it."""
+    eng = GatedEngine()
+    eng.gate_load = True
+    w = make(eng)
+    a = jobs(tmp_path, ["a.jpg"])
+    w.enqueue(a, P_RECAP)
+    w.start()
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    with capture_logs() as logs:
+        stopping = asyncio.create_task(w.stop())
+        assert await until(lambda: w.snapshot()["state"] == "stopped")
+        eng.release.set()
+        await asyncio.wait_for(stopping, 5.0)
+    assert not w.thread.is_alive()  # type: ignore[union-attr]
+    assert eng.loads == 1 and eng.seen == []
+    states = [e["state"] for e in logs if e["event"] == "faces.state"]
+    assert states == ["stopped"]  # the load's end never set "running" after it
+    assert w.snapshot()["state"] == "stopped" and not w.available()
+
+
+@pytest.mark.asyncio
+async def test_a_stop_before_the_analysis_cancels_it(tmp_path, monkeypatch):
+    """M1: stop seen before the database read and again before the analysis."""
+    eng = FakeEngine()
+    armed = threading.Event()
+
+    def busy():
+        if armed.is_set():
+            w._stop.set()  # stop() arrives right after the pause check
+        return None
+
+    w = make(eng, busy=busy)
+    a, b, c = jobs(tmp_path, ["a.jpg", "b.jpg", "c.jpg"])
+    w.enqueue([a], P_RECAP)
+    w.start()
+    assert await w.wait_for([a], 5.0)
+    armed.set()
+    with capture_logs() as logs:
+        w.enqueue([b], P_RECAP)
+        assert await until(lambda: w.snapshot()["cancelled"] == 1)
+    assert eng.seen == ["a.jpg"] and not is_fresh(b, eng.model_id)
+    assert logged(logs, "faces.item_cancelled", kind="photo", log_level="info")
+    await w.stop()
+
+    eng2 = FakeEngine()
+    w2 = make(eng2)
+    real_fresh = store.fresh
+
+    def fresh_then_stop(*args):
+        answer = real_fresh(*args)
+        w2._stop.set()  # stop() arrives during the database read
+        return answer
+
+    monkeypatch.setattr(store, "fresh", fresh_then_stop)
+    w2.enqueue([c], P_RECAP)
+    w2.start()
+    assert await until(lambda: w2.snapshot()["cancelled"] == 1)
+    assert eng2.seen == [] and eng2.loads == 1
+    await w2.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_failure_is_forgotten_at_the_idle_unload(tmp_path):
+    """M4: one more try per idle cycle, never sooner."""
+    eng = FakeEngine(raise_on={"boom.jpg"})
+    w = make(eng, idle_unload_s=0.02)
+    (boom,) = jobs(tmp_path, ["boom.jpg"])
+    with capture_logs() as logs:
+        w.enqueue([boom], P_RECAP)
+        w.start()
+        assert await w.wait_for([boom], 5.0)
+        assert await until(lambda: logged(logs, "faces.state", state="idle_unloaded"))
+        w.enqueue([boom], P_RECAP)
+        assert await w.wait_for([boom], 5.0)
+        await w.stop()
+    assert eng.seen == ["boom.jpg", "boom.jpg"] and w.snapshot()["failed"] == 2
+    assert logged(logs, "faces.state", state="idle_unloaded", forgotten=1)
+
+
+@pytest.mark.asyncio
+async def test_a_file_queued_again_during_its_analysis_gets_another_pass(tmp_path):
+    """M5: whatever the priority; the extra pass is cheap when nothing changed."""
+    eng = GatedEngine()
+    w = make(eng)
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    w.enqueue([a], P_RECAP)
+    w.start()
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    assert w.enqueue([a], P_RECAP) == 1  # same priority
+    assert w.enqueue([a], P_BACKGROUND) == 0  # already queued again
+    eng.release.set()
+    assert await w.wait_for([a], 5.0)
+    snap = w.snapshot()
+    assert eng.seen == ["a.jpg"] and (snap["done"], snap["skipped"]) == (1, 1)
+    eng.release.clear()
+    eng.entered.clear()
+    w.enqueue([b], P_RECAP)
+    assert await asyncio.to_thread(eng.entered.wait, 5.0)
+    b.path.write_bytes(b"changed meanwhile")
+    assert w.enqueue([b], P_BACKGROUND) == 1  # worse priority
+    eng.release.set()
+    assert await w.wait_for([b], 5.0)
+    assert eng.seen == ["a.jpg", "b.jpg", "b.jpg"]  # the change is analysed
+    await w.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_broken_cleanup_never_turns_faces_off(tmp_path, monkeypatch):
+    """M6."""
+
+    def broken():
+        raise PermissionError("invented")
+
+    monkeypatch.setattr(fw, "get_app_data_dir", broken)
+    w = make(FakeEngine())
+    j = jobs(tmp_path, ["a.jpg"])
+    with capture_logs() as logs:
+        w.enqueue(j, P_RECAP)
+        w.start()
+        assert await w.wait_for(j, 5.0)
+        await w.stop()
+    assert logged(logs, "faces.tmp_clear_failed", error_type="PermissionError")
+    assert not logged(logs, "faces.unavailable")
+
+
+@pytest.mark.asyncio
+async def test_the_thread_reports_copies_it_could_not_remove(tmp_path, monkeypatch):
+    """M7."""
+    d = get_app_data_dir() / detector.TMP_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "clip-locked.mp4").write_bytes(b"x")
+
+    def refuse(path):
+        raise PermissionError("invented")
+
+    monkeypatch.setattr(fw.os, "unlink", refuse)
+    w = make(FakeEngine())
+    with capture_logs() as logs:
+        w.start()
+        assert await until(
+            lambda: logged(logs, "faces.tmp_cleared", removed=0, failed=1)
+        )
+        await w.stop()
+    monkeypatch.undo()
+    (d / "clip-locked.mp4").unlink()
+
+
+@pytest.mark.asyncio
+async def test_stop_twice_logs_once():
+    """M8."""
+    w = make(FakeEngine())
+    w.start()
+    with capture_logs() as logs:
+        await w.stop()
+        await w.stop()
+    assert len([e for e in logs if e.get("state") == "stopped"]) == 1
+    w._pause("sync")  # a pause decided just before the stop never revives it
+    assert (w.snapshot()["state"], w.snapshot()["paused_reason"]) == ("stopped", None)
+
+
+@pytest.mark.asyncio
+async def test_the_shutdown_flag_empties_the_queue(tmp_path):
+    """M8: a worker ended by the app's shutdown shows nothing pending."""
+    w = FaceWorker(engine_factory=FakeEngine, is_busy=lambda: "sync", poll_s=0.01)
+    bg = jobs(tmp_path, ["bg.jpg"])
+    w.enqueue(bg, P_BACKGROUND)
+    w.start()
+    assert await until(lambda: w.snapshot()["state"] == "paused")
+    shutdown_state.begin_shutdown()
+    await asyncio.to_thread(w.thread.join, 5.0)  # type: ignore[union-attr]
+    snap = w.snapshot()
+    assert (snap["state"], snap["pending"], snap["paused_reason"]) == (
+        "stopped",
+        0,
+        None,
+    )
     await w.stop()
