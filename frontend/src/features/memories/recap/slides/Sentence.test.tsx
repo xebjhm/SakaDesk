@@ -6,7 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
 import i18n from '../../../../i18n';
-import { SENTENCE_SCRIM } from '../../../../design/tokens/recap';
+import { SENTENCE_SCRIM, sentenceColumnScrim } from '../../../../design/tokens/recap';
 import type { RecapPayload, SentenceData } from '../api';
 import { recapCase, slideOf, withSlide } from '../__fixtures__/v7';
 import { GALLERY_VARIANTS } from '../__fixtures__/galleryVariants';
@@ -77,9 +77,9 @@ describe('Sentence: sentence mode', () => {
         expect(her).toHaveClass('font-reading', 'font-semibold', 'text-recap-on-dark', 'text-shadow-recap');
         expect(columns().map((c) => c.textContent).join('')).toBe('ゆき、いつも見つけてくれてありがとう🌟');
         expect(within(her).getByTestId('her-vertical-nickname')).toHaveTextContent('ゆき');
-        // vsplit's own cut and size: two columns at 46.
-        expect(columns()).toHaveLength(2);
-        expect(her).toHaveClass('text-stage-46');
+        // vsplit's own cut and size: two columns, cut at the word start before 見 (rule 3), at 42.
+        expect(columns().map((c) => c.textContent)).toEqual(['ゆき、いつも', '見つけてくれてありがとう🌟']);
+        expect(her).toHaveClass('text-stage-42');
     });
 
     it('names her and the message\'s date under it; narration is never marked as hers', () => {
@@ -90,11 +90,15 @@ describe('Sentence: sentence mode', () => {
         expect(screen.queryByTestId('sentence-count')).toBeNull();
     });
 
-    it('labels a line from a starred message, with a named ★; none when the message is not starred', () => {
+    it('labels a line from a starred message, the ★ decorative beside the words; none when not starred', () => {
         const { unmount } = renderSentence(recapCase('full_final'));
         const label = screen.getByTestId('sentence-starred');
         expect(label).toHaveTextContent('出自你收藏的訊息');
-        expect(within(label).getByRole('img', { name: '收藏' })).toHaveClass('text-semantic-star');
+        // The label carries the word, so the mark is not read a second time.
+        expect(within(label).queryByRole('img')).toBeNull();
+        const star = label.querySelector('svg');
+        expect(star).toHaveAttribute('aria-hidden', 'true');
+        expect(star).toHaveClass('text-semantic-star');
         unmount();
         renderSentence(withSentence({ favorited: false }));
         expect(screen.queryByTestId('sentence-starred')).toBeNull();
@@ -165,7 +169,7 @@ describe('Sentence: copy selection', () => {
         expect(columns().map((c) => c.textContent).join('')).toBe('ゆき、いつも見つけてくれてありがとう🌟');
         unmount();
         renderSentence(recapCase('phrase_fallback'));
-        expect(screen.getByTestId('sentence-count')).toHaveTextContent('She wrote this 36 times this year');
+        expect(screen.getByTestId('sentence-count')).toHaveTextContent('She wrote this line 36 times this year');
         await i18n.changeLanguage('ja');
         expect(screen.getByTestId('sentence-count')).toHaveTextContent('この一年で36回書かれたことば');
         expect(columns().map((c) => c.textContent).join('')).toBe('今日もおつかれさまでした🌙');
@@ -173,13 +177,16 @@ describe('Sentence: copy selection', () => {
 });
 
 describe('Sentence: the hero', () => {
-    it('a landscape hero fills the stage, under the column and foot scrims', () => {
-        renderSentence(recapCase('full_final'));
+    it('a landscape hero fills the stage, under the column scrim and the soft corner; no band at the top', () => {
+        const { container } = renderSentence(recapCase('full_final'));
         expect(screen.getByTestId('sentence-hero')).toHaveAttribute('data-layout', 'landscape');
         expect(screen.getAllByTestId('stage-photo')).toHaveLength(1);
         expect(screen.queryByTestId('sentence-backdrop')).toBeNull();
-        expect(screen.getByTestId('sentence-scrim-column')).toHaveClass('bg-recap-scrim-side');
-        expect(screen.getByTestId('sentence-scrim-foot')).toHaveClass('bg-recap-scrim-bottom', 'h-[400px]', 'inset-x-0');
+        expect(screen.getByTestId('sentence-scrim-corner')).toHaveClass('absolute', 'inset-0', 'bg-recap-scrim-corner');
+        expect(screen.getByTestId('sentence-scrim-corner')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByTestId('sentence-scrim-foot')).toBeNull();
+        // The progress bar's legibility is the player's (a segment edge), not a band over the photo.
+        expect(container.querySelector('.bg-recap-scrim-top')).toBeNull();
     });
 
     it('a portrait hero stands at the left over a blurred, darkened copy of itself', () => {
@@ -192,7 +199,7 @@ describe('Sentence: the hero', () => {
         expect(screen.getByTestId('sentence-portrait')).toHaveClass('mask-recap-fade', 'w-[600px]');
         // The text and its scrims are the same as on a landscape hero.
         expect(screen.getByTestId('sentence-scrim-column')).toBeInTheDocument();
-        expect(screen.getByTestId('sentence-scrim-foot')).toBeInTheDocument();
+        expect(screen.getByTestId('sentence-scrim-corner')).toBeInTheDocument();
     });
 
     it('a hero of unknown size is drawn as a landscape', () => {
@@ -215,12 +222,34 @@ describe('Sentence: the hero', () => {
     });
 });
 
+describe('Sentence: the meta block stays inside its corner', () => {
+    it('is at most metaWidth wide and truncates a longer line with an ellipsis, never wrapping out', () => {
+        const recap = recapCase('full_final');
+        renderSentence({ ...recap, member: { ...recap.member, name: '長'.repeat(40) } });
+        const block = screen.getByTestId('sentence-meta').parentElement!;
+        expect(block).toHaveClass('absolute', 'bottom-[44px]', 'left-[56px]', `w-[${SENTENCE_SCRIM.metaWidth}px]`);
+        expect(screen.getByTestId('sentence-name')).toHaveClass('truncate');
+        expect(screen.getByTestId('sentence-date')).toHaveClass('truncate');
+        expect(screen.getByTestId('sentence-starred-text')).toHaveClass('truncate');
+        renderSentence(recapCase('phrase_fallback'));
+        expect(screen.getByTestId('sentence-count')).toHaveClass('truncate');
+    });
+
+    it('sets the date, label and count one ladder step up (15), the name at 25', () => {
+        renderSentence(recapCase('full_final'));
+        expect(screen.getByTestId('sentence-date')).toHaveClass('text-stage-15');
+        expect(screen.getByTestId('sentence-starred')).toHaveClass('text-stage-15');
+        expect(screen.getByTestId('sentence-name')).toHaveClass('text-stage-25');
+    });
+});
+
 describe('Sentence: the vertical text fits', () => {
     it.each([
         ['v-sentence-cols-1', 1, 'text-stage-46'],
         ['v-sentence-cols-2', 2, 'text-stage-46'],
         ['v-sentence-cols-3', 3, 'text-stage-34'],
-        ['v-sentence-cols-4', 4, 'text-stage-34'],
+        // Cut at the pauses (、) since the review's rules: its widest column is 13, not 14.
+        ['v-sentence-cols-4', 4, 'text-stage-38'],
         ['v-sentence-longest', 5, 'text-stage-30'],
     ] as const)('%s: %i columns at %s, as vsplit cuts them', (name, n, size) => {
         const recap = GALLERY_VARIANTS[name]();
@@ -236,7 +265,10 @@ describe('Sentence: the vertical text fits', () => {
             const { unmount } = renderSentence(recap);
             const { lines, size } = vsplit(slideOf(recap, 'sentence').sentence.text, 'ゆき');
             const { width } = sentenceBlock(lines, size, 'ゆき');
-            expect(screen.getByTestId('sentence-scrim-column').style.width).toBe(`${Math.ceil(width + 84 + SENTENCE_SCRIM.columnFeather)}px`);
+            const scrim = screen.getByTestId('sentence-scrim-column');
+            expect(scrim.style.width).toBe(`${Math.ceil(width + 84 + SENTENCE_SCRIM.columnFeather)}px`);
+            // The eased curve for this text's width (tokens/recap.ts), so its left edge sits at columnEdge.
+            expect(scrim.style.backgroundImage).toBe(sentenceColumnScrim(width + 84));
             unmount();
         }
     });

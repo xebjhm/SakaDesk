@@ -1072,6 +1072,23 @@ only, 8 s for notes; §E).
    (`(?<![0-9A-Za-z])([0-9]{1,2})(?![0-9A-Za-z])`) in a span with `[text-combine-upright:all]`.
    Each line is a block; `%%%` renders as `.nick` (left border variant). Font size → one of the
    `text-recap-vert-*` tokens (24…46 every 2 px, rounded down) or an inline `fontSize` (§D.4).
+   **As built (R2 Task 12 review).** The block above is the reference as first ported; it cut
+   inside words (「今日もおつか / れさま」, 「ありがと / う♡」) because a particle scored inside a
+   hiragana run. `kit/vsplit.ts` keeps its tokens, widths, column count, kinsoku and font-size
+   formula, and changes how a cut is allowed and scored:
+   - *Not allowed* (on top of `ok(i)`): inside a word of `KEEP_TOGETHER` (35 common kana words,
+     longest match first, left to right; it grows only from real cases), or right after an
+     honorific お / ご that begins a word (at the start, or after a kanji, katakana, a pause or a
+     counted particle).
+   - *Reasons*: a pause, 3.5 — after 、。！？!?, after her own space (dropped at the column edge),
+     or after a run of emoji or ♡ ♥ ☆ ★ ♪ (the mark stays above); a word start, 2 — a kanji or
+     katakana after hiragana; a particle, 1.6 — はがをにでともへてしや only right after a kanji,
+     katakana or the nickname. A cut with none of these between two hiragana costs 1.5.
+   - *Balance*: dev is the worse of |cum[i] − want| and |cum[i] − cum[last] − target|, over
+     target (so a cut near its point that leaves the column before it long loses); a cut with a
+     reason may stray .6, any other .45; q = score − 4·dev. The fallback is unchanged.
+   A rule cannot see every word: a hiragana word missing from the list, or a compound, can still
+   be cut.
 3. **Strings.**
    | Key | zh-TW | Condition |
    |---|---|---|
@@ -1099,8 +1116,9 @@ only, 8 s for notes; §E).
      whole number above 0 draws `recap.sentence.timesPlain` `這一年，她一再寫下的一句話` (a phrase
      is said at least five times, `PHRASE_MIN_COUNT`) and logs `data_fallback` `bad_count`.
      `favorited` is the ★ of the line's message (`Line.favorited`), so `你收藏的一句` became
-     `recap.sentence.starred` `出自你收藏的訊息`, its ★ a `Star` in `text-semantic-star` named
-     by `recap.sentence.starLabel`; sentence mode only. `recap.sentence.date` is the reference's
+     `recap.sentence.starred` `出自你收藏的訊息`, its ★ a decorative `Star` in
+     `text-semantic-star` (`aria-hidden`: the label carries the word; there is no `starLabel`);
+     sentence mode only. English count line: "She wrote this line {{count, number}} times this year". `recap.sentence.date` is the reference's
      stamp `{{year}} . {{mm}} . {{dd}}` in zh-TW / zh-CN / yue / ja and the written date in English
      (`August 25, 2026`); a date that does not parse is left out (`bad_date`). No eyebrow, no
      `another` / `anotherPhoto` keys or chips (R4), nothing about `chosen_by_fan`.
@@ -1112,15 +1130,21 @@ only, 8 s for notes; §E).
      line of text, logged once. Her sentence: `vsplit` + `HerVertical` as built, `font-semibold
      text-recap-on-dark text-shadow-recap`, right 84, top 84, `max-h-[650px]` (a column the backend
      cannot serve wraps rather than leave the stage; `sentenceBlock` logs `long_sentence`). The meta
-     at left 56, bottom 44, at most 440 wide: the ★ label (sans 14, meta tracking), the name
-     (serif 25 semibold), then the date (sans 14) or the count line (serif 15), all white.
-   - **Scrims** (the reference's left white text near 2 : 1 on a bright photo). Two, the same in both
-     layouts, each enough alone on a pure white photo (`SENTENCE_SCRIM`, computed in
-     `recapTokens.test.ts`): `bg-recap-scrim-side` on a box from 280 px left of the text to the
-     stage's right edge, so the text's left edge always sits at navy .62 (5.2 : 1) and its right at
-     up to .8, whatever the column count; `bg-recap-scrim-bottom`, a band 400 tall across the foot,
-     .72 at the bottom and .66 up to 200 px (6 : 1 where the name, date and label sit). Plus
-     `bg-recap-scrim-top` 120 tall behind the progress bar.
+     at left 56, bottom 44, 320 wide (`SENTENCE_SCRIM.metaWidth`, the box the corner is known to
+     cover; each line truncates with an ellipsis past it): the ★ label (sans 15, meta tracking), the
+     name (serif 25 semibold), then the date (sans 15) or the count line (serif 15), all white.
+   - **Scrims** (the reference's left white text near 2 : 1 on a bright photo; eased after review,
+     since a plateau meeting a ramp drew bands). Two, the same in both layouts, each an eased curve
+     written as many stops in `tokens/recap.ts` (`SENTENCE_SCRIM`, computed per text line in
+     `recapTokens.test.ts`): the column scrim (`sentenceColumnScrim`, inline) on a box from 320 px
+     left of the text to the stage's right edge, one C¹ curve from 0 to navy .6 at the text's left
+     edge (4.83 : 1 on a pure white photo) and on to .7 at the stage's edge; the corner
+     (`bg-recap-scrim-corner`), an ellipse 820 × 350 from the bottom-left, .7 easing out as
+     `(1 − r⁶)²`, so the label, name and date or count line keep 5.0 / 5.9 / 6.3 : 1 over their whole
+     boxes. No band at the top: the first build's `bg-recap-scrim-top` (navy .46 → 0 over 120 px)
+     gave 3.09 : 1 only at y = 0, less at the bar's height, and was removed; a dark slide's progress
+     segments carry their own 1 px navy edge instead (`shadow-recap-segment-edge`, 4.08 : 1 for a
+     white segment on a white photo).
    - **Motion.** `animate-recap-push` (scale 1.04 → 1, 8 s = `DEFAULT_SLIDE_MS`, on an inner box);
      each column `animate-reveal` from 400 ms, 250 ms apart, first (rightmost) first, through
      `HerVertical`'s `line` hook; the meta 300 ms after the last column. `heldAt` (`style.ts`) holds

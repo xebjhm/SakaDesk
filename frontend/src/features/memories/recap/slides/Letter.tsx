@@ -358,7 +358,7 @@ export const Letter: React.FC<SlideProps<LetterData>> = ({ data, nickname, reduc
         <SlideFrame variant="letter" slideKey="letter">
             {data.mode === 'notes'
                 ? <NotesView data={data} nickname={nickname} calm={calm} paused={paused} />
-                : <LetterView data={data} nickname={nickname} calm={calm} paused={paused} onHold={onHoldForMedia} />}
+                : <LetterView data={data} nickname={nickname} calm={calm} paused={paused} onHold={onHoldForMedia && (() => onHoldForMedia('scroll'))} />}
         </SlideFrame>
     );
 };

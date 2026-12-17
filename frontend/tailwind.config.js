@@ -78,8 +78,7 @@ export default {
                 'recap-day': 'var(--ds-recap-day)',
                 'recap-night': 'var(--ds-recap-night)',
                 'recap-letter': 'var(--ds-recap-letter)',
-                'recap-scrim-side': 'var(--ds-recap-scrim-side)',
-                'recap-scrim-bottom': 'var(--ds-recap-scrim-bottom)',
+                'recap-scrim-corner': 'var(--ds-recap-scrim-corner)',
                 'recap-scrim-top': 'var(--ds-recap-scrim-top)',
                 'recap-hatch': 'var(--ds-recap-hatch)',
                 'recap-mark': 'var(--ds-recap-mark)',
@@ -336,6 +335,8 @@ export default {
                 'recap-print': 'var(--ds-recap-shadow-print)',
                 'recap-ask': 'var(--ds-recap-shadow-ask)',
                 'recap-ring': 'var(--ds-recap-shadow-ring)',
+                // The player's progress segments on a dark slide (not a slide's shadow).
+                'recap-segment-edge': 'var(--ds-recap-shadow-segment-edge)',
             },
             fontSize: {
                 caption: ['var(--ds-font-caption-size)', { lineHeight: 'var(--ds-font-caption-leading)' }],

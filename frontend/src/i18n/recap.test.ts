@@ -62,7 +62,7 @@ const LETTER_KEYS: readonly string[] = [
 ].map((k) => `recap.letter.${k}`);
 /** The sentence slide's meta lines and label (Ref §B.11). */
 const SENTENCE_KEYS: readonly string[] = [
-    'date', 'times', 'timesPlain', 'starred', 'starLabel',
+    'date', 'times', 'timesPlain', 'starred',
 ].map((k) => `recap.sentence.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
@@ -626,6 +626,15 @@ describe('recap strings', () => {
         it('Japanese never calls the member 彼女; English has the plural count', () => {
             for (const dotted of SENTENCE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
             expect(lookup(en, 'recap.sentence.times_other')).toBeTruthy();
+        });
+
+        it('English names the line once, in both plural forms', () => {
+            expect(lookup(en, 'recap.sentence.times')).toBe('She wrote this line {{count, number}} time this year');
+            expect(lookup(en, 'recap.sentence.times_other')).toBe('She wrote this line {{count, number}} times this year');
+        });
+
+        it.each(Object.entries(locales))('%s: the ★ beside the label is decorative, so it has no name', (code, data) => {
+            expect(lookup(data, 'recap.sentence.starLabel'), code).toBeUndefined();
         });
     });
 

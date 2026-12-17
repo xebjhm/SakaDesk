@@ -52,11 +52,12 @@ interface SegmentProps {
 
 /**
  * Track and fill per state (Ref §A.5): on paper the stage ink at .14 / .5 and the current one in
- * the group colour (data state); on a dark slide white at .28 / .75 / full.
+ * the group colour (data state); on a dark slide white at .28 / .75 / full, each segment edged by
+ * a 1 px navy ring (`shadow-recap-segment-edge`) so a white segment reads on a white photo.
  */
 const SEGMENT_TONE = {
-    light: { track: 'bg-recap-ink-faint', done: 'bg-recap-ink-mid', current: 'bg-recap-heat-3' },
-    dark: { track: 'bg-recap-on-dark-soft', done: 'bg-recap-on-dark-strong', current: 'bg-recap-on-dark' },
+    light: { track: 'bg-recap-ink-faint', done: 'bg-recap-ink-mid', current: 'bg-recap-heat-3', edge: '' },
+    dark: { track: 'bg-recap-on-dark-soft', done: 'bg-recap-on-dark-strong', current: 'bg-recap-on-dark', edge: 'shadow-recap-segment-edge' },
 } as const;
 
 /** The bar's gap: 6 design px, never under 3 px (an inline length, since `gap-[…]` is not allowed). */
@@ -77,7 +78,7 @@ const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMoti
     else if (state === 'current') width = reducedMotion ? 1 : counting && armed ? 1 : from;
     const tone = SEGMENT_TONE[dark ? 'dark' : 'light'];
     return (
-        <div data-testid="recap-progress-segment" data-state={state} className={cn('h-[max(2px,calc(3px*var(--recap-scale)))] flex-1 overflow-hidden rounded-xs', tone.track)}>
+        <div data-testid="recap-progress-segment" data-state={state} className={cn('h-[max(2px,calc(3px*var(--recap-scale)))] flex-1 overflow-hidden rounded-xs', tone.track, tone.edge)}>
             <div
                 className={cn('h-full', state === 'done' ? tone.done : tone.current)}
                 style={{

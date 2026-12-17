@@ -1548,11 +1548,10 @@
     },
     "sentence": {
       "date": "{{date, datetime}}",
-      "times": "She wrote this {{count, number}} time this year",
-      "times_other": "She wrote this {{count, number}} times this year",
+      "times": "She wrote this line {{count, number}} time this year",
+      "times_other": "She wrote this line {{count, number}} times this year",
       "timesPlain": "A line she wrote again and again this year",
-      "starred": "From a message you starred",
-      "starLabel": "star"
+      "starred": "From a message you starred"
     }
   },
   "a11y": {
