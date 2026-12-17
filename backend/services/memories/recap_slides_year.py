@@ -18,7 +18,7 @@ import structlog
 
 from backend.services.memories import heart
 from backend.services.memories.people import media_url_of
-from backend.services.memories.recap_photos import Photo, base_score
+from backend.services.memories.recap_photos import Photo, base_score, pick_video
 from backend.services.memories.recap_slides_base import (
     Item,
     Reserved,
@@ -62,18 +62,32 @@ STAR_TEXT_LINES = 3
 def slide_cover(
     inp: SlideInputs, cover: Photo | None, months: Mapping[int, Photo]
 ) -> dict[str, Any]:
-    """§7 cover: the cover photo and a film strip of month-best photos (month order).
+    """§7 cover: the cover photo, the best ★ video and a film strip of month-best photos.
 
-    The ★ video arrives in a later wave (``video`` is ``None``). A cover
-    without a photo is logged as rule ``no_photo``.
+    ``video`` is ``pick_video(inp.videos)`` as ``{media_url, start, end,
+    focus: {x, y}}``, or ``None`` when no video scores at least 0.3; it is
+    logged as ``cover_video`` (rule ``video`` or ``none``). A cover without
+    a photo is logged as rule ``no_photo``. The film is in month order.
     """
     if cover is None:
         select("cover", "no_photo")
     else:
         select("cover", "cover", message_id=cover.key[1])
+    video = pick_video(inp.videos)
+    if video is None:
+        select("cover_video", "none")
+    else:
+        select("cover_video", "video", video.score, video.key[1])
     return {
         "photo": None if cover is None else photo_json(inp, cover),
-        "video": None,
+        "video": None
+        if video is None
+        else {
+            "media_url": media_url_of(inp.service, video.media_file),
+            "start": video.start,
+            "end": video.end,
+            "focus": {"x": video.focus[0], "y": video.focus[1]},
+        },
         "film": [
             {"month": m, "photo": photo_json(inp, months[m])} for m in sorted(months)
         ],

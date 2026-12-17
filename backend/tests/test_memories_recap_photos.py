@@ -501,3 +501,132 @@ def test_raw_mode_uses_its_own_thresholds():
     fav_mid = replace(mid, favorited=True)
     assert rp.base_score(fav_mid) == pytest.approx(rp.quality(mid) - 9 + 3)
     assert rp.pick_pool([hi] * 6 + [mid]) == [hi] * 6
+
+
+# --- Task 5: brightness floor, text overlap, video pick ---------------------
+
+
+def blank(mean: float, std: float) -> FaceInfo:
+    return FaceInfo(
+        0, (0.0, 0.0, 0.0, 0.0), 0.0, False, None, None, luma_mean=mean, luma_std=std
+    )
+
+
+def test_is_dim_rules():
+    assert rp.is_dim(photo(1, D, faces=blank(20.0, 30.0)))  # near-black: a night sky
+    assert rp.is_dim(photo(2, D, faces=blank(128.0, 5.0)))  # near-blank: a plain wall
+    at_floor = blank(rp.LUMA_MEAN_MIN, rp.LUMA_STD_MIN)
+    assert not rp.is_dim(photo(3, D, faces=at_floor))
+    assert not rp.is_dim(photo(4, D))  # no store row: never dim
+
+
+def test_a_dim_photo_is_never_picked_when_another_exists():
+    night = photo(1, D, fav=True, score=400, faces=blank(15.0, 8.0))
+    plain = photo(2, D + timedelta(days=1), score=50, faces=blank(110.0, 40.0))
+    assert rp.pick_cover([night, plain], None) == plain
+    assert rp.pick_hero([night, plain], D) == plain
+    assert rp.month_best([night, plain])[D.month] == plain
+    assert rp.poster_photos([night, plain], None, D) == [plain]
+    assert rp.lit([night]) == [night]  # the only candidate stays
+    assert rp.month_best([night])[D.month] == night
+
+
+def test_dim_her_photos_give_way_to_bright_ones():
+    hers = [
+        photo(i, D, faces=replace(face(her=0.5), luma_mean=10.0, luma_std=5.0))
+        for i in range(6)
+    ]
+    other = photo(9, D, faces=face(her=0.1))
+    assert rp.pick_pool([*hers, other]) == [other]
+    bright = replace(
+        hers[0], faces=replace(hers[0].faces, luma_mean=90.0, luma_std=40.0)
+    )
+    assert rp.pick_pool([bright, *hers[1:], other]) == [bright]
+    assert rp.month_best([*hers, other])[D.month] == other
+
+
+def test_a_photo_without_a_person_loses_to_any_counted_face():
+    toy = photo(1, D, fav=True, score=400, faces=blank(120.0, 45.0))
+    person = photo(2, D, score=0, faces=face(her=None))
+    assert rp.base_score(person) > rp.base_score(toy)
+    assert rp.month_best([toy, person])[D.month] == person
+
+
+def test_text_overlap_takes_the_side_away_from_her_face():
+    left = photo(
+        1,
+        D,
+        w=1600,
+        h=900,
+        faces=replace(face(), main_box=(200.0, 200.0, 200.0, 200.0)),
+    )
+    assert rp.text_overlap(left) == 0.0
+    centre = photo(
+        2,
+        D,
+        w=1600,
+        h=900,
+        faces=replace(face(), main_box=(500.0, 100.0, 600.0, 600.0)),
+    )
+    assert rp.text_overlap(centre) == pytest.approx(0.155, abs=0.002)
+    hers = replace(
+        centre, faces=replace(centre.faces, her_box=(200.0, 200.0, 200.0, 200.0))
+    )
+    assert rp.text_overlap(hers) == 0.0  # her box wins over the main face
+    assert rp.text_overlap(photo(3, D)) == 0.0
+    assert rp.text_overlap(photo(4, D, w=None, h=None, faces=face())) == 0.0
+    # same face size on both: only the overlap tells them apart
+    side = photo(
+        1,
+        D,
+        w=1600,
+        h=900,
+        faces=replace(face(), main_box=(200.0, 200.0, 600.0, 600.0)),
+    )
+    assert rp.text_overlap(side) == 0.0
+    assert rp.pick_hero([centre, side], None).key == (MEMBER, 2)  # higher key on a tie
+    assert rp.pick_hero([centre, side], None, text_overlap=rp.text_overlap).key == (
+        MEMBER,
+        1,
+    )
+
+
+def test_pick_video_needs_the_floor_and_prefers_the_best():
+    def v(i: int, score: float) -> rp.Video:
+        day = D + timedelta(days=i)
+        ts = datetime(day.year, day.month, day.day, 3, tzinfo=timezone.utc)
+        return rp.Video((MEMBER, i), day, ts, f"v{i}.mp4", score, 1.0, 5.0, (0.5, 0.4))
+
+    assert rp.pick_video([]) is None
+    assert rp.pick_video([v(1, 0.29)]) is None
+    assert rp.pick_video([v(1, 0.3), v(2, 0.8)]).key == (MEMBER, 2)
+    assert rp.pick_video([v(1, 0.5), v(2, 0.5)]).key == (MEMBER, 2)  # newer on ties
+    # same score and same ts: the higher key wins, in either input order
+    a = v(1, 0.5)
+    b = replace(a, key=(MEMBER, 7))
+    assert rp.pick_video([a, b]).key == (MEMBER, 7)
+    assert rp.pick_video([b, a]).key == (MEMBER, 7)
+
+
+def test_the_hero_bonus_and_penalty_need_a_photo_that_fills_the_stage():
+    over = replace(
+        face(), main_box=(275.0, 100.0, 600.0, 600.0)
+    )  # both text sides cover part of it
+
+    def score(w: int | None, h: int | None) -> float:
+        p = photo(1, D, w=w, h=h, faces=over)
+        return rp._hero_score(p, D, rp.text_overlap)
+
+    for w, h in ((1100, 1000), (1000, 1000)):
+        p = photo(1, D, w=w, h=h, faces=over)
+        assert rp._fills_stage(p) is False
+        assert score(w, h) == rp.base_score(p) + rp.nearness(p, D)
+    wide = photo(1, D, w=1150, h=1000, faces=over)
+    assert rp._fills_stage(wide) is True
+    assert rp.text_overlap(wide) > 0.0
+    assert score(1150, 1000) == pytest.approx(
+        rp.base_score(wide) + rp.nearness(wide, D) + 1.5 - 10 * rp.text_overlap(wide)
+    )
+    unknown = photo(1, D, w=None, h=None, faces=over)
+    assert rp._fills_stage(unknown) is False
+    assert score(None, None) == rp.base_score(unknown) + rp.nearness(unknown, D)

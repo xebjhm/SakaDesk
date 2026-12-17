@@ -142,9 +142,11 @@ For a photo with counted faces (`m` = the largest, `r` = its share of the image)
 
 When at least six photos are "her", every pick below is made among those; otherwise among all.
 
-- **Hero** (the sentence's photo): max of `base` + (landscape: 1.5 − 10 × the share of her face the text would cover) + nearness to the sentence's date (same day +3, ≤ 3 days +2, ≤ 10 days +1).
+- **Hero** (the sentence's photo): max of `base` + (landscape: wide enough to fill the stage, `w ≥ 1.15 h`: 1.5 − 10 × the share of her face the text would cover) + nearness to the sentence's date (same day +3, ≤ 3 days +2, ≤ 10 days +1).
 - **Cover**: max over the rest of `base` + portrait 1.5 + single face 1 − 2 if taken the same day as the hero.
 - **Month best**: the best `base` of each month ("her" photos first, any photo if a month has none).
+
+**Brightness floor.** With face data, a photo is *dim* when the mean luma of its 320 px detection image is below 40 (near-black) or the standard deviation is below 18 (near-blank), on 0–255. A dim photo is never picked for the hero, the cover, the poster, a month or the letter polaroid while any candidate that is not dim exists. A photo without a counted face scores at least about 10 below any photo with one.
 
 On the 18 previews identity changed 3 of 36 cover / hero picks; it matters more for the 12-month grid and the poster's candidates.
 
@@ -319,7 +321,7 @@ New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}
 - **`voice.night_count`** is `null` below 3 (§7.8). `voice.pick.time` and `voice.longest.time` are the JST time of that voice message (the call card shows the date and time of the call).
 - **`you`.** `form_counts` is aligned with `forms`: how many times she wrote each shown form (occurrences outside quotes, 君 counted as きみ; for the nickname, occurrences of that name form; when no name form was counted, the form is `%%%` and its count is `nickname_count`, so a count is never 0). `nickname_count` counts all messages that use the nickname. A `form` bubble carries the form it illustrates; `ask` and `note` bubbles carry `form: null`. `only_name.n` counts every name-only message; its `text` / `date` are the first one no earlier slide shows, both `null` when every one is shown already (e.g. her first words are the name alone).
 - **`cover.photo`** may be `null` (no photo in the period). In phrase mode the `Sentence` has `date`, `message_id` and `member_path` `null` (and `favorited` false).
-- **Photo.** `w` / `h` may be `null` (the file could not be read); `face` and `is_her` are `null` until the faces wave.
+- **Photo.** `w` / `h` may be `null` (the file could not be read); `face` is her box (else the largest counted face) in fractions of the picture as it is displayed (EXIF orientation applied), `null` without a counted face or a known size. `is_her` is `null` without a counted face or a known identity. `cover.video` is the best ★ video with a §6.4 score ≥ 0.3: `start` / `end` in seconds of the clip, `focus` the mean face centre in fractions of the frame. Otherwise `null`.
 - **`letter`.** `text` is shortened (middle paragraphs replaced with （中略）) only when the letter has more than three paragraphs, so it may still exceed the fit limit and the slide must cope. `highlights` are `[start, end)` offsets in **UTF-16 code units** into `text` as served (with the `%%%` placeholder, before any substitution), sorted by `start`, non-overlapping. `chars` is the number of characters of the **whole** letter as she typed it, even when `text` is shortened: no NFKC expansion, whitespace (spaces, full-width spaces, tabs, line breaks) and the placeholders `%%%` / `％％％` not counted, so it does not depend on the fan's nickname; the `letter` pin's `chars` is the same number.
 - **Pins.** `{date, kind, quote}` plus the optional field of the kind: `top_day` has `n` (her messages that day) and the day's best line as `quote`; `birthday` and `thousandth` have the day's best line as `quote`; `latest` has `time` and her clipped text (lines joined with a space) as `quote`; `letter` has `chars` and `quote: null`; `quiet` and `first` have `quote: null`. A quote is also `null` when the day has no best line or the line is already shown on an earlier slide (§5.4).
 
