@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { dlen } from './text';
 import { ATTACHED, KEEP_TOGETHER, uprightDigits, VERTICAL_SIZES, verticalSize, vsplit } from './vsplit';
-import { SENTENCE_INSET, sentenceBlock } from '../../recapCopy';
-import { STAGE_W } from '../../useStageScale';
+import { sentenceBlock } from '../../recapCopy';
+import { SENTENCE_INSET, STAGE_W } from './stage';
 import { TEXT_SIDES } from './textSide';
 
 const SKIN = /^[\u{1F3FB}-\u{1F3FF}]/u;

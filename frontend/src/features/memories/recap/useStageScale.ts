@@ -1,8 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
-
-/** The recap stage's design grid: slides are laid out in these px and scaled as a whole. */
-export const STAGE_W = 1280;
-export const STAGE_H = 800;
+import { STAGE_H, STAGE_W } from './slides/kit/stage';
 
 /**
  * The scale that fits the 1280 × 800 grid into the box in `ref`: `min(W / 1280, H / 800)`,

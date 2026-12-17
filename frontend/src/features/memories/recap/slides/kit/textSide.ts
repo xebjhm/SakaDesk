@@ -18,7 +18,7 @@
  * Pure; the poster (R4) may import it.
  */
 import type { RecapPhoto } from '../../api';
-import { STAGE_H, STAGE_W } from '../../useStageScale';
+import { STAGE_H, STAGE_W } from './stage';
 import { isLandscape } from './objpos';
 
 export type TextSide = 'right' | 'left';
