@@ -111,7 +111,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the eleven recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 7
+RULES_VERSION = 8
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -438,7 +438,6 @@ def _build_sync(
 
 
 def _member_quiet_days(
-    service_data_dir: Path,
     subs: ri.Subscriptions,
     summary: mi.MemberSummary,
     tagged: list[Item],
@@ -491,7 +490,7 @@ async def _quiet_days_locked(
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s)
         ok, found = await asyncio.to_thread(
-            _member_quiet_days, service_data_dir, subs, s, tagged, year, now
+            _member_quiet_days, subs, s, tagged, year, now
         )
         eligible += ok
         if found is not None:
