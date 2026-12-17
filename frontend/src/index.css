@@ -139,6 +139,7 @@
   .shadow-sheet,
   .shadow-card,
   .shadow-pill,
+  .shadow-accent-glow,
   [role="dialog"]:not([data-surface="dark"] *),
   [role="menu"],
   [role="listbox"] {
