@@ -1,0 +1,189 @@
+"""The year recap's period and the days the fan was not subscribed (spec section 4).
+
+Pure date arithmetic on plain data: no I/O, no model, no randomness. A day
+without a message is either the member's own silence or a day the fan was not
+subscribed; three rules tell them apart, applied in this order and each date
+counted once under the first rule that claimed it:
+
+1. *recorded*: message-less days between one recorded streak's ``seen_to`` and
+   the next streak's ``start``;
+2. *evidence*: the message-less run ending the day before a known streak start
+   inside the period, when a message exists earlier in the period;
+3. *inferred*: a message-less run of at least ``INFER_MIN_RUN`` days that her
+   own rhythm cannot explain (``n * r * (1 - r) ** L < INFER_P``).
+
+All dates are the recap's JST calendar dates; the caller converts.
+"""
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+ENDED_AFTER_DAYS = 21
+LEADING_GAP_DAYS = 21
+INFER_MIN_RUN = 7
+INFER_P = 0.01
+_QUIET_MEMBERS = 3
+
+_ONE_DAY = timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class Streak:
+    """One sighting range of a streak start (``subscriptions.json`` ``streaks``)."""
+
+    start: date
+    seen_from: date
+    seen_to: date
+
+
+@dataclass(frozen=True)
+class Period:
+    """The member-year's period; ``off`` are the not-subscribed days."""
+
+    start: date
+    end: date
+    ended: bool
+    off: frozenset[date]
+    off_by_rule: dict[str, int]
+    days_subscribed: int
+    days_with_messages: int
+    messages: int
+
+
+def _dates(first: date, last: date) -> list[date]:
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+def _runs(span: list[date], message_dates: AbstractSet[date]) -> list[list[date]]:
+    """Maximal runs of message-less dates in ``span`` (chronological).
+
+    ``span`` ends on a message date (the period end), so no run is left open.
+    """
+    runs: list[list[date]] = []
+    cur: list[date] = []
+    for d in span:
+        if d in message_dates:
+            if cur:
+                runs.append(cur)
+                cur = []
+        else:
+            cur.append(d)
+    return runs
+
+
+def build_period(
+    year: int,
+    today: date,
+    message_days: Mapping[date, int],
+    *,
+    subscription_start: date | None,
+    streaks: Sequence[Streak] = (),
+    known_starts: Sequence[date] = (),
+) -> Period | None:
+    """Return the period of ``year`` and its not-subscribed days.
+
+    ``message_days`` holds the non-promo messages per date (any year; only
+    dates of ``year`` up to ``min(today, Dec 31)`` count). ``known_starts`` are
+    streak starts known without sighting ranges (e.g. the archived
+    ``earliest_start``); the starts of ``streaks`` are used the same way.
+    Returns ``None`` when no counted date has a message.
+    """
+    jan_1 = date(year, 1, 1)
+    limit = min(today, date(year, 12, 31))
+    counts = {d: c for d, c in message_days.items() if jan_1 <= d <= limit and c > 0}
+    if not counts:
+        return None
+    first, end = min(counts), max(counts)
+
+    if subscription_start is None or subscription_start > end:
+        start = jan_1
+    else:
+        start = max(jan_1, subscription_start)
+    if first < start or (first - start).days > LEADING_GAP_DAYS:
+        start = first
+
+    span = _dates(start, end)
+    message_dates = frozenset(counts)
+    runs = _runs(span, message_dates)
+
+    claimed: dict[str, set[date]] = {
+        "recorded": set(),
+        "evidence": set(),
+        "inferred": set(),
+    }
+    taken: set[date] = set()
+
+    def claim(rule: str, dates: Sequence[date]) -> None:
+        fresh = [d for d in dates if d not in taken]
+        claimed[rule].update(fresh)
+        taken.update(fresh)
+
+    # 1. recorded
+    ordered = sorted(streaks, key=lambda s: s.start)
+    for a, b in zip(ordered, ordered[1:]):
+        claim(
+            "recorded",
+            [
+                d
+                for d in _dates(start, end)
+                if a.seen_to < d < b.start and d not in message_dates
+            ],
+        )
+
+    # 2. evidence
+    for s in sorted({s.start for s in streaks} | set(known_starts)):
+        if not start < s <= end:
+            continue
+        if not any(d < s for d in message_dates):
+            continue
+        run: list[date] = []
+        d = s - _ONE_DAY
+        while d >= start and d not in message_dates:
+            run.append(d)
+            d -= _ONE_DAY
+        claim("evidence", run)
+
+    # 3. inferred
+    long_runs = [r for r in runs if len(r) >= INFER_MIN_RUN]
+    n = len(span) - sum(len(r) for r in long_runs)
+    rate = len(message_dates) / max(n, 1)
+    for r in long_runs:
+        if all(d in taken for d in r):
+            continue
+        if n * rate * (1 - rate) ** len(r) < INFER_P:
+            claim("inferred", r)
+
+    off = frozenset(taken)
+    return Period(
+        start=start,
+        end=end,
+        ended=(today - end).days > ENDED_AFTER_DAYS,
+        off=off,
+        off_by_rule={rule: len(dates) for rule, dates in claimed.items()},
+        days_subscribed=len(span) - len(off),
+        days_with_messages=len(message_dates),
+        messages=sum(counts.values()),
+    )
+
+
+def missing_days(period: Period, message_days: Mapping[date, int]) -> list[date]:
+    """Message-less, subscribed dates inside the period (her own silence)."""
+    return [
+        d
+        for d in _dates(period.start, period.end)
+        if message_days.get(d, 0) <= 0 and d not in period.off
+    ]
+
+
+def collective_quiet_days(
+    per_member: Mapping[str, AbstractSet[date]], eligible: int
+) -> set[date]:
+    """Dates present for at least ``min(3, eligible)`` members; empty when none eligible."""
+    if eligible < 1:
+        return set()
+    threshold = min(_QUIET_MEMBERS, eligible)
+    tally = Counter(d for dates in per_member.values() for d in dates)
+    return {d for d, n in tally.items() if n >= threshold}
