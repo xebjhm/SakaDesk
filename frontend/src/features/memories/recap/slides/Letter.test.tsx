@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -120,10 +120,16 @@ describe('Letter: letter mode', () => {
         renderLetter(withLetter({ text: 'あい\n\n%%%へ\nうえ', highlights: [] }));
         const lines = screen.getAllByTestId('letter-line');
         expect(lines.map((l) => l.textContent)).toEqual(['あい', '', 'ゆきへ', 'うえ']);
-        for (const line of lines) expect(line).toHaveClass('[orphans:2]', '[widows:2]', 'text-pretty');
+        // Strict Japanese line breaking: no line starts with a small kana, ー or closing punctuation.
+        for (const line of lines) expect(line).toHaveClass('[orphans:2]', '[widows:2]', 'text-pretty', '[line-break:strict]');
         // An empty served line keeps one line's height.
         expect(lines[1].querySelector('br')).not.toBeNull();
         expect(screen.getByTestId('letter-text').textContent).not.toContain('\n');
+    });
+
+    it('draws no empty block for line breaks at the very end of her text', () => {
+        renderLetter(withLetter({ text: 'あい\nうえ\n\n', highlights: [] }));
+        expect(screen.getAllByTestId('letter-line').map((l) => l.textContent)).toEqual(['あい', 'うえ']);
     });
 
     it('draws a highlight over a line break as one mark per line, in order', () => {
@@ -135,8 +141,14 @@ describe('Letter: letter mode', () => {
 
     it('sets a mark that directly follows another a little apart, so two phrases read as two', () => {
         renderLetter(withLetter({ text: 'あいうえお', highlights: [[0, 2], [2, 4]] }));
-        expect(marks()[0]).not.toHaveClass('ml-0.5');
-        expect(marks()[1]).toHaveClass('ml-0.5');
+        // The gap is a spacer before the second mark, never on the mark (a wrapped mark would
+        // repeat it on each of its lines under box-decoration-clone).
+        for (const m of marks()) expect(m).not.toHaveClass('ml-0.5');
+        const gaps = screen.getAllByTestId('letter-mark-gap');
+        expect(gaps).toHaveLength(1);
+        expect(gaps[0]).toHaveAttribute('aria-hidden', 'true');
+        expect(gaps[0]).toHaveClass('inline-block', 'w-0.5');
+        expect(gaps[0].nextElementSibling).toBe(marks()[1]);
     });
 
     it('sits a fitted letter on a sheet its own size, centred in the sheet\'s area; a scrolling one fills it', () => {
@@ -146,14 +158,14 @@ describe('Letter: letter mode', () => {
         expect(paper).toHaveClass('max-h-full', 'py-9');
         expect(paper).not.toHaveClass('h-full');
         unmount();
-        renderLetter(withLetter({ text: 'あ'.repeat(1378), highlights: [] }));
+        renderLetter(withLetter({ text: 'あ'.repeat(1351), highlights: [] }));
         expect(sheet().firstElementChild).toHaveClass('h-full');
     });
 
     it('asks the player to hold once the reader scrolls the letter, not on focus; still or not', () => {
         for (const still of [false, true]) {
             const onHold = vi.fn();
-            const { unmount } = renderLetter(withLetter({ text: 'あ'.repeat(1378), highlights: [] }), { onHold, still });
+            const { unmount } = renderLetter(withLetter({ text: 'あ'.repeat(1351), highlights: [] }), { onHold, still });
             const region = screen.getByRole('region', { name: '她的信，可捲動閱讀' });
             act(() => { region.focus(); });
             expect(onHold).not.toHaveBeenCalled();
@@ -204,7 +216,7 @@ describe('Letter: letter mode', () => {
     });
 
     it.each([
-        [651, 1, 16], [726, 1, 15], [840, 1, 14], [1032, 2, 15], [1175, 2, 14], [1377, 2, 13],
+        [651, 1, 16], [726, 1, 15], [840, 1, 14], [1008, 2, 15], [1150, 2, 14], [1350, 2, 13],
     ] as const)('sets %i widths as fitLetter says: %s column(s) at %i', (n, columns, size) => {
         renderLetter(withLetter({ text: 'あ'.repeat(n), highlights: [] }));
         expect(sheet()).toHaveAttribute('data-columns', String(columns));
@@ -230,7 +242,7 @@ describe('Letter: letter mode', () => {
     });
 
     it('scrolls a letter too long for two columns: one column at 14, a named, focusable region with a hint below', () => {
-        renderLetter(withLetter({ text: 'あ'.repeat(1378), highlights: [] }));
+        renderLetter(withLetter({ text: 'あ'.repeat(1351), highlights: [] }));
         expect(sheet()).toHaveAttribute('data-columns', 'scroll');
         expect(sheet()).toHaveClass('left-[520px]', 'right-[170px]');
         const region = screen.getByRole('region', { name: '她的信，可捲動閱讀' });
@@ -307,12 +319,14 @@ describe('Letter: notes mode', () => {
         expect(notes).toHaveLength(2);
         expect(notes[0]).toHaveClass('self-start', '-rotate-[1.2deg]');
         expect(notes[1]).toHaveClass('self-end', 'rotate-1');
-        const words = within(notes[0]).getByTestId('memory-text');
+        // In date order, earliest first (served in score order: 6/15, then 4/15).
+        expect(within(notes[0]).getByTestId('letter-note-date').textContent).toBe('4 月 15 日');
+        expect(within(notes[1]).getByTestId('letter-note-date').textContent).toBe('6 月 15 日');
+        const words = within(notes[1]).getByTestId('memory-text');
         expect(words).toHaveAttribute('lang', 'ja');
+        expect(words).toHaveClass('[line-break:strict]');
         expect(words).toHaveTextContent('ゆきの言葉にいつも救われてるよ🕊️');
         expect(words.querySelector('.underline')).toHaveTextContent('ゆき');
-        expect(within(notes[0]).getByTestId('letter-note-date').textContent).toBe('6 月 15 日');
-        expect(within(notes[1]).getByTestId('letter-note-date').textContent).toBe('4 月 15 日');
         expect(vi.mocked(clientLog)).not.toHaveBeenCalled();
     });
 
@@ -353,7 +367,72 @@ describe('Letter: notes mode', () => {
         await i18n.changeLanguage('en');
         renderLetter(recapCase('notes_mode'));
         expect(screen.getByRole('heading').textContent).toBe('A few short lines, written to you.');
-        expect(within(screen.getAllByTestId('letter-note')[0]).getByTestId('letter-note-date').textContent).toBe('June 15');
-        expect(within(screen.getAllByTestId('letter-note')[0]).getByTestId('memory-text')).toHaveTextContent('ゆきの言葉にいつも救われてるよ🕊️');
+        expect(within(screen.getAllByTestId('letter-note')[1]).getByTestId('letter-note-date').textContent).toBe('June 15');
+        expect(within(screen.getAllByTestId('letter-note')[1]).getByTestId('memory-text')).toHaveTextContent('ゆきの言葉にいつも救われてるよ🕊️');
+    });
+});
+
+describe('Letter: the measured safety net (fonts an estimate cannot know)', () => {
+    /** Mocks the paper's two heights by its outcome (`data-columns` / `data-size` on the sheet). */
+    function mockHeights(overflows: (columns: string, size: string) => boolean) {
+        const sheetOf = (el: HTMLElement) => el.closest('[data-testid="letter-sheet"]') as HTMLElement | null;
+        const isPaper = (el: HTMLElement) => el.dataset.testid === 'letter-paper';
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+            return isPaper(this) ? 600 : 0;
+        });
+        vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+            if (!isPaper(this)) return 0;
+            const sheet = sheetOf(this)!;
+            return overflows(sheet.dataset.columns!, sheet.dataset.size!) ? 640 : 600.5;
+        });
+    }
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    const fitted = () => withLetter({ text: 'あ'.repeat(651), highlights: [] });
+
+    it('keeps the estimated outcome when the text fits its box', () => {
+        mockHeights(() => false);
+        renderLetter(fitted());
+        expect(sheet()).toHaveAttribute('data-columns', '1');
+        expect(sheet()).toHaveAttribute('data-size', '16');
+        expect(fallbackReasons()).toEqual([]);
+    });
+
+    it('takes the next outcome of the ladder when the text overflows once, with one breadcrumb', () => {
+        mockHeights((columns, size) => columns === '1' && size === '16');
+        renderLetter(fitted());
+        expect(sheet()).toHaveAttribute('data-columns', '1');
+        expect(sheet()).toHaveAttribute('data-size', '15');
+        expect(screen.getByTestId('letter-text')).toHaveClass('text-stage-15');
+        expect(fallbackReasons()).toEqual(['fit_overflow']);
+    });
+
+    it('ends on the scrolling letter when every fitted outcome overflows; nothing is cut', () => {
+        mockHeights(() => true);
+        renderLetter(fitted());
+        expect(sheet()).toHaveAttribute('data-columns', 'scroll');
+        expect(screen.getByRole('region', { name: '她的信，可捲動閱讀' })).toBeInTheDocument();
+        expect(fallbackReasons()).toEqual(['fit_overflow']);
+    });
+
+    it('changes nothing without a layout (both heights 0, as in the test DOM)', () => {
+        renderLetter(fitted());
+        expect(sheet()).toHaveAttribute('data-size', '16');
+        expect(fallbackReasons()).toEqual([]);
+    });
+
+    it('checks again once the fonts have loaded', async () => {
+        let loaded!: () => void;
+        const ready = new Promise<void>((r) => { loaded = r; });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+        let wide = false;
+        mockHeights((columns, size) => wide && columns === '1' && size === '16');
+        renderLetter(fitted());
+        expect(sheet()).toHaveAttribute('data-size', '16');
+        wide = true;
+        await act(async () => { loaded(); await ready; });
+        expect(sheet()).toHaveAttribute('data-size', '15');
+        expect(fallbackReasons()).toEqual(['fit_overflow']);
+        delete (document as unknown as { fonts?: unknown }).fonts;
     });
 });

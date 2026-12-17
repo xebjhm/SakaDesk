@@ -373,11 +373,19 @@ describe('gallery variants', () => {
             expect(fitLetter(`${text}🌸`, NICK), name).toEqual({ columns: nextColumns, size: nextSize });
         }
         expect(fitLetter(data('v-letter-scroll').text, NICK)).toEqual({ columns: 'scroll', size: 14 });
-        // The column-break case: two columns at 15 with served lines longer than one visual line
-        // (24 characters a line at 15 in a 360 px column), the line that straddled the break.
+        // The column-break case: two columns at 15 (24 columns a line in a 360 px column). The
+        // two-line served line takes estimated lines 21-22 of 41, where an even split breaks; the
+        // three-line one (49-72 columns) sits in the second paragraph.
         const broken = data('v-letter-column-break').text;
         expect(fitLetter(broken, NICK)).toEqual({ columns: 2, size: 15 });
-        expect(broken.split('\n').some((line) => line.startsWith('来月はね') && dlen(line, NICK) > 24)).toBe(true);
+        const est = (line: string) => (line === '' ? 1 : Math.ceil(dlen(line, NICK) / 24));
+        const lines = broken.split('\n');
+        const two = lines.findIndex((line) => est(line) === 2);
+        expect(lines.slice(0, two).reduce((n, line) => n + est(line), 0)).toBe(20);
+        const total = lines.reduce((n, line) => n + est(line), 0);
+        expect(total).toBe(41);
+        expect(lines.some((line) => est(line) === 3)).toBe(true);
+        expect(broken).not.toBe(data('v-letter-two-15').text);
         expect(fitLetter(data('v-letter-fullest').text, NICK)).toEqual({ columns: 2, size: 13 });
         for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-letter-') && !n.startsWith('v-letter-notes'))) {
             const d = data(name);

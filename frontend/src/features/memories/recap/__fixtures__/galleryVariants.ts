@@ -436,6 +436,16 @@ function letterPhoto(shape: 'portrait' | 'landscape'): LetterMode['photo'] {
     return { ...photo, w: shape === 'landscape' ? 40 : 30, h: shape === 'landscape' ? 30 : 40 };
 }
 
+/** Short lines of hers, each one visual line at 15 in a two-column sheet (at most 24 columns). */
+const SHORT_LINES = ['今年もありがとう。', '夏はたくさん笑ったね🌻', '秋は本を読んでいたよ📚', '冬は温かい飲み物を☕', 'また会いに来てね。'];
+/** `n` short lines, cycling. */
+const shortLines = (n: number) => Array.from({ length: n }, (_, i) => SHORT_LINES[i % SHORT_LINES.length]);
+/** 20 short lines, a two-line line (35 columns), then a paragraph of a three-line line (64) and 15 short ones. */
+export const COLUMN_BREAK_LETTER = [
+    [...shortLines(20), LETTER_LINES[8]].join('\n'),
+    [LETTER_LINES[2] + LETTER_LINES[4], ...shortLines(15)].join('\n'),
+].join('\n\n');
+
 /** A short letter for the mark variants: nine of the lines in three paragraphs (one that wraps at 16). */
 const SHORT_LETTER = letterText([0, 1, 2, 8, 4, 5, 9, 10, 11].map((i) => LETTER_LINES[i]));
 
@@ -725,9 +735,13 @@ export const GALLERY_VARIANTS = {
     'v-letter-two-15': () => letterFit({ columns: 2, size: 15 }),
     'v-letter-two-14': () => letterFit({ columns: 2, size: 14 }),
     'v-letter-two-13': () => letterFit({ columns: 2, size: 13 }),
-    // The two-column letter whose column break fell inside one of her lines (「…あるか / も。」
-    // opened the right column): her lines are blocks now, kept two lines a side at the break.
-    'v-letter-column-break': () => letterFit({ columns: 2, size: 15 }),
+    // Two columns at 15 with a two-line served line where an even split puts the column break
+    // (estimated lines 21-22 of 41) and a three-line one in the second paragraph: each must stay
+    // whole (orphans / widows 2), never one visual line of it on either side.
+    'v-letter-column-break': () => {
+        const text = COLUMN_BREAK_LETTER;
+        return letter(text, { highlights: [spanOf(text, LETTER_LINES[8])] });
+    },
     'v-letter-scroll': () => {
         const text = `${letterAt({ columns: 2, size: 13 })}\n${LETTER_LINES.slice(2, 8).join('\n')}`;
         return letter(text, { highlights: [spanOf(text, LETTER_LINES[9])] });

@@ -922,21 +922,29 @@ only, 8 s for notes; §E).
      3.6 : 1). `她不寫長信` is not guaranteed (notes mode also follows when long
      messages scored under the bar or were lists / Q&A), so the notes title is
      `<c>這幾句短短的話，</c><c>是對你說的。</c>` (every note, outside quotes, holds the fan's name
-     slot or a kana second-person word, `ADDR_YOU_PLAIN`; a bare 君 alone does not make a note), at 30. The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
+     slot or a kana second-person word, `ADDR_YOU_PLAIN`; a bare 君 alone does not make a note), at 30; the notes are drawn in date order, earliest first (served in score order; nothing
+     ranks them). The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
      的信。</c>` with the served `chars` (the whole letter, nickname and spaces not counted);
      `titlePlain` without a number when `chars` is not a whole number above 0 (`bad_chars`).
      The date is a large numeral with small units (`recap.letter.date`, `<small>`), the polaroid
      caption the photo's own month (`recap.letter.polaroid`). （中略） is muted, never marked, and
      read as `recap.letter.elided`.
    - **Layout.** Sizes are the `fitLetter` ladder (`text-stage-16/15/14` one column, `15/14/13` two
-     columns); a letter past two columns at 13 **scrolls** in one column at 14. A fitted sheet is its
+     columns); a letter past two columns at 13 **scrolls** in one column at 14. Two columns hold
+     `2 × rows − 4` estimated lines, not §2's `− 3`: a block keeps two lines on either side of the
+     column break, so balanced columns can stand a line taller than an even split. Line breaks at
+     the very end are neither counted nor drawn. After layout (and again once the fonts have
+     loaded) a fitted letter measured taller than its paper takes the next outcome of the ladder,
+     down to the scrolling letter, and logs `data_fallback` `fit_overflow` once; nothing is cut. A fitted sheet is its
      text's size (equal padding, at least 160 high) centred vertically in the sheet's area (top 58
      to bottom 36); a scrolling one takes the whole area with a chevron while more follows. Each
      served line (between two `\n`) is its own block (`letterLines`), `orphans: 2; widows: 2`
-     and `text-pretty`, so a column break never leaves one visual line of her line on either side;
+     `text-pretty` and `line-break: strict` (no line starts with a small kana, ー or closing
+     punctuation; the notes too), so a column break never leaves one visual line of her line on either side;
      an empty served line is a block of one line's height. A highlight over a line break is one
      mark per line. The highlight is `bg-recap-mark` drawn with `box-decoration-clone` so each
-     visual line gets its band; a mark directly after another stands `ml-0.5` apart; the nickname
+     visual line gets its band; a mark directly after another stands 2 px apart (a spacer before it, so a
+     wrapped mark is not indented on its next line); the nickname
      never splits.
    - **Scrolling letter** (the second focus exception): `role="region"` named
      `recap.letter.scrollLabel`, `tabIndex 0`, `pointer-events-auto`, visible focus ring. The wheel

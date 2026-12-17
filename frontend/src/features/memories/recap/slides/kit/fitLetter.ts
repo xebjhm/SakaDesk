@@ -17,11 +17,14 @@ export type LetterFit =
     | { columns: 2; size: 15 | 14 | 13 }
     | { columns: 'scroll'; size: 14 };
 
-/** Estimated lines of `text` at `fs` px in a column `width` px wide (an empty line counts 1). */
+/**
+ * Estimated lines of `text` at `fs` px in a column `width` px wide (an empty line counts 1). Line
+ * breaks at the very end are not counted: the slide draws no empty block there (`letterLines`).
+ */
 function estLines(text: string, nickname: string, fs: number, width: number): number {
     const cpl = Math.max(8, Math.floor(width / fs));
     let n = 0;
-    for (const line of text.split('\n')) n += line === '' ? 1 : Math.ceil(dlen(line, nickname) / cpl);
+    for (const line of text.replace(/\n+$/, '').split('\n')) n += line === '' ? 1 : Math.ceil(dlen(line, nickname) / cpl);
     return n;
 }
 
@@ -36,7 +39,25 @@ export function fitLetter(text: string, nickname: string): LetterFit {
         if (estLines(text, nickname, size, ONE_COLUMN_W) <= rows(size) - 1) return { columns: 1, size };
     }
     for (const size of [15, 14, 13] as const) {
-        if (estLines(text, nickname, size, TWO_COLUMN_W) <= 2 * rows(size) - 3) return { columns: 2, size };
+        // 2 x rows - 4: each served line is a block that keeps two lines on either side of the
+        // column break (orphans / widows 2), so the balanced columns can stand one line taller
+        // than an even split; one line more than that is the slack below.
+        if (estLines(text, nickname, size, TWO_COLUMN_W) <= 2 * rows(size) - 4) return { columns: 2, size };
     }
     return { columns: 'scroll', size: 14 };
+}
+
+/** Every outcome, from the most room per character to the least: the order `fitLetter` tries. */
+export const LETTER_LADDER: readonly LetterFit[] = [
+    { columns: 1, size: 16 }, { columns: 1, size: 15 }, { columns: 1, size: 14 },
+    { columns: 2, size: 15 }, { columns: 2, size: 14 }, { columns: 2, size: 13 }, { columns: 'scroll', size: 14 },
+];
+
+/**
+ * The outcome after `fit` on the ladder, for a fitted letter measured taller than its box (the
+ * slide's safety net for fonts the estimate cannot know); the scrolling letter is the last.
+ */
+export function nextLetterFit(fit: LetterFit): LetterFit {
+    const at = LETTER_LADDER.findIndex((f) => f.columns === fit.columns && f.size === fit.size);
+    return LETTER_LADDER[Math.min(LETTER_LADDER.length - 1, at + 1)];
 }

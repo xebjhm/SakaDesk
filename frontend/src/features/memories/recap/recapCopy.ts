@@ -979,11 +979,16 @@ export function letterPhotoMonth(date: string, t: TFunction): string | null {
 export const MAX_NOTES = 3;
 const MIN_NOTES = 2;
 
-/** The notes in served order, at most three; more are capped (`bad_notes`), fewer than two drawn as served (`few_notes`). */
+/** The notes in date order (earliest first), at most three of those served; more are capped (`bad_notes`), fewer than two drawn as served (`few_notes`). */
 export function letterNotes(data: Extract<LetterData, { mode: 'notes' }>): { notes: Extract<LetterData, { mode: 'notes' }>['notes']; fallback: string | null } {
     const served = Array.isArray(data.notes) ? data.notes : [];
     const fallback = served.length > MAX_NOTES ? 'bad_notes' : served.length < MIN_NOTES ? 'few_notes' : null;
-    return { notes: served.slice(0, MAX_NOTES), fallback };
+    // Date order, earliest first: they are served in score order, and nothing on the slide ranks
+    // them. Stable, so notes of one day keep their served order.
+    const notes = served.slice(0, MAX_NOTES).map((note, i) => ({ note, i }))
+        .sort((a, b) => String(a.note.date).localeCompare(String(b.note.date)) || a.i - b.i)
+        .map(({ note }) => note);
+    return { notes, fallback };
 }
 
 // ---------------------------------------------------------------------------------------------

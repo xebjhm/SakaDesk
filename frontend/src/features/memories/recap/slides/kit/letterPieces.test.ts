@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { recapCase, slideOf } from '../../__fixtures__/v7';
 import { ELIDED, letterLines, letterPieces, type LetterPiece } from './letterPieces';
 
@@ -107,6 +107,18 @@ describe('letterPieces', () => {
     });
 });
 
+describe('letterPieces without Intl.Segmenter', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('still never cuts a surrogate pair (the older guard), though it cannot see a cluster', () => {
+        vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined });
+        expect(letterPieces('あ👍い', [[0, 2]]).fallbacks).toEqual(['highlight_split']);
+        expect(letterPieces('あ👍い', [[0, 3]]).fallbacks).toEqual([]);
+        // VS16 is one code unit: without the segmenter a cut before it is not seen.
+        expect(letterPieces('あ\u2764\uFE0Fい', [[0, 2]]).fallbacks).toEqual([]);
+    });
+});
+
 describe('letterLines', () => {
     it('cuts the pieces at each served line break: one block per line, an empty line kept', () => {
         const { pieces } = letterPieces('あい\n\nうえ\nお', [[1, 5]]);
@@ -128,5 +140,10 @@ describe('letterLines', () => {
             [{ kind: 'text', text: 'あ' }], [], [{ kind: 'elided', text: '（中略）' }], [], [{ kind: 'text', text: 'い' }],
         ]);
         expect(letterLines([])).toEqual([]);
+    });
+
+    it('draws no empty block for line breaks at the very end of the text', () => {
+        expect(letterLines(letterPieces('あ\nい\n', []).pieces)).toEqual([[{ kind: 'text', text: 'あ' }], [{ kind: 'text', text: 'い' }]]);
+        expect(letterLines(letterPieces('あ\n\n\n', [[0, 2]]).pieces)).toEqual([[{ kind: 'mark', text: 'あ' }]]);
     });
 });
