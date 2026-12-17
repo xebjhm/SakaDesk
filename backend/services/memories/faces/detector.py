@@ -1,7 +1,8 @@
 """Face detection and embedding for the recap's photo picks (spec §6.1, §6.4).
 
 The only module that imports OpenCV, and only in :meth:`OpenCVEngine.load`
-(through ``_import_cv2``). Importing this module costs nothing, and a
+(through ``_import_cv2``). Importing this module loads numpy and Pillow but
+not OpenCV (callers that must run without numpy import it lazily), and a
 missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
 
 - **Models** are created from bytes in memory, never from a path: OpenCV on

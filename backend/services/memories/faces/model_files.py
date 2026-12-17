@@ -7,8 +7,9 @@ validated with). The Windows build bundles the two files, by name, as
 ``models`` (``tooling/build_windows.spec``); ``tooling/windows/build_windows.py``
 checks their hashes in the built app. The detector calls :func:`problem` before
 loading, so a missing or damaged file makes faces ``unavailable`` instead
-of failing later. Standard library only: the fetch script, the build script
-and the PyInstaller spec load this file by path.
+of failing later. Standard library only: the build script and the
+PyInstaller spec load this file by path; the fetch script imports it as a
+package (``backend.services.memories.faces.model_files``).
 """
 
 from __future__ import annotations
