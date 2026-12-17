@@ -221,6 +221,8 @@ describe('DesignPage recap slide gallery (dev only)', () => {
         expect(section.querySelector('a[data-recap-shot="standard-first_words"]')).not.toBeNull();
         // A case with no slides has no row.
         expect(section.querySelector('a[data-case="tier_none"]')).toBeNull();
+        // The named variants follow the fixture cases.
+        expect(section.querySelector('[data-gallery-case="v-cover-no-photo"][data-variant="true"]')).not.toBeNull();
         expect(document.querySelector('[data-testid="recap-gallery-layer"]')).toBeNull();
     });
 

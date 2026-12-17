@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
  * Photographs recap 2.0 slides from the dev-only gallery (`SlideGallery.tsx`), so a slide author
- * can look at a slide for every fixture case that has it. The list comes from the gallery's index
+ * can look at a slide for every fixture case (and named variant) that has it. The list comes from the gallery's index
  * on the design page (`?view=design`, `#recap-gallery`); each slide is shot from its own page.
  *
  * It starts nothing itself: run the dev server first (`npm run dev -- --port 5173 --strictPort`).
  *
  *   npm run shoot:recap -- [--base http://localhost:5173] [--case <case>] [--slide <key>]
- *                          [--viewport <W>x<H>] [--stage fit]
+ *                          [--viewport <W>x<H>] [--stage fit] [--lang <code>]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
  * through RecapStage filling a window of --viewport (default 1280x800), the whole window is saved,
- * and the name gains `@<W>x<H>`; a non-default --viewport alone also adds it. When nothing matches
+ * and the name gains `@<W>x<H>`; a non-default --viewport alone also adds it. --lang (zh-TW, the
+ * reference's language, by default; en, ja, zh-CN, yue) is passed as `&lang=` to every page, and a
+ * language other than the default adds `.<lang>` before `.png`. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
@@ -26,10 +28,13 @@ import { chromium } from '@playwright/test';
 const DEFAULT_BASE = 'http://localhost:5173';
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 const TIMEOUT_MS = 60_000;
+/** The UI languages (`SUPPORTED_LANGUAGES`); the default is the reference's own. */
+export const LANGS = ['zh-TW', 'en', 'ja', 'zh-CN', 'yue'];
+const DEFAULT_LANG = 'zh-TW';
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
-    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false };
+    const opts = { base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
         const value = () => {
@@ -49,6 +54,10 @@ export function parseArgs(argv) {
             const v = value();
             if (v !== 'fit') throw new Error('--stage takes only "fit"');
             opts.fit = true;
+        } else if (arg === '--lang') {
+            const v = value();
+            if (!LANGS.includes(v)) throw new Error(`--lang is one of ${LANGS.join(', ')}`);
+            opts.lang = v;
         } else throw new Error(`unknown option ${arg}`);
     }
     return opts;
@@ -56,16 +65,22 @@ export function parseArgs(argv) {
 
 /** The single-slide page of the gallery. */
 export function shotUrl(opts, recapCase, key) {
-    const q = new URLSearchParams({ view: 'design', recap: recapCase, slide: key });
+    const q = new URLSearchParams({ view: 'design', lang: opts.lang, recap: recapCase, slide: key });
     if (opts.fit) q.set('stage', 'fit');
     return `${opts.base}/?${q}`;
 }
 
-/** `<case>-<key>.png`, or `<case>-<key>@<W>x<H>.png` when fitted or at another viewport. */
+/** The design page holding the index, in the shot's language. */
+export function indexUrl(opts) {
+    return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang })}`;
+}
+
+/** `<case>-<key>[@<W>x<H>][.<lang>].png`: the size when fitted or at another viewport, the language when not the default. */
 export function shotName(opts, recapCase, key) {
     const { width, height } = opts.viewport;
     const sized = opts.fit || width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
-    return `${recapCase}-${key}${sized ? `@${width}x${height}` : ''}.png`;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    return `${recapCase}-${key}${sized ? `@${width}x${height}` : ''}${lang}.png`;
 }
 
 /** Wait until web fonts and every picture on the page are loaded, so the shot is final. */
@@ -89,7 +104,7 @@ async function main() {
         page.setDefaultTimeout(TIMEOUT_MS);
 
         // The index lists every (case, slide) the registry renders, as links.
-        await page.goto(`${opts.base}/?view=design`, { waitUntil: 'domcontentloaded' });
+        await page.goto(indexUrl(opts), { waitUntil: 'domcontentloaded' });
         const gallery = page.locator('#recap-gallery');
         await gallery.waitFor({ state: 'attached' });
         const listed = await page.$$eval('#recap-gallery a[data-recap-shot]', (els) => els.map((el) => ({

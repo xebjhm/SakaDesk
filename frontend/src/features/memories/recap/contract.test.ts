@@ -20,6 +20,7 @@ import type {
 } from './api';
 import { hasRecap } from './api';
 import { SLIDE_KEYS } from './slideRegistry';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
 
 type Check = (value: unknown, path: string, errors: string[]) => void;
 /** One check per key of `T`. */
@@ -252,6 +253,11 @@ const slidesOf = <K extends RecapSlideKey>(key: K) =>
 describe('backend recap payloads (v7) match the frontend types', () => {
     it.each(recaps)('member recap %s', (name, value) => {
         expect(validate(payload, value, name)).toEqual([]);
+    });
+
+    // The gallery's named variants (dev only) must stay payloads the backend could serve.
+    it.each(GALLERY_VARIANT_NAMES)('gallery variant %s', (name) => {
+        expect(validate(payload, GALLERY_VARIANTS[name](), name)).toEqual([]);
     });
 
     it('members overview', () => {

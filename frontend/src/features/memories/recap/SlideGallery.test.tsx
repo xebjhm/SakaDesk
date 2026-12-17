@@ -6,6 +6,7 @@ import type { CoverData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
+import { GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
 import { SlideGallery, SlideGalleryPage } from './SlideGallery';
 
@@ -36,9 +37,10 @@ describe('SlideGallery (the design page index)', () => {
 
     it('lists a row per case with slides and a link per registered slide, drawing no stage', () => {
         render(<SlideGallery registry={REGISTRY} />);
-        const rows = [...document.querySelectorAll('[data-gallery-case]')].map((r) => r.getAttribute('data-gallery-case'));
+        // The fixture cases' rows (the variants follow; see below).
+        const rows = [...document.querySelectorAll('[data-gallery-case]:not([data-variant])')].map((r) => r.getAttribute('data-gallery-case'));
         expect(rows).toEqual(casesWith('cover'));
-        const links = [...document.querySelectorAll<HTMLAnchorElement>('a[data-recap-shot]')];
+        const links = [...document.querySelectorAll<HTMLAnchorElement>('a[data-recap-shot]')].filter((a) => !a.getAttribute('data-case')?.startsWith('v-'));
         const want = [
             ...casesWith('cover').map((c) => `${c}-cover`),
             ...casesWith('months').map((c) => `${c}-months`),
@@ -52,6 +54,31 @@ describe('SlideGallery (the design page index)', () => {
         expect(document.querySelector('[data-gallery-case="standard"]')).toHaveTextContent('2 slides');
         expect(screen.queryByTestId('recap-gallery-layer')).toBeNull();
         expect(screen.queryByTestId('photo-cover')).toBeNull();
+    });
+});
+
+describe('SlideGallery variants', () => {
+    it('lists the named variants after every fixture case, marked as variants', () => {
+        render(<SlideGallery registry={REGISTRY} />);
+        const rows = [...document.querySelectorAll('[data-gallery-case]')];
+        const names = rows.map((r) => r.getAttribute('data-gallery-case'));
+        const firstVariant = rows.findIndex((r) => r.getAttribute('data-variant') === 'true');
+        expect(firstVariant).toBeGreaterThan(0);
+        expect(names.slice(0, firstVariant).every((n) => (RECAP_CASES as string[]).includes(n ?? ''))).toBe(true);
+        expect(names.slice(firstVariant)).toEqual(GALLERY_VARIANT_NAMES);
+        expect(rows[firstVariant]).toHaveTextContent('variant');
+        expect(document.querySelector('a[data-recap-shot="v-cover-no-photo-cover"]')).toHaveAttribute('href', '?view=design&recap=v-cover-no-photo&slide=cover');
+    });
+
+    it('draws a variant like a fixture case, with the stand-in pictures', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'v-cover-film-one', slide: 'cover', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-single')).toHaveAttribute('data-recap-shot', 'v-cover-film-one-cover');
+        expect(screen.getByTestId('photo-cover').querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+    });
+
+    it('shows the missing state for an unknown variant', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'v-nope', slide: 'cover', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('v-nope / cover');
     });
 });
 

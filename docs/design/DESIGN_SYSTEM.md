@@ -1297,7 +1297,9 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   as generated pictures; `&recap=<case>&slide=<key>` shows one alone on the bare layer,
   `&stage=fit` through `RecapStage` filling the window. `npm run shoot:recap`
   (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
-  `frontend/.recap-shots/`.
+  `frontend/.recap-shots/` (`--lang`, zh-TW by default). Named variants
+  (`recap/__fixtures__/galleryVariants.ts`, `v-…`) follow the fixture cases in the index: one per
+  thin or boundary state a slide's reference section names, synthetic text only.
 
 ### The group rail and the profile card
 

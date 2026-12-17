@@ -832,6 +832,7 @@
     "recapGalleryEmpty": "暫時未登記任何回顧投影片。",
     "recapGalleryCase": "{{count}} 張",
     "recapGalleryMissingCase": "呢個案例冇已登記嘅投影片：{{recapCase}}",
+    "recapGalleryVariant": "變體",
     "recapGalleryMissing": "圖庫入面冇呢個案例或者投影片：{{recapCase}} / {{slide}}"
   },
   "letters": {
