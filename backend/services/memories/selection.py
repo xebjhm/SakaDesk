@@ -43,11 +43,9 @@ BURST_MIN = 3
 CAPTION_WINDOW = timedelta(minutes=3)
 MEDIA_TYPES = frozenset({"picture", "video"})
 # Year recap unlock month-days (spec 9.3), JST: the current year's recap opens
-# on Dec 1 and its Christmas stub on Dec 25. ``recap.phase_flags`` and
-# ``notify_rules.recap_occasions`` read these; the frontend's
-# ``recap/availability`` mirrors them.
+# on Dec 1. ``notify_rules.recap_occasions`` reads it; the frontend's
+# ``recap/availability`` mirrors it.
 RECAP_OPEN_MD = (12, 1)
-RECAP_CHRISTMAS_MD = (12, 25)
 # Subscription welcome (see :func:`welcome_ids`): the opening = the first
 # ``WELCOME_FIRST_N`` messages from an anchor, or those within
 # ``WELCOME_WINDOW`` of it. The subscription-day anchor must fall within

@@ -410,26 +410,12 @@ async def test_recap_open_sends_when_the_year_has_one(h, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_christmas_waits_for_the_stub_then_sends(h, monkeypatch):
+async def test_nothing_is_sent_on_dec_25(h, monkeypatch):
     h.settings["memories_notify_on_this_day"] = False
     stub_recap_years(monkeypatch, [2026])
-    ready = {"v": False}
-
-    async def christmas_ready(service, sdir, *, now):
-        return ready["v"]
-
-    monkeypatch.setattr(nc, "christmas_ready", christmas_ready)
-    s = h.make()
     h.clock.move(jst(2026, 12, 25, 12))
-    await s.tick()
-    assert h.sent == [] and rows() == {}  # no ledger row: ask again
-    ready["v"] = True
-    h.clock.move(jst(2026, 12, 25, 19))
-    await s.tick()
-    assert [(p.subject, p.occasion) for p in h.sent] == [("christmas", "2026")]
-    h.clock.move(jst(2026, 12, 26, 12))
-    await s.tick()
-    assert len(h.sent) == 1
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
 
 
 # --- at-most-once ----------------------------------------------------------------------------
@@ -1464,7 +1450,7 @@ def test_where_without_a_traceback_is_unknown():
     assert ns._where(RuntimeError("x")) == "unknown"
 
 
-# --- wave fixes: selected groups, shared listing, Christmas cache --------------------------
+# --- wave fixes: selected groups, shared listing --------------------------
 
 SAKURA = "sakurazaka46"
 SAKURA_NAME = "櫻坂46"
@@ -1605,31 +1591,6 @@ async def test_members_are_listed_once_per_tick(two_groups, monkeypatch):
     await two_groups.make(services=(HINATA, SAKURA)).tick()
     assert kinds(two_groups.sent) == ["birthday", "on_this_day"]
     assert sorted(calls) == sorted([HINATA_NAME, SAKURA_NAME])
-
-
-@pytest.mark.asyncio
-async def test_no_christmas_stub_is_cached_for_ten_minutes(h, monkeypatch):
-    h.settings["memories_notify_on_this_day"] = False
-    stub_recap_years(monkeypatch, [2026])
-    calls: list[datetime] = []
-    ready = {"v": False}
-
-    async def christmas_ready(service, sdir, *, now):
-        calls.append(now)
-        return ready["v"]
-
-    monkeypatch.setattr(nc, "christmas_ready", christmas_ready)
-    s = h.make()
-    h.clock.move(jst(2026, 12, 25, 12))
-    await s.tick()
-    h.clock.move(jst(2026, 12, 25, 12, 9, 59))
-    await s.tick()  # within the cache: the recaps are not rebuilt
-    assert len(calls) == 1 and h.sent == [] and rows() == {}
-    ready["v"] = True
-    h.clock.move(jst(2026, 12, 25, 12, 10))
-    await s.tick()
-    assert len(calls) == 2
-    assert [(p.subject, p.occasion) for p in h.sent] == [("christmas", "2026")]
 
 
 @pytest.mark.asyncio

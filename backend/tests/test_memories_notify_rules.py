@@ -411,8 +411,8 @@ def test_recap_open_only_on_dec_1() -> None:
     assert _recap_on(date(2026, 12, 2)) == []
 
 
-def test_recap_christmas_only_on_dec_25() -> None:
-    assert _recap_on(date(2026, 12, 25)) == [("christmas", "2026", 2026)]
+def test_no_recap_occasion_on_dec_25() -> None:
+    assert _recap_on(date(2026, 12, 25)) == []
     assert _recap_on(date(2026, 12, 24)) == []
     assert _recap_on(date(2026, 12, 26)) == []
     assert _recap_on(date(2026, 12, 31)) == []
@@ -428,8 +428,6 @@ def test_recap_windows() -> None:
     open_ = nr.recap_occasions("s", date(2026, 12, 1), SLOT)[0]
     assert open_.window == nr.day_window(date(2026, 12, 1), SLOT)
     assert open_.day == date(2026, 12, 1)
-    xmas = nr.recap_occasions("s", date(2026, 12, 25), SLOT)[0]
-    assert xmas.window == nr.day_window(date(2026, 12, 25), SLOT)
     ready = nr.recap_occasions("s", date(2027, 1, 20), SLOT)[0]
     assert ready.kind == "recap"
     assert ready.day == date(2027, 1, 1)

@@ -33,12 +33,6 @@ Contract with the scheduler (M4 Task 5):
   ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``.
   The scheduler records one ledger row per skipped occasion (outcome
   ``skipped``), so the next tick neither rebuilds nor re-logs it.
-- **Christmas waits for the stub.** The 12/25 ``christmas`` occasion is
-  eligible only while :func:`christmas_ready` is true (some member's recap
-  shows her Christmas stub at check time). Before that :func:`recap_plan`
-  returns ``None`` and the scheduler writes **no** ledger row, so a stub that
-  appears in the evening still sends the toast later that JST day. After
-  the window closes the occasion is simply never produced again.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty``.
 - **Card baselines advance after the claim.** :func:`card_plans` never
@@ -57,7 +51,7 @@ key): ``memories_notify_skip`` with ``kind``, ``service``, ``reason`` and
 ``member_id`` where relevant, once per build. Reasons emitted here:
 ``unavailable`` (unknown service, or a person no longer listed),
 ``graduated``, ``subscription_ended``, ``no_recap``, ``no_facts``,
-``seeded`` and, at debug level, ``christmas_pending``. The scheduler logs
+``seeded``. The scheduler logs
 the rest (``empty``, ``already_done``, ...) and ``memories_card_check``
 from the counts :func:`card_plans` returns.
 """
@@ -81,7 +75,6 @@ from backend.services.memories import index as mi
 from backend.services.memories.cards import earned_keys
 from backend.services.memories.notify_rules import (
     Occasion,
-    jst_today,
     new_foil_keys,
     notifiable_foil,
 )
@@ -491,43 +484,18 @@ async def anniversary_plans(
 # --- recap ---------------------------------------------------------------------------
 
 
-async def christmas_ready(service: str, sdir: Path, *, now: datetime) -> bool:
-    """True when some member's recap of ``now``'s JST year shows her Christmas
-    stub as of ``now`` (``recap.has_christmas_stub`` over
-    ``recap.build_member_recap``, the recap's own s09 rule; cached by the
-    recap). Before 12/25 the stub is sealed, so this is false. The scheduler
-    may call it every tick of the 12/25 window."""
-    year = jst_today(now).year
-    for person in await mi.list_members(sdir):
-        payload = await recap.build_member_recap(service, sdir, person, year, now=now)
-        if recap.has_christmas_stub(payload):
-            return True
-    return False
-
-
 async def recap_plan(
     ctx: Context, service: str, sdir: Path, occasion: Occasion
 ) -> MemoryToastPlan | Skipped | None:
-    """The recap toast (``open`` / ``christmas`` / ``ready``).
+    """The recap toast (``open`` / ``ready``).
 
     :class:`Skipped` (``no_recap``) when that year has no recap
-    (``recap.recap_years``). ``None`` for ``christmas`` while
-    :func:`christmas_ready` is false: not yet, so the scheduler records
-    nothing and asks again next tick.
+    (``recap.recap_years``).
     """
     year = occasion.number
     if year is None or year not in await recap.recap_years(sdir, now=ctx.now):
         return _skipped(service, occasion, "no_recap")
     which = occasion.subject
-    if which == "christmas" and not await christmas_ready(service, sdir, now=ctx.now):
-        logger.debug(
-            "memories_notify_skip",
-            kind="recap",
-            service=service,
-            reason="christmas_pending",
-            member_id=None,
-        )
-        return None
     return MemoryToastPlan(
         kind="recap",
         service=service,
@@ -678,7 +646,6 @@ __all__ = [
     "anniversary_plans",
     "birthday_plans",
     "card_plans",
-    "christmas_ready",
     "load_context",
     "on_this_day_plan",
     "plural",

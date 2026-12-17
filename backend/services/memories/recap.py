@@ -98,6 +98,7 @@ logger = structlog.get_logger(__name__)
 
 # "3": S08 echo keywords match NFKC text (then_now.keywords_in).
 RECAP_VERSION = "6"
+_CHRISTMAS_MD = (12, 25)  # removed with the 1.0 slides in the payload v7 change
 
 SLIDE_KEYS = (
     "s01_first",
@@ -162,7 +163,7 @@ Key = tuple[str, int]  # (member_dir, message id)
 def phase_flags(year: int, now: datetime) -> tuple[str, bool]:
     """``(phase, christmas_open)`` of the ``year`` recap at ``now`` (aware)."""
     final = now >= datetime(year + 1, 1, 1, tzinfo=JST)
-    xmas = final or now >= datetime(year, *sel.RECAP_CHRISTMAS_MD, tzinfo=JST)
+    xmas = final or now >= datetime(year, *_CHRISTMAS_MD, tzinfo=JST)
     return ("final" if final else "partial"), xmas
 
 
