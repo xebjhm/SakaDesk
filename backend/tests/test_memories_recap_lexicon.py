@@ -159,3 +159,11 @@ def test_the_gift_name_slot_needs_the_same_end() -> None:
     assert rl.G_STRONG.search("きみにだけ見せるね")
     assert rl.G_STRONG.search("君にだけ見せるね")
     assert not rl.G_STRONG.search("好きみたいにだけ")
+
+
+def test_a_gift_caption_takes_a_bare_kanji_you_only_with_its_guard() -> None:
+    # Invented lines: 君 inside a name (山田君) is not the fan.
+    assert not rl.G_STRONG.search("山田君にだけ見せるね")
+    assert not rl.G_MED.search("山田君に送るね")
+    assert rl.G_STRONG.search("君にだけ見せるね")
+    assert rl.G_STRONG.search("きみにだけ見せるね")

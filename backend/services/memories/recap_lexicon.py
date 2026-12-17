@@ -153,9 +153,10 @@ ADDR_YOU_PLAIN: re.Pattern[str] = re.compile(r"%%%|あなた|" + _KIMI)
 GIFT_GIVE: re.Pattern[str] = re.compile(
     r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
 )
-# The fan in a gift caption: her name slot, あなた or 君 with an optional
-# suffix, or きみ with its end (a きみ before さん / ちゃん / くん is a name).
-_N = r"(?:(?:%%%|あなた|君)(?:さん|ちゃん|くん)?|" + _KIMI + ")"
+# The fan in a gift caption: her name slot or あなた with an optional suffix,
+# きみ with its end (a きみ before さん / ちゃん / くん is a name), or 君 with
+# its guard (never inside a name: 山田君 is not the fan).
+_N = r"(?:(?:%%%|あなた)(?:さん|ちゃん|くん)?|" + _KIMI + "|" + _KUN + ")"
 _MID = r"[^。！？!?\n]"
 G_STRONG: re.Pattern[str] = re.compile(
     rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"
