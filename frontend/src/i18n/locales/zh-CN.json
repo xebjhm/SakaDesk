@@ -1332,7 +1332,7 @@
       "greetMorningOnly": "这一年，她对你说了 {{count}} 天“<ja>{{ohayo}}</ja>”。",
       "greetNightOnly": "这一年，她对你说了 {{count}} 天“<ja>{{oyasumi}}</ja>”。",
       "mataAshita": "有 {{count}} 个晚上，她说了“<ja>{{phrase}}</ja>”。",
-      "noPhrase": "她没有固定的口头禅，每天说的话都不太一样。",
+      "noPhrase": "这一年，她没有挂在嘴边的口头禅。",
       "phraseCount": "× {{count}} 次"
     },
     "yearMap": {

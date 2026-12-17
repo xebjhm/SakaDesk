@@ -189,7 +189,7 @@ describe('HerDay', () => {
     it('says she has no set catchphrase when no phrase and no greeting line is served', () => {
         day('pronoun_notes');
         expect(screen.queryAllByTestId('day-phrase')).toHaveLength(0);
-        expect(screen.getByTestId('day-no-phrase').textContent).toBe('她沒有固定的口頭禪，每天說的話都不太一樣。');
+        expect(screen.getByTestId('day-no-phrase').textContent).toBe('這一年，她沒有掛在嘴邊的口頭禪。');
     });
 
     it('draws no catchphrase line under a greeting or また明日 line', () => {
