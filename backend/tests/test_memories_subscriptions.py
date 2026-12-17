@@ -604,3 +604,38 @@ async def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     assert list((tmp_path / "memories").iterdir()) == []
     [crumb] = [e for e in logs if e["event"] == "subscription_starts_write_failed"]
     assert crumb["error_type"] == "OSError"
+
+
+# --- an undecodable file is a corrupt file ------------------------------------------
+
+UNDECODABLE = b"\xff\xfe"
+
+
+def test_readers_read_an_undecodable_file_as_empty(tmp_path, fresh_guard):
+    path = _subs_path(tmp_path)
+    path.parent.mkdir()
+    path.write_bytes(UNDECODABLE)
+    with capture_logs() as logs:
+        assert load_streaks(tmp_path) == {}
+        assert load_subscription_starts(tmp_path) == {}
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
+    assert crumb["action"] == "read_as_empty"
+    assert crumb["error_type"] == "UnicodeDecodeError"
+    assert path.read_bytes() == UNDECODABLE  # readers never move it
+
+
+@pytest.mark.asyncio
+async def test_writer_moves_an_undecodable_file_aside(tmp_path, fresh_guard):
+    path = _subs_path(tmp_path)
+    path.parent.mkdir()
+    path.write_bytes(UNDECODABLE)
+    with capture_logs() as logs:
+        n = await archive_subscription_starts(
+            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+        )
+    assert n == 1
+    assert path.with_name("subscriptions.corrupt.json").read_bytes() == UNDECODABLE
+    assert load_subscription_starts(tmp_path) == {"3": "2025-03-01"}
+    [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
+    assert crumb["action"] == "moved_aside"
+    assert crumb["error_type"] == "UnicodeDecodeError"
