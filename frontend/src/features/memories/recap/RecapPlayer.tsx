@@ -3,11 +3,11 @@ import { Pause, Play, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Atmosphere, IconButton } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
-import { logRecapPlay } from '../memoriesLog';
+import { logRecapPlay, type RecapHoldReason } from '../memoriesLog';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { RecapStage } from './RecapStage';
-import { SLIDE_REGISTRY, entryOf, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 
 /** `start`: a gate's own ▶. */
 type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
@@ -100,7 +100,7 @@ export interface RecapPlayerProps {
     onClose: () => void;
     /** The last slide finished (called once); the entry returns to the member list. */
     onEnd?: () => void;
-    /** Test seam / later tasks: the slide renderers. */
+    /** The slide renderers (default {@link SLIDE_REGISTRY}; the opening and tests pass their own). */
     registry?: SlideRegistry;
     /** Play these slides instead of `recap.slides` (the multi-member opening). */
     slides?: readonly PlayerSlide[];
@@ -109,19 +109,20 @@ export interface RecapPlayerProps {
 }
 
 /**
- * A slide shown at its final frame: every animation inside it starts far in the past, so a reveal
- * or a fall has already finished (`!important` beats the slides' inline stagger delays) and a
- * looping ambience just runs on from some phase. Its play state still follows `paused`.
+ * A slide shown at its final frame: every entrance inside it starts far in the past, so a reveal
+ * or a fall has already finished (`!important` beats the slides' inline stagger delays). A looping
+ * ambience (an element marked `data-ambience`, such as the voice slide's rings) is spared, so it
+ * keeps its own staggered delay and two rings never fall into step. Play state follows `paused`.
  */
-export const STILL_CLASS = '[&_*]:![animation-delay:-1000s]';
+export const STILL_CLASS = '[&_*:not([data-ambience])]:![animation-delay:-1000s]';
 
 /**
  * The year recap story player: the landscape `RecapStage` centred in the pane on the context's
- * orbs, progress segments over the stage (app chrome that follows the scale), → / click right for the next slide, ← / click
- * left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
+ * orbs, progress segments over the stage (app chrome that follows the scale), → / click right
+ * for the next slide, ← / click left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
  * duration (`slideDurationMs`). A gate slide (the cover) waits for its ▶, Space or → and has no
- * timer, progress bar or step zones. A slide that calls `onHoldForMedia` stops its timer and
- * moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
+ * timer, progress bar or step zones; it is handed the show's time (`showMs`) for its length
+ * hint. A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
  * playback that ends while paused advances only on resume. The player takes focus when it
  * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
  * it too, with its own `slides` and `registry`.
@@ -135,6 +136,8 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     const slides = useMemo(() => source.filter((s) => registry[s.key]), [source, registry]);
     // The slides that have a progress segment: every one but a gate. Index into `slides`.
     const segmented = useMemo(() => slides.flatMap((s, i) => (registry[s.key]?.gate ? [] : [i])), [slides, registry]);
+    // The show's time on screen, as this player plays it: what the gate's length hint reads.
+    const showMs = useMemo(() => showDurationMs(slides, registry), [slides, registry]);
     const [index, setIndex] = useState(0);
     const [paused, setPaused] = useState(false);
     const [ended, setEnded] = useState(false);
@@ -290,11 +293,14 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         go(1, 'start');
     }, [go, visit]);
 
-    const onHoldForMedia = useCallback(() => {
+    const onHoldForMedia = useCallback((reason?: RecapHoldReason) => {
         if (visitRef.current !== visit || holdingRef.current === index) return;
         holdingRef.current = index;
         setHolding(index);
-        logRecapPlay('media_hold', { index, key: slides[index]?.key, member_id: memberId });
+        // A slide may hand the callback straight to an event handler (its argument is then the
+        // event), so only a known code is logged.
+        const why: RecapHoldReason = reason === 'scroll' ? 'scroll' : 'media';
+        logRecapPlay('media_hold', { index, key: slides[index]?.key, reason: why, member_id: memberId });
     }, [index, slides, memberId, visit]);
 
     // A paused story never moves: playback that ends while paused (a clip error, or a slide with
@@ -407,6 +413,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                             paused={paused}
                             still={isStill}
                             onStart={gate ? onStart : undefined}
+                            showMs={gate ? showMs : undefined}
                             onHoldForMedia={gate ? undefined : onHoldForMedia}
                             onMediaEnd={gate ? undefined : onMediaEnd}
                         />

@@ -18,7 +18,7 @@ import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
-import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
+import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
 import { SlideClockAt } from './slides/kit/useSlideClock';
 
@@ -31,6 +31,8 @@ interface SlideOnLayerProps {
     recap: RecapPayload;
     slide: RecapSlide;
     entry: SlideEntry<PlayerSlide['data']>;
+    /** The registry the gallery draws from: a gate is handed the show's time through it, as the player does. */
+    registry: SlideRegistry;
     serviceId: string;
     /** The fan's nickname drawn for the placeholder (a variant may name its own). */
     nickname: string;
@@ -45,9 +47,11 @@ interface SlideOnLayerProps {
  * with `atMs`, playing (not `still`) with its own clock held at that time (`SlideClockAt`); with
  * `call`, the voice slide's call held at that state (`SlideCallAt`), drawn without sound.
  */
-const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, nickname, atMs = null, call = null }) => {
+const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, registry, serviceId, nickname, atMs = null, call = null }) => {
     const Slide = entry.component;
-    const callbacks = entry.gate ? { onStart: noop } : { onHoldForMedia: noop, onMediaEnd: noop };
+    const callbacks = entry.gate
+        ? { onStart: noop, showMs: showDurationMs(recap.slides, registry) }
+        : { onHoldForMedia: noop, onMediaEnd: noop };
     return (
         <SlideClockAt.Provider value={atMs}>
             <SlideCallAt.Provider value={call}>
@@ -169,7 +173,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
                     <figure key={slide.key} data-case={query.recapCase} data-key={slide.key} className="flex flex-col gap-2">
                         <figcaption className="text-caption text-muted">{`${query.recapCase} · ${slide.key}`}</figcaption>
                         <div data-testid="recap-gallery-layer" className="relative h-[800px] w-[1280px] shrink-0 overflow-hidden rounded-xl bg-memories-paper shadow-sheet">
-                            <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} />
+                            <SlideOnLayer recap={recap} slide={slide} entry={entry} registry={registry} serviceId={serviceId} nickname={nickname} />
                         </div>
                     </figure>
                 ))}
@@ -179,7 +183,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
 
     const { slide, entry } = picked[0];
     const shot = `${query.recapCase}-${slide.key}`;
-    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} atMs={query.atMs ?? null} call={query.call ?? null} />;
+    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} registry={registry} serviceId={serviceId} nickname={nickname} atMs={query.atMs ?? null} call={query.call ?? null} />;
     if (query.fit) {
         return (
             <div data-testid="recap-gallery-single" data-recap-shot={shot} className="h-screen w-screen overflow-hidden bg-memories-paper">

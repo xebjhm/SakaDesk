@@ -10,6 +10,14 @@ export interface ShootOptions {
     at: number | null;
     /** The voice call held at a state (`--call`: playing, paused, ended, failed), or null. */
     call: string | null;
+    /** Shoot with `prefers-reduced-motion: reduce` emulated (`--reduced-motion`; `.rm` in the name). */
+    reducedMotion: boolean;
+}
+/** The browser page's options (Playwright `newPage`). */
+export interface PageOptions {
+    viewport: { width: number; height: number };
+    deviceScaleFactor: number;
+    reducedMotion: 'reduce' | 'no-preference';
 }
 export const LANGS: string[];
 export const CALLS: string[];
@@ -17,3 +25,4 @@ export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;
 export function shotName(opts: ShootOptions, recapCase: string, key: string): string;
+export function pageOptions(opts: ShootOptions): PageOptions;

@@ -1,6 +1,6 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { indexUrl, parseArgs, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
+import { indexUrl, pageOptions, parseArgs, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
     it('shoots in zh-TW by default and passes the language to every page', () => {
@@ -38,6 +38,20 @@ describe('shoot-recap-gallery', () => {
         expect(shotName(call, 'full_final', 'voice')).toBe('full_final-voice-call-playing.png');
         expect(shotName(parseArgs(['--call', 'failed', '--lang', 'en']), 'full_final', 'voice')).toBe('full_final-voice-call-failed.en.png');
         expect(() => parseArgs(['--call', 'ringing'])).toThrow(/--call is one of playing, paused, ended, failed/);
+    });
+
+    it('emulates reduced motion with --reduced-motion and names the shot .rm, after the language', () => {
+        const plain = parseArgs([]);
+        expect(plain.reducedMotion).toBe(false);
+        expect(pageOptions(plain)).toEqual({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+        const rm = parseArgs(['--case', 'full_final', '--slide', 'voice', '--reduced-motion']);
+        expect(pageOptions(rm).reducedMotion).toBe('reduce');
+        // The page address is unchanged: the browser, not the gallery, asks for less motion.
+        expect(shotUrl(rm, 'full_final', 'voice')).toBe(shotUrl(parseArgs([]), 'full_final', 'voice'));
+        expect(shotName(rm, 'full_final', 'voice')).toBe('full_final-voice.rm.png');
+        const all = parseArgs(['--reduced-motion', '--call', 'playing', '--stage', 'fit', '--viewport', '960x640', '--lang', 'ja']);
+        expect(shotName(all, 'full_final', 'voice')).toBe('full_final-voice-call-playing@960x640.ja.rm.png');
+        expect(() => parseArgs(['--reduced-motion', 'yes'])).toThrow(/unknown option yes/);
     });
 
     it('refuses an unknown language and the removed --out', () => {

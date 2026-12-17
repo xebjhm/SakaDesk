@@ -18,7 +18,9 @@
  * play) or by a sentence of its own (the recap is paused). `still` is a motion flag only (the
  * player sets it on a step taken while paused and keeps it after the resume): it never blocks a
  * press. The rings and the answer pulse are a looping ambience: they follow the player's pause and
- * reduced motion, not `still`. Only the gallery's dev-only call shot is inert (a frozen picture).
+ * reduced motion, not `still`; they carry `data-ambience`, so the player's still class (entrances
+ * at their end) leaves their staggered delays alone. Only the gallery's dev-only call shot is
+ * inert (a frozen picture).
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pause, Phone, PhoneOff, Play } from 'lucide-react';
@@ -38,6 +40,7 @@ import { playState } from './style';
 import { useCallShot } from './kit/callShot';
 import { Eyebrow, SlideSub, SlideTitle } from './kit/chrome';
 import { SlideFrame } from './kit/SlideFrame';
+import { useDataFallbacks } from './kit/useDataFallbacks';
 
 const KEY = 'voice';
 /** The slide's key in the Memories voice coordinator. */
@@ -79,16 +82,19 @@ interface CallButtonProps {
     blocked: Blocked | null;
     /** The gallery's dev-only call shot: no press, out of the Tab order, not a pointer target. */
     inert: boolean;
+    /** It runs a looping ambience (the answer pulse): spared from the still class's end frame. */
+    ambience?: boolean;
     className?: string;
     style?: React.CSSProperties;
     children: React.ReactNode;
 }
 
 /** A round call button on the design system's disabled contract (as `IconButton`'s `disabledReason`). */
-const CallButton: React.FC<CallButtonProps> = ({ testId, label, onPress, blocked, inert, className, style, children }) => (
+const CallButton: React.FC<CallButtonProps> = ({ testId, label, onPress, blocked, inert, ambience, className, style, children }) => (
     <button
         type="button"
         data-testid={testId}
+        data-ambience={ambience ? '' : undefined}
         aria-label={label}
         aria-disabled={blocked ? true : undefined}
         aria-describedby={blocked?.describedBy}
@@ -140,11 +146,8 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     const shot = useCallShot();
     const call: VoiceCallState = shot ?? own;
 
-    const fallbacks = useMemo(() => voiceFallbacks(data), [data]);
-    useEffect(() => {
-        // What the slide draws differently from the payload: by code only.
-        for (const reason of fallbacks) logRecapPlay('data_fallback', { key: KEY, reason });
-    }, [fallbacks]);
+    // What the slide draws differently from the payload: once per visit, by code only.
+    useDataFallbacks(KEY, useMemo(() => voiceFallbacks(data), [data]));
 
     // The callbacks of the current render (the player binds them to this visit).
     const holdRef = useRef(onHoldForMedia);
@@ -354,6 +357,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
                         <span
                             key={i}
                             data-testid="voice-ring"
+                            data-ambience=""
                             aria-hidden="true"
                             className={cn(
                                 'absolute inset-0 rounded-full border-2 border-recap-on-dark-mid',
@@ -396,6 +400,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
                         onPress={answer}
                         blocked={answerBlocked}
                         inert={inert}
+                        ambience={moving}
                         className={cn('bg-status-success', moving && 'animate-recap-pulse motion-reduce:animate-none')}
                         style={moving ? playState(paused) : undefined}
                     >

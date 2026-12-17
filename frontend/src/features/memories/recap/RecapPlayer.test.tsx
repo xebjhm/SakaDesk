@@ -132,6 +132,22 @@ describe('RecapPlayer: the cover gate', () => {
         expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'resume', index: 0, reason: 'gate' })]);
     });
 
+    it('hands the gate the show\'s time from the registry (the sum of the slides it plays), and no timed slide', () => {
+        const handed: SlideProps<unknown>[] = [];
+        const Keeper = (props: SlideProps<unknown>) => { handed.push(props); return null; };
+        const registry: SlideRegistry = {
+            ...FAKE, cover: { component: Keeper, gate: true }, her_day: { component: Keeper, durationMs: 14000 },
+        };
+        // year_map has no renderer here: it will not play, so it counts nothing.
+        delete registry.year_map;
+        render(player({ registry }));
+        expect(handed[handed.length - 1].showMs).toBe(DEFAULT_SLIDE_MS + 14000);
+        right();
+        right();
+        expect(current()).toBe('her_day');
+        expect(handed[handed.length - 1].showMs).toBeUndefined();
+    });
+
     it('hands the cover only onStart, and a timed slide never onStart', () => {
         render(player());
         expect(screen.getByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start');
@@ -642,7 +658,8 @@ describe('RecapPlayer: media on demand', () => {
         render(player({ recap: recapOf(['voice', 'sentence']), registry: mediaVoice() }));
         tick(2000);
         fireEvent.click(screen.getByRole('button', { name: 'hold' }));
-        expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold', index: 0, key: 'voice' })]);
+        // The fake names no reason: the default code is logged.
+        expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold', index: 0, key: 'voice', reason: 'media' })]);
         tick(DEFAULT_SLIDE_MS * 5);
         expect(current()).toBe('voice');
         fireEvent.click(screen.getByRole('button', { name: 'ended' }));
@@ -702,6 +719,47 @@ describe('RecapPlayer: media on demand', () => {
         act(() => { voice.onMediaEnd?.(); });
         expect(current()).toBe('voice');
         act(() => { handed[handed.length - 1].onMediaEnd?.(); });
+        expect(current()).toBe('sentence');
+    });
+
+    it.each([
+        ['scroll', 'scroll'], ['media', 'media'], [undefined, 'media'], ['bogus', 'media'],
+    ] as const)('a hold names its reason in the log: %s → %s, and holds the same way', (given, logged) => {
+        vi.useFakeTimers();
+        const handed: SlideProps<unknown>[] = [];
+        const Keeper = (props: SlideProps<unknown>) => { handed.push(props); return null; };
+        render(player({ recap: recapOf(['voice', 'sentence']), registry: { ...FAKE, voice: { component: Keeper } } }));
+        act(() => { handed[handed.length - 1].onHoldForMedia?.(given as never); });
+        expect(playLogs().filter(([, f]) => (f as { phase: string }).phase === 'media_hold')).toEqual([
+            ['recap_play', { phase: 'media_hold', index: 0, key: 'voice', reason: logged, member_id: expect.any(String) }],
+        ]);
+        tick(DEFAULT_SLIDE_MS * 3);
+        expect(current()).toBe('voice');
+    });
+
+    it('a callback from an earlier visit does nothing after a StrictMode double mount', () => {
+        vi.useFakeTimers();
+        const handed: SlideProps<unknown>[] = [];
+        const Keeper = (props: SlideProps<unknown>) => { handed.push(props); return null; };
+        const registry: SlideRegistry = { ...FAKE, voice: { component: Keeper } };
+        render(<StrictMode>{player({ recap: recapOf(['voice', 'sentence', 'stars']), registry })}</StrictMode>);
+        // StrictMode renders twice and runs effects twice: every props object of this first visit is stale after a step.
+        const firstVisit = [...handed];
+        expect(firstVisit.length).toBeGreaterThanOrEqual(2);
+        right();
+        fireEvent.keyDown(window, { key: 'ArrowLeft' });
+        expect(current()).toBe('voice');
+        vi.mocked(clientLog).mockClear();
+        act(() => {
+            for (const props of firstVisit) {
+                props.onHoldForMedia?.('media');
+                props.onMediaEnd?.();
+            }
+        });
+        expect(current()).toBe('voice');
+        expect(playLogs()).toEqual([]);
+        // This visit's own timer still runs: no stale hold stopped it.
+        tick(DEFAULT_SLIDE_MS + 100);
         expect(current()).toBe('sentence');
     });
 
