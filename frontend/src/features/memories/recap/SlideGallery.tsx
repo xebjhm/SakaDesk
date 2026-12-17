@@ -16,7 +16,7 @@ import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
-import { SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
+import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 
 /** The fan's nickname in the gallery (sample data). */
 const GALLERY_NICKNAME = 'ゆき';
@@ -55,7 +55,8 @@ interface Shot {
 
 /**
  * The slides of case `name` the registry can render, in play order; for a named variant only the
- * slide it is about (none when its slide is not registered).
+ * slide it is about, read from the slide keys (never from a registered key that merely starts
+ * the name), and none when that slide is not registered.
  */
 function shotsOf(name: string, recap: RecapPayload, registry: SlideRegistry): Shot[] {
     const shots = recap.slides.flatMap((slide) => {
@@ -63,8 +64,8 @@ function shotsOf(name: string, recap: RecapPayload, registry: SlideRegistry): Sh
         return entry ? [{ slide, entry }] : [];
     });
     if (!isGalleryVariant(name)) return shots;
-    const own = variantSlideKey(name, Object.keys(registry));
-    return shots.filter(({ slide }) => slide.key === own);
+    const own = variantSlideKey(name, SLIDE_KEYS);
+    return own !== null && own in registry ? shots.filter(({ slide }) => slide.key === own) : [];
 }
 
 const isCase = (name: string): name is RecapCaseName => (RECAP_CASES as string[]).includes(name);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapPeriod, YearMapData } from '../../api';
-import { heatLevel, yearGrid } from './yearGrid';
+import { heatLevel, usableQuartiles, yearGrid } from './yearGrid';
 
 const PERIOD: RecapPeriod = {
     start: '2026-02-10', end: '2026-04-20', ended: true, days_subscribed: 60, days_with_messages: 3, messages: 7,
@@ -27,9 +27,15 @@ describe('heatLevel', () => {
         expect([1, 4, 5].map((n) => heatLevel(n, [4, 4, 4]))).toEqual([1, 1, 4]);
     });
 
-    it('draws every message day on the lightest step when fewer than three cuts are served', () => {
+    it('draws every message day on the lightest step unless exactly three finite cuts rise', () => {
         expect([1, 9].map((n) => heatLevel(n, [2, 3]))).toEqual([1, 1]);
         expect(heatLevel(9, [])).toBe(1);
+        expect(heatLevel(9, [1, 2, 3, 4])).toBe(1);
+        expect(heatLevel(9, [3, 2, 1])).toBe(1);
+        expect(heatLevel(9, [1, Number.NaN, 3])).toBe(1);
+        expect(usableQuartiles([1, 1, 2])).toBe(true);
+        expect(usableQuartiles([1, 2, 3, 4])).toBe(false);
+        expect(usableQuartiles([3, 2, 1])).toBe(false);
     });
 });
 
@@ -112,7 +118,9 @@ describe('yearGrid', () => {
     });
 
     it('reports cut points it cannot use', () => {
-        expect(yearGrid({ ...DATA, quartiles: [2, 3] }, 2026, PERIOD, []).fallbacks).toEqual(['bad_quartiles']);
+        for (const quartiles of [[2, 3], [1, 2, 3, 4], [4, 3, 2]]) {
+            expect(yearGrid({ ...DATA, quartiles }, 2026, PERIOD, []).fallbacks).toEqual(['bad_quartiles']);
+        }
     });
 
     it('draws every existing day as in the period without one, and says so', () => {

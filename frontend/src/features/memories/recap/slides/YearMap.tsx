@@ -27,6 +27,11 @@ const PIN_AFTER_MS = 200;
 const CARDS_AFTER_MS = 400;
 /** The pin cards share at least three columns, so one or two pins leave empty thirds. */
 const MIN_PIN_COLUMNS = 3;
+/**
+ * From this many pins the card row spans the slide's content width (1136 px) instead of the
+ * calendar card's, so each card keeps room for her quote to wrap by phrase.
+ */
+const WIDE_PINS = 4;
 
 const HEAT: Record<HeatLevel, string> = {
     1: 'bg-recap-heat-1', 2: 'bg-recap-heat-2', 3: 'bg-recap-heat-3', 4: 'bg-recap-heat-4',
@@ -82,6 +87,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
     const cardsMotion = heldReveal(calm, paused, grid.rows.length * ROW_STEP_MS + CARDS_AFTER_MS);
     const legendItems = LEGEND_ITEMS.filter(({ item }) => grid.legend[item]);
     const joiner = t('recap.yearMap.pin.join');
+    const widePins = pins.length >= WIDE_PINS;
 
     return (
         <SlideFrame variant="warm" slideKey="year_map">
@@ -98,8 +104,8 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
             </div>
 
             <div className="absolute bottom-[22px] left-[72px] right-[72px] top-[160px] flex flex-col items-center justify-center">
-                <div className="flex flex-col gap-6">
-                    <div className="rounded-recap-card border border-memories-paper bg-memories-paper px-7 pb-3.5 pt-6">
+                <div className={cn('flex flex-col gap-6', widePins && 'w-full')}>
+                    <div data-testid="map-card" className="self-center rounded-recap-card border border-memories-paper bg-memories-paper px-7 pb-3.5 pt-6">
                         <div
                             role="img"
                             aria-label={(footText ?? t('recap.yearMap.title')).replace(/\n/g, ' ')}
@@ -181,8 +187,9 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                     {pins.length > 0 && (
                         <ol
                             data-testid="map-pins"
-                            // As wide as the calendar card, never wider: the cards' text must not widen the map.
-                            className={cn('grid w-0 min-w-full gap-3.5', cardsMotion.className)}
+                            // Up to three: as wide as the calendar card, never wider (the cards' text must not
+                            // widen the map). From four: the slide's content width, centred under the calendar.
+                            className={cn('grid gap-3.5', widePins ? 'w-full' : 'w-0 min-w-full', cardsMotion.className)}
                             style={{ ...cardsMotion.style, gridTemplateColumns: `repeat(${Math.max(pins.length, MIN_PIN_COLUMNS)}, minmax(0, 1fr))` }}
                         >
                             {pins.map((pin) => (
@@ -211,7 +218,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                             className="phrase-break mt-1 line-clamp-3 text-pretty text-stage-14 leading-relaxed text-secondary [&_.underline]:whitespace-nowrap"
                                         />
                                     ) : pin.quiet ? (
-                                        <p data-testid="map-pin-note" className="mt-1 font-display text-stage-14 leading-relaxed text-secondary">
+                                        <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-pretty font-display text-stage-14 leading-relaxed text-secondary">
                                             {t('recap.yearMap.pin.quietNote')}
                                         </p>
                                     ) : null}

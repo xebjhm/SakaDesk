@@ -105,6 +105,18 @@ describe('gallery variants', () => {
         expect(quotes.some((p) => p.quote === null)).toBe(true);
         expect(quotes.some((p) => p.quote?.includes('%%%'))).toBe(true);
         expect(slideOf(recapOf('v-year-map-no-pins'), 'year_map').pins).toEqual([]);
+        // The count limits: five cards with a quiet day, and four, every quote long enough to clamp.
+        const five = slideOf(recapOf('v-year-map-five-quiet'), 'year_map').pins;
+        expect(five).toHaveLength(5);
+        expect(new Set(five.map((p) => p.date)).size).toBe(5);
+        expect(five.filter((p) => p.kind === 'quiet')).toHaveLength(1);
+        expect(five.filter((p) => p.kind !== 'quiet').every((p) => (p.quote ?? '').length >= 40)).toBe(true);
+        const four = slideOf(recapOf('v-year-map-four'), 'year_map').pins;
+        expect(four).toHaveLength(4);
+        expect(new Set(four.map((p) => p.date)).size).toBe(4);
+        expect(four.every((p) => p.quote !== null)).toBe(true);
+        expect(gridOf('v-year-map-five-quiet').fallbacks).toEqual([]);
+        expect(gridOf('v-year-map-four').fallbacks).toEqual([]);
         // Where the map's counts change, the period's counts follow them, so the foot stays true.
         for (const name of ['v-year-map-few-months', 'v-year-map-spread', 'v-year-map-tied', 'v-year-map-off'] as const) {
             const r = recapOf(name);
