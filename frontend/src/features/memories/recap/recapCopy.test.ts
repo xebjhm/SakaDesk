@@ -11,7 +11,7 @@ import {
     forYouItems, starKindCopy, starKinds, starTiles, starsTitleCopy, starsTotalSize, MAX_FOR_YOU_PRINTS, MAX_STAR_TILES, STAR_KINDS,
     starsFallbacks, starsTotalMismatch, starsTotalWidth, starTextClamp, starTextColumns, starTextStep, STARS_TOTAL_COLUMN, STAR_TEXT_ROOM,
     voiceDuration, voiceFallbacks, voiceHintCopy, voiceLongestCopy, voiceMediaUrl, voiceMinutesSize, voiceMinutesWidth, voiceNightCopy,
-    voiceStatusCopy, voiceTitleCopy, VOICE_MINUTES_COLUMN, VOICE_NIGHT_FROM, VOICE_NIGHT_TO,
+    voiceStatusCopy, voiceTitleCopy, VOICE_MINUTES_COLUMN, VOICE_MINUTES_SIZES, VOICE_YEAR_MINUTES, VOICE_NIGHT_FROM, VOICE_NIGHT_TO,
     letterDate, letterDurationMs, letterNotes, letterPhotoMonth, letterTitleCopy, LETTER_MS, MAX_NOTES, NOTES_MS,
 } from './recapCopy';
 import type {
@@ -674,26 +674,30 @@ describe('voice copy', () => {
         // The backend counts 22:00–03:59 (recap_slides_year.py): the line says exactly that span.
         expect(VOICE_NIGHT_FROM).toBe(10);
         expect(VOICE_NIGHT_TO).toBe(4);
-        expect(voiceNightCopy({ ...voice(), night_count: 6 })).toEqual({ key: 'recap.voice.night', params: { count: 6, from: 10, to: 4 } });
+        expect(voiceNightCopy({ ...voice(), night_count: 4 })).toEqual({ key: 'recap.voice.night', params: { count: 4, from: 10, to: 4 } });
+        // Every call at night: said directly, still only what the two counts say.
+        expect(voiceNightCopy({ ...voice(), count: 6, night_count: 6 })).toEqual({ key: 'recap.voice.nightAll', params: { from: 10, to: 4 } });
         expect(voiceNightCopy({ ...voice(), night_count: null })).toBeNull();
         // Never "0 of them": a served 0 (outside the contract) draws no line.
         expect(voiceNightCopy({ ...voice(), night_count: 0 })).toBeNull();
         expect(voiceNightCopy({ ...voice(), night_count: 2.5 })).toBeNull();
     });
 
-    it('formats a duration: seconds alone under a minute, minutes and seconds, hours when an hour or more', () => {
+    it('formats a duration in plain numbers: seconds alone under a minute, minutes and seconds, hours when an hour or more', () => {
         const zh = tOf('zh-TW');
         const en = tOf('en');
         const ja = tOf('ja');
         expect(voiceDuration(45, zh)).toBe('45 秒');
         expect(voiceDuration(5, zh)).toBe('5 秒');
-        expect(voiceDuration(65, zh)).toBe('1 分 05 秒');
+        expect(voiceDuration(65, zh)).toBe('1 分 5 秒');
         expect(voiceDuration(120, zh)).toBe('2 分');
         expect(voiceDuration(3600, zh)).toBe('1 小時');
-        expect(voiceDuration(3725, zh)).toBe('1 小時 02 分 05 秒');
+        expect(voiceDuration(3725, zh)).toBe('1 小時 2 分 5 秒');
+        expect(voiceDuration(7325, tOf('yue'))).toBe('2 個鐘 2 分 5 秒');
+        expect(voiceDuration(7325, tOf('zh-CN'))).toBe('2 小时 2 分 5 秒');
         expect(voiceDuration(3605, zh)).toBe('1 小時 5 秒');
-        expect(voiceDuration(65, ja)).toBe('1分05秒');
-        expect(voiceDuration(3725, ja)).toBe('1時間02分05秒');
+        expect(voiceDuration(65, ja)).toBe('1分5秒');
+        expect(voiceDuration(3725, ja)).toBe('1時間2分5秒');
         expect(voiceDuration(1, en)).toBe('1 second');
         expect(voiceDuration(45, en)).toBe('45 seconds');
         expect(voiceDuration(61, en)).toBe('1 minute 1 second');
@@ -701,21 +705,22 @@ describe('voice copy', () => {
         expect(voiceDuration(7325, en)).toBe('2 hours 2 minutes 5 seconds');
         expect(voiceDuration(65, en, 'short')).toBe('1 min 5 sec');
         expect(voiceDuration(3725, en, 'short')).toBe('1 hr 2 min 5 sec');
-        expect(voiceDuration(65, zh, 'short')).toBe('1 分 05 秒');
+        expect(voiceDuration(65, zh, 'short')).toBe('1 分 5 秒');
+        expect(voiceDuration(7325, ja, 'short')).toBe('2時間2分5秒');
         // Whole seconds as served; a fraction is dropped, never rounded up.
         expect(voiceDuration(59.9, zh)).toBe('59 秒');
         expect(voiceDuration(0, en)).toBe('0 seconds');
     });
 
     it('the longest line names its date and duration', () => {
-        expect(voiceLongestCopy(voice(), tOf('zh-TW'))).toEqual({ key: 'recap.voice.longest', params: { date: '3 月 20 日', duration: '1 分 05 秒' } });
+        expect(voiceLongestCopy(voice(), tOf('zh-TW'))).toEqual({ key: 'recap.voice.longest', params: { date: '3 月 20 日', duration: '1 分 5 秒' } });
     });
 
     it('the status line uses the served time when it is a clock, and the duration when it is above zero', () => {
         const zh = tOf('zh-TW');
-        expect(voiceStatusCopy(pickOf({}), zh)).toEqual({ key: 'recap.voice.status', params: { date: '3 月 20 日', time: '23:30', duration: '1 分 05 秒' } });
+        expect(voiceStatusCopy(pickOf({}), zh)).toEqual({ key: 'recap.voice.status', params: { date: '3 月 20 日', time: '23:30', duration: '1 分 5 秒' } });
         expect(voiceStatusCopy(pickOf({ time: '07:05' }), zh).params?.time).toBe('7:05');
-        expect(voiceStatusCopy(pickOf({ time: null as unknown as string }), zh)).toEqual({ key: 'recap.voice.statusNoTime', params: { date: '3 月 20 日', duration: '1 分 05 秒' } });
+        expect(voiceStatusCopy(pickOf({ time: null as unknown as string }), zh)).toEqual({ key: 'recap.voice.statusNoTime', params: { date: '3 月 20 日', duration: '1 分 5 秒' } });
         expect(voiceStatusCopy(pickOf({ time: '' }), zh).key).toBe('recap.voice.statusNoTime');
         expect(voiceStatusCopy(pickOf({ seconds: 0 }), zh)).toEqual({ key: 'recap.voice.statusNoDuration', params: { date: '3 月 20 日', time: '23:30' } });
         expect(voiceStatusCopy(pickOf({ seconds: 0, time: '' }), zh)).toEqual({ key: 'recap.voice.statusDateOnly', params: { date: '3 月 20 日' } });
@@ -748,22 +753,35 @@ describe('voice copy', () => {
         expect(voiceFallbacks({ ...voice(), pick: pickOf({ time: '' }) })).toEqual(['no_time']);
         expect(voiceFallbacks({ ...voice(), pick: pickOf({ seconds: 0 }) })).toEqual(['no_seconds']);
         expect(voiceFallbacks({ ...voice(), pick: pickOf({ why: 'other' as 'star' }) })).toEqual(['bad_why']);
+        // No year holds more minutes than it has: drawn at the last step, with a breadcrumb.
+        expect(VOICE_YEAR_MINUTES).toBe(527_040);
+        expect(voiceFallbacks({ ...voice(), minutes: 527_040 })).toEqual([]);
+        expect(voiceFallbacks({ ...voice(), minutes: 527_041 })).toEqual(['bad_minutes']);
     });
 });
 
 describe('voiceMinutesSize', () => {
     // The unit beside the numeral is the UI language's: 分鐘 (2 ems), 分 (1), minutes (7 Latin letters).
+    // The ladder covers a year's minutes (527,040) in every unit; 84 is the last step.
+    it('keeps only the steps a year can need', () => {
+        expect(VOICE_MINUTES_SIZES).toEqual([170, 132, 84]);
+    });
+
     it.each([
         ['分鐘', '9,999', 170], ['分鐘', '10,000', 132], ['分鐘', '99,999', 132], ['分鐘', '100,000', 84],
-        ['分鐘', '9,999,999', 84],
-        ['分', '9,999', 170], ['分', '10,000', 132], ['分', '999,999', 132], ['分', '1,000,000', 84],
+        ['分鐘', '527,040', 84],
+        ['分', '9,999', 170], ['分', '10,000', 132], ['分', '527,040', 132],
         ['minutes', '999', 170], ['minutes', '1,000', 132], ['minutes', '9,999', 132], ['minutes', '10,000', 84],
-        ['minutes', '9,999,999', 84], ['minutes', '10,000,000', 72],
+        ['minutes', '527,040', 84],
     ] as const)('%s %s → %i', (unit, shown, size) => {
         expect(voiceMinutesSize(shown, unit)).toBe(size);
         expect(voiceMinutesWidth(shown, unit, size)).toBeLessThanOrEqual(VOICE_MINUTES_COLUMN);
-        const above = { 132: 170, 84: 132, 72: 84, 60: 72 } as Record<number, number>;
+        const above = { 132: 170, 84: 132 } as Record<number, number>;
         if (above[size]) expect(voiceMinutesWidth(shown, unit, above[size])).toBeGreaterThan(VOICE_MINUTES_COLUMN);
+    });
+
+    it('anything larger than a year still draws, at the last step', () => {
+        expect(voiceMinutesSize('99,999,999', 'minutes')).toBe(84);
     });
 
     it('measures the numeral as grouped, plus the gap and the unit at 30', () => {

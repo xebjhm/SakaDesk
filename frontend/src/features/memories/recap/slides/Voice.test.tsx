@@ -64,6 +64,45 @@ const hint = () => screen.getByTestId('voice-hint').textContent;
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play').map(([, f]) => f);
 const fallbacks = () => playLogs().filter((f) => f?.phase === 'data_fallback').map((f) => f?.reason);
 const last = () => audio.made[audio.made.length - 1];
+/**
+ * Blocked the design system's way: still a focusable button (not native `disabled`), `aria-disabled`,
+ * its reason as its description and title; a press does nothing (each test checks what it would do).
+ */
+function expectBlocked(b: HTMLElement, reason: string) {
+    expect(b).not.toHaveAttribute('disabled');
+    expect(b).toHaveAttribute('aria-disabled', 'true');
+    expect(b).not.toHaveAttribute('tabindex');
+    expect(b).toHaveAccessibleDescription(reason);
+    expect(b).toHaveAttribute('title', reason);
+}
+function expectLive(b: HTMLElement) {
+    expect(b).not.toHaveAttribute('disabled');
+    expect(b).not.toHaveAttribute('aria-disabled');
+    expect(b).not.toHaveAttribute('title');
+}
+const PAUSED = '回顧暫停中。';
+const CANNOT = '這一通現在無法播放。';
+
+/**
+ * Makes every `play()` from now on stay pending until the test settles it, as a browser does while
+ * the audio loads. `abort(i)` rejects play `i` as a browser does when `pause()` comes first.
+ */
+async function pendingPlays() {
+    const { FakeAudio } = await import('../__fixtures__/fakeAudio');
+    const plays: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
+    const spy = vi.spyOn(FakeAudio.prototype, 'play').mockImplementation(function (this: { playCalls: number; paused: boolean }) {
+        this.playCalls += 1;
+        this.paused = false;
+        return new Promise<void>((resolve, reject) => { plays.push({ resolve, reject }); });
+    });
+    const abort = (i: number) => act(async () => {
+        plays[i].reject(Object.assign(new Error('The play() request was interrupted by a call to pause().'), { name: 'AbortError' }));
+        await Promise.resolve();
+    });
+    const resolve = (i: number) => act(async () => { plays[i].resolve(); await Promise.resolve(); });
+    return { plays, spy, abort, resolve };
+}
+
 /** Lets a `play()` promise settle. */
 const flush = () => act(async () => { await Promise.resolve(); });
 
@@ -104,9 +143,15 @@ describe('Voice: what it says', () => {
         expect(screen.getByTestId('voice-minutes-number')).toHaveClass('text-stage-170');
         expect(screen.getByRole('heading').textContent).toBe('這一年，她打給你 6 次。');
         expect(screen.getAllByTestId('voice-clause')).toHaveLength(2);
-        expect(screen.getByTestId('voice-night').textContent).toBe('其中 6 次，在晚上 10 點到凌晨 4 點之間。');
-        expect(screen.getByTestId('voice-longest').textContent).toBe('最長的一通：3 月 20 日，1 分 05 秒。');
+        // All six came at night: said directly.
+        expect(screen.getByTestId('voice-night').textContent).toBe('每一通，都在晚上 10 點到凌晨 4 點之間。');
+        expect(screen.getByTestId('voice-longest').textContent).toBe('最長的一通：3 月 20 日，1 分 5 秒。');
         expect(fallbacks()).toEqual([]);
+    });
+
+    it('when some of the calls came at night, it counts them', () => {
+        renderVoice(GALLERY_VARIANTS['v-voice-pick-longest']());
+        expect(screen.getByTestId('voice-night').textContent).toBe('其中 5 次，在晚上 10 點到凌晨 4 點之間。');
     });
 
     it('the call card: her avatar or initial in the rings, her name in her language, the status, the hint', () => {
@@ -118,7 +163,7 @@ describe('Voice: what it says', () => {
         const avatar = screen.getByTestId('voice-avatar');
         expect(avatar.querySelector('img')).toBeNull();
         expect(avatar.firstElementChild).toHaveClass('h-[190px]', 'w-[190px]');
-        expect(screen.getByTestId('voice-status').textContent).toBe('來電 ・ 3 月 20 日 23:30 ・ 1 分 05 秒');
+        expect(screen.getByTestId('voice-status').textContent).toBe('來電 ・ 3 月 20 日 23:30 ・ 1 分 5 秒');
         expect(hint()).toBe('按接聽鍵，再接一次最長的那一通');
     });
 
@@ -149,7 +194,7 @@ describe('Voice: what it says', () => {
     it('without a time of day the status leaves it out, with a breadcrumb', () => {
         // Outside the contract (the backend always serves a clock), so built here rather than a variant.
         renderVoice(withPick({ time: null as unknown as string }));
-        expect(screen.getByTestId('voice-status').textContent).toBe('來電 ・ 3 月 20 日 ・ 1 分 05 秒');
+        expect(screen.getByTestId('voice-status').textContent).toBe('來電 ・ 3 月 20 日 ・ 1 分 5 秒');
         expect(fallbacks()).toEqual(['no_time']);
     });
 
@@ -161,7 +206,7 @@ describe('Voice: what it says', () => {
 
     it('a long call reads in hours, a short one in seconds', () => {
         const { unmount } = renderVoice(GALLERY_VARIANTS['v-voice-longest-hour']());
-        expect(screen.getByTestId('voice-longest').textContent).toBe('最長的一通：3 月 20 日，1 小時 02 分 05 秒。');
+        expect(screen.getByTestId('voice-longest').textContent).toBe('最長的一通：3 月 20 日，1 小時 2 分 5 秒。');
         unmount();
         renderVoice(GALLERY_VARIANTS['v-voice-longest-short']());
         expect(screen.getByTestId('voice-longest').textContent).toBe('最長的一通：3 月 20 日，48 秒。');
@@ -172,11 +217,13 @@ describe('Voice: what it says', () => {
         voice('full_final');
         expect(screen.getByRole('heading').textContent).toBe('This year, she called you 6 times.');
         expect(screen.getByTestId('voice-minutes').textContent).toBe('7 minutes');
-        expect(screen.getByTestId('voice-night').textContent).toBe('6 of them came between 10 p.m. and 4 a.m.');
+        expect(screen.getByTestId('voice-night').textContent).toBe('Every one of them came between 10 p.m. and 4 a.m.');
         expect(screen.getByTestId('voice-longest').textContent).toBe('The longest call: March 20, 1 minute 5 seconds.');
         expect(screen.getByTestId('voice-status').textContent).toBe('Call · March 20, 23:30 · 1 min 5 sec');
         expect(screen.getByTestId('voice-name').textContent).toBe('空野 ひかり');
         expect(answer()).toHaveAccessibleName('Answer');
+        expect(decline()).toHaveAccessibleName('Decline');
+        expect(hint()).toBe('The longest call. Press answer to hear it again.');
     });
 
     it('in Japanese the narration names no subject', async () => {
@@ -192,10 +239,13 @@ describe('Voice: the buttons', () => {
         voice('full_final');
         expect(answer().tagName).toBe('BUTTON');
         expect(answer()).toHaveAccessibleName('接聽');
-        expect(decline()).toHaveAccessibleName('掛斷');
+        // While it rings the left button declines the call.
+        expect(decline()).toHaveAccessibleName('拒接');
         for (const b of [answer(), decline()]) {
             expect(b).toHaveClass('pointer-events-auto', 'h-[72px]', 'w-[72px]', 'focus-visible:ring-2');
-            expect(b).toBeEnabled();
+            // The design system's hover and pressed states, and no lift or shrink under reduced motion.
+            expect(b).toHaveClass('hover:brightness-106', 'active:scale-97', 'active:brightness-94', 'motion-reduce:active:scale-100');
+            expectLive(b);
         }
         // Fixed meaning: answer is success, decline is danger, never the group's colour.
         expect(answer()).toHaveClass('bg-status-success');
@@ -204,10 +254,40 @@ describe('Voice: the buttons', () => {
         expect(decline().className).not.toMatch(/bg-accent|bg-recap-heat/);
     });
 
-    it('are disabled while the player is paused', () => {
-        voice('full_final', { paused: true });
-        expect(answer()).toBeDisabled();
-        expect(decline()).toBeDisabled();
+    it('once answered, the left button hangs up', async () => {
+        await answered();
+        expect(decline()).toHaveAccessibleName('掛斷');
+        await i18n.changeLanguage('en');
+        expect(decline()).toHaveAccessibleName('Hang up');
+    });
+
+    it('while the player is paused they stay reachable, say why, and do nothing', () => {
+        const onHoldForMedia = vi.fn();
+        const onMediaEnd = vi.fn();
+        voice('full_final', { paused: true, onHoldForMedia, onMediaEnd });
+        expectBlocked(answer(), PAUSED);
+        expectBlocked(decline(), PAUSED);
+        fireEvent.click(answer());
+        fireEvent.click(decline());
+        expect(onHoldForMedia).not.toHaveBeenCalled();
+        expect(onMediaEnd).not.toHaveBeenCalled();
+        expect(audio.made).toHaveLength(0);
+    });
+
+    it('drawn still they are inert: no press, out of the Tab order, not a pointer target, no pulse', () => {
+        const onHoldForMedia = vi.fn();
+        const onMediaEnd = vi.fn();
+        voice('full_final', { still: true, onHoldForMedia, onMediaEnd });
+        for (const b of [answer(), decline()]) {
+            expect(b).toHaveAttribute('tabindex', '-1');
+            expect(b).not.toHaveClass('pointer-events-auto');
+            fireEvent.click(b);
+        }
+        expect(answer().className).not.toMatch(/animate-/);
+        expect(onHoldForMedia).not.toHaveBeenCalled();
+        expect(onMediaEnd).not.toHaveBeenCalled();
+        expect(audio.made).toHaveLength(0);
+        expect(useVoicePlayback.getState().playing).toBeNull();
     });
 });
 
@@ -225,8 +305,11 @@ describe('Voice: nothing sounds without a press', () => {
     it('without a media URL: answer disabled, the hint says so, nothing is made, decline moves on', () => {
         const onMediaEnd = vi.fn();
         renderVoice(GALLERY_VARIANTS['v-voice-no-media'](), { onMediaEnd });
-        expect(answer()).toBeDisabled();
-        expect(hint()).toBe('這一通現在無法播放。');
+        // The reason is the hint already on screen.
+        expectBlocked(answer(), CANNOT);
+        expect(answer().getAttribute('aria-describedby')).toBe(screen.getByTestId('voice-hint').id);
+        expectLive(decline());
+        expect(hint()).toBe(CANNOT);
         expect(fallbacks()).toEqual(['no_media']);
         fireEvent.click(answer());
         expect(audio.made).toHaveLength(0);
@@ -265,8 +348,8 @@ describe('Voice: answering the call', () => {
         expect(onMediaEnd).toHaveBeenCalledTimes(1);
         expect(useVoicePlayback.getState().playing).toBeNull();
         expect(hint()).toBe('通話結束');
-        expect(answer()).toBeDisabled();
-        expect(decline()).toBeDisabled();
+        expectBlocked(answer(), '通話結束');
+        expectBlocked(decline(), '通話結束');
         expect(playLogs()).toContainEqual(expect.objectContaining({ phase: 'voice_end', key: 'voice' }));
     });
 
@@ -291,7 +374,8 @@ describe('Voice: answering the call', () => {
         const { rerender, onMediaEnd, onHoldForMedia, audio: a } = await answered();
         rerender(slide(recapCase('full_final'), { paused: true, onMediaEnd, onHoldForMedia }));
         expect(a.paused).toBe(true);
-        expect(answer()).toBeDisabled();
+        expectBlocked(answer(), PAUSED);
+        expectBlocked(decline(), PAUSED);
         rerender(slide(recapCase('full_final'), { paused: false, onMediaEnd, onHoldForMedia }));
         await flush();
         expect(a.paused).toBe(false);
@@ -336,8 +420,9 @@ describe('Voice: answering the call', () => {
         const { onMediaEnd, audio: a } = await answered();
         act(() => a.fire('error'));
         act(() => a.fire('error'));
-        expect(hint()).toBe('這一通現在無法播放。');
-        expect(answer()).toBeDisabled();
+        expect(hint()).toBe(CANNOT);
+        expectBlocked(answer(), CANNOT);
+        expectLive(decline());
         expect(useVoicePlayback.getState().playing).toBeNull();
         expect(playLogs()).toContainEqual(expect.objectContaining({ phase: 'voice_error', key: 'voice', reason: 'media_error' }));
         expect(onMediaEnd).not.toHaveBeenCalled();
@@ -395,6 +480,122 @@ describe('Voice: answering the call', () => {
         act(() => a.fire('ended'));
         act(() => a.fire('error'));
         expect(onMediaEnd).not.toHaveBeenCalled();
+    });
+
+    it('an error after the call has started fails it the same way, once', async () => {
+        vi.useFakeTimers();
+        const { onMediaEnd, audio: a } = await answered();
+        expect(playLogs()).toContainEqual(expect.objectContaining({ phase: 'voice_clip', key: 'voice', index: 0 }));
+        act(() => a.tick(20));
+        act(() => a.fire('error'));
+        expect(a.paused).toBe(true);
+        expect(a.src).toBe('');
+        expect(hint()).toBe(CANNOT);
+        expect(useVoicePlayback.getState().playing).toBeNull();
+        expect(playLogs().filter((f) => f?.phase === 'voice_error')).toEqual([expect.objectContaining({ reason: 'media_error' })]);
+        act(() => a.fire('ended'));
+        act(() => { vi.advanceTimersByTime(FAILED_LINGER_MS); });
+        expect(onMediaEnd).toHaveBeenCalledTimes(1);
+        expect(playLogs().filter((f) => f?.phase === 'voice_end')).toEqual([]);
+    });
+
+    it('the player pausing during the wait after a failure still ends the hold once (the player keeps it for its resume)', async () => {
+        vi.useFakeTimers();
+        const { rerender, onMediaEnd, onHoldForMedia, audio: a } = await answered();
+        act(() => a.fire('error'));
+        rerender(slide(recapCase('full_final'), { paused: true, onMediaEnd, onHoldForMedia }));
+        expectBlocked(decline(), PAUSED);
+        expectBlocked(answer(), CANNOT);
+        fireEvent.click(decline());
+        expect(onMediaEnd).not.toHaveBeenCalled();
+        act(() => { vi.advanceTimersByTime(FAILED_LINGER_MS); });
+        expect(onMediaEnd).toHaveBeenCalledTimes(1);
+        rerender(slide(recapCase('full_final'), { paused: false, onMediaEnd, onHoldForMedia }));
+        act(() => { vi.advanceTimersByTime(FAILED_LINGER_MS); });
+        expect(onMediaEnd).toHaveBeenCalledTimes(1);
+        expect(audio.made).toHaveLength(1);
+    });
+
+    describe('while play() is still pending', () => {
+        it('the reader pauses and continues before the browser aborts it: the aborted play starts again, no error', async () => {
+            const p = await pendingPlays();
+            const onMediaEnd = vi.fn();
+            renderVoice(recapCase('full_final'), { onMediaEnd });
+            fireEvent.click(answer());
+            const a = last();
+            expect(a.playCalls).toBe(1);
+            fireEvent.click(answer()); // the reader's pause: the browser will abort the pending play
+            expect(a.paused).toBe(true);
+            expect(answer()).toHaveAccessibleName('繼續');
+            fireEvent.click(answer()); // continue, while the first play is still pending: not a second play yet
+            expect(a.playCalls).toBe(1);
+            await p.abort(0);
+            expect(a.playCalls).toBe(2);
+            await p.resolve(1);
+            p.spy.mockRestore();
+            expect(a.paused).toBe(false);
+            expect(playLogs().filter((f) => f?.phase === 'voice_error')).toEqual([]);
+            expect(playLogs().filter((f) => f?.phase === 'voice_clip')).toHaveLength(1);
+            expect(onMediaEnd).not.toHaveBeenCalled();
+            expect(audio.made).toHaveLength(1);
+        });
+
+        it('a second press is the reader\'s pause, not a second call; the aborted play is not an error', async () => {
+            const p = await pendingPlays();
+            const onHoldForMedia = vi.fn();
+            renderVoice(recapCase('full_final'), { onHoldForMedia });
+            fireEvent.click(answer());
+            fireEvent.click(answer());
+            await p.abort(0);
+            p.spy.mockRestore();
+            expect(audio.made).toHaveLength(1);
+            expect(onHoldForMedia).toHaveBeenCalledTimes(1);
+            expect(last().playCalls).toBe(1);
+            expect(last().paused).toBe(true);
+            expect(hint()).toBe('已暫停');
+            expect(playLogs().filter((f) => f?.phase === 'voice_error' || f?.phase === 'voice_start')).toEqual([
+                expect.objectContaining({ phase: 'voice_start' }),
+            ]);
+        });
+
+        it('the player pauses and resumes: the aborted play is dropped and a new one starts on resume', async () => {
+            const p = await pendingPlays();
+            const onMediaEnd = vi.fn();
+            const onHoldForMedia = vi.fn();
+            const { rerender } = renderVoice(recapCase('full_final'), { onMediaEnd, onHoldForMedia });
+            fireEvent.click(answer());
+            const a = last();
+            rerender(slide(recapCase('full_final'), { paused: true, onMediaEnd, onHoldForMedia }));
+            expect(a.paused).toBe(true);
+            await p.abort(0);
+            expect(a.playCalls).toBe(1);
+            rerender(slide(recapCase('full_final'), { paused: false, onMediaEnd, onHoldForMedia }));
+            expect(a.playCalls).toBe(2);
+            await p.resolve(1);
+            p.spy.mockRestore();
+            expect(a.paused).toBe(false);
+            expect(hint()).toBe('通話中');
+            expect(playLogs().filter((f) => f?.phase === 'voice_error')).toEqual([]);
+            expect(playLogs().filter((f) => f?.phase === 'voice_clip')).toHaveLength(1);
+        });
+
+        it('the player pauses and resumes before the abort lands: the abort restarts it once', async () => {
+            const p = await pendingPlays();
+            const onMediaEnd = vi.fn();
+            const onHoldForMedia = vi.fn();
+            const { rerender } = renderVoice(recapCase('full_final'), { onMediaEnd, onHoldForMedia });
+            fireEvent.click(answer());
+            const a = last();
+            rerender(slide(recapCase('full_final'), { paused: true, onMediaEnd, onHoldForMedia }));
+            rerender(slide(recapCase('full_final'), { paused: false, onMediaEnd, onHoldForMedia }));
+            expect(a.playCalls).toBe(1);
+            await p.abort(0);
+            expect(a.playCalls).toBe(2);
+            await p.resolve(1);
+            p.spy.mockRestore();
+            expect(playLogs().filter((f) => f?.phase === 'voice_error')).toEqual([]);
+            expect(onMediaEnd).not.toHaveBeenCalled();
+        });
     });
 
     it('under StrictMode one press makes one call, and leaving releases it', async () => {
@@ -455,6 +656,7 @@ describe('Voice: the gallery\'s fixed call states (dev only)', () => {
         render(<SlideCallAt.Provider value={state}>{slide(recapCase('full_final'))}</SlideCallAt.Provider>);
         expect(hint()).toBe(text);
         expect(answer()).toHaveAccessibleName(label);
+        expect(answer()).toHaveAttribute('tabindex', '-1');
         fireEvent.click(answer());
         fireEvent.click(decline());
         expect(audio.made).toHaveLength(0);
@@ -489,6 +691,22 @@ describe('Voice in the player', () => {
         expect(stage()).toHaveAttribute('data-slide', 'voice');
         act(() => last().fire('ended'));
         expect(stage()).toHaveAttribute('data-slide', 'stars');
+    });
+
+    it('Space on a call button the pause has blocked still resumes the recap', async () => {
+        vi.useFakeTimers();
+        render(<RecapPlayer registry={registry} recap={recap()} nickname="ゆき" serviceId="hinatazaka46" onClose={() => {}} />);
+        fireEvent.click(answer());
+        await act(async () => { await Promise.resolve(); });
+        // Space at the page pauses the recap; the call buttons are blocked, and say why.
+        fireEvent.keyDown(document.body, { key: ' ' });
+        expect(stage()).toHaveAttribute('data-paused', 'true');
+        expect(answer()).toHaveAttribute('aria-disabled', 'true');
+        answer().focus();
+        expect(document.activeElement).toBe(answer());
+        expect(fireEvent.keyDown(answer(), { key: ' ' })).toBe(false);
+        expect(stage()).toHaveAttribute('data-paused', 'false');
+        expect(last().paused).toBe(false);
     });
 
     it('unanswered, it plays its eight seconds like any slide', () => {

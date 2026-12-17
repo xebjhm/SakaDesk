@@ -785,13 +785,15 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `voiceStatusCopy` (`status` / `statusNoTime` / `statusNoDuration` / `statusDateOnly`: the time
      only when served as `HH:MM`, the length only above 0), `voiceHintCopy(why, state)`,
      `voiceDuration(seconds, t, 'long' | 'short')` (seconds alone under a minute, then minutes and
-     seconds, then hours; a zero unit left out; zh / ja pad a unit after a larger one: `1 分 05 秒`;
-     English counted "1 minute 5 seconds", short "1 min 5 sec" in the status), `voiceMediaUrl`,
-     `voiceFallbacks` (`data_fallback` codes `no_media`, `bad_night`, `night_mismatch`, `no_time`,
-     `no_seconds`, `bad_why`) and `voiceMinutesSize` (fit-based like `starsTotalSize`: the largest
-     of 170 / 132 / 84 / 72 / 60 at which the grouped minutes, a 14 px gap and the UI language's
-     unit at 30 stay in the 520 px column; with 分鐘 170 to "9,999", 132 to "99,999"; with
-     "minutes" 170 to "999", 132 to "9,999", 84 to "9,999,999").
+     seconds, then hours; a zero unit left out; plain numbers in every language, never a timer's
+     padding: `1 分 5 秒`, `2時間2分5秒`; English counted "1 minute 5 seconds", short "1 min 5 sec"
+     in the status), `voiceMediaUrl`, `voiceFallbacks` (`data_fallback` codes `no_media`,
+     `bad_night`, `night_mismatch`, `no_time`, `no_seconds`, `bad_why`, `bad_minutes` above a year's
+     527,040) and `voiceMinutesSize` (fit-based like `starsTotalSize`: the largest of 170 / 132 / 84
+     at which the grouped minutes, a 14 px gap and the UI language's unit at 30 stay in the 520 px
+     column; with 分鐘 170 to "9,999", 132 to "99,999", 84 above; with "minutes" 170 to "999", 132
+     to "9,999", 84 above. A year holds at most 527,040 minutes, which 84 fits in every language,
+     so the old 72 / 60 steps were dropped; 84 is also the fall-back for anything larger).
    - **Left column** left 72, top 118, width 520: the eyebrow; the minutes numeral serif light
      `text-recap-on-dark` with its unit at 30 in `text-recap-on-dark-strong`, a space between them
      (`-ml-1.5 mt-4 mb-3.5`; 18 snapped to 16); the title at 34 in two clauses (`<c>`, through
@@ -799,28 +801,48 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Night line.** The backend counts 22:00–03:59, so the line names that span through
      `{{from}}` / `{{to}}` (`VOICE_NIGHT_FROM` 10, `VOICE_NIGHT_TO` 4): 「其中 {{count}} 次，在晚上
      {{from}} 點到凌晨 {{to}} 點之間。」, not 「…晚上 10 點以後」 (a literal number, and it read as
-     an open end).
+     an open end). When every call came at night (`night_count === count`) the line says so
+     instead (`nightAll`): 「每一通，都在晚上 {{from}} 點到凌晨 {{to}} 點之間。」 / "Every one of
+     them came between…".
    - **Call card** left 690, right 90, top 92, bottom 70, centred: a 270 px ring box with two
      `border-2 border-recap-on-dark-mid` rings (`animate-recap-ring`, the second 1.3 s later, held by
      Pause; at rest, scaled .9 / 1.05, when still, under reduced motion and with no audio; none once
      answered); the 190 px `Avatar` (`shadow-recap-ring`, the initial when no avatar is served or it
-     fails); her name serif 30 semibold `lang="ja"`; the status sans 14 `tracking-stage-meta`; a 4 px
+     fails); her name serif 30 semibold `lang="ja"`; the status sans 15 `tracking-stage-meta`; a 4 px
      quiet bar (216 px, the audio's `timeupdate` over `pick.seconds`) whose room is kept when hidden;
      the buttons 72 × 72 in a 216 px row (decline `bg-status-danger` `PhoneOff`, answer
      `bg-status-success` `Phone` / `Pause` / `Play`, with `animate-recap-pulse` while ringing), the
-     design system's focus ring, `pointer-events-auto`; the hint sans 13. Status, name and hint are
-     full white: they sit on the glow.
+     design system's focus ring and its hover / pressed states (`hover:brightness-106`
+     `hover:-translate-y-px`, `active:scale-97 active:brightness-94`; no lift or shrink under reduced
+     motion), `pointer-events-auto`; the hint sans 14. Status (14 → 15) and hint (13 → 14) went up a
+     step after the review so they stay readable at 960 × 640; the longest en / ja strings still fit
+     on one line. Status, name and hint are full white: they sit on the glow.
+   - **Labels.** Answer: 接聽 / 暫停 / 繼續 by state. The left button is 拒接 / "Decline" until the
+     call was answered, then 掛斷 / "Hang up".
+   - **Blocked buttons** follow the design system's disabled rule (`IconButton`'s `disabledReason`
+     contract, reproduced for the 72 px round buttons): `aria-disabled`, still focusable, presses
+     ignored, kept colour at 40 %, the reason as `aria-describedby` and `title`. The reason is the
+     hint already on screen when the call is over or cannot play (no audio, failed), and its own
+     sentence (`reasonPaused`, 「回顧暫停中。」) while the recap is paused. The player takes Space on
+     an `aria-disabled` button, so Space still resumes the recap from a blocked call button.
+   - **Still.** Drawn `still` (the gallery, a picture) the buttons are inert: no press, `tabIndex`
+     −1, not a pointer target, no pulse; nothing can start audio.
    - **Hint.** Names the action, never the colour: 「按接聽鍵，再接一次你收藏的那一通」 /
-     「…最長的那一通」 (an unknown `why` reads 「…這一通」); then 通話中 / 已暫停 / 通話結束; no audio
-     or a failure: 「這一通現在無法播放。」.
+     「…最長的那一通」 (an unknown `why` reads 「…這一通」); en puts the call first so "once more"
+     cannot attach to "starred": "The call you starred. Press answer to hear it again."; then
+     通話中 / 已暫停 / 通話結束; no audio or a failure: 「這一通現在無法播放。」.
+   - **Variants** (`v-voice-*`) all tell one consistent story: the calls can make the minutes, the
+     minutes hold the longest call, the night calls are among the calls, a `longest` pick is the
+     longest call; a test checks this over every voice variant and fixture case (with the
+     backend's half-up rounding).
    - **The call.** Answer: `onHoldForMedia()`, then `createAudioElement()` with `pick.media_url`,
      played in the press, claimed as `recap|voice`. One `onMediaEnd` per visit, whatever ends it: the
      audio's end, decline, a load or play error (after `FAILED_LINGER_MS` 3 s, so the reason can be
      read; decline ends it at once), another Memories voice taking the claim. Decline unanswered moves
      on too. Leaving the slide stops the audio and releases the claim without calling the player.
-     The player's Pause pauses the audio and disables the buttons; the reader's pause holds the
+     The player's Pause pauses the audio and blocks the buttons; the reader's pause holds the
      call, and a call the reader paused stays paused through the player's Pause and resume. No
-     media URL: answer disabled, the slide plays its 8 s.
+     media URL: answer blocked, the slide plays its 8 s.
    - **Gallery.** `&call=playing|paused|ended|failed` (dev only) draws those states without sound.
 
 ### B.9 letter (`f8`, `.letter`)

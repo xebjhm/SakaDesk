@@ -772,17 +772,22 @@ export function voiceTitleCopy(data: VoiceData): CopyLine {
 
 const isPositiveInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
 
-/** How many came late at night: only for a served count above zero (null below the backend's three). */
+/**
+ * How many came late at night: only for a served count above zero (null below the backend's three).
+ * When it equals the calls, every one of them did, and the line says so (`nightAll`).
+ */
 export function voiceNightCopy(data: VoiceData): CopyLine | null {
     if (!isPositiveInt(data.night_count)) return null;
-    return { key: 'recap.voice.night', params: { count: data.night_count, from: VOICE_NIGHT_FROM, to: VOICE_NIGHT_TO } };
+    const span = { from: VOICE_NIGHT_FROM, to: VOICE_NIGHT_TO };
+    if (data.night_count === data.count) return { key: 'recap.voice.nightAll', params: span };
+    return { key: 'recap.voice.night', params: { count: data.night_count, ...span } };
 }
 
 /**
  * Whole seconds as the UI language says a length of time: seconds alone under a minute, then
  * minutes and seconds, then hours, minutes and seconds; a unit that is zero is left out (`2 分`,
- * `1 小時 5 秒`). Chinese and Japanese pad the unit after a larger one (`1 分 05 秒`). `long` is
- * the sentence form (English "1 minute 5 seconds"); `short` the status line's ("1 min 5 sec").
+ * `1 小時 5 秒`). Numbers are plain in every language (`1 分 5 秒`, never a timer's `05`). `long`
+ * is the sentence form (English "1 minute 5 seconds"); `short` the status line's ("1 min 5 sec").
  */
 export function voiceDuration(seconds: number, t: TFunction, form: 'long' | 'short' = 'long'): string {
     const whole = Math.max(0, Math.floor(seconds));
@@ -792,8 +797,8 @@ export function voiceDuration(seconds: number, t: TFunction, form: 'long' | 'sho
     const base = form === 'long' ? 'recap.voice.duration' : 'recap.voice.durationShort';
     const parts: string[] = [];
     if (h > 0) parts.push(t(`${base}.hours`, { count: h }));
-    if (m > 0) parts.push(t(`${base}.minutes`, { count: m, mm: h > 0 ? pad2(m) : String(m) }));
-    if (s > 0 || parts.length === 0) parts.push(t(`${base}.seconds`, { count: s, ss: m > 0 ? pad2(s) : String(s) }));
+    if (m > 0) parts.push(t(`${base}.minutes`, { count: m }));
+    if (s > 0 || parts.length === 0) parts.push(t(`${base}.seconds`, { count: s }));
     return parts.reduce((a, b) => t('recap.voice.duration.join', { a, b }));
 }
 
@@ -848,7 +853,8 @@ export function voiceMediaUrl(pick: VoiceData['pick']): string | null {
  * What the slide draws differently from the payload, by code: no audio to play (`no_media`), a
  * night count the contract never serves (`bad_night`: 0 or not a whole number) or above the calls
  * (`night_mismatch`, drawn as served), a pick without a clock time (`no_time`) or a length
- * (`no_seconds`), an unknown pick reason (`bad_why`).
+ * (`no_seconds`), an unknown pick reason (`bad_why`), more minutes than a year holds
+ * (`bad_minutes`, drawn at the ladder's last step).
  */
 export function voiceFallbacks(data: VoiceData): string[] {
     const out: string[] = [];
@@ -859,11 +865,17 @@ export function voiceFallbacks(data: VoiceData): string[] {
     if (!hasClock(data.pick.time)) out.push('no_time');
     if (!isPositiveInt(data.pick.seconds)) out.push('no_seconds');
     if (data.pick.why !== 'star' && data.pick.why !== 'longest') out.push('bad_why');
+    if (data.minutes > VOICE_YEAR_MINUTES) out.push('bad_minutes');
     return out;
 }
 
-/** The minutes numeral's steps on the ladder, largest first (60 is the floor). */
-export const VOICE_MINUTES_SIZES = [170, 132, 84, 72, 60] as const;
+/** The minutes in a (leap) year: no year's calls can run longer. */
+export const VOICE_YEAR_MINUTES = 366 * 24 * 60;
+/**
+ * The minutes numeral's steps, largest first: what a value up to a year's minutes needs in the
+ * widest unit ("minutes": 84 holds "527,040"); 84 is also the fall-back for anything larger.
+ */
+export const VOICE_MINUTES_SIZES = [170, 132, 84] as const;
 export type VoiceMinutesSize = (typeof VOICE_MINUTES_SIZES)[number];
 /** The left column the numeral and its unit share (Ref §B.8 `.l`). */
 export const VOICE_MINUTES_COLUMN = 520;
@@ -879,11 +891,12 @@ export function voiceMinutesWidth(shown: string, unit: string, size: number): nu
 
 /**
  * The minutes numeral: the largest step at which the grouped minutes, the gap and the unit (the UI
- * language's word, longest in English) stay inside the 520 px column, else 60. With 分鐘: 170 to
- * "9,999", 132 to "99,999"; with "minutes": 170 to "999", 132 to "9,999", 84 to "9,999,999".
+ * language's word, longest in English) stay inside the 520 px column, else 84. With 分鐘: 170 to
+ * "9,999", 132 to "99,999", 84 above; with "minutes": 170 to "999", 132 to "9,999", 84 above
+ * (a year's "527,040" fits at 84 with room to spare).
  */
 export function voiceMinutesSize(shown: string, unit: string): VoiceMinutesSize {
-    return VOICE_MINUTES_SIZES.find((size) => voiceMinutesWidth(shown, unit, size) <= VOICE_MINUTES_COLUMN) ?? 60;
+    return VOICE_MINUTES_SIZES.find((size) => voiceMinutesWidth(shown, unit, size) <= VOICE_MINUTES_COLUMN) ?? 84;
 }
 
 // ---------------------------------------------------------------------------------------------

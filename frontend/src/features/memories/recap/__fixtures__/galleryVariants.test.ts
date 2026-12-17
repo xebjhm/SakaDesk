@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize, formatCount, voiceMinutesSize, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
+import { bubbleSize, formatCount, voiceMinutesSize, VOICE_YEAR_MINUTES, starTextColumns, starTextStep, starsTotalSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
 import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { fitLetter } from '../slides/kit/fitLetter';
 import { letterPieces } from '../slides/kit/letterPieces';
-import type { LetterData } from '../api';
+import type { LetterData, VoiceData } from '../api';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
@@ -317,13 +317,36 @@ describe('gallery variants', () => {
         expect(size('v-voice-minutes-9999', 'zh-TW')).toBe(170);
         expect(size('v-voice-minutes-9999', 'en')).toBe(132);
         expect(size('v-voice-minutes-99999', 'zh-TW')).toBe(132);
-        expect(size('v-voice-minutes-999999', 'ja')).toBe(132);
-        expect(size('v-voice-minutes-9999999', 'en')).toBe(84);
+        // The top: a year's minutes, at the last step in both.
+        expect(d('v-voice-minutes-527040').minutes).toBe(VOICE_YEAR_MINUTES);
+        expect(size('v-voice-minutes-527040', 'zh-TW')).toBe(84);
+        expect(size('v-voice-minutes-527040', 'en')).toBe(84);
         // The fullest: every line, the star pick, a call over an hour.
         const full = d('v-voice-fullest');
         expect(full.pick.why).toBe('star');
         expect(full.night_count).toBeGreaterThan(0);
         expect(full.longest.seconds).toBeGreaterThanOrEqual(3600);
+    });
+
+    it('every voice variant and fixture case tells one story: its numbers agree with each other', () => {
+        // The backend rounds `minutes` and every `seconds` half up, so each bound allows half a unit.
+        const voices = [
+            ...GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-voice-')).map((n) => [n, GALLERY_VARIANTS[n]()] as const),
+            ...RECAP_CASES.map((n) => [n, recapCase(n)] as const),
+        ].flatMap(([name, recap]) => recap.slides.filter((s) => s.key === 'voice').map((s) => [name, s.data as VoiceData] as const));
+        expect(voices.length).toBeGreaterThan(GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-voice-')).length);
+        for (const [name, v] of voices) {
+            const longest = v.longest.seconds;
+            // The calls can make the minutes, and the minutes hold the longest call.
+            expect(v.count * (longest + 0.5), name).toBeGreaterThanOrEqual((v.minutes - 0.5) * 60);
+            expect((v.minutes + 0.5) * 60, name).toBeGreaterThanOrEqual(longest - 0.5);
+            expect(v.minutes, name).toBeLessThanOrEqual(VOICE_YEAR_MINUTES);
+            if (v.night_count !== null) expect(v.night_count, name).toBeLessThanOrEqual(v.count);
+            expect(v.pick.seconds, name).toBeLessThanOrEqual(longest);
+            if (v.pick.why === 'longest') {
+                expect([v.pick.date, v.pick.time, v.pick.seconds], name).toEqual([v.longest.date, v.longest.time, longest]);
+            }
+        }
     });
 
     it('letter variants: each fit at its largest text, the marks, the cut, the photo, the notes', () => {
