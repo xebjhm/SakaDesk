@@ -15,11 +15,15 @@ export const RECAP_TIMEOUT_MS = 30000;
 export type RecapPhase = 'partial' | 'final';
 export type RecapTier = 'full' | 'standard' | 'short' | 'none';
 export type RecapMessageType = 'text' | 'picture' | 'video' | 'voice';
+export const RECAP_FACES = ['ready', 'partial', 'unavailable'] as const;
 /**
- * How far the face data has come: `ready`, `partial` while the face worker has not finished the
- * pool (not cached), `unavailable` when faces are off.
+ * How far the face data has come (spec §6.5): `ready` when the face worker has finished every
+ * candidate photo (one it could not analyse counts as finished, without faces), `partial` when the
+ * wait ended with photos still pending (such a payload is never cached, so the next open builds
+ * again), `unavailable` when faces are off or a face step failed for this build. The UI does not
+ * branch on it; the entry logs it as `recap_load` `kind`.
  */
-export type RecapFaces = 'ready' | 'partial' | 'unavailable';
+export type RecapFaces = (typeof RECAP_FACES)[number];
 
 export interface RecapMemberBlock {
     id: string;

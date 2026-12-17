@@ -1263,7 +1263,10 @@
       "oshi": "推し",
       "emptyTitle": "俾明年嘅你",
       "emptyTitlePast": "俾之後嘅你",
-      "emptyBody": "之後嘅每一封，都會喺度等你。"
+      "emptyBody": "之後嘅每一封，都會喺度等你。",
+      "preparing": "揀緊呢份回顧用嘅相…",
+      "preparingSlow": "揀相有時會多用幾秒，請等等。",
+      "preparingVerySlow": "仲揀緊相，準備好就會顯示。"
     },
     "titles": {
       "morning": "最常同你講早晨嘅晨光",

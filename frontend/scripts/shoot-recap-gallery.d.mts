@@ -16,6 +16,8 @@ export interface ShootOptions {
     player: boolean;
     /** The step zone given keyboard focus before the player is shot (`--focus prev|next`), or null. */
     focus: string | null;
+    /** The recap's member wait held at a stage (`--entry`: shown, slow, verySlow), or null. */
+    entry: string | null;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -26,8 +28,11 @@ export interface PageOptions {
 export const LANGS: string[];
 export const CALLS: string[];
 export const ZONES: string[];
+export const ENTRY_STAGES: string[];
 export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;
+export function entryUrl(opts: ShootOptions): string;
+export function entryName(opts: ShootOptions): string;
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;

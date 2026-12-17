@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
@@ -7,6 +7,7 @@ import i18n from '../../../i18n';
 import { RecapEntry } from './RecapEntry';
 import { overviewFixture, recapCase } from './__fixtures__/v7';
 import type { RecapOverview, RecapOverviewMember, RecapPayload } from './api';
+import type { PollResult } from '../../../utils/pollJson';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
@@ -253,7 +254,7 @@ describe('RecapEntry', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
         await userEvent.click(await screen.findByRole('button', { name: '再試行' }));
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
-        expect(loadLogs()).toContainEqual(['recap_load', { target: 'member', outcome: 'skipped' }]);
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'skipped', wait_ms: expect.any(Number) })]);
     });
 
     it('goes back to the hub', async () => {
@@ -394,5 +395,86 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(memberAlert).toHaveAttribute('data-kind', 'timeout');
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
+    });
+});
+
+describe('RecapEntry: choosing photos (spec §6.5)', () => {
+    /** Timers and the monotonic clock faked too: these tests drive the wait's stages by hand, without msw. */
+    const fakeAll = () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+        vi.setSystemTime(new Date('2026-12-10T12:00:00+09:00'));
+        // Once: the overview is fetched once per mount (Back to the list does not refetch it).
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026 }) });
+    };
+    const pending = () => {
+        let resolve!: (r: PollResult<RecapPayload>) => void;
+        let signal: AbortSignal | undefined;
+        vi.mocked(fetchMemberRecap).mockImplementationOnce((_s, _y, _m, sig) => {
+            signal = sig;
+            return new Promise((r) => { resolve = r; });
+        });
+        return { resolve: (r: PollResult<RecapPayload>) => resolve(r), aborted: () => signal?.aborted };
+    };
+    const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+
+    it('shows nothing for a load under the reveal, and opens at once', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(150);
+        expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'hidden');
+        await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
+        expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
+    });
+
+    it('holds a revealed wait for its minimum, so it never flashes away', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(250);
+        expect(screen.getByText(i18n.t('recap.entry.preparing'))).toBeInTheDocument();
+        await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
+        // settleDelay(250) = 200 + 400 − 250 = 350
+        await advance(349);
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        await advance(1);
+        expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
+    });
+
+    it('stays through a 12 s wait: the slow line at 3 s, the very-slow line and Back at 10 s', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(3000);
+        expect(screen.getByText(i18n.t('recap.entry.preparingSlow'))).toBeInTheDocument();
+        await advance(7000);
+        expect(screen.getByText(i18n.t('recap.entry.preparingVerySlow'))).toBeInTheDocument();
+        await advance(3000);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
+        expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
+    });
+
+    it('Back at 10 s returns to the list and drops the request', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await advance(10000);
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        await act(async () => {});
+        expect(load.aborted()).toBe(true);
+        expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(vi.mocked(clientLog).mock.calls).toContainEqual(['ui_wait', expect.objectContaining({ surface: 'memories_recap_member', phase: 'cancelled' })]);
+    });
+
+    it('logs the faces state and the wait with the load, codes and numbers only', async () => {
+        fakeAll();
+        const load = pending();
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+        await advance(1200);
+        await act(async () => { load.resolve({ status: 'ok', data: { ...recapCase('standard'), faces: 'partial' } }); });
+        const member = loadLogs().map(([, f]) => f as Record<string, unknown>).find((f) => f.target === 'member')!;
+        expect(member).toMatchObject({ outcome: 'ok', kind: 'partial', wait_ms: 1200 });
+        expect(Object.values(member).every((v) => typeof v !== 'string' || /^[a-z0-9_]{1,40}$/.test(v))).toBe(true);
     });
 });

@@ -1263,7 +1263,10 @@
       "oshi": "推し",
       "emptyTitle": "来年のあなたへ",
       "emptyTitlePast": "これからのあなたへ",
-      "emptyBody": "これから届く一通を、ここで待っています。"
+      "emptyBody": "これから届く一通を、ここで待っています。",
+      "preparing": "振り返りに使う写真を選んでいます…",
+      "preparingSlow": "写真選びに少し時間がかかることがあります。",
+      "preparingVerySlow": "まだ写真を選んでいます。準備ができたらすぐに表示します。"
     },
     "titles": {
       "morning": "いちばん“おはよう”をくれた朝の光",

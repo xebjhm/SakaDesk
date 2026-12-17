@@ -11,15 +11,18 @@
  * `&call=<state>` draws the voice slide's call at a state only a press reaches, without sound.
  * `&player=<key>` draws the real `RecapPlayer` on the case, paused at that slide (`GalleryPlayer`),
  * so the player's chrome over a slide (the progress bar, a focused step zone) can be shot.
+ * `?view=design&recapEntry=<stage>` draws the recap's member wait held at a stage (`RecapEntryShot`).
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
+import { Atmosphere } from '../../../design/primitives';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
+import { galleryHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery } from './gallery';
 import { RecapPlayer } from './RecapPlayer';
+import { RecapPreparing } from './RecapPreparing';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
@@ -189,6 +192,19 @@ const GalleryPlayer: React.FC<{ recap: RecapPayload; index: number; registry: Sl
 };
 
 /** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
+/**
+ * The recap's member wait held at a stage (`?view=design&recapEntry=<stage>`), for the shoot script.
+ * `h-full`: the atmosphere's content box is not a flex row, and the wait centres in the full pane as
+ * it does in the app's content sheet.
+ */
+export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) => (
+    <Atmosphere className="flex h-screen w-screen">
+        <div data-testid="recap-gallery-entry" data-ready="true" className="flex h-full flex-1">
+            <RecapPreparing stage={stage} onCancel={() => {}} />
+        </div>
+    </Atmosphere>
+);
+
 export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
     const recap = useMemo(() => {
         const payload = payloadOf(query.recapCase);

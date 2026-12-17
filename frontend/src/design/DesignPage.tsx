@@ -20,8 +20,8 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
-import { SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
-import { galleryQuery } from '../features/memories/recap/gallery';
+import { RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
+import { galleryEntryStage, galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
 
@@ -312,6 +312,9 @@ export const DesignPage: React.FC = () => {
 
     // The recap slides read a service id; the design page previews a group.
     const serviceId = SERVICES.find((s) => serviceGroupId(s.id) === group)?.id ?? '';
+    // `&recapEntry=<stage>`: the recap's member wait held at a stage, no page chrome.
+    const entryStage = galleryEntryStage(window.location.search);
+    if (entryStage) return <RecapEntryShot stage={entryStage} />;
     // `&recap=<case>[&slide=<key>]`: a gallery page (one case, or one slide alone), no page chrome.
     const gallery = galleryQuery(window.location.search);
     if (gallery) return <SlideGalleryPage query={gallery} serviceId={serviceId} />;

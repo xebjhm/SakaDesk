@@ -1,5 +1,6 @@
 import { clientLog } from '../../utils/clientLog';
 import type { AlbumKind, CapsuleAnchorKind, GachaRarity, GachaReason, RadioProgram } from './types';
+import type { RecapFaces } from './recap/api';
 
 /** The Memories router's pages (route names, camelCase). */
 export const MEMORIES_PAGES = [
@@ -260,11 +261,13 @@ export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
  * `count` is the members with a recap
  * (overview), the playable slides (member) or the years on the shelf (years); `error_code` the HTTP status;
  * `fallback` is `no_nickname` when the fan's nickname is unset (a gentle word stands in).
+ * On a member load, `wait_ms` is the time from request to answer (ms) and, when the recap came,
+ * `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come).
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string } = {},
+    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }

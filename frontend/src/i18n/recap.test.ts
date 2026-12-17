@@ -76,6 +76,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
     'recap.entry.choose', 'recap.entry.partial', 'recap.entry.loadFailed', 'recap.entry.oshi',
     'recap.entry.emptyTitle', 'recap.entry.emptyTitlePast', 'recap.entry.emptyBody',
+    'recap.entry.preparing', 'recap.entry.preparingSlow', 'recap.entry.preparingVerySlow',
     'recap.titles.morning', 'recap.titles.nickname', 'recap.titles.longest', 'recap.titles.voice',
     'recap.titles.night', 'recap.titles.photos', 'recap.titles.first',
     'recap.opening.label', 'recap.opening.starsTitle', 'recap.opening.starsNarration', 'recap.opening.starsLabel',
@@ -144,6 +145,15 @@ describe('recap strings', () => {
         for (const [code, data] of Object.entries(locales)) {
             const titles = Object.values(lookup(data, 'recap.titles') as Record<string, string>);
             expect(new Set(titles).size, code).toBe(titles.length);
+        }
+    });
+
+    it('the wait says only that photos are being chosen, never that faces were found', () => {
+        for (const [code, data] of Object.entries(locales)) {
+            for (const leaf of ['preparing', 'preparingSlow', 'preparingVerySlow']) {
+                const text = String(lookup(data, `recap.entry.${leaf}`));
+                expect(text, `${code} ${leaf}`).not.toMatch(/face|顔|臉|脸|認識|认识|辨識|识别|!|！/i);
+            }
         }
     });
 
