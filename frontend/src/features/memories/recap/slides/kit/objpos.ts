@@ -1,6 +1,6 @@
 /**
- * Where a photo is cropped (slide reference, "objpos"). The face box arrives with the faces
- * wave; until then every photo takes the fallback, which keeps a head near the top in view.
+ * Where a photo is cropped (slide reference, "objpos"): on her face box when the payload has one.
+ * A photo without one takes the fallback, which keeps a head near the top in view.
  */
 import type { RecapPhoto } from '../../api';
 

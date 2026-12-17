@@ -15,7 +15,10 @@ export const RECAP_TIMEOUT_MS = 30000;
 export type RecapPhase = 'partial' | 'final';
 export type RecapTier = 'full' | 'standard' | 'short' | 'none';
 export type RecapMessageType = 'text' | 'picture' | 'video' | 'voice';
-/** How far the face data has come: always `unavailable` until the faces wave. */
+/**
+ * How far the face data has come: `ready`, `partial` while the face worker has not finished the
+ * pool (not cached), `unavailable` when faces are off.
+ */
 export type RecapFaces = 'ready' | 'partial' | 'unavailable';
 
 export interface RecapMemberBlock {
@@ -53,9 +56,9 @@ export interface RecapPhoto {
     date: string;
     w: number | null;
     h: number | null;
-    /** Null until the faces wave. */
+    /** Her box (else the largest face) in fractions of the picture; null without a face or a size. */
     face: RecapFaceBox | null;
-    /** Null until the faces wave. */
+    /** Null without a face or a known identity. */
     is_her: boolean | null;
     favorited: boolean;
 }

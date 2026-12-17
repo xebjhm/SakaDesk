@@ -278,6 +278,30 @@ async def test_media_file_for(svc):
     assert people.media_file_for(facts[1]) is None
 
 
+@pytest.mark.parametrize(
+    "raw, rel",
+    [
+        (
+            "messages\\34 空野\\picture\\写真🌸.jpg",
+            "messages/34 空野/picture/写真🌸.jpg",
+        ),
+        ("//messages//a/b.jpg", "messages/a/b.jpg"),
+        ("messages/../x.jpg", None),
+        ("C:/x.jpg", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_media_rel(raw, rel):
+    assert people.media_rel(raw) == rel
+
+
+@pytest.mark.asyncio
+async def test_media_file_for_is_media_rel_of_the_fact(svc):
+    for f in await mf.get_facts(svc, svc / OLD_ROOM):
+        assert people.media_file_for(f) == people.media_rel(f.media_file)
+
+
 # --- attach_texts ----------------------------------------------------------------------
 
 

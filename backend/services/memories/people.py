@@ -219,13 +219,15 @@ def media_url_for(service: str, fact: Fact) -> str | None:
     return media_url_of(service, fact.media_file)
 
 
-def media_file_for(fact: Fact) -> str | None:
-    """The fact's service-relative ``media_file`` with ``/`` separators.
-
-    ``None`` when there is none or it is not plain-relative (:func:`_media_parts`).
-    """
-    parts = _media_parts(fact.media_file)
+def media_rel(media_file: str | None) -> str | None:
+    """A service-relative ``media_file`` with ``/`` separators (:func:`_media_parts`), else ``None``."""
+    parts = _media_parts(media_file)
     return "/".join(parts) if parts else None
+
+
+def media_file_for(fact: Fact) -> str | None:
+    """The fact's service-relative ``media_file`` with ``/`` separators (:func:`media_rel`)."""
+    return media_rel(fact.media_file)
 
 
 # --- avatars ---------------------------------------------------------------------------

@@ -2443,6 +2443,22 @@ def test_cover_plays_the_best_video() -> None:
     )
 
 
+def test_cover_video_numbers_are_rounded_like_the_face_box() -> None:
+    v = Video(
+        (MEMBER, 72),
+        date(2026, 6, 1),
+        datetime(2026, 6, 1, 3, tzinfo=timezone.utc),
+        "m/動画72🎬.mp4",
+        0.5,
+        0.1 + 0.2,
+        2.123456789,
+        (1 / 3, 2 / 3),
+    )
+    data = rs.slide_cover(replace(inputs(), videos=(v,)), None, {})
+    assert data["video"]["start"] == 0.3 and data["video"]["end"] == 2.1235
+    assert data["video"]["focus"] == {"x": 0.3333, "y": 0.6667}
+
+
 def test_letter_photo_skips_a_dim_neighbour() -> None:
     dark = pic(
         1,
