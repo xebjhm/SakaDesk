@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import numpy as np
 import pytest
 
@@ -342,3 +344,56 @@ def test_embeddings_read_only_the_current_output_folder(tmp_path):
     assert store.embeddings(M)[0] is every
     store.put_photo(now, "a", "a/2.jpg", (1, 1), M, f)
     assert store.embeddings(M, parent=str(tmp_path / "出力"))[0].shape == (3, 128)
+
+
+def test_readers_return_rows_in_file_order_whatever_order_sqlite_scans(monkeypatch):
+    """The reference depends on row order: the readers state it (``ORDER BY``)."""
+    real = store._connect
+
+    def reversed_scans():
+        c = real()
+        c.execute("PRAGMA reverse_unordered_selects=ON")
+        return c
+
+    monkeypatch.setattr(store, "_connect", reversed_scans)
+    wanted = {}
+    for i, room in enumerate(["b", "a", "b", "a"]):
+        f = photo_result(faces=[face_at(0, 0, 9, 9, emb=unit_vec(10 + i))])
+        store.put_photo("svc", room, f"{room}/{i}.jpg", (1, 1), M, f)
+        store.put_video("svc", room, f"{room}/{i}.mp4", (1, 1), M, None)
+        wanted[(room, f"{room}/{i}.jpg")] = (1, 1)
+    file_order = [
+        ("a", "a/1.jpg"),
+        ("a", "a/3.jpg"),
+        ("b", "b/0.jpg"),
+        ("b", "b/2.jpg"),
+    ]
+    assert list(store.photo_rows("svc", M, wanted)) == file_order
+    videos = {(r, f.replace(".jpg", ".mp4")): s for (r, f), s in wanted.items()}
+    assert list(store.video_rows("svc", M, videos)) == [
+        (r, f.replace(".jpg", ".mp4")) for r, f in file_order
+    ]
+    emb, rooms = store.embeddings(M)
+    assert list(rooms) == [("svc", "a"), ("svc", "b")]
+    want = [unit_vec(11), unit_vec(13), unit_vec(10), unit_vec(12)]
+    assert np.allclose(emb, np.stack(want))
+
+
+def test_bulk_reads_take_the_row_read_lock(monkeypatch):
+    """The index's GIL-convoy guard only works when every bulk reader takes it."""
+    held = []
+    real = mi.row_reads
+
+    @contextlib.contextmanager
+    def spy():
+        with real():
+            held.append(True)
+            yield
+
+    monkeypatch.setattr(mi, "row_reads", spy)
+    f = photo_result(faces=[face_at(0, 0, 9, 9, emb=unit_vec(1))])
+    store.put_photo("svc", "a", "a/1.jpg", (1, 1), M, f)
+    store.photo_rows("svc", M, {("a", "a/1.jpg"): (1, 1)})
+    store.video_rows("svc", M, {("a", "a/1.mp4"): (1, 1)})
+    store.embeddings(M)
+    assert len(held) == 3
