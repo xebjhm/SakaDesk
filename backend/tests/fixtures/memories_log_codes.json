@@ -261,7 +261,8 @@
     "timeout",
     "rejected",
     "failed",
-    "skipped"
+    "skipped",
+    "aborted"
   ],
   "recap_load.kind": [
     "ready",

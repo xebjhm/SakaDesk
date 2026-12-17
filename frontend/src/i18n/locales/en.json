@@ -1298,7 +1298,7 @@
       "emptyBody": "The next message will be waiting for you here.",
       "preparing": "Choosing photos for your recap…",
       "preparingSlow": "Choosing photos can take a few more seconds.",
-      "preparingVerySlow": "Still choosing photos. The recap appears as soon as it is ready."
+      "preparingVerySlow": "Still choosing photos. You can wait here, or go back and open it again later."
     },
     "titles": {
       "morning": "The morning light who said \"good morning\" most",
