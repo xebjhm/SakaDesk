@@ -832,6 +832,7 @@
     "recapGalleryEmpty": "尚未登记任何回顾幻灯片。",
     "recapGalleryCase": "{{count}} 张",
     "recapGalleryMissingCase": "这个案例没有已登记的幻灯片：{{recapCase}}",
+    "recapGalleryVariant": "变体",
     "recapGalleryMissing": "图库里没有这个案例或幻灯片：{{recapCase}} / {{slide}}"
   },
   "letters": {

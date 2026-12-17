@@ -835,6 +835,7 @@
     "recapGalleryCase": "{{count}} slide",
     "recapGalleryCase_other": "{{count}} slides",
     "recapGalleryMissingCase": "This fixture case has no registered slide: {{recapCase}}",
+    "recapGalleryVariant": "variant",
     "recapGalleryMissing": "This fixture case or slide is not in the gallery: {{recapCase}} / {{slide}}"
   },
   "letters": {

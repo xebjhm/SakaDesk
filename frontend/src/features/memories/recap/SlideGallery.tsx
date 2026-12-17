@@ -2,7 +2,8 @@
  * Dev-only gallery of the recap 2.0 slides, on the `?view=design` page, so a slide author can
  * look at a slide against every data shape the backend really serves (the contract fixture).
  * The design page holds only an index (`#recap-gallery`): a row per fixture case with a link per
- * registered slide. `&recap=<case>` draws that case's registered slides, each on its own
+ * registered slide, then a row per named variant (`__fixtures__/galleryVariants.ts`), which the
+ * gallery treats exactly like a fixture case. `&recap=<case>` draws that case's registered slides, each on its own
  * 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
  * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
@@ -11,6 +12,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryRecap, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
@@ -60,6 +62,19 @@ function shotsOf(recap: RecapPayload, registry: SlideRegistry): Shot[] {
 
 const isCase = (name: string): name is RecapCaseName => (RECAP_CASES as string[]).includes(name);
 
+/** Every gallery case: the fixture's cases in file order, then the named variants. */
+const GALLERY_CASES: Array<{ name: string; variant: boolean }> = [
+    ...RECAP_CASES.map((name) => ({ name, variant: false })),
+    ...GALLERY_VARIANT_NAMES.map((name) => ({ name, variant: true })),
+];
+
+/** The payload of a fixture case or a named variant, or null for an unknown name. */
+function payloadOf(name: string): RecapPayload | null {
+    if (isCase(name)) return recapCase(name);
+    if (isGalleryVariant(name)) return GALLERY_VARIANTS[name]();
+    return null;
+}
+
 interface GalleryProps {
     /** The slides to show; the app's registry unless a test hands its own. */
     registry?: SlideRegistry;
@@ -70,9 +85,10 @@ interface GalleryProps {
 /** The design page's index (`#recap-gallery`): no stage is drawn here. */
 export const SlideGallery: React.FC<Omit<GalleryProps, 'serviceId'>> = ({ registry = SLIDE_REGISTRY }) => {
     const { t } = useTranslation();
-    const rows = useMemo(() => RECAP_CASES.flatMap((name) => {
-        const keys = shotsOf(recapCase(name), registry).map(({ slide }) => slide.key);
-        return keys.length ? [{ name, keys }] : [];
+    const rows = useMemo(() => GALLERY_CASES.flatMap(({ name, variant }) => {
+        const recap = payloadOf(name);
+        const keys = recap ? shotsOf(recap, registry).map(({ slide }) => slide.key) : [];
+        return keys.length ? [{ name, variant, keys }] : [];
     }), [registry]);
     return (
         <section id="recap-gallery" data-testid="recap-gallery" className="flex flex-col gap-4">
@@ -80,8 +96,9 @@ export const SlideGallery: React.FC<Omit<GalleryProps, 'serviceId'>> = ({ regist
             {rows.length === 0 && <p className="text-body text-muted">{t('designPage.recapGalleryEmpty')}</p>}
             {rows.length > 0 && (
                 <ul className="flex flex-col gap-2">
-                    {rows.map(({ name, keys }) => (
-                        <li key={name} data-gallery-case={name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    {rows.map(({ name, variant, keys }) => (
+                        <li key={name} data-gallery-case={name} data-variant={variant ? 'true' : undefined} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            {variant && <span className="rounded-pill bg-accent-subtle px-2 text-caption font-semibold text-accent-strong">{t('designPage.recapGalleryVariant')}</span>}
                             <a href={galleryHref(name)} className="text-body font-semibold text-accent-strong underline">{name}</a>
                             <span className="text-caption text-muted">{t('designPage.recapGalleryCase', { count: keys.length })}</span>
                             {keys.map((key) => (
@@ -110,7 +127,10 @@ const Missing: React.FC<{ query: GalleryQuery }> = ({ query }) => {
 
 /** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
 export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
-    const recap = useMemo(() => (isCase(query.recapCase) ? galleryRecap(recapCase(query.recapCase)) : null), [query.recapCase]);
+    const recap = useMemo(() => {
+        const payload = payloadOf(query.recapCase);
+        return payload ? galleryRecap(payload) : null;
+    }, [query.recapCase]);
     const shots = useMemo(() => (recap ? shotsOf(recap, registry) : []), [recap, registry]);
     const picked = query.slide === null ? shots : shots.filter(({ slide }) => slide.key === query.slide);
     if (!recap || picked.length === 0) return <Missing query={query} />;

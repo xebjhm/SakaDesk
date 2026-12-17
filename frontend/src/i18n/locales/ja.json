@@ -832,6 +832,7 @@
     "recapGalleryEmpty": "登録済みの振り返りスライドはまだありません。",
     "recapGalleryCase": "{{count}} 枚",
     "recapGalleryMissingCase": "このケースに登録済みのスライドはありません：{{recapCase}}",
+    "recapGalleryVariant": "バリエーション",
     "recapGalleryMissing": "このケースまたはスライドはギャラリーにありません：{{recapCase}} / {{slide}}"
   },
   "letters": {
