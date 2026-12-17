@@ -1,0 +1,155 @@
+"""Shared ground of the recap's slide builders: inputs, reservations, payload objects.
+
+``SlideInputs`` holds one member-year; ``Reserved`` enforces spec §5.4 (one
+line, one place); ``photo_json`` / ``line_json`` build the §9 ``Photo`` and
+``Sentence`` objects. The log helpers emit ``recap.slide_skipped``
+(``slide``, ``reason``) and ``recap.select`` (``slide``, ``rule``, ``score``,
+``message_id``): codes, counts, scores and ids only, never her text, a name
+or a path.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from functools import cached_property
+from typing import Any
+
+import structlog
+
+from backend.services.memories import heart
+from backend.services.memories.facts import Fact
+from backend.services.memories.people import media_url_of
+from backend.services.memories.recap_period import Period
+from backend.services.memories.recap_photos import HER, Photo
+from backend.services.memories.recap_text import Line, YearText
+
+logger = structlog.get_logger(__name__)
+
+Item = tuple[str, Fact]  # (member_dir, fact), as in recap.py
+Key = tuple[str, int]  # (member_dir, message id)
+
+
+@dataclass(frozen=True)
+class SlideInputs:
+    """Everything the slide builders read for one member-year."""
+
+    service: str
+    year: int
+    period: Period
+    items: tuple[
+        Item, ...
+    ]  # her non-promo, non-welcome facts inside the period, by (ts, id)
+    texts: Callable[
+        [str, int], str
+    ]  # (member_dir, message id) -> her text ("" when none)
+    year_text: YearText
+    photos: tuple[Photo, ...]  # every non-promo picture of the period with a media file
+    paths: Mapping[str, str]  # member_dir -> chat path (payload "member_path")
+    birthday: date | None  # her birthday in ``year`` (None when unknown)
+    quiet_days: frozenset[date]  # collective quiet days of the service
+    nickname_messages: int
+
+    @cached_property
+    def photo_by_key(self) -> dict[Key, Photo]:
+        """The pool photos by key, built once."""
+        return {p.key: p for p in self.photos}
+
+
+class Reserved:
+    """Lines already shown by an earlier slide (§5.4: one line, one place).
+
+    A text is taken when it is a ``heart.near_duplicate`` of a reserved line
+    or has the same ``heart.sig_key``.
+    """
+
+    def __init__(self) -> None:
+        self._lines: list[tuple[str, str]] = []  # (text, sig key)
+
+    def taken(self, text: str) -> bool:
+        """True when ``text`` repeats a reserved line."""
+        key = heart.sig_key(text)
+        return any(key == k or heart.near_duplicate(text, t) for t, k in self._lines)
+
+    def take(self, text: str) -> None:
+        """Reserve ``text``."""
+        self._lines.append((text, heart.sig_key(text)))
+
+
+def skip(slide: str, reason: str) -> None:
+    logger.info("recap.slide_skipped", slide=slide, reason=reason)
+
+
+def select(slide: str, rule: str, score: float, message_id: int | None) -> None:
+    logger.info(
+        "recap.select", slide=slide, rule=rule, score=score, message_id=message_id
+    )
+
+
+def text_of(inp: SlideInputs, item: Item) -> str:
+    member_dir, f = item
+    return inp.texts(member_dir, f.id)
+
+
+def hhmm(f: Fact) -> str:
+    return f"{f.hour}:{f.minute:02d}"
+
+
+def photo_of(inp: SlideInputs, item: Item) -> Photo | None:
+    """The pool photo of a picture item, else one built without size from its fact.
+
+    ``None`` when the fact has no media file.
+    """
+    member_dir, f = item
+    key = (member_dir, f.id)
+    pooled = inp.photo_by_key.get(key)
+    if pooled is not None:
+        return pooled
+    if f.media_file is None:
+        return None
+    return Photo(
+        key, f.jst_date, f.ts, f.media_file, f.favorited, f.photo_score or 0, None, None
+    )
+
+
+def month_range(period: Period) -> range:
+    """Months of the year map: the period's first month to December (or its end)."""
+    return range(period.start.month, (period.end.month if period.ended else 12) + 1)
+
+
+def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
+    """The ``Photo`` object of spec §9.
+
+    ``face`` is her box, else the main face box, else ``None``; ``is_her`` is
+    ``None`` without face info or a known identity, else ``her >= HER``.
+    ``w`` / ``h`` are ``None`` when the file was unreadable.
+    """
+    f = p.faces
+    box = None
+    if f is not None:
+        box = f.her_box or (f.main_box if f.count >= 1 else None)
+    return {
+        "message_id": p.key[1],
+        "member_path": inp.paths[p.key[0]],
+        "media_url": media_url_of(inp.service, p.media_file),
+        "date": p.date.isoformat(),
+        "w": p.w,
+        "h": p.h,
+        "face": None
+        if box is None
+        else {"x": box[0], "y": box[1], "w": box[2], "h": box[3]},
+        "is_her": None if f is None or f.her is None else f.her >= HER,
+        "favorited": p.favorited,
+    }
+
+
+def line_json(inp: SlideInputs, line: Line) -> dict[str, Any]:
+    """The ``Sentence`` object of spec §9."""
+    return {
+        "text": line.text,
+        "date": line.date.isoformat(),
+        "message_id": line.key[1],
+        "member_path": inp.paths[line.key[0]],
+        "favorited": line.favorited,
+    }
