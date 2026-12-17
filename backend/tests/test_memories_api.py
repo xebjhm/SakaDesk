@@ -22,17 +22,16 @@ from backend.services.memories import exports, share_gif
 from backend.services.memories import index as mi
 from backend.tests.test_memories_recap import (
     FINAL,
-    FULL_ROWS,
-    KANEMURA,
-    LETTERS,
+    HIKARI,
     SERVICE,
     SVC_NAME,
+    full_rows,
     write_room,
     write_subs,
 )
 
 client = TestClient(app)
-MEMBER = f"{SVC_NAME}/messages/{KANEMURA[0]}/{KANEMURA[1]}"
+MEMBER = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
 
 
 @pytest.fixture
@@ -42,7 +41,7 @@ def out(tmp_path):
     app_state.init_db()
     svc = tmp_path / "out" / SVC_NAME
     svc.mkdir(parents=True)
-    write_room(svc, KANEMURA, FULL_ROWS, letters=LETTERS)
+    write_room(svc, HIKARI, full_rows())
     write_subs(svc, {"34": "2024-07-24"})
     with patch("backend.api.memories.get_output_dir", return_value=svc.parent):
         yield svc.parent
@@ -59,8 +58,9 @@ def test_member_recap_happy_path(out):
     body = r.json()
     assert body["year"] == 2026
     assert body["member"]["id"] == "58"
-    assert [s["key"] for s in body["slides"]][0] == "s01_first"
-    assert "poster" in body
+    assert body["version"] == 7 and body["tier"] == "full"
+    assert [s["key"] for s in body["slides"]][0] == "cover"
+    assert body["poster"] is not None
 
 
 def test_members_overview(out):

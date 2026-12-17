@@ -159,7 +159,7 @@ The cover plays the best video with score ≥ 0.3, muted, looping `[start, start
 - **Store** — derived data in `memories_index.db`: `photo_faces(service_dir, member_dir, media_file, size, mtime_ns, model, w, h, n, faces BLOB)` (one packed float32 row per counted face: box, score, embedding) and `video_faces` (per sampled frame: time, face count, box, embedding). A row is recomputed when size, mtime or `model` changes. About 0.5 KB per face.
 - **Pool per member and year**: every ★ photo, per month the 10 best by `photo_score` plus 20 spread evenly over the month, the photos of §7.7, and the ★ videos of §6.4. Typically 100–400 photos.
 - **Worker** — modelled on `media_pregen.py`: one daemon thread owns the two models (they are not thread-safe) and takes jobs from a priority queue; it yields to sync, foreground work and shutdown through the same pause predicate and runs at background priority. It is fed (a) after each sync's `build_all` and at start-up while a recap is open (Dec 1 – Jan 31), oshi first; (b) with priority when a member's recap is requested; (c) with top priority when the poster picker asks for one photo outside the pool.
-- **Recap build never blocks on it.** `build_member_recap` waits at most 12 s for the member's pool, then builds with what is there; photos without a row are scored without faces. The payload says `faces: "ready" | "partial" | "unavailable"`; only `ready` payloads are cached. The entry screen shows a "choosing photos" stage while it waits.
+- **Recap build never blocks on it.** `build_member_recap` waits at most 12 s for the member's pool, then builds with what is there; photos without a row are scored without faces. The payload says `faces: "ready" | "partial" | "unavailable"`; `partial` payloads are not cached. The entry screen shows a "choosing photos" stage while it waits.
 - **Unavailable** — a missing model file, an OpenCV import error or an unreadable image disables the feature for that item, leaves a breadcrumb and falls back to quality-only picks and the paper poster layout. The recap must work end to end with faces switched off.
 - **Privacy.** Embeddings are derived, local, never logged and never uploaded; they live in the rebuildable cache database.
 
@@ -304,7 +304,7 @@ A Photo's `w` / `h` are `null` when the image file could not be read.
 
 New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}/sentences?member=&q=&offset=`, `GET …/recap/{year}/photo-face?member=&message_id=`, `PUT` / `DELETE …/recap/{year}/choice?member=`. `…/recap/{year}/members` loses `christmas_open`; `…/recap/years` is unchanged.
 
-The backend contract test keeps writing `recap_payloads.json` for `contract.test.ts`; both are rewritten for v7.
+The backend contract test writes `recap_v7.json`. The frontend's `contract.test.ts` switches to it, and the old `recap_payloads.json` is deleted, in the next wave.
 
 ## 10. Architecture
 
@@ -383,7 +383,7 @@ Open: fictional demo data for public promotion (real messages and photos must no
 
 ## Appendix A. Patterns (the validated set)
 
-These are the patterns the 18 previews were built with; `recap_lexicon.py` starts from them verbatim. `PROMO` extends `selection.PROMO_WORDS_RE`.
+These are the patterns the 18 previews were built with; `recap_lexicon.py` starts from them verbatim. `PROMO` extends `lexicon.PROMO_WORDS_PATTERN`.
 
 ```python
 CONT_END  = r"(?:[にをがはでとのもへて、,]|から|けど|って|し|たり|ので|より|まで|など|とか|ような|という)$"
