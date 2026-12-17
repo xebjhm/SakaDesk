@@ -332,12 +332,13 @@ def shorten_letter(
 ) -> tuple[str, tuple[tuple[int, int], ...]]:
     """Fit a letter to ``limit`` display columns by eliding middle paragraphs.
 
-    Text within the limit comes back unchanged. Otherwise whole paragraphs
-    (separated by blank lines) that hold no highlight are replaced with
+    Text within the limit, and a letter of three or fewer non-blank
+    paragraphs (separated by blank lines), comes back unchanged. Otherwise
+    non-blank paragraphs that hold no highlight are replaced with
     ``（中略）``, longest first (ties: the earlier one), never the first or the
-    last paragraph, until the text fits or nothing is left to cut; neighbouring
-    ``（中略）`` merge into one. Returns the new text and the highlight spans
-    re-based onto it.
+    last non-blank paragraph, until the text fits or nothing is left to cut;
+    neighbouring ``（中略）`` merge into one. Returns the new text and the
+    highlight spans re-based onto it.
     """
     spans = tuple(highlights)
     if heart.display_cols(text) <= limit:
@@ -348,15 +349,14 @@ def shorten_letter(
         paras.append((pos, m.start()))
         pos = m.end()
     paras.append((pos, len(text)))
+    real = [i for i, (s, e) in enumerate(paras) if text[s:e].strip()]
+    if len(real) <= 3:
+        return text, spans
     held = [any(a < e and s < b for a, b in spans) for s, e in paras]
     cut = [False] * len(paras)
     out = text, spans
     while True:
-        free = [
-            i
-            for i in range(1, len(paras) - 1)
-            if not cut[i] and not held[i] and text[slice(*paras[i])].strip()
-        ]
+        free = [i for i in real[1:-1] if not cut[i] and not held[i]]
         if not free:
             return out
         cut[max(free, key=lambda i: paras[i][1] - paras[i][0])] = True
@@ -461,7 +461,7 @@ def _phrases(yt: YearText, st: _Pass) -> None:
 
 
 def _sentences(yt: YearText) -> list[Line]:
-    """ "The sentence" and its alternatives: best first, at most eight.
+    """Pick the sentence of the year and its alternatives: best first, at most eight.
 
     Order: score descending, then nickname-tagged first, then longer first.
     Skips habits, repeated or similar keys and keys outside 10–64 characters.
@@ -551,11 +551,11 @@ def _count_address(yt: YearText, msg: TextMessage, text: str) -> None:
     removed is an only-name message.
     """
     norm = heart.nfkc(text)
-    forms: set[str] = set()
+    forms: dict[str, None] = {}  # first-match order keeps the pass deterministic
     for m in rl.PRONOUN.finditer(rl.QUOTED.sub("", norm)):
         form = m.group(0).replace("君", "きみ")
         yt.pronouns[form] += 1
-        forms.add(form)
+        forms[form] = None
     for form in forms:
         yt.pronoun_months.setdefault(form, Counter())[msg.jst_date.month] += 1
     if "%%%" not in norm:

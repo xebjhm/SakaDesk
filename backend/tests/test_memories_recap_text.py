@@ -129,18 +129,24 @@ def test_phrase_filters() -> None:
 
 
 def test_phrase_walk_stops_at_fourteen_eligible() -> None:
-    words = "春夏秋冬朝昼夜空海山川森花雪風雲"
+    # Fourteen morning habits said 30 down to 17 times, then a fifteenth said
+    # 16 times at night: alone in its time of day and above the 40 % floor
+    # (12), it would be picked if the walk did not stop at fourteen.
     msgs = []
-    for i, w in enumerate(words):
+    for i, w in enumerate("春夏秋冬朝昼夜空海山川森花雪"):
         msgs += [
             tm(1000 * i + k, f"2026-03-{1 + k:02d}", f"{w}がきれいだね", hour=10)
-            for k in range(5 + i)
+            for k in range(30 - i)
         ]
+    msgs += [
+        tm(90000 + k, f"2026-05-{1 + k:02d}", "星がきれいだね", hour=23)
+        for k in range(16)
+    ]
     yt = rt.analyse_year(msgs)
-    # Sixteen eligible keys; the walk keeps the fourteen most said, so the
-    # three picks come from the top of that list.
-    assert yt.top_phrase is not None and yt.top_phrase.count == 20
-    assert [p.count for p in yt.phrases] == [20, 19, 18]
+    assert yt.sig["星がきれいだね"] == 16
+    assert yt.top_phrase is not None and yt.top_phrase.count == 30
+    assert [p.count for p in yt.phrases] == [30, 29, 28]
+    assert all(p.hour == 10 for p in yt.phrases)
 
 
 def test_qa_posts_and_quoted_lines_are_ignored() -> None:
@@ -385,10 +391,45 @@ def test_shorten_letter_merges_neighbouring_cuts_and_keeps_the_ends() -> None:
 
 
 def test_shorten_letter_stops_when_nothing_is_left_to_cut() -> None:
-    paras = _paras(80, 70, 90)
+    paras = _paras(80, 70, 60, 90)
     text = "\n\n".join(paras)
-    hl = ((82, 90),)  # inside the only middle paragraph
+    hl = ((82, 90), (160, 170))  # inside both middle paragraphs
     assert rt.shorten_letter(text, hl, limit=50) == (text, hl)
+
+
+def test_shorten_letter_leaves_three_paragraphs_alone() -> None:
+    paras = _paras(80, 120, 90)
+    text = "\n\n".join(paras)
+    assert rt.shorten_letter(text, (), limit=100) == (text, ())
+    blank_first = "\n\n" + "あ" * 40 + "\n\n" + "い" * 60 + "\n\n" + "う" * 40
+    assert rt.shorten_letter(blank_first, (), limit=60) == (blank_first, ())
+
+
+def test_shorten_letter_shortens_four_paragraphs() -> None:
+    paras = _paras(30, 70, 50, 30)
+    out, spans = rt.shorten_letter("\n\n".join(paras), (), limit=120)
+    assert out.split("\n\n") == [paras[0], "（中略）", paras[2], paras[3]]
+    assert spans == ()
+
+
+@pytest.mark.parametrize(
+    ("pre", "post"), [("\n\n", ""), ("", "\n\n"), ("\n \n\n", "\n\n\n")]
+)
+def test_shorten_letter_keeps_her_first_and_last_paragraph(pre: str, post: str) -> None:
+    paras = [
+        "あ" * 40,
+        "い" * 60,
+        "%%%に会いたいな、いつも思ってるよ。",
+        "う" * 50,
+        "え" * 40,
+    ]
+    text = pre + "\n\n".join(paras) + post
+    a = text.index("%%%")
+    hl = ((a, a + len(paras[2])),)
+    out, spans = rt.shorten_letter(text, hl, limit=150)
+    kept = [paras[0], "（中略）", paras[2], "（中略）", paras[4]]
+    assert out == pre + "\n\n".join(kept) + post
+    assert [out[x:y] for x, y in spans] == [paras[2]]
 
 
 def test_shorten_letter_leaves_a_text_within_the_limit() -> None:
