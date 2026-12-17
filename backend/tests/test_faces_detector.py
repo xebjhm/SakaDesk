@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import cv2
@@ -16,7 +18,7 @@ from backend.tests.faces_fakes import FakeSFace, FakeYuNet, yrow
 
 PINNED = (
     "yunet2023mar+sface2021dec:320:0.6:0.3:50:0.75:0.012:v1",
-    (320, 0.6, 0.3, 50, 0.75, 0.012, 128, 12.0, 2),
+    (320, 0.6, 0.3, 50, 0.75, 0.012, 128, 12.0, 2, 40_000_000, 1.0, 240.0, 30.0),
 )
 
 
@@ -61,6 +63,10 @@ def test_model_id_is_pinned_with_its_parameters():
         detector.EMBED_DIM,
         detector.VIDEO_SECONDS,
         detector.VIDEO_PER_SECOND,
+        detector.MAX_PIXELS,
+        detector.FPS_MIN,
+        detector.FPS_MAX,
+        detector.FALLBACK_FPS,
     )
     assert (detector.MODEL_ID, params) == PINNED, "bump MODEL_ID with any parameter"
 
@@ -481,6 +487,36 @@ def test_a_failed_reload_leaves_the_engine_not_ready(tmp_path):
         eng.load()
     with pytest.raises(RuntimeError):
         eng.analyse_photo(jpeg(tmp_path / "p.jpg"))
+    assert (eng._det, eng._rec, eng._cv2) == (None, None, None)  # old models freed
+
+
+def test_a_reload_that_fails_at_the_import_leaves_the_engine_not_ready(
+    tmp_path, monkeypatch
+):
+    eng = engine([])
+    assert eng.analyse_photo(jpeg(tmp_path / "p.jpg")) is not None
+
+    def broken():
+        raise ImportError("no cv2")
+
+    monkeypatch.setattr(detector, "_import_cv2", broken)
+    with pytest.raises(detector.FacesUnavailable) as e:
+        eng.load()
+    assert e.value.reason == "import_error"
+    with pytest.raises(RuntimeError):
+        eng.analyse_photo(tmp_path / "p.jpg")
+    assert (eng._det, eng._rec, eng._cv2) == (None, None, None)
+
+
+def test_importing_the_detector_does_not_import_cv2():
+    """The conftest guard imports it for every test: it must stay cheap."""
+    root = Path(__file__).resolve().parents[2]
+    code = (
+        "import sys; import backend.services.memories.faces.detector; "
+        "sys.exit(1 if 'cv2' in sys.modules else 0)"
+    )
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, check=False)
+    assert done.returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -524,6 +560,16 @@ def test_too_large_a_picture_is_unreadable(tmp_path, monkeypatch):
     } in logs
     ok = jpeg(tmp_path / "ok.jpg", size=(10, 10))
     assert engine([]).analyse_photo(ok) is not None
+
+
+def test_the_size_is_checked_before_the_pixels_are_decoded(tmp_path, monkeypatch):
+    monkeypatch.setattr(detector, "MAX_PIXELS", 100)
+
+    def decoded(im):
+        raise AssertionError("pixels were decoded for a too large picture")
+
+    monkeypatch.setattr(detector.ImageOps, "exif_transpose", decoded)
+    assert detector.read_image(jpeg(tmp_path / "big.jpg", size=(20, 20))) is None
 
 
 def test_the_detector_input_size_is_width_then_height(tmp_path):
