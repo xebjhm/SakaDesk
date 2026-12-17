@@ -118,6 +118,32 @@ def _no_real_face_models(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _hermetic_face_worker(monkeypatch):
+    """A face worker the app starts in a test (``worker.start`` without an
+    ``engine_factory``, e.g. a lifespan run with the env gate opened) gets
+    ``FakeEngine``; none outlives its test (thread joined, singleton reset)."""
+    from backend.services.memories.faces import worker
+    from backend.tests.faces_fakes import FakeEngine
+
+    real = worker.start
+
+    def start(**kwargs):
+        kwargs.setdefault("engine_factory", FakeEngine)
+        return real(**kwargs)
+
+    monkeypatch.setattr(worker, "start", start)
+    yield
+    left = worker._active  # not active(): a test may have patched it
+    if left is not None:
+        left._stop.set()
+        with left._cv:
+            left._cv.notify_all()
+        if left.thread is not None:
+            left.thread.join(5)
+        worker._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _stop_thumbnail_pool():
     """The thumbnail route's IO pool is long-lived: never leave its threads alive
     into a later test that forks (multi-threaded fork warnings / deadlocks)."""
