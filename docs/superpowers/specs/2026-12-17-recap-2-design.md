@@ -328,8 +328,8 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 |---|---|---|
 | `recap_lexicon.py` | Appendix A patterns, topic tables, `fingerprint()` | — |
 | `heart.py` | sentence splitting, Q&A-like test, `sig_key`, similarity, `score_sentence` | `recap_lexicon` |
-| `recap_text.py` | the single pass of §5: `analyse_year(facts, texts, …) -> YearText` | `heart` |
-| `recap_period.py` | period, not-subscribed days, collective quiet days | `subscriptions` |
+| `recap_text.py` | the single pass of §5: `analyse_year(messages: Sequence[TextMessage], *, special: Set[date] = frozenset()) -> YearText` (a `TextMessage` carries its fact fields and her text) | `heart` |
+| `recap_period.py` | period, not-subscribed days, collective quiet days (pure: the streaks and starts are passed in) | — |
 | `faces/detector.py` | loads the models, `faces_in(image)`, `sample_video(path)`; the only importer of `cv2` (lazy) | OpenCV |
 | `faces/store.py` | the two tables of §6.5 | `index` (connection) |
 | `faces/worker.py` | queue, priorities, pause, progress snapshot | `detector`, `store` |
@@ -339,6 +339,7 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `recap_slides_year.py` | her year: cover, first words, her day, year map, months, voice, stars | `recap_slides_base` |
 | `recap_slides_fan.py` | what she says to the fan: you, reminders, photos for you, letter, the sentence (and its decision) | `recap_slides_base` |
 | `recap_slides.py` | entry point: the §5.4 reservation order, slide order, poster block, `build_slides`; re-exports the builders | the three above |
+| `recap_inputs.py` | from one member's archived facts to the period and the `SlideInputs`: facts window, items, texts, the text pass, the photo pool with file sizes, the streak inputs, one member's quiet days | `facts`, `index`, `subscriptions`, `recap_text`, `recap_period`, `recap_photos` |
 | `recap.py` | window, tiers, phase, cache, composition, overview, years (kept API: `build_member_recap`, `build_members_overview`, `recap_years`) | all |
 | `subscriptions.py` | + `streaks` | — |
 | `user_store.py` | + recap choices | `app_state` |
