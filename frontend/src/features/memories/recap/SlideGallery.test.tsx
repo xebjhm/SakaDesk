@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import i18n from '../../../i18n';
 import type { CoverData, MonthsData, VoiceData } from './api';
 import type { SlideProps } from './slides/common';
@@ -170,6 +170,37 @@ describe('SlideGalleryPage', () => {
         expect(stage).toHaveAttribute('data-slide', 'months');
         expect(stage).toHaveAttribute('data-dark', 'true');
         expect(screen.getByTestId('recap-gallery-single')).toHaveClass('h-screen', 'w-screen');
+    });
+
+    it.each(['first_words', 'her_day', 'year_map'] as const)(
+        'with player=%s plays the real player on the case, paused at that slide, drawn complete',
+        (key) => {
+            vi.useFakeTimers();
+            try {
+                const registry: SlideRegistry = Object.fromEntries(
+                    recapCase('full_final').slides.map((s) => [s.key, s.key === 'cover' ? { component: PhotoCover, gate: true } : { component: fakeSlide(s.key) }]),
+                );
+                render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false, player: key }} registry={registry} serviceId="hinatazaka46" />);
+                const page = screen.getByTestId('recap-gallery-player');
+                expect(page).toHaveAttribute('data-ready', 'false');
+                // One press at a time, each rendered before the next (as in the browser).
+                for (let i = 0; i < 8; i += 1) act(() => { vi.advanceTimersByTime(120); });
+                expect(page).toHaveAttribute('data-ready', 'true');
+                const stage = screen.getByTestId('recap-stage');
+                expect(stage).toHaveAttribute('data-slide', key);
+                expect(stage).toHaveAttribute('data-paused', 'true');
+                // Reached by a step while paused: drawn at its final frame.
+                expect(screen.getByTestId(`slide-${key}`)).toHaveAttribute('data-still', 'true');
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
+
+    it('with player= on the cover draws the player at once, and says so for a slide the case lacks', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false, player: 'cover' }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-player')).toHaveAttribute('data-ready', 'true');
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
     });
 
     it('says so for an unknown case, a slide the case lacks, an unregistered slide or a case with none', () => {

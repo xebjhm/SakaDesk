@@ -9,14 +9,17 @@
  * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs;
  * `&at=<ms>` draws that one slide playing, its own clock (`useSlideClock`) held at that time;
  * `&call=<state>` draws the voice slide's call at a state only a press reaches, without sound.
+ * `&player=<key>` draws the real `RecapPlayer` on the case, paused at that slide (`GalleryPlayer`),
+ * so the player's chrome over a slide (the progress bar, a focused step zone) can be shot.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
+import { RecapPlayer } from './RecapPlayer';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
@@ -155,6 +158,36 @@ const Missing: React.FC<{ query: GalleryQuery }> = ({ query }) => {
     );
 };
 
+/** The gap between the player's key presses: each lands after the previous step has rendered. */
+const PRESS_GAP_MS = 120;
+
+/**
+ * The real player on `recap`, paused at slide `index` (of the slides the registry plays) and drawn
+ * at its final frame. It is driven only by the keys a fan presses, sent to the window one at a
+ * time: → leaves the cover (a gate), Space pauses, then → steps on, so the slide is reached by a
+ * step while paused and is drawn complete (`STILL_CLASS`), never frozen mid-entrance; the slide
+ * right after the cover is reached by stepping one past it and back. `data-ready` marks the end.
+ */
+const GalleryPlayer: React.FC<{ recap: RecapPayload; index: number; registry: SlideRegistry; serviceId: string; nickname: string }> = ({
+    recap, index, registry, serviceId, nickname,
+}) => {
+    const [ready, setReady] = useState(index === 0);
+    useEffect(() => {
+        if (index === 0) return undefined;
+        const keys = ['ArrowRight', ' ', ...(index === 1 ? ['ArrowRight', 'ArrowLeft'] : new Array<string>(index - 1).fill('ArrowRight'))];
+        const timers = keys.map((key, i) => window.setTimeout(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+            if (i === keys.length - 1) setReady(true);
+        }, (i + 1) * PRESS_GAP_MS));
+        return () => timers.forEach((id) => window.clearTimeout(id));
+    }, [index]);
+    return (
+        <div data-testid="recap-gallery-player" data-ready={ready ? 'true' : 'false'} className="flex h-screen w-screen overflow-hidden bg-memories-paper">
+            <RecapPlayer recap={recap} nickname={nickname} serviceId={serviceId} registry={registry} onClose={noop} />
+        </div>
+    );
+};
+
 /** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
 export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
     const recap = useMemo(() => {
@@ -164,6 +197,12 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
     const shots = useMemo(() => (recap ? shotsOf(query.recapCase, recap, registry) : []), [query.recapCase, recap, registry]);
     const picked = query.slide === null ? shots : shots.filter(({ slide }) => slide.key === query.slide);
     const nickname = galleryNickname(query.recapCase, GALLERY_NICKNAME);
+    if (recap && query.player !== undefined) {
+        const playable = recap.slides.filter((s) => registry[s.key]);
+        const index = playable.findIndex((s) => s.key === query.player);
+        if (index >= 0) return <GalleryPlayer recap={recap} index={index} registry={registry} serviceId={serviceId} nickname={nickname} />;
+        return <Missing query={{ ...query, slide: query.player }} />;
+    }
     if (!recap || picked.length === 0) return <Missing query={query} />;
 
     if (query.slide === null) {

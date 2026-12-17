@@ -12,6 +12,10 @@ export interface ShootOptions {
     call: string | null;
     /** Shoot with `prefers-reduced-motion: reduce` emulated (`--reduced-motion`; `.rm` in the name). */
     reducedMotion: boolean;
+    /** Shoot the real player paused at --slide (`--player`) instead of the bare slide. */
+    player: boolean;
+    /** The step zone given keyboard focus before the player is shot (`--focus prev|next`), or null. */
+    focus: string | null;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -21,6 +25,9 @@ export interface PageOptions {
 }
 export const LANGS: string[];
 export const CALLS: string[];
+export const ZONES: string[];
+export function playerUrl(opts: ShootOptions): string;
+export function playerName(opts: ShootOptions): string;
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;

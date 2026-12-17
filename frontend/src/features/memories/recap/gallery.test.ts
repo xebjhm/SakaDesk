@@ -78,6 +78,12 @@ describe('galleryQuery', () => {
         expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit')).toEqual({ recapCase: 'standard', slide: 'months', fit: true, atMs: null });
     });
 
+    it('reads the player case: the real player paused at one slide', () => {
+        expect(galleryQuery('?view=design&recap=full_final&player=her_day')).toEqual({
+            recapCase: 'full_final', slide: null, fit: false, atMs: null, player: 'her_day',
+        });
+    });
+
     it('reads a whole case, which is never fitted', () => {
         expect(galleryQuery('?view=design&recap=standard')).toEqual({ recapCase: 'standard', slide: null, fit: false, atMs: null });
         expect(galleryQuery('?view=design&recap=standard&slide=&stage=fit')).toEqual({ recapCase: 'standard', slide: null, fit: false, atMs: null });

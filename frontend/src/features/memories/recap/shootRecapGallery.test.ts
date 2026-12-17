@@ -1,6 +1,6 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { indexUrl, pageOptions, parseArgs, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
+import { indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
     it('shoots in zh-TW by default and passes the language to every page', () => {
@@ -52,6 +52,19 @@ describe('shoot-recap-gallery', () => {
         const all = parseArgs(['--reduced-motion', '--call', 'playing', '--stage', 'fit', '--viewport', '960x640', '--lang', 'ja']);
         expect(shotName(all, 'full_final', 'voice')).toBe('full_final-voice-call-playing@960x640.ja.rm.png');
         expect(() => parseArgs(['--reduced-motion', 'yes'])).toThrow(/unknown option yes/);
+    });
+
+    it('shoots the real player paused at --slide with --player, a step zone focused with --focus', () => {
+        expect(parseArgs([]).player).toBe(false);
+        const plain = parseArgs(['--player', '--slide', 'her_day']);
+        expect(playerUrl(plain)).toBe('http://localhost:5173/?view=design&lang=zh-TW&recap=full_final&player=her_day');
+        expect(playerName(plain)).toBe('player-full_final-her_day.png');
+        const focus = parseArgs(['--player', '--slide', 'voice', '--focus', 'next', '--lang', 'en', '--viewport', '960x640']);
+        expect(playerName(focus)).toBe('player-full_final-voice-focus-next@960x640.en.png');
+        expect(playerUrl(parseArgs(['--player', '--case', 'standard', '--slide', 'months']))).toContain('recap=standard&player=months');
+        expect(() => parseArgs(['--player'])).toThrow(/--player needs --slide/);
+        expect(() => parseArgs(['--focus', 'next'])).toThrow(/--focus needs --player/);
+        expect(() => parseArgs(['--player', '--slide', 'voice', '--focus', 'up'])).toThrow(/--focus is one of prev, next/);
     });
 
     it('refuses an unknown language and the removed --out', () => {
