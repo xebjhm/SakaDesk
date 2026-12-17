@@ -717,6 +717,20 @@ def test_a_box_hanging_over_the_stage_is_measured_where_it_is_visible():
     assert rp.text_overlap(wide) == pytest.approx(0.36, abs=0.001)
 
 
+@pytest.mark.parametrize(
+    "box",
+    [
+        (2000.0, 0.0, 100.0, 100.0),
+        (0.0, 800.0, 100.0, 100.0),
+        (-200.0, 0.0, 200.0, 50.0),
+    ],
+)
+def test_a_box_outside_the_picture_overlaps_nothing(box):
+    """Clipped to the picture it is empty: ``photo_json`` serves no box either."""
+    p = photo(1, D, w=2000, h=800, faces=replace(face(), main_box=box))
+    assert rp.text_overlap(p) == 0.0
+
+
 def test_image_size_is_the_displayed_size(tmp_path: Path) -> None:
     def save(name: str, orientation: int | None) -> Path:
         path = tmp_path / name
