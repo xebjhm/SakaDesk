@@ -10,10 +10,11 @@
  *
  * It autoplays only when the cover shows normally (no reduced motion, not `still`, not paused,
  * window visible); reduced motion turning on mid-visit stops it unless the fan has pressed the
- * button (`reduced_motion` is logged only when it stops the clip). The badge's button pauses it or starts it on purpose (WCAG 2.2.2). The badge shows from
- * the start when calm (it is the only way to start the clip), otherwise from the clip's first
- * frame, and then stays until a failure. A failure while focus is in the badge calls `onGone`
- * (the cover moves focus to its ▶); one after the fan's own press is also announced politely.
+ * button (`reduced_motion` is logged only when it stops the clip). The badge's button pauses it
+ * or starts it on purpose (WCAG 2.2.2). The badge shows from the start when calm (it is the only
+ * way to start the clip), otherwise from the clip's first frame, and then stays until a failure.
+ * A failure while focus is in the badge calls `onGone` (the cover moves focus to its ▶); one
+ * after the fan's own press is also announced politely.
  *
  * There is no `loop` attribute: it seeks back to `start` at or past `end` (`>=`: `end` is outside
  * the window), when found more than a quarter second before `start`, and on `ended` (`end` may pass

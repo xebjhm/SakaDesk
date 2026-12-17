@@ -8,6 +8,9 @@
 export const STAGE_W = 1280;
 export const STAGE_H = 800;
 
+/** The progress bar's inset from the stage's left and right edges (its segments span the rest). */
+export const BAR_INSET = 40;
+
 /** The vertical sentence's inset from the stage edge on its own side (right 84, or left 84 when it sits away from her face on the left). */
 export const SENTENCE_INSET = 84;
 /** The vertical sentence's column pitch (`leading-stage-vertical`), in ems. */

@@ -19,10 +19,10 @@ const PAPER = memories.paper;
 const flat = (c: string) => `linear-gradient(${c}, ${c})`;
 /** White on a dark slide (voice, sentence): the four steps of Ref §A.5 / §B.2 / §B.11. */
 const onDark = (alpha: number) => `rgba(255, 255, 255, ${alpha})`;
-/** The stage ink at an alpha (`#rrggbb` → `rgba()`): the progress segments on paper (Ref §A.5). */
-const ink = (alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(INK.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
 /** A `#rrggbb` colour at an alpha, as `rgba()`. */
 const rgba = (hex: string, alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
+/** The stage ink at an alpha (`#rrggbb` → `rgba()`): the progress segments on paper (Ref §A.5). */
+const ink = (alpha: number) => rgba(INK, alpha);
 /** The scrim navy of the sentence slide (Ref §B.11). */
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
 

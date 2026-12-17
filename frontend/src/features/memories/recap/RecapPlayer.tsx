@@ -8,6 +8,7 @@ import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { BAR_INSET, STAGE_W } from './slides/kit/stage';
 
 /** `start`: a gate's own ▶. */
 type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
@@ -191,7 +192,8 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     // Where the top band is dark (the whole width on a dark slide, her_day's night side, or none).
     const span = slide ? slideDarkSpan(slide, registry) : null;
     const inDark = (x: number) => span !== null && x >= span[0] && x <= span[1];
-    // Pause / Close: their centre lies at .92–.94 of the stage's width at every scale.
+    // Pause / Close: their centre lies at about .91–.94 of the stage's width (app-size buttons on a
+    // scaled grid); any value well past the span's start works.
     const controlsDark = inDark(0.93);
     const held = holding === index;
 
@@ -397,8 +399,8 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                             remainingMs={i === index ? remaining : null}
                             reducedMotion={reducedMotion}
                             run={i === index ? restart : 0}
-                            // The segment's centre as a share of the stage (bar: 40 in, 1200 wide).
-                            dark={inDark((40 + ((k + 0.5) * 1200) / segmented.length) / 1280)}
+                            // The segment's centre as a share of the stage (the bar: BAR_INSET in from each side).
+                            dark={inDark((BAR_INSET + ((k + 0.5) * (STAGE_W - 2 * BAR_INSET)) / segmented.length) / STAGE_W)}
                         />
                     ))}
                 </div>
