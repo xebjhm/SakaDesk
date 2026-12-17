@@ -1316,7 +1316,10 @@
       "tailOngoing": "{{yearEnd}}のおやすみまで、この振り返りは育っていきます。",
       "play": "振り返りをはじめる",
       "hint": "約{{count}}分 ・ いつでも一時停止できます",
-      "filmMonth": "{{month}}月"
+      "filmMonth": "{{month}}月",
+      "live": "お気に入りにした動画",
+      "videoPause": "動画を一時停止",
+      "videoPlay": "動画を再生"
     },
     "firstWords": {
       "eyebrow": "序 ・ はじめのひとこと",

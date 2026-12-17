@@ -195,6 +195,9 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - Optional video (R3; `cover.video` is always null in R2): muted, loop, autoplay over the photo,
      opacity 0 → 1 on `playing` (.6 s); loops `[a, b]`, b = a + min(run, 6). Badge `.live`
      left 18 / bottom 18, 12 px, white on `rgba(20,27,51,.55)`, pill, padding `5px 12px`.
+     As built (R3b): `CoverVideo`; no `loop` attribute (seek back at `end`); fades in with
+     `duration-glide` (400 ms, the nearest named duration to .6 s); no autoplay under reduced
+     motion or `still`; the badge carries a pause / play button; a failed clip leaves the photo.
    - Text column `.tx` padding `92px 64px 0 40px`.
    - Film strip `.film`: absolute left 40, right 48, bottom 44; flex gap 8; each figure `flex 1`,
      `max-width 100`; img aspect `1 / 1.18`, radius 6, small shadow; odd `rotate(-1.2deg)`, even
@@ -215,10 +218,12 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.cover.play` | `開始回顧` (▶ is the icon) | — |
    | `recap.cover.hint` | `約 {{count}} 分鐘 ・ 可隨時暫停` (minutes = ⌈slides after the cover × 8 s / 60⌉, at least 1) | — |
    | `recap.cover.live` | `你收藏的影片` (▶ icon) | video shown (R3) |
+   | `recap.cover.videoPause` | `暫停影片` (the badge button's name) | the clip is wanted (playing, or held by a hidden window or a paused cover) |
+   | `recap.cover.videoPlay` | `播放影片` (the badge button's name) | the fan paused it, or reduced motion / `still` before a press |
    | `recap.cover.filmMonth` | `{{month}}月` | each film figure |
    Line breaks: put `\n` in the string and render with `whitespace-pre-line`; never `<br>` HTML.
 4. **Data.** `year`; `member.name`; `period.start/end/ended/days_subscribed`; `cover.photo`
-   (nullable), `cover.video` (null), `cover.film[{month, photo}]`.
+   (nullable), `cover.video` (nullable, R3), `cover.film[{month, photo}]`.
    **Gaps.**
    - Group name: not in payload → derive from the service id with `getServiceDisplayName(id)`
      (`data/services.ts`); the member's service is known to the page. No backend change.

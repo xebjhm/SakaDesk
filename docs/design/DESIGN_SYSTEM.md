@@ -1259,6 +1259,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
+| `bg-viewer-control` / `text-viewer` / `rounded-pill` (cover video badge) | `--ds-viewer-*` (no recap token) | Cover video badge: `bg-viewer-control text-viewer rounded-pill`, `text-stage-12` with `text-shadow-recap` (text on a photo), with an `overlay` `IconButton` that pauses or plays the clip; the clip fades in with `duration-glide`. |
 | `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
 | `animate-recap-push` | — | sentence: the hero photo's slow push-in (scale 1.04 → 1), once, 8 s (the slide's length) on `var(--ds-ease-standard)`, `both`. |
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |

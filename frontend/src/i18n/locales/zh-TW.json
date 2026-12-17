@@ -1316,7 +1316,10 @@
       "tailOngoing": "到 {{yearEnd}}的晚安為止，這份回顧還會繼續長大。",
       "play": "開始回顧",
       "hint": "約 {{count}} 分鐘 ・ 可隨時暫停",
-      "filmMonth": "{{month}}月"
+      "filmMonth": "{{month}}月",
+      "live": "你收藏的影片",
+      "videoPause": "暫停影片",
+      "videoPlay": "播放影片"
     },
     "firstWords": {
       "eyebrow": "序 ・ 第一句",

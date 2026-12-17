@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapPhoto } from '../../api';
-import { isLandscape, objectPosition } from './objpos';
+import { isLandscape, objectPosition, objectPositionAt } from './objpos';
 
 const photo = (over: Partial<RecapPhoto> = {}): RecapPhoto => ({
     message_id: 1, member_path: 'm', media_url: '/x.jpg', date: '2026-05-01', w: 2000, h: 1000,
@@ -48,5 +48,14 @@ describe('isLandscape', () => {
         expect(isLandscape(photo({ w: 800, h: 1200 }))).toBe(false);
         expect(isLandscape(photo({ w: null }))).toBe(true);
         expect(isLandscape(photo({ h: null }))).toBe(true);
+    });
+});
+
+describe('objectPositionAt (a focus point)', () => {
+    it('places the point like objectPosition places a face centre', () => {
+        const face = { x: 0.45, y: 0.2, w: 0.1, h: 0.2 };
+        expect(objectPositionAt(0.5, 0.3, 2000, 1000, 1280, 800)).toBe(objectPosition(photo({ face }), 1280, 800));
+        expect(objectPositionAt(0.9, 0.3, 1920, 1080, 560, 800, 0.5, 0.4)).toBe('100% 0%');
+        expect(objectPositionAt(0.5, 0.35, 1080, 1920, 560, 800, 0.5, 0.4)).toBe('0% 14.55%');
     });
 });

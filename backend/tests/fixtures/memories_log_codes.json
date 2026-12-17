@@ -283,7 +283,8 @@
     "voice_error",
     "voice_end",
     "photo_error",
-    "data_fallback"
+    "data_fallback",
+    "cover_video"
   ],
   "recap_poster.phase": [
     "open",

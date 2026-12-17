@@ -1,12 +1,13 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StrictMode } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import { getServiceDisplayName } from '../../../../data/services';
-import type { RecapPayload } from '../api';
+import type { RecapCoverVideo, RecapPayload } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
 import { SLIDE_REGISTRY, showDurationMs } from '../slideRegistry';
 import { Cover } from './Cover';
+import { objectPositionAt } from './kit/objpos';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
@@ -231,5 +232,152 @@ describe('Cover', () => {
         expect(within(screen.getByTestId('cover-film')).getByText('Feb')).toBeInTheDocument();
         // No narration is lang="ja"; the cover carries none of her words, only her name.
         expect([...document.querySelectorAll('[lang="ja"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['cover-name']);
+    });
+});
+
+const VIDEO: RecapCoverVideo = { media_url: '/api/content/media/hinatazaka46/m/v70.mp4', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 } };
+const withVideo = (patch: Partial<{ photo: null }> = {}) => withSlide(recapCase('full_final'), 'cover', { video: VIDEO, ...patch });
+const coverVideoLogs = () => vi.mocked(clientLog).mock.calls
+    .filter(([e, f]) => e === 'recap_play' && (f as { phase?: string }).phase === 'cover_video').map(([, f]) => (f as { reason: string }).reason);
+/** jsdom's media element keeps no time or size: give one element its own. */
+function fakeClock(el: HTMLVideoElement, size = { w: 1920, h: 1080 }) {
+    let t = 0;
+    Object.defineProperty(el, 'currentTime', { configurable: true, get: () => t, set: (v: number) => { t = v; } });
+    Object.defineProperty(el, 'videoWidth', { configurable: true, get: () => size.w });
+    Object.defineProperty(el, 'videoHeight', { configurable: true, get: () => size.h });
+    return { at: () => t, set: (v: number) => { t = v; } };
+}
+const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+};
+
+describe('Cover: the ★ video (spec §6.4, Ref §B.0)', () => {
+    beforeEach(() => {
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+        vi.mocked(HTMLMediaElement.prototype.load).mockClear();
+    });
+    afterEach(() => { setVisibility('visible'); });
+
+    it('draws no video and no badge without one', () => {
+        cover('full_final');
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+    });
+
+    it('plays the served clip muted over the photo, which stays as its poster', () => {
+        renderCover(recapCase('faces_ready'));   // ⟂R3 Task 7: its cover has a video
+        const video = screen.getByTestId('cover-video') as HTMLVideoElement;
+        expect(video.muted).toBe(true);
+        expect(video).toHaveAttribute('playsinline');
+        expect(video).toHaveAttribute('aria-hidden');
+        expect(video).toHaveAttribute('tabindex', '-1');
+        expect(video).not.toHaveAttribute('loop');
+        expect(video.getAttribute('src')).toBe(slideOf(recapCase('faces_ready'), 'cover').video!.media_url);
+        expect(screen.getByTestId('cover-video-box')).toHaveClass('mask-recap-fade');
+        expect(within(screen.getByTestId('cover-photo')).getByTestId('stage-photo')).toBeInTheDocument();
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    });
+
+    it('fades in on its first frame, seeks to start, and loops [start, end)', () => {
+        renderCover(withVideo());
+        const video = screen.getByTestId('cover-video') as HTMLVideoElement;
+        const clock = fakeClock(video);
+        expect(video).toHaveClass('opacity-0');
+        fireEvent.loadedMetadata(video);
+        expect(clock.at()).toBe(1.5);
+        expect(video.style.objectPosition).toBe(objectPositionAt(0.5, 0.35, 1920, 1080, 560, 800, 0.5, 0.4));
+        fireEvent.playing(video);
+        expect(video).toHaveClass('opacity-100');
+        clock.set(5.9);
+        fireEvent.timeUpdate(video);
+        expect(clock.at()).toBe(5.9);
+        clock.set(6.02);
+        fireEvent.timeUpdate(video);
+        expect(clock.at()).toBe(1.5);
+        clock.set(4);
+        fireEvent.ended(video);
+        expect(clock.at()).toBe(1.5);
+        fireEvent.playing(video);
+        expect(coverVideoLogs()).toEqual(['playing']);
+    });
+
+    it('a clip that fails leaves the photo, drops the badge and is logged once', () => {
+        renderCover(withVideo());
+        fireEvent.error(screen.getByTestId('cover-video'));
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(screen.queryByTestId('cover-video-badge')).toBeNull();
+        expect(within(screen.getByTestId('cover-photo')).getByTestId('stage-photo')).toBeInTheDocument();
+        expect(coverVideoLogs()).toEqual(['media_error']);
+    });
+
+    it('a refused play() falls back too; an AbortError (a pause won the race) does not', async () => {
+        vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('x', 'AbortError'));
+        const { unmount } = renderCover(withVideo());
+        await act(async () => {});
+        expect(screen.getByTestId('cover-video')).toBeInTheDocument();
+        unmount();
+        vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('x', 'NotAllowedError'));
+        renderCover(withVideo());
+        await act(async () => {});
+        expect(screen.queryByTestId('cover-video')).toBeNull();
+        expect(coverVideoLogs()).toEqual(['play_rejected']);
+    });
+
+    it('reduced motion and still: no autoplay and no request; the badge offers Play', () => {
+        for (const opts of [{ reducedMotion: true }, { still: true }]) {
+            const { unmount } = renderCover(withVideo(), opts);
+            expect(screen.queryByTestId('cover-video')).toBeNull();
+            fireEvent.click(screen.getByRole('button', { name: '播放影片' }));
+            expect(screen.getByTestId('cover-video')).toBeInTheDocument();
+            expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: '暫停影片' })).toBeInTheDocument();
+            unmount();
+        }
+        expect(coverVideoLogs()).toEqual(['reduced_motion', 'user_play', 'still', 'user_play']);
+    });
+
+    it('the badge pauses and plays it again; a paused cover holds it', () => {
+        const { rerender } = renderCover(withVideo());
+        fireEvent.click(screen.getByRole('button', { name: '暫停影片' }));
+        expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: '播放影片' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '播放影片' }));
+        expect(coverVideoLogs()).toEqual(['user_pause', 'user_play']);
+        vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+        const recap = withVideo();
+        rerender(<Cover data={slideOf(recap, 'cover')} recap={recap} nickname="ゆき🌙" serviceId={SERVICE} reducedMotion={false} paused still={false} onStart={() => {}} />);
+        expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    });
+
+    it('a hidden window pauses it; showing the window plays it again', () => {
+        renderCover(withVideo());
+        vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+        act(() => setVisibility('hidden'));
+        expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+        act(() => setVisibility('visible'));
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    });
+
+    it('leaving the cover releases the clip', () => {
+        const { unmount } = renderCover(withVideo());
+        const video = screen.getByTestId('cover-video');
+        unmount();
+        expect(video.hasAttribute('src')).toBe(false);
+        expect(HTMLMediaElement.prototype.load).toHaveBeenCalled();
+    });
+
+    it('▶ comes before the video button in the tab order', () => {
+        renderCover(withVideo());
+        const start = screen.getByRole('button', { name: '開始回顧' });
+        const pause = screen.getByRole('button', { name: '暫停影片' });
+        expect(start.compareDocumentPosition(pause) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('without a photo the clip plays over the tinted panel', () => {
+        renderCover(withVideo({ photo: null }));
+        expect(screen.getByTestId('cover-panel')).toBeInTheDocument();
+        expect(screen.getByTestId('cover-video')).toBeInTheDocument();
     });
 });

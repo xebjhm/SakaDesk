@@ -22,7 +22,7 @@
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
 import type {
-    ForYouData, HerDayData, LetterData, MonthsData, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, SentenceData, StarsData, VoiceData, YearMapData,
+    ForYouData, HerDayData, LetterData, MonthsData, RecapCoverVideo, RecapDatedText, RecapPayload, RecapPhoto, RemindersData, SentenceData, StarsData, VoiceData, YearMapData,
     YearMapPin, YouBubble, YouData,
 } from '../api';
 import { color } from '../../../../design/tokens/color';
@@ -514,11 +514,17 @@ const phraseSlide = (text: string, count: number): RecapPayload => {
     } as Partial<SentenceData>);
 };
 
+/** A ★ clip with an empty URL: the element makes no request, as with `v-sentence-photo-fails`. */
+const COVER_VIDEO: RecapCoverVideo = { media_url: '', start: 1.5, end: 6, focus: { x: 0.5, y: 0.35 } };
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
     'v-cover-film-one': () => film(1),
     'v-cover-film-twelve': () => film(12),
+    // Spec §6.4: a ★ clip on the cover. The gallery draws still, so it shows the photo and the badge (Play).
+    'v-cover-video': () => withSlide(base(), 'cover', { video: COVER_VIDEO }),
+    'v-cover-video-no-photo': () => withSlide(base(), 'cover', { photo: null, video: COVER_VIDEO }),
     // An invented name whose kanji (直, 海) differ between the Japanese and Chinese forms: drawn in
     // a Chinese UI it must keep the Japanese ones (lang="ja" on the name).
     'v-cover-name-kanji': () => withRecap(base(), { member: { ...base().member, name: '直海 そら' } }),

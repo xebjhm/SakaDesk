@@ -91,10 +91,14 @@ export interface RecapDatedText {
     date: string;
 }
 
+/** The cover's ★ clip (spec §6.4): loop [start, end) seconds; focus = her mean face centre, fractions of the frame. */
+export interface RecapCoverVideo { media_url: string; start: number; end: number; focus: { x: number; y: number } }
+
 export interface CoverData {
     /** Null when the period has no photo. */
     photo: RecapPhoto | null;
-    video: { media_url: string; start: number; end: number; focus: { x: number; y: number } } | null;
+    /** The ★ clip `CoverVideo` plays over the photo; null without one (or when her identity is unknown). */
+    video: RecapCoverVideo | null;
     film: { month: number; photo: RecapPhoto }[];
 }
 

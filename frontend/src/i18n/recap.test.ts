@@ -16,6 +16,7 @@ const COMMON_KEYS: readonly string[] = [
 /** The cover's and the first-words slide's narration (Ref §B.0, §B.1). */
 const COVER_KEYS: readonly string[] = [
     'eyebrow', 'year', 'title', 'period', 'periodSubscribed', 'tailEnded', 'tailOngoing', 'play', 'hint', 'filmMonth',
+    'live', 'videoPause', 'videoPlay',
 ].map((k) => `recap.cover.${k}`);
 const FIRST_WORDS_KEYS: readonly string[] = [
     'eyebrow', 'date', 'titleNewYear', 'title', 'sub', 'stamp',
