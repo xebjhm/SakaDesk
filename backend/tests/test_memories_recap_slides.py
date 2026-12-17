@@ -6,9 +6,10 @@ for the fan's name. The member directory and paths are made up.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
-
 
 from backend.services.memories import heart
 from backend.services.memories import recap_slides as rs
@@ -16,7 +17,13 @@ from backend.services.memories.facts import Fact
 from backend.services.memories.lexicon import GREETING_BITS
 from backend.services.memories.recap_period import Period
 from backend.services.memories.recap_photos import FaceInfo, Photo
-from backend.services.memories.recap_text import Letter, Line, Phrase, YearText
+from backend.services.memories.recap_text import (
+    Letter,
+    Line,
+    OnlyName,
+    Phrase,
+    YearText,
+)
 
 JST = timezone(timedelta(hours=9))
 SERVICE = "svc-test"
@@ -511,3 +518,420 @@ def test_year_map_no_thousandth_with_four_pins() -> None:
     kinds = [p["kind"] for p in rs.slide_year_map(inp, date(2026, 1, 20))["pins"]]
     assert "thousandth" not in kinds
     assert kinds == ["top_day", "letter", "birthday", "quiet"]
+
+
+# --- months ------------------------------------------------------------------------
+
+LONG31 = "楽しかった" * 6 + "！"  # 31 display columns
+EXACT30 = "楽しかった" * 6  # 30 display columns
+
+
+def _months_case() -> tuple[rs.SlideInputs, dict[int, Photo], dict[int, list[Line]]]:
+    lines = {
+        1: [line("一月も%%%と一緒にいられて嬉しい⛄", date(2026, 1, 8), 11)],
+        2: [line("チョコを作ったよ%%%に届けたいな🍫", date(2026, 2, 14), 12)],
+        3: [
+            line(LONG31, date(2026, 3, 3), 13),
+            line(EXACT30, date(2026, 3, 9), 14),
+        ],
+        4: [line("桜を見たら%%%のこと思い出した🌸", date(2026, 4, 4), 15)],
+    }
+    photos = {m: pic(100 + m, date(2026, m, 10)) for m in (1, 2, 3, 5, 6)}
+    inp = inputs(
+        [fact(1, date(2026, 1, 5)), fact(2, date(2026, 7, 20))],
+        yt=YearText(month_lines=lines),
+        ended=True,
+    )
+    return inp, photos, lines
+
+
+def test_months_shown_with_photos_and_lines() -> None:
+    inp, photos, lines = _months_case()
+    reserved = rs.Reserved()
+    out = rs.slide_months(inp, photos, reserved)
+    assert out == {
+        "cells": [
+            {"month": 1, "photo": pic_json(photos[1]), "line": sent_json(lines[1][0])},
+            {"month": 2, "photo": pic_json(photos[2]), "line": sent_json(lines[2][0])},
+            # the 31-column line is skipped, the 30-column one fits
+            {"month": 3, "photo": pic_json(photos[3]), "line": sent_json(lines[3][1])},
+            {"month": 4, "photo": None, "line": sent_json(lines[4][0])},
+            {"month": 5, "photo": pic_json(photos[5]), "line": None},
+            {"month": 6, "photo": pic_json(photos[6]), "line": None},
+        ]
+    }  # month 7 has neither and is dropped
+    assert reserved.taken(lines[2][0].text)
+
+
+def test_months_replace_a_reserved_line_with_the_next() -> None:
+    inp, photos, lines = _months_case()
+    lines[1].append(line("雪の日も%%%を想ってた❄️", date(2026, 1, 20), 16))
+    reserved = rs.Reserved()
+    reserved.take("一月も%%%と一緒にいられて嬉しいね")
+    out = rs.slide_months(inp, photos, reserved)
+    assert out is not None
+    assert out["cells"][0]["line"] == sent_json(lines[1][1])
+
+
+def test_months_hidden_with_three_cells_or_two_lines() -> None:
+    _, photos, lines = _months_case()
+    reserved = rs.Reserved()
+    inp3 = inputs(
+        [fact(1, date(2026, 1, 5)), fact(2, date(2026, 3, 20))],
+        yt=YearText(month_lines=lines),
+        ended=True,
+    )
+    two_photos = {m: photos[m] for m in (1, 2)}
+    assert rs.slide_months(inp3, two_photos, reserved) is None  # cells 1, 2, 3
+    assert not reserved.taken(lines[1][0].text)  # a hidden slide reserves nothing
+    two_lines = YearText(month_lines={1: lines[1], 2: lines[2]})
+    inp2 = inputs(
+        [fact(1, date(2026, 1, 5))], yt=two_lines, ended=True, end=date(2026, 6, 30)
+    )
+    assert rs.slide_months(inp2, photos, reserved) is None  # five cells, two lines
+
+
+# --- you --------------------------------------------------------------------------------
+
+
+def test_you_nickname_mode() -> None:
+    n1 = line("%%%ちゃんに会えて嬉しかった🌸", date(2026, 3, 1), 21)
+    n2 = line("いつも応援ありがとうね✨", date(2026, 3, 1), 22)  # same day as n1
+    n3 = line("明日も一緒にがんばろうね", date(2026, 4, 2), 23)
+    c1 = line("%%%ちゃん今日もお疲れさま🍵", date(2026, 5, 3), 24, score=7)
+    c2 = line("%%%ちゃん大好きだよ💕", date(2026, 6, 3), 25, tags=("all",))
+    yt = YearText(
+        notes=[n1, n2, n3],
+        candidates=[n1, n2, n3, c1, c2],
+        name_forms=Counter({"%%%ちゃん": 20, "%%%": 4}),
+        you_sentences=12,
+    )
+    reserved = rs.Reserved()
+    out = rs.slide_you(inputs([fact(1, date(2026, 3, 1))], yt=yt, nick=40), reserved)
+    assert out == {
+        "mode": "nickname",
+        "forms": ["%%%ちゃん"],
+        "nickname_count": 40,
+        "you_sentences": 12,
+        "asks": None,
+        "only_name": None,
+        "bubbles": [
+            {"text": n1.text, "date": "2026-03-01", "kind": "%%%ちゃん"},
+            {"text": n3.text, "date": "2026-04-02", "kind": "note"},
+            {"text": c1.text, "date": "2026-05-03", "kind": "%%%ちゃん"},
+        ],
+    }
+    assert reserved.taken(c1.text)
+
+
+def test_you_skips_reserved_and_needs_two_bubbles() -> None:
+    n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
+    n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
+    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}))
+    reserved = rs.Reserved()
+    reserved.take(n2.text)
+    assert rs.slide_you(inputs(yt=yt), reserved) is None
+    assert not reserved.taken(n1.text)  # a hidden slide reserves nothing
+    no_address = YearText(notes=[n1, n2])
+    assert rs.slide_you(inputs(yt=no_address), rs.Reserved()) is None
+
+
+def test_you_pronoun_mode_folds_kanji_and_retries_at_forty() -> None:
+    wide = "君と見た花火がずっと忘れられないくらい綺麗で本当に幸せだった🎆"
+    c1 = line(wide, date(2026, 8, 1), 31)
+    c2 = line("きみの毎日が楽しいものでありますように", date(2026, 9, 1), 32)
+    yt = YearText(candidates=[c1, c2], pronouns=Counter({"きみ": 9}), you_sentences=30)
+    assert 26 < heart.display_cols(wide) <= 40
+    out = rs.slide_you(inputs(yt=yt, nick=2), rs.Reserved())
+    assert out is not None
+    assert out["mode"] == "pronoun"
+    assert out["forms"] == ["きみ"]
+    assert "shift_month" not in out
+    assert out["bubbles"] == [
+        {"text": wide, "date": "2026-08-01", "kind": "きみ"},
+        {"text": c2.text, "date": "2026-09-01", "kind": "きみ"},
+    ]
+
+
+KIMI = [
+    "きみと散歩するのが楽しみ",
+    "料理を作ったらきみに食べてほしい",
+    "きみの好きな本を読み始めたよ",
+    "映画館できみを思い出した",
+    "旅行の写真をきみに見せたい",
+]
+ANATA = ["あなたと海に行きたいな", "山登りはあなたも好き", "街の灯りがあなたみたい"]
+
+
+def test_you_two_forms_split_in_proportion() -> None:
+    kimi = [line(t, date(2026, 3, 1 + k), 40 + k) for k, t in enumerate(KIMI)]
+    anata = [line(t, date(2026, 5, 1 + k), 50 + k) for k, t in enumerate(ANATA)]
+    yt = YearText(
+        candidates=[*kimi, *anata],
+        pronouns=Counter({"きみ": 10, "あなた": 5}),
+        pronoun_months={"きみ": Counter({3: 10}), "あなた": Counter({3: 5})},
+    )
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None
+    assert out["mode"] == "two"
+    assert out["forms"] == ["きみ", "あなた"]
+    assert Counter(b["kind"] for b in out["bubbles"]) == {"きみ": 4, "あなた": 2}
+    dates = [b["date"] for b in out["bubbles"]]
+    assert dates == sorted(dates) and len(set(dates)) == len(dates)
+
+
+def test_you_shift_keeps_each_form_on_its_side() -> None:
+    early = [line(KIMI[k], date(2026, 3, 1 + k), 60 + k) for k in range(2)]
+    wrong_kimi = line(KIMI[2], date(2026, 7, 9), 70)
+    wrong_anata = line(ANATA[0], date(2026, 4, 9), 71)
+    late = [line(ANATA[1 + k], date(2026, 6, 1 + k), 80 + k) for k in range(2)]
+    yt = YearText(
+        candidates=[wrong_kimi, wrong_anata, *early, *late],
+        pronouns=Counter({"きみ": 20, "あなた": 20}),
+        pronoun_months={
+            "きみ": Counter({3: 10, 4: 5}),
+            "あなた": Counter({6: 12, 7: 8}),
+        },
+    )
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None
+    assert out["mode"] == "shift"
+    assert out["shift_month"] == 6
+    assert out["forms"] == ["きみ", "あなた"]
+    assert [(b["kind"], b["date"]) for b in out["bubbles"]] == [
+        ("きみ", "2026-03-01"),
+        ("きみ", "2026-03-02"),
+        ("あなた", "2026-06-01"),
+        ("あなた", "2026-06-02"),
+    ]
+
+
+QUESTIONS = {
+    "eat": [
+        "今日は何を食べたの？",
+        "お昼ごはん食べた？",
+        "夜ご飯はなに？",
+        "ランチどこで食べた？",
+        "夕飯はもう決まった？",
+    ],
+    "day": ["今日はどんな一日だった？", "元気にしてる？", "調子はどう？"],
+}
+QUESTION_DATES = {
+    "eat": [date(2026, m, 10) for m in (1, 3, 6, 9, 12)],
+    "day": [date(2026, m, 5) for m in (2, 7, 11)],
+}
+
+
+def _asks_yt(total: int, topics: Mapping[str, int]) -> YearText:
+    examples = {
+        t: [
+            line(f"%%%、{q}", d, 200 + 10 * i + k, tags=("you", "ask"))
+            for k, (q, d) in enumerate(zip(QUESTIONS[t], QUESTION_DATES[t]))
+        ]
+        for i, t in enumerate(topics)
+    }
+    return YearText(
+        ask_total=total,
+        ask_topics=Counter(topics),
+        ask_examples=examples,
+        pronouns=Counter({"きみ": 9}),
+    )
+
+
+def test_you_asks_spread_over_the_year() -> None:
+    out = rs.slide_you(inputs(yt=_asks_yt(12, {"eat": 5, "day": 3})), rs.Reserved())
+    assert out is not None
+    assert out["asks"] == {
+        "n": 12,
+        "topics": [{"key": "eat", "n": 5}, {"key": "day", "n": 3}],
+    }
+    # two each: examples 2 and 4 of five eat questions, 1 and 3 of three day ones
+    assert [(b["date"], b["text"], b["kind"]) for b in out["bubbles"]] == [
+        ("2026-02-05", "%%%、今日はどんな一日だった？", "ask"),
+        ("2026-03-10", "%%%、お昼ごはん食べた？", "ask"),
+        ("2026-09-10", "%%%、ランチどこで食べた？", "ask"),
+        ("2026-11-05", "%%%、調子はどう？", "ask"),
+    ]
+
+
+def test_you_asks_need_ten_questions_and_pills_two_topics() -> None:
+    few = rs.slide_you(inputs(yt=_asks_yt(9, {"eat": 5, "day": 3})), rs.Reserved())
+    assert few is None  # no asks and nothing else: below two bubbles
+    one = rs.slide_you(inputs(yt=_asks_yt(12, {"eat": 5})), rs.Reserved())
+    assert one is not None
+    assert one["asks"] == {"n": 12, "topics": []}
+    assert [b["date"] for b in one["bubbles"]] == [
+        "2026-01-10",
+        "2026-03-10",
+        "2026-09-10",
+        "2026-12-10",
+    ]
+    short = rs.slide_you(inputs(yt=_asks_yt(12, {"day": 3})), rs.Reserved())
+    assert short is not None  # fewer examples than slots: all three
+    assert [b["date"] for b in short["bubbles"]] == [
+        "2026-02-05",
+        "2026-07-05",
+        "2026-11-05",
+    ]
+
+
+def test_you_only_name_needs_two() -> None:
+    n1 = line("きみに会えて嬉しかった🌸", date(2026, 3, 1), 21)
+    n2 = line("きみの笑顔が見たいな😊", date(2026, 3, 8), 22)
+    a = OnlyName((MEMBER, 301), date(2026, 2, 2), 22, 0, "%%%〜！")
+    b = OnlyName((MEMBER, 302), date(2026, 2, 9), 22, 0, "%%%ちゃーん")
+    yt = YearText(notes=[n1, n2], pronouns=Counter({"きみ": 9}), only_name=[a])
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None and out["only_name"] is None
+    yt.only_name.append(b)
+    out = rs.slide_you(inputs(yt=yt), rs.Reserved())
+    assert out is not None
+    assert out["only_name"] == {"n": 2, "text": "%%%〜！", "date": "2026-02-02"}
+
+
+# --- reminders ---------------------------------------------------------------------------
+
+
+def _care_yt() -> tuple[YearText, dict[str, list[Line]]]:
+    ex = {
+        "umbrella": [
+            line("明日は雨だから傘を持ってね☔", date(2026, 6, 1), 401, score=7),
+            line("折りたたみ傘を忘れないでね🌂", date(2026, 6, 20), 402, score=6),
+        ],
+        "water": [line("水分をしっかりとってね💧", date(2026, 7, 1), 403)],
+        "warm": [line("暖かくして寝てね🧣", date(2026, 12, 1), 404)],
+        "sleep": [line("今日は早く寝てね🌙", date(2026, 9, 1), 405)],
+    }
+    yt = YearText(
+        care_counts=Counter({"umbrella": 5, "water": 4, "warm": 3, "sleep": 3}),
+        care_examples=ex,
+    )
+    return yt, ex
+
+
+def test_reminders_four_cards() -> None:
+    yt, ex = _care_yt()
+    reserved = rs.Reserved()
+    out = rs.slide_reminders(inputs(yt=yt), reserved)
+    assert out == {
+        "cards": [
+            {
+                "topic": "umbrella",
+                "n": 5,
+                "text": ex["umbrella"][0].text,
+                "date": "2026-06-01",
+            },
+            {
+                "topic": "water",
+                "n": 4,
+                "text": ex["water"][0].text,
+                "date": "2026-07-01",
+            },
+            {"topic": "warm", "n": 3, "text": ex["warm"][0].text, "date": "2026-12-01"},
+            {
+                "topic": "sleep",
+                "n": 3,
+                "text": ex["sleep"][0].text,
+                "date": "2026-09-01",
+            },
+        ]
+    }
+    assert reserved.taken(ex["sleep"][0].text)
+
+
+def test_reminders_take_the_next_example_or_drop_the_topic() -> None:
+    yt, ex = _care_yt()
+    reserved = rs.Reserved()
+    reserved.take(ex["umbrella"][0].text)
+    reserved.take(ex["water"][0].text)
+    out = rs.slide_reminders(inputs(yt=yt), reserved)
+    assert out is not None
+    assert [(c["topic"], c["text"]) for c in out["cards"]] == [
+        ("umbrella", ex["umbrella"][1].text),
+        ("warm", ex["warm"][0].text),
+        ("sleep", ex["sleep"][0].text),
+    ]
+    under = rs.Reserved()
+    for ln in (ex["umbrella"][0], ex["water"][0], ex["warm"][0]):
+        under.take(ln.text)
+    assert rs.slide_reminders(inputs(yt=yt), under) is None
+    assert not under.taken(ex["sleep"][0].text)
+
+
+def test_reminders_none_below_three_topics() -> None:
+    yt, _ = _care_yt()
+    yt.care_counts = Counter({"umbrella": 5, "water": 4})
+    assert rs.slide_reminders(inputs(yt=yt), rs.Reserved()) is None
+
+
+# --- for_you -----------------------------------------------------------------------------
+
+
+def _gift_case() -> tuple[list[Fact], dict[int, str], list[Photo]]:
+    def picture(i: int, day: date, hour: int = 12, **kw: object) -> Fact:
+        return fact(i, day, hour, type_="picture", media=f"m/g{i}.jpg", **kw)  # type: ignore[arg-type]
+
+    facts = [
+        picture(1, date(2026, 3, 5), caption=101),
+        picture(2, date(2026, 3, 20), caption=102),
+        picture(3, date(2026, 4, 2), 10, caption=103, score=40),
+        picture(4, date(2026, 4, 2), 11, caption=104),
+        picture(5, date(2026, 5, 9), caption=105),
+        picture(6, date(2026, 6, 1)),
+        fact(7, date(2026, 6, 2), type_="picture", media=None, caption=107),
+        fact(8, date(2026, 6, 3), caption=108),  # not a picture
+        picture(9, date(2026, 7, 1), caption=109),
+        picture(10, date(2026, 8, 1), caption=110),
+    ]
+    texts = {
+        101: "%%%にだけ見せちゃう📸",
+        102: "%%%に送るね🌸",
+        103: "%%%に送るね🌷\n\n\nまたね",
+        104: "%%%に送るね🌷\n\n\nまたね",  # same day, same caption: counted once
+        105: "いつか%%%に見せたいな",  # hedged
+        107: "%%%へのプレゼントだよ🎁",  # no media file
+        108: "%%%へのプレゼントだよ🎁",
+        109: "%%%へのプレゼントだよ🎁",
+        110: "%%%に送るね🍀",
+    }
+    pool = [pic(1, date(2026, 3, 5), score=40), pic(2, date(2026, 3, 20), score=400)]
+    pool = [replace(p, media_file=f"m/g{p.key[1]}.jpg") for p in pool]
+    return facts, texts, pool
+
+
+def test_for_you_strong_first_one_per_month() -> None:
+    facts, texts, pool = _gift_case()
+    out = rs.slide_for_you(inputs(facts, texts, photos=pool))
+    # pictures 3 and 9 are not in the pool: built from their facts, without size
+    g3 = Photo(
+        (MEMBER, 3), date(2026, 4, 2), facts[2].ts, "m/g3.jpg", False, 40, None, None
+    )
+    g9 = Photo(
+        (MEMBER, 9), date(2026, 7, 1), facts[8].ts, "m/g9.jpg", False, 0, None, None
+    )
+    # ranked: 1 (strong), 9 (strong), 2 (medium, March taken), 3 (medium) -> cap
+    assert out == {
+        "items": [
+            {
+                "photo": pic_json(pool[0]),
+                "caption": "%%%にだけ見せちゃう📸",
+                "date": "2026-03-05",
+            },
+            {
+                "photo": pic_json(g3),
+                "caption": "%%%に送るね🌷\nまたね",
+                "date": "2026-04-02",
+            },
+            {
+                "photo": pic_json(g9),
+                "caption": "%%%へのプレゼントだよ🎁",
+                "date": "2026-07-01",
+            },
+        ],
+        "total": 5,
+    }
+
+
+def test_for_you_needs_two() -> None:
+    facts, texts, pool = _gift_case()
+    assert rs.slide_for_you(inputs(facts[:2], texts, photos=pool)) is None
