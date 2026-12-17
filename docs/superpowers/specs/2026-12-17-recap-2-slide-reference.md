@@ -792,7 +792,8 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      527,040) and `voiceMinutesSize` (fit-based like `starsTotalSize`: the largest of 170 / 132 / 84
      at which the grouped minutes, a 14 px gap and the UI language's unit at 30 stay in the 520 px
      column; with 分鐘 170 to "9,999", 132 to "99,999", 84 above; with "minutes" 170 to "999", 132
-     to "9,999", 84 above. A year holds at most 527,040 minutes, which 84 fits in every language,
+     to "9,999", 84 above. A year holds at most 527,040 minutes (a leap year's; 2026 holds 525,600,
+     the top variant `v-voice-minutes-525600`), which 84 fits in every language,
      so the old 72 / 60 steps were dropped; 84 is also the fall-back for anything larger).
    - **Left column** left 72, top 118, width 520: the eyebrow; the minutes numeral serif light
      `text-recap-on-dark` with its unit at 30 in `text-recap-on-dark-strong`, a space between them
@@ -806,7 +807,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      them came between…".
    - **Call card** left 690, right 90, top 92, bottom 70, centred: a 270 px ring box with two
      `border-2 border-recap-on-dark-mid` rings (`animate-recap-ring`, the second 1.3 s later, held by
-     Pause; at rest, scaled .9 / 1.05, when still, under reduced motion and with no audio; none once
+     Pause; at rest, scaled .9 / 1.05, under reduced motion and with no audio; none once
      answered); the 190 px `Avatar` (`shadow-recap-ring`, the initial when no avatar is served or it
      fails); her name serif 30 semibold `lang="ja"`; the status sans 15 `tracking-stage-meta`; a 4 px
      quiet bar (216 px, the audio's `timeupdate` over `pick.seconds`) whose room is kept when hidden;
@@ -825,8 +826,13 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      hint already on screen when the call is over or cannot play (no audio, failed), and its own
      sentence (`reasonPaused`, 「回顧暫停中。」) while the recap is paused. The player takes Space on
      an `aria-disabled` button, so Space still resumes the recap from a blocked call button.
-   - **Still.** Drawn `still` (the gallery, a picture) the buttons are inert: no press, `tabIndex`
-     −1, not a pointer target, no pulse; nothing can start audio.
+   - **Still.** `still` is a motion flag only. The player sets it on a slide reached by a step taken
+     while paused and keeps it after the resume, so it never blocks a press, the Tab order or a
+     reason: the buttons follow the rules above with or without it. The rings and the answer pulse
+     are a looping ambience and follow the player's pause and reduced motion, not `still`. (A first
+     fix made the buttons inert under `still`; that left the call unanswerable for a whole visit
+     after a paused step, and was withdrawn.) The only inert case is the gallery's dev-only
+     `&call=` shot, a frozen picture: no press, `tabIndex` −1, not a pointer target.
    - **Hint.** Names the action, never the colour: 「按接聽鍵，再接一次你收藏的那一通」 /
      「…最長的那一通」 (an unknown `why` reads 「…這一通」); en puts the call first so "once more"
      cannot attach to "starred": "The call you starred. Press answer to hear it again."; then

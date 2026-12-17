@@ -317,10 +317,12 @@ describe('gallery variants', () => {
         expect(size('v-voice-minutes-9999', 'zh-TW')).toBe(170);
         expect(size('v-voice-minutes-9999', 'en')).toBe(132);
         expect(size('v-voice-minutes-99999', 'zh-TW')).toBe(132);
-        // The top: a year's minutes, at the last step in both.
-        expect(d('v-voice-minutes-527040').minutes).toBe(VOICE_YEAR_MINUTES);
-        expect(size('v-voice-minutes-527040', 'zh-TW')).toBe(84);
-        expect(size('v-voice-minutes-527040', 'en')).toBe(84);
+        // The top: the whole of the payload's year (2026: 365 days), at the last step in both.
+        const top = GALLERY_VARIANTS['v-voice-minutes-525600']();
+        expect(d('v-voice-minutes-525600').minutes).toBe(365 * 24 * 60);
+        expect(top.year).toBe(2026);
+        expect(size('v-voice-minutes-525600', 'zh-TW')).toBe(84);
+        expect(size('v-voice-minutes-525600', 'en')).toBe(84);
         // The fullest: every line, the star pick, a call over an hour.
         const full = d('v-voice-fullest');
         expect(full.pick.why).toBe('star');
@@ -333,13 +335,16 @@ describe('gallery variants', () => {
         const voices = [
             ...GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-voice-')).map((n) => [n, GALLERY_VARIANTS[n]()] as const),
             ...RECAP_CASES.map((n) => [n, recapCase(n)] as const),
-        ].flatMap(([name, recap]) => recap.slides.filter((s) => s.key === 'voice').map((s) => [name, s.data as VoiceData] as const));
+        ].flatMap(([name, recap]) => recap.slides.filter((s) => s.key === 'voice').map((s) => [name, s.data as VoiceData, recap.year] as const));
         expect(voices.length).toBeGreaterThan(GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-voice-')).length);
-        for (const [name, v] of voices) {
+        for (const [name, v, year] of voices) {
             const longest = v.longest.seconds;
             // The calls can make the minutes, and the minutes hold the longest call.
             expect(v.count * (longest + 0.5), name).toBeGreaterThanOrEqual((v.minutes - 0.5) * 60);
             expect((v.minutes + 0.5) * 60, name).toBeGreaterThanOrEqual(longest - 0.5);
+            // No more minutes than the payload's own year holds (a leap year's is the ceiling).
+            const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+            expect(v.minutes, name).toBeLessThanOrEqual((leap ? 366 : 365) * 24 * 60);
             expect(v.minutes, name).toBeLessThanOrEqual(VOICE_YEAR_MINUTES);
             if (v.night_count !== null) expect(v.night_count, name).toBeLessThanOrEqual(v.count);
             expect(v.pick.seconds, name).toBeLessThanOrEqual(longest);
