@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { RecapStage } from './RecapStage';
-import { STAGE_H, STAGE_W } from './useStageScale';
+import { STAGE_H, STAGE_W } from './slides/kit/stage';
 
 /** A ResizeObserver the test drives: `resize(w, h)` reports a new content box for every observed element. */
 class StubResizeObserver {

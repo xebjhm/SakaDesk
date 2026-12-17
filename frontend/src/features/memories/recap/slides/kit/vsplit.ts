@@ -48,8 +48,7 @@
  */
 import { isNicknamePlaceholder } from '../../../../messages/utils/nickname';
 import { dlen, isModifier, isRegionalIndicator, tokenWidth, tokens } from './text';
-import { SENTENCE_INSET, SENTENCE_PITCH } from '../../recapCopy';
-import { STAGE_W } from '../../useStageScale';
+import { SENTENCE_INSET, SENTENCE_PITCH, STAGE_W } from './stage';
 import { TEXT_SIDES } from './textSide';
 
 /** The sizes the vertical sentence may take (Decisions §2), largest first. */
