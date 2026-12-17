@@ -54,7 +54,7 @@ Binding principles (in addition to §1 of the Memories spec):
 
 1. *Recorded.* `subscriptions.json` today keeps only `earliest_start`. From 0.5.0 each daily check also appends to `streaks`: `{start, seen_from, seen_to}` — the current streak start the API reported, and the first and last day the app saw it. A new `start` opens a new entry. Days between one entry's `seen_to` and the next entry's `start` in which no message arrived are **not subscribed**. Every date in `[start, seen_to]` of an entry is **proven subscribed** (the API reported a streak that began on `start` and the app still saw it on `seen_to`; with rooms in several groups, any group's entry proves the day): no rule below ever marks a proven day as not subscribed. Starts known without sighting ranges (`earliest_start`) prove nothing.
 2. *Evidence in existing data.* If the current streak starts inside the year, the unbroken run of message-less days ending the day before that start is not subscribed (verified on real data: several members share the same hole ending the day before their streak start).
-3. *Inferred* (history before 0.5.0 only), only for days no recorded streak proves subscribed: a run of ≥ 7 message-less days that contains a proven day is skipped whole (her silence is established for part of it, so the rest stays neutral). Otherwise a run of ≥ 7 message-less days is treated as not subscribed when her own rhythm cannot explain it: with `n` = days in the period outside such runs and `r` = share of those days that have a message, the run of length `L` is "not subscribed" when `n · r · (1 − r)^L < 0.01`. Sparse posters keep their real 3–9 day gaps.
+3. *Inferred*, only for days no recorded streak proves subscribed: a run of ≥ 7 message-less days that contains a proven day is skipped whole (her silence is established for part of it, so the rest stays neutral). Otherwise a run of ≥ 7 message-less days is treated as not subscribed when her own rhythm cannot explain it: with `n` = days in the period outside such runs and `r` = share of those days that have a message, the run of length `L` is "not subscribed" when `n · r · (1 − r)^L < 0.01`. Sparse posters keep their real 3–9 day gaps.
 
 Everything else without a message stays neutral: "no message received". `days_subscribed` = period days − not-subscribed days.
 
@@ -152,7 +152,7 @@ Only the fan's ★ videos of the year (newest six). Two frames per second of the
 
 `score = 0 if run < 2 s, else min(run, 6)/6 × (0.5 + 0.5 × share of her frames) × size(face 4–35 % of the frame: 1.0, ≤ 50 %: 0.6, else 0.3) × (0.7 + 0.3 × share of single-face frames)`.
 
-The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (Previews: of six members with ★ videos one pick changed and one member — whose only ★ video shows a plush toy — got the photo cover.)
+The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (A member whose ★ videos never show her gets the photo cover.)
 
 ### 6.5 Store, worker, fallback
 
@@ -195,7 +195,7 @@ The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading
 - A row per month from the period's first month to December (to the last month when ended), 31 cells. Cell states: four intensity levels (quartiles of her daily counts), ★ day, no message, **not subscribed** (hatched), before the period, not yet, pinned.
 - Footnote: "of {days_subscribed} days, {days_with_messages} had a message from her · {n} messages".
 - Pins, collected in this order and then shown in date order, at most five: the day she wrote most (with the day's best line); her birthday if she posted (Feb 29 is pinned on Feb 28 in a common year); the letter's day; the latest message of the year (0:30–4:59; its quote joins her lines with a space); a collective quiet day on which she too sent nothing and that is not a not-subscribed day; then, if fewer than four and she sent that many, the day of her 1,000th message; if fewer than three, the first message.
-- **Collective quiet day**: only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, mentions a disaster word (地震, 台風, 豪雨, 被災…). The day is pinned when it counts for at least min(3, recap-eligible members of the service). Copy: "no messages that day; the next day the members' first words were asking if everyone was safe". (2026-07-29 in the owner's archive.)
+- **Collective quiet day**: only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, mentions a disaster word (地震, 台風, 豪雨, 被災…). The day is pinned when it counts for at least min(3, recap-eligible members of the service). Copy: "no messages that day; the next day the members' first words were asking if everyone was safe".
 
 ### 7.4 `months`
 For each month in range: the month-best photo (§6.3) and the first of the month's eight candidate lines (§5.3) of ≤ 30 display columns that §5.4 allows. A month with neither is skipped; a month with only one of them still shows.
@@ -204,7 +204,7 @@ For each month in range: the month-best photo (§6.3) and the first of the month
 - **Nickname member** — she uses `%%%` ≥ 30 times, or ≥ 5 times and in ≥ 60 % of her sentences to the fan: the headline is her most common form of the name (with ねぇ / さん / ちゃん… as she writes it) and its count as a sentence.
 - **Pronoun member** — otherwise the headline is the pronoun she writes (きみ, with 君 folded in, or あなた; occurrences outside quotes).
   - **Two forms**: the second is used ≥ 30 % as often as the first → both are shown.
-  - **Shift** (looked for only when two forms are shown): count, per month, the messages using each form. A cut month exists when before it one form has ≥ 8 messages and ≥ 1.5× the other, and from it on the other has ≥ 8 and ≥ 3× the first; the cut that separates best (share of the early form before + share of the late form after) wins. Copy: "early in the year she called you 「A」; from {month} on, 「B」". (Fires for one of 18 members: きみ 25 : 8 before May, あなた 42 : 7 after.)
+  - **Shift** (looked for only when two forms are shown): count, per month, the messages using each form. A cut month exists when before it one form has ≥ 8 messages and ≥ 1.5× the other, and from it on the other has ≥ 8 and ≥ 3× the first; the cut that separates best (share of the early form before + share of the late form after) wins. Copy: "early in the year she called you 「A」; from {month} on, 「B」".
   - Example lines follow the headline: with two forms the examples are split in proportion to the forms; with a shift each form's examples come from its own side of the cut; never two from the same day.
 - **Asks** — sentences tagged `you` and `ask`, sorted into the first matching topic (eating, how the day was, what you are doing, sleep, watched / listened, which do you like). Shown when she asked ≥ 10 times and a topic has ≥ 3: "of these, {n} were questions about you", topic pills when there are ≥ 2 topics, and up to four example questions spread over the year.
 - **Only your name** — messages that contain nothing but the name and filler; mentioned when there are ≥ 2, with one example: the first that no earlier slide shows (§5.4; her first words may be one). When every one is shown already, the count stands without an example.
@@ -288,7 +288,7 @@ Sentence = { text, date, message_id, member_path, favorited }
 
 A Photo's `w` / `h` are `null` when the image file could not be read.
 
-`slides[].data` per key (her text always carries the `%%%` placeholder):
+`slides[].data` per key (her text carries the nickname placeholder, see Semantics):
 
 - `cover`: `{ photo, video: {media_url, start, end, focus: {x, y}} | null, film: [{month, photo}] }`
 - `first_words`: `{ text, date, time, new_year, count_from }`
@@ -309,7 +309,9 @@ New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}
 
 - **Quiet-member card.** It is shown exactly when `slides` is empty: tier `short` or `none`, no period, or fewer than four slides after the cover. `tier` alone is not the signal (a `full` member can fall below the floor). `poster` is `null` whenever `slides` is empty; it is also `null` when slides exist but there is no sentence (no candidate and no signature phrase) or no photo at all.
 - **Cover wording.** `period.ended` and `phase` together select it: ended → "until M/D"; not ended and `partial` → "keeps growing until Dec 31"; not ended and `final` → neither.
-- **Dates and times.** Every date is a JST calendar date `YYYY-MM-DD`; every time is JST `HH:MM` (zero-padded). Her text always carries the `%%%` placeholder.
+- **Dates and times.** Every date is a JST calendar date `YYYY-MM-DD`; every time is JST `HH:MM` (zero-padded).
+- **Nickname placeholder.** Her text carries the placeholder where she wrote the fan's name: `%%%`, or the full-width `％％％` exactly as she typed it (the backend does not rewrite it). The frontend substitutes both forms, and applies `letter.highlights` (offsets into the served text) before substituting.
+- **Years.** `…/recap/years` is gated by tier, not by slides: a listed year has at least one `full` or `standard` member, but every one of them may still fall below the slide floor, so a listed year can hold only quiet-member cards.
 - **`first_words.count_from`** — the number of counted messages (the population of `period.messages`) from this message on, inclusive.
 - **`her_day`.** `first_median_min` / `last_median_min` are minutes from 0:00 of the day a message belongs to (a message before 5:00 belongs to the previous day), so 300–1739; both are `null` without messages. `ohayo_days`, `oyasumi_days` and `mata_ashita_days` are `null` below 10, 10 and 30 days; the frontend shows a line exactly when its number is not `null`.
 - **`voice.night_count`** is `null` below 3 (§7.8). `voice.pick.time` and `voice.longest.time` are the JST time of that voice message (the call card shows the date and time of the call).
