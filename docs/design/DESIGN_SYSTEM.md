@@ -1259,7 +1259,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
 | `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
-| `bg-recap-badge` | `--ds-recap-badge` | Also the pill behind the player's Pause and Close on a dark slide (`RecapPlayer`, `recap-controls`). Cover video badge: `bg-recap-badge text-viewer rounded-pill`, `text-stage-12`, with an `overlay` `IconButton` that pauses or plays the clip; the clip fades in with `duration-glide`. The fill is the months scrim's navy (20, 27, 43) at .7 (`COVER_BADGE`), so the white 12 px label reads at 4.5 : 1 or more and the white icon at 3 : 1 or more (rest and hover) on a pure white photo (`recapTokens.test.ts`). Not the viewer's `bg-viewer-control`: that is white glass at .2, made for the viewer's black stage, and reads at 1 : 1 on a white photo. |
+| `bg-recap-badge` | `--ds-recap-badge` | The cover video badge's fill: the months scrim's navy (`COVER_BADGE.navy`, written once; the rgba forms are built from it) at .7, so the white 12 px label reads at 4.5 : 1 or more and the white icon at 3 : 1 or more (rest and hover) on a pure white photo (`recapTokens.test.ts`). Cover video badge: `bg-recap-badge text-viewer rounded-pill`, `text-stage-12`, with an `overlay` `IconButton` that pauses or plays the clip; the clip fades in with `duration-glide`. Also the pill behind the player's Pause and Close where the ground under them is dark (`RecapPlayer`, `recap-controls`: a dark slide, or her_day's night side). Not the viewer's `bg-viewer-control`: that is white glass at .2, made for the viewer's black stage, and reads at 1 : 1 on a white photo. |
 | `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
 | `animate-recap-push` | — | sentence: the hero photo's slow push-in (scale 1.04 → 1), once, 8 s (the slide's length) on `var(--ds-ease-standard)`, `both`. |
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
@@ -1293,13 +1293,18 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   (`top-[calc(22px*var(--recap-scale))]`, left and right alike), segments
   `max(2px, 3 px × scale)` high with `rounded-xs`, a `max(3px, 6 px × scale)` gap. On paper the
   track is `bg-recap-ink-faint`, done `bg-recap-ink-mid`, current `bg-recap-heat-3`; on a dark
-  slide `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`, each segment
+  ground `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`, each segment
   edged with `shadow-recap-segment-edge` so it reads on a white photo. Pause and Close
   sit at `calc(40px * var(--recap-scale))` from the right and `calc(36px * …)` down (`overlay`
-  icon buttons on a dark slide, both on one `rounded-pill bg-recap-badge` pill: a dark slide's
+  icon buttons on a dark ground, both on one `rounded-pill bg-recap-badge` pill: a dark slide's
   photo may be white under them, and with the closing sentence on the left no scrim is there;
   white glass at .2 alone reads 1 : 1 on white, on the badge 3.99 : 1 at rest and 3.23 : 1 on
-  hover, as the cover's clip badge). The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
+  hover, as the cover's clip badge). Three cases, from the registry (`slideDarkSpan`): a paper
+  slide (all light, `data-tone="light"`), a `dark` slide (all dark, `"dark"`), and a paper slide
+  with a `darkSpan` (`"mixed"`): her_day's ground turns to night from `DAY_NIGHT_FROM` (.66 of
+  the width, `D/tokens/recap.ts`, which also builds that stop of `bg-recap-day`), so each segment
+  whose centre lies right of it, and Pause / Close (centre .93), take the dark look; the stage's
+  own `data-dark` stays the slide's. The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
   from `top-12`), under the layer. A zone's focus ring cannot show there (each slide paints an
   opaque background), so it is drawn by a `pointer-events-none` sibling above the layer (`z-30`,
   `ring-inset ring-accent`, `peer-focus-visible/prev:ring-2` / `/next`: a named peer, so only its

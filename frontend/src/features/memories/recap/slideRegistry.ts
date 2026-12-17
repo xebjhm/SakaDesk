@@ -1,4 +1,5 @@
 import type React from 'react';
+import { DAY_NIGHT_FROM } from '../../../design/tokens/recap';
 import type { RecapOverview, RecapSlide, RecapSlideKey, SlideDataOf } from './api';
 import { letterDurationMs } from './recapCopy';
 import type { SlideProps } from './slides/common';
@@ -27,8 +28,19 @@ export interface SlideEntry<D> {
     component: React.ComponentType<SlideProps<D>>;
     /** Time on screen before the player moves on; a function reads the slide's data. Default {@link DEFAULT_SLIDE_MS}. */
     durationMs?: number | ((data: D) => number);
-    /** The slide is dark (white ink): the progress bar and the player's buttons take their light-on-dark look. */
+    /**
+     * The slide is dark (white ink): the whole progress bar and the player's buttons take their
+     * light-on-dark look. One of three cases: see {@link darkSpan} for a paper slide whose ground
+     * turns dark in part, and neither for a paper slide (dark ink on the whole top band).
+     */
     dark?: boolean | ((data: D) => boolean);
+    /**
+     * The share of the stage's width (from, to) whose top band is dark although the slide is not
+     * `dark` (her_day's night side): each progress segment whose centre lies in it, and the Pause /
+     * Close group when its centre (0.93) does, take the light-on-dark look; the rest stay as on
+     * paper. Ignored on a `dark` slide (the whole width is dark).
+     */
+    darkSpan?: readonly [number, number];
     /**
      * The cover: no timer, no progress bar, no step zones. The player waits for the slide's own
      * ▶ (`onStart`), Space or →; ← does nothing there.
@@ -89,6 +101,15 @@ export function slideIsDark(slide: PlayerSlide, registry: SlideRegistry): boolea
     return typeof dark === 'function' ? dark(slide.data) : !!dark;
 }
 
+/**
+ * The share of the stage's width whose top band is dark: `[0, 1]` for a dark slide, the entry's
+ * `darkSpan` for a paper slide that turns dark in part, else `null` (all paper).
+ */
+export function slideDarkSpan(slide: PlayerSlide, registry: SlideRegistry): readonly [number, number] | null {
+    if (slideIsDark(slide, registry)) return [0, 1];
+    return entryOf(slide, registry)?.darkSpan ?? null;
+}
+
 /** Every recap 2.0 slide key, in the order the backend serves them (spec §7). */
 export const SLIDE_KEYS: RecapSlideKey[] = [
     'cover', 'first_words', 'her_day', 'year_map', 'months', 'you',
@@ -102,7 +123,8 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 export const SLIDE_REGISTRY: SlideRegistry = {
     cover: { component: Cover, gate: true },
     first_words: { component: FirstWords },
-    her_day: { component: HerDay },
+    // The day sky turns to night from DAY_NIGHT_FROM: the chrome over that side takes its light form.
+    her_day: { component: HerDay, darkSpan: [DAY_NIGHT_FROM, 1] },
     year_map: { component: YearMap },
     // Each month in turn (at most twelve), then the grid: the slide's own clock reads the same constants.
     months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
