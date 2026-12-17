@@ -2,15 +2,20 @@
 
 Pure date arithmetic on plain data: no I/O, no model, no randomness. A day
 without a message is either the member's own silence or a day the fan was not
-subscribed; three rules tell them apart, applied in this order and each date
-counted once under the first rule that claimed it:
+subscribed. Every date in ``[start, seen_to]`` of a recorded streak is *proven*
+subscribed (the API reported a streak that began on ``start`` and the app still
+saw it on ``seen_to``) and no rule ever claims it; starts known without
+sighting ranges prove nothing. Three rules tell the rest apart, applied in this
+order and each date counted once under the first rule that claimed it:
 
 1. *recorded*: message-less days between one recorded streak's ``seen_to`` and
    the next streak's ``start``;
 2. *evidence*: the message-less run ending the day before a known streak start
    inside the period, when a message exists earlier in the period;
 3. *inferred*: a message-less run of at least ``INFER_MIN_RUN`` days that her
-   own rhythm cannot explain (``n * r * (1 - r) ** L < INFER_P``).
+   own rhythm cannot explain (``n * r * (1 - r) ** L < INFER_P``); a run with
+   any proven date is skipped whole (her silence is established for part of
+   it, so the rest stays neutral).
 
 All dates are the recap's JST calendar dates; the caller converts.
 """
@@ -88,7 +93,8 @@ def build_period(
     ``message_days`` holds the non-promo messages per date (any year; only
     dates of ``year`` up to ``min(today, Dec 31)`` count). ``known_starts`` are
     streak starts known without sighting ranges (e.g. the archived
-    ``earliest_start``); the starts of ``streaks`` are used the same way.
+    ``earliest_start``) and prove nothing; the starts of ``streaks`` are used
+    the same way, and each streak also proves ``[start, seen_to]`` subscribed.
     ``ended`` is judged on ``min(today, Dec 31)``: more than
     ``ENDED_AFTER_DAYS`` days between ``end`` and that day, so a past year does
     not end later just because it is viewed later. Returns ``None`` when no
@@ -118,9 +124,12 @@ def build_period(
         "inferred": set(),
     }
     taken: set[date] = set()
+    proven: set[date] = set()
+    for streak in streaks:  # only the period's dates matter
+        proven.update(_dates(max(streak.start, start), min(streak.seen_to, end)))
 
     def claim(rule: str, dates: Sequence[date]) -> None:
-        fresh = [d for d in dates if d not in taken]
+        fresh = [d for d in dates if d not in taken and d not in proven]
         claimed[rule].update(fresh)
         taken.update(fresh)
 
@@ -154,7 +163,7 @@ def build_period(
     n = len(span) - sum(len(r) for r in long_runs)
     rate = len(message_dates) / max(n, 1)
     for r in long_runs:
-        if all(d in taken for d in r):
+        if all(d in taken for d in r) or any(d in proven for d in r):
             continue
         if n * rate * (1 - rate) ** len(r) < INFER_P:
             claim("inferred", r)
