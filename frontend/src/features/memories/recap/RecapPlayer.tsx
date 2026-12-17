@@ -324,6 +324,14 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     const enter = reducedMotion || isStill ? '' : 'animate-reveal motion-reduce:animate-none';
     const position = segmented.indexOf(index);
 
+    // A mouse-down never moves focus to a step zone; a zone Tab focused earlier lets it go, so
+    // Space after the click pauses instead of pressing that zone.
+    const zoneMouseDown = (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.preventDefault();
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active.hasAttribute('data-recap-zone')) active.blur();
+    };
+
     const chrome = (
         <>
             {!gate && (
@@ -331,12 +339,13 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                     {/* The step zones sit under the slide layer (z-20), which paints an opaque slide, so
                         each zone's focus ring is drawn by a sibling above the layer (z-30) that lights
                         only for its own zone (a named peer). A mouse-down never moves focus to a zone
-                        (Tab still can), so Space after a click pauses instead of pressing the zone. */}
+                        (Tab still can) and drops a zone's earlier focus, so Space after a click pauses
+                        instead of pressing a zone. */}
                     <button
                         type="button"
                         aria-label={t('recap.player.prev')}
                         data-recap-zone="prev"
-                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseDown={zoneMouseDown}
                         onClick={() => go(-1, 'click')}
                         className="peer/prev absolute bottom-0 left-0 top-12 z-10 w-1/3 focus-visible:outline-none"
                     />
@@ -349,7 +358,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                         type="button"
                         aria-label={t('recap.player.next')}
                         data-recap-zone="next"
-                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseDown={zoneMouseDown}
                         onClick={() => go(1, 'click')}
                         className="peer/next absolute bottom-0 right-0 top-12 z-10 w-2/3 focus-visible:outline-none"
                     />
