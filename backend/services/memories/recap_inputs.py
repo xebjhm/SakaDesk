@@ -84,7 +84,8 @@ class InputStats:
     sizes_unreadable: int
 
 
-def _day(raw: str | None) -> date | None:
+def parse_day(raw: str | None) -> date | None:
+    """A ``YYYY-MM-DD`` string as a date; ``None`` when empty or malformed."""
     try:
         return date.fromisoformat(raw) if raw else None
     except ValueError:
@@ -116,17 +117,32 @@ def message_days(own: Iterable[Item]) -> dict[date, int]:
     return dict(Counter(f.jst_date for _, f in own))
 
 
-def streak_inputs(service_data_dir: Path, summary: mi.MemberSummary) -> StreakInputs:
-    """Streaks and known starts of the person's groups from ``subscriptions.json``.
+@dataclass(frozen=True)
+class Subscriptions:
+    """``subscriptions.json`` read once: streaks and stored starts per group id."""
+
+    streaks: dict[str, list[dict[str, str]]]
+    starts: dict[str, str]
+
+
+def load_subscriptions(service_data_dir: Path) -> Subscriptions:
+    """Read ``subscriptions.json`` once (``load_streaks`` and the stored starts)."""
+    return Subscriptions(
+        streaks=subscriptions.load_streaks(service_data_dir),
+        starts=subscriptions.load_subscription_starts(service_data_dir),
+    )
+
+
+def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInputs:
+    """Streaks and known starts of the person's groups.
 
     ``known_starts`` holds each group's stored ``earliest_start`` and every
     streak's ``start``; malformed dates are dropped.
     """
     groups = set(summary.group_ids)
-    stored = subscriptions.load_streaks(service_data_dir)
     streaks: list[Streak] = []
-    for gid in sorted(groups & set(stored)):
-        for row in stored[gid]:
+    for gid in sorted(groups & set(subs.streaks)):
+        for row in subs.streaks[gid]:
             streaks.append(
                 Streak(
                     start=date.fromisoformat(row["start"]),
@@ -134,11 +150,11 @@ def streak_inputs(service_data_dir: Path, summary: mi.MemberSummary) -> StreakIn
                     seen_to=date.fromisoformat(row["seen_to"]),
                 )
             )
-    starts = subscriptions.load_subscription_starts(service_data_dir)
-    known = [d for g in sorted(groups & set(starts)) if (d := _day(starts[g]))]
+    starts = subs.starts
+    known = [d for g in sorted(groups & set(starts)) if (d := parse_day(starts[g]))]
     known += [s.start for s in streaks]
     return StreakInputs(
-        subscription_start=_day(summary.subscription_start),
+        subscription_start=parse_day(summary.subscription_start),
         streaks=tuple(sorted(streaks, key=lambda s: (s.start, s.seen_from))),
         known_starts=tuple(sorted(set(known))),
     )
@@ -288,7 +304,7 @@ def build_inputs(
         for p in sorted(pool.values(), key=lambda p: (p.ts, p.key))
     )
 
-    bday = _day(summary.birthday)
+    bday = parse_day(summary.birthday)
     birthday = None
     if bday is not None:
         try:

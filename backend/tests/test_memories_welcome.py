@@ -376,6 +376,8 @@ async def test_recap_join_year_opens_with_her_own_first_words(svc):
     assert payload["period"]["start"] == "2025-11-01"
     assert payload["period"]["messages"] == len(rows) - 1  # the welcome is not hers
     assert "419388" not in json.dumps(payload)  # no slide shows the welcome
+    # the welcome's %%% is not a nickname use: REWARD and the notes only
+    assert s["you"]["nickname_count"] == 1 + len(NOTES)
 
 
 # --- hub and name moments ---------------------------------------------------------

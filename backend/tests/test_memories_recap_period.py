@@ -410,4 +410,18 @@ def test_last_message_on_dec_31_with_today_in_january():
     assert p is not None
     assert (p.end, p.ended, p.messages) == (D(2026, 12, 31), False, 365)
     p = build_period(2026, D(2027, 2, 1), msgs, subscription_start=None)
-    assert p is not None and p.ended is True  # 32 days after Dec 31
+    assert p is not None and p.ended is False  # judged on Dec 31, not today
+
+
+def test_ended_is_judged_on_dec_31_for_a_past_year():
+    def ended(last: date, today: date) -> bool:
+        p = build_period(
+            2026, today, days(D(2026, 1, 1), last), subscription_start=None
+        )
+        assert p is not None
+        return p.ended
+
+    assert ended(D(2026, 12, 30), D(2027, 1, 25)) is False  # 1 day before Dec 31
+    assert ended(D(2026, 12, 5), D(2027, 1, 25)) is True  # 26 days before Dec 31
+    assert ended(D(2026, 11, 20), D(2026, 12, 5)) is False  # 15 days
+    assert ended(D(2026, 11, 20), D(2026, 12, 20)) is True  # 30 days

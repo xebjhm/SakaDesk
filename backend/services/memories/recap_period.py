@@ -89,7 +89,10 @@ def build_period(
     dates of ``year`` up to ``min(today, Dec 31)`` count). ``known_starts`` are
     streak starts known without sighting ranges (e.g. the archived
     ``earliest_start``); the starts of ``streaks`` are used the same way.
-    Returns ``None`` when no counted date has a message.
+    ``ended`` is judged on ``min(today, Dec 31)``: more than
+    ``ENDED_AFTER_DAYS`` days between ``end`` and that day, so a past year does
+    not end later just because it is viewed later. Returns ``None`` when no
+    counted date has a message.
     """
     jan_1 = date(year, 1, 1)
     limit = min(today, date(year, 12, 31))
@@ -160,7 +163,7 @@ def build_period(
     return Period(
         start=start,
         end=end,
-        ended=(today - end).days > ENDED_AFTER_DAYS,
+        ended=(limit - end).days > ENDED_AFTER_DAYS,
         off=off,
         off_by_rule={rule: len(dates) for rule, dates in claimed.items()},
         days_subscribed=len(span) - len(off),

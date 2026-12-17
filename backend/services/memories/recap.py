@@ -9,8 +9,10 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
 - The facts window runs from Jan 1 00:00 JST of ``Y`` to ``min(now, Dec 31
   23:59:59)`` and is *not* cut by the subscription start
   (:func:`recap_inputs.facts_window`). ``tier`` = :func:`tier_for` on its
-  non-promo facts, the subscription welcome included: full >= 150, standard
-  30-149, short 10-29, none < 10.
+  non-promo facts, the subscription welcome included
+  (:func:`recap_inputs.window_items`): full >= 150, standard 30-149, short
+  10-29, none < 10. The overview, the years shelf and the quiet days use the
+  same window and count.
 - ``period`` is :func:`recap_period.build_period` on her own (non-welcome)
   messages per JST date, with the streaks and stored starts of her groups
   from ``subscriptions.json``; ``None`` when she has no message in the window.
@@ -30,7 +32,9 @@ Quiet days (spec §7.3): every member whose tier for ``Y`` is ``full`` or
 not considered; a missing day counts for her when her next text, at most two
 days later, mentions a disaster word; a day counted by ``min(3, eligible)``
 members is a collective quiet day. Computed only on a recap cache miss and
-cached in process like the other service-wide scans.
+cached in process like the other service-wide scans. A cached recap is keyed
+by her own rooms only, so a change in the quiet days caused by other members'
+messages reaches it on the next JST day (the hash carries the date).
 
 Payloads are cached in the memory-index DB (``recap_cache``), keyed by service,
 person (sorted room folders) and year. ``data_hash`` folds ``RECAP_VERSION``,
@@ -39,9 +43,10 @@ room's member-index ``data_hash`` and ``letters.json`` / ``transcriptions.json``
 stats, ``phase`` and the JST date of ``now`` (a partial recap can change daily).
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
-:func:`recap_years` (the shelf of yearbooks) count messages in ``W(Y)`` =
-max(Jan 1, subscription start) .. min(now, Dec 31 23:59:59)
-(:func:`recap_window`). They and the quiet days scan every member, so their
+:func:`recap_years` (the shelf of yearbooks) count in the same facts window
+as the recap. The subscription start only feeds the ``first`` title metric
+and the star order's subscription-age tie-break. They and the quiet days
+scan every member, so their
 results are cached in process, keyed by every room's member-index
 ``data_hash``, the people (rooms, subscription start), the JST date of ``now``
 and, for the overview, the year and the oshi names; for the quiet days, the
@@ -78,7 +83,7 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories import recap_lexicon
-from backend.services.memories.facts import Fact
+from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import Period, collective_quiet_days
 from backend.services.memories.recap_slides import build_slides
 from backend.services.memories.selection import JST
@@ -105,9 +110,6 @@ TITLE_ORDER = (
     "first",
 )
 
-Item = tuple[str, Fact]  # (member_dir, fact)
-
-
 # --- pure rules -----------------------------------------------------------------
 
 
@@ -125,25 +127,6 @@ def tier_for(nonpromo_count: int) -> str:
     if nonpromo_count >= TIER_SHORT:
         return "short"
     return "none"
-
-
-def _parse_day(raw: str | None) -> date | None:
-    try:
-        return date.fromisoformat(raw) if raw else None
-    except ValueError:
-        return None
-
-
-def recap_window(
-    year: int, now: datetime, subscription_start: str | None
-) -> tuple[datetime, datetime]:
-    """``W(Y)`` as aware datetimes ``(start, end)``; empty when start > end."""
-    start = datetime(year, 1, 1, tzinfo=JST)
-    sub = _parse_day(subscription_start)
-    if sub is not None:
-        start = max(start, datetime(sub.year, sub.month, sub.day, tzinfo=JST))
-    end = min(now, datetime(year, 12, 31, 23, 59, 59, tzinfo=JST))
-    return start, end
 
 
 def _qualifies(title: str, value: float | None) -> bool:
@@ -363,29 +346,25 @@ def _member_block(service_data_dir: Path, summary: mi.MemberSummary) -> dict:
     }
 
 
-def _year_tier(tagged: Sequence[Item], year: int, now: datetime) -> str:
-    """Her tier for ``year``: non-promo facts of the facts window, welcome included."""
-    return tier_for(len(ri.window_items(tagged, year, now)))
-
-
 def _build_sync(
     service: str,
     service_data_dir: Path,
     summary: mi.MemberSummary,
     year: int,
     now: datetime,
-    tagged: list[Item],
+    window: list[Item],
     quiet_days: frozenset[date],
 ) -> dict:
-    """Blocking: the v7 payload of one member-year (see the module docstring)."""
+    """Blocking: the v7 payload of one member-year (see the module docstring).
+
+    ``window`` is :func:`recap_inputs.window_items` of her facts.
+    """
     phase = phase_flags(year, now)
-    window = ri.window_items(tagged, year, now)
     tier = tier_for(len(window))
     own = ri.own_items(window)
     days = ri.message_days(own)
-    period = ri.member_period(
-        year, now, days, ri.streak_inputs(service_data_dir, summary)
-    )
+    subs = ri.load_subscriptions(service_data_dir)
+    period = ri.member_period(year, now, days, ri.streak_inputs(subs, summary))
     slides: list[dict[str, Any]] = []
     poster: dict[str, Any] | None = None
     stats: ri.InputStats | None = None
@@ -440,6 +419,7 @@ def _build_sync(
 
 def _member_quiet_days(
     service_data_dir: Path,
+    subs: ri.Subscriptions,
     summary: mi.MemberSummary,
     tagged: list[Item],
     year: int,
@@ -451,9 +431,7 @@ def _member_quiet_days(
         return False, None
     own = ri.own_items(window)
     days = ri.message_days(own)
-    period = ri.member_period(
-        year, now, days, ri.streak_inputs(service_data_dir, summary)
-    )
+    period = ri.member_period(year, now, days, ri.streak_inputs(subs, summary))
     # a recap tier always has a message, hence a period; guard all the same
     load = ri.room_loader(service_data_dir)
     return True, None if period is None else ri.quiet_days_of(period, days, own, load)
@@ -473,10 +451,11 @@ async def _quiet_days(
         return frozenset(hit)
     per_member: dict[str, set[date]] = {}
     eligible = 0
+    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s)
         ok, dates = await asyncio.to_thread(
-            _member_quiet_days, service_data_dir, s, tagged, year, now
+            _member_quiet_days, service_data_dir, subs, s, tagged, year, now
         )
         eligible += ok
         if dates is not None:
@@ -545,11 +524,12 @@ async def build_member_recap(
         year=year,
     )
     tagged = await mf.get_person_facts(service_data_dir, summary)
+    window = await asyncio.to_thread(ri.window_items, tagged, year, now)
     quiet: frozenset[date] = frozenset()
-    if await asyncio.to_thread(_year_tier, tagged, year, now) in RECAP_TIERS:
+    if tier_for(len(window)) in RECAP_TIERS:
         quiet = await _quiet_days(service_data_dir, year, now)
     payload = await asyncio.to_thread(
-        _build_sync, service, service_data_dir, summary, year, now, tagged, quiet
+        _build_sync, service, service_data_dir, summary, year, now, window, quiet
     )
     if payload["faces"] == "partial":
         logger.info(
@@ -581,13 +561,13 @@ class _MemberStats:
 def _member_stats(
     summary: mi.MemberSummary, tagged: list[Item], year: int, now: datetime
 ) -> _MemberStats:
-    start, end = recap_window(year, now, summary.subscription_start)
-    window = [i for i in tagged if start <= i[1].ts <= end]
-    nonpromo = [i for i in window if not i[1].is_promo]
+    start, end = ri.facts_window(year, now)
+    window = [i for i in tagged if start <= i[1].ts <= end]  # promo included
+    nonpromo = ri.window_items(tagged, year, now)  # the tier population
     # her words: never the welcome (it still counts toward the tier)
-    own = [i for i in nonpromo if not i[1].is_welcome]
+    own = ri.own_items(nonpromo)
     words = [i for i in own if i[1].chars > 0]
-    sub = _parse_day(summary.subscription_start)
+    sub = ri.parse_day(summary.subscription_start)
     metrics: dict[str, float | None] = {
         "morning": sum(1 for i in words if i[1].has_greeting("ohayo")),
         "nickname": sum(1 for i in words if i[1].has_nickname),
@@ -612,7 +592,10 @@ async def build_members_overview(
 ) -> dict:
     """The multi-member opening payload: tiers, oshi, distinct role titles.
 
-    Lists every person with at least one non-promo message in their ``W(Y)``.
+    Lists every person with at least one own non-promo message in the facts
+    window of ``year`` (the recap's window, not cut by the subscription
+    start). The subscription start feeds only the ``first`` title metric and
+    the star order's subscription-age tie-break.
     Titles go only to members with a recap (tier above ``none``) who truly
     lead the title (:func:`assign_titles`, tie-break by star order); only title
     keys are returned, never ranks or values. Cached in process (see the module
@@ -660,7 +643,7 @@ def _overview_sync(
         key=lambda e: (
             e[1][0].name_norm not in oshi,
             -e[1][1].favorites,
-            _parse_day(e[1][0].subscription_start) or date.max,
+            ri.parse_day(e[1][0].subscription_start) or date.max,
             e[0],
         ),
     )
@@ -711,26 +694,21 @@ def _overview_sync(
 def _recap_years_of(
     summary: mi.MemberSummary, tagged: list[Item], now: datetime
 ) -> set[int]:
-    """JST years whose ``W(Y)`` holds enough of her non-promo messages for a recap."""
-    counts: dict[int, int] = {}
-    windows: dict[int, tuple[datetime, datetime]] = {}
-    for _, f in tagged:
-        if f.is_promo:
-            continue
-        y = f.jst_date.year
-        if y not in windows:
-            windows[y] = recap_window(y, now, summary.subscription_start)
-        start, end = windows[y]
-        if start <= f.ts <= end:
-            counts[y] = counts.get(y, 0) + 1
-    return {y for y, c in counts.items() if tier_for(c) != "none"}
+    """JST years whose facts window holds enough of her messages for a recap.
+
+    The count is the recap's tier population (:func:`recap_inputs.window_items`).
+    """
+    years = {f.jst_date.year for _, f in tagged}
+    return {
+        y for y in years if tier_for(len(ri.window_items(tagged, y, now))) != "none"
+    }
 
 
 async def recap_years(service_data_dir: Path, *, now: datetime) -> list[int]:
     """The shelf of yearbooks: JST years in which at least one member has a recap.
 
     A year is listed when some member's tier for it is above ``none`` (the same
-    window and count as :func:`build_members_overview`). Ascending; the current
+    window and count as the recap and :func:`build_members_overview`). Ascending; the current
     year is included once it qualifies (the frontend decides when it opens).
     """
     summaries = await mi.list_members(service_data_dir)
@@ -761,7 +739,6 @@ __all__ = [
     "build_member_recap",
     "build_members_overview",
     "phase_flags",
-    "recap_window",
     "recap_years",
     "tier_for",
 ]
