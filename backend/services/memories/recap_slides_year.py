@@ -393,8 +393,9 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     ``base_score`` first (ties: newer ``ts``, then higher key), shown in date
     order; then ★ texts in item order, clipped to 60 characters / three
     lines, skipping a tile whose clip ``reserved`` has taken or that holds a
-    picked line whole (``Reserved.holds``, §5.4); shown tiles are reserved. ``total`` and ``by_type`` count every ★. Shown from five ★ and
-    three tiles.
+    picked line whole (``Reserved.holds``, §5.4); shown tiles are reserved.
+    ``total`` and ``by_type`` count every ★. Shown from five ★ and three
+    tiles.
     """
     starred = [it for it in inp.items if it[1].favorited]
     photos: list[Photo] = []

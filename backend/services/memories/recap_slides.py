@@ -187,7 +187,10 @@ def build_slides(
     months = month_best(inp.photos)
     built["sentence"] = slide_sentence(inp, pick, hero)
     if pick is not None and built["sentence"] is not None:
-        reserved.take(pick.text)
+        if pick.line is None:  # a phrase: a habit is a count, not a line
+            reserved.take_habit(pick.text)
+        else:
+            reserved.take(pick.text)
     built["you"] = slide_you(inp, reserved)
     built["reminders"] = slide_reminders(inp, reserved)
     built["months"] = slide_months(inp, months, reserved)

@@ -2266,3 +2266,26 @@ def test_a_star_tile_holding_a_stock_sentence_of_her_first_words_still_shows() -
     reserved.take_all("あけましておめでとう🎍\n今年もよろしくお願いします")
     text = "ライブに来てくれてありがとう🎤\n今年もよろしくお願いします\nまたね"
     assert _stars_with(text, reserved)[0] == text
+
+
+# --- a habit is a count, not a picked line ---------------------------------------
+
+
+def _stars_in_phrase_mode(star: str) -> tuple[str, list[str]]:
+    inp = _with_text(_phrase_case("今年もよろしくね🎍", [PHRASE_2]), 30, star)
+    slides, _ = rs.build_slides(inp)
+    by_key = {s["key"]: s["data"] for s in slides}
+    return _closing(slides), [t["text"] for t in by_key["stars"]["texts"]]
+
+
+def test_a_star_text_ending_with_her_habit_phrase_still_shows() -> None:
+    star = "ライブに来てくれて本当にありがとう\n今日もおつかれさま🍵"
+    closing, texts = _stars_in_phrase_mode(star)
+    assert closing == PHRASE_2.text  # phrase mode
+    assert texts == [star]
+
+
+def test_a_star_text_that_is_only_her_habit_phrase_is_a_repeat() -> None:
+    closing, texts = _stars_in_phrase_mode("今日もおつかれさま🍵！")
+    assert closing == PHRASE_2.text
+    assert texts == []
