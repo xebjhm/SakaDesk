@@ -495,6 +495,8 @@ const SENTENCES = {
     // A presentation selector (☺️), a joined family, a flag and a keycap, written as escapes.
     emoji: '%%%と見た花火\u263A\uFE0F、家族みんな\u{1F468}\u200D\u{1F469}\u200D\u{1F467}で\u{1F1EF}\u{1F1F5}の夏を楽しんだよ#\uFE0F\u20E3',
     marks: '%%%、きょうも来てくれてありがとう♡ また明日ね。',
+    // Five balanced columns short enough for 46 px by height: the text-side zone alone sets the size (38).
+    fiveWide: '春の桜も夏の花火も、秋の紅葉も冬の雪も、全部の季節に%%%がいた、楽しい一年をありがとう、来年もよろしくね',
 } as const;
 
 /** The base's sentence slide (a starred line on a landscape photo) with `patch` on its sentence. */
@@ -834,6 +836,9 @@ export const GALLERY_VARIANTS = {
     'v-sentence-face-right-portrait': () => sentenceSlide({}, { w: 1000, h: 2000, face: { x: 0.6, y: 0.1, w: 0.2, h: 0.1 }, is_her: true }),
     // Not wide enough to fill the stage (1.1 < HERO_FILL_RATIO): drawn as a portrait, the text stays right.
     'v-sentence-face-right-near-square': () => sentenceSlide({}, { w: 1100, h: 1000, face: { x: 0.7, y: 0.15, w: 0.2, h: 0.25 }, is_her: true }),
+    // Five balanced columns, capped at the rule's zone, on either side.
+    'v-sentence-cols-5-wide': () => sentenceSlide({ text: SENTENCES.fiveWide }),
+    'v-sentence-face-right-cols-5-wide': () => sentenceSlide({ text: SENTENCES.fiveWide }, { w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
     // The narrowest text on the left.
     'v-sentence-face-right-short': () => sentenceSlide({ text: SENTENCES.cols1 }, { w: 2000, h: 1000, face: { x: 0.8, y: 0.2, w: 0.1, h: 0.2 }, is_her: true }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;

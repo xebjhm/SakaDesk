@@ -1082,7 +1082,9 @@ only, 8 s for notes; §E).
      chips at right 56. **R2: never flips.**
    - As built (R3b): `sentenceLayout` (`kit/textSide.ts`) decides; a portrait hero and a hero
      without a face box or a size keep the text right; scrims mirrored with `-scale-x-100`; meta
-     right-aligned at right 56.
+     right-aligned at right 56; the block is never wider than the rule's zone less the inset
+     (`verticalSize`, §B.11.2). The player's Pause and Close sit on a `bg-recap-badge` pill on
+     dark slides (§C), since no scrim backs them with the text on the left.
    **Portrait hero:** `img.bg` the same photo full-bleed, `blur(40px) brightness(.62) saturate(1.2)`,
    `scale(1.3)`; `img.fg` left 0, 600 × 800, `objpos(600, 800, .5, .4)`, mask
    `linear-gradient(90deg, #000 78%, transparent)`; `::after` `linear-gradient(0deg,
@@ -1113,6 +1115,9 @@ only, 8 s for notes; §E).
    lines = pieces joined, trimmed, empties dropped; widest = max dlen(line)
    fontSize = max(24, min(46, floor(640 / (widest × 1.09)), floor(540 / (ncols × 1.85))))
    ```
+   As built (R3b): `verticalSize` also caps the block at the side rule's zone,
+   `floor((TEXT_SIDES.left.zone[1] × STAGE_W − SENTENCE_INSET) / (ncols × 1.9))` (376.8 px: five
+   columns at 38 at most), so the text stays where `kit/textSide.ts` measured it on either side.
    `tcy`: in vertical text wrap 1–2 digit numbers not adjacent to alphanumerics
    (`(?<![0-9A-Za-z])([0-9]{1,2})(?![0-9A-Za-z])`) in a span with `[text-combine-upright:all]`.
    Each line is a block; `%%%` renders as `.nick` (left border variant). Font size → one of the
@@ -1260,7 +1265,7 @@ on loop; there is no timer and no progress bar on the cover. Each other frame dr
 | l.268 stage | `aspect-[9/16] h-full max-w-full rounded-xl bg-aurora shadow-sheet` | 16:10 fit box (C.3) |
 | l.273–289 slide layer `pointer-events-none absolute inset-0 z-20` | | inside the scaled 1280 × 800 layer; interactive children opt in with `pointer-events-auto` |
 | l.290–301 zones `top-12 z-10 w-1/3 / w-2/3` | | unchanged; hidden on the cover (cover has only ▶). As built (final round): the focus ring is a `z-30` `pointer-events-none` sibling (named `peer`), above the opaque slide layer; a mouse-down never focuses a zone and blurs a zone Tab focused before, so Space after a click pauses |
-| l.302–331 progress + IconButtons `z-30`; `Segment` l.50–75 | segment per slide | segments for `slides.slice(1)`; hidden on cover; restyle to A.5 (3 px track, 6 gap, `top 22`, inset 40, white variant on dark slides) — the bar becomes part of the scaled layer or keeps its own layer with the same geometry ×scale |
+| l.302–331 progress + IconButtons `z-30`; `Segment` l.50–75 | segment per slide | segments for `slides.slice(1)`; hidden on cover; restyle to A.5 (3 px track, 6 gap, `top 22`, inset 40, white variant on dark slides) — the bar becomes part of the scaled layer or keeps its own layer with the same geometry ×scale. As built (R3b): on a dark slide Pause and Close share one `rounded-pill bg-recap-badge` pill (`recap-controls`), so they read on a white photo whichever side the sentence takes |
 | `slideRegistry.ts` `SlideEntry` l.18–23 | `{component, waitsForMedia?}` | add `durationMs: number \| ((data) => number)`, `dark?: boolean` (segment colour), `gate?: true` (cover) |
 | `SLIDE_REGISTRY` l.40–54 | `s01…s13` | `cover, first_words, her_day, year_map, months, you, reminders, for_you, voice (waitsForMedia), letter, stars, sentence` |
 | `SlideProps` (`common.tsx`) | `data, fallback, recap, nickname, reducedMotion, paused, onMediaEnd` | add `still: boolean` (stepped to manually → months grid), `onStart?: () => void` for the cover ▶, `group`/`serviceId` for the eyebrow |

@@ -48,6 +48,9 @@
  */
 import { isNicknamePlaceholder } from '../../../../messages/utils/nickname';
 import { dlen, isModifier, isRegionalIndicator, tokenWidth, tokens } from './text';
+import { SENTENCE_INSET, SENTENCE_PITCH } from '../../recapCopy';
+import { STAGE_W } from '../../useStageScale';
+import { TEXT_SIDES } from './textSide';
 
 /** The sizes the vertical sentence may take (Decisions §2), largest first. */
 export const VERTICAL_SIZES = [46, 42, 38, 34, 30, 25] as const;
@@ -120,9 +123,22 @@ const isPictograph = (t: string | undefined) =>
 const cpOf = (t: string | undefined) => (t === undefined ? -1 : t.codePointAt(0) ?? -1);
 const isAsciiChar = (t: string) => !isNicknamePlaceholder(t) && t.length === 1 && t.charCodeAt(0) < 0x80;
 
-/** The ladder size for columns of `widest` ems, `ncols` of them, in a 640 × 540 px block. */
+/**
+ * The widest the sentence block may be: the side rule's text zone (`TEXT_SIDES`, 36 % of the
+ * stage) less the text's inset, so the text stays where the rule measured it, on either side.
+ */
+const ZONE_W = TEXT_SIDES.left.zone[1] * STAGE_W - SENTENCE_INSET;
+
+/**
+ * The ladder size for columns of `widest` ems, `ncols` of them, in a 640 × 540 px block, and no
+ * wider than the side rule's zone (`ZONE_W`, one `SENTENCE_PITCH` per column): five columns set
+ * at 38 at most.
+ */
 export function verticalSize(widest: number, ncols: number): VerticalSize {
-    const px = Math.max(24, Math.min(46, Math.floor(640 / (widest * 1.09)), Math.floor(540 / (ncols * 1.85))));
+    const px = Math.max(
+        24,
+        Math.min(46, Math.floor(640 / (widest * 1.09)), Math.floor(540 / (ncols * 1.85)), Math.floor(ZONE_W / (ncols * SENTENCE_PITCH))),
+    );
     // Floored to the ladder; below its lowest step (24 px) the lowest step is taken.
     return VERTICAL_SIZES.find((s) => s <= px) ?? VERTICAL_SIZES[VERTICAL_SIZES.length - 1];
 }

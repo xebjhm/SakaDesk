@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { dlen } from './text';
-import { ATTACHED, KEEP_TOGETHER, uprightDigits, verticalSize, vsplit } from './vsplit';
+import { ATTACHED, KEEP_TOGETHER, uprightDigits, VERTICAL_SIZES, verticalSize, vsplit } from './vsplit';
+import { SENTENCE_INSET, sentenceBlock } from '../../recapCopy';
+import { STAGE_W } from '../../useStageScale';
+import { TEXT_SIDES } from './textSide';
 
 const SKIN = /^[\u{1F3FB}-\u{1F3FF}]/u;
 const NO_BREAK_BEFORE = '、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，\uFE0F\u200D';
@@ -24,9 +27,10 @@ describe('vsplit (Ref §B.11.2)', () => {
     });
 
     // A run of あ has no reason to cut anywhere (follow-up 2, rule 3): at 10, 21 and 35 widths one
-    // column fewer sets it at the same size, so it is taken; elsewhere the size would drop.
+    // column fewer sets it at the same size, so it is taken; elsewhere the size would drop. From 51
+    // to 60, five columns are capped at 38 by the side rule's zone, so four (at 42, then 38) are taken.
     it.each([
-        [10, 1], [20, 2], [21, 2], [34, 3], [35, 3], [50, 4], [51, 5], [80, 5],
+        [10, 1], [20, 2], [21, 2], [34, 3], [35, 3], [50, 4], [51, 4], [60, 4], [61, 5], [80, 5],
     ])('a run of あ %i widths wide takes %i columns', (n, cols) => {
         expect(vsplit('あ'.repeat(n), '').lines).toHaveLength(cols);
     });
@@ -245,6 +249,33 @@ describe('verticalSize', () => {
         [30, 5, 25], // 19 -> floor 24 -> the lowest step
     ])('widest %f over %i columns -> %i', (widest, cols, size) => {
         expect(verticalSize(widest, cols)).toBe(size);
+    });
+});
+
+describe('verticalSize keeps the sentence inside the side rule\'s zone (Ref §B.11, kit/textSide.ts)', () => {
+    const width = (ncols: number, size: number) => sentenceBlock(Array.from({ length: ncols }, () => 'あ'), size, '').width;
+
+    it('five balanced columns set at 38 (361 px), four stay at 46', () => {
+        // Short columns: only the zone limits the size.
+        expect(verticalSize(10, 5)).toBe(38);
+        expect(width(5, 38)).toBeCloseTo(361, 5);
+        expect(verticalSize(10, 4)).toBe(46);
+    });
+
+    it('for every column count and every size it returns, the block stays inside the zone on both sides', () => {
+        const leftEnd = TEXT_SIDES.left.zone[1] * STAGE_W;
+        const rightStart = TEXT_SIDES.right.zone[0] * STAGE_W;
+        const seen = new Set<number>();
+        for (let ncols = 1; ncols <= 5; ncols += 1) {
+            for (let widest = 0.5; widest <= 70; widest += 0.25) {
+                const size = verticalSize(widest, ncols);
+                seen.add(size);
+                const w = width(ncols, size);
+                expect({ ncols, widest, left: SENTENCE_INSET + w <= leftEnd }).toEqual({ ncols, widest, left: true });
+                expect({ ncols, widest, right: STAGE_W - SENTENCE_INSET - w >= rightStart }).toEqual({ ncols, widest, right: true });
+            }
+        }
+        expect([...seen].sort((a, b) => b - a)).toEqual([...VERTICAL_SIZES]);
     });
 });
 

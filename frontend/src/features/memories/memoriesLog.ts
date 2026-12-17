@@ -310,6 +310,9 @@ export type RecapLayoutReason = (typeof RECAP_LAYOUT_REASONS)[number];
  * fixture under `recap_play.fallback`.
  */
 export const RECAP_LAYOUT_FALLBACKS = ['no_face', 'no_size', 'portrait'] as const satisfies readonly SentenceFallback[];
+/** Compile-time: every `SentenceFallback` is registered above (a new one fails `tsc` until it is). */
+const LAYOUT_FALLBACKS_COMPLETE: [Exclude<SentenceFallback, (typeof RECAP_LAYOUT_FALLBACKS)[number]>] extends [never] ? true : never = true;
+void LAYOUT_FALLBACKS_COMPLETE;
 
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,

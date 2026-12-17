@@ -12,7 +12,8 @@ import type { RecapFaceBox, RecapPayload, SentenceData } from '../api';
 import { RECAP_CASES, type RecapCaseName, recapCase, slideOf, withSlide } from '../__fixtures__/v7';
 import { GALLERY_VARIANTS, galleryNickname } from '../__fixtures__/galleryVariants';
 import { DEFAULT_SLIDE_MS, SLIDE_REGISTRY, slideDurationMs, slideIsDark } from '../slideRegistry';
-import { sentenceBlock, sentenceMeta } from '../recapCopy';
+import { SENTENCE_INSET, sentenceBlock, sentenceMeta } from '../recapCopy';
+import { STAGE_W } from '../useStageScale';
 import { SlideClockAt } from './kit/useSlideClock';
 import { objectPosition } from './kit/objpos';
 import { sentenceLayout, TEXT_SIDES } from './kit/textSide';
@@ -343,6 +344,14 @@ describe('Sentence: the side away from her face (spec §7.11, Ref §B.11 flip)',
         renderSentence(recap);
         expect(screen.getByTestId('sentence-hero')).toHaveAttribute('data-side', 'right');
         expect(screen.getByTestId('her-vertical')).toHaveClass('right-[84px]');
+        expect(screen.getByTestId('her-vertical')).not.toHaveClass('left-[84px]');
+        // The right-hand layout, unmirrored: column at the right edge, corner at the bottom-left, meta left-aligned.
+        expect(screen.getByTestId('sentence-scrim-column')).toHaveClass('right-0');
+        expect(screen.getByTestId('sentence-scrim-column')).not.toHaveClass('left-0', '-scale-x-100');
+        expect(screen.getByTestId('sentence-scrim-corner')).not.toHaveClass('-scale-x-100');
+        expect(screen.getByTestId('sentence-meta-box')).toHaveClass('left-[56px]');
+        expect(screen.getByTestId('sentence-meta-box')).not.toHaveClass('right-[56px]', 'text-right');
+        expect(screen.getByTestId('sentence-starred')).not.toHaveClass('justify-end');
         expect(screen.getByTestId('stage-photo').style.objectPosition)
             .toBe(objectPosition(slideOf(recap, 'sentence').photo, 1280, 800, 0.34, 0.42));
         expect(layoutLogs()).toEqual([{ phase: 'layout', key: 'sentence', reason: 'text_right' }]);
@@ -396,18 +405,43 @@ describe('Sentence: the side away from her face (spec §7.11, Ref §B.11 flip)',
         expect(layoutLogs()).toHaveLength(1);
     });
 
-    it('every fixture case draws the side the rule gives', () => {
-        for (const name of RECAP_CASES as RecapCaseName[]) {
-            const recap = recapCase(name);
+    it('logs each side it draws once: a photo that changes while mounted logs its new side', () => {
+        const props = (recap: RecapPayload) => ({
+            data: slideOf(recap, 'sentence'), recap, nickname: 'ゆき', serviceId: 'hinatazaka46', reducedMotion: false, paused: false, still: false,
+        });
+        const { rerender } = render(<Sentence {...props(faced(FACE_RIGHT))} />);
+        rerender(<Sentence {...props(faced(FACE_RIGHT))} />);
+        rerender(<Sentence {...props(faced(FACE_LEFT))} />);
+        rerender(<Sentence {...props(faced(null))} />);
+        rerender(<Sentence {...props(faced(FACE_LEFT))} />);
+        expect(layoutLogs()).toEqual([
+            { phase: 'layout', key: 'sentence', reason: 'text_left' },
+            { phase: 'layout', key: 'sentence', reason: 'text_right' },
+            { phase: 'layout', key: 'sentence', reason: 'text_right', fallback: 'no_face' },
+        ]);
+    });
+
+    it('every fixture case, and her face on the right, draws the side the rule gives', () => {
+        const cases: [string, RecapPayload][] = [
+            ...(RECAP_CASES as RecapCaseName[]).map((name) => [name, recapCase(name)] as [string, RecapPayload]),
+            ['face_right', faced(FACE_RIGHT)],
+            ['v-sentence-face-right-cols-5-wide', GALLERY_VARIANTS['v-sentence-face-right-cols-5-wide']()],
+        ];
+        const sides = new Set<string>();
+        for (const [name, recap] of cases) {
             if (!recap.slides.some((s) => s.key === 'sentence')) continue;
             const { unmount } = renderSentence(recap);
-            expect(screen.getByTestId('sentence-hero'), name).toHaveAttribute('data-side', sentenceLayout(slideOf(recap, 'sentence').photo).side);
+            const side = sentenceLayout(slideOf(recap, 'sentence').photo).side;
+            sides.add(side);
+            expect(screen.getByTestId('sentence-hero'), name).toHaveAttribute('data-side', side);
             unmount();
         }
+        expect([...sides].sort()).toEqual(['left', 'right']);
     });
 
     it('every gallery sentence keeps its text inside the rule\'s zone on either side (the promise the rule made)', () => {
-        // Text right: from 1280 − 84 − width to 1196; text left: from 84 to 84 + width (the mirror).
+        // Text right: from STAGE_W − inset − width to STAGE_W − inset; text left: from inset to inset + width (the mirror).
+        // The five-column variants are here too: their size is capped by the zone (verticalSize).
         const names = Object.keys(GALLERY_VARIANTS).filter((n) => n.startsWith('v-sentence-')) as (keyof typeof GALLERY_VARIANTS)[];
         expect(names.length).toBeGreaterThan(20);
         for (const name of names) {
@@ -416,10 +450,11 @@ describe('Sentence: the side away from her face (spec §7.11, Ref §B.11 flip)',
             const nick = galleryNickname(name, 'ゆき');
             const { lines, size } = vsplit(data.sentence.text, nick);
             const { width } = sentenceBlock(lines, size, nick);
-            const [r0, r1] = TEXT_SIDES.right.zone.map((z) => z * 1280);
-            const [l0, l1] = TEXT_SIDES.left.zone.map((z) => z * 1280);
-            expect({ name, inRight: 1280 - 84 - width >= r0 && 1280 - 84 <= r1 }).toEqual({ name, inRight: true });
-            expect({ name, inLeft: 84 >= l0 && 84 + width <= l1 }).toEqual({ name, inLeft: true });
+            const [r0, r1] = TEXT_SIDES.right.zone.map((z) => z * STAGE_W);
+            const [l0, l1] = TEXT_SIDES.left.zone.map((z) => z * STAGE_W);
+            const inset = SENTENCE_INSET;
+            expect({ name, inRight: STAGE_W - inset - width >= r0 && STAGE_W - inset <= r1 }).toEqual({ name, inRight: true });
+            expect({ name, inLeft: inset >= l0 && inset + width <= l1 }).toEqual({ name, inLeft: true });
         }
     });
 });

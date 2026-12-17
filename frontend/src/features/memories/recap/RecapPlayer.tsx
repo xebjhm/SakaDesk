@@ -395,8 +395,17 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                     ))}
                 </div>
             )}
-            {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). */}
-            <div className="absolute right-[calc(40px*var(--recap-scale))] top-[calc(36px*var(--recap-scale))] z-30 flex gap-1">
+            {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). On a
+                dark slide the photo under them may be white (the closing sentence's text, and its scrim,
+                can sit on the left): one bg-recap-badge pill backs both, as on the cover's clip badge,
+                its padding taken back by a negative margin so the buttons stay on the grid. */}
+            <div
+                data-testid="recap-controls"
+                className={cn(
+                    'absolute right-[calc(40px*var(--recap-scale))] top-[calc(36px*var(--recap-scale))] z-30 flex gap-1',
+                    dark && '-m-0.5 rounded-pill bg-recap-badge p-0.5',
+                )}
+            >
                 {!gate && (
                     <IconButton
                         size="sm"

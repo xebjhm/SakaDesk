@@ -30,7 +30,9 @@ const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
  * {@link SENTENCE_SCRIM_NAVY}; lengths in design px. Each is an eased curve written as many stops,
  * so neither has a plateau, a band edge or a kink, and both keep white text at 4.5 : 1 or more on
  * a pure white photo where text sits (`recapTokens.test.ts` computes it per line). Each maximum
- * is a single constant, to be tuned on real photos.
+ * is a single constant, to be tuned on real photos. Both are written for the text on the right;
+ * when the text sits on the left (her face on the right, `kit/textSide.ts`), the slide mirrors
+ * both boxes with `-scale-x-100`, so "left" and "right" below swap and every number holds.
  */
 export const SENTENCE_SCRIM = {
     /** The column scrim rises from 0 this far left of the text to `columnEdge` at the text's left edge. */
@@ -68,7 +70,8 @@ const round = (n: number, digits: number) => Number(n.toFixed(digits));
  * right end is the stage's right edge (`span`: the text's width and its right margin). One C¹
  * curve of two cubic Hermite pieces: from 0 with no slope up to `columnEdge` at the text's left
  * edge, then on to `columnMax` at the stage's edge with no slope; the slope where they meet is
- * shared, so there is no kink.
+ * shared, so there is no kink. With the text on the left the slide mirrors the box, so `x` is then
+ * measured from its right end.
  */
 export function sentenceColumnAlpha(x: number, span: number): number {
     const { columnFeather: f, columnEdge: edge, columnMax: max } = SENTENCE_SCRIM;
@@ -100,7 +103,8 @@ export function sentenceColumnScrim(span: number): string {
 /**
  * The corner's alpha at `x` px from the stage's left and `y` px up from its bottom: an elliptic
  * falloff `cornerMax · (1 − r⁴)²` (r = 1 on the ellipse), flat at the corner and flat where it
- * ends, so it shows no edge.
+ * ends, so it shows no edge. With the text on the left the slide mirrors the stage-sized box, so
+ * the corner is then the bottom-right and `x` is measured from the stage's right.
  */
 export function sentenceCornerAlpha(x: number, y: number): number {
     const { cornerWidth: w, cornerHeight: h, cornerMax: max } = SENTENCE_SCRIM;
