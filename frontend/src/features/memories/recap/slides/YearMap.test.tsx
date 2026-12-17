@@ -213,6 +213,8 @@ describe('YearMap', () => {
         map('shift_resubscribed');
         const quiet = cards()[0];
         expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。');
+        // The only block without a served bound: clamped at four lines, broken by phrase.
+        expect(within(quiet).getByTestId('map-pin-note')).toHaveClass('line-clamp-4', 'phrase-break', 'text-pretty');
         expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
         expect(within(quiet).queryByTestId('memory-text')).toBeNull();
     });
@@ -253,6 +255,18 @@ describe('YearMap', () => {
         expect(screen.getByTestId('map-pins').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
         map('shift_resubscribed');
         expect(screen.getAllByTestId('map-pins')[1].style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
+    });
+
+    it('keeps up to three cards under the calendar card, and spans the content width from four', () => {
+        map('two_forms'); // 3 pins
+        expect(screen.getByTestId('map-pins')).toHaveClass('w-0', 'min-w-full');
+        expect(screen.getByTestId('map-pins')).not.toHaveClass('w-full');
+        map('shift_resubscribed'); // 4 pins
+        const wide = screen.getAllByTestId('map-pins')[1];
+        expect(wide).toHaveClass('w-full');
+        expect(wide).not.toHaveClass('min-w-full');
+        // The calendar card keeps its own width, centred over the row.
+        expect(screen.getAllByTestId('map-card')[1]).toHaveClass('self-center');
     });
 
     it('leaves the card row out without pins', () => {

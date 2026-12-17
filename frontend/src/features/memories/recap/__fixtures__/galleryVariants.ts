@@ -106,6 +106,14 @@ const FIVE_PINS: YearMapPin[] = [
     { date: '2026-10-14', kind: 'latest', quote: 'ねむれなくて星をかぞえてたよ🌌 もうすぐ朝だね', time: '03:15' },
 ];
 
+/** Synthetic pin quotes long enough to reach the card's three-line clamp. */
+const LONG_QUOTES = [
+    'きょうはリハーサルでいっぱい歌ったよ、%%%もちゃんと休んでね。あしたも朝からいっしょにがんばろうね🌸',
+    'おなかすいたーって言ってたら、メンバーがおにぎりを作ってくれたの。とってもしあわせな一日でした🍙',
+    'ひさしぶりに地元に帰ってきたよ。駅前のパン屋さんがまだあって、なんだか泣きそうになっちゃった',
+    'こんな時間までおきててごめんね、%%%。でもどうしても今日のうちに伝えたかったんだ、ほんとうにありがとう',
+] as const;
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -172,6 +180,25 @@ export const GALLERY_VARIANTS = {
     }),
     'v-year-map-quotes': () => withSlide(base(), 'year_map', { pins: FIVE_PINS }),
     'v-year-map-no-pins': () => withSlide(base(), 'year_map', { pins: [] }),
+    // The count limits: five cards with a quiet day (its note is the only unclamped text), and four;
+    // every quote long enough to reach the three-line clamp.
+    'v-year-map-five-quiet': () => withSlide(base(), 'year_map', {
+        pins: [
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3 },
+            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null },
+            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
+        ],
+    }),
+    'v-year-map-four': () => withSlide(base(), 'year_map', {
+        pins: [
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 3 },
+            { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
+        ],
+    }),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;

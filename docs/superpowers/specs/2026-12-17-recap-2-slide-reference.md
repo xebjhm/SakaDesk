@@ -429,8 +429,12 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
      as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
-     shows `quietNote` (narration); a card without a quote shows its label only. The card row is
-     exactly as wide as the calendar card (`w-0 min-w-full`) in `max(n, 3)` columns.
+     shows `quietNote` (narration); a card without a quote shows its label only. The card row has
+     `max(n, 3)` columns. With up to three pins it is exactly as wide as the calendar card (`w-0
+     min-w-full`: the cards' text never widens the map); with four or five it spans the slide's
+     content width (72 … 72, 1136 px), centred under the calendar, whose card keeps its own width
+     (`self-center`). At five cards a text column is then about 184 px (13 characters) instead of
+     142; the row ends at y ≤ 776 in zh-TW, en and ja (`v-year-map-five-quiet`, `v-year-map-four`).
    - **Surfaces.** The grid card and the pin cards are paper (`bg-memories-paper`, hairline
      `border-memories-paper`); radius 18 → `rounded-recap-card`, 14 → `rounded-md`. Foot 13.5 →
      `text-stage-13 leading-relaxed`; pin label 15.5 → 15; quote 14.5 → 14 `leading-relaxed`.
@@ -443,8 +447,10 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `bad_date` / `bad_star` / `bad_months` / `bad_quartiles`.
    - **Quiet note** says only what the rule computes (she sent nothing that day; several members'
      next messages, within two days, mention a disaster word): zh-TW
-     `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。`, en `* No messages that day. When
-     the members wrote again, their first messages mentioned a disaster.`
+     `＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。`, en `* No messages that day. The
+     members' next messages mentioned a disaster.`, ja `＊この日はメッセージがなく、次に届いた最初の
+     言葉は災害に触れていました。`. It is the only block on the slide without a served bound, so it is
+     clamped at four lines (`line-clamp-4`) and broken by phrase (`phrase-break text-pretty`).
    - **Title** stays even in the (never served) case of no pins: `top_day` is pinned whenever she
      wrote at all.
 

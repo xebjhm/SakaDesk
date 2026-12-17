@@ -58,15 +58,17 @@ export interface YearGrid {
     fallbacks: GridFallback[];
 }
 
-/** Whether the served heat cut points can be used: three finite numbers. */
+/** Whether the served heat cut points can be used: exactly three finite numbers, never falling. */
 export const usableQuartiles = (quartiles: readonly number[]): boolean =>
-    quartiles.length >= 3 && quartiles.slice(0, 3).every((q) => Number.isFinite(q));
+    quartiles.length === 3
+    && quartiles.every((q) => Number.isFinite(q))
+    && quartiles[0] <= quartiles[1] && quartiles[1] <= quartiles[2];
 
 /**
  * The heat step of a day's count against the served cut points; a count at a cut takes the lower
  * step: ≤ q0 → 1, ≤ q1 → 2, ≤ q2 → 3, else 4. So the darkest step holds only the days above the
- * top cut, and tied cuts read light (`[1, 1, 1]`: one message → 1, more → 4). Without three usable
- * cuts every message day takes the lightest step.
+ * top cut, and tied cuts read light (`[1, 1, 1]`: one message → 1, more → 4). Without usable cuts
+ * (`usableQuartiles`) every message day takes the lightest step.
  */
 export function heatLevel(n: number, quartiles: readonly number[]): HeatLevel {
     if (!usableQuartiles(quartiles)) return 1;

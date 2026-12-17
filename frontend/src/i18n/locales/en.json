@@ -1398,7 +1398,7 @@
         "letter_other": "She wrote a letter of {{count, number}} characters",
         "latest": "Her latest message ({{time}})",
         "quiet": "A quiet day",
-        "quietNote": "* No messages that day. When the members wrote again, their first messages mentioned a disaster.",
+        "quietNote": "* No messages that day. The members' next messages mentioned a disaster.",
         "thousandth": "Her {{n, number}}th message",
         "first": "The first message",
         "join": " · "

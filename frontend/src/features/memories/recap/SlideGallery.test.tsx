@@ -96,6 +96,13 @@ describe('SlideGallery variants', () => {
         expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('v-cover-film-one / months');
     });
 
+    it('resolves a variant\'s slide from the slide keys, never from a registered key that only starts it', () => {
+        // `year` is no slide key; `v-year-map-off` is about year_map, which this registry lacks.
+        const prefix = { year: { component: fakeSlide('year') } } as unknown as SlideRegistry;
+        render(<SlideGallery registry={prefix} />);
+        expect(document.querySelector('[data-gallery-case="v-year-map-off"]')).toBeNull();
+    });
+
     it('shows the missing state for an unknown variant', () => {
         render(<SlideGalleryPage query={{ recapCase: 'v-nope', slide: 'cover', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('v-nope / cover');
