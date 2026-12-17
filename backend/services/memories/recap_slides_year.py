@@ -199,8 +199,9 @@ def _pins(
     lines joined with a space. A collective quiet day is pinned only on a day
     of the period on which she sent nothing and that is not in
     ``period.off`` (the first such day). A shown pin's quote that
-    ``reserved`` holds becomes ``None``; a quote that is shown is reserved
-    (date order).
+    ``reserved`` has taken becomes ``None`` (the two-line ``latest`` quote
+    also when it holds a picked line whole, ``Reserved.holds``); a quote that
+    is shown is reserved (date order).
     """
     yt = inp.year_text
     pins: dict[date, dict[str, Any]] = {}
@@ -250,7 +251,8 @@ def _pins(
         quote = p["quote"]
         if quote is None:
             continue
-        if reserved.taken(quote):
+        several_lines = p["kind"] == "latest"  # the only quote of two lines
+        if reserved.taken(quote) or (several_lines and reserved.holds(quote)):
             p["quote"] = None
             reserved_drop("year_map", p["kind"])
         else:
@@ -390,8 +392,8 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
     Tiles: ★ pictures with a media file, one per date first, best
     ``base_score`` first (ties: newer ``ts``, then higher key), shown in date
     order; then ★ texts in item order, clipped to 60 characters / three
-    lines, skipping a text ``reserved`` holds (§5.4); shown texts are
-    reserved. ``total`` and ``by_type`` count every ★. Shown from five ★ and
+    lines, skipping a tile whose clip ``reserved`` has taken or that holds a
+    picked line whole (``Reserved.holds``, §5.4); shown tiles are reserved. ``total`` and ``by_type`` count every ★. Shown from five ★ and
     three tiles.
     """
     starred = [it for it in inp.items if it[1].favorited]
@@ -415,10 +417,10 @@ def slide_stars(inp: SlideInputs, reserved: Reserved) -> dict[str, Any] | None:
         text = inp.texts(member_dir, f.id)
         if f.type != "text" or not text.strip():
             continue
-        if reserved.taken(text):
+        clipped = clip_text(text, limit=STAR_TEXT_LIMIT, lines=STAR_TEXT_LINES)
+        if reserved.taken(clipped) or reserved.holds(clipped):
             reserved_drop("stars", "text", f.id)
         else:
-            clipped = clip_text(text, limit=STAR_TEXT_LIMIT, lines=STAR_TEXT_LINES)
             texts.append({"text": clipped, "date": f.jst_date.isoformat()})
     if len(starred) < STARS_MIN:
         skip("stars", "too_few_stars")

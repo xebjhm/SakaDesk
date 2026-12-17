@@ -50,13 +50,6 @@ def similar(a: str, b: str) -> bool:
     return bool(x and y) and len(x & y) / len(x | y) > 0.5
 
 
-def near_duplicate(a: str, b: str) -> bool:
-    """Return True when two raw sentences, minus the nickname, share at least half of the smaller one's bigrams."""
-    x = bigrams(sig_key(a).replace("%%%", ""))
-    y = bigrams(sig_key(b).replace("%%%", ""))
-    return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.5
-
-
 def _token_cols(t: str) -> float:
     if t == "%%%":
         return 4.0
