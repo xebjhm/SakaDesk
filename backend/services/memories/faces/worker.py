@@ -4,7 +4,9 @@
   ``media_pregen``'s, so it is never joined at exit. It enters Windows
   background mode (``low_priority``), removes the video copies a crash may
   have left in ``<app data>/faces_tmp`` (:func:`clear_leftover_copies`,
-  ``faces.tmp_cleared`` with ``removed`` when it removed any), then waits for
+  ``faces.tmp_cleared`` with ``removed`` and ``failed`` when either is not
+  zero; a clean-up that raises leaves ``faces.tmp_clear_failed`` with
+  ``error_type`` and nothing else happens), then waits for
   the first job it may run and only then builds and loads the engine. The
   engine is built, loaded, used and dropped on this thread only.
 - **Load failure**: a failed load (``FacesUnavailable``, or any other error
@@ -14,52 +16,69 @@
   faces. A crash of the thread itself does the same (``reason="crashed"``).
 - **Idle unload**: after :data:`IDLE_UNLOAD_S` seconds without a job (idle or
   paused) the engine is dropped (``faces.state``, ``state="idle_unloaded"``,
-  ``idle_s``); the next job builds and loads it again, and a failed re-load
-  is a failed load.
+  ``idle_s``, ``forgotten``) and the remembered analysis failures are
+  forgotten (one more try per idle cycle, never sooner); the next job builds
+  and loads it again, and a failed re-load is a failed load.
 - **Priority queue**: :data:`P_PICK` < :data:`P_RECAP` < :data:`P_OSHI` <
   :data:`P_BACKGROUND` (lower first, then first queued). A file queued again
-  keeps its better priority, and nothing is queued twice.
+  keeps its better priority, and nothing is queued twice; a file queued
+  again while it is the job in progress always gets a new entry (that pass
+  finds a fresh row unless the file changed meanwhile).
 - **Pause**: before every job the predicate (default
   ``media_pregen.default_is_busy``) is asked. Its ``budget_full`` (the
   thumbnail cache) never pauses this worker. A job at :data:`P_RECAP` or
   better yields only to ``shutdown`` (the fan is waiting on it); a background
   job yields to every other reason. While paused the thread checks again
   every ``poll_s``, or at once when a job is queued. Each pause and resume
-  logs ``faces.pause`` once (``state``, ``reason``, ``paused_ms``). A
-  predicate that raises counts as not busy (``faces.busy_check_failed``).
-- **Per job**: the file's stamp. A missing file is ``missing``; a fresh
-  store row is ``skipped``; otherwise the file is analysed and stored (an
-  unreadable file is stored as such, ``unreadable``, so it is not retried
-  until it changes; a file that vanished during the analysis is ``missing``
-  and nothing is stored). An exception is ``failed`` (``faces.item_failed``,
-  ``kind``, ``stage`` = ``analyse`` or ``store``, ``error_type``) and nothing
-  is stored. A file whose analysis raised is not analysed again in this run
-  of the worker until it changes (later jobs for it are ``skipped``); a store
-  error is not remembered, so a later job for the file tries again. A result
-  that arrives after :meth:`FaceWorker.stop` is dropped, not stored.
+  logs ``faces.pause`` once (``state``, ``reason``, ``paused_ms``); an
+  urgent job served while the pause holds logs ``state="preempted"`` and
+  the pause goes on (its ``paused_ms`` covers all of it). A predicate that
+  raises counts as not busy (``faces.busy_check_failed``).
+- **Per job** (each outcome is a :meth:`FaceWorker.snapshot` count):
+  ``missing`` (no file before the analysis, or gone during it and nothing
+  stored; ``faces.item_missing``, ``stage`` = ``before`` / ``during``);
+  ``failed_before`` (the same unchanged file's analysis already raised since
+  the last idle unload; ``faces.item_failed_before``); ``skipped`` (a fresh
+  store row); ``done`` or ``unreadable`` (analysed and stored; an unreadable
+  file is stored as such, so it is not retried until it changes); ``failed``
+  (the analysis raised; ``faces.item_failed``, ``stage="analyse"``,
+  ``error_type``; nothing stored, and remembered as above);
+  ``store_failed`` (the store raised, e.g. a locked database;
+  ``faces.item_failed``, ``stage="store"``; not remembered, so a later job
+  tries again); ``cancelled`` (the worker is stopping: no database read,
+  analysis or write starts, and a result that arrives is dropped;
+  ``faces.item_cancelled``). These breadcrumbs are info or warning level;
+  ``faces.item`` (debug) records every job.
 - **Progress**: :meth:`FaceWorker.snapshot`. When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``True`` when none of the
   given jobs is pending, and ``False`` when the worker is unavailable or
   stopped or the timeout passes. It polls every :data:`WAIT_POLL_S` and
-  counts its polls, so it never depends on a clock.
+  stops at whichever comes first: the polls the timeout allows, or the
+  deadline ``timeout_s`` after the call on the event loop's clock, so a slow
+  loop never stretches the caller's budget (``math.inf`` waits for the
+  jobs; a negative or NaN timeout checks once).
 - **Stop**: :meth:`FaceWorker.stop` marks the worker ``stopped`` at once
   (waiters return, later jobs are refused), wakes the thread and waits at
   most :data:`STOP_TIMEOUT_S` for it off the event loop. A thread inside an
-  analysis is abandoned (it is a daemon) and stores nothing more.
+  analysis is abandoned (it is a daemon); it starts nothing more, and at
+  most the one store write already in flight can still land. The app's
+  shutdown flag ends the thread the same way (``stopped``, queue emptied).
 
 States (:meth:`FaceWorker.snapshot` ``state``): ``idle`` (no engine loaded:
 before the first job and after an idle unload), ``loading``, ``running``
-(engine loaded, working or waiting for work), ``paused``, ``unavailable``
+(engine loaded, working or waiting for work; also while an urgent job
+preempts a pause), ``paused``, ``unavailable``
 and ``stopped`` (both final). Locking: one condition (``_cv``) guards the
 queue, the state and the counts; it is never held while the engine, the
 store, the busy predicate or the logger runs.
 
 Logs carry codes, counts, priorities and durations only: never a path, a
 name, a box or an embedding (``faces.state``, ``faces.loaded``,
-``faces.queued``, ``faces.item`` (debug), ``faces.batch``, ``faces.pause``,
-``faces.unavailable``, ``faces.item_failed``, ``faces.busy_check_failed``,
-``faces.tmp_cleared``).
+``faces.queued``, ``faces.item`` (debug), ``faces.item_missing``,
+``faces.item_failed``, ``faces.item_failed_before``, ``faces.item_cancelled``,
+``faces.batch``, ``faces.pause``, ``faces.unavailable``,
+``faces.busy_check_failed``, ``faces.tmp_cleared``, ``faces.tmp_clear_failed``).
 """
 
 from __future__ import annotations
@@ -100,7 +119,17 @@ IDLE_WAIT_S = 1.0
 IDLE_UNLOAD_S = 600.0
 STOP_TIMEOUT_S = 5.0
 WAIT_POLL_S = 0.1
-_COUNTS = ("queued", "done", "skipped", "failed", "missing", "unreadable")
+_COUNTS = (
+    "queued",
+    "done",
+    "skipped",
+    "failed",
+    "missing",
+    "unreadable",
+    "store_failed",
+    "failed_before",
+    "cancelled",
+)
 _FINAL = ("unavailable", "stopped")
 
 JobKey = tuple[str, str, str, str]
@@ -127,29 +156,31 @@ def _default_is_busy() -> str | None:
     return default_is_busy()
 
 
-def clear_leftover_copies(folder: Path) -> int:
-    """Remove the regular files directly inside ``folder``; the number removed.
+def clear_leftover_copies(folder: Path) -> tuple[int, int]:
+    """Remove the regular files directly inside ``folder``: ``(removed, failed)``.
 
     No recursion; links (and a ``folder`` that is itself a link or junction)
     are left alone, so nothing outside the folder is touched. Errors are
-    ignored: a file that cannot go now goes at the next start.
+    counted, not raised: a file that cannot go now goes at the next start.
     """
-    removed = 0
+    removed = failed = 0
     try:
         if folder.is_symlink() or os.path.isjunction(folder):
-            return 0
+            return 0, 0
         with os.scandir(folder) as it:
             entries = list(it)
     except OSError:
-        return 0
+        return 0, 0
     for entry in entries:
         try:
-            if entry.is_file(follow_symlinks=False):
-                os.unlink(entry.path)
-                removed += 1
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            os.unlink(entry.path)
         except OSError:
+            failed += 1
             continue
-    return removed
+        removed += 1
+    return removed, failed
 
 
 class FaceWorker:
@@ -178,6 +209,8 @@ class FaceWorker:
         self._heap: list[tuple[int, int, JobKey]] = []
         self._pending: dict[JobKey, tuple[int, int, FaceJob]] = {}
         self._queued_gen = 0  # raised by every enqueue that added a job
+        self._seq = itertools.count()
+        self._current: tuple[JobKey, int] | None = None  # the job in progress
         self._state = "idle"
         self._reason: str | None = None
         self._counts: Counter[str] = Counter()
@@ -188,7 +221,6 @@ class FaceWorker:
         self.thread: threading.Thread | None = None
         # --- set by stop(), read anywhere ---
         self._stop = threading.Event()
-        self._seq = itertools.count()
         # --- face thread only ---
         self._paused_at = 0.0
         self._failed: set[tuple[JobKey, store.Stamp]] = set()
@@ -222,7 +254,11 @@ class FaceWorker:
                 return 0
             for job in jobs:
                 have = self._pending.get(job.key)
-                if have is not None and have[0] <= priority:
+                in_progress = have is not None and self._current == (
+                    job.key,
+                    have[1],
+                )
+                if have is not None and have[0] <= priority and not in_progress:
                     continue
                 seq = next(self._seq)
                 self._pending[job.key] = (priority, seq, job)
@@ -242,14 +278,23 @@ class FaceWorker:
             return sum(1 for j in jobs if j.key in self._pending)
 
     async def wait_for(self, jobs: Sequence[FaceJob], timeout_s: float) -> bool:
-        polls = max(0, math.ceil(max(0.0, timeout_s) / WAIT_POLL_S))
-        for i in range(polls + 1):
+        """See the module docstring: bounded by the polls and by a loop-clock deadline."""
+        budget = timeout_s if timeout_s > 0 else 0.0  # also NaN
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + budget
+        polls = math.ceil(budget / WAIT_POLL_S) if math.isfinite(budget) else None
+        done_polls = 0
+        while True:
             done = self._settled(jobs)
             if done is not None:
                 return done
-            if i < polls:
-                await asyncio.sleep(WAIT_POLL_S)
-        return False
+            if polls is not None and done_polls >= polls:
+                return False
+            left = deadline - loop.time()
+            if left <= 0:
+                return False
+            done_polls += 1
+            await asyncio.sleep(min(WAIT_POLL_S, left))
 
     def _settled(self, jobs: Sequence[FaceJob]) -> bool | None:
         """``False`` when turned off, ``True`` when none is pending, else ``None``.
@@ -276,6 +321,7 @@ class FaceWorker:
     async def stop(self) -> None:
         self._stop.set()
         with self._cv:
+            first = self._state != "stopped"
             self._state = "stopped"
             self._reason = None
             self._pending.clear()
@@ -284,9 +330,12 @@ class FaceWorker:
             t = self.thread
         if t is not None and t.is_alive():
             await asyncio.to_thread(t.join, STOP_TIMEOUT_S)
-        logger.info(
-            "faces.state", state="stopped", abandoned=t is not None and t.is_alive()
-        )
+        if first:
+            logger.info(
+                "faces.state",
+                state="stopped",
+                abandoned=t is not None and t.is_alive(),
+            )
 
     # --- the face thread --------------------------------------------------------
 
@@ -304,13 +353,27 @@ class FaceWorker:
     def _run(self) -> None:
         try:
             low_priority.enter_background_mode()
-            removed = clear_leftover_copies(get_app_data_dir() / TMP_DIR)
-            if removed:
-                logger.info("faces.tmp_cleared", removed=removed)
+            self._clear_tmp()
             self._loop()
-            self._set_state("stopped")  # stop() or the app's shutdown flag
+            self._ended()  # stop() or the app's shutdown flag
         except BaseException as exc:  # noqa: BLE001 - the thread never takes the app down
             self._unavailable("crashed", type(exc).__name__)
+
+    def _clear_tmp(self) -> None:
+        try:
+            removed, failed = clear_leftover_copies(get_app_data_dir() / TMP_DIR)
+        except Exception as exc:  # noqa: BLE001 - a clean-up never turns faces off
+            logger.warning("faces.tmp_clear_failed", error_type=type(exc).__name__)
+            return
+        if removed or failed:
+            logger.info("faces.tmp_cleared", removed=removed, failed=failed)
+
+    def _ended(self) -> None:
+        with self._cv:
+            self._pending.clear()
+            self._heap.clear()
+            self._reason = None
+        self._set_state("stopped")
 
     def _loop(self) -> None:
         engine: FaceEngine | None = None
@@ -323,17 +386,21 @@ class FaceWorker:
                 self._wait_for_work(engine, last_used)
                 continue
             priority, seq, job, gen = nxt
-            reason = self._pause_reason(priority)
+            busy, reason = self._pause_reason(priority)
             if reason is not None:
                 self._pause(reason)
                 engine = self._unload_if_idle(engine, last_used)
                 self._wait_paused(gen)
                 continue
-            self._resume(engine is not None)
+            self._resume(engine is not None, busy)
             if engine is None:
                 engine = self._load()
                 if engine is None:
                     return
+                if self._stopping():
+                    return  # stopped during the load: start nothing
+            with self._cv:
+                self._current = (job.key, seq)
             self._process(engine, job)
             last_used = time.monotonic()
             self._finish(job.key, seq)
@@ -351,9 +418,10 @@ class FaceWorker:
             return None
 
     def _finish(self, key: JobKey, seq: int) -> None:
-        # Queued again (better priority) during the analysis: that entry stays
-        # and runs too, finding the row fresh unless the file changed meanwhile.
+        # Queued again during the analysis: that entry stays and runs too,
+        # finding the row fresh unless the file changed meanwhile.
         with self._cv:
+            self._current = None
             have = self._pending.get(key)
             if have is not None and have[1] == seq:
                 del self._pending[key]
@@ -383,7 +451,14 @@ class FaceWorker:
         with self._cv:
             if self._state == "running":
                 self._state = "idle"
-        logger.info("faces.state", state="idle_unloaded", idle_s=round(idle, 1))
+        forgotten = len(self._failed)
+        self._failed.clear()  # one more try per idle cycle for a passing failure
+        logger.info(
+            "faces.state",
+            state="idle_unloaded",
+            idle_s=round(idle, 1),
+            forgotten=forgotten,
+        )
         return None  # the only reference: the models are freed here, on this thread
 
     def _load(self) -> FaceEngine | None:
@@ -404,38 +479,45 @@ class FaceWorker:
         self._set_state("running")
         return engine
 
-    def _pause_reason(self, priority: int) -> str | None:
+    def _pause_reason(self, priority: int) -> tuple[str | None, str | None]:
+        """``(busy, pause)``: why the app is busy, and whether this job must wait."""
         try:
-            reason = self._is_busy()
+            busy = self._is_busy()
         except Exception as exc:  # noqa: BLE001 - a broken check never stops the worker
             logger.warning("faces.busy_check_failed", error_type=type(exc).__name__)
-            return None
-        if reason == "budget_full":
-            return None
-        if priority <= P_RECAP and reason != "shutdown":
-            return None
-        return reason
+            return None, None
+        if busy == "budget_full":  # the thumbnail cache's own limit
+            return None, None
+        if priority <= P_RECAP and busy != "shutdown":
+            return busy, None
+        return busy, busy
 
     def _pause(self, reason: str) -> None:
         with self._cv:
-            if reason == self._reason or self._state in _FINAL:
+            if self._state in _FINAL:
+                return
+            self._state = "paused"  # also back from a preemption: no new breadcrumb
+            if reason == self._reason:
                 return
             if self._reason is None:
                 self._paused_at = time.monotonic()
             self._reason = reason
-            self._state = "paused"
         logger.info("faces.pause", state="paused", reason=reason, paused_ms=0)
 
-    def _resume(self, loaded: bool) -> None:
+    def _resume(self, loaded: bool, busy: str | None) -> None:
+        """The head job may run: end the pause, or note an urgent job preempting it."""
         with self._cv:
-            reason, self._reason = self._reason, None
+            reason = self._reason
             if reason is None:
                 return
+            preempted = busy is not None
+            if not preempted:
+                self._reason = None
             if self._state not in _FINAL:
                 self._state = "running" if loaded else "idle"
         logger.info(
             "faces.pause",
-            state="resumed",
+            state="preempted" if preempted else "resumed",
             reason=reason,
             paused_ms=round((time.monotonic() - self._paused_at) * 1000),
         )
@@ -443,12 +525,11 @@ class FaceWorker:
     def _process(self, engine: FaceEngine, job: FaceJob) -> None:
         started = time.monotonic()
         outcome = self._outcome(engine, job)
-        if outcome != "cancelled":
-            with self._cv:
-                self._counts[outcome] += 1
-                self._batch[outcome] += 1
-                if self._batch_started is None:
-                    self._batch_started = started
+        with self._cv:
+            self._counts[outcome] += 1
+            self._batch[outcome] += 1
+            if self._batch_started is None:
+                self._batch_started = started
         logger.debug(
             "faces.item",
             kind=job.kind,
@@ -457,19 +538,23 @@ class FaceWorker:
         )
 
     def _outcome(self, engine: FaceEngine, job: FaceJob) -> str:
+        if self._stopping():
+            return self._cancelled(job)
         st = store.stamp(job.path)
         if st is None:
-            return "missing"
+            return self._missing(job, "before")
         if (job.key, st) in self._failed:
-            return (
-                "skipped"  # its analysis raised in this run; not again until it changes
-            )
+            # Its analysis raised since the last idle unload: not again until then.
+            logger.info("faces.item_failed_before", kind=job.kind)
+            return "failed_before"
         args = (job.service_dir, job.member_dir, job.media_file, st, engine.model_id)
         try:
             if store.fresh(job.kind, *args):
                 return "skipped"
         except Exception as exc:  # noqa: BLE001 - sqlite3.Error: a locked or damaged db
             return self._item_failed(job, "store", exc)
+        if self._stopping():
+            return self._cancelled(job)
         try:
             res: PhotoFaces | VideoFaces | None = (
                 engine.analyse_photo(job.path)
@@ -480,9 +565,9 @@ class FaceWorker:
             self._failed.add((job.key, st))
             return self._item_failed(job, "analyse", exc)
         if res is None and store.stamp(job.path) is None:
-            return "missing"  # vanished meanwhile: not "unreadable"
-        if self._stop.is_set():
-            return "cancelled"  # never write after stop()
+            return self._missing(job, "during")  # vanished: not "unreadable"
+        if self._stopping():
+            return self._cancelled(job)
         try:
             if job.kind == "photo":
                 store.put_photo(*args, cast(PhotoFaces | None, res))
@@ -499,7 +584,15 @@ class FaceWorker:
             stage=stage,
             error_type=type(exc).__name__,
         )
-        return "failed"
+        return "failed" if stage == "analyse" else "store_failed"
+
+    def _missing(self, job: FaceJob, stage: str) -> str:
+        logger.info("faces.item_missing", kind=job.kind, stage=stage)
+        return "missing"
+
+    def _cancelled(self, job: FaceJob) -> str:
+        logger.info("faces.item_cancelled", kind=job.kind)
+        return "cancelled"
 
     def _flush_batch(self) -> None:
         with self._cv:
