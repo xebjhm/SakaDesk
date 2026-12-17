@@ -129,6 +129,35 @@ describe('RecapEntry', () => {
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
+    it('Esc in the player puts focus back on that member\'s row', async () => {
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
+        await screen.findByTestId('recap-stage');
+        await userEvent.keyboard('{Escape}');
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+    });
+
+    it('the quiet card\'s Back puts focus on that member\'s row', async () => {
+        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+    });
+
+    it('a member load that timed out offers Back too, which returns focus to her row', async () => {
+        serve();
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        expect(await screen.findByRole('alert')).toHaveAttribute('data-kind', 'timeout');
+        expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+    });
+
     it('reopening the same member logs open exactly once per opening', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
