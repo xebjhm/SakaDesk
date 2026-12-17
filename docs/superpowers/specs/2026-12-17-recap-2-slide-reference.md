@@ -913,8 +913,8 @@ only, 8 s for notes; §E).
      `第三章 ・ 一封信` (letter) / `第三章 ・ 短短幾句` (notes), in the default eyebrow colour (no
      sepia text token exists). `她不寫長信` is not guaranteed (notes mode also follows when long
      messages scored under the bar or were lists / Q&A), so the notes title is
-     `<c>這幾句短短的話，</c><c>是對你說的。</c>` (every note matches `ADDR_YOU`: the fan's name or
-     a second-person form), at 30. The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
+     `<c>這幾句短短的話，</c><c>是對你說的。</c>` (every note, outside quotes, holds the fan's name
+     slot or a kana second-person word, `ADDR_YOU_PLAIN`; a bare 君 alone does not make a note), at 30. The letter title is `<c>那一天，她寫了</c><c>一封 {{count}} 個字
      的信。</c>` with the served `chars` (the whole letter, nickname and spaces not counted);
      `titlePlain` without a number when `chars` is not a whole number above 0 (`bad_chars`).
      The date is a large numeral with small units (`recap.letter.date`, `<small>`), the polaroid

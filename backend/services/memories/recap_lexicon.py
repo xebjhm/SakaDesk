@@ -124,7 +124,11 @@ _CAUSE_RESTRAINT = r"自粛|お見舞い"  # the restraint itself
 QUIET_CAUSE: re.Pattern[str] = re.compile(
     "|".join((_CAUSE_DISASTER, _CAUSE_INCIDENT, _CAUSE_MOURNING, _CAUSE_RESTRAINT))
 )
-GIFT_YOU: re.Pattern[str] = re.compile(r"%%%|あなた|きみ")
+# The fan for sure: her name slot or a kana second-person word. A bare 君 is
+# left out: it is also an honorific for someone else (〇〇君) and the "you" of
+# song titles and lyrics, which an unquoted title does not strip. Used where a
+# sentence promises the line is to the fan: the gift captions and the notes.
+ADDR_YOU_PLAIN: re.Pattern[str] = re.compile(r"%%%|あなた|きみ")
 GIFT_GIVE: re.Pattern[str] = re.compile(
     r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
 )

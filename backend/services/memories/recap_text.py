@@ -730,6 +730,19 @@ def reminders(yt: YearText) -> list[Reminder]:
     return out if len(out) >= 3 else []
 
 
+def you_word(text: str) -> Literal["plain", "kun_only", "none"]:
+    """How a line addresses the fan, on its NFKC text with ``QUOTED`` stripped.
+
+    ``plain``: ``ADDR_YOU_PLAIN`` (her name slot or a kana second-person
+    word); ``kun_only``: only a bare 君 (``ADDR_YOU``); else ``none``. A note
+    shown as "said to you" must be ``plain``.
+    """
+    bare = rl.QUOTED.sub("", heart.nfkc(text))
+    if rl.ADDR_YOU_PLAIN.search(bare):
+        return "plain"
+    return "kun_only" if rl.ADDR_YOU.search(bare) else "none"
+
+
 def gift_weight(caption: str) -> int:
     """How surely a photo caption gives the photo to the fan: 0, 1 or 2.
 
@@ -740,7 +753,7 @@ def gift_weight(caption: str) -> int:
     c = heart.nfkc(caption)
     if (
         len(c) > 60
-        or not rl.GIFT_YOU.search(c)
+        or not rl.ADDR_YOU_PLAIN.search(c)
         or not rl.GIFT_GIVE.search(c)
         or rl.PROMO.search(c)
         or rl.G_NOT.search(c)
