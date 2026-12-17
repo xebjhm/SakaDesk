@@ -122,8 +122,8 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
                 line={(i) => animate(COLUMNS_AFTER_MS + i * COLUMN_STEP_MS, 'animate-reveal')}
             />
 
-            {/* SENTENCE_SCRIM.metaWidth (320) wide, the box the corner is known to cover; a longer line truncates. */}
-            <div className="absolute bottom-[44px] left-[56px] w-[320px] text-recap-on-dark text-shadow-recap">
+            {/* SENTENCE_SCRIM.metaWidth wide, the box the corner is known to cover; a longer line truncates. */}
+            <div className="absolute bottom-[44px] left-[56px] text-recap-on-dark text-shadow-recap" style={{ width: `${SENTENCE_SCRIM.metaWidth}px` }}>
                 <div data-testid="sentence-meta" className={metaMotion.className} style={metaMotion.style}>
                     {meta.starred && (
                         <p data-testid="sentence-starred" className="mb-3 flex items-center gap-2 font-sans text-stage-15 tracking-stage-meta">

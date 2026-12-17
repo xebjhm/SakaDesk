@@ -229,7 +229,10 @@ describe('Sentence: the meta block stays inside its corner', () => {
         const recap = recapCase('full_final');
         renderSentence({ ...recap, member: { ...recap.member, name: '長'.repeat(40) } });
         const block = screen.getByTestId('sentence-meta').parentElement!;
-        expect(block).toHaveClass('absolute', 'bottom-[44px]', 'left-[56px]', `w-[${SENTENCE_SCRIM.metaWidth}px]`);
+        expect(block).toHaveClass('absolute', 'bottom-[44px]', 'left-[56px]');
+        // The width is the token's value, written in one place (no class beside it).
+        expect(block.style.width).toBe(`${SENTENCE_SCRIM.metaWidth}px`);
+        expect(block.className).not.toMatch(/\bw-\[/);
         expect(screen.getByTestId('sentence-name')).toHaveClass('truncate');
         expect(screen.getByTestId('sentence-date')).toHaveClass('truncate');
         expect(screen.getByTestId('sentence-starred-text')).toHaveClass('truncate');
