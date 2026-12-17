@@ -177,7 +177,7 @@ describe('renderToCanvas', () => {
         expect(out.fontFallbacks).toEqual(['font_embed_failed']);
     });
 
-    it('rejects when the html-to-image chunk cannot be loaded (PosterView then shows its export-failed state)', async () => {
+    it('rejects when the html-to-image chunk cannot be loaded (the poster then shows its export-failed state)', async () => {
         vi.resetModules();
         vi.doMock('html-to-image', () => { throw new TypeError('Failed to fetch dynamically imported module'); });
         try {

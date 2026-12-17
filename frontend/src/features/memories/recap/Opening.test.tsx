@@ -4,7 +4,7 @@ import i18n from '../../../i18n';
 import { AUTO_ADVANCE_MS } from './RecapPlayer';
 import { Opening } from './Opening';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
-import { overview } from './__fixtures__/payload';
+import { overviewFixture } from './__fixtures__/v7';
 import { STAR_LABEL_SHARE, STAR_LINE_HEIGHT, STAR_SHARE, starGrid } from './openingMembers';
 import type { RecapOverview } from './api';
 
@@ -16,12 +16,13 @@ const openingLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 
 const P = (gid: string, mid: string, name: string) => `日向坂46/messages/${gid} ${name}/${mid} ${name}`;
 
 /** Four members: three with a recap (two titled), one tier none; the oshi is not first in the list. */
-const multi = (over: Partial<RecapOverview> = {}): RecapOverview => overview({
+const multi = (over: Partial<RecapOverview> = {}): RecapOverview => ({
+    ...overviewFixture(),
     members: [
-        { member_path: P('40', '64', '松田 好花'), member_id: '64', name: '松田 好花', tier: 'short', oshi: false, title_key: 'recap.titles.morning' },
-        { member_path: P('34', '58', '金村 美玖'), member_id: '58', name: '金村 美玖', tier: 'full', oshi: true, title_key: 'recap.titles.first' },
-        { member_path: P('50', '70', '河田 陽菜'), member_id: '70', name: '河田 陽菜', tier: 'none', oshi: false, title_key: null },
-        { member_path: P('60', '80', '佐々木 美玲'), member_id: '80', name: '佐々木 美玲', tier: 'standard', oshi: false, title_key: null },
+        { member_path: P('40', '64', '海辺 しずく'), member_id: '64', name: '海辺 しずく', tier: 'short', oshi: false, title_key: 'recap.titles.morning' },
+        { member_path: P('34', '58', '空野 ひかり'), member_id: '58', name: '空野 ひかり', tier: 'full', oshi: true, title_key: 'recap.titles.first' },
+        { member_path: P('50', '70', '月丘 みのり'), member_id: '70', name: '月丘 みのり', tier: 'none', oshi: false, title_key: null },
+        { member_path: P('60', '80', '雲井 つばさ'), member_id: '80', name: '雲井 つばさ', tier: 'standard', oshi: false, title_key: null },
     ],
     opening: { star_order: ['58', '80', '64', '70'], first_message: { member_id: '64', ts: '2025-12-31T15:00:07Z' }, oyasumi_total: 812 },
     ...over,
@@ -49,6 +50,9 @@ describe('openingSlides', () => {
         const p = openingPayload(multi());
         expect(p.member.id).toBe('');
         expect(p.year).toBe(2026);
+        expect(p.version).toBe(7);
+        expect(p.period).toBeNull();
+        expect(p.slides).toEqual([]);
         expect(p.poster).toBeNull();
     });
 });
@@ -67,7 +71,7 @@ describe('Opening', () => {
         expect(text.replace('2026', '')).not.toMatch(/\d/);
         expect(text).not.toContain('812');
         // Member names are her identity: marked Japanese.
-        expect(screen.getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         // The first message of the year is a label on her star, not a rank.
         expect(stars[2]).toHaveTextContent('今年最初の一通');
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'show', count: 4 }]);
@@ -109,8 +113,8 @@ describe('Opening', () => {
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o2_titles');
         const rows = screen.getAllByTestId('opening-title');
         expect(rows.map((r) => r.textContent)).toEqual([
-            '金村 美玖いちばん長く、そばにいてくれた人',
-            '松田 好花いちばん“おはよう”をくれた朝の光',
+            '空野 ひかりいちばん長く、そばにいてくれた人',
+            '海辺 しずくいちばん“おはよう”をくれた朝の光',
         ]);
         expect(screen.getByTestId('slide-o2_titles').textContent).not.toMatch(/\d/);
     });

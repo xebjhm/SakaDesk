@@ -21,7 +21,7 @@ export const TW_MERGE_CLASS_GROUPS = {
     rounded: [{ rounded: ['tail', 'card', 'sheet', 'pill'] }],
     shadow: [{ shadow: ['accent-glow', 'accent-halo', 'accent-glow-hover', 'accent-unread', 'accent-beacon', 'pill', 'card', 'sheet', 'group-glow', 'tile', 'tile-hover', 'caption', 'caption-hover', 'segment', 'memories-polaroid'] }],
     duration: [{ duration: ['fast', 'base', 'glide', 'lift', 'zoom', 'lens'] }],
-    animate: [{ animate: ['landing', 'reveal', 'toast-in', 'orb-drift-1', 'orb-drift-2', 'orb-breathe', 'heart-float', 'heartbeat', 'star-fall', 'fan-in', 'petal-fall', 'shimmer', 'shimmer-sweep', 'progress-indeterminate', 'pop', 'confetti', 'sparkle'] }],
+    animate: [{ animate: ['landing', 'reveal', 'toast-in', 'orb-drift-1', 'orb-drift-2', 'orb-breathe', 'heart-float', 'heartbeat', 'fan-in', 'shimmer', 'shimmer-sweep', 'progress-indeterminate', 'pop', 'confetti', 'sparkle'] }],
     ease: [{ ease: ['standard', 'spring'] }],
     sepia: [{ sepia: ['memories-1', 'memories-2', 'memories-3'] }],
     'max-h': [{ 'max-h': ['small-3'] }],

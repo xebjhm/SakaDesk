@@ -1,14 +1,13 @@
 /**
- * Year recap API client and payload types.
+ * Year recap API client and payload types (payload version 7, spec §9).
  *
- * The types follow what `backend/services/memories/recap.py` really returns
- * (`_compose`, `_slide`, `ctx.message` and each `_sNN_*`), which is a superset of
- * the plan's shared contract: message objects carry `member_path` (message ids
- * repeat across rooms), and several slides add fields such as `variant` or
- * `band`. Every positional field may be `null`; renderers leave it out.
+ * The types follow what `backend/services/memories/recap.py` and the `recap_slides*` modules
+ * really return; `contract.test.ts` checks them against real backend output. Mode- and
+ * kind-specific fields are modelled as unions, so a renderer narrows on `mode` / `kind` before
+ * it reads them. Every date is a JST calendar date `YYYY-MM-DD`; every time is JST `HH:MM`.
+ * Her text keeps the nickname placeholder (`%%%`, or `％％％` as she typed it).
  */
 import { pollJson, type PollResult } from '../../../utils/pollJson';
-import type { TranscriptSegment } from '../types';
 
 /** A recap build reads every fact of the person on a cache miss; give it time. */
 export const RECAP_TIMEOUT_MS = 30000;
@@ -16,215 +15,265 @@ export const RECAP_TIMEOUT_MS = 30000;
 export type RecapPhase = 'partial' | 'final';
 export type RecapTier = 'full' | 'standard' | 'short' | 'none';
 export type RecapMessageType = 'text' | 'picture' | 'video' | 'voice';
-
-/** `ctx.message(...)`: one of her messages. `text` is raw (the `%%%` placeholder kept). */
-export interface RecapMessage {
-    id: number;
-    /** UTC ISO timestamp (`...Z`). */
-    ts: string;
-    type: RecapMessageType;
-    text: string | null;
-    media_url: string | null;
-    caption: string | null;
-    avatar_url: string | null;
-    /** The room's display-name path (ids are per room). */
-    member_path: string | null;
-}
+/** How far the face data has come: always `unavailable` until the faces wave. */
+export type RecapFaces = 'ready' | 'partial' | 'unavailable';
 
 export interface RecapMemberBlock {
     id: string;
     name: string;
     avatar_url: string | null;
     graduated: boolean;
-    /** JST date `YYYY-MM-DD`, or null when unknown. */
-    subscription_start: string | null;
-    years_together: number | null;
 }
 
-export interface S01FirstData {
-    message: RecapMessage | null;
-    joined_this_year: boolean;
-    new_year_midnight: boolean;
+/** The fan's subscribed span inside the year. `ended`: the subscription ended before Dec 31. */
+export interface RecapPeriod {
+    start: string;
+    end: string;
+    ended: boolean;
+    days_subscribed: number;
+    days_with_messages: number;
+    /** The counted messages of the period (the population of `first_words.count_from`). */
+    messages: number;
 }
 
-export interface S02NameData {
-    mode: 'nickname' | 'daisuki';
-    count: number;
-    first: RecapMessage | null;
-    last: RecapMessage | null;
-    /** Sentence fragments (raw, `%%%` kept). */
-    fragments: string[];
-    single: boolean;
+/** A face box, in fractions of the picture. */
+export interface RecapFaceBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
 }
 
-/** `_s03_clock`. Hours and minutes are JST. */
-export interface S03ClockData {
-    /** One star per message (spread down to at most 600). */
-    stars: { h: number; m: number; type: RecapMessageType }[];
-    /** The busiest JST hour (ties go to the later hour). */
-    peak_hour: number;
-    /** A message of the peak hour, or null when none is free. */
-    representative: RecapMessage | null;
-    /** Present only when no hour stands out (fallback `flat`): the busiest part of the day. */
-    band?: 'night' | 'noon' | 'morning';
-}
-
-/**
- * `_s04_greetings`. Fallback `morning`: `first_ohayo` is her first morning
- * message (5-10 h), not an おはよう. `variant` names the evening word; the
- * evening message is the one sent latest in the night by clock time (not the
- * most recent), and `oyasumi_count` counts that variant's messages.
- */
-export interface S04GreetingsData {
-    first_ohayo: RecapMessage | null;
-    latest_oyasumi: RecapMessage | null;
-    oyasumi_count: number | null;
-    distinct_days: number | null;
-    variant: 'oyasumi' | 'arigato' | 'otsukare';
-}
-
-/**
- * `_s05_photos`. `burst` is the year's biggest free burst (up to 30 items,
- * pictures or videos), empty in the `best_photo` fallback, which sets
- * `best_photo` instead. `wall` (media URLs) is present with 5+ pictures.
- */
-export interface S05PhotosData {
-    burst: RecapMessage[];
-    burst_caption: string | null;
-    wall?: (string | null)[];
-    mostly_bursts: boolean;
-    best_photo?: RecapMessage | null;
-}
-
-/** A transcript segment; times are seconds into the media (the shared {@link TranscriptSegment}). */
-export type RecapTranscriptSegment = TranscriptSegment;
-
-/**
- * One voice (or video audio) opening (`_clip`): `start` / `end` are seconds into the media.
- * `start` is 0 (the opening); `end` is the clip length capped at the media's duration.
- * `transcript_segments` is null when there is no readable transcript or no speech.
- */
-export interface RecapClip {
-    message: RecapMessage;
-    start: number;
-    end: number;
-    transcript_segments: RecapTranscriptSegment[] | null;
-}
-
-/** `_s06_voice`. Fallback `video`: the clips are video audio and `voice_count` is null; `single`: one clip. */
-export interface S06VoiceData {
-    clips: RecapClip[];
-    voice_count: number | null;
-}
-
-export interface S07LetterData {
-    message: RecapMessage | null;
-    char_count: number;
-    photo_url: string | null;
-}
-
-export interface S08EchoData {
-    then: RecapMessage | null;
-    now: RecapMessage | null;
-    shared_keyword: string | null;
-    years_apart: number | null;
-    mode: 'echo' | 'first_week';
-}
-
-export interface RecapStub {
-    kind: 'birthday' | 'christmas' | 'newyear' | 'anniversary';
-    message: RecapMessage | null;
-    seconds_after_midnight: number | null;
-    sealed: boolean;
-}
-
-export interface S09SpecialData {
-    stubs: RecapStub[];
-}
-
-export type S10YouData =
-    | { invite: true }
-    | {
-        invite: false;
-        favorites_count: number | null;
-        first_favorite: (RecapMessage & { favorited_at: string | null }) | null;
-        letters_count: number | null;
-        letters: { date: string; first_line: string }[];
-    };
-
-export interface S11DaisukiData {
-    petals: { text: string; date: string }[];
-    final: RecapMessage | null;
-    variant: 'joy' | null;
-}
-
-export interface S12SentenceData {
-    /** Raw sentence (`%%%` kept). */
-    sentence: string;
+/** One of her pictures. `w` / `h` are null when the file could not be read. */
+export interface RecapPhoto {
     message_id: number;
-    member_path: string | null;
-    ts: string;
-    photo_url: string | null;
+    /** The room's display-name path (ids are per room). */
+    member_path: string;
+    media_url: string;
+    date: string;
+    w: number | null;
+    h: number | null;
+    /** Null until the faces wave. */
+    face: RecapFaceBox | null;
+    /** Null until the faces wave. */
+    is_her: boolean | null;
+    favorited: boolean;
 }
 
-export interface S13OyasumiData {
-    message: RecapMessage | null;
-    final: boolean;
-    graduated: boolean;
+/** One of her lines, from one message. */
+export interface RecapSentence {
+    text: string;
+    date: string;
+    message_id: number;
+    member_path: string;
+    favorited: boolean;
 }
 
-interface SlideOf<K extends string, D> {
-    key: K;
-    fallback: string | null;
-    data: D;
+/** Her signature phrase (phrase mode): a `Sentence` that belongs to no single message. */
+export interface RecapPhrase {
+    text: string;
+    date: null;
+    message_id: null;
+    member_path: null;
+    favorited: false;
 }
 
-export type RecapSlide =
-    | SlideOf<'s01_first', S01FirstData>
-    | SlideOf<'s02_name', S02NameData>
-    | SlideOf<'s03_clock', S03ClockData>
-    | SlideOf<'s04_greetings', S04GreetingsData>
-    | SlideOf<'s05_photos', S05PhotosData>
-    | SlideOf<'s06_voice', S06VoiceData>
-    | SlideOf<'s07_letter', S07LetterData>
-    | SlideOf<'s08_echo', S08EchoData>
-    | SlideOf<'s09_special', S09SpecialData>
-    | SlideOf<'s10_you', S10YouData>
-    | SlideOf<'s11_daisuki', S11DaisukiData>
-    | SlideOf<'s12_sentence', S12SentenceData>
-    | SlideOf<'s13_oyasumi', S13OyasumiData>;
+/** A dated piece of her text. */
+export interface RecapDatedText {
+    text: string;
+    date: string;
+}
 
-export type RecapSlideKey = RecapSlide['key'];
+export interface CoverData {
+    /** Null when the period has no photo. */
+    photo: RecapPhoto | null;
+    video: { media_url: string; start: number; end: number; focus: { x: number; y: number } } | null;
+    film: { month: number; photo: RecapPhoto }[];
+}
 
-/** A poster number key, in the backend's priority order (`_poster` in `recap.py`). */
-export type PosterNumberKey = 'nickname' | 'oyasumi' | 'photos' | 'voice' | 'daisuki';
+export interface FirstWordsData {
+    text: string;
+    date: string;
+    time: string;
+    new_year: boolean;
+    /** Counted messages from this one on, inclusive. */
+    count_from: number;
+}
 
 /**
- * `_poster`: the private year poster. `numbers` holds at most three
- * relationship counts (sparse ones already dropped); `sentence` is the s12
- * data or null; `start_mid_recent` is empty or exactly three pictures; the
- * avatar URLs are set only when `avatar_changed`.
+ * The medians are minutes from 0:00 of the day a message belongs to (before 5:00 belongs to the
+ * previous day, so 300–1739), null without messages. The `*_days` counts are null below their
+ * threshold: the slide shows a line exactly when its number is not null.
  */
-export interface RecapPoster {
-    best_photo: RecapMessage | null;
-    sentence: S12SentenceData | null;
-    numbers: { key: PosterNumberKey; count: number }[];
-    stubs: RecapStub[];
-    start_mid_recent: RecapMessage[];
-    favorites_count: number | null;
-    letters_count: number | null;
-    avatar_changed: boolean;
-    avatar_old_url: string | null;
-    avatar_new_url: string | null;
-    years_together: number | null;
+export interface HerDayData {
+    /** Messages per JST hour, 24 entries. */
+    hours: number[];
+    peak_hour: number;
+    first_median_min: number | null;
+    last_median_min: number | null;
+    ohayo_days: number | null;
+    oyasumi_days: number | null;
+    mata_ashita_days: number | null;
+    phrases: { text: string; count: number; hour: number }[];
 }
 
-/** `GET /api/memories/{service}/recap/{year}?member=...`. Tier `none`: no slides, no poster. */
+interface PinBase {
+    date: string;
+}
+
+/**
+ * A pin on the year map. `quote` is her line of that day, or null when the day has none or the
+ * line already shows on an earlier slide.
+ */
+export type YearMapPin =
+    | (PinBase & { kind: 'top_day'; quote: string | null; n: number })
+    | (PinBase & { kind: 'latest'; quote: string | null; time: string })
+    | (PinBase & { kind: 'letter'; quote: null; chars: number })
+    | (PinBase & { kind: 'thousandth'; quote: string | null })
+    | (PinBase & { kind: 'birthday'; quote: string | null })
+    | (PinBase & { kind: 'quiet'; quote: null })
+    | (PinBase & { kind: 'first'; quote: null });
+
+export interface YearMapData {
+    month_from: number;
+    month_to: number;
+    /** Her messages per JST date (days without any are absent). */
+    counts: Record<string, number>;
+    /** The three count quartile bounds of the heat scale. */
+    quartiles: number[];
+    off: string[];
+    star_days: string[];
+    pins: YearMapPin[];
+}
+
+export interface MonthsData {
+    cells: { month: number; photo: RecapPhoto | null; line: RecapSentence | null }[];
+}
+
+export type RecapAskTopic = 'eat' | 'day' | 'doing' | 'sleep' | 'watch' | 'like';
+
+/** A `form` bubble carries the form it illustrates; `ask` and `note` bubbles carry none. */
+export type YouBubble =
+    | { text: string; date: string; kind: 'form'; form: string }
+    | { text: string; date: string; kind: 'ask' | 'note'; form: null };
+
+interface YouBase {
+    /** Her forms of address shown; `%%%` stands for the nickname. */
+    forms: string[];
+    /** Aligned with `forms`; never 0. */
+    form_counts: number[];
+    nickname_count: number;
+    you_sentences: number;
+    asks: { n: number; topics: { key: RecapAskTopic; n: number }[] } | null;
+    /** `text` / `date` are null when every name-only message already shows elsewhere. */
+    only_name: { n: number; text: string | null; date: string | null } | null;
+    bubbles: YouBubble[];
+}
+
+/** `shift`: her form of address changed in `shift_month`. */
+export type YouData =
+    | (YouBase & { mode: 'nickname' | 'pronoun' | 'two' })
+    | (YouBase & { mode: 'shift'; shift_month: number });
+
+export type RecapCareTopic = 'umbrella' | 'warm' | 'water' | 'sleep' | 'easy' | 'monday' | 'side' | 'health';
+
+export interface RemindersData {
+    cards: { topic: RecapCareTopic; n: number; text: string; date: string }[];
+}
+
+export interface ForYouData {
+    items: { photo: RecapPhoto; caption: string; date: string }[];
+    total: number;
+}
+
+export interface VoiceData {
+    count: number;
+    minutes: number;
+    /** Null below 3. */
+    night_count: number | null;
+    longest: { date: string; time: string; seconds: number };
+    pick: {
+        message_id: number;
+        member_path: string;
+        media_url: string;
+        date: string;
+        time: string;
+        seconds: number;
+        why: 'star' | 'longest';
+    };
+}
+
+/**
+ * `letter`: her longest letter. `text` may be shortened with （中略）; `highlights` are
+ * `[start, end)` UTF-16 offsets into `text` as served (before the nickname is substituted);
+ * `chars` counts the whole letter as she typed it. `notes`: short notes instead.
+ */
+export type LetterData =
+    | {
+        mode: 'letter';
+        text: string;
+        date: string;
+        chars: number;
+        highlights: [number, number][];
+        favorited: boolean;
+        photo: RecapPhoto | null;
+    }
+    | { mode: 'notes'; notes: RecapDatedText[] };
+
+export interface StarsData {
+    total: number;
+    /** ★ per message type; types without a ★ are absent. */
+    by_type: Partial<Record<RecapMessageType, number>>;
+    photos: RecapPhoto[];
+    texts: RecapDatedText[];
+}
+
+/** `phrase`: her signature phrase stands in for a sentence, with how often she wrote it. */
+export type SentenceData =
+    | { mode: 'sentence'; sentence: RecapSentence; photo: RecapPhoto; chosen_by_fan: boolean }
+    | { mode: 'phrase'; sentence: RecapPhrase; phrase_count: number; photo: RecapPhoto; chosen_by_fan: boolean };
+
+interface SlideDataByKey {
+    cover: CoverData;
+    first_words: FirstWordsData;
+    her_day: HerDayData;
+    year_map: YearMapData;
+    months: MonthsData;
+    you: YouData;
+    reminders: RemindersData;
+    for_you: ForYouData;
+    voice: VoiceData;
+    letter: LetterData;
+    stars: StarsData;
+    sentence: SentenceData;
+}
+
+export type RecapSlideKey = keyof SlideDataByKey;
+export type SlideDataOf<K extends RecapSlideKey> = SlideDataByKey[K];
+export type RecapSlide = { [K in RecapSlideKey]: { key: K; data: SlideDataOf<K> } }[RecapSlideKey];
+
+/** The year poster's material (the poster itself arrives in a later wave). */
+export interface RecapPoster {
+    /** Up to 8; a phrase-mode sentence has no message. */
+    sentences: (RecapSentence | RecapPhrase)[];
+    /** Up to 12. */
+    photos: RecapPhoto[];
+    /** Her messages per week, 53 entries. */
+    weekly: number[];
+}
+
+/**
+ * `GET /api/memories/{service}/recap/{year}?member=...`. A member has a recap exactly when
+ * `slides` is not empty (otherwise the quiet card); `poster` is null whenever `slides` is empty.
+ */
 export interface RecapPayload {
     year: number;
     phase: RecapPhase;
     tier: RecapTier;
+    version: 7;
     member: RecapMemberBlock;
+    period: RecapPeriod | null;
+    faces: RecapFaces;
     slides: RecapSlide[];
     poster: RecapPoster | null;
 }
@@ -246,7 +295,6 @@ export interface RecapOverviewMember {
 export interface RecapOverview {
     year: number;
     phase: RecapPhase;
-    christmas_open: boolean;
     members: RecapOverviewMember[];
     opening: {
         star_order: string[];

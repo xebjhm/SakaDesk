@@ -321,7 +321,7 @@ New routes: `GET …/recap/{year}/photos?member=&offset=`, `GET …/recap/{year}
 - **`letter`.** `text` is shortened (middle paragraphs replaced with （中略）) only when the letter has more than three paragraphs, so it may still exceed the fit limit and the slide must cope. `highlights` are `[start, end)` offsets in **UTF-16 code units** into `text` as served (with the `%%%` placeholder, before any substitution), sorted by `start`, non-overlapping. `chars` is the number of characters of the **whole** letter as she typed it, even when `text` is shortened: no NFKC expansion, whitespace (spaces, full-width spaces, tabs, line breaks) and the placeholders `%%%` / `％％％` not counted, so it does not depend on the fan's nickname; the `letter` pin's `chars` is the same number.
 - **Pins.** `{date, kind, quote}` plus the optional field of the kind: `top_day` has `n` (her messages that day) and the day's best line as `quote`; `birthday` and `thousandth` have the day's best line as `quote`; `latest` has `time` and her clipped text (lines joined with a space) as `quote`; `letter` has `chars` and `quote: null`; `quiet` and `first` have `quote: null`. A quote is also `null` when the day has no best line or the line is already shown on an earlier slide (§5.4).
 
-The backend contract test writes `recap_v7.json`. The frontend's `contract.test.ts` switches to it, and the old `recap_payloads.json` is deleted, in the next wave.
+The backend contract test writes `recap_v7.json`; the frontend's `contract.test.ts` checks it against the TS types (since R2, which deleted the old `recap_payloads.json`).
 
 ## 10. Architecture
 

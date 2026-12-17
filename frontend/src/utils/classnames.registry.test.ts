@@ -62,7 +62,7 @@ describe('tailwind-merge registry (UI health H-T8)', () => {
 
     it('keeps one token of a group from coexisting with another (decision 10a)', () => {
         expect(cn('shadow-card', 'shadow-memories-polaroid')).toBe('shadow-memories-polaroid');
-        expect(cn('animate-reveal', 'animate-star-fall')).toBe('animate-star-fall');
+        expect(cn('animate-reveal', 'animate-fan-in')).toBe('animate-fan-in');
     });
 });
 

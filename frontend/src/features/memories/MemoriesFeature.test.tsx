@@ -58,7 +58,7 @@ beforeEach(() => {
         http.get('/api/memories/:service/recap/:year/members', ({ params }) => {
             membersYears.push(Number(params.year));
             return HttpResponse.json({
-                year: Number(params.year), phase: 'partial', christmas_open: false, members: [],
+                year: Number(params.year), phase: 'partial', members: [],
                 opening: { star_order: [], first_message: null, oyasumi_total: null },
             });
         }),

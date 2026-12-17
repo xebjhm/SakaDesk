@@ -1,16 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
-import { logRecapLoad, logRecapOpening, logRecapPoster, type RecapLoadOutcome } from '../memoriesLog';
+import { logRecapLoad, logRecapOpening, type RecapLoadOutcome } from '../memoriesLog';
 import type { PollResult } from '../../../utils/pollJson';
 import { fetchMemberRecap, fetchRecapMembers, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
-import { PosterView, type PosterSurface } from './PosterView';
-import { safeMemberId } from './posterCopy';
 import { RecapPlayer } from './RecapPlayer';
-import { SLIDE_REGISTRY } from './slideRegistry';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -51,7 +48,8 @@ function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'emp
     }
 }
 
-const playable = (recap: RecapPayload) => recap.slides.filter((s) => SLIDE_REGISTRY[s.key]).length;
+/** The member id when it is a safe log code (`[a-z0-9_]{1,40}`), else undefined. */
+const safeMemberId = (id: string): string | undefined => (/^[a-z0-9_]{1,40}$/.test(id) ? id : undefined);
 
 /** The recap's wait: the staged Memories loading state (`ui_wait` surface `memories_recap`). */
 const Status: React.FC = () => {
@@ -116,15 +114,13 @@ const NotYet: React.FC<{ past: boolean; action?: React.ReactNode }> = ({ past, a
 interface MemberRowProps {
     member: RecapOverviewMember;
     onOpen: () => void;
-    /** Set once this member's recap (with a poster) has loaded: opens the poster straight away. */
-    onPoster?: () => void;
 }
 
-const MemberRow: React.FC<MemberRowProps> = ({ member, onOpen, onPoster }) => {
+const MemberRow: React.FC<MemberRowProps> = ({ member, onOpen }) => {
     const { t } = useTranslation();
     return (
         <li>
-            <Card className="flex items-center gap-1 p-0 pr-2">
+            <Card className="flex items-center p-0">
                 <button
                     type="button"
                     onClick={onOpen}
@@ -138,9 +134,6 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, onOpen, onPoster }) => {
                         <span className="rounded-full bg-expressive-soft px-3 py-1 text-caption text-secondary">{t(member.title_key)}</span>
                     )}
                 </button>
-                {onPoster && (
-                    <IconButton size="sm" variant="ghost" aria-label={t('recap.poster.open')} icon={<ImageIcon />} onClick={onPoster} />
-                )}
             </Card>
         </li>
     );
@@ -164,9 +157,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * have a recap that year (with their role-title chips), then the members without
  * one as quiet 来年のあなたへ cards (a wording true in any year for past years). When two or more members have a recap, the
  * multi-member opening plays first (once per year in this visit; not when a
- * member was opened straight away). Choosing a member plays her recap, and the
- * year poster follows its last slide (with replay and close). A member whose
- * recap has loaded in this visit also gets a poster button in the list.
+ * member was opened straight away). Choosing a member plays her recap; a member
+ * whose recap has no slides gets the quiet card instead (spec §9 Semantics: `slides`
+ * empty, whatever the tier). The end of the story returns to the member list.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -188,11 +181,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // opening member B never mounts the player (or logs breadcrumbs) with member A's recap.
     const [memberLoad, setMemberLoad] = useState<MemberLoad>({ path: null, load: { status: 'loading' } });
     const recap: Load<RecapPayload> = memberLoad.path === selected ? memberLoad.load : { status: 'loading' };
-    // What the selected member shows: the story, or the poster after it (`run` remounts the player on replay).
-    // `surface` tells the poster's breadcrumb whether it opened after the story or from the list.
-    const [view, setView] = useState<{ kind: 'player' | 'poster'; run: number; surface: PosterSurface }>({ kind: 'player', run: 0, surface: 'end' });
-    // `year:path` of each recap (with a poster) loaded in this visit, so the list can open its poster.
-    const [withPoster, setWithPoster] = useState<ReadonlySet<string>>(() => new Set());
+    // Bumped on every open, so reopening a member remounts the player.
+    const [run, setRun] = useState(0);
     const resolvedNickname = nickname?.trim() || t('recap.youFallback');
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
@@ -228,16 +218,12 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
-                const count = res.data.tier === 'none' ? 0 : playable(res.data);
+                const count = res.data.slides.length;
                 const memberId = safeMemberId(res.data.member.id);
                 logRecapLoad('member', count ? 'ok' : 'empty', {
                     count, member_id: memberId, ...(nickname?.trim() ? {} : { fallback: 'no_nickname' }),
                 });
                 setMemberLoad({ path: selected, load: { status: 'ok', data: res.data } });
-                if (res.data.poster && res.data.tier !== 'none') {
-                    const tag = `${year}:${selected}`;
-                    setWithPoster((prev) => (prev.has(tag) ? prev : new Set(prev).add(tag)));
-                }
             } else {
                 logRecapLoad('member', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
                 setMemberLoad({ path: selected, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
@@ -249,9 +235,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [service, year, selected, memberAttempt]);
 
     // Closing drops the payload, so reopening (even the same member) loads and opens it afresh.
-    const openMember = (path: string | null, kind: 'player' | 'poster' = 'player') => {
+    const openMember = (path: string | null) => {
         setMemberLoad({ path: null, load: { status: 'loading' } });
-        setView((v) => ({ kind, run: v.run + 1, surface: kind === 'poster' ? 'list' : 'end' }));
+        setRun((n) => n + 1);
         setSelected(path);
     };
     const backToList = () => openMember(null);
@@ -262,31 +248,16 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} /></div>;
         }
         const data = recap.data;
-        if (view.kind === 'poster' && data.poster && data.tier !== 'none') {
-            return (
-                <PosterView
-                    recap={data}
-                    nickname={resolvedNickname}
-                    surface={view.surface}
-                    onReplay={() => setView((v) => ({ kind: 'player', run: v.run + 1, surface: 'end' }))}
-                    onClose={backToList}
-                />
-            );
-        }
-        if (data.tier === 'none' || playable(data) === 0) {
+        if (data.slides.length === 0) {
             return (
                 <div data-testid="recap-entry" className="flex flex-1">
                     <NotYet past={past} action={<Button variant="secondary" onClick={backToList}>{t('recap.entry.back')}</Button>} />
                 </div>
             );
         }
-        const memberId = safeMemberId(data.member.id);
-        const onEnd = () => {
-            if (data.poster) setView((v) => ({ kind: 'poster', run: v.run, surface: 'end' }));
-            else logRecapPoster('skip', { reason: 'no_poster', member_id: memberId });
-        };
+        // The player logs `recap_play` `end` itself; the poster arrives in a later wave.
         return (
-            <RecapPlayer key={`${selected}:${view.run}`} recap={data} nickname={resolvedNickname} onClose={backToList} onEnd={onEnd} />
+            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} onClose={backToList} onEnd={backToList} />
         );
     }
 
@@ -337,7 +308,6 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                                 key={m.member_path}
                                 member={m}
                                 onOpen={() => openMember(m.member_path)}
-                                onPoster={withPoster.has(`${year}:${m.member_path}`) ? () => openMember(m.member_path, 'poster') : undefined}
                             />
                         ))}
                     </ul>

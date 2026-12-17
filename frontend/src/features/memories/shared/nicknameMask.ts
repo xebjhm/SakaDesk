@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next';
 
 /**
- * What stands in for the fan's nickname (`%%%` / `％％％`) when it is unset or hidden: the
- * share export (`recap/share/shareModel.ts`), `MemoryText` and the day view show the same mask.
+ * What stands in for the fan's nickname (`%%%` / `％％％`) when it is unset or hidden:
+ * `MemoryText` and the day view show the same mask.
  * The views build it with {@link maskedNickname} from `memories.common.nicknameMasked`; its
  * test pins that the result equals this constant.
  */

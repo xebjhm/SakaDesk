@@ -317,40 +317,6 @@ export function logRecapPoster(
     clientLog('recap_poster', { phase, ...extra });
 }
 
-export const RECAP_SHARE_PHASES = [
-    'open', 'close', 'option', 'style', 'sentence', 'font_fallback', 'photo_skip', 'video_unsupported',
-    'share_blur_fallback', 'export_start', 'export', 'export_failed', 'preview_failed',
-] as const;
-export type RecapSharePhase = (typeof RECAP_SHARE_PHASES)[number];
-
-/**
- * `recap_share`: a share-export decision. `open` carries `count` (sentence candidates); `option`
- * a toggle `key` (`nickname`, `avatar`, `years`, `footer`) and `outcome` (`on`, `off`) or, for
- * the avatar picker, `outcome` `picked` / `rejected` (with a `reason`: `not_image`, `too_large`,
- * `load_failed`); `style` the `style` (`collage`, `colour`);
- * `sentence` an `outcome` (`added`, `removed`) and `count` chosen; `font_fallback` a `fallback`
- * (`font_timeout`, `font_failed`, `font_unsupported`); `photo_skip` a `reason` (`load_failed`;
- * `timeout`: the photos took longer than `SHARE_ASSETS_TIMEOUT_MS`, so the export goes without them;
- * `cancelled`: the fan pressed Cancel on the very-slow photo wait, with the same result)
- * and `count`; `video_unsupported` a `reason` (`no_media_recorder`, `no_capture_stream`,
- * `no_codec`); `share_blur_fallback` a `reason` (`filter_unsupported`: the canvas has no `filter`,
- * so photos are box-blurred by rescaling instead) and `count` (frosted photos); `export_start` the `kind` (`gif`, `webm`, `png`; a video that came out as MP4 reports `mp4` afterwards), `style` and `count` (sentences);
- * `export` the `kind` and `outcome` (`handed_off`: the save dialog was asked to open);
- * `export_failed` the `kind`, a `reason` (`render_failed`, `encode_failed`, `record_failed`,
- * `write_failed`, `cancelled`: Cancel, closing or reopening aborted it) and `error_code` (the handoff's code, or the server's reason
- * code); and `preview_failed` a `reason` (`render_failed`: the preview could
- * not be drawn, so its loading cover is lifted over the empty canvas). Ids, codes and counts only: never her words, the nickname or file names.
- */
-export function logRecapShare(
-    phase: RecapSharePhase,
-    extra: {
-        kind?: string; style?: string; key?: string; outcome?: string; reason?: string; error_code?: string;
-        fallback?: string; count?: number; member_id?: string;
-    } = {},
-): void {
-    clientLog('recap_share', { phase, ...extra });
-}
-
 export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close'] as const;
 export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
 

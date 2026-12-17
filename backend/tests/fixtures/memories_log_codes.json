@@ -286,21 +286,6 @@
     "save",
     "save_failed"
   ],
-  "recap_share.phase": [
-    "open",
-    "close",
-    "option",
-    "style",
-    "sentence",
-    "font_fallback",
-    "photo_skip",
-    "video_unsupported",
-    "share_blur_fallback",
-    "export_start",
-    "export",
-    "export_failed",
-    "preview_failed"
-  ],
   "recap_opening.phase": [
     "show",
     "skip",

@@ -5,8 +5,8 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import i18n from '../../../i18n';
 import { RecapEntry } from './RecapEntry';
-import { MEMBER_PATH, overview, payload } from './__fixtures__/payload';
-import type { RecapOverview, RecapPayload } from './api';
+import { overviewFixture, recapCase } from './__fixtures__/v7';
+import type { RecapOverview, RecapOverviewMember, RecapPayload } from './api';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
@@ -16,12 +16,30 @@ vi.mock('./api', async (importOriginal) => {
     return { ...real, fetchRecapMembers: vi.fn(real.fetchRecapMembers), fetchMemberRecap: vi.fn(real.fetchMemberRecap) };
 });
 import { fetchMemberRecap, fetchRecapMembers } from './api';
+// The real slides arrive one task at a time; stand-ins for every key let the entry play a recap.
+vi.mock('./slideRegistry', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./slideRegistry')>();
+    const { fakeRegistry } = await import('./__fixtures__/fakeSlides');
+    return { ...real, SLIDE_REGISTRY: fakeRegistry(real.SLIDE_KEYS) };
+});
 
 const loadLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_load');
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play');
 const opens = () => playLogs().filter(([, f]) => (f as { phase?: string }).phase === 'open');
 
-const PATH_B = '日向坂46/messages/40 正源司 陽子/70 正源司 陽子';
+/** The fixture's two members: A (full, oshi, titled) and B. */
+const [A, B] = overviewFixture().members;
+const MEMBER_PATH = A.member_path;
+const PATH_B = B.member_path;
+const NAME_A = new RegExp(A.name);
+const NAME_B = new RegExp(B.name);
+/** B without a recap this year: a quiet card. */
+const QUIET_B: RecapOverviewMember = { ...B, tier: 'none', title_key: null };
+
+/** The fixture overview with one member to open (A) and one quiet member (B). */
+const overview = (over: Partial<RecapOverview> = {}): RecapOverview => ({ ...overviewFixture(), members: [A, QUIET_B], ...over });
+/** A's recap: the fixture's `standard` case (six slides). */
+const SLIDES = recapCase('standard').slides.length;
 
 function serve(opts: { overview?: (year: number) => RecapOverview | null; recap?: RecapPayload } = {}) {
     const seen = { members: [] as number[], member: [] as string[] };
@@ -34,7 +52,7 @@ function serve(opts: { overview?: (year: number) => RecapOverview | null; recap?
         }),
         http.get('/api/memories/:service/recap/:year', ({ request }) => {
             seen.member.push(new URL(request.url).searchParams.get('member') ?? '');
-            return HttpResponse.json(opts.recap ?? payload());
+            return HttpResponse.json(opts.recap ?? recapCase('standard'));
         }),
     );
     return seen;
@@ -53,11 +71,11 @@ describe('RecapEntry', () => {
     it('lists members with a recap and their title chips', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
-        const row = await screen.findByRole('button', { name: /金村 美玖/ });
-        expect(row).toHaveTextContent('いちばん名前を呼んでくれた絆');
+        const row = await screen.findByRole('button', { name: NAME_A });
+        expect(row).toHaveTextContent(i18n.t('recap.titles.nickname'));
         // A member without a recap is a quiet 来年のあなたへ card, not a recap to open.
-        expect(screen.queryByRole('button', { name: /小坂 菜緒/ })).toBeNull();
-        expect(screen.getByTestId('recap-quiet-member')).toHaveTextContent('小坂 菜緒');
+        expect(screen.queryByRole('button', { name: NAME_B })).toBeNull();
+        expect(screen.getByTestId('recap-quiet-member')).toHaveTextContent(B.name);
         expect(screen.getByTestId('recap-quiet-member')).toHaveTextContent('来年のあなたへ');
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'members', outcome: 'ok', count: 1 })]);
     });
@@ -65,7 +83,7 @@ describe('RecapEntry', () => {
     it('steps the year with the chooser', async () => {
         const seen = serve();
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
-        await screen.findByRole('button', { name: /金村 美玖/ });
+        await screen.findByRole('button', { name: NAME_A });
         await userEvent.click(screen.getByRole('button', { name: '前の年' }));
         await waitFor(() => expect(seen.members).toContain(2025));
         expect(screen.getByText('2025年')).toBeInTheDocument();
@@ -74,21 +92,21 @@ describe('RecapEntry', () => {
     it('opens the player for a member and returns on close', async () => {
         const seen = serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
         expect(seen.member).toEqual([MEMBER_PATH]);
         await userEvent.keyboard('{Escape}');
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
     it('reopening the same member logs open exactly once per opening', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
         await screen.findByTestId('recap-stage');
         expect(opens()).toHaveLength(1);
         await userEvent.keyboard('{Escape}');
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
         await screen.findByTestId('recap-stage');
         expect(opens()).toHaveLength(2);
     });
@@ -98,35 +116,34 @@ describe('RecapEntry', () => {
         const bReady = new Promise<void>((resolve) => { releaseB = resolve; });
         server.use(
             http.get('/api/memories/:service/recap/:year/members', () => HttpResponse.json(overview({
-                members: [
-                    { member_path: MEMBER_PATH, member_id: '58', name: '金村 美玖', tier: 'full', oshi: true, title_key: null },
-                    { member_path: PATH_B, member_id: '70', name: '正源司 陽子', tier: 'full', oshi: false, title_key: null },
-                ],
+                members: [{ ...A, title_key: null }, { ...B, tier: 'full', title_key: null }],
             }))),
             http.get('/api/memories/:service/recap/:year', async ({ request }) => {
                 const member = new URL(request.url).searchParams.get('member');
                 if (member === PATH_B) {
                     await bReady;
-                    return HttpResponse.json(payload({ member: { ...payload().member, id: '70', name: '正源司 陽子' } }));
+                    const recapB = recapCase('standard');
+                    recapB.member = { ...recapB.member, id: B.member_id, name: B.name };
+                    return HttpResponse.json(recapB);
                 }
-                return HttpResponse.json(payload());
+                return HttpResponse.json(recapCase('standard'));
             }),
         );
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
         // Two members with a recap: the opening plays first; Esc goes on to the list.
         expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'o1_stars');
         await userEvent.keyboard('{Escape}');
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
         await screen.findByTestId('recap-stage');
         await userEvent.keyboard('{Escape}');
         vi.mocked(clientLog).mockClear();
-        await userEvent.click(await screen.findByRole('button', { name: /正源司 陽子/ }));
+        await userEvent.click(await screen.findByRole('button', { name: NAME_B }));
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(screen.getByRole('status')).toBeInTheDocument();
-        expect(playLogs().filter(([, f]) => (f as { member_id?: string }).member_id === '58')).toEqual([]);
+        expect(playLogs().filter(([, f]) => (f as { member_id?: string }).member_id === A.member_id)).toEqual([]);
         releaseB();
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
-        expect(opens()).toEqual([['recap_play', expect.objectContaining({ phase: 'open', member_id: '70' })]]);
+        expect(opens()).toEqual([['recap_play', expect.objectContaining({ phase: 'open', member_id: B.member_id })]]);
     });
 
     it('opens straight into the player for a routed member', async () => {
@@ -138,17 +155,27 @@ describe('RecapEntry', () => {
     it('stands in a gentle word when the nickname is unset, and logs the fallback', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        expect(await screen.findByText('あなた、あけましておめでとう🌸')).toBeInTheDocument();
-        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'ok', count: 4, fallback: 'no_nickname' })]);
+        expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'ok', count: SLIDES, fallback: 'no_nickname' })]);
     });
 
-    it('shows a gentle state, never a 0, for a tier-none recap', async () => {
-        serve({ recap: payload({ tier: 'none', slides: [], poster: null }) });
+    it.each(['tier_none', 'tier_short'] as const)('shows a gentle state, never a 0, for the %s recap', async (name) => {
+        serve({ recap: recapCase(name) });
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
         expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(document.body.textContent).not.toMatch(/\b0\b/);
-        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty' })]);
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty', count: 0 })]);
+    });
+
+    it('shows the quiet card whenever the recap has no slides, whatever its tier', async () => {
+        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty', count: 0 })]);
+        await userEvent.click(screen.getByRole('button', { name: '戻る' }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
     it('shows a gentle state when no member has a recap this year', async () => {
@@ -179,7 +206,7 @@ describe('RecapEntry', () => {
         const retry = await screen.findByRole('button', { name: '再試行' });
         fail = false;
         await userEvent.click(retry);
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
     it('shows the retry state and logs it when the overview poll is skipped', async () => {
@@ -187,7 +214,7 @@ describe('RecapEntry', () => {
         vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'skipped' });
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
         await userEvent.click(await screen.findByRole('button', { name: '再試行' }));
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
         expect(loadLogs()).toContainEqual(['recap_load', { target: 'members', outcome: 'skipped' }]);
     });
 
@@ -208,55 +235,32 @@ describe('RecapEntry', () => {
         expect(onBack).toHaveBeenCalled();
     });
 
-    it('shows the poster after the last slide, replays from the start and closes to the list', async () => {
+    it('returns to the member list after the last slide, with no poster, and logs the end', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
-        await screen.findByTestId('recap-stage');
-        for (let i = 0; i < 4; i += 1) await userEvent.keyboard('{ArrowRight}');
-        expect(await screen.findByTestId('recap-poster')).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
+        expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+        for (let i = 0; i < SLIDES; i += 1) await userEvent.keyboard('{ArrowRight}');
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
-        expect(vi.mocked(clientLog).mock.calls).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'end' })]);
-        await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
-        expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 's01_first');
+        expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'end', count: SLIDES, member_id: A.member_id })]);
+        expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_poster')).toEqual([]);
+        // No poster shortcut on the member row.
+        expect(screen.getAllByRole('button').filter((b) => b.closest('li'))).toHaveLength(1);
+        // Opening her again plays from the first slide.
+        await userEvent.click(screen.getByRole('button', { name: NAME_A }));
+        expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
         expect(opens()).toHaveLength(2);
-        for (let i = 0; i < 4; i += 1) await userEvent.keyboard('{ArrowRight}');
-        await screen.findByTestId('recap-poster');
-        await userEvent.click(screen.getByRole('button', { name: '閉じる' }));
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
-    });
-
-    it('offers the poster from the list once the member\'s recap has loaded', async () => {
-        serve();
-        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
-        expect(screen.queryByRole('button', { name: 'ポスターを見る' })).toBeNull();
-        await screen.findByTestId('recap-stage');
-        await userEvent.keyboard('{Escape}');
-        await userEvent.click(await screen.findByRole('button', { name: 'ポスターを見る' }));
-        expect(await screen.findByTestId('recap-poster')).toBeInTheDocument();
-        expect(screen.queryByTestId('recap-stage')).toBeNull();
-        expect(vi.mocked(clientLog).mock.calls).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'list' })]);
-    });
-
-    it('stays on the last slide and logs a skip when the recap has no poster', async () => {
-        serve({ recap: payload({ poster: null }) });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        await screen.findByTestId('recap-stage');
-        for (let i = 0; i < 4; i += 1) await userEvent.keyboard('{ArrowRight}');
-        expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
-        expect(screen.queryByTestId('recap-poster')).toBeNull();
-        expect(vi.mocked(clientLog).mock.calls).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'skip', reason: 'no_poster' })]);
     });
 
     describe('multi-member opening', () => {
+        const QUIET_C: RecapOverviewMember = {
+            member_path: '日向坂46/messages/12 月丘 みのり/12 月丘 みのり', member_id: '12', name: '月丘 みのり',
+            tier: 'none', oshi: false, title_key: null,
+        };
         const TWO = () => overview({
-            members: [
-                { member_path: MEMBER_PATH, member_id: '58', name: '金村 美玖', tier: 'full', oshi: true, title_key: 'recap.titles.first' },
-                { member_path: PATH_B, member_id: '70', name: '正源司 陽子', tier: 'short', oshi: false, title_key: 'recap.titles.morning' },
-                { member_path: '日向坂46/messages/12 小坂 菜緒/12 小坂 菜緒', member_id: '12', name: '小坂 菜緒', tier: 'none', oshi: false, title_key: null },
-            ],
-            opening: { star_order: ['58', '70', '12'], first_message: null, oyasumi_total: 120 },
+            members: [{ ...A, title_key: 'recap.titles.first' }, B, QUIET_C],
+            opening: { star_order: [A.member_id, B.member_id, '12'], first_message: null, oyasumi_total: 120 },
         });
         const openingLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_opening');
 
@@ -268,10 +272,10 @@ describe('RecapEntry', () => {
             await userEvent.keyboard('{ArrowRight}');
             expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o2_titles');
             await userEvent.keyboard('{ArrowRight}');
-            await userEvent.click(await screen.findByRole('button', { name: /金村 美玖/ }));
-            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 's01_first');
+            await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
+            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
             await userEvent.keyboard('{Escape}');
-            expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+            expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
             expect(screen.queryByTestId('opening-star')).toBeNull();
             expect(openingLogs().map(([, f]) => (f as { phase: string }).phase)).toEqual(['show', 'end']);
         });
@@ -279,7 +283,7 @@ describe('RecapEntry', () => {
         it('skips the opening for a single member with a recap', async () => {
             serve();
             render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
-            expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+            expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
             expect(screen.queryByTestId('opening-star')).toBeNull();
             expect(openingLogs()).toEqual([['recap_opening', { phase: 'skip', reason: 'single_member', count: 1 }]]);
         });
@@ -287,13 +291,13 @@ describe('RecapEntry', () => {
         it('logs the single-member skip once per year, not on every visit to it', async () => {
             const seen = serve();
             render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} onBack={() => {}} />);
-            await screen.findByRole('button', { name: /金村 美玖/ });
+            await screen.findByRole('button', { name: NAME_A });
             await userEvent.click(screen.getByRole('button', { name: '前の年' }));
             await waitFor(() => expect(seen.members).toContain(2025));
-            await screen.findByRole('button', { name: /金村 美玖/ });
+            await screen.findByRole('button', { name: NAME_A });
             await userEvent.click(screen.getByRole('button', { name: '次の年' }));
             await waitFor(() => expect(seen.members.filter((y) => y === 2026)).toHaveLength(2));
-            await screen.findByRole('button', { name: /金村 美玖/ });
+            await screen.findByRole('button', { name: NAME_A });
             expect(openingLogs()).toEqual([
                 ['recap_opening', { phase: 'skip', reason: 'single_member', count: 1 }],
                 ['recap_opening', { phase: 'skip', reason: 'single_member', count: 1 }],
@@ -303,9 +307,9 @@ describe('RecapEntry', () => {
         it('skips the opening when a member is opened straight away', async () => {
             serve({ overview: (year) => ({ ...TWO(), year }) });
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 's01_first');
+            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
             await userEvent.keyboard('{Escape}');
-            expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+            expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
             expect(screen.queryByTestId('opening-star')).toBeNull();
         });
     });
@@ -313,7 +317,7 @@ describe('RecapEntry', () => {
     it('steps only between the offered years', async () => {
         const seen = serve();
         render(<RecapEntry service="hinatazaka46" year={2026} years={[2023, 2026]} onBack={() => {}} />);
-        await screen.findByRole('button', { name: /金村 美玖/ });
+        await screen.findByRole('button', { name: NAME_A });
         expect(screen.getByRole('button', { name: '次の年' }).parentElement).toHaveClass('invisible');
         await userEvent.click(screen.getByRole('button', { name: '前の年' }));
         await waitFor(() => expect(seen.members).toContain(2023));
@@ -343,7 +347,7 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
         expect(alert).not.toHaveTextContent('いつもより時間がかかっています');
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
     it('timeout: its own copy and hint with Retry, never the failure copy (overview and member)', async () => {
@@ -356,7 +360,7 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(alert).toHaveTextContent('準備はまだ続いているかもしれません。もう一度お試しください。');
         expect(alert).not.toHaveTextContent(i18n.t('recap.entry.loadFailed'));
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
-        expect(await screen.findByRole('button', { name: /金村 美玖/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
         unmount();
 
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
