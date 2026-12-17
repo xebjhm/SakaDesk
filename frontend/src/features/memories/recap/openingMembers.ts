@@ -1,5 +1,5 @@
 /** Who the multi-member opening shows, and in which order. */
-import type { RecapOverview, RecapOverviewMember } from './api';
+import { hasRecap, type RecapOverview, type RecapOverviewMember } from './api';
 
 /** The members in `star_order` (oshi → the fan's ★ → subscription age; never message volume). */
 export function starMembers(overview: RecapOverview): RecapOverviewMember[] {
@@ -11,7 +11,7 @@ export function starMembers(overview: RecapOverview): RecapOverviewMember[] {
 }
 
 export function titledMembers(overview: RecapOverview): RecapOverviewMember[] {
-    return starMembers(overview).filter((m) => m.tier !== 'none' && m.title_key);
+    return starMembers(overview).filter((m) => hasRecap(m) && m.title_key);
 }
 
 /**

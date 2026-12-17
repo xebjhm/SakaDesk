@@ -291,6 +291,15 @@ export interface RecapOverviewMember {
     title_key: RecapTitleKey | null;
 }
 
+/**
+ * Whether the member has a recap to open this year: tier `full` or `standard`. A `short` or
+ * `none` member never has slides (spec §4 Tiers, §9 Semantics) and gets the quiet card. Every
+ * list of openable members (the entry, the opening, their breadcrumbs) goes through this.
+ */
+export function hasRecap(member: Pick<RecapOverviewMember, 'tier'>): boolean {
+    return member.tier === 'full' || member.tier === 'standard';
+}
+
 /** `GET /api/memories/{service}/recap/{year}/members`. */
 export interface RecapOverview {
     year: number;
