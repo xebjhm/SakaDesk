@@ -83,12 +83,13 @@ export function staticTokenVars(): Record<string, string> {
         vars[`--ds-recap-font-${step}-size`] = t.size;
         vars[`--ds-recap-font-${step}-leading`] = t.leading;
     }
-    for (const [name, value] of Object.entries(recap.tracking)) vars[`--ds-recap-tracking-${name}`] = value;
-    for (const [name, value] of Object.entries(recap.leading)) vars[`--ds-recap-leading-${name}`] = value;
+    for (const [name, value] of Object.entries(recap.tracking)) vars[`--ds-recap-tracking-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.leading)) vars[`--ds-recap-leading-${kebab(name)}`] = value;
     for (const [name, value] of Object.entries(recap.color)) vars[`--ds-recap-${kebab(name)}`] = value;
     for (const [name, value] of Object.entries(recap.background)) vars[`--ds-recap-${kebab(name)}`] = value;
-    for (const [name, value] of Object.entries(recap.radius)) vars[`--ds-recap-radius-${name}`] = value;
+    for (const [name, value] of Object.entries(recap.radius)) vars[`--ds-recap-radius-${kebab(name)}`] = value;
     for (const [name, value] of Object.entries(recap.shadow)) vars[`--ds-recap-shadow-${kebab(name)}`] = value;
+    vars['--ds-recap-poster-fit-size'] = `${recap.poster.measureAt}px`;
     vars['--ds-recap-blur-hero'] = recap.blur.hero;
     vars['--ds-recap-text-shadow'] = recap.textShadow;
     vars['--ds-recap-mask-fade'] = recap.maskFade;
