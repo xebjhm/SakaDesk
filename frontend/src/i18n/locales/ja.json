@@ -1319,7 +1319,8 @@
       "filmMonth": "{{month}}月",
       "live": "お気に入りにした動画",
       "videoPause": "動画を一時停止",
-      "videoPlay": "動画を再生"
+      "videoPlay": "動画を再生",
+      "videoUnavailable": "この動画は再生できません。"
     },
     "firstWords": {
       "eyebrow": "序 ・ はじめのひとこと",

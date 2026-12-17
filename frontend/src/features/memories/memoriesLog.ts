@@ -287,11 +287,14 @@ export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
 
 /**
  * The cover clip's breadcrumb (`cover_video` `reason`): `playing` its first frame played,
- * `media_error` it failed to load or decode, `play_rejected` `play()` was refused (not an abort),
- * `reduced_motion` / `still` it did not autoplay, `user_pause` / `user_play` the fan pressed the
- * badge's button.
+ * `media_error` it failed to load or decode (an unsupported source included), `play_rejected`
+ * `play()` was refused for another reason (not an abort, not unsupported), `bad_window` its
+ * `[start, end)` cannot play (`end <= start`, or `start` at or past the clip's duration),
+ * `reduced_motion` / `still` it did not autoplay (or reduced motion turned on and stopped it),
+ * `user_pause` / `user_play` the fan pressed the badge's button. Only an element's first failure
+ * is logged. Listed in the log-codes fixture under `recap_play.reason`.
  */
-export const RECAP_COVER_VIDEO_REASONS = ['playing', 'media_error', 'play_rejected', 'reduced_motion', 'still', 'user_pause', 'user_play'] as const;
+export const RECAP_COVER_VIDEO_REASONS = ['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play'] as const;
 export type RecapCoverVideoReason = (typeof RECAP_COVER_VIDEO_REASONS)[number];
 
 /**

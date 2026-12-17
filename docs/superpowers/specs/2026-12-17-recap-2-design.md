@@ -156,7 +156,7 @@ Only the fan's ★ videos of the year (newest six). Two frames per second of the
 
 `score = 0 if run < 2 s, else min(run, 6)/6 × (0.5 + 0.5 × share of her frames) × size(face 4–35 % of the frame: 1.0, below 4 % or 35–50 %: 0.6, above 50 %: 0.3) × (0.7 + 0.3 × share of single-face frames)`.
 
-The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (A member whose ★ videos never show her gets the photo cover.) While her identity is unknown (§6.2: too few one-face photos or faces) no video is scored, so the room gets no cover video. Under reduced motion the clip does not start by itself; the cover's badge always offers a pause / play control, and a clip that cannot play leaves the photo.
+The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (A member whose ★ videos never show her gets the photo cover.) While her identity is unknown (§6.2: too few one-face photos or faces) no video is scored, so the room gets no cover video. Under reduced motion the clip does not start by itself (turning reduced motion on mid-visit stops it unless the fan started it); while a clip is there, the cover's badge offers a pause / play control, and a clip that cannot play, or whose window cannot play, leaves the photo.
 
 ### 6.5 Store, worker, fallback
 

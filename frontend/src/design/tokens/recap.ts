@@ -48,6 +48,14 @@ export const SENTENCE_SCRIM = {
     metaWidth: 320,
 } as const;
 
+/**
+ * The cover video badge's fill (Ref §B.0, R3b review): the months scrim's navy (20, 27, 43) at
+ * .7, so its white 12 px label reads at 4.5 : 1 or more on a pure white photo and the white
+ * icon of its `overlay` button at 3 : 1 or more at rest and on hover. A recap role: the viewer's
+ * own control tokens are white glass made for its black stage.
+ */
+export const COVER_BADGE = { navy: '#141b2b', alpha: 0.7 } as const;
+
 /** The progress segments' edge on a dark slide (`shadow.segmentEdge`): a 1 px navy ring. */
 export const SEGMENT_EDGE = { alpha: 0.55 } as const;
 
@@ -158,6 +166,8 @@ export const recap = {
         /** Progress segments on paper: the stage ink at .14 (to come) and .5 (done). */
         inkFaint: ink(0.14),
         inkMid: ink(0.5),
+        /** The cover video badge's fill ({@link COVER_BADGE}). */
+        badge: `rgba(20, 27, 43, ${COVER_BADGE.alpha})`,
     },
     background: {
         /** her_day: a white haze over the day sky (dawn → day → dusk → night, left to right). */

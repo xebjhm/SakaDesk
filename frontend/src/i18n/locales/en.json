@@ -1353,8 +1353,9 @@
       "hint_other": "About {{count}} minutes · pause any time",
       "filmMonth": "{{date, datetime}}",
       "live": "A video you starred",
-      "videoPause": "Pause the video",
-      "videoPlay": "Play the video"
+      "videoPause": "Pause video",
+      "videoPlay": "Play video",
+      "videoUnavailable": "This video can't be played."
     },
     "firstWords": {
       "eyebrow": "PROLOGUE · THE FIRST LINE",

@@ -181,6 +181,8 @@ export default {
                 'recap-on-dark': 'var(--ds-recap-on-dark)',
                 'recap-ink-faint': 'var(--ds-recap-ink-faint)',
                 'recap-ink-mid': 'var(--ds-recap-ink-mid)',
+                // The cover video badge's navy fill (tokens/recap.ts COVER_BADGE).
+                'recap-badge': 'var(--ds-recap-badge)',
                 // The stage ink itself as a fill: a pinned year-map cell, a pin card's number disc.
                 'recap-ink': 'var(--ds-text-primary)',
             },

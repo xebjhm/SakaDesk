@@ -1319,7 +1319,8 @@
       "filmMonth": "{{month}}月",
       "live": "你收藏嘅影片",
       "videoPause": "暫停影片",
-      "videoPlay": "播放影片"
+      "videoPlay": "播放影片",
+      "videoUnavailable": "呢段影片播唔到。"
     },
     "firstWords": {
       "eyebrow": "序 ・ 第一句",

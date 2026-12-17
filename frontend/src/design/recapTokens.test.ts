@@ -6,7 +6,7 @@ import { groupTokenVars, staticTokenVars } from './cssVars';
 import { contrastRatio } from './contrast';
 import { mixHex } from './tokens/accent';
 import {
-    SEGMENT_EDGE, SENTENCE_SCRIM, SENTENCE_SCRIM_NAVY, sentenceColumnAlpha, sentenceColumnScrim, sentenceCornerAlpha,
+    COVER_BADGE, SEGMENT_EDGE, SENTENCE_SCRIM, SENTENCE_SCRIM_NAVY, sentenceColumnAlpha, sentenceColumnScrim, sentenceCornerAlpha,
 } from './tokens/recap';
 import { cn } from '../utils/classnames';
 
@@ -63,6 +63,7 @@ describe('recap stage static variables', () => {
         ['--ds-recap-on-dark-mid', 'rgba(255, 255, 255, 0.55)'],
         ['--ds-recap-on-dark-strong', 'rgba(255, 255, 255, 0.75)'],
         ['--ds-recap-on-dark', '#ffffff'],
+        ['--ds-recap-badge', 'rgba(20, 27, 43, 0.7)'],
         ['--ds-recap-ink-faint', 'rgba(31, 41, 55, 0.14)'],
         ['--ds-recap-ink-mid', 'rgba(31, 41, 55, 0.5)'],
         ['--ds-recap-radius-bubble', '30px 30px 30px 8px'],
@@ -179,6 +180,7 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['backgroundColor', 'recap-heat-4', '--ds-recap-heat-4'],
         ['borderColor', 'recap-heat-2', '--ds-recap-heat-2'],
         ['backgroundColor', 'recap-black', '--ds-recap-black'],
+        ['backgroundColor', 'recap-badge', '--ds-recap-badge'],
         ['backgroundColor', 'recap-highlight', '--ds-recap-highlight'],
         ['textColor', 'recap-highlight', '--ds-recap-highlight'],
         ['backgroundColor', 'recap-cell-line', '--ds-recap-cell-line'],
@@ -377,6 +379,18 @@ describe('the sentence scrims (Ref §B.11, R2 Task 12 and its review)', () => {
         expect(over(SEGMENT_EDGE.alpha, '#ffffff')).toBeGreaterThanOrEqual(3);
     });
 
+    it('fills the cover video badge so its white label and icon read on a white photo', () => {
+        // The badge sits on any photo; the worst is pure white. Its overlay button is white at
+        // `viewer.control` (rest) or `viewer.controlHover` over the badge: the icon needs 3 : 1.
+        expect(recap.color.badge).toBe(`rgba(20, 27, 43, ${COVER_BADGE.alpha})`);
+        const badge = mixHex('#ffffff', COVER_BADGE.navy, COVER_BADGE.alpha);
+        expect(contrastRatio(white, badge)!).toBeGreaterThanOrEqual(4.5);
+        const alphaOf = (rgba: string) => Number(/,\s*([\d.]+)\)$/.exec(rgba)![1]);
+        for (const button of [color.viewer.control, color.viewer.controlHover]) {
+            expect(contrastRatio(white, mixHex(badge, '#ffffff', alphaOf(button)))!).toBeGreaterThanOrEqual(3);
+        }
+    });
+
     it('runs the push-in once, as long as the slide, on the standard easing', () => {
         expect(sectionBody('animation')).toContain("'recap-push': 'recap-push 8s var(--ds-ease-standard) both'");
         expect(sectionBody('keyframes')).toContain("'recap-push': { '0%': { transform: 'scale(1.04)' }, '100%': { transform: 'scale(1)' } }");
@@ -440,7 +454,7 @@ describe('recap stage documentation', () => {
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring', 'shadow-recap-segment-edge',
         'blur-recap-hero', 'text-shadow-recap', 'mask-recap-fade', 'animate-recap-ring', 'animate-recap-pulse',
-        'bg-recap-ink', 'animate-recap-grow', 'animate-recap-mark', 'animate-recap-push',
+        'bg-recap-ink', 'bg-recap-badge', 'animate-recap-grow', 'animate-recap-mark', 'animate-recap-push',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
     });
