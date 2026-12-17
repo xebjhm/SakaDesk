@@ -1279,6 +1279,22 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   sit at `calc(40px * var(--recap-scale))` from the right and `calc(36px * …)` down (`overlay`
   icon buttons on a dark slide). The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
   from `top-12`), under the layer. The cover (a gate) has no bar, zones or Pause.
+- **Slide kit** (`recap/slides/kit/`). A slide is built from these, never from the app's text
+  roles: `SlideFrame` (the 1280 × 800 ground: `paper` `bg-memories-paper`, `warm`, `you`, `day`,
+  `letter`, and the dark `night` / `black`, which switch the kit to its light inks); `Eyebrow`
+  (13, `tracking-stage-eyebrow`, `text-accent-strong`), `SlideTitle` (serif semibold, 42 unless
+  the slide says 46 / 38 / 34 / 30 / 25), `SlideSub` (serif 18, `text-secondary`) and `Stamp`
+  (sans, `tracking-stage-meta`, `text-muted`); `HerText` (her words: `MemoryText` in
+  `font-reading`, the nickname underlined) and `HerVertical` (her sentence in `vertical-rl`
+  columns from `vsplit`, 1–2 digit numbers upright, the nickname marked by a line beside it,
+  columns `leading-loose`); `StagePhoto` (`object-cover` at the focus of `objectPosition`, a
+  paper card with `ImageOff` when the photo is missing or fails). Fitted text picks a ladder
+  step: `vsplit` 46 / 42 / 38 / 34 / 30 / 25, `fitLetter` 16 / 15 / 14 / 13.
+- **Gallery** (dev only). `?view=design` shows every registered slide of every contract-fixture
+  case (`#recap-gallery`, photos drawn as generated pictures); `&recap=<case>&slide=<key>` shows
+  one alone on the bare layer, `&stage=fit` through `RecapStage` filling the window.
+  `npm run shoot:recap` (`frontend/scripts/shoot-recap-gallery.mjs`) photographs them into
+  `frontend/.recap-shots/`.
 
 ### The group rail and the profile card
 

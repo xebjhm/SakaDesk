@@ -1,0 +1,128 @@
+import { describe, it, expect } from 'vitest';
+import { dlen } from './text';
+import { uprightDigits, verticalSize, vsplit } from './vsplit';
+
+const SKIN = /^[\u{1F3FB}-\u{1F3FF}]/u;
+const NO_BREAK_BEFORE = '、。！？!?」』）)]〜~ー…‥っゃゅょぁぃぅぇぉッャュョァィゥェォ♡♥☆★♪・.,，\uFE0F\u200D';
+
+/** The rules every split keeps, whatever the text. */
+function expectCleanBreaks(lines: string[]) {
+    for (let k = 1; k < lines.length; k += 1) {
+        const before = Array.from(lines[k - 1]);
+        const first = Array.from(lines[k])[0];
+        const last = before[before.length - 1];
+        expect(NO_BREAK_BEFORE.includes(first), `line ${k} starts with ${first}`).toBe(false);
+        expect(SKIN.test(lines[k]), `line ${k} starts with a skin tone`).toBe(false);
+        expect('「『（(['.includes(last) || last === '\u200D', `line ${k - 1} ends with ${last}`).toBe(false);
+    }
+}
+
+describe('vsplit (Ref §B.11.2)', () => {
+    it('keeps a text of up to 9 widths in one column at 46', () => {
+        expect(vsplit('おはよう', '')).toEqual({ lines: ['おはよう'], size: 46 });
+        expect(vsplit('あ'.repeat(9), '')).toEqual({ lines: ['あ'.repeat(9)], size: 46 });
+    });
+
+    it.each([
+        [10, 2], [20, 2], [21, 3], [34, 3], [35, 4], [50, 4], [51, 5], [80, 5],
+    ])('a text %i widths wide takes %i columns', (n, cols) => {
+        expect(vsplit('あ'.repeat(n), '').lines).toHaveLength(cols);
+    });
+
+    it('cuts two columns after 、 rather than at the exact middle', () => {
+        // 16 widths, target 8: after 、 (cum 10, dev .25) scores 3.5 - 1 = 2.5, after と (cum 8) 1.6.
+        expect(vsplit('きょうはありがとう、またあしたね', '')).toEqual({
+            lines: ['きょうはありがとう、', 'またあしたね'], size: 46,
+        });
+    });
+
+    it('prefers a cut after a particle to an even cut elsewhere', () => {
+        // 12 widths, target 6: after は (cum 5, dev 1/6) scores 1.6 - .67 = .93; the even cut scores 0.
+        expect(vsplit('あいうえはおかきくけこさ', '').lines).toEqual(['あいうえは', 'おかきくけこさ']);
+    });
+
+    it('never breaks before a small kana or a closing bracket, nor after an opening one', () => {
+        // The even cut (6) would put ょ / 」 at the top of a column; the first equal neighbour (5) wins.
+        expect(vsplit('あいうえおきょうかくけこ', '').lines).toEqual(['あいうえお', 'きょうかくけこ']);
+        expect(vsplit('「あいうえお」かきくけこ', '').lines).toEqual(['「あいうえ', 'お」かきくけこ']);
+        expect(vsplit('かきくけこ「あいうえおさ', '').lines).toEqual(['かきくけこ', '「あいうえおさ']);
+    });
+
+    it('takes the first allowed cut past the target when none is within the deviation limit', () => {
+        expect(vsplit(`あ${'っ'.repeat(10)}い`, '').lines).toEqual([`あ${'っ'.repeat(10)}`, 'い']);
+    });
+
+    it('skips a cut it cannot make', () => {
+        expect(vsplit(`あ${'っ'.repeat(10)}`, '').lines).toEqual([`あ${'っ'.repeat(10)}`]);
+    });
+
+    it('never cuts inside an ASCII word', () => {
+        const text = 'Good morning everyone, see you tomorrow at the hall';
+        const { lines } = vsplit(text, '');
+        expect(lines.length).toBeGreaterThan(1);
+        expect(lines.join(' ')).toBe(text);
+        expectCleanBreaks(lines);
+    });
+
+    it('keeps the placeholder whole, normalised to %%%, and measures it at the nickname\'s width', () => {
+        const { lines } = vsplit('％％％、きょうもおつかれさま。ゆっくりやすんでね', 'ゆきのん');
+        expect(lines.join('')).toBe('%%%、きょうもおつかれさま。ゆっくりやすんでね');
+        expect(lines[0].startsWith('%%%')).toBe(true);
+        for (const line of lines) expect(line.replace(/%%%/g, '')).not.toContain('%');
+        // 25 widths (4 + 21) -> 3 columns.
+        expect(lines).toHaveLength(3);
+    });
+
+    it('never separates an emoji from its joiner, selector or skin tone', () => {
+        const text = 'みんなで👨‍👩‍👧おでかけしたよ❤️👍🏻たのしかったね🌸また行こうね';
+        const { lines } = vsplit(text, '');
+        expect(lines.join('')).toBe(text);
+        expectCleanBreaks(lines);
+    });
+
+    it('collapses whitespace runs and trims each line', () => {
+        // U+3000 is whitespace too (as in the reference's Python).
+        expect(vsplit('  おは\n\nまた　ね  ', '').lines).toEqual(['おは また ね']);
+    });
+
+    it('keeps the rules on longer real-looking texts', () => {
+        for (const text of [
+            '今日はライブありがとうございました！みんなの声がちゃんと届いてたよ。また会える日まで、元気でいてね🌙',
+            '「おはよう」って言える朝が、いちばん好き。きょうも一日、がんばろうね☀️',
+            'ねえ%%%、きいてきいて！さっきね、空にすごく大きな虹が出てたの🌈 写真とったから見てね',
+        ]) {
+            const { lines, size } = vsplit(text, 'ひかり✨');
+            expectCleanBreaks(lines);
+            expect([25, 30, 34, 38, 42, 46]).toContain(size);
+            const widest = Math.max(...lines.map((l) => dlen(l, 'ひかり✨')));
+            expect(size).toBe(verticalSize(widest, lines.length));
+        }
+    });
+});
+
+describe('verticalSize', () => {
+    it.each([
+        [4, 1, 46], // min(46, 146, 291)
+        [13, 3, 42], // floor(640 / 14.17) = 45
+        [14, 3, 38], // floor(640 / 15.26) = 41
+        [17, 4, 34], // floor(640 / 18.53) = 34
+        [20, 4, 25], // 29 -> the lowest step
+        [30, 5, 25], // 19 -> floor 24 -> the lowest step
+    ])('widest %f over %i columns -> %i', (widest, cols, size) => {
+        expect(verticalSize(widest, cols)).toBe(size);
+    });
+});
+
+describe('uprightDigits', () => {
+    it('wraps 1–2 digit runs that do not touch letters or digits', () => {
+        expect(uprightDigits('あと12日')).toEqual(['あと', { tcy: '12' }, '日']);
+        expect(uprightDigits('5時と7時')).toEqual([{ tcy: '5' }, '時と', { tcy: '7' }, '時']);
+        expect(uprightDigits('%%%3')).toEqual(['%%%', { tcy: '3' }]);
+    });
+
+    it('leaves longer numbers and alphanumeric runs alone', () => {
+        expect(uprightDigits('2026年')).toEqual(['2026年']);
+        expect(uprightDigits('A1とB22')).toEqual(['A1とB22']);
+        expect(uprightDigits('')).toEqual([]);
+    });
+});

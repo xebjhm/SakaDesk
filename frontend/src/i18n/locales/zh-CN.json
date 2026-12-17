@@ -827,7 +827,10 @@
     "loading": "加载状态",
     "playWait": "模拟等待",
     "postcards": "回忆明信片（示例数据）",
-    "recapStage": "回顾舞台"
+    "recapStage": "回顾舞台",
+    "recapGallery": "回顾幻灯片（契约测试数据）",
+    "recapGalleryEmpty": "尚未登记任何回顾幻灯片。",
+    "recapGalleryMissing": "图库里没有这个案例或幻灯片：{{recapCase}} / {{slide}}"
   },
   "letters": {
     "openImage": "打开信件",
@@ -1285,7 +1288,19 @@
       "play": "播放",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "你"
+    "youFallback": "你",
+    "common": {
+      "monthDay": "{{month}} 月 {{day}} 日",
+      "duration": "{{m}} 分 {{ss}} 秒",
+      "hour": {
+        "midnight": "深夜 {{h}} 点",
+        "lateNight": "深夜 {{h}} 点",
+        "morning": "早上 {{h}} 点",
+        "noon": "中午 {{h}} 点",
+        "afternoon": "下午 {{h}} 点",
+        "evening": "晚上 {{h}} 点"
+      }
+    }
   },
   "a11y": {
     "skipToContent": "跳到内容"

@@ -20,6 +20,10 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
+import { SlideGallery, SlideGallerySingle } from '../features/memories/recap/SlideGallery';
+import { galleryQuery } from '../features/memories/recap/gallery';
+import { SERVICES } from '../data/services';
+import { serviceGroupId } from '../config/serviceGroup';
 
 // Full class names so Tailwind's scanner generates them.
 const RADIUS_CLASS: Record<RadiusStep, string> = {
@@ -291,6 +295,12 @@ export const DesignPage: React.FC = () => {
         if (lang && lang in SUPPORTED_LANGUAGES) void i18n.changeLanguage(lang);
     }, [i18n]);
 
+    // The recap slides read a service id; the design page previews a group.
+    const serviceId = SERVICES.find((s) => serviceGroupId(s.id) === group)?.id ?? '';
+    // `&recap=<case>&slide=<key>`: that one slide alone, no page chrome (the screenshot script's page).
+    const single = galleryQuery(window.location.search);
+    if (single) return <SlideGallerySingle query={single} serviceId={serviceId} />;
+
     const r = groupRoles(group);
     const neutral: Array<[string, string]> = Object.entries(color).filter(([role]) => role !== 'semantic').flatMap(([role, values]) =>
         Object.entries(values as Record<string, string | Record<string, string>>).flatMap(([name, value]): Array<[string, string]> =>
@@ -498,6 +508,8 @@ export const DesignPage: React.FC = () => {
                 </Section>
 
                 <RecapStageSection />
+
+                <SlideGallery serviceId={serviceId} />
 
                 <Section title={t('designPage.landing')}>
                     <div className="flex items-center gap-4">

@@ -1,0 +1,66 @@
+import { describe, it, expect } from 'vitest';
+import { recapCase, slideOf } from './__fixtures__/v7';
+import { galleryQuery, galleryRecap, pictureFor } from './gallery';
+import type { RecapPhoto } from './api';
+
+const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
+const photo = (over: Partial<RecapPhoto> = {}): RecapPhoto => ({
+    message_id: 7, member_path: 'm', media_url: '/x.jpg', date: '2026-05-01', w: 1600, h: 1200,
+    face: null, is_her: null, favorited: false, ...over,
+});
+
+describe('pictureFor', () => {
+    it('draws an SVG data URI at the photo\'s own proportions, landscape or portrait', () => {
+        expect(pictureFor(photo())).toMatch(/^data:image\/svg\+xml,/);
+        expect(decode(pictureFor(photo()))).toContain('viewBox="0 0 1600 1200"');
+        expect(decode(pictureFor(photo({ w: 900, h: 1600 })))).toContain('viewBox="0 0 900 1600"');
+        // Unknown size counts as landscape (objpos / isLandscape).
+        expect(decode(pictureFor(photo({ w: null, h: null })))).toContain('viewBox="0 0 1200 800"');
+    });
+
+    it('marks the face box only when the photo has one', () => {
+        expect(decode(pictureFor(photo()))).not.toContain('data-face');
+        const svg = decode(pictureFor(photo({ face: { x: 0.25, y: 0.1, w: 0.5, h: 0.25 } })));
+        expect(svg).toContain('data-face');
+        expect(svg).toContain('x="400" y="120" width="800" height="300"');
+    });
+
+    it('varies with the message so a grid of photos tells them apart', () => {
+        expect(pictureFor(photo({ message_id: 1 }))).not.toBe(pictureFor(photo({ message_id: 2 })));
+    });
+});
+
+describe('galleryRecap', () => {
+    it('replaces every photo\'s media URL and leaves the voice clip and the fixture alone', () => {
+        const recap = recapCase('full_final');
+        const before = JSON.stringify(recap);
+        const out = galleryRecap(recap);
+        expect(JSON.stringify(recap)).toBe(before);
+        const photos: RecapPhoto[] = [];
+        const walk = (node: unknown) => {
+            if (Array.isArray(node)) node.forEach(walk);
+            else if (node && typeof node === 'object') {
+                const o = node as Record<string, unknown>;
+                if ('media_url' in o && 'face' in o) photos.push(o as unknown as RecapPhoto);
+                Object.values(o).forEach(walk);
+            }
+        };
+        walk(out);
+        expect(photos.length).toBeGreaterThan(5);
+        for (const p of photos) expect(p.media_url).toMatch(/^data:image\/svg\+xml,/);
+        expect(slideOf(out, 'voice').pick.media_url).toBe(slideOf(recap, 'voice').pick.media_url);
+    });
+});
+
+describe('galleryQuery', () => {
+    it('reads one slide of one case, bare or fitted to the stage', () => {
+        expect(galleryQuery('?view=design&recap=standard&slide=months')).toEqual({ recapCase: 'standard', slide: 'months', fit: false });
+        expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit')).toEqual({ recapCase: 'standard', slide: 'months', fit: true });
+    });
+
+    it('is null without both a case and a slide', () => {
+        expect(galleryQuery('?view=design')).toBeNull();
+        expect(galleryQuery('?view=design&recap=standard')).toBeNull();
+        expect(galleryQuery('?view=design&slide=months')).toBeNull();
+    });
+});

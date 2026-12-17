@@ -1,0 +1,72 @@
+/**
+ * Her words on the stage. Everything she wrote (a text, a caption, a phrase, a form of address)
+ * renders through one of these: `lang="ja"`, the reading serif, never translated, and the
+ * nickname placeholder replaced by the fan's nickname and marked.
+ */
+import React from 'react';
+import { useTranslation } from '../../../../../i18n';
+import { cn } from '../../../../../utils/classnames';
+import { splitNickname } from '../../../../messages/utils/nickname';
+import { MemoryText } from '../../../shared/MemoryText';
+import { maskedNickname } from '../../../shared/nicknameMask';
+import { useSlideDark } from './slideDark';
+import { uprightDigits, type VerticalSize } from './vsplit';
+
+interface HerTextProps {
+    /** Her raw words, placeholder kept. */
+    text: string;
+    /** The fan's nickname (`SlideProps.nickname`); blank shows the mask. */
+    nickname: string;
+    as?: 'p' | 'span' | 'div';
+    /** Size, weight, colour and placement; the slide chooses its ladder step. */
+    className?: string;
+}
+
+/** Horizontal: `shared/MemoryText` (line breaks kept, nickname underlined) in the reading serif. */
+export const HerText: React.FC<HerTextProps> = ({ text, nickname, as, className }) => (
+    <MemoryText text={text} nickname={nickname} underlineNickname as={as} className={cn('font-reading', className)} />
+);
+
+const VERTICAL_SIZE: Record<VerticalSize, string> = {
+    46: 'text-stage-46', 42: 'text-stage-42', 38: 'text-stage-38', 34: 'text-stage-34', 30: 'text-stage-30', 25: 'text-stage-25',
+};
+
+interface HerVerticalProps {
+    /** Columns from `vsplit`, first (rightmost) first, placeholder kept. */
+    lines: string[];
+    nickname: string;
+    size: VerticalSize;
+    /** Placement, weight and effects (`font-semibold text-shadow-recap`…). */
+    className?: string;
+}
+
+/**
+ * Vertical (`vertical-rl`): each line one column, 1–2 digit numbers set upright, the nickname
+ * marked with a line beside it (light on a dark slide, the group's accent on paper). Columns sit
+ * 2 em apart (`leading-loose`, the nearest named step to the reference's 1.9). Written out
+ * here rather than through `MemoryText`, which cannot set digits upright.
+ */
+export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size, className }) => {
+    const { t } = useTranslation();
+    const dark = useSlideDark();
+    const name = nickname.trim() ? nickname : maskedNickname(t);
+    const mark = cn('border-l-2 py-1', dark ? 'border-recap-on-dark-mid' : 'border-accent');
+    return (
+        <div
+            data-testid="her-vertical"
+            lang="ja"
+            // The size first: a later size class would drop the column spacing in `cn`.
+            className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], 'leading-loose', className)}
+        >
+            {lines.map((line, i) => (
+                <span key={i} data-testid="her-vertical-line" className="block">
+                    {uprightDigits(line).map((piece, j) => (typeof piece === 'string'
+                        ? splitNickname(piece).map((part, k) => (part.placeholder
+                            ? <span key={`${j}-${k}`} data-testid="her-vertical-nickname" className={mark}>{name}</span>
+                            : <React.Fragment key={`${j}-${k}`}>{part.text}</React.Fragment>))
+                        : <span key={j} className="[text-combine-upright:all]">{piece.tcy}</span>))}
+                </span>
+            ))}
+        </div>
+    );
+};
