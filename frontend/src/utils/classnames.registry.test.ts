@@ -49,6 +49,7 @@ describe('tailwind-merge registry (UI health H-T8)', () => {
         ['blur', 'blur', 'blur'],
         ['backdropBlur', 'backdrop-blur', 'backdrop-blur'],
         ['letterSpacing', 'tracking', 'tracking'],
+        ['lineHeight', 'leading', 'leading'],
         ['gradientColorStops', 'gradient-from', 'from'],
     ] as const)('registers every %s key', (section, group, prefix) => {
         const keys = keysOf(section);

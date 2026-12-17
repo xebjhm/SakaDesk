@@ -12,3 +12,13 @@ export const NICKNAME_MASK = '『＊＊＊』';
 export function maskedNickname(t: TFunction): string {
     return `『${t('memories.common.nicknameMasked')}』`;
 }
+
+/**
+ * The name drawn for `nickname`: the nickname itself, or `mask` when it is unset or blank. The
+ * one rule for what stands in a placeholder's place, so text that is measured (the recap kit's
+ * fitting) and text that is drawn (`MemoryText`, `HerVertical`) never disagree. `mask` defaults
+ * to {@link NICKNAME_MASK}, which equals the localized mask in every locale.
+ */
+export function shownNickname(nickname: string | undefined, mask: string = NICKNAME_MASK): string {
+    return nickname !== undefined && nickname.trim() ? nickname : mask;
+}

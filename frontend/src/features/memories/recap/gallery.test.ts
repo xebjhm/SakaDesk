@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { galleryQuery, galleryRecap, pictureFor } from './gallery';
+import { galleryHref, galleryQuery, galleryRecap, pictureFor } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -58,9 +58,20 @@ describe('galleryQuery', () => {
         expect(galleryQuery('?view=design&recap=standard&slide=months&stage=fit')).toEqual({ recapCase: 'standard', slide: 'months', fit: true });
     });
 
-    it('is null without both a case and a slide', () => {
+    it('reads a whole case, which is never fitted', () => {
+        expect(galleryQuery('?view=design&recap=standard')).toEqual({ recapCase: 'standard', slide: null, fit: false });
+        expect(galleryQuery('?view=design&recap=standard&slide=&stage=fit')).toEqual({ recapCase: 'standard', slide: null, fit: false });
+    });
+
+    it('is null without a case (the design page and its index)', () => {
         expect(galleryQuery('?view=design')).toBeNull();
-        expect(galleryQuery('?view=design&recap=standard')).toBeNull();
         expect(galleryQuery('?view=design&slide=months')).toBeNull();
+    });
+});
+
+describe('galleryHref', () => {
+    it('addresses a case or one slide of it', () => {
+        expect(galleryHref('standard')).toBe('?view=design&recap=standard');
+        expect(galleryHref('standard', 'months')).toBe('?view=design&recap=standard&slide=months');
     });
 });

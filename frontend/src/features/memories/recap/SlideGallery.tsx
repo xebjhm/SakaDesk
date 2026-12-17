@@ -1,8 +1,9 @@
 /**
- * Dev-only gallery of the recap 2.0 slides, on the `?view=design` page: every registered slide
- * of every case of the contract fixture, each on its own 1280 × 800 layer, so a slide author can
- * look at the slide against all the data shapes the backend really serves. With
- * `&recap=<case>&slide=<key>` the page shows that one slide alone (bare, or with `&stage=fit`
+ * Dev-only gallery of the recap 2.0 slides, on the `?view=design` page, so a slide author can
+ * look at a slide against every data shape the backend really serves (the contract fixture).
+ * The design page holds only an index (`#recap-gallery`): a row per fixture case with a link per
+ * registered slide. `&recap=<case>` draws that case's registered slides, each on its own
+ * 1280 × 800 layer; `&recap=<case>&slide=<key>` draws one alone (bare, or with `&stage=fit`
  * through `RecapStage` filling the window), which `scripts/shoot-recap-gallery.mjs` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
@@ -10,7 +11,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
-import { galleryRecap, type GalleryQuery } from './gallery';
+import { galleryHref, galleryRecap, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 
@@ -45,22 +46,19 @@ const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, servic
 };
 
 interface Shot {
-    recapCase: RecapCaseName;
-    recap: RecapPayload;
     slide: RecapSlide;
     entry: SlideEntry<PlayerSlide['data']>;
 }
 
-/** Every (case, slide) pair the registry can render, in fixture and slide order. */
-function useShots(registry: SlideRegistry): Shot[] {
-    return useMemo(() => RECAP_CASES.flatMap((name) => {
-        const recap = galleryRecap(recapCase(name));
-        return recap.slides.flatMap((slide) => {
-            const entry = entryOf(slide, registry);
-            return entry ? [{ recapCase: name, recap, slide, entry }] : [];
-        });
-    }), [registry]);
+/** The slides of `recap` the registry can render, in play order. */
+function shotsOf(recap: RecapPayload, registry: SlideRegistry): Shot[] {
+    return recap.slides.flatMap((slide) => {
+        const entry = entryOf(slide, registry);
+        return entry ? [{ slide, entry }] : [];
+    });
 }
+
+const isCase = (name: string): name is RecapCaseName => (RECAP_CASES as string[]).includes(name);
 
 interface GalleryProps {
     /** The slides to show; the app's registry unless a test hands its own. */
@@ -69,47 +67,70 @@ interface GalleryProps {
     serviceId: string;
 }
 
-/** The gallery section of the design page (`#recap-gallery`). */
-export const SlideGallery: React.FC<GalleryProps> = ({ registry = SLIDE_REGISTRY, serviceId }) => {
+/** The design page's index (`#recap-gallery`): no stage is drawn here. */
+export const SlideGallery: React.FC<Omit<GalleryProps, 'serviceId'>> = ({ registry = SLIDE_REGISTRY }) => {
     const { t } = useTranslation();
-    const shots = useShots(registry);
+    const rows = useMemo(() => RECAP_CASES.flatMap((name) => {
+        const keys = shotsOf(recapCase(name), registry).map(({ slide }) => slide.key);
+        return keys.length ? [{ name, keys }] : [];
+    }), [registry]);
     return (
         <section id="recap-gallery" data-testid="recap-gallery" className="flex flex-col gap-4">
             <h2 className="text-heading font-semibold text-primary">{t('designPage.recapGallery')}</h2>
-            {shots.length === 0 && <p className="text-body text-muted">{t('designPage.recapGalleryEmpty')}</p>}
-            {shots.map(({ recapCase: name, recap, slide, entry }) => (
-                <figure key={`${name}-${slide.key}`} data-recap-shot={`${name}-${slide.key}`} data-case={name} data-key={slide.key} className="flex flex-col gap-2">
-                    <figcaption className="text-caption text-muted">{`${name} · ${slide.key}`}</figcaption>
-                    <div className="overflow-x-auto">
-                        <div data-testid="recap-gallery-layer" className="relative h-[800px] w-[1280px] shrink-0 overflow-hidden rounded-xl bg-memories-paper shadow-sheet">
-                            <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} />
-                        </div>
-                    </div>
-                </figure>
-            ))}
+            {rows.length === 0 && <p className="text-body text-muted">{t('designPage.recapGalleryEmpty')}</p>}
+            {rows.length > 0 && (
+                <ul className="flex flex-col gap-2">
+                    {rows.map(({ name, keys }) => (
+                        <li key={name} data-gallery-case={name} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <a href={galleryHref(name)} className="text-body font-semibold text-accent-strong underline">{name}</a>
+                            <span className="text-caption text-muted">{t('designPage.recapGalleryCase', { count: keys.length })}</span>
+                            {keys.map((key) => (
+                                <a key={key} href={galleryHref(name, key)} data-recap-shot={`${name}-${key}`} data-case={name} data-slide={key} className="text-small text-accent underline">
+                                    {key}
+                                </a>
+                            ))}
+                        </li>
+                    ))}
+                </ul>
+            )}
         </section>
     );
 };
 
-/** One slide of one case alone, with no page chrome (the screenshot page). */
-export const SlideGallerySingle: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
+const Missing: React.FC<{ query: GalleryQuery }> = ({ query }) => {
     const { t } = useTranslation();
-    const found = useMemo(() => {
-        if (!(RECAP_CASES as string[]).includes(query.recapCase)) return null;
-        const recap = galleryRecap(recapCase(query.recapCase as RecapCaseName));
-        const slide = recap.slides.find((s) => s.key === query.slide);
-        const entry = slide && entryOf(slide, registry);
-        return slide && entry ? { recap, slide, entry } : null;
-    }, [query.recapCase, query.slide, registry]);
+    return (
+        <p data-testid="recap-gallery-missing" className="p-6 text-body text-secondary">
+            {query.slide === null
+                ? t('designPage.recapGalleryMissingCase', { recapCase: query.recapCase })
+                : t('designPage.recapGalleryMissing', { recapCase: query.recapCase, slide: query.slide })}
+        </p>
+    );
+};
 
-    if (!found) {
+/** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
+export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
+    const recap = useMemo(() => (isCase(query.recapCase) ? galleryRecap(recapCase(query.recapCase)) : null), [query.recapCase]);
+    const shots = useMemo(() => (recap ? shotsOf(recap, registry) : []), [recap, registry]);
+    const picked = query.slide === null ? shots : shots.filter(({ slide }) => slide.key === query.slide);
+    if (!recap || picked.length === 0) return <Missing query={query} />;
+
+    if (query.slide === null) {
         return (
-            <p data-testid="recap-gallery-missing" className="p-6 text-body text-secondary">
-                {t('designPage.recapGalleryMissing', { recapCase: query.recapCase, slide: query.slide })}
-            </p>
+            <div data-testid="recap-gallery-case" data-case={query.recapCase} className="flex flex-col gap-8 bg-memories-paper p-6">
+                {picked.map(({ slide, entry }) => (
+                    <figure key={slide.key} data-case={query.recapCase} data-key={slide.key} className="flex flex-col gap-2">
+                        <figcaption className="text-caption text-muted">{`${query.recapCase} · ${slide.key}`}</figcaption>
+                        <div data-testid="recap-gallery-layer" className="relative h-[800px] w-[1280px] shrink-0 overflow-hidden rounded-xl bg-memories-paper shadow-sheet">
+                            <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} />
+                        </div>
+                    </figure>
+                ))}
+            </div>
         );
     }
-    const { recap, slide, entry } = found;
+
+    const { slide, entry } = picked[0];
     const shot = `${query.recapCase}-${slide.key}`;
     const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} />;
     if (query.fit) {

@@ -8,8 +8,8 @@ import { useTranslation } from '../../../../../i18n';
 import { cn } from '../../../../../utils/classnames';
 import { splitNickname } from '../../../../messages/utils/nickname';
 import { MemoryText } from '../../../shared/MemoryText';
-import { maskedNickname } from '../../../shared/nicknameMask';
-import { useSlideDark } from './slideDark';
+import { maskedNickname, shownNickname } from '../../../shared/nicknameMask';
+import { useSlideDark } from './slideContext';
 import { uprightDigits, type VerticalSize } from './vsplit';
 
 interface HerTextProps {
@@ -43,29 +43,38 @@ interface HerVerticalProps {
 /**
  * Vertical (`vertical-rl`): each line one column, 1–2 digit numbers set upright, the nickname
  * marked with a line beside it (light on a dark slide, the group's accent on paper). Columns sit
- * 2 em apart (`leading-loose`, the nearest named step to the reference's 1.9). Written out
+ * 1.9 em apart and glyphs .08 em apart (`leading-stage-vertical`, `tracking-stage-vertical`). Written out
  * here rather than through `MemoryText`, which cannot set digits upright.
  */
 export const HerVertical: React.FC<HerVerticalProps> = ({ lines, nickname, size, className }) => {
     const { t } = useTranslation();
     const dark = useSlideDark();
-    const name = nickname.trim() ? nickname : maskedNickname(t);
+    // The same rule the measuring helpers use (`dlen`), so the drawn name is the measured one.
+    const name = shownNickname(nickname, maskedNickname(t));
     const mark = cn('border-l-2 py-1', dark ? 'border-recap-on-dark-mid' : 'border-accent');
+    /** One line as a flat list of keyed nodes: text runs, upright numbers and nickname marks. */
+    const renderLine = (line: string): React.ReactNode[] => {
+        const nodes: React.ReactNode[] = [];
+        uprightDigits(line).forEach((piece, j) => {
+            if (typeof piece !== 'string') {
+                nodes.push(<span key={`d${j}`} className="[text-combine-upright:all]">{piece.tcy}</span>);
+                return;
+            }
+            splitNickname(piece).forEach((part, k) => nodes.push(part.placeholder
+                ? <span key={`n${j}-${k}`} data-testid="her-vertical-nickname" className={mark}>{name}</span>
+                : <React.Fragment key={`t${j}-${k}`}>{part.text}</React.Fragment>));
+        });
+        return nodes;
+    };
     return (
         <div
             data-testid="her-vertical"
             lang="ja"
             // The size first: a later size class would drop the column spacing in `cn`.
-            className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], 'leading-loose', className)}
+            className={cn('font-reading [writing-mode:vertical-rl]', VERTICAL_SIZE[size], 'leading-stage-vertical tracking-stage-vertical', className)}
         >
             {lines.map((line, i) => (
-                <span key={i} data-testid="her-vertical-line" className="block">
-                    {uprightDigits(line).map((piece, j) => (typeof piece === 'string'
-                        ? splitNickname(piece).map((part, k) => (part.placeholder
-                            ? <span key={`${j}-${k}`} data-testid="her-vertical-nickname" className={mark}>{name}</span>
-                            : <React.Fragment key={`${j}-${k}`}>{part.text}</React.Fragment>))
-                        : <span key={j} className="[text-combine-upright:all]">{piece.tcy}</span>))}
-                </span>
+                <span key={i} data-testid="her-vertical-line" className="block">{renderLine(line)}</span>
             ))}
         </div>
     );

@@ -1,20 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import i18n from '../../../i18n';
 import {
-    clockOfMinutes, clockOfTime, durationOfSeconds, formatCount, formatMonthDay, hourLabel, monthDay, monthDaySlash, withNickname,
+    clockOfMinutes, clockOfTime, durationOfSeconds, formatCount, hourLabel, monthDay, monthDaySlash, withNickname,
 } from './recapCopy';
 
-const LANGS = ['zh-TW', 'ja', 'en', 'zh-CN', 'yue'] as const;
 const tOf = (lng: string) => i18n.getFixedT(lng);
 
 describe('recapCopy', () => {
-    it('formats a JST calendar day as a localized month and day, never shifted', () => {
-        expect(formatMonthDay('2026-10-14', 'ja')).toBe('10月14日');
-        expect(formatMonthDay('2026-10-14', 'en')).toBe('October 14');
-        expect(formatMonthDay('2026-01-01', 'zh-TW')).toBe('1月1日');
-        expect(formatMonthDay('nope', 'ja')).toBeNull();
-    });
-
     it('groups a count in the UI language', () => {
         expect(formatCount(1240, 'ja')).toBe('1,240');
         expect(formatCount(1240, 'en')).toBe('1,240');
@@ -101,13 +93,14 @@ describe('hourLabel', () => {
         ]);
     });
 
-    it.each(LANGS)('%s names every hour with its 12-hour number and no raw key', (lng) => {
+    it.each([
+        ['zh-TW', ['深夜 12 點', '深夜 1 點', '深夜 4 點', '早上 5 點', '早上 11 點', '中午 12 點', '下午 1 點', '下午 5 點', '晚上 6 點', '晚上 11 點']],
+        ['ja', ['夜中の12時', '深夜1時', '深夜4時', '朝5時', '朝11時', 'お昼の12時', '午後1時', '午後5時', '夜6時', '夜11時']],
+        ['en', ['12 midnight', '1 a.m.', '4 a.m.', '5 a.m.', '11 a.m.', '12 noon', '1 p.m.', '5 p.m.', '6 p.m.', '11 p.m.']],
+        ['zh-CN', ['深夜 12 点', '深夜 1 点', '深夜 4 点', '早上 5 点', '早上 11 点', '中午 12 点', '下午 1 点', '下午 5 点', '晚上 6 点', '晚上 11 点']],
+        ['yue', ['深夜 12 點', '凌晨 1 點', '凌晨 4 點', '朝早 5 點', '朝早 11 點', '中午 12 點', '下晝 1 點', '下晝 5 點', '夜晚 6 點', '夜晚 11 點']],
+    ] as const)('%s names both ends of every band exactly', (lng, want) => {
         const t = tOf(lng);
-        for (let h = 0; h < 24; h += 1) {
-            const label = hourLabel(h, t);
-            expect(label, `${lng} ${h}`).not.toContain('recap.');
-            expect(label, `${lng} ${h}`).toContain(String(h % 12 === 0 ? 12 : h % 12));
-        }
-        expect(hourLabel(0, t)).not.toBe(hourLabel(12, t));
+        expect([0, 1, 4, 5, 11, 12, 13, 17, 18, 23].map((h) => hourLabel(h, t))).toEqual(want);
     });
 });

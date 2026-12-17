@@ -42,7 +42,10 @@ export const recap = {
     type: Object.fromEntries(
         Object.entries(LADDER).map(([px, leading]) => [px, { size: `${px}px`, leading }]),
     ) as Record<StageStep, { size: string; leading: string }>,
-    tracking: { eyebrow: '0.32em', meta: '0.14em', tight: '-0.02em' },
+    /** Eyebrows, meta, large numerals, and the vertical sentence's glyph spacing (Ref §B.11). */
+    tracking: { eyebrow: '0.32em', meta: '0.14em', tight: '-0.02em', vertical: '0.08em' },
+    /** Line heights apart from the ladder's: the vertical sentence's column pitch (Ref §B.11). */
+    leading: { vertical: '1.9' },
     color: {
         /** Under the sentence slide's photo. */
         black: '#111111',

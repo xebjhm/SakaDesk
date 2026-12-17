@@ -830,6 +830,8 @@
     "recapStage": "回顾舞台",
     "recapGallery": "回顾幻灯片（契约测试数据）",
     "recapGalleryEmpty": "尚未登记任何回顾幻灯片。",
+    "recapGalleryCase": "{{count}} 张",
+    "recapGalleryMissingCase": "这个案例没有已登记的幻灯片：{{recapCase}}",
     "recapGalleryMissing": "图库里没有这个案例或幻灯片：{{recapCase}} / {{slide}}"
   },
   "letters": {

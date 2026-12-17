@@ -24,6 +24,13 @@ describe('objectPosition (Ref §B "objpos")', () => {
         expect(objectPosition(photo({ face: { x: 0.85, y: 0.2, w: 0.1, h: 0.2 } }), 1280, 800)).toBe('100% 0%');
     });
 
+    it('clamps a face at the top or bottom edge to 0% / 100%', () => {
+        // Portrait 1000 x 2000 in 1280 x 800: s = 1.28 -> 1280 x 2560, y overflows by 1760, x not at all.
+        expect(objectPosition(photo({ w: 1000, h: 2000, face: { x: 0.45, y: 0, w: 0.1, h: 0.05 } }), 1280, 800)).toBe('0% 0%');
+        expect(objectPosition(photo({ w: 1000, h: 2000, face: { x: 0.45, y: 0.9, w: 0.1, h: 0.1 } }), 1280, 800)).toBe('0% 100%');
+        expect(objectPosition(photo({ w: 1000, h: 2000, face: { x: 0.45, y: 0.45, w: 0.1, h: 0.1 } }), 1280, 800)).toBe('0% 50%');
+    });
+
     it('puts the face at the requested focus (fx, fy)', () => {
         // Face centre 800 of 1600; focus .34 of 1280 = 435.2 -> offset 364.8 of 320 -> clamped.
         expect(objectPosition(photo({ face: { x: 0.45, y: 0.2, w: 0.1, h: 0.2 } }), 1280, 800, 0.34, 0.42)).toBe('100% 0%');

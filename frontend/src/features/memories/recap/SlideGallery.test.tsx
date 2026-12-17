@@ -7,7 +7,7 @@ import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
 import { fakeSlide } from './__fixtures__/fakeSlides';
-import { SlideGallery, SlideGallerySingle } from './SlideGallery';
+import { SlideGallery, SlideGalleryPage } from './SlideGallery';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
@@ -26,51 +26,54 @@ const REGISTRY: SlideRegistry = {
 
 const casesWith = (key: string) => RECAP_CASES.filter((c) => recapCase(c).slides.some((s) => s.key === key));
 
-describe('SlideGallery', () => {
+describe('SlideGallery (the design page index)', () => {
     it('says plainly that no slide is registered', () => {
-        render(<SlideGallery registry={{}} serviceId="hinatazaka46" />);
+        render(<SlideGallery registry={{}} />);
         expect(screen.getByTestId('recap-gallery')).toHaveAttribute('id', 'recap-gallery');
         expect(screen.getByText('No recap slide is registered yet.')).toBeInTheDocument();
         expect(document.querySelectorAll('[data-recap-shot]')).toHaveLength(0);
     });
 
-    it('shows every registered slide of every fixture case on a labelled 1280 × 800 stage', () => {
-        render(<SlideGallery registry={REGISTRY} serviceId="hinatazaka46" />);
-        const shots = [...document.querySelectorAll('[data-recap-shot]')];
+    it('lists a row per case with slides and a link per registered slide, drawing no stage', () => {
+        render(<SlideGallery registry={REGISTRY} />);
+        const rows = [...document.querySelectorAll('[data-gallery-case]')].map((r) => r.getAttribute('data-gallery-case'));
+        expect(rows).toEqual(casesWith('cover'));
+        const links = [...document.querySelectorAll<HTMLAnchorElement>('a[data-recap-shot]')];
         const want = [
             ...casesWith('cover').map((c) => `${c}-cover`),
             ...casesWith('months').map((c) => `${c}-months`),
         ].sort();
-        expect(shots.map((s) => s.getAttribute('data-recap-shot')).sort()).toEqual(want);
-        const first = shots[0];
-        expect(first.querySelector('figcaption')).toHaveTextContent(`${first.getAttribute('data-case')} · ${first.getAttribute('data-key')}`);
-        expect(first.querySelector('[data-testid="recap-gallery-layer"]')).toHaveClass('h-[800px]', 'w-[1280px]');
-        expect(screen.queryByText('No recap slide is registered yet.')).toBeNull();
+        expect(links.map((a) => a.getAttribute('data-recap-shot')).sort()).toEqual(want);
+        const months = links.find((a) => a.getAttribute('data-recap-shot') === 'standard-months');
+        expect(months).toHaveAttribute('href', '?view=design&recap=standard&slide=months');
+        expect(months).toHaveAttribute('data-case', 'standard');
+        expect(months).toHaveAttribute('data-slide', 'months');
+        expect(screen.getByRole('link', { name: 'standard' })).toHaveAttribute('href', '?view=design&recap=standard');
+        expect(document.querySelector('[data-gallery-case="standard"]')).toHaveTextContent('2 slides');
+        expect(screen.queryByTestId('recap-gallery-layer')).toBeNull();
+        expect(screen.queryByTestId('photo-cover')).toBeNull();
     });
+});
 
-    it('renders each slide still, not paused, with the gate\'s or a timed slide\'s callbacks', () => {
-        render(<SlideGallery registry={REGISTRY} serviceId="hinatazaka46" />);
-        const cover = screen.getAllByTestId('photo-cover')[0];
+describe('SlideGalleryPage', () => {
+    it('draws every registered slide of one case in play order, labelled, still, with generated pictures', () => {
+        render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        const figures = [...document.querySelectorAll('figure')];
+        expect(figures.map((f) => f.querySelector('figcaption')?.textContent)).toEqual(['full_final · cover', 'full_final · months']);
+        expect(screen.getAllByTestId('recap-gallery-layer')[0]).toHaveClass('h-[800px]', 'w-[1280px]');
+        const cover = screen.getByTestId('photo-cover');
         expect(cover).toHaveAttribute('data-still', 'true');
         expect(cover).toHaveAttribute('data-paused', 'false');
         expect(cover).toHaveAttribute('data-start', 'true');
         expect(cover).toHaveAttribute('data-hold', 'false');
-        const months = screen.getAllByTestId('fake-months')[0];
+        expect(cover.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+        const months = screen.getByTestId('fake-months');
         expect(months).toHaveAttribute('data-callbacks', 'hold end');
         expect(months).toHaveAttribute('data-service', 'hinatazaka46');
     });
 
-    it('hands the slides generated pictures instead of the fixture\'s media URLs', () => {
-        render(<SlideGallery registry={REGISTRY} serviceId="hinatazaka46" />);
-        const srcs = screen.getAllByTestId('photo-cover').map((c) => c.querySelector('img')?.getAttribute('src') ?? '');
-        expect(srcs.some((s) => s.startsWith('data:image/svg+xml,'))).toBe(true);
-        for (const src of srcs) expect(src === '' || src.startsWith('data:image/svg+xml,')).toBe(true);
-    });
-});
-
-describe('SlideGallerySingle', () => {
     it('renders one slide alone on the bare 1280 × 800 layer', () => {
-        render(<SlideGallerySingle query={{ recapCase: 'standard', slide: 'months', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        render(<SlideGalleryPage query={{ recapCase: 'standard', slide: 'months', fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
         const root = screen.getByTestId('recap-gallery-single');
         expect(root).toHaveClass('h-[800px]', 'w-[1280px]');
         expect(root).toHaveAttribute('data-recap-shot', 'standard-months');
@@ -79,18 +82,20 @@ describe('SlideGallerySingle', () => {
     });
 
     it('with stage=fit renders it through RecapStage filling the window, with the entry\'s dark flag', () => {
-        render(<SlideGallerySingle query={{ recapCase: 'standard', slide: 'months', fit: true }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        render(<SlideGalleryPage query={{ recapCase: 'standard', slide: 'months', fit: true }} registry={REGISTRY} serviceId="hinatazaka46" />);
         const stage = screen.getByTestId('recap-stage');
         expect(stage).toHaveAttribute('data-slide', 'months');
         expect(stage).toHaveAttribute('data-dark', 'true');
         expect(screen.getByTestId('recap-gallery-single')).toHaveClass('h-screen', 'w-screen');
-        expect(screen.getByTestId('fake-months')).toBeInTheDocument();
     });
 
-    it('says so for an unknown case, a slide the case lacks, or an unregistered slide', () => {
-        for (const [recapCase, slide] of [['nope', 'months'], ['phrase_fallback', 'months'], ['standard', 'you']]) {
-            const { unmount } = render(<SlideGallerySingle query={{ recapCase, slide, fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
-            expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent(`${recapCase} / ${slide}`);
+    it('says so for an unknown case, a slide the case lacks, an unregistered slide or a case with none', () => {
+        for (const [recapCase, slide, shown] of [
+            ['nope', 'months', 'nope / months'], ['phrase_fallback', 'months', 'phrase_fallback / months'],
+            ['standard', 'you', 'standard / you'], ['tier_none', null, 'tier_none'], ['nope', null, 'nope'],
+        ] as const) {
+            const { unmount } = render(<SlideGalleryPage query={{ recapCase, slide, fit: false }} registry={REGISTRY} serviceId="hinatazaka46" />);
+            expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent(shown);
             unmount();
         }
     });

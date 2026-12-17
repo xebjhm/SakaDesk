@@ -830,6 +830,8 @@
     "recapStage": "振り返りステージ",
     "recapGallery": "振り返りのスライド（契約フィクスチャ）",
     "recapGalleryEmpty": "登録済みの振り返りスライドはまだありません。",
+    "recapGalleryCase": "{{count}} 枚",
+    "recapGalleryMissingCase": "このケースに登録済みのスライドはありません：{{recapCase}}",
     "recapGalleryMissing": "このケースまたはスライドはギャラリーにありません：{{recapCase}} / {{slide}}"
   },
   "letters": {

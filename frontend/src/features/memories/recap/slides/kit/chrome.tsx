@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { cn } from '../../../../../utils/classnames';
-import { useSlideDark } from './slideDark';
+import { useSlideDark } from './slideContext';
 
 interface TextProps {
     className?: string;

@@ -6,21 +6,32 @@
 import { aurora, brandInk } from '../../../design/tokens';
 import type { RecapPayload, RecapPhoto } from './api';
 
-/** One slide of one fixture case (`?view=design&recap=<case>&slide=<key>[&stage=fit]`). */
+/**
+ * A page of the gallery: one fixture case (`?view=design&recap=<case>`), or one slide of it
+ * (`&slide=<key>`, with `&stage=fit` drawn through `RecapStage`).
+ */
 export interface GalleryQuery {
     recapCase: string;
-    slide: string;
-    /** Through `RecapStage`, scaled to fill the window, instead of the bare 1280 × 800 layer. */
+    /** Null: every registered slide of the case, in play order. */
+    slide: string | null;
+    /** One slide through `RecapStage`, scaled to fill the window, instead of the bare 1280 × 800 layer. */
     fit: boolean;
 }
 
-/** The single-slide query, or null for the whole gallery. */
+/** The case or single-slide query, or null for the design page with the gallery's index. */
 export function galleryQuery(search: string): GalleryQuery | null {
     const params = new URLSearchParams(search);
     const recapCase = params.get('recap');
-    const slide = params.get('slide');
-    if (!recapCase || !slide) return null;
-    return { recapCase, slide, fit: params.get('stage') === 'fit' };
+    if (!recapCase) return null;
+    const slide = params.get('slide') || null;
+    return { recapCase, slide, fit: slide !== null && params.get('stage') === 'fit' };
+}
+
+/** The address of a gallery page (relative, so it keeps the dev server's origin). */
+export function galleryHref(recapCase: string, slide?: string): string {
+    const q = new URLSearchParams({ view: 'design', recap: recapCase });
+    if (slide) q.set('slide', slide);
+    return `?${q}`;
 }
 
 /** A photo of unknown size is drawn 3:2 (it counts as landscape, like `isLandscape`). */
