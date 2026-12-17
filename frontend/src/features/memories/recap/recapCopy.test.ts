@@ -6,8 +6,11 @@ import {
     HER_GREETINGS, herDayGreetCopy, herDayMataCopy, herDayNoPhraseCopy, herDayTimeCopy, herDayTitleCopy,
     pinLabelCopy, yearMapFootCopy, yearMapMonth, yearMapPinCards,
     isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy,
+    youAskPills, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youOnlyNameCopy, youSubCopy, youTitleCopy,
+    reminderCards, reminderLineSize,
 } from './recapCopy';
-import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, YearMapData, YearMapPin } from './api';
+import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, RemindersData, YearMapData, YearMapPin, YouData } from './api';
+import { recapCase, slideOf } from './__fixtures__/v7';
 
 const tOf = (lng: string) => i18n.getFixedT(lng);
 
@@ -355,5 +358,135 @@ describe('months copy', () => {
 
     it('leaves a month it cannot name out of the summary', () => {
         expect(monthsSummaryCopy({ cells: cells([1, 14]) }, 2026, 'en').params).toEqual({ count: 1, months: 'January' });
+    });
+});
+
+describe('you copy', () => {
+    const youOf = (name: Parameters<typeof recapCase>[0], patch: Partial<YouData> = {}): YouData =>
+        ({ ...slideOf(recapCase(name), 'you'), ...patch }) as YouData;
+    const t = tOf('zh-TW');
+
+    it('the call: one form (nickname, pronoun), two side by side, two with the arrow; its drawn length', () => {
+        expect(youCall(youOf('full_final'), 'ゆき')).toEqual({ key: 'recap.you.call.one', forms: ['%%%'], length: 4, fallback: null });
+        expect(youCall(youOf('pronoun_notes'), 'ゆき')).toMatchObject({ key: 'recap.you.call.one', forms: ['きみ'], length: 4 });
+        expect(youCall(youOf('two_forms'), 'ゆき')).toMatchObject({ key: 'recap.you.call.two', forms: ['きみ', 'あなた'], length: 9 });
+        expect(youCall(youOf('shift_resubscribed'), 'ゆき')).toMatchObject({ key: 'recap.you.call.shift', forms: ['きみ', 'あなた'], length: 10 });
+        // The placeholder is measured as drawn: the mask (5) when the nickname is blank.
+        expect(youCall(youOf('full_final'), '')?.length).toBe(7);
+        expect(youCall(youOf('two_forms', { forms: ['きみ'] }), 'ゆき')).toMatchObject({ key: 'recap.you.call.one', fallback: 'bad_forms' });
+        expect(youCall(youOf('full_final', { forms: [] }), 'ゆき')).toBeNull();
+    });
+
+    it.each([
+        [4, 72], [5.97, 72], [6, 60], [7.16, 60], [7.2, 46], [9.34, 46], [9.4, 42], [10.2, 42], [10.3, 38], [11.3, 38], [11.4, 38], [30, 38],
+    ])('the call at bigLen %f is set at %i', (length, size) => {
+        expect(youCallSize(length)).toBe(size);
+    });
+
+    it('the call wraps only past its floor (wider than 430 px at 38)', () => {
+        expect(youCallWraps(11.3)).toBe(false);
+        expect(youCallWraps(11.4)).toBe(true);
+    });
+
+    it('the title of a nickname member: by the form, with the form\'s own count', () => {
+        const nick = (form: string) => youTitleCopy(youOf('full_final', { forms: [form], form_counts: [12], nickname_count: 40 }), 2026, t);
+        expect(nick('%%%')).toEqual({ key: 'recap.you.titleName', params: { count: 12 }, forms: [] });
+        expect(nick('％％％')?.key).toBe('recap.you.titleName');
+        expect(nick('%%%さん')?.key).toBe('recap.you.titleHonorific');
+        expect(nick('%%%様')?.key).toBe('recap.you.titleHonorific');
+        expect(nick('%%%ちゃん')?.key).toBe('recap.you.titleNickname');
+        expect(nick('ねぇ%%%')?.key).toBe('recap.you.titleNickname');
+    });
+
+    it('the title of a shift: both forms and the month the second took over', () => {
+        expect(youTitleCopy(youOf('shift_resubscribed'), 2026, t)).toEqual({
+            key: 'recap.you.titleShift', params: { month: '6 月' }, forms: ['きみ', 'あなた'],
+        });
+        expect(youTitleCopy(youOf('shift_resubscribed'), 2026, tOf('en'))?.params).toEqual({ month: 'June' });
+        expect(youTitleCopy(youOf('shift_resubscribed'), 2026, tOf('ja'))?.params).toEqual({ month: '6月' });
+    });
+
+    it('the title of two forms and of a pronoun: "none" when nickname_count is 0, else the plain "also"', () => {
+        expect(youTitleCopy(youOf('two_forms'), 2026, t)).toEqual({ key: 'recap.you.titleTwoRare', forms: ['きみ', 'あなた'] });
+        expect(youTitleCopy(youOf('two_forms', { nickname_count: 0 }), 2026, t)?.key).toBe('recap.you.titleTwoNone');
+        expect(youTitleCopy(youOf('pronoun_notes'), 2026, t)).toEqual({ key: 'recap.you.titlePronounRare', forms: ['きみ'] });
+        expect(youTitleCopy(youOf('pronoun_notes', { nickname_count: 0 }), 2026, t)?.key).toBe('recap.you.titlePronounNone');
+        // A two-form mode served one form reads as that one form.
+        expect(youTitleCopy(youOf('two_forms', { forms: ['きみ'] }), 2026, t)?.key).toBe('recap.you.titlePronounRare');
+        expect(youTitleCopy(youOf('full_final', { forms: [] }), 2026, t)).toBeNull();
+    });
+
+    it('the line under the title: asks when served, else by mode', () => {
+        expect(youSubCopy(youOf('shift_resubscribed'))).toEqual({ key: 'recap.you.asks', params: { count: 12 } });
+        expect(youSubCopy(youOf('full_final'))).toEqual({ key: 'recap.you.subNickname' });
+        expect(youSubCopy(youOf('two_forms'))).toEqual({ key: 'recap.you.subSentences', params: { count: 20 } });
+        expect(youSubCopy(youOf('pronoun_notes'))).toEqual({ key: 'recap.you.subSentences', params: { count: 6 } });
+    });
+
+    it('the name-only line exactly when only_name is served', () => {
+        expect(youOnlyNameCopy(youOf('shift_resubscribed'))).toEqual({ key: 'recap.you.onlyName', params: { count: 2 } });
+        expect(youOnlyNameCopy(youOf('two_forms'))).toEqual({ key: 'recap.you.onlyName', params: { count: 3 } });
+        expect(youOnlyNameCopy(youOf('full_final'))).toBeNull();
+    });
+
+    it('the pills: two or more named topics in served order; an unknown key is left out and flagged', () => {
+        expect(youAskPills(youOf('shift_resubscribed'))).toEqual({ pills: [{ key: 'eat', n: 4 }, { key: 'sleep', n: 3 }], unknown: false });
+        expect(youAskPills(youOf('full_final'))).toEqual({ pills: [], unknown: false });
+        expect(youAskPills(youOf('full_final', { asks: { n: 10, topics: [{ key: 'eat', n: 4 }] } }))).toEqual({ pills: [], unknown: false });
+        const odd = youOf('full_final', { asks: { n: 10, topics: [{ key: 'eat', n: 4 }, { key: 'new' as never, n: 3 }] } });
+        expect(youAskPills(odd)).toEqual({ pills: [], unknown: true });
+    });
+
+    it('the bubbles: served order; the name-only example by its date while fewer than six', () => {
+        const five = slideOf(recapCase('full_final'), 'you').bubbles.slice(0, 5);
+        const only = (date: string | null, text: string | null = '%%%ー！') => youOf('full_final', { bubbles: five, only_name: { n: 3, text, date } });
+        expect(youBubbles(only('2026-05-01')).items.map((b) => b.kind)).toEqual(['form', 'form', 'only', 'form', 'form', 'form']);
+        expect(youBubbles(only('2026-01-01')).items[0]).toEqual({ text: '%%%ー！', date: '2026-01-01', kind: 'only' });
+        expect(youBubbles(only('2026-12-31')).items[5].kind).toBe('only');
+        expect(youBubbles(only(null, null)).items).toHaveLength(5);
+        // A date that does not parse: the example goes last, reported.
+        expect(youBubbles(only('soon'))).toMatchObject({ fallback: 'bad_date' });
+        expect(youBubbles(only('soon')).items[5].kind).toBe('only');
+        // Six served: no room for the example.
+        expect(youBubbles(youOf('shift_resubscribed')).items.map((b) => b.kind)).not.toContain('only');
+        expect(youBubbles(youOf('shift_resubscribed')).fallback).toBeNull();
+    });
+
+    it('the bubbles\' step: 22 while the column holds them, else 18, else one line each', () => {
+        const lines = (n: number, width: number) => Array.from({ length: n }, () => 'あ'.repeat(width));
+        const every3rd = [false, false, true, false, false, true];
+        // 24 wide: room for the indent at 22 (25.5 × 22 = 561 ≤ 572).
+        expect(youBubbleFit(lines(6, 24), 'ゆき')).toEqual({ size: 22, lines: 2, indent: every3rd, tight: false });
+        // 26 wide (the served most): one line at 22 only without the indent, so none is indented.
+        expect(youBubbleFit(lines(6, 26), 'ゆき')).toEqual({ size: 22, lines: 2, indent: [false, false, false, false, false, false], tight: false });
+        // 40 wide: two lines with or without the indent, so it stays.
+        expect(youBubbleFit(lines(4, 40), 'ゆき')).toEqual({ size: 22, lines: 2, indent: [false, false, true, false], tight: false });
+        expect(youBubbleFit(lines(6, 30), 'ゆき')).toMatchObject({ size: 18, lines: 2, tight: false });
+        expect(youBubbleFit(lines(6, 40), 'ゆき')).toMatchObject({ size: 18, lines: 1, tight: true });
+        // Measured as drawn: a long nickname widens a line.
+        expect(youBubbleFit(Array.from({ length: 6 }, () => '%%%' + 'あ'.repeat(20)), 'Alexandria Rose').size).toBe(18);
+    });
+});
+
+describe('reminders copy', () => {
+    const card = (topic: string): RemindersData['cards'][number] => ({ topic: topic as never, n: 3, text: 'あ', date: '2026-03-13' });
+
+    it('draws the named topics in served order, at most four, reporting what it leaves out', () => {
+        expect(reminderCards({ cards: ['umbrella', 'water', 'warm'].map(card) })).toEqual({ cards: ['umbrella', 'water', 'warm'].map(card), fallbacks: [] });
+        expect(reminderCards({ cards: ['umbrella', 'snow', 'warm'].map(card) })).toEqual({ cards: ['umbrella', 'warm'].map(card), fallbacks: ['unknown_topic'] });
+        expect(reminderCards({ cards: ['umbrella', 'water', 'warm', 'monday', 'easy'].map(card) }))
+            .toEqual({ cards: ['umbrella', 'water', 'warm', 'monday'].map(card), fallbacks: ['bad_cards'] });
+    });
+
+    it.each([
+        ['あ'.repeat(17), 25], ['あ'.repeat(18), 22], ['あ'.repeat(30), 22], ['あ'.repeat(31), 18],
+    ])('sizes her line %s by its drawn length → %i', (text, size) => {
+        expect(reminderLineSize(text, 'ゆき')).toBe(size);
+    });
+
+    it('measures the nickname as drawn', () => {
+        const text = '%%%' + 'あ'.repeat(15);
+        expect(reminderLineSize(text, 'ゆき')).toBe(25);
+        expect(reminderLineSize(text, '')).toBe(22);
     });
 });

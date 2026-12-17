@@ -227,11 +227,11 @@ describe('DesignPage recap slide gallery (dev only)', () => {
     });
 
     it('shows a gallery page, without the design page, for ?recap= and ?recap=&slide=', () => {
-        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=you');
+        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=no_such_slide');
         const { unmount } = render(<DesignPage />);
         expect(screen.queryByTestId('design-page')).toBeNull();
-        // The `you` slide is not registered yet, so the page names what it could not find.
-        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / you');
+        // No slide has this key, so the page names what it could not find.
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / no_such_slide');
         unmount();
         window.history.replaceState(null, '', '/?view=design&recap=standard');
         const page = render(<DesignPage />);

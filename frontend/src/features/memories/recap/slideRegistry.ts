@@ -6,7 +6,9 @@ import { FirstWords } from './slides/FirstWords';
 import { HerDay } from './slides/HerDay';
 import { Months } from './slides/Months';
 import { monthsDurationMs } from './slides/kit/monthsClock';
+import { Reminders } from './slides/Reminders';
 import { YearMap } from './slides/YearMap';
+import { You } from './slides/You';
 
 /** How long a slide shows when its entry names no duration (spec §3). */
 export const DEFAULT_SLIDE_MS = 8000;
@@ -89,4 +91,6 @@ export const SLIDE_REGISTRY: SlideRegistry = {
     year_map: { component: YearMap },
     // Each month in turn (at most twelve), then the grid: the slide's own clock reads the same constants.
     months: { component: Months, durationMs: (d) => monthsDurationMs(d.cells.length) },
+    you: { component: You },
+    reminders: { component: Reminders },
 };

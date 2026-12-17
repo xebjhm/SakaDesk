@@ -1366,6 +1366,51 @@
       "title": "ひと月ずつ、もう一度たどります。",
       "label": "{{month}}<small>月</small>",
       "summary": "この一年の {{count, number}} か月：{{months}}"
+    },
+    "you": {
+      "eyebrow": "第二章 ・ あなた",
+      "call": {
+        "one": "「<f1></f1>」",
+        "two": "「<f1></f1>」「<f2></f2>」",
+        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+      },
+      "titleHonorific": "敬称をつけて、{{count, number}}回こう呼ばれました。",
+      "titleNickname": "{{count, number}}回、こう呼ばれました。",
+      "titleName": "名前をそのまま、{{count, number}}回呼ばれました。",
+      "titleShift": "はじめは「<f1></f1>」、\n{{month}}からは「<f2></f2>」と呼ばれました。",
+      "titleTwoNone": "この一年、ニックネームでは呼ばれませんでした。\n「<f1></f1>」とも「<f2></f2>」とも呼ばれました。",
+      "titleTwoRare": "「<f1></f1>」とも「<f2></f2>」とも呼ばれました。\nニックネームで呼ばれたこともあります。",
+      "titlePronounNone": "この一年、ニックネームでは呼ばれませんでした。\n「<f1></f1>」と呼ばれました。",
+      "titlePronounRare": "「<f1></f1>」と呼ばれました。\nニックネームで呼ばれたこともあります。",
+      "shiftMonth": "{{month}}月",
+      "asks": "あなたのことを尋ねたのは、<b>{{count, number}}回</b>でした。",
+      "subNickname": "ここにあるのは、あなたに向けた言葉です。",
+      "subSentences": "この一年、あなたに向けた言葉は{{count, number}}文でした。",
+      "onlyName": "名前だけのメッセージも、<b>{{count, number}}回</b>ありました。",
+      "topic": {
+        "eat": "何を食べたか",
+        "doing": "何をしているか",
+        "sleep": "寝た？起きた？",
+        "like": "どれが好きか",
+        "watch": "見た？聴いた？",
+        "day": "今日はどうだった？"
+      }
+    },
+    "reminders": {
+      "eyebrow": "第二章 ・ 気づかい",
+      "title": "念押しのことば。",
+      "sub": "大したことではないけれど、\n何度も言ってくれました。",
+      "count": "{{count, number}}<small>回</small>",
+      "topic": {
+        "umbrella": "傘を忘れずに",
+        "water": "こまめに水分を",
+        "warm": "あたたかくして、風邪に気をつけて",
+        "monday": "月曜日のエール",
+        "easy": "無理しないで",
+        "sleep": "早く寝て、ゆっくり休んで",
+        "health": "体を大切に",
+        "side": "あなたの味方"
+      }
     }
   },
   "a11y": {

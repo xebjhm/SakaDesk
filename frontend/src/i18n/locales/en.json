@@ -1412,6 +1412,58 @@
       "label": "{{date, datetime}}",
       "summary": "{{count, number}} month of the year: {{months}}",
       "summary_other": "{{count, number}} months of the year: {{months}}"
+    },
+    "you": {
+      "eyebrow": "CHAPTER TWO · YOU",
+      "call": {
+        "one": "「<f1></f1>」",
+        "two": "「<f1></f1>」「<f2></f2>」",
+        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+      },
+      "titleHonorific": "She addressed you like this {{count, number}} time.",
+      "titleHonorific_other": "She addressed you like this {{count, number}} times.",
+      "titleNickname": "She called you this {{count, number}} time.",
+      "titleNickname_other": "She called you this {{count, number}} times.",
+      "titleName": "She called you simply by your name {{count, number}} time.",
+      "titleName_other": "She called you simply by your name {{count, number}} times.",
+      "titleShift": "At first she called you “<f1></f1>”.\nFrom {{month}} on, it was “<f2></f2>”.",
+      "titleTwoNone": "This year she did not use your nickname.\nShe called you “<f1></f1>”, and “<f2></f2>”.",
+      "titleTwoRare": "She called you “<f1></f1>”, and “<f2></f2>”.\nShe used your nickname as well.",
+      "titlePronounNone": "This year she did not use your nickname.\nShe called you “<f1></f1>”.",
+      "titlePronounRare": "She called you “<f1></f1>”.\nShe used your nickname as well.",
+      "shiftMonth": "{{date, datetime}}",
+      "asks": "She asked about you <b>{{count, number}} time</b>.",
+      "asks_other": "She asked about you <b>{{count, number}} times</b>.",
+      "subNickname": "These are things she said to you.",
+      "subSentences": "This year she wrote {{count, number}} line to you.",
+      "subSentences_other": "This year she wrote {{count, number}} lines to you.",
+      "onlyName": "<b>{{count, number}} time</b>, her message was just your name.",
+      "onlyName_other": "<b>{{count, number}} times</b>, her message was just your name.",
+      "topic": {
+        "eat": "What you ate",
+        "doing": "What you're doing",
+        "sleep": "Asleep yet? Awake?",
+        "like": "Which you like",
+        "watch": "Seen it? Heard it?",
+        "day": "How your day went"
+      }
+    },
+    "reminders": {
+      "eyebrow": "CHAPTER TWO · REMINDERS",
+      "title": "Things she reminded you of.",
+      "sub": "Nothing big.\nBut she said it again and again.",
+      "count": "{{count, number}}<small>time</small>",
+      "count_other": "{{count, number}}<small>times</small>",
+      "topic": {
+        "umbrella": "Take an umbrella",
+        "water": "Drink enough water",
+        "warm": "Keep warm, don't catch a cold",
+        "monday": "A boost for Monday",
+        "easy": "Don't push yourself too hard",
+        "sleep": "Sleep early, rest well",
+        "health": "Look after yourself",
+        "side": "On your side"
+      }
     }
   },
   "a11y": {

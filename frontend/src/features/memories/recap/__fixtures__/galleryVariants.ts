@@ -21,7 +21,7 @@
  * state, add `&at=<ms>` to its single-slide page (`npm run shoot:recap -- --case v-months-twelve
  * --slide months --at 4500`): the slide is drawn playing, its clock held at that time.
  */
-import type { HerDayData, MonthsData, RecapPayload, RecapPhoto, YearMapData, YearMapPin } from '../api';
+import type { HerDayData, MonthsData, RecapPayload, RecapPhoto, RemindersData, YearMapData, YearMapPin, YouBubble, YouData } from '../api';
 import { recapCase, slideOf, withSlide } from './v7';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
@@ -155,6 +155,65 @@ function monthsOf(n: number, shape: 'landscape' | 'portrait' | 'mixed' = 'mixed'
     return withSlide(recap, 'months', { cells });
 }
 
+/** The base with its you slide changed. */
+const you = (patch: Partial<YouData>) => withSlide(base(), 'you', patch);
+
+/** Synthetic lines for the you bubbles: at most 17 display columns around the form. */
+const YOU_LINES = [
+    'おつかれさま{f}、またあしたね🌸', 'きょうの{f}の写真、すてきだったよ📷', '{f}がいるからステージがたのしいの',
+    'さむくなってきたね、{f}も手袋してね🧤', 'ライブのあと{f}のことを思い出してたよ', '{f}とおしゃべりする夜がいちばんすき🌙',
+] as const;
+
+/** As wide as a served bubble gets: 22 columns around the form (26 with a four-wide form such as `%%%さん`). */
+const WIDE_YOU_LINES = [
+    'おつかれさま{f}、あしたもいっしょにがんばろうね', 'きょうの{f}の写真、ほんとうにすてきだったよね📷',
+    '{f}がいてくれるから、ステージがたのしいんだよ🎤', 'さむくなってきたね、{f}もあったかくしてねてね🧤',
+    'ライブのあと、{f}のことをずっと思い出してたよ🌙', '{f}とおしゃべりする夜が、いちばんすきなじかん🌙',
+] as const;
+
+/** `n` bubbles of form `form` (the nickname placeholder or a pronoun), dated a month or two apart. */
+function youBubblesOf(n: number, form: string, kinds: Array<YouBubble['kind']> = [], lines: readonly string[] = YOU_LINES): YouBubble[] {
+    return Array.from({ length: n }, (_, i): YouBubble => {
+        const date = `2026-${String(2 * i + 1).padStart(2, '0')}-1${i}`;
+        const text = lines[i % lines.length].replace('{f}', form);
+        const kind = kinds[i] ?? 'form';
+        return kind === 'form' ? { text, date, kind, form } : { text, date, kind, form: null };
+    });
+}
+
+/** A pronoun member's you slide (`pronoun`, `two` or `shift`), with her bubbles in her forms. */
+function pronounYou(mode: 'pronoun' | 'two' | 'shift', nicknameCount: number): RecapPayload {
+    const forms = mode === 'pronoun' ? ['きみ'] : ['きみ', 'あなた'];
+    // Two forms: the last two bubbles in the second one (after the shift month, for a shift).
+    const bubbles = youBubblesOf(5, 'きみ').map((b, i): YouBubble =>
+        (mode !== 'pronoun' && i >= 3 ? { ...b, kind: 'form', text: b.text.replace('きみ', 'あなた'), form: 'あなた' } : b));
+    const patch: Partial<YouData> = {
+        forms, form_counts: mode === 'pronoun' ? [18] : [14, 9], nickname_count: nicknameCount, you_sentences: 41, bubbles,
+    };
+    return mode === 'shift' ? you({ ...patch, mode, shift_month: 6 } as Partial<YouData>) : you({ ...patch, mode });
+}
+
+/** Every ask topic, more often than the backend's floor of three. */
+const SIX_TOPICS: NonNullable<YouData['asks']>['topics'] = [
+    { key: 'eat', n: 9 }, { key: 'day', n: 7 }, { key: 'doing', n: 6 }, { key: 'sleep', n: 5 }, { key: 'watch', n: 4 }, { key: 'like', n: 3 },
+];
+
+/** Synthetic reminder lines: short (25 px), middle (22 px), long (18 px), and as long as a served one gets. */
+const CARE_LINES = {
+    short: '%%%、傘もってね☔',
+    mid: 'あしたは雨みたいだから、%%%も傘を忘れないでね☔',
+    long: 'きょうはとっても暑かったね、%%%もお水をこまめに飲んでゆっくり休んでね🥤',
+    longest: 'さむい日がつづくから、%%%もマフラーと手袋をわすれずに、あったかくしてねむってね🧣',
+} as const;
+
+type CareCard = RemindersData['cards'][number];
+
+/** Reminder cards for `topics`, in that order, with the lines given (the short one by default). */
+const careCards = (topics: CareCard['topic'][], lines: string[] = []): CareCard[] =>
+    topics.map((topic, i) => ({ topic, n: 12 - i * 2, text: lines[i] ?? CARE_LINES.short, date: `2026-0${i + 2}-1${i}` }));
+
+const reminders = (cards: CareCard[]) => withSlide(base(), 'reminders', { cards });
+
 export const GALLERY_VARIANTS = {
     // Ref §B.0 Thin data: no photo → the tinted column; one film item; a full year of film.
     'v-cover-no-photo': () => withSlide(base(), 'cover', { photo: null }),
@@ -255,9 +314,54 @@ export const GALLERY_VARIANTS = {
     }),
     'v-months-landscape': () => monthsOf(12, 'landscape'),
     'v-months-portrait': () => monthsOf(12, 'portrait'),
+    // Ref §B.5: each mode (the three nickname forms, two, shift, pronoun) with the "never" and the
+    // "rarely" titles; the call at each ladder step (with the gallery's two-wide nickname: the bare
+    // name 72, a suffix 60, two forms 46, a shift 42, a long form 38) and at its floor (a long Latin
+    // nickname, which may wrap after the nickname); a blank nickname (the mask); asks with one topic
+    // and with every topic; the name-only count with and without its example; one bubble and six.
+    'v-you-nickname-name': () => you({ forms: ['%%%'], form_counts: [32], bubbles: youBubblesOf(6, '%%%') }),
+    'v-you-nickname-suffix': () => you({ forms: ['%%%ちゃん'], form_counts: [27], bubbles: youBubblesOf(6, '%%%ちゃん') }),
+    'v-you-nickname-honorific': () => you({ forms: ['%%%さん'], form_counts: [31], bubbles: youBubblesOf(6, '%%%さん') }),
+    'v-you-two-never': () => pronounYou('two', 0),
+    'v-you-two-rarely': () => pronounYou('two', 4),
+    'v-you-shift': () => pronounYou('shift', 3),
+    'v-you-pronoun-never': () => pronounYou('pronoun', 0),
+    'v-you-pronoun-rarely': () => pronounYou('pronoun', 3),
+    'v-you-call-38': () => you({ forms: ['ねぇねぇ%%%ちゃん'], form_counts: [30], bubbles: youBubblesOf(4, 'ねぇねぇ%%%ちゃん') }),
+    'v-you-nickname-latin': () => you({ forms: ['%%%ちゃん'], form_counts: [27], bubbles: youBubblesOf(6, '%%%ちゃん') }),
+    'v-you-nickname-blank': () => you({ forms: ['%%%'], form_counts: [32], bubbles: youBubblesOf(6, '%%%') }),
+    'v-you-asks-one-topic': () => you({ asks: { n: 11, topics: [{ key: 'eat', n: 6 }] }, bubbles: youBubblesOf(4, '%%%', ['form', 'ask']) }),
+    'v-you-asks-topics': () => you({ asks: { n: 34, topics: SIX_TOPICS }, bubbles: youBubblesOf(6, '%%%', ['form', 'ask', 'note', 'ask']) }),
+    'v-you-only-name': () => you({ only_name: { n: 5, text: '%%%ー！', date: '2026-04-02' }, bubbles: youBubblesOf(5, '%%%') }),
+    'v-you-only-name-no-text': () => you({ only_name: { n: 3, text: null, date: null }, bubbles: youBubblesOf(5, '%%%') }),
+    'v-you-one-bubble': () => you({ bubbles: youBubblesOf(1, '%%%') }),
+    'v-you-six-bubbles': () => you({ bubbles: youBubblesOf(6, '%%%', [], WIDE_YOU_LINES) }),
+    // The fullest: the honorific title, every topic as a pill, the name-only count, six bubbles.
+    'v-you-fullest': () => you({
+        forms: ['%%%さん'], form_counts: [31], asks: { n: 34, topics: SIX_TOPICS },
+        only_name: { n: 4, text: null, date: null }, bubbles: youBubblesOf(6, '%%%さん', ['form', 'ask', 'form', 'note'], WIDE_YOU_LINES),
+    }),
+    // Ref §B.6: one, two, three (the third spans) and four cards (the most served); her line at
+    // each size and at its longest; the longest labels (English).
+    'v-reminders-one': () => reminders(careCards(['umbrella'])),
+    'v-reminders-two': () => reminders(careCards(['umbrella', 'water'], [CARE_LINES.short, CARE_LINES.mid])),
+    'v-reminders-three': () => reminders(careCards(['umbrella', 'water', 'warm'], [CARE_LINES.short, CARE_LINES.mid, CARE_LINES.long])),
+    'v-reminders-four': () => reminders(careCards(['umbrella', 'water', 'sleep', 'side'], [CARE_LINES.short, CARE_LINES.mid, CARE_LINES.long, CARE_LINES.longest])),
+    'v-reminders-long-labels': () => reminders(careCards(['warm', 'easy', 'sleep', 'monday'], [CARE_LINES.longest, CARE_LINES.long, CARE_LINES.longest, CARE_LINES.mid])),
 } satisfies Record<`v-${string}`, () => RecapPayload>;
 
 export type GalleryVariantName = keyof typeof GALLERY_VARIANTS;
+
+/** Variants drawn with their own nickname instead of the gallery's: a long Latin one, and none (the mask). */
+export const GALLERY_VARIANT_NICKNAMES: Partial<Record<GalleryVariantName, string>> = {
+    'v-you-nickname-latin': 'Alexandria Rose',
+    'v-you-nickname-blank': '',
+};
+
+/** The nickname a gallery case is drawn with: its own when it names one, else `fallback`. */
+export function galleryNickname(name: string, fallback: string): string {
+    return isGalleryVariant(name) ? (GALLERY_VARIANT_NICKNAMES[name] ?? fallback) : fallback;
+}
 
 /** Every variant name, in declaration order. */
 export const GALLERY_VARIANT_NAMES = Object.keys(GALLERY_VARIANTS) as GalleryVariantName[];

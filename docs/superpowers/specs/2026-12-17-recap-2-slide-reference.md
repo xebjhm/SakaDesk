@@ -590,6 +590,45 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    rotated positions. Pills static (they are labels, not buttons — no hover, not focusable).
 6. **Thin data.** ≥ 2 bubbles to show. With 2 bubbles the column centres them; no pills when < 2 topics;
    asks null → sub line instead.
+7. **As built (R2 Task 8).**
+   - **Selectors** (`recapCopy.ts`, each tested per branch): `youCall` (key, forms, `bigLen` = the forms'
+     `dlen` after substitution + 2 / 4 / 5), `youCallSize` (72 / 60 / 46 / 42 / 38, the largest not above
+     `floor(430 / bigLen)`, else 38), `youCallWraps` (past the floor), `youTitleCopy`, `youSubCopy`,
+     `youOnlyNameCopy`, `youAskPills`, `youBubbles`, `youBubbleFit`. A mode that needs two forms but is
+     served one draws the first alone and logs `data_fallback` / `bad_forms`.
+   - **Call.** `font-reading` semibold `text-accent-strong`, `leading-tight`, `mt-6 mb-4`, the opening
+     bracket trimmed at the line start (`text-spacing-trim: trim-start`) so the call shares the title's
+     left edge. Her forms are `<f1>` / `<f2>` tags in the strings, filled with `HerText` (the nickname
+     drawn and marked); the shift's arrow is the `ArrowRight` icon (`<arrow>`). Fitted to 430 px the call
+     is one line; past the floor (a long nickname) it may break only where the nickname meets her own
+     letters (`<wbr>`), never inside the nickname and never before a closing bracket.
+   - **Titles kept within the fields.** `titleHonorific` drops 總是 ("always"): `她這樣稱呼你，{{count}} 次。`.
+     `titleShift` says 起初 / 從 {{month}}起 instead of 年初 / 以後 (the period may begin mid-year; the
+     cut month belongs to the later form). The two / pronoun titles say only what `nickname_count`
+     carries: 0 → `這一年，她沒有叫過你的暱稱。` (not 她不叫暱稱, a claim beyond the period); > 0 →
+     `你的暱稱，她也叫過。` after her forms (not 很少: a pronoun member can have used the nickname more
+     often than a pronoun). The asks line drops 其中 ("of these"): asks are sentences, not part of the
+     form count — `她問起你的事，<b>{{count}} 次</b>。`; the name-only line drops 還有:
+     `有 <b>{{count}} 次</b>，她只叫了你的名字。`. English titles quote her forms with “ ”; the call keeps 「」
+     in every language. There is no `recap.you.stamp` key: the bubble date is `M/D` (`monthDaySlash`),
+     the same in every language. `recap.you.shiftMonth` names the month (zh `6 月`, ja `6月`, en `June`).
+   - **Pills** are labels (`li`, not `Pill`, which is a button): `rounded-pill border-recap-cell-line
+     bg-card`, 13, the topic icon (Ref §D.3) and the served count; all alike — the first is not filled
+     (a filled first pill would rank the topics and spend the group colour on neither identity nor state).
+     An unknown topic key is left out and logs `data_fallback` / `unknown_topic`; pills need two named topics.
+   - **Bubbles.** The column is left 570, right 50 (6 px wider than the reference, so a served line of
+     26 columns stays on one line at 22), top 86, bottom 60, centred, `gap-5` (20: at 15 the opposite
+     tilts of two wide bubbles nearly touched). Bubble: `rounded-recap-ask border-2 border-recap-heat-2
+     bg-card shadow-recap-ask px-5 pt-3.5 pb-4`, as wide as the column allows (no 600 px cap); the stamp
+     12, her line `text-stage-22 leading-normal font-medium`, phrase-broken, the nickname unsplit,
+     `line-clamp-2`. Odd bubbles `self-start -rotate-1`, even `self-end rotate-1` (static), every third
+     `ml-11` (44) unless the indent would wrap its line. `youBubbleFit` estimates each line from `dlen`
+     (+1.5 em for emoji) and sets 22, else 18 when the column cannot hold them, else 18 at one line each
+     (logged `bubbles_tall`; served widths never need it). More than six served are capped (`bad_bubbles`);
+     the name-only example is merged by its date when fewer than six are served and it has a text
+     (dashed border, `data-kind="only"`); an example date that does not parse goes last (`bad_date`).
+   - **Motion.** The call `animate-reveal`; bubbles `animate-pop` on an inner box (the tilt stays on the
+     outer one) 300 ms + 120 ms apart; both held by Pause, none when still or reduced.
 
 ### B.6 reminders (`f5`, `.care.warm`)
 1. **Composition.** `.l` left 72, top 118, width 400. `.cards4` left 500, right 60, top 84,
@@ -621,6 +660,21 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
 6. **Thin data.** 3 cards → 2 × 2 grid with the bottom-right cell empty (rows stay `1fr`, as the
    prototype). Recommend instead: 3 cards → the third spans both columns (`col-span-2`) so the
    block stays balanced — owner decision (§E).
+7. **As built (R2 Task 8).**
+   - **Grid** left 500, right 60, top 84, bottom 60, two columns, `gap-4` (18 → 16). Three or four cards:
+     `auto-rows-fr`, the third of three `col-span-2`. One or two (never served: the backend shows the slide
+     from three topics) sit in one centred row at the two-row layout's row height (320 px), one card
+     spanning both columns. At most four are drawn (`MAX_REMINDER_CARDS`); more log `data_fallback` /
+     `bad_cards`; an unknown topic is left out with `unknown_topic`.
+   - **Card** `rounded-recap-card bg-card shadow-recap-card px-6 pt-5 pb-5`; head sans 15 medium
+     `text-secondary`, the topic icon 26 px in `text-secondary` (not the group colour: the icon is neither
+     identity nor state), the label wrapping beside it, the count serif 30 `text-accent-strong` with its
+     small word (`recap.reminders.count`, `{{count, number}}<small>次</small>`, English `time` / `times`).
+     Her line `mt-auto pt-3.5` at 25 / 22 / 18 (`reminderLineSize`: `dlen` ≤ 17, ≤ 30, else; 19 → 18),
+     `leading-relaxed`, phrase-broken, `line-clamp-4`; the date `monthDay` at 12.
+   - **Strings.** zh-TW as above, except `recap.reminders.topic.side` `站在你這邊` (no 我: a label in the
+     app's voice must not speak as her). ja title `念押しのことば。` (the longer form orphaned a word at 38).
+   - **Motion.** Cards `animate-reveal` 100 ms apart, held by Pause, none when still or reduced.
 
 ### B.7 for_you (`f6`, `.gift.warm`)
 1. **Composition.** Head left 72, top 66 (eyebrow, `.h` **34 px**). `.gcards` left 72, right 72,

@@ -1366,6 +1366,51 @@
       "title": "一個月一個月咁，再行一次。",
       "label": "{{month}}<small>月</small>",
       "summary": "呢一年嘅 {{count, number}} 個月：{{months}}"
+    },
+    "you": {
+      "eyebrow": "第二章 ・ 你",
+      "call": {
+        "one": "「<f1></f1>」",
+        "two": "「<f1></f1>」「<f2></f2>」",
+        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+      },
+      "titleHonorific": "佢咁樣稱呼你，{{count, number}} 次。",
+      "titleNickname": "佢咁樣叫你，{{count, number}} 次。",
+      "titleName": "佢直接叫你個名，{{count, number}} 次。",
+      "titleShift": "一開始，佢叫你「<f1></f1>」。\n由 {{month}}起，變成「<f2></f2>」。",
+      "titleTwoNone": "呢一年，佢冇叫過你嘅暱稱。\n佢叫你「<f1></f1>」，又叫你「<f2></f2>」。",
+      "titleTwoRare": "佢叫你「<f1></f1>」，又叫你「<f2></f2>」。\n你嘅暱稱，佢都叫過。",
+      "titlePronounNone": "呢一年，佢冇叫過你嘅暱稱。\n佢叫你「<f1></f1>」。",
+      "titlePronounRare": "佢叫你「<f1></f1>」。\n你嘅暱稱，佢都叫過。",
+      "shiftMonth": "{{month}} 月",
+      "asks": "佢問起你嘅事，<b>{{count, number}} 次</b>。",
+      "subNickname": "呢啲，係佢同你講過嘅說話。",
+      "subSentences": "呢一年，佢同你講咗 {{count, number}} 句說話。",
+      "onlyName": "有 <b>{{count, number}} 次</b>，佢淨係叫咗你個名。",
+      "topic": {
+        "eat": "食咗咩",
+        "doing": "做緊咩",
+        "sleep": "瞓咗未、醒咗未",
+        "like": "鍾意邊個",
+        "watch": "睇咗未、聽咗未",
+        "day": "今日過成點"
+      }
+    },
+    "reminders": {
+      "eyebrow": "第二章 ・ 叮囑",
+      "title": "佢提醒過你嘅事。",
+      "sub": "唔係咩大事。\n但佢講咗一次又一次。",
+      "count": "{{count, number}}<small>次</small>",
+      "topic": {
+        "umbrella": "記得帶遮",
+        "water": "飲多啲水",
+        "warm": "着暖啲，咪冷親",
+        "monday": "星期一同你打氣",
+        "easy": "唔好太勉強",
+        "sleep": "早啲瞓，好好休息",
+        "health": "保重身體",
+        "side": "企喺你呢邊"
+      }
     }
   },
   "a11y": {
