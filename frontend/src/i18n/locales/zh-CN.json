@@ -1354,7 +1354,7 @@
         "letter": "她写了一封 {{count, number}} 字的信",
         "latest": "最晚的一条（{{time}}）",
         "quiet": "安静的一天",
-        "quietNote": "＊这一天没有消息。发生重大灾害或事件时，暂停更新（自肃）是日本演艺圈的默契。",
+        "quietNote": "＊这一天没有消息。发生重大灾害或事件时，暂停更新<term>（自肃）</term>是日本演艺圈的默契。",
         "thousandth": "第 {{n, number}} 条消息",
         "first": "第一条消息",
         "join": "・"

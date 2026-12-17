@@ -228,7 +228,12 @@ describe('recap strings', () => {
         });
 
         it.each(Object.entries(locales))('%s: the quiet day\'s note states the fact, then the custom of restraint', (code, data) => {
-            const note = String(lookup(data, 'recap.yearMap.pin.quietNote'));
+            const marked = String(lookup(data, 'recap.yearMap.pin.quietNote'));
+            // The loanword is held whole by a <term> tag (Chinese text has no phrase breaking): every
+            // locale that has it marks it once; English says "pause updates", with no loanword and no tag.
+            if (code === 'en') expect(marked, code).not.toMatch(/<\/?term>/);
+            else expect(marked, code).toMatch(/^[^<]*<term>(（自肅）|（自肃）|自粛)<\/term>[^<]*$/);
+            const note = marked.replace(/<\/?term>/g, '');
             // The restraint term of its language (English, at the five-card width, says it as "pause
             // updates" rather than the loanword); no member, no count, nothing about a next or first message.
             expect(note, code).toMatch(code === 'en' ? /jishuku|pause (their )?updates/i : /自肅|自肃|自粛/);
