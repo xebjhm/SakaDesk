@@ -13,9 +13,7 @@ import backend.main as m
 from backend.services import background_tasks, media_pregen, sync_coordinator
 from backend.services.memories.faces import feed
 from backend.services.memories.faces import worker as face_worker
-from backend.tests.faces_fakes import FakeEngine
-
-_left_behind: list[face_worker.FaceWorker] = []
+from backend.tests.faces_fakes import FakeEngine, stop_workers
 
 
 @pytest.fixture(autouse=True)
@@ -272,14 +270,10 @@ async def test_a_start_up_feed_that_cannot_be_scheduled_keeps_the_worker(
     await face_worker.stop()
 
 
-def test_a_worker_whose_singleton_was_reset_is_still_stopped_a():
-    """With the next test: the conftest joins the workers ``start`` returned."""
+def test_a_worker_whose_singleton_was_reset_is_still_stopped():
+    """The root conftest's teardown joins the workers ``start`` returned."""
     w = face_worker.start()
-    _left_behind.append(w)
     face_worker._reset_for_tests()  # what another fixture may do first
-
-
-def test_a_worker_whose_singleton_was_reset_is_still_stopped_b():
-    (w,) = _left_behind
-    assert w.thread is not None and not w.thread.is_alive()
-    assert not w.available()
+    assert w.thread is not None and w.thread.is_alive()
+    stop_workers([w])
+    assert not w.thread.is_alive() and not w.available()

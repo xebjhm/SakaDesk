@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,6 +16,21 @@ from backend.services.memories.faces.detector import (
     VideoFaces,
     VideoFrame,
 )
+from backend.services.memories.faces.worker import FaceWorker
+
+
+def stop_workers(workers: Iterable[FaceWorker], join_s: float = 5.0) -> None:
+    """Stop each worker's thread and join it (the root conftest's teardown).
+
+    Works on the workers themselves, whatever the module's singleton holds
+    by then (another fixture may have reset it).
+    """
+    for w in {id(w): w for w in workers}.values():
+        w._stop.set()
+        with w._cv:
+            w._cv.notify_all()
+        if w.thread is not None:
+            w.thread.join(join_s)
 
 
 def unit_vec(

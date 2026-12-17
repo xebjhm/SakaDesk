@@ -484,6 +484,50 @@ async def test_startup_feeds_oshi_services_first_in_season(world, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_startup_feeds_every_service_when_the_oshi_cannot_be_read(
+    monkeypatch,
+):
+    order = []
+
+    async def fake_feed(service, *, now, year=None):
+        order.append(service)
+        return 1
+
+    async def broken():
+        raise OSError("invented")
+
+    monkeypatch.setattr(feed, "feed_service", fake_feed)
+    monkeypatch.setattr(feed, "_oshi_services", broken)
+    monkeypatch.setattr(feed, "_now", lambda: DEC)
+    with capture_logs() as logs:
+        assert (
+            await feed.feed_at_startup(["hinatazaka46", "sakurazaka46"], delay_s=0) == 2
+        )
+    assert order == ["hinatazaka46", "sakurazaka46"]
+    assert {
+        "event": "faces.feed_failed",
+        "stage": "oshi_services",
+        "error_type": "OSError",
+        "log_level": "warning",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_a_changed_subscriptions_file_reads_every_member_again(world, tmp_path):
+    """The memo key folds the stat of ``subscriptions.json`` (streaks, starts)."""
+    await feed.feed_service("hinatazaka46", now=DEC)
+    world.fact_reads.clear()
+    subs = tmp_path / "memories" / "subscriptions.json"
+    subs.parent.mkdir(parents=True, exist_ok=True)
+    subs.write_text("{}", encoding="utf-8")
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert len(world.fact_reads) == 3
+    world.fact_reads.clear()
+    await feed.feed_service("hinatazaka46", now=DEC)
+    assert world.fact_reads == []  # unchanged since: remembered again
+
+
+@pytest.mark.asyncio
 async def test_startup_waits_its_delay_before_feeding(monkeypatch):
     loop = asyncio.get_running_loop()
     started = loop.time()

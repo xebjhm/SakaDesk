@@ -48,8 +48,9 @@ Logs carry codes, counts and milliseconds only: ``faces.feed`` (``service``,
 ``pool`` (jobs before the store filter), ``jobs`` (jobs queued),
 ``store_failed``, ``failed`` and ``ms``), ``faces.feed_member_failed``
 (``service``, ``error_type``), ``faces.feed_failed`` (``service``,
-``error_type``) and ``faces.feed_startup`` (``outcome``; when done also
-``services`` and ``jobs``).
+``error_type``; at start-up ``stage="oshi_services"`` and ``error_type``
+when the oshi services cannot be read) and ``faces.feed_startup``
+(``outcome``; when done also ``services`` and ``jobs``).
 """
 
 from __future__ import annotations
@@ -273,12 +274,24 @@ async def _oshi_services() -> list[str]:
 async def feed_at_startup(
     services: Sequence[str], *, delay_s: float = STARTUP_DELAY_S
 ) -> int:
-    """In season, feed every service once after ``delay_s``, oshi services first."""
+    """In season, feed every service once after ``delay_s``, oshi services first.
+
+    When the oshi services cannot be read (any exception), one
+    ``faces.feed_failed`` (``stage="oshi_services"``, ``error_type``) and
+    the services are fed in the order given.
+    """
     if season_year(_now().astimezone(JST).date()) is None:
         logger.info("faces.feed_startup", outcome="off_season")
         return 0
     await asyncio.sleep(delay_s)
-    first = [s for s in await _oshi_services() if s in services]
+    try:
+        oshi = await _oshi_services()
+    except Exception as exc:  # noqa: BLE001 - the order is a preference only
+        logger.warning(
+            "faces.feed_failed", stage="oshi_services", error_type=type(exc).__name__
+        )
+        oshi = []
+    first = [s for s in oshi if s in services]
     order = [*first, *(s for s in services if s not in first)]
     total = 0
     for service in order:

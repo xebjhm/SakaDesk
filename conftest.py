@@ -185,7 +185,7 @@ def _hermetic_face_worker(monkeypatch):
     import sys
 
     from backend.services.memories.faces import worker
-    from backend.tests.faces_fakes import FakeEngine
+    from backend.tests.faces_fakes import FakeEngine, stop_workers
 
     real = worker.start
     started: list[worker.FaceWorker] = []
@@ -198,12 +198,7 @@ def _hermetic_face_worker(monkeypatch):
 
     monkeypatch.setattr(worker, "start", start)
     yield
-    for w in {id(w): w for w in started}.values():
-        w._stop.set()
-        with w._cv:
-            w._cv.notify_all()
-        if w.thread is not None:
-            w.thread.join(5)
+    stop_workers(started)
     worker._reset_for_tests()
     feed = sys.modules.get("backend.services.memories.faces.feed")
     if feed is not None:
