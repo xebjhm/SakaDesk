@@ -347,6 +347,16 @@ def _plain(start_id, n, month):
     ]
 
 
+NOTES = (
+    "%%%、いつもそばにいてくれてありがとう🌷",
+    "%%%に会えて本当に嬉しかったよ🎀",
+    "%%%のおかげで頑張れる気がする✨",
+    "%%%と出会えて幸せだなって思う🌼",
+    "%%%に会えて幸せ✨",
+    "%%%がいて心強い🌈",
+)
+
+
 @pytest.mark.asyncio
 async def test_recap_join_year_opens_with_her_own_first_words(svc):
     rows = [
@@ -354,13 +364,17 @@ async def test_recap_join_year_opens_with_her_own_first_words(svc):
         m(419696, "2025-11-01 08:54", SECOND),
         m(419800, "2025-11-02 07:01", REWARD),
         *_plain(500, 25, 12),
+        *(m(600 + k, f"2025-11-{10 + k:02d} 22:00", t) for k, t in enumerate(NOTES)),
     ]
     payload = await recap_slides(
         svc, rows, 2025, datetime(2025, 12, 28, 12, 0, tzinfo=JST)
     )
-    s = {slide["key"]: slide for slide in payload["slides"]}
-    assert s["s01_first"]["data"]["message"]["id"] == 419696
-    assert s["s02_name"]["data"]["count"] == 1  # the welcome's %%% is not counted
+    assert payload["tier"] == "standard"
+    s = {slide["key"]: slide["data"] for slide in payload["slides"]}
+    # her own words (newlines normalised), never the welcome
+    assert s["first_words"]["text"] == SECOND.replace("\r\n", "\n")
+    assert payload["period"]["start"] == "2025-11-01"
+    assert payload["period"]["messages"] == len(rows) - 1  # the welcome is not hers
     assert "419388" not in json.dumps(payload)  # no slide shows the welcome
 
 

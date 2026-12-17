@@ -153,6 +153,8 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 
 @router.get("/{service}/recap/{year}/members")
 async def recap_members(service: str, year: int) -> dict:
+    """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
+    role title) and ``opening`` (``recap.build_members_overview``)."""
     now = datetime.now(timezone.utc)
     service_data_dir = _service_dir(service)
     _check_year(year, now)
@@ -161,6 +163,9 @@ async def recap_members(service: str, year: int) -> dict:
 
 @router.get("/{service}/recap/{year}")
 async def recap_member(service: str, year: int, member: str = Query(...)) -> dict:
+    """One member's year recap, payload v7 (``recap.build_member_recap``):
+    ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
+    ``faces``, ``slides`` and ``poster``."""
     now = datetime.now(timezone.utc)
     service_data_dir = _service_dir(service)
     _check_year(year, now)
