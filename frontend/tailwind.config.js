@@ -434,6 +434,8 @@ export default {
                 },
                 // Recap her_day: an hour bar growing from the floor (the end state is the bar's own transform).
                 'recap-grow': { '0%': { transform: 'scaleY(0)' } },
+                // Recap letter: a highlight band drawn left to right (with box-decoration-clone, each line of a wrapped mark).
+                'recap-mark': { '0%': { backgroundSize: '0% 100%' }, '100%': { backgroundSize: '100% 100%' } },
                 heartbeat: {
                     '0%, 100%': { transform: 'scale(1)' },
                     '15%': { transform: 'scale(1.3)' },
@@ -461,6 +463,7 @@ export default {
                 'recap-ring': 'recap-ring 2.6s var(--ds-ease-standard) infinite',
                 'recap-pulse': 'recap-pulse 1.8s var(--ds-ease-standard) infinite',
                 'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both',
+                'recap-mark': 'recap-mark 900ms var(--ds-ease-standard) both',
             },
             scale: {
                 97: '0.97',

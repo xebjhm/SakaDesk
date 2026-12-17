@@ -566,7 +566,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
   (`animate-fan-in` 500 ms on the `ease-standard` curve, and on the recap stage
-  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s and `animate-recap-grow` 600 ms, see "Recap stage"; every recap
+  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s, `animate-recap-grow` 600 ms and `animate-recap-mark` 900 ms, see "Recap stage"; every recap
   slide's motion holds while the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
@@ -1254,6 +1254,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
 | `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
+| `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
 
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):

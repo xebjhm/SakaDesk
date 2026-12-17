@@ -3,9 +3,9 @@ import { StrictMode, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import i18n from '../../../i18n';
 import { RecapPlayer, STILL_CLASS } from './RecapPlayer';
-import { DEFAULT_SLIDE_MS, SLIDE_KEYS, type SlideRegistry } from './slideRegistry';
+import { DEFAULT_SLIDE_MS, SLIDE_KEYS, SLIDE_REGISTRY, type SlideRegistry } from './slideRegistry';
 import type { SlideProps } from './slides/common';
-import type { RecapPayload, RecapSlideKey } from './api';
+import type { LetterData, RecapPayload, RecapSlideKey } from './api';
 import { recapCase } from './__fixtures__/v7';
 import { fakeMediaSlide, fakeRegistry } from './__fixtures__/fakeSlides';
 
@@ -426,6 +426,33 @@ describe('RecapPlayer: stepping', () => {
         pause.focus();
         expect(fireEvent.keyDown(pause, { key: ' ' })).toBe(true);
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'false');
+    });
+
+    it('a slide\'s scrolling letter keeps its scroll keys and wheel: no step, no pause; ← / → still step', () => {
+        // The real letter slide with a letter too long for two columns: one scrolling column.
+        const r = recapOf(['first_words', 'letter', 'her_day']);
+        const letter = r.slides[1].data as Extract<LetterData, { mode: 'letter' }>;
+        r.slides[1].data = { ...letter, text: 'あ'.repeat(1400), highlights: [] };
+        render(player({ recap: r, registry: { ...FAKE, letter: SLIDE_REGISTRY.letter } }));
+        right();
+        expect(current()).toBe('letter');
+        const scroller = screen.getByRole('region', { name: '手紙（スクロールできます）' });
+        expect(scroller).toHaveAttribute('tabindex', '0');
+        expect(scroller).toHaveClass('pointer-events-auto', 'overflow-y-auto');
+        scroller.focus();
+        for (const key of [' ', 'ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End']) {
+            // Not claimed: the browser scrolls the focused region.
+            expect(fireEvent.keyDown(scroller, { key }), key).toBe(true);
+            expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'false');
+            expect(current()).toBe('letter');
+        }
+        fireEvent.wheel(scroller, { deltaY: 120 });
+        expect(current()).toBe('letter');
+        // A click on the letter lands on it, not on the step zone under the layer.
+        fireEvent.click(scroller);
+        expect(current()).toBe('letter');
+        fireEvent.keyDown(scroller, { key: 'ArrowRight' });
+        expect(current()).toBe('her_day');
     });
 
     it('Space on the cover\'s focused ▶ is left to the button (it starts once, natively)', () => {

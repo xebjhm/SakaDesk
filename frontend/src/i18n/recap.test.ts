@@ -56,6 +56,10 @@ const VOICE_KEYS: readonly string[] = [
     ...['hours', 'minutes', 'seconds', 'join'].map((k) => `duration.${k}`),
     ...['hours', 'minutes', 'seconds'].map((k) => `durationShort.${k}`),
 ].map((k) => `recap.voice.${k}`);
+/** The letter slide's narration and labels, both modes (Ref §B.9). */
+const LETTER_KEYS: readonly string[] = [
+    'eyebrow', 'notesEyebrow', 'date', 'title', 'titlePlain', 'starred', 'starLabel', 'polaroid', 'notesTitle', 'elided', 'scrollLabel',
+].map((k) => `recap.letter.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -76,7 +80,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
-    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS,
+    ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -517,6 +521,60 @@ describe('recap strings', () => {
 
         it('English has the plural form of every counted key', () => {
             for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+    });
+
+    describe('letter narration', () => {
+        // The letter is the best-scored long message, not the longest; its marks are phrases a word
+        // list matched. No string ranks or reads them, claims a feeling, or says she never writes long.
+        const CLAIM = /最長|最长|longest|いちばん|一番|最も|\bmost\b|最多|最好|最棒|真心|本音|heartfelt|sincere|気持ち|心意|特別|特别|special|because|因為|因为|ために/i;
+        const NEVER_LONG = /不寫長|不写长|唔寫長|書かない|doesn't write|does not write|never writes|no long/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意|覚えて/i;
+        const CLAUSED = ['recap.letter.title', 'recap.letter.titlePlain', 'recap.letter.notesTitle'];
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of LETTER_KEYS) {
+                const text = String(lookup(data, dotted)).replace(/<\/?(c|small|star)>/g, '');
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no rank, no feeling or motive, no "never writes long", nothing she saw', (code, data) => {
+            for (const dotted of LETTER_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(CLAIM);
+                expect(text, `${code} ${dotted}`).not.toMatch(NEVER_LONG);
+                expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+                expect(text, `${code} ${dotted}`).not.toMatch(/★|☆|%%%|％％％/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the count, the day and the month are parameters; the titles are whole clauses', (code, data) => {
+            expect(String(lookup(data, 'recap.letter.title')), code).toContain('{{count, number}}');
+            expect(String(lookup(data, 'recap.letter.titlePlain')), code).not.toMatch(/\{\{/);
+            expect(String(lookup(data, 'recap.letter.starred')), code).toContain('<star></star>');
+            const date = String(lookup(data, 'recap.letter.date'));
+            const polaroid = String(lookup(data, 'recap.letter.polaroid'));
+            if (code === 'en') {
+                expect(date).toBe('{{date, datetime}}');
+                expect(polaroid).toBe('{{date, datetime}}');
+            } else {
+                expect(date, code).toBe('{{month}}<small>月</small>{{day}}<small>日</small>');
+                expect(polaroid, code).toMatch(/^\{\{year\}\}[^{}]*\{\{month\}\}[^{}<]*$/);
+            }
+            for (const dotted of CLAUSED) {
+                const text = String(lookup(data, dotted));
+                expect(text.replace(/<c>[\s\S]*?<\/c>/g, ''), `${code} ${dotted}`).toMatch(/^ ?$/);
+                expect(text.match(/<c>/g), `${code} ${dotted}`).toHaveLength(2);
+            }
+        });
+
+        it('Japanese never calls the member 彼女', () => {
+            for (const dotted of LETTER_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
+        });
+
+        it('English has the plural form of the counted title', () => {
+            expect(lookup(en, 'recap.letter.title_other')).toBeTruthy();
         });
     });
 });

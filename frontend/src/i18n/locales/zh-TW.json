@@ -1451,6 +1451,19 @@
         "seconds": "{{ss}} 秒"
       }
     },
+    "letter": {
+      "eyebrow": "第三章 ・ 一封信",
+      "notesEyebrow": "第三章 ・ 短短幾句",
+      "date": "{{month}}<small>月</small>{{day}}<small>日</small>",
+      "title": "<c>那一天，她寫了</c><c>一封 {{count, number}} 個字的信。</c>",
+      "titlePlain": "<c>那一天，</c><c>她寫了一封信。</c>",
+      "starred": "你為這封信點了 <star></star>。",
+      "starLabel": "收藏",
+      "polaroid": "{{year}} ・ {{month}} 月",
+      "notesTitle": "<c>這幾句短短的話，</c><c>是對你說的。</c>",
+      "elided": "此處略去了信的一部分。",
+      "scrollLabel": "她的信，可捲動閱讀"
+    },
     "stars": {
       "eyebrow": "第三章 ・ 你的 <star></star>",
       "title": "這一年，你留下了\n{{count, number}} 個瞬間。",

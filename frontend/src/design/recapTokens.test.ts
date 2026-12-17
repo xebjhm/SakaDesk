@@ -234,6 +234,11 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         expect(sectionBody('animation')).toContain("'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both'");
         expect(sectionBody('keyframes')).toContain("'recap-grow': { '0%': { transform: 'scaleY(0)' } }");
     });
+
+    it('draws a letter highlight left to right once, in 900 ms, on the standard easing', () => {
+        expect(sectionBody('animation')).toContain("'recap-mark': 'recap-mark 900ms var(--ds-ease-standard) both'");
+        expect(sectionBody('keyframes')).toContain("'recap-mark': { '0%': { backgroundSize: '0% 100%' }, '100%': { backgroundSize: '100% 100%' } }");
+    });
 });
 
 describe('recap stage utilities in cn()', () => {
@@ -263,6 +268,8 @@ describe('recap stage utilities in cn()', () => {
         expect(cn('blur-placeholder', 'blur-recap-hero')).toBe('blur-recap-hero');
         expect(cn('animate-recap-ring', 'animate-recap-pulse')).toBe('animate-recap-pulse');
         expect(cn('animate-reveal', 'animate-recap-grow')).toBe('animate-recap-grow');
+        expect(cn('animate-reveal', 'animate-recap-mark')).toBe('animate-recap-mark');
+        expect(cn('bg-recap-mark', 'animate-recap-mark')).toBe('bg-recap-mark animate-recap-mark');
         expect(cn('bg-recap-heat-4', 'bg-recap-ink')).toBe('bg-recap-ink');
         expect(cn('bg-recap-ink', 'text-inverse')).toBe('bg-recap-ink text-inverse');
     });
@@ -285,7 +292,7 @@ describe('recap stage documentation', () => {
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
         'rounded-recap-card', 'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
         'blur-recap-hero', 'text-shadow-recap', 'mask-recap-fade', 'animate-recap-ring', 'animate-recap-pulse',
-        'bg-recap-ink', 'animate-recap-grow',
+        'bg-recap-ink', 'animate-recap-grow', 'animate-recap-mark',
     ])('documents %s', (utility) => {
         expect(section).toContain(utility);
     });

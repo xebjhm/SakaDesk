@@ -16,7 +16,9 @@ type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
  * Keys belong to the player only when nothing else wants them: the key is aimed at the page body
  * (or the window) or inside the player, and it is not a held (repeating) key, a field, an IME, a
  * dialog or a menu. Space on a focused button is the button's own (it clicks
- * natively), so it never also toggles pause.
+ * natively), so it never also toggles pause; Space in a slide's scrolling region
+ * (`data-recap-scroll`, the letter too long to fit) scrolls it. The other scroll keys (↑ ↓,
+ * Page Up / Down, Home, End) are never the player's, so they reach the region as they are.
  */
 function keyIsOurs(e: KeyboardEvent, root: Element | null): boolean {
     if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
@@ -28,7 +30,7 @@ function keyIsOurs(e: KeyboardEvent, root: Element | null): boolean {
         if (!atPage && !root?.contains(el)) return false;
         if ((el as HTMLElement).isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return false;
         if (el.closest('[role="dialog"], [role="menu"]')) return false;
-        if ((e.key === ' ' || e.key === 'Spacebar') && el.closest('button')) return false;
+        if ((e.key === ' ' || e.key === 'Spacebar') && el.closest('button, [data-recap-scroll]')) return false;
     }
     if (e.key === 'Escape' && document.querySelector('[role="menu"]') !== null) return false;
     return document.querySelector('[aria-modal="true"]') === null;

@@ -1451,6 +1451,19 @@
         "seconds": "{{ss}} 秒"
       }
     },
+    "letter": {
+      "eyebrow": "第三章 ・ 一封信",
+      "notesEyebrow": "第三章 ・ 短短幾句",
+      "date": "{{month}}<small>月</small>{{day}}<small>日</small>",
+      "title": "<c>嗰日，佢寫咗</c><c>一封 {{count, number}} 個字嘅信。</c>",
+      "titlePlain": "<c>嗰日，</c><c>佢寫咗一封信。</c>",
+      "starred": "你幫呢封信撳咗 <star></star>。",
+      "starLabel": "收藏",
+      "polaroid": "{{year}} ・ {{month}} 月",
+      "notesTitle": "<c>呢幾句短短嘅說話，</c><c>係同你講嘅。</c>",
+      "elided": "呢度略咗信嘅一部分。",
+      "scrollLabel": "佢嘅信，可以捲動睇"
+    },
     "stars": {
       "eyebrow": "第三章 ・ 你嘅 <star></star>",
       "title": "呢一年，你留低咗\n{{count, number}} 個瞬間。",

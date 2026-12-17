@@ -21,7 +21,7 @@ export const TW_MERGE_CLASS_GROUPS = {
     rounded: [{ rounded: ['tail', 'card', 'sheet', 'pill', 'recap-bubble', 'recap-ask', 'recap-bar', 'recap-card'] }],
     shadow: [{ shadow: ['accent-glow', 'accent-halo', 'accent-glow-hover', 'accent-unread', 'accent-beacon', 'pill', 'card', 'sheet', 'group-glow', 'tile', 'tile-hover', 'caption', 'caption-hover', 'segment', 'memories-polaroid', 'recap-card', 'recap-print', 'recap-ask', 'recap-ring'] }],
     duration: [{ duration: ['fast', 'base', 'glide', 'lift', 'zoom', 'lens'] }],
-    animate: [{ animate: ['landing', 'reveal', 'toast-in', 'orb-drift-1', 'orb-drift-2', 'orb-breathe', 'heart-float', 'heartbeat', 'fan-in', 'shimmer', 'shimmer-sweep', 'progress-indeterminate', 'pop', 'confetti', 'sparkle', 'recap-ring', 'recap-pulse', 'recap-grow'] }],
+    animate: [{ animate: ['landing', 'reveal', 'toast-in', 'orb-drift-1', 'orb-drift-2', 'orb-breathe', 'heart-float', 'heartbeat', 'fan-in', 'shimmer', 'shimmer-sweep', 'progress-indeterminate', 'pop', 'confetti', 'sparkle', 'recap-ring', 'recap-pulse', 'recap-grow', 'recap-mark'] }],
     ease: [{ ease: ['standard', 'spring'] }],
     sepia: [{ sepia: ['memories-1', 'memories-2', 'memories-3'] }],
     'max-h': [{ 'max-h': ['small-3'] }],
