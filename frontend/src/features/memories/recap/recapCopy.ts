@@ -1083,8 +1083,9 @@ export function sentenceMeta(data: SentenceData, t: TFunction): {
     };
 }
 
-/** The vertical sentence's block (Ref §B.11.1): top 84, at most 650 tall, right 84. */
+/** The vertical sentence's block (Ref §B.11.1): top 84, at most 650 tall, 84 in from the stage's edge on its side. */
 const SENTENCE_BLOCK_H = 650;
+/** The text's inset from the stage edge on its own side (right 84, or left 84 when it sits away from her face on the left). */
 export const SENTENCE_RIGHT = 84;
 /** Column pitch (`leading-stage-vertical`) and a glyph's advance with `tracking-stage-vertical`, in ems. */
 const SENTENCE_PITCH = 1.9;

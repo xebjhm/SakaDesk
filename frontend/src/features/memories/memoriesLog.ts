@@ -1,6 +1,7 @@
 import { clientLog } from '../../utils/clientLog';
 import type { AlbumKind, CapsuleAnchorKind, GachaRarity, GachaReason, RadioProgram } from './types';
 import type { RecapFaces } from './recap/api';
+import type { SentenceFallback } from './recap/slides/kit/textSide';
 
 /** The Memories router's pages (route names, camelCase). */
 export const MEMORIES_PAGES = [
@@ -277,7 +278,7 @@ export function logRecapLoad(
 
 export const RECAP_PLAY_PHASES = [
     'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
-    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video',
+    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video', 'layout',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
@@ -298,6 +299,19 @@ export const RECAP_COVER_VIDEO_REASONS = ['playing', 'media_error', 'play_reject
 export type RecapCoverVideoReason = (typeof RECAP_COVER_VIDEO_REASONS)[number];
 
 /**
+ * The closing sentence's side (`layout` `reason`): `text_right` or `text_left`, the side away from
+ * her face (`slides/kit/textSide.ts`). Listed in the log-codes fixture under `recap_play.reason`.
+ */
+export const RECAP_LAYOUT_REASONS = ['text_right', 'text_left'] as const;
+export type RecapLayoutReason = (typeof RECAP_LAYOUT_REASONS)[number];
+/**
+ * Why the side rule did not decide (`layout` `fallback`, the text then stays right): `no_face`,
+ * `no_size` or a `portrait` hero. The values of `SentenceFallback`; listed in the log-codes
+ * fixture under `recap_play.fallback`.
+ */
+export const RECAP_LAYOUT_FALLBACKS = ['no_face', 'no_size', 'portrait'] as const satisfies readonly SentenceFallback[];
+
+/**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
  * `reason` the trigger (`auto`, `key`, `click`, `media`, `start`: a gate's own ▶) or why a slide was
  * skipped (`not_built`; `declined`: the voice call was declined unanswered) or the voice call failed
@@ -315,7 +329,9 @@ export type RecapCoverVideoReason = (typeof RECAP_COVER_VIDEO_REASONS)[number];
  * place and drew its plain form instead (`key` the slide, `reason` a code such as `no_period` or
  * `bad_date`; never the value). `cover_video`: the cover's ★ clip (`key` `cover`, `reason` one of
  * {@link RECAP_COVER_VIDEO_REASONS}; the fan's presses every time, the rest once per visit; never
- * the URL). Ids and codes only.
+ * the URL). `layout`: the closing slide placed its text; `reason` the side
+ * ({@link RECAP_LAYOUT_REASONS}), `fallback` why the rule did not decide
+ * ({@link RECAP_LAYOUT_FALLBACKS}); once per visit. Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,

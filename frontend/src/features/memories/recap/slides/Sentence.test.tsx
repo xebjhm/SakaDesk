@@ -1,18 +1,21 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { StrictMode } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
 import i18n from '../../../../i18n';
 import { SENTENCE_SCRIM, sentenceColumnScrim } from '../../../../design/tokens/recap';
-import type { RecapPayload, SentenceData } from '../api';
-import { recapCase, slideOf, withSlide } from '../__fixtures__/v7';
-import { GALLERY_VARIANTS } from '../__fixtures__/galleryVariants';
+import type { RecapFaceBox, RecapPayload, SentenceData } from '../api';
+import { RECAP_CASES, type RecapCaseName, recapCase, slideOf, withSlide } from '../__fixtures__/v7';
+import { GALLERY_VARIANTS, galleryNickname } from '../__fixtures__/galleryVariants';
 import { DEFAULT_SLIDE_MS, SLIDE_REGISTRY, slideDurationMs, slideIsDark } from '../slideRegistry';
 import { sentenceBlock, sentenceMeta } from '../recapCopy';
 import { SlideClockAt } from './kit/useSlideClock';
+import { objectPosition } from './kit/objpos';
+import { sentenceLayout, TEXT_SIDES } from './kit/textSide';
 import { vsplit } from './kit/vsplit';
 import { COLUMN_STEP_MS, COLUMNS_AFTER_MS, Sentence } from './Sentence';
 
@@ -324,5 +327,99 @@ describe('Sentence: motion', () => {
         expect(delays()).toEqual([0, 1, 2].map((i) => `${COLUMNS_AFTER_MS + i * COLUMN_STEP_MS - 600}ms`));
         for (const c of columns()) expect(c.style.animationPlayState).toBe('paused');
         expect(screen.getByTestId('sentence-push').style.animationDelay).toBe('-600ms');
+    });
+});
+
+const FACE_LEFT: RecapFaceBox = { x: 0.1, y: 0.2, w: 0.1, h: 0.2 };
+const FACE_RIGHT: RecapFaceBox = { x: 0.8, y: 0.2, w: 0.1, h: 0.2 };
+const faced = (face: RecapFaceBox | null, size: { w: number | null; h: number | null } = { w: 2000, h: 1000 }) =>
+    withSentence({}, { ...size, face, is_her: face ? true : null });
+const layoutLogs = () => vi.mocked(clientLog).mock.calls
+    .filter(([e, f]) => e === 'recap_play' && (f as { phase: string }).phase === 'layout').map(([, f]) => f);
+
+describe('Sentence: the side away from her face (spec §7.11, Ref §B.11 flip)', () => {
+    it('her face on the left: the text stays right and her face is aimed at a third', () => {
+        const recap = faced(FACE_LEFT);
+        renderSentence(recap);
+        expect(screen.getByTestId('sentence-hero')).toHaveAttribute('data-side', 'right');
+        expect(screen.getByTestId('her-vertical')).toHaveClass('right-[84px]');
+        expect(screen.getByTestId('stage-photo').style.objectPosition)
+            .toBe(objectPosition(slideOf(recap, 'sentence').photo, 1280, 800, 0.34, 0.42));
+        expect(layoutLogs()).toEqual([{ phase: 'layout', key: 'sentence', reason: 'text_right' }]);
+    });
+
+    it('her face on the right: text, both scrims and the name move left, her face is aimed at two thirds', () => {
+        const recap = faced(FACE_RIGHT);
+        renderSentence(recap);
+        expect(screen.getByTestId('sentence-hero')).toHaveAttribute('data-side', 'left');
+        const text = screen.getByTestId('her-vertical');
+        expect(text).toHaveClass('left-[84px]', 'top-[84px]', 'max-h-[650px]');
+        expect(text).not.toHaveClass('right-[84px]');
+        expect(screen.getByTestId('sentence-scrim-column')).toHaveClass('left-0', '-scale-x-100');
+        expect(screen.getByTestId('sentence-scrim-column')).not.toHaveClass('right-0');
+        expect(screen.getByTestId('sentence-scrim-corner')).toHaveClass('inset-0', 'bg-recap-scrim-corner', '-scale-x-100');
+        expect(screen.getByTestId('sentence-meta-box')).toHaveClass('right-[56px]', 'text-right');
+        expect(screen.getByTestId('sentence-starred')).toHaveClass('justify-end');
+        expect(screen.getByTestId('stage-photo').style.objectPosition)
+            .toBe(objectPosition(slideOf(recap, 'sentence').photo, 1280, 800, 0.66, 0.42));
+        expect(layoutLogs()).toEqual([{ phase: 'layout', key: 'sentence', reason: 'text_left' }]);
+    });
+
+    it('the mirrored column scrim keeps its width and curve (only its box is mirrored)', () => {
+        const recap = faced(FACE_RIGHT);
+        renderSentence(recap);
+        const { lines, size } = vsplit(slideOf(recap, 'sentence').sentence.text, 'ゆき');
+        const { width } = sentenceBlock(lines, size, 'ゆき');
+        const scrim = screen.getByTestId('sentence-scrim-column');
+        expect(scrim.style.width).toBe(`${Math.ceil(width + 84 + SENTENCE_SCRIM.columnFeather)}px`);
+        expect(scrim.style.backgroundImage).toBe(sentenceColumnScrim(width + 84));
+    });
+
+    it('a portrait hero never flips; no face or no size keeps R2\'s layout; each is logged by code', () => {
+        for (const [recap, fallback] of [
+            [faced(FACE_RIGHT, { w: 1000, h: 2000 }), 'portrait'],
+            [faced(null), 'no_face'],
+            [faced(FACE_RIGHT, { w: null, h: null }), 'no_size'],
+        ] as const) {
+            vi.mocked(clientLog).mockClear();
+            const { unmount } = renderSentence(recap);
+            expect(screen.getByTestId('sentence-hero')).toHaveAttribute('data-side', 'right');
+            expect(screen.getByTestId('her-vertical')).toHaveClass('right-[84px]');
+            expect(screen.getByTestId('sentence-scrim-column')).not.toHaveClass('-scale-x-100');
+            expect(layoutLogs()).toEqual([{ phase: 'layout', key: 'sentence', reason: 'text_right', fallback }]);
+            unmount();
+        }
+    });
+
+    it('logs the side once per visit, even in StrictMode', () => {
+        render(<StrictMode><Sentence data={slideOf(faced(FACE_RIGHT), 'sentence')} recap={faced(FACE_RIGHT)} nickname="ゆき" serviceId="hinatazaka46" reducedMotion={false} paused={false} still={false} /></StrictMode>);
+        expect(layoutLogs()).toHaveLength(1);
+    });
+
+    it('every fixture case draws the side the rule gives', () => {
+        for (const name of RECAP_CASES as RecapCaseName[]) {
+            const recap = recapCase(name);
+            if (!recap.slides.some((s) => s.key === 'sentence')) continue;
+            const { unmount } = renderSentence(recap);
+            expect(screen.getByTestId('sentence-hero'), name).toHaveAttribute('data-side', sentenceLayout(slideOf(recap, 'sentence').photo).side);
+            unmount();
+        }
+    });
+
+    it('every gallery sentence keeps its text inside the rule\'s zone on either side (the promise the rule made)', () => {
+        // Text right: from 1280 − 84 − width to 1196; text left: from 84 to 84 + width (the mirror).
+        const names = Object.keys(GALLERY_VARIANTS).filter((n) => n.startsWith('v-sentence-')) as (keyof typeof GALLERY_VARIANTS)[];
+        expect(names.length).toBeGreaterThan(20);
+        for (const name of names) {
+            const data = slideOf(GALLERY_VARIANTS[name](), 'sentence');
+            // Each as the gallery draws it, with its own nickname (the Latin one is the widest).
+            const nick = galleryNickname(name, 'ゆき');
+            const { lines, size } = vsplit(data.sentence.text, nick);
+            const { width } = sentenceBlock(lines, size, nick);
+            const [r0, r1] = TEXT_SIDES.right.zone.map((z) => z * 1280);
+            const [l0, l1] = TEXT_SIDES.left.zone.map((z) => z * 1280);
+            expect({ name, inRight: 1280 - 84 - width >= r0 && 1280 - 84 <= r1 }).toEqual({ name, inRight: true });
+            expect({ name, inLeft: 84 >= l0 && 84 + width <= l1 }).toEqual({ name, inLeft: true });
+        }
     });
 });

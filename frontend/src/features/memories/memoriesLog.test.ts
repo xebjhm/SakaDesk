@@ -7,7 +7,7 @@ import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
     RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_HOLD_REASONS,
-    RECAP_COVER_VIDEO_REASONS, RECAP_OPENING_PHASES, logMemoriesPage,
+    RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
@@ -50,8 +50,10 @@ function emitted(): Record<string, string[]> {
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
         'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
-        // The reasons kept as `as const` lists (the hold and the cover clip); other recap_play reasons are free codes.
-        'recap_play.reason': [...RECAP_HOLD_REASONS, ...RECAP_COVER_VIDEO_REASONS],
+        // The reasons kept as `as const` lists (the hold, the cover clip, the sentence's side); other recap_play reasons are free codes.
+        'recap_play.reason': [...RECAP_HOLD_REASONS, ...RECAP_COVER_VIDEO_REASONS, ...RECAP_LAYOUT_REASONS],
+        // Why the side rule did not decide (`layout`); the other recap_play fallbacks are free codes.
+        'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
@@ -78,6 +80,13 @@ describe('memoriesLog codes', () => {
         expect(RECAP_PLAY_PHASES).toContain('cover_video');
         expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play']);
         for (const reason of RECAP_COVER_VIDEO_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names the closing sentence\'s side and why the rule did not decide by codes (phase layout)', () => {
+        expect(RECAP_PLAY_PHASES).toContain('layout');
+        expect([...RECAP_LAYOUT_REASONS]).toEqual(['text_right', 'text_left']);
+        expect([...RECAP_LAYOUT_FALLBACKS]).toEqual(['no_face', 'no_size', 'portrait']);
+        for (const code of [...RECAP_LAYOUT_REASONS, ...RECAP_LAYOUT_FALLBACKS]) expect(CODE.test(code)).toBe(true);
     });
 
     it('only emits values the backend code pattern accepts', () => {

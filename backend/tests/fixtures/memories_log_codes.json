@@ -285,7 +285,8 @@
     "voice_end",
     "photo_error",
     "data_fallback",
-    "cover_video"
+    "cover_video",
+    "layout"
   ],
   "recap_play.reason": [
     "media",
@@ -297,7 +298,14 @@
     "reduced_motion",
     "still",
     "user_pause",
-    "user_play"
+    "user_play",
+    "text_right",
+    "text_left"
+  ],
+  "recap_play.fallback": [
+    "no_face",
+    "no_size",
+    "portrait"
   ],
   "recap_poster.phase": [
     "open",
