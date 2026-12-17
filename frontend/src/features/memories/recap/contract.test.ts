@@ -11,7 +11,10 @@
  * keys with the listed types and nullness. Mode- and kind-specific fields are unions in the
  * types, so each variant has its own exact shape here.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { createElement } from 'react';
+import { cleanup, render } from '@testing-library/react';
+import i18n from '../../../i18n';
 import fixture from './__fixtures__/contract/recap_v7.json';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
@@ -19,8 +22,12 @@ import type {
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
 import { hasRecap } from './api';
-import { SLIDE_KEYS } from './slideRegistry';
+import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs } from './slideRegistry';
+import { RecapStage } from './RecapStage';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
+
+// The slides leave breadcrumbs; none may reach the network from a test.
+vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
 type Check = (value: unknown, path: string, errors: string[]) => void;
 /** One check per key of `T`. */
@@ -299,5 +306,50 @@ describe('backend recap payloads (v7) match the frontend types', () => {
             expect(r.slides.length > 0, name).toBe(hasRecap(r));
             if (r.slides.length === 0) expect(r.poster, name).toBeNull();
         }
+    });
+});
+
+describe('the slide registry', () => {
+    it('registers every slide key, and only those', () => {
+        expect(Object.keys(SLIDE_REGISTRY).sort()).toEqual([...SLIDE_KEYS].sort());
+        for (const key of SLIDE_KEYS) expect(SLIDE_REGISTRY[key]?.component, key).toBeTruthy();
+    });
+
+    it('has one gate, the cover, played first', () => {
+        expect(SLIDE_KEYS.filter((key) => SLIDE_REGISTRY[key]?.gate)).toEqual(['cover']);
+        expect(SLIDE_KEYS[0]).toBe('cover');
+    });
+});
+
+describe('every fixture case renders every one of its slides', () => {
+    beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
+    afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+    const shown = typed.flatMap(([name, r]) => r.slides.map((s) => [name, s.key] as const));
+
+    it('the fixture has slides to render', () => {
+        expect(shown.length).toBeGreaterThan(SLIDE_KEYS.length);
+    });
+
+    // Through RecapStage at scale 1 (jsdom has no ResizeObserver), with the props the player hands each kind of slide.
+    it.each(shown)('%s: %s, without a console error or warning', (name, key) => {
+        const errors = vi.spyOn(console, 'error');
+        const warnings = vi.spyOn(console, 'warn');
+        const recap = typed.find(([n]) => n === name)![1];
+        const slide = recap.slides.find((s) => s.key === key)!;
+        const entry = entryOf(slide, SLIDE_REGISTRY)!;
+        const callbacks = entry.gate
+            ? { onStart: () => {}, showMs: showDurationMs(recap.slides, SLIDE_REGISTRY) }
+            : { onHoldForMedia: () => {}, onMediaEnd: () => {} };
+        const { container } = render(createElement(RecapStage, {
+            slideKey: key, paused: false, reducedMotion: false,
+            children: createElement(entry.component, {
+                data: slide.data, recap, nickname: 'ゆき', serviceId: 'hinatazaka46',
+                reducedMotion: false, paused: false, still: false, ...callbacks,
+            }),
+        }));
+        expect(container.querySelector(`[data-slide-key="${key}"]`)).not.toBeNull();
+        expect(errors).not.toHaveBeenCalled();
+        expect(warnings).not.toHaveBeenCalled();
     });
 });

@@ -1326,7 +1326,6 @@
     "youFallback": "you",
     "common": {
       "monthDay": "{{date, datetime}}",
-      "duration": "{{m}} min {{ss}} sec",
       "hour": {
         "midnight": "{{h}} midnight",
         "lateNight": "{{h}} a.m.",

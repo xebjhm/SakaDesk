@@ -382,10 +382,13 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
 - **Faces:** `font-sans` (default, body and UI) and `font-display` (serif, for
   brand-moment headings only: landing hero, empty-state titles, about,
   celebration numbers, year-recap slide titles).
-  The year recap (`features/memories/recap/slides/common.tsx`) has three type roles: the slide
-  title (`Headline`: `font-display text-heading font-semibold`, UI language, never `lang="ja"`),
-  her words (serif, marked `lang="ja"`) and the app's narration
-  (`Narration` in `features/memories/shared/typeRoles.tsx`: `font-sans text-small`, so it never reads as her words). The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) plays through the same story player with the same roles: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
+  The year recap's slides keep three type roles apart, all from the slide kit
+  (`features/memories/recap/slides/kit/`, see "Recap stage"): the slide title (`SlideTitle` in
+  `kit/chrome.tsx`: serif display semibold on the stage ladder, UI language, never `lang="ja"`),
+  her words (`HerText` / `HerVertical` in `kit/HerText.tsx`: the reading serif, always
+  `lang="ja"`) and the app's narration (`Eyebrow` and `Stamp` in the sans, `SlideSub` in the
+  display serif at 18 in `text-secondary`, all in the UI language and never marked Japanese, so
+  none reads as her words). The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) keeps the older roles of `recap/slides/common.tsx` (`Headline`: `font-display text-heading font-semibold`; `Narration` in `features/memories/shared/typeRoles.tsx`: `font-sans text-small`) and plays through the same story player: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
   only; post bodies stay in the sans.
 - **Per UI language** (`design/fonts.ts`, `fontStacks`): the UI language picks
   the glyph set. Every face is self-hosted from the `@fontsource-variable/*`
@@ -1301,6 +1304,17 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
   `leading-stage-vertical` and `tracking-stage-vertical`); `StagePhoto` (`object-cover` at the focus of `objectPosition`, a
   paper card with `ImageOff` when the photo is missing or fails). Fitted text picks a ladder
   step: `vsplit` 46 / 42 / 38 / 34 / 30 / 25, `fitLetter` 16 / 15 / 14 / 13.
+- **Slides** (`recap/slideRegistry.ts`, `SLIDE_KEYS` in play order; each in `recap/slides/`).
+  `cover` (`Cover.tsx`, paper; the gate: no timer, bar, zones or Pause; its hint estimates the
+  show from the registry's durations), `first_words` (`FirstWords.tsx`, warm), `her_day`
+  (`HerDay.tsx`, day), `year_map` (`YearMap.tsx`, warm), `months` (`Months.tsx`, paper; 1.5 s a
+  month, then a 2 s grid, `kit/monthsClock.ts`), `you` (`You.tsx`, you), `reminders`
+  (`Reminders.tsx`, warm), `for_you` (`ForYou.tsx`, warm), `voice` (`Voice.tsx`, night, dark;
+  holds for the call it plays), `letter` (`Letter.tsx`, letter; 14 s for a letter, 8 s for notes,
+  holds while a reader scrolls), `stars` (`Stars.tsx`, warm) and `sentence` (`Sentence.tsx`,
+  black, dark). Every other slide shows 8 s (`DEFAULT_SLIDE_MS`). A slide draws only what its
+  data serves; what it cannot draw as served it draws plain and logs once per visit
+  (`data_fallback`, `kit/useDataFallbacks.ts` or the slide's own effect).
 - **Gallery** (dev only). `?view=design` holds an index (`#recap-gallery`): a row per
   contract-fixture case with a link per registered slide; it draws no stage.
   `&recap=<case>` draws that case's registered slides in play order, each labelled, photos drawn

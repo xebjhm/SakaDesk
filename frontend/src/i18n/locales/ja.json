@@ -1294,7 +1294,6 @@
     "youFallback": "あなた",
     "common": {
       "monthDay": "{{month}}月{{day}}日",
-      "duration": "{{m}}分{{ss}}秒",
       "hour": {
         "midnight": "夜中の{{h}}時",
         "lateNight": "深夜{{h}}時",

@@ -5,7 +5,7 @@
  * payload's dates are JST calendar dates (`YYYY-MM-DD`), shown as they are, never shifted.
  */
 import type { TFunction } from 'i18next';
-import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
+import { isNicknamePlaceholder } from '../../messages/utils/nickname';
 import type {
     FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapAskTopic, RecapCareTopic, RecapMessageType, RecapPeriod, RecapPhase,
     RecapPhoto, RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
@@ -16,11 +16,6 @@ import { dlen } from './slides/kit/text';
 export interface CopyLine {
     key: string;
     params?: Record<string, string | number>;
-}
-
-/** Her raw text with the nickname placeholder (`%%%` / `％％％`) replaced. */
-export function withNickname(text: string, nickname: string): string {
-    return replaceNickname(text, nickname);
 }
 
 /** A count grouped in the UI language ("1,240"). */
@@ -63,12 +58,6 @@ export function clockOfMinutes(min: number): string {
 export function clockOfTime(hhmm: string): string {
     const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
     return m ? `${Number(m[1])}:${m[2]}` : hhmm;
-}
-
-/** Seconds as minutes and zero-padded seconds (zh-TW `2 分 05 秒`; `recap.common.duration`). */
-export function durationOfSeconds(seconds: number, t: TFunction): string {
-    const whole = Math.floor(seconds);
-    return t('recap.common.duration', { m: Math.floor(whole / 60), ss: pad2(whole % 60) });
 }
 
 /**
@@ -191,7 +180,7 @@ export function bubbleSize(text: string, nickname: string): BubbleSize {
 export const HER_GREETINGS = { ohayo: 'おはよう', oyasumi: 'おやすみ', mataAshita: 'また明日' } as const;
 
 /** Minutes between her median first and last message from which her day is told as a range. */
-export const RANGE_MIN_MINUTES = 90;
+const RANGE_MIN_MINUTES = 90;
 
 /** The her_day title: the peak hour, named for its part of the day. */
 export function herDayTitleCopy(data: HerDayData, t: TFunction): CopyLine {
@@ -359,7 +348,7 @@ export function monthsSummaryCopy(data: MonthsData, year: number, lang: string):
 // you (Ref §B.5)
 
 /** The big call's ladder steps, largest first; the last is its floor. */
-export const YOU_CALL_SIZES = [72, 60, 46, 42, 38] as const;
+const YOU_CALL_SIZES = [72, 60, 46, 42, 38] as const;
 export type YouCallSize = (typeof YOU_CALL_SIZES)[number];
 /** The width the big call is fitted to, in design px (Ref §B.5: `430 / bigLen`). */
 const CALL_FIT_WIDTH = 430;
@@ -487,7 +476,7 @@ export function youAskPills(data: YouData): { pills: { key: RecapAskTopic; n: nu
 }
 
 /** At most this many bubbles beside the title (spec §7.5). */
-export const YOU_MAX_BUBBLES = 6;
+const YOU_MAX_BUBBLES = 6;
 
 /** One bubble as drawn: a served bubble, or the name-only example (`only`, the dashed one). */
 export interface YouBubbleItem {
@@ -584,7 +573,7 @@ export function youBubbleFit(texts: readonly string[], nickname: string): YouBub
 /** The reminder topics this app can name (Ref §D.3). */
 export const CARE_TOPICS: readonly RecapCareTopic[] = ['umbrella', 'water', 'warm', 'monday', 'easy', 'sleep', 'health', 'side'];
 /** The most cards the payload carries (spec §7.6: the top four topics). */
-export const MAX_REMINDER_CARDS = 4;
+const MAX_REMINDER_CARDS = 4;
 
 /**
  * The cards to draw, in served order: unnamed topics left out, a repeated topic kept only the
@@ -698,18 +687,18 @@ export function starTiles(data: StarsData): { tiles: StarTile[]; fallback: strin
 }
 
 /** The total's steps on the ladder, largest first (60 is the floor). */
-export const STARS_TOTAL_SIZES = [170, 132, 84, 72, 60] as const;
+const STARS_TOTAL_SIZES = [170, 132, 84, 72, 60] as const;
 export type StarsTotalSize = (typeof STARS_TOTAL_SIZES)[number];
 /** The left column the numeral and its ★ share (Ref §B.10 `.l`). */
 export const STARS_TOTAL_COLUMN = 420;
 /** The ★ after the numeral (64 px) and the gap before it (12 px). */
-export const STARS_TOTAL_MARK = 64 + 12;
+const STARS_TOTAL_MARK = 64 + 12;
 /**
  * Widths in ems of the serif light numeral, a little over the drawn glyphs (a digit is about .5 em,
  * a group separator about .25 em), so a total at a boundary keeps a margin from the tiles.
  */
-export const TOTAL_DIGIT_EM = 0.55;
-export const TOTAL_SEPARATOR_EM = 0.3;
+const TOTAL_DIGIT_EM = 0.55;
+const TOTAL_SEPARATOR_EM = 0.3;
 
 /** How wide the total `shown` (already grouped for the UI language) and its ★ are at `size`. */
 export function starsTotalWidth(shown: string, size: number): number {
@@ -726,14 +715,14 @@ export function starsTotalSize(shown: string): StarsTotalSize {
 }
 
 /** Her ★ line's steps on the stage ladder, largest first; 15 is the floor (and today's size). */
-export const STAR_TEXT_SIZES = [22, 18, 16, 15] as const;
+const STAR_TEXT_SIZES = [22, 18, 16, 15] as const;
 export type StarTextSize = (typeof STAR_TEXT_SIZES)[number];
 /** The text tile's column: 224 px less its 16 px sides. */
-export const STAR_TEXT_COLUMN = 224 - 2 * 16;
+const STAR_TEXT_COLUMN = 224 - 2 * 16;
 /** The text's height room in the shorter (row) tile: 280 px less its 32 px top and 16 px bottom. */
 export const STAR_TEXT_ROOM = 280 - 32 - 16;
 /** The tile's line height (`leading-relaxed`). */
-export const STAR_TEXT_LEADING = 1.625;
+const STAR_TEXT_LEADING = 1.625;
 
 /** Columns (ems, as `dlen` counts) a line of the tile holds at `size`, one short for emoji and kinsoku. */
 export function starTextColumns(size: number): number {
@@ -885,8 +874,8 @@ export type VoiceMinutesSize = (typeof VOICE_MINUTES_SIZES)[number];
 /** The left column the numeral and its unit share (Ref §B.8 `.l`). */
 export const VOICE_MINUTES_COLUMN = 520;
 /** The unit's size (Ref §B.8 `small`, 30) and the gap before it (a space at 30 and 4 px). */
-export const VOICE_UNIT_SIZE = 30;
-export const VOICE_UNIT_GAP = 14;
+const VOICE_UNIT_SIZE = 30;
+const VOICE_UNIT_GAP = 14;
 
 /** How wide the grouped minutes `shown` at `size`, the gap and the `unit` at 30 are. */
 export function voiceMinutesWidth(shown: string, unit: string, size: number): number {
