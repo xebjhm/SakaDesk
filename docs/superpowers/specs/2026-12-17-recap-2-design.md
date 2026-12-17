@@ -285,6 +285,8 @@ Photo    = { message_id, member_path, media_url, date, w, h, face: {x, y, w, h} 
 Sentence = { text, date, message_id, member_path, favorited }
 ```
 
+A Photo's `w` / `h` are `null` when the image file could not be read.
+
 `slides[].data` per key (her text always carries the `%%%` placeholder):
 
 - `cover`: `{ photo, video: {media_url, start, end, focus: {x, y}} | null, film: [{month, photo}] }`
