@@ -25,7 +25,7 @@ Key = tuple[str, int]  # (member_dir, message id)
 
 SENTENCE_PICKS = 8
 NOTE_PICKS = 12
-MONTH_PICKS = 4
+MONTH_PICKS = 8  # candidates a month; the slide keeps the first short, unshown one
 PHRASE_WALK = 80
 PHRASE_ELIGIBLE = 14
 PHRASE_MIN_COUNT = 5
@@ -137,7 +137,7 @@ class YearText:
         default_factory=list
     )  # eligible, most said first
     day_best: dict[date, Line] = field(default_factory=dict)
-    month_lines: dict[int, list[Line]] = field(default_factory=dict)  # <= 4 a month
+    month_lines: dict[int, list[Line]] = field(default_factory=dict)  # <= 8 a month
     notes: list[Line] = field(default_factory=list)  # <= 12 short lines to the fan
     letter: Letter | None = None
     name_forms: Counter[str] = field(default_factory=Counter)
@@ -501,11 +501,12 @@ def _day_best(yt: YearText) -> dict[date, Line]:
 
 
 def _month_lines(yt: YearText) -> dict[int, list[Line]]:
-    """Up to four lines a month, ranked by score +1.5 for ``you``, +1 for ``nick``.
+    """Up to eight lines a month, ranked by score +1.5 for ``you``, +1 for ``nick``.
 
     Candidates must not be habits and have a key of 8–34 characters; per month
     they are sorted by rank descending, then date; similar keys are skipped.
-    The stored ``Line.score`` is the rank score.
+    The stored ``Line.score`` is the rank score. Eight, not one: the slide
+    takes the first of at most 30 columns that no earlier slide shows (§7.4).
     """
     by_month: defaultdict[int, list[Line]] = defaultdict(list)
     for c in yt.candidates:

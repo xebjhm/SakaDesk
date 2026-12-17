@@ -193,12 +193,12 @@ def test_day_best_and_month_lines() -> None:
     assert [ln.key[1] for ln in yt.month_lines[3]] == [4]
 
 
-def test_day_best_needs_four_and_month_lines_cap_at_four() -> None:
-    msgs = [tm(i, "2026-05-01", s) for i, s in enumerate(TO_YOU[:6])]
+def test_day_best_needs_four_and_month_lines_cap_at_eight() -> None:
+    msgs = [tm(i, "2026-05-01", s) for i, s in enumerate(TO_YOU[:10])]
     msgs.append(tm(50, "2026-05-02", "みんなありがとうございます"))  # 1.5 + 1
     yt = rt.analyse_year(msgs)
     assert date(2026, 5, 2) not in yt.day_best
-    assert len(yt.month_lines[5]) == 4
+    assert len(yt.month_lines[5]) == 8
 
 
 def test_month_lines_skip_similar_lines() -> None:

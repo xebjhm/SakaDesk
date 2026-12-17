@@ -104,7 +104,7 @@ Hard rejects: fan-question lines (`✉ 📩 💌 Q`), URLs, the room-entry syste
 - **The sentence** (§7.11): candidates sorted by score (ties: nickname-tagged first, then longer), `sig < 3`, key length 10–64, no two with bigram Jaccard > 0.5; the top 8 are kept as alternatives.
 - **Signature phrases** (§7.2): keys said ≥ 5 times, key length 3–22, at least three kana / kanji besides the name, no promo, hashtags or formal closers.
 - **Per-day best line** (map pins): best candidate of each day with score ≥ 4 and key length 6–34.
-- **Per-month lines** (§7.4): candidates with `sig < 3`, key length 8–34, score +1.5 if `you`, +1 if nickname; deduplicated; four per month.
+- **Per-month lines** (§7.4): candidates with `sig < 3`, key length 8–34, score +1.5 if `you`, +1 if nickname; deduplicated; eight per month (`MONTH_PICKS`), because the slide still filters them by width and by §5.4.
 - **Letter candidates** (§7.9), **asks** and **forms of "you"** (§7.5), and **reminders** (§7.6).
 
 ### 5.4 One line, one place
@@ -198,7 +198,7 @@ The first non-welcome text of the period, clipped to 84 chars / 4 lines. Heading
 - **Collective quiet day**: only members who miss ≤ 6 days in the period are considered. A message-less day counts for a member when her own next message, within two days, mentions a disaster word (地震, 台風, 豪雨, 被災…). The day is pinned when it counts for at least min(3, recap-eligible members of the service). Copy: "no messages that day; the next day the members' first words were asking if everyone was safe". (2026-07-29 in the owner's archive.)
 
 ### 7.4 `months`
-For each month in range: the month-best photo (§6.3) and the first per-month line (§5.3) of ≤ 30 display columns that §5.4 allows. A month with neither is skipped; a month with only one of them still shows.
+For each month in range: the month-best photo (§6.3) and the first of the month's eight candidate lines (§5.3) of ≤ 30 display columns that §5.4 allows. A month with neither is skipped; a month with only one of them still shows.
 
 ### 7.5 `you`
 - **Nickname member** — she uses `%%%` ≥ 30 times, or ≥ 5 times and in ≥ 60 % of her sentences to the fan: the headline is her most common form of the name (with ねぇ / さん / ちゃん… as she writes it) and its count as a sentence.

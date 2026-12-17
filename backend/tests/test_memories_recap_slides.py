@@ -2010,3 +2010,28 @@ def test_the_name_only_example_is_not_one_shown_already() -> None:
     out = rs.slide_you(inputs(yt=yt), both)
     assert out is not None
     assert out["only_name"] == {"n": 2, "text": None, "date": None}
+
+
+def test_a_month_whose_first_four_lines_are_shown_keeps_its_fifth() -> None:
+    from backend.services.memories import recap_text as rt
+    from backend.tests.test_memories_recap_text import TO_YOU, tm
+
+    msgs = [tm(i, "2026-05-01", t) for i, t in enumerate(TO_YOU[:6])]
+    msgs += [
+        tm(100 + m, f"2026-{m:02d}-02", t)
+        for m, t in zip((3, 4, 6), TO_YOU[8:11], strict=True)
+    ]
+    yt = rt.analyse_year(msgs)
+    yt.month_lines = {  # into this module's room
+        m: [replace(ln, key=(MEMBER, ln.key[1])) for ln in lines]
+        for m, lines in yt.month_lines.items()
+    }
+    assert len(yt.month_lines[5]) >= 5
+    reserved = rs.Reserved()
+    for ln in yt.month_lines[5][:4]:
+        reserved.take(ln.text)  # shown by earlier slides
+    out = rs.slide_months(inputs(yt=yt), {}, reserved)
+    assert out is not None
+    may = next(c for c in out["cells"] if c["month"] == 5)
+    assert may["line"] is not None
+    assert may["line"]["text"] == yt.month_lines[5][4].text
