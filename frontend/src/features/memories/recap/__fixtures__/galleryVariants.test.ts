@@ -370,6 +370,11 @@ describe('gallery variants', () => {
             expect(fitLetter(`${text}🌸`, NICK), name).toEqual({ columns: nextColumns, size: nextSize });
         }
         expect(fitLetter(data('v-letter-scroll').text, NICK)).toEqual({ columns: 'scroll', size: 14 });
+        // The column-break case: two columns at 15 with served lines longer than one visual line
+        // (24 characters a line at 15 in a 360 px column), the line that straddled the break.
+        const broken = data('v-letter-column-break').text;
+        expect(fitLetter(broken, NICK)).toEqual({ columns: 2, size: 15 });
+        expect(broken.split('\n').some((line) => line.startsWith('来月はね') && dlen(line, NICK) > 24)).toBe(true);
         expect(fitLetter(data('v-letter-fullest').text, NICK)).toEqual({ columns: 2, size: 13 });
         for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-letter-') && !n.startsWith('v-letter-notes'))) {
             const d = data(name);
@@ -389,6 +394,7 @@ describe('gallery variants', () => {
         expect(a[1]).toBe(b[0]);
         expect(dlen(marked('v-letter-mark-wrapping')[0], NICK)).toBeGreaterThan(31);
         expect(marked('v-letter-mark-nickname')[0]).toContain('%%%');
+        expect(marked('v-letter-mark-two-lines')[0].split('\n')).toHaveLength(2);
         const astral = data('v-letter-mark-astral');
         expect(astral.text.slice(0, astral.highlights[0][0])).toMatch(/[\u{10000}-\u{10FFFF}]/u);
         expect(marked('v-letter-mark-astral')[0]).toMatch(/^春に不安で/);

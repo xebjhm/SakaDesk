@@ -455,6 +455,67 @@ describe('RecapPlayer: stepping', () => {
         expect(current()).toBe('her_day');
     });
 
+    describe('a reader who scrolls the letter is not interrupted', () => {
+        const longLetter = () => {
+            const r = recapOf(['first_words', 'letter', 'her_day']);
+            const letter = r.slides[1].data as Extract<LetterData, { mode: 'letter' }>;
+            r.slides[1].data = { ...letter, text: 'あ'.repeat(1400), highlights: [] };
+            return r;
+        };
+        const region = () => screen.getByRole('region', { name: '手紙（スクロールできます）' });
+
+        it('nothing holds without a scroll: focus and hover alone leave the 14 s', () => {
+            vi.useFakeTimers();
+            render(player({ recap: longLetter(), registry: { ...FAKE, letter: SLIDE_REGISTRY.letter } }));
+            right();
+            act(() => { region().focus(); });
+            fireEvent.mouseEnter(region());
+            tick(14000);
+            expect(current()).toBe('her_day');
+            expect(playLogs()).not.toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold' })]);
+        });
+
+        it('a scroll holds the slide past its 14 s until the reader steps on (→, ←, the step zones)', () => {
+            vi.useFakeTimers();
+            render(player({ recap: longLetter(), registry: { ...FAKE, letter: SLIDE_REGISTRY.letter } }));
+            right();
+            tick(5000);
+            fireEvent.scroll(region());
+            expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'media_hold', key: 'letter' })]);
+            tick(60000);
+            expect(current()).toBe('letter');
+            right();
+            expect(current()).toBe('her_day');
+            // Back to it: a new visit, which counts again until the next scroll.
+            fireEvent.keyDown(window, { key: 'ArrowLeft' });
+            expect(current()).toBe('letter');
+            fireEvent.scroll(region());
+            tick(60000);
+            expect(current()).toBe('letter');
+            fireEvent.click(screen.getByRole('button', { name: '前へ' }));
+            expect(current()).toBe('first_words');
+            right();
+            fireEvent.scroll(region());
+            fireEvent.click(screen.getByRole('button', { name: '次へ' }));
+            expect(current()).toBe('her_day');
+        });
+
+        it('a visit begun by a paused step (`still`) holds on a scroll like any other once resumed', () => {
+            vi.useFakeTimers();
+            render(player({ recap: longLetter(), registry: { ...FAKE, letter: SLIDE_REGISTRY.letter } }));
+            // Paused on the first slide, then a manual step: the letter is reached `still`.
+            fireEvent.keyDown(window, { key: ' ' });
+            right();
+            expect(current()).toBe('letter');
+            expect(screen.getByTestId('slide-letter')).toHaveAttribute('data-still', 'true');
+            fireEvent.keyDown(window, { key: ' ' });
+            expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'false');
+            fireEvent.scroll(region());
+            tick(60000);
+            expect(current()).toBe('letter');
+        });
+    });
+
     it('Space on the cover\'s focused ▶ is left to the button (it starts once, natively)', () => {
         render(player());
         const start = screen.getByRole('button', { name: 'start' });

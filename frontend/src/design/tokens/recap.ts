@@ -55,6 +55,11 @@ export const recap = {
         cellLine: CELL_LINE,
         /** The letter sheet's ink: a warm near-black that sits on the tan paper. */
         letterInk: '#33302b',
+        /**
+         * The eyebrow on the letter's paper (both modes): a sepia, as the reference asks, dark
+         * enough for 4.84 : 1 on the paper's darkest tone (#ead9bf); the reference's #8a6a3c is 3.6 : 1.
+         */
+        letterSepia: '#735730',
         onDarkFaint: onDark(0.12),
         onDarkSoft: onDark(0.28),
         onDarkMid: onDark(0.55),

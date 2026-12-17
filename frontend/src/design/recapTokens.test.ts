@@ -52,6 +52,7 @@ describe('recap stage static variables', () => {
         ['--ds-recap-highlight', '#ffe08a'],
         ['--ds-recap-cell-line', '#c9d3e4'],
         ['--ds-recap-letter-ink', '#33302b'],
+        ['--ds-recap-letter-sepia', '#735730'],
         ['--ds-recap-on-dark-faint', 'rgba(255, 255, 255, 0.12)'],
         ['--ds-recap-on-dark-soft', 'rgba(255, 255, 255, 0.28)'],
         ['--ds-recap-on-dark-mid', 'rgba(255, 255, 255, 0.55)'],
@@ -178,6 +179,7 @@ describe('recap stage utilities (tailwind.config.js)', () => {
         ['backgroundColor', 'recap-cell-line', '--ds-recap-cell-line'],
         ['borderColor', 'recap-cell-line', '--ds-recap-cell-line'],
         ['textColor', 'recap-letter-ink', '--ds-recap-letter-ink'],
+        ['textColor', 'recap-letter-sepia', '--ds-recap-letter-sepia'],
         ['backgroundColor', 'recap-on-dark-faint', '--ds-recap-on-dark-faint'],
         ['backgroundColor', 'recap-on-dark-soft', '--ds-recap-on-dark-soft'],
         ['backgroundColor', 'recap-on-dark-mid', '--ds-recap-on-dark-mid'],
@@ -246,6 +248,8 @@ describe('recap stage utilities in cn()', () => {
         expect(cn('text-stage-30', 'text-primary')).toBe('text-stage-30 text-primary');
         expect(cn('text-accent-strong', 'text-stage-30')).toBe('text-accent-strong text-stage-30');
         expect(cn('text-stage-30', 'text-recap-highlight')).toBe('text-stage-30 text-recap-highlight');
+        // The eyebrow on the letter's paper: the sepia replaces the accent, the size stays.
+        expect(cn('text-stage-13 text-accent-strong', 'text-recap-letter-sepia')).toBe('text-stage-13 text-recap-letter-sepia');
     });
 
     it('lets one ladder step replace another and an app text role', () => {
@@ -286,7 +290,7 @@ describe('recap stage documentation', () => {
         'text-stage-11', 'text-stage-170', 'tracking-stage-eyebrow', 'tracking-stage-meta', 'tracking-stage-tight',
         'tracking-stage-vertical', 'leading-stage-vertical', '--ds-recap-leading-vertical',
         'bg-recap-tint', 'from-recap-tint', 'bg-recap-heat-1', 'border-recap-heat-2', 'recap-black', 'recap-highlight',
-        'recap-cell-line', 'recap-letter-ink', 'recap-on-dark-faint', 'bg-recap-ink-faint', 'text-recap-ink-mid',
+        'recap-cell-line', 'recap-letter-ink', 'text-recap-letter-sepia', 'recap-on-dark-faint', 'bg-recap-ink-faint', 'text-recap-ink-mid',
         'border-recap-on-dark', '--ds-recap-shadow-ask', 'var(--ds-recap-heat-3)', 'bg-recap-warm', 'bg-recap-you', 'bg-recap-day',
         'bg-recap-night', 'bg-recap-letter', 'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top',
         'bg-recap-hatch', 'bg-recap-mark', 'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar',
