@@ -19,6 +19,7 @@ you start the backend and read it in each terminal that needs it:
 ```bash
 cd /path/to/SakaDesk
 uv sync
+uv run python scripts/fetch_models.py   # face models for the recap (once; ~39 MB, verified)
 (umask 077 && uv run python -c "import secrets; print(secrets.token_urlsafe(32))" > .dev-api-token)
 
 # Backend
@@ -33,6 +34,10 @@ npm run dev
 # The app URL (open it in your browser)
 echo "http://127.0.0.1:5173/#t=$(cat .dev-api-token)"
 ```
+
+The face models are optional for development: without them the app runs and the
+recap's faces are `unavailable` (quality-only picks), and the face integration
+test is skipped.
 
 The dev server listens on 127.0.0.1 only and proxies `/api` to the backend.
 The page moves the token out of the address bar on load and keeps it for that
