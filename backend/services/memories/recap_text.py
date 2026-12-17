@@ -13,9 +13,10 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections import Counter, defaultdict
-from collections.abc import Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Literal
 
 from backend.services.memories import heart
 from backend.services.memories import recap_lexicon as rl
@@ -29,6 +30,7 @@ PHRASE_WALK = 80
 PHRASE_ELIGIBLE = 14
 PHRASE_MIN_COUNT = 5
 HABIT = 3  # a key said this often is a habit, never a pick
+ASK_EXAMPLES = 40  # examples kept per ask topic
 LETTER_MIN_CHARS = 150
 LETTER_MIN_HEART = 8.0
 ELIDED = "（中略）"
@@ -97,6 +99,27 @@ class OnlyName:
     text: str  # stripped, at most 24 characters
 
 
+@dataclass(frozen=True)
+class Address:
+    """How she addresses the fan (spec §7.5)."""
+
+    mode: Literal["nickname", "pronoun", "two", "shift"]
+    # nickname: her most common name form; pronoun: one form; two: the two
+    # most used, most used first; shift: (early, late).
+    forms: tuple[str, ...]
+    shift_month: int | None  # first month of the late form
+    counts: tuple[int, ...]  # occurrences of each form, same order
+
+
+@dataclass(frozen=True)
+class Reminder:
+    """A topic she keeps reminding the fan of, with her best line on it."""
+
+    topic: str
+    count: int
+    line: Line
+
+
 @dataclass
 class YearText:
     """Everything text-based the recap needs from one member-year."""
@@ -155,22 +178,32 @@ def analyse_year(
 ) -> YearText:
     """Read a member-year's messages once and return its ``YearText``.
 
-    A message whose text is blank is skipped; a Q&A post (``is_qa`` or
-    ``heart.is_qa_like``) is counted in ``qa_skipped`` and skipped whole.
-    ``special`` holds the JST dates whose sentences get the special-date bonus.
+    A message whose text is blank is skipped. The fan's name forms, the
+    pronouns, only-name messages and また明日 days are counted over every
+    other message, Q&A posts included; a Q&A post (``is_qa`` or
+    ``heart.is_qa_like``) is then counted in ``qa_skipped`` and skipped for
+    everything else. ``special`` holds the JST dates whose sentences get the
+    special-date bonus.
     """
     yt = YearText()
     st = _Pass()
+    mata_days: set[date] = set()
     for msg in messages:
         text = heart.normalise_newlines(msg.text)
         if not text.strip():
             continue
         yt.messages += 1
+        _count_address(yt, msg, text)
+        if rl.MATA_ASHITA.search(text):
+            mata_days.add(msg.jst_date)
         if msg.is_qa or heart.is_qa_like(text):
             yt.qa_skipped += 1
             continue
         kept = _read_message(yt, st, msg, text, msg.jst_date in special)
+        for sentence in kept:
+            _count_ask_and_care(yt, msg, sentence)
         _consider_letter(st, msg, text, kept)
+    yt.mata_ashita_days = len(mata_days)
     _phrases(yt, st)
     yt.sentences = _sentences(yt)
     yt.day_best = _day_best(yt)
@@ -507,3 +540,227 @@ def _notes(yt: YearText, pool: list[Line]) -> list[Line]:
         if len(out) >= NOTE_PICKS:
             break
     return out
+
+
+def _count_address(yt: YearText, msg: TextMessage, text: str) -> None:
+    """Count pronouns, name forms and only-name messages of one message.
+
+    Pronouns are counted outside quotes, 君 as きみ; ``pronoun_months`` counts
+    the message once per form. Name forms keep her prefix and suffix around
+    ``%%%``. A message whose habit key is empty once the name and filler are
+    removed is an only-name message.
+    """
+    norm = heart.nfkc(text)
+    forms: set[str] = set()
+    for m in rl.PRONOUN.finditer(rl.QUOTED.sub("", norm)):
+        form = m.group(0).replace("君", "きみ")
+        yt.pronouns[form] += 1
+        forms.add(form)
+    for form in forms:
+        yt.pronoun_months.setdefault(form, Counter())[msg.jst_date.month] += 1
+    if "%%%" not in norm:
+        return
+    for m in rl.NAME_FORM.finditer(norm):
+        yt.name_forms[(m.group(1) or "") + "%%%" + (m.group(2) or "")] += 1
+    rest = rl.ONLY_NAME_NICK.sub("", heart.sig_key(norm))
+    if not rl.ONLY_NAME_FILLER.sub("", rest):
+        yt.only_name.append(
+            OnlyName(
+                key=msg.key,
+                date=msg.jst_date,
+                hour=msg.hour,
+                minute=msg.minute,
+                text=text.strip()[:24],
+            )
+        )
+
+
+def _count_ask_and_care(yt: YearText, msg: TextMessage, s: _Sentence) -> None:
+    """Count one kept sentence as a question to the fan and as a reminder.
+
+    A question is tagged ``you`` and ``ask``; it goes to the first matching
+    ``ASK_TOPICS`` topic (example kept for keys of 6–26, 40 a topic). A
+    non-promo sentence counts for every matching ``CARE_TOPICS`` topic when it
+    is tagged ``you`` or phrased as a request; only ``you`` sentences with a
+    key of 8–34 become examples.
+    """
+    tags = s.base.tags
+    norm = heart.nfkc(s.text)
+    line = Line(
+        text=s.text.strip(),
+        date=msg.jst_date,
+        key=msg.key,
+        score=s.base.score,
+        tags=tags,
+        sig=s.sig,
+        favorited=msg.favorited,
+    )
+    you = "you" in tags
+    if you and "ask" in tags:
+        yt.ask_total += 1
+        for topic, pattern in rl.ASK_TOPICS.items():
+            if pattern.search(norm):
+                yt.ask_topics[topic] += 1
+                held = len(yt.ask_examples.get(topic, ()))
+                if 6 <= len(s.sig) <= 26 and held < ASK_EXAMPLES:
+                    yt.ask_examples.setdefault(topic, []).append(line)
+                break
+    if rl.PROMO.search(norm):
+        return
+    for topic, pattern in rl.CARE_TOPICS.items():
+        if pattern.search(norm) and (you or rl.REQUEST.search(norm)):
+            yt.care_counts[topic] += 1
+            if you and 8 <= len(s.sig) <= 34:
+                yt.care_examples.setdefault(topic, []).append(line)
+
+
+def pronoun_shift(
+    months: Mapping[str, Mapping[int, int]], a: str, b: str
+) -> tuple[str, str, int] | None:
+    """Find the month she moved from one pronoun to the other.
+
+    ``months[form][month]`` counts the messages using ``form``. Each month in
+    which either form occurs, the first excepted, is a cut; for each cut and
+    each ordering (early, late), ``(a, b)`` then ``(b, a)``, the cut is valid
+    when before it the early form has >= 8 messages and >= 1.5x the late one,
+    and from it on the late form has >= 8 and >= 3x the early one. Returns
+    ``(early, late, cut)`` with the largest separation (share of the early
+    form before + share of the late form after; the first found on ties), or
+    ``None``.
+    """
+    per = {a: months.get(a, {}), b: months.get(b, {})}
+    best: tuple[str, str, int] | None = None
+    best_sep = 0.0
+    for cut in sorted(set(per[a]) | set(per[b]))[1:]:
+        before = {f: sum(n for m, n in per[f].items() if m < cut) for f in per}
+        after = {f: sum(n for m, n in per[f].items() if m >= cut) for f in per}
+        for early, late in ((a, b), (b, a)):
+            eb, lb = before[early], before[late]
+            ea, la = after[early], after[late]
+            if eb >= 8 and la >= 8 and eb >= 1.5 * lb and la >= 3 * ea:
+                sep = eb / (eb + lb) + la / (la + ea)
+                if sep > best_sep:
+                    best, best_sep = (early, late, cut), sep
+    return best
+
+
+def address_mode(yt: YearText, *, nickname_messages: int) -> Address | None:
+    """Decide how the ``you`` slide names the fan (spec §7.5).
+
+    ``nickname`` when she uses the nickname in >= 30 messages, or in >= 5 and
+    at least 60 % as many as her sentences to the fan: the form is her most
+    common name form (``%%%`` with count 0 when none was counted). Otherwise
+    ``None`` without a pronoun; ``two`` when the second most used pronoun is
+    used >= 30 % as often as the first, or ``shift`` when ``pronoun_shift``
+    finds a cut between those two; else ``pronoun``. Equal counts keep the
+    form counted first.
+    """
+    if nickname_messages >= 30 or (
+        nickname_messages >= 5 and nickname_messages >= 0.6 * yt.you_sentences
+    ):
+        top = yt.name_forms.most_common(1)
+        form, n = top[0] if top else ("%%%", 0)
+        return Address("nickname", (form,), None, (n,))
+    if not yt.pronouns:
+        return None
+    ranked = yt.pronouns.most_common(2)
+    first, n1 = ranked[0]
+    if len(ranked) < 2 or ranked[1][1] < 0.3 * n1:
+        return Address("pronoun", (first,), None, (n1,))
+    second, n2 = ranked[1]
+    shift = pronoun_shift(yt.pronoun_months, first, second)
+    if shift is None:
+        return Address("two", (first, second), None, (n1, n2))
+    early, late, cut = shift
+    return Address("shift", (early, late), cut, (yt.pronouns[early], yt.pronouns[late]))
+
+
+def ask_summary(yt: YearText) -> tuple[int, list[tuple[str, int]]] | None:
+    """Her questions to the fan: the total and the topics asked >= 3 times.
+
+    Topics are ordered by count descending, ties in ``ASK_TOPICS`` order.
+    ``None`` unless she asked >= 10 times and some topic has >= 3.
+    """
+    order = list(rl.ASK_TOPICS)
+    topics = sorted(
+        ((t, n) for t, n in yt.ask_topics.items() if n >= 3),
+        key=lambda tn: (-tn[1], order.index(tn[0])),
+    )
+    if yt.ask_total < 10 or not topics:
+        return None
+    return yt.ask_total, topics
+
+
+def reminders(yt: YearText) -> list[Reminder]:
+    """Up to four topics she keeps reminding the fan of (spec §7.6).
+
+    Topics counted >= 3 times are ranked by count x ``CARE_WEIGHTS``
+    descending; ties go to the higher count, then the ``CARE_TOPICS`` order.
+    Each takes its highest-scored example (ties: the earlier) whose key is not
+    similar to one already used; a topic without such an example is skipped.
+    Fewer than three left gives ``[]``.
+    """
+    order = list(rl.CARE_TOPICS)
+    counts = yt.care_counts
+    ranked = sorted(
+        (t for t, n in counts.items() if n >= 3),
+        key=lambda t: (-counts[t] * rl.CARE_WEIGHTS[t], -counts[t], order.index(t)),
+    )
+    used: list[str] = []
+    out: list[Reminder] = []
+    for topic in ranked:
+        examples = sorted(yt.care_examples.get(topic, []), key=lambda ln: -ln.score)
+        line = next(
+            (ln for ln in examples if not any(heart.similar(ln.sig, u) for u in used)),
+            None,
+        )
+        if line is None:
+            continue
+        used.append(line.sig)
+        out.append(Reminder(topic, counts[topic], line))
+        if len(out) >= 4:
+            break
+    return out if len(out) >= 3 else []
+
+
+def gift_weight(caption: str) -> int:
+    """How surely a photo caption gives the photo to the fan: 0, 1 or 2.
+
+    On the NFKC caption: 0 when longer than 60 characters, without a word for
+    the fan or a giving word, promo, or hedged (``G_NOT``); 2 for strong
+    phrasing (``G_STRONG``); 1 for medium (``G_MED``); else 0.
+    """
+    c = heart.nfkc(caption)
+    if (
+        len(c) > 60
+        or not rl.GIFT_YOU.search(c)
+        or not rl.GIFT_GIVE.search(c)
+        or rl.PROMO.search(c)
+        or rl.G_NOT.search(c)
+    ):
+        return 0
+    if rl.G_STRONG.search(c):
+        return 2
+    return 1 if rl.G_MED.search(c) else 0
+
+
+def clip_text(text: str, *, limit: int = 84, lines: int = 4) -> str:
+    """Clip ``text`` to whole non-empty lines within ``limit`` chars and ``lines``.
+
+    Lines are stripped and blank ones dropped. Stops before the first line
+    that would pass either limit and appends ``…``; a line longer than
+    ``limit`` on its own is cut at ``limit`` and gets ``…``.
+    """
+    out: list[str] = []
+    total = 0
+    for raw in heart.normalise_newlines(text).split("\n"):
+        ln = raw.strip()
+        if not ln:
+            continue
+        if out and (total + len(ln) > limit or len(out) >= lines):
+            return "\n".join(out) + "…"
+        if len(ln) > limit:
+            return "\n".join([*out, ln[:limit] + "…"])
+        out.append(ln)
+        total += len(ln)
+    return "\n".join(out)

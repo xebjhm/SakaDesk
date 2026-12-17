@@ -141,6 +141,8 @@ PHRASE_STOP: re.Pattern[str] = re.compile(
     r"https?://|ご覧ください|ありがとうございました|よろしくお願い|お知らせ"
 )
 NAME_SUFFIX: re.Pattern[str] = re.compile(r"%%%(?:さん|ちゃん|くん)?")
+# The name and its suffixes, removed before testing for an only-name message.
+ONLY_NAME_NICK: re.Pattern[str] = re.compile(r"%%%(?:さん|ちゃん|くん|たん)?")
 ONLY_NAME_FILLER: re.Pattern[str] = re.compile(
     r"(ねぇ|ねえ|ねー|ねね|ね|おーい|おい|ー|っ|よ|や|な|あ|の)+"
 )
