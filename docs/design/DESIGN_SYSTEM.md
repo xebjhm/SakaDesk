@@ -1235,7 +1235,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-cell-line` / `border-recap-cell-line` | `--ds-recap-cell-line` | Year-map cell borders (empty, future, the hatch). |
 | `text-recap-letter-ink` | `--ds-recap-letter-ink` | The letter sheet's warm ink. |
 | `text-recap-letter-sepia` | `--ds-recap-letter-sepia` | The letter slide's eyebrow on the tan paper (both modes): sepia, 4.84 : 1 on the paper's darkest tone. |
-| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide: chips, segments, hour bars, hairlines. |
+| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` / `border-recap-on-dark-strong` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide: chips, segments, hour bars, hairlines. |
 | `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide, the step above `-strong`: the current progress segment, numerals. |
 | `bg-recap-ink-faint` / `text-recap-ink-faint` / `border-recap-ink-faint` | `--ds-recap-ink-faint` | The stage ink (`text-primary`'s value) at .14: progress segments still to come, on paper. |
 | `bg-recap-ink-mid` / `text-recap-ink-mid` / `border-recap-ink-mid` | `--ds-recap-ink-mid` | The stage ink at .5: progress segments already played, on paper. |
