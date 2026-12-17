@@ -110,6 +110,7 @@ describe('galleryQuery', () => {
 describe('galleryEntryStage', () => {
     it('reads the member wait held at a stage, and only a stage the shoot script knows', () => {
         expect(galleryEntryStage('?view=design&recapEntry=slow')).toBe('slow');
+        expect(galleryEntryStage('?view=design&recapEntry=failed')).toBe('failed');
         expect(galleryEntryStage('?view=design&recapEntry=nope')).toBeNull();
         expect(galleryEntryStage('?view=design')).toBeNull();
     });

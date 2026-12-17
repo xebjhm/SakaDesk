@@ -54,8 +54,11 @@ export function galleryQuery(search: string): GalleryQuery | null {
     };
 }
 
-/** The stages the recap's member wait can be held at for a shot (`RecapEntryShot`). */
-export const ENTRY_SHOT_STAGES = ['shown', 'slow', 'verySlow'] as const;
+/**
+ * The stages the recap's member wait can be held at for a shot (`RecapEntryShot`), and `failed`:
+ * the member load's timeout card that can follow the wait, with its Retry and Back.
+ */
+export const ENTRY_SHOT_STAGES = ['shown', 'slow', 'verySlow', 'failed'] as const;
 export type EntryShotStage = (typeof ENTRY_SHOT_STAGES)[number];
 
 /** The member wait's stage from `?view=design&recapEntry=<stage>`, or null when absent or unknown. */

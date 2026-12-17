@@ -1,6 +1,7 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
+import { ENTRY_SHOT_STAGES } from './gallery';
+import { ENTRY_STAGES, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
     it('shoots in zh-TW by default and passes the language to every page', () => {
@@ -72,7 +73,10 @@ describe('shoot-recap-gallery', () => {
         expect(entryUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&recapEntry=verySlow');
         expect(entryName(opts)).toBe('entry-verySlow@960x640.en.png');
         expect(entryName(parseArgs(['--entry', 'shown']))).toBe('entry-shown.png');
-        expect(() => parseArgs(['--entry', 'later'])).toThrow('--entry is one of shown, slow, verySlow');
+        expect(entryName(parseArgs(['--entry', 'failed']))).toBe('entry-failed.png');
+        // The script's list is the gallery's.
+        expect(ENTRY_STAGES).toEqual([...ENTRY_SHOT_STAGES]);
+        expect(() => parseArgs(['--entry', 'later'])).toThrow('--entry is one of shown, slow, verySlow, failed');
         expect(() => parseArgs(['--entry', 'slow', '--player', '--slide', 'cover'])).toThrow('--entry takes no --player, --slide or --case');
     });
 

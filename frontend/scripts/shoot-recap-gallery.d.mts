@@ -16,7 +16,7 @@ export interface ShootOptions {
     player: boolean;
     /** The step zone given keyboard focus before the player is shot (`--focus prev|next`), or null. */
     focus: string | null;
-    /** The recap's member wait held at a stage (`--entry`: shown, slow, verySlow), or null. */
+    /** The recap's member wait held at a stage, or its failed card (`--entry`: shown, slow, verySlow, failed), or null. */
     entry: string | null;
 }
 /** The browser page's options (Playwright `newPage`). */
