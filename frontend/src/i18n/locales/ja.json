@@ -1332,7 +1332,7 @@
       "greetMorningOnly": "この一年、「<ja>{{ohayo}}</ja>」は{{count}}日。",
       "greetNightOnly": "この一年、「<ja>{{oyasumi}}</ja>」は{{count}}日。",
       "mataAshita": "「<ja>{{phrase}}</ja>」と言った夜が{{count}}日ありました。",
-      "noPhrase": "決まったあいさつはなく、言葉は日によって変わりました。",
+      "noPhrase": "決まった口ぐせはなく、言葉は毎日ちがいました。",
       "phraseCount": "× {{count}}回"
     },
     "yearMap": {

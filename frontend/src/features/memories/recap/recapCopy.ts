@@ -182,9 +182,9 @@ export const HER_GREETINGS = { ohayo: 'おはよう', oyasumi: 'おやすみ', m
 /** Minutes between her median first and last message from which her day is told as a range. */
 const RANGE_MIN_MINUTES = 90;
 
-/** The her_day title: the peak hour, named for its part of the day. */
-export function herDayTitleCopy(data: HerDayData, t: TFunction): CopyLine {
-    return { key: 'recap.herDay.title', params: { hour: hourLabel(data.peak_hour, t) } };
+/** The her_day title: the peak hour, named for its part of the day; none without a peak (`herDayDrawable`). */
+export function herDayTitleCopy(data: { peak_hour: number | null }, t: TFunction): CopyLine | null {
+    return data.peak_hour === null ? null : { key: 'recap.herDay.title', params: { hour: hourLabel(data.peak_hour, t) } };
 }
 
 /**
@@ -192,7 +192,7 @@ export function herDayTitleCopy(data: HerDayData, t: TFunction): CopyLine {
  * apart, else "around" the first; nothing without a first median. The medians may pass 24 h
  * (a message before 5:00 belongs to the day before); the clock wraps them.
  */
-export function herDayTimeCopy(data: HerDayData): CopyLine | null {
+export function herDayTimeCopy(data: Pick<HerDayData, 'first_median_min' | 'last_median_min'>): CopyLine | null {
     const first = data.first_median_min;
     const last = data.last_median_min;
     if (first === null) return null;
@@ -203,7 +203,7 @@ export function herDayTimeCopy(data: HerDayData): CopyLine | null {
 }
 
 /** One greeting sentence by which of her morning and night counts are served (each is null below its threshold). */
-export function herDayGreetCopy(data: HerDayData): CopyLine | null {
+export function herDayGreetCopy(data: Pick<HerDayData, 'ohayo_days' | 'oyasumi_days'>): CopyLine | null {
     const morning = data.ohayo_days;
     const night = data.oyasumi_days;
     const { ohayo, oyasumi } = HER_GREETINGS;
@@ -214,14 +214,60 @@ export function herDayGreetCopy(data: HerDayData): CopyLine | null {
 }
 
 /** The evenings she said また明日, when that count is served. */
-export function herDayMataCopy(data: HerDayData): CopyLine | null {
+export function herDayMataCopy(data: Pick<HerDayData, 'mata_ashita_days'>): CopyLine | null {
     const count = data.mata_ashita_days;
     return count === null ? null : { key: 'recap.herDay.mataAshita', params: { count, phrase: HER_GREETINGS.mataAshita } };
 }
 
-/** The line that stands in for her phrase cards when none is served. */
-export function herDayNoPhraseCopy(data: HerDayData): CopyLine | null {
-    return data.phrases.length === 0 ? { key: 'recap.herDay.noPhrase' } : null;
+/**
+ * The line that stands in for her phrase cards: only when no phrase is served and neither the
+ * greeting line nor the また明日 line is drawn (the rule knows no sentence of hers came back often
+ * enough, not that she has no greeting, so it never sits under a greeting count).
+ */
+export function herDayNoPhraseCopy(
+    data: Pick<HerDayData, 'ohayo_days' | 'oyasumi_days' | 'mata_ashita_days'> & { phrases: readonly unknown[] },
+): CopyLine | null {
+    if (data.phrases.length > 0 || herDayGreetCopy(data) !== null || herDayMataCopy(data) !== null) return null;
+    return { key: 'recap.herDay.noPhrase' };
+}
+
+const isHour = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 23;
+
+/**
+ * her_day's served data made drawable, with a reason code for each field that was not:
+ * `bad_hours` (not 24 counts that are whole numbers of at least 0: each bad entry draws as 0, a
+ * missing one too), `bad_peak_hour` (not a whole hour 0–23: the busiest of the drawable hours
+ * stands in, or no title when she wrote in none, `peak_hour` null), `bad_phrase_hour` (a card
+ * whose hour is not 0–23 keeps its words and count, without the hour stamp and the marked bar,
+ * `hour` null), `bad_median` (a median that is not a finite number is left out). Nothing is
+ * repaired into a value the backend did not mean: a dropped field draws nothing.
+ */
+export function herDayDrawable(data: HerDayData): {
+    data: Omit<HerDayData, 'peak_hour' | 'phrases'> & {
+        peak_hour: number | null; phrases: Array<{ text: string; count: number; hour: number | null }>;
+    };
+    fallbacks: string[];
+} {
+    const fallbacks: string[] = [];
+    const served = Array.isArray(data.hours) ? data.hours : [];
+    const hours = Array.from({ length: 24 }, (_, h) => {
+        const n = served[h];
+        return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : 0;
+    });
+    if (served.length !== 24 || hours.some((n, h) => n !== served[h])) fallbacks.push('bad_hours');
+    let peak: number | null = data.peak_hour;
+    if (!isHour(peak)) {
+        fallbacks.push('bad_peak_hour');
+        const top = Math.max(...hours);
+        peak = top > 0 ? hours.indexOf(top) : null;
+    }
+    const phrases = (Array.isArray(data.phrases) ? data.phrases : []).map((p) => ({ ...p, hour: isHour(p.hour) ? p.hour : null }));
+    if (phrases.some((p) => p.hour === null)) fallbacks.push('bad_phrase_hour');
+    const median = (n: number | null) => (n === null || Number.isFinite(n) ? n : null);
+    const first = median(data.first_median_min);
+    const last = median(data.last_median_min);
+    if (first !== data.first_median_min || last !== data.last_median_min) fallbacks.push('bad_median');
+    return { data: { ...data, hours, peak_hour: peak, phrases, first_median_min: first, last_median_min: last }, fallbacks };
 }
 
 /** The year map's foot: the period's subscribed days, the days with her messages and her messages. */

@@ -528,6 +528,8 @@ export const GALLERY_VARIANTS = {
     'v-first-words-latin': () => withSlide(base(), 'first_words', { text: 'Happy new year %%%! See you soon at the hall :)' }),
     // Ref §B.2: the narration's thin states, the hours sentence's band, the hour names' bands.
     'v-her-day-no-phrases': () => withSlide(base(), 'her_day', { phrases: [] }),
+    // No phrase but a greeting line: the no-catchphrase line is not drawn under it.
+    'v-her-day-greeting-no-phrases': () => withSlide(base(), 'her_day', { phrases: [], ohayo_days: 42 }),
     'v-her-day-morning-only': () => withSlide(base(), 'her_day', { ohayo_days: 42 }),
     'v-her-day-night-only': () => withSlide(base(), 'her_day', { oyasumi_days: 120, mata_ashita_days: 45 }),
     'v-her-day-every-line': () => withSlide(base(), 'her_day', {
