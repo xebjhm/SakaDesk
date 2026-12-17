@@ -19,6 +19,7 @@ temporary file. Logs carry codes,
 counts and exception class names only.
 """
 
+import asyncio
 import json
 import os
 import tempfile
@@ -255,10 +256,12 @@ async def archive_subscription_starts(
 
     The stored file is read first (``_groups_for_update``): when it cannot
     be read, nothing is asked or written and 0 is returned; a corrupt file is
-    moved aside and the history starts fresh.
+    moved aside and the history starts fresh. The read (with its move aside)
+    and the final write each run in one ``asyncio.to_thread`` call, off the
+    event loop.
     """
     path = _path(service_data_dir)
-    read = _groups_for_update(path)
+    read = await asyncio.to_thread(_groups_for_update, path)
     if read is None:
         return 0
     groups = read
@@ -331,7 +334,7 @@ async def archive_subscription_starts(
         logger.info("subscription_start_skipped", reason="checked_today", count=skipped)
     if checked:
         try:
-            _write_atomic(path, {"groups": groups})
+            await asyncio.to_thread(_write_atomic, path, {"groups": groups})
         except OSError as e:
             logger.warning(
                 "subscription_starts_write_failed", error_type=type(e).__name__
