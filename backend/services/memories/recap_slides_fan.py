@@ -415,8 +415,9 @@ def slide_letter(
     The letter's text is always shown whole (exempt from §5.4); a highlight
     span whose sentence ``reserved`` holds is dropped. ``highlights`` are
     ``[start, end)`` UTF-16 code units into ``text`` as served (with
-    ``%%%``), by start; ``chars`` counts her own characters (``own_chars``:
-    the nickname placeholder counts 0). Without a letter: up to
+    ``%%%``), by start; ``chars`` counts the whole letter as she typed it,
+    even when ``text`` is shortened (``own_chars``: no whitespace, the
+    nickname placeholder counts 0). Without a letter: up to
     three ``year_text.notes`` (score order) that are not reserved, at most 40
     display columns, one per date; ``None`` below two, else the notes are
     reserved.

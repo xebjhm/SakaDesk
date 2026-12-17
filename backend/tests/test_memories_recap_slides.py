@@ -1177,7 +1177,7 @@ def test_letter_mode_with_a_nearby_photo_that_is_not_the_hero() -> None:
         "mode": "letter",
         "text": LETTER_TEXT,
         "date": "2026-05-15",
-        "chars": len(LETTER_TEXT) - 3,  # the placeholder counts 0
+        "chars": 24,  # typed characters; the placeholder and breaks count 0
         "highlights": [[0, 6]],
         "favorited": True,
         "photo": pic_json(near),
@@ -1248,7 +1248,8 @@ def test_letter_is_shortened_to_the_limit() -> None:
     assert out is not None
     assert "（中略）" in out["text"]
     assert heart.display_cols(out["text"]) <= rs.LETTER_LIMIT_COLS
-    assert out["chars"] == len(text) - 3 * text.count("%%%")
+    assert out["chars"] == len(text.replace("%%%", "").replace("\n", ""))
+    assert "（中略）" not in text  # counted on the whole letter, not the shown text
     assert out["highlights"] == [[0, 7]]  # "%%%へ🌸" and the break: 🌸 is two units
 
 
@@ -1860,12 +1861,12 @@ def test_letter_highlights_are_utf16_units_sorted_and_chars_skip_the_name() -> N
     raw = out["text"].encode("utf-16-le")
     got = [raw[2 * x : 2 * y].decode("utf-16-le") for x, y in out["highlights"]]
     assert got == ["へ", second]
-    assert out["chars"] == len(text) - 6
+    assert out["chars"] == len(text) - 6 - 5  # two names, four breaks, a space
     full_width = replace(letter, text=text.replace("%%%", "％％％"))
     out = rs.slide_letter(
         inputs(yt=YearText(letter=full_width)), rs.Reserved(), None, {}, None
     )
-    assert out is not None and out["chars"] == len(text) - 6
+    assert out is not None and out["chars"] == len(text) - 6 - 5
 
 
 def test_first_words_count_from_is_inclusive_of_the_population() -> None:
@@ -2035,3 +2036,12 @@ def test_a_month_whose_first_four_lines_are_shown_keeps_its_fifth() -> None:
     may = next(c for c in out["cells"] if c["month"] == 5)
     assert may["line"] is not None
     assert may["line"]["text"] == yt.month_lines[5][4].text
+
+
+def test_own_chars_counts_what_she_typed() -> None:
+    from backend.services.memories.recap_slides_base import own_chars
+
+    assert own_chars("待ってるね…") == 6  # an ellipsis is one character
+    assert own_chars("%%%へ\n\nまたね") == 4  # no name, no line breaks
+    assert own_chars("％％％ さん\u3000元気？\tうん") == 7  # no spaces or tabs
+    assert own_chars("ｱｲｳ🌸") == 4  # no NFKC expansion either

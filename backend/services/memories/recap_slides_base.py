@@ -136,12 +136,14 @@ def hhmm(f: Fact) -> str:
 
 
 def own_chars(text: str) -> int:
-    """Her own characters in ``text``: NFKC characters, each ``%%%`` counting 0.
+    """The characters of ``text`` as she typed them (§7.9).
 
-    The served count does not depend on the fan's nickname (``％％％`` is
-    ``%%%`` after NFKC).
+    No NFKC expansion (an ellipsis counts 1); whitespace (spaces, full-width
+    spaces, tabs, line breaks) and the nickname placeholders ``%%%`` /
+    ``％％％`` count 0, so the number does not depend on the fan's nickname.
     """
-    return len(heart.nfkc(text).replace("%%%", ""))
+    own = text.replace("%%%", "").replace("％％％", "")
+    return sum(1 for c in own if not c.isspace())
 
 
 def utf16_spans(text: str, spans: Iterable[tuple[int, int]]) -> list[list[int]]:
