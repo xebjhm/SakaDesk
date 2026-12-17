@@ -9,10 +9,11 @@
  * It measures the box the payload serves, which `photo_json` clips to the picture and rounds to
  * 4 decimal places, while `text_overlap` scores the raw detector box. So for a face partly
  * outside the picture, or when the two overlaps differ from the margin by less than the rounding,
- * the side here can differ from the one `text_overlap` scored. That cannot cover her visible face
- * more than the other side would: the side chosen here has the smaller overlap for the face as
- * it is drawn. The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the two
- * implementations together for boxes inside the picture.
+ * the side here can differ from the one `text_overlap` scored. That cannot cost her visible face
+ * more than the rule itself allows: for the face as it is drawn, the side chosen here overlaps at
+ * most `SIDE_MARGIN` more than the other side would (the right side is kept unless the left is
+ * better by that much). The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the
+ * two implementations together for boxes inside the picture.
  * Pure; the poster (R4) may import it.
  */
 import type { RecapPhoto } from '../../api';
