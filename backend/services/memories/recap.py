@@ -32,7 +32,9 @@ Quiet days (spec §7.3): every member whose tier for ``Y`` is ``full`` or
 not considered; a missing day counts for her when her next text, at most two
 days later, mentions a disaster word; a day counted by ``min(3, eligible)``
 members is a collective quiet day. Computed only on a recap cache miss and
-cached in process like the other service-wide scans. A cached recap is keyed
+cached in process like the other service-wide scans; one scan per service
+and year runs at a time, and texts are read only for the days enough
+members share. A cached recap is keyed
 by her own rooms only, so a change in the quiet days caused by other members'
 messages reaches it on the next JST day (the hash carries the date).
 
@@ -68,7 +70,7 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -84,7 +86,11 @@ from backend.services.memories import people
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories import recap_lexicon
 from backend.services.memories.recap_inputs import Item
-from backend.services.memories.recap_period import Period, collective_quiet_days
+from backend.services.memories.recap_period import (
+    QUIET_MEMBERS,
+    Period,
+    collective_quiet_days,
+)
 from backend.services.memories.recap_slides import build_slides
 from backend.services.memories.selection import JST
 
@@ -98,6 +104,7 @@ TIER_FULL = 150
 TIER_STANDARD = 30
 TIER_SHORT = 10
 RECAP_TIERS = ("full", "standard")  # tiers that get slides
+_QUIET_LOCKS: dict[tuple[int, str, int], asyncio.Lock] = {}
 
 # Overview role titles, in tie-break order.
 TITLE_ORDER = (
@@ -424,8 +431,11 @@ def _member_quiet_days(
     tagged: list[Item],
     year: int,
     now: datetime,
-) -> tuple[bool, set[date] | None]:
-    """Blocking: ``(eligible, her quiet-day candidates or None)`` for one member."""
+) -> tuple[bool, dict[date, Item] | None]:
+    """Blocking: ``(eligible, her quiet-day candidates or None)`` for one member.
+
+    Facts only (:func:`recap_inputs.quiet_candidates`); no text is read.
+    """
     window = ri.window_items(tagged, year, now)
     if tier_for(len(window)) not in RECAP_TIERS:
         return False, None
@@ -433,14 +443,27 @@ def _member_quiet_days(
     days = ri.message_days(own)
     period = ri.member_period(year, now, days, ri.streak_inputs(subs, summary))
     # a recap tier always has a message, hence a period; guard all the same
-    load = ri.room_loader(service_data_dir)
-    return True, None if period is None else ri.quiet_days_of(period, days, own, load)
+    return True, None if period is None else ri.quiet_candidates(period, days, own)
 
 
 async def _quiet_days(
     service_data_dir: Path, year: int, now: datetime
 ) -> frozenset[date]:
-    """The service's collective quiet days of ``year`` (see the module docstring)."""
+    """The service's collective quiet days of ``year`` (see the module docstring).
+
+    One scan per ``(service, year)`` at a time (a lock; the second caller
+    reads the cache). Each member's candidate days come from her facts; only
+    days that enough members share to reach ``min(3, eligible)`` have their
+    texts read.
+    """
+    lock_key = (id(asyncio.get_running_loop()), str(service_data_dir), year)
+    async with _QUIET_LOCKS.setdefault(lock_key, asyncio.Lock()):
+        return await _quiet_days_locked(service_data_dir, year, now)
+
+
+async def _quiet_days_locked(
+    service_data_dir: Path, year: int, now: datetime
+) -> frozenset[date]:
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
     stat = await asyncio.to_thread(_subscriptions_stat, service_data_dir)
@@ -449,17 +472,24 @@ async def _quiet_days(
     if hit is not None:
         logger.info("recap.quiet_days", outcome="hit", year=year, days=len(hit))
         return frozenset(hit)
-    per_member: dict[str, set[date]] = {}
+    candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s)
-        ok, dates = await asyncio.to_thread(
+        ok, found = await asyncio.to_thread(
             _member_quiet_days, service_data_dir, subs, s, tagged, year, now
         )
         eligible += ok
-        if dates is not None:
-            per_member[people.person_key(s)] = dates
+        if found is not None:
+            candidates[people.person_key(s)] = found
+    tally = Counter(d for found in candidates.values() for d in found)
+    shared = {d for d, n in tally.items() if n >= min(QUIET_MEMBERS, eligible)}
+    load = ri.room_loader(service_data_dir)
+    per_member: dict[str, set[date]] = {}
+    for person, found in candidates.items():
+        wanted = {d: it for d, it in found.items() if d in shared}
+        per_member[person] = await asyncio.to_thread(ri.confirm_quiet, wanted, load)
     out = frozenset(collective_quiet_days(per_member, eligible))
     _scan_put(key, out)
     logger.info(
@@ -468,7 +498,8 @@ async def _quiet_days(
         year=year,
         members=len(summaries),
         eligible=eligible,
-        considered=len(per_member),
+        considered=len(candidates),
+        candidate_days=len(shared),
         days=len(out),
         ms=round((time.perf_counter() - started) * 1000),
     )

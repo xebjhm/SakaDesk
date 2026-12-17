@@ -8,6 +8,7 @@ fan's name); member names and folders are made up.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import json
@@ -1752,3 +1753,48 @@ async def test_quiet_day_threshold_follows_the_eligible_count(svc, rooms, expect
     assert days == expected
     [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
     assert crumb["eligible"] == len(rooms)
+
+
+# --- quiet-day scan: texts only for candidate days, one scan at a time ----------
+
+
+@pytest.mark.asyncio
+async def test_quiet_scan_reads_texts_only_for_days_that_can_reach_the_threshold(
+    svc, monkeypatch
+):
+    # Two eligible members (threshold 2): HIKARI misses QUIET_DAY, SHIZUKU
+    # misses the day before it, so no day can reach two members.
+    write_room(svc, HIKARI, daily_until_june(SAFE))
+    other = [
+        r
+        for r in daily_until_june(CALM)
+        if not r["timestamp"].startswith(
+            utc(f"{QUIET_DAY - timedelta(days=1)} 20:00")[:10]
+        )
+    ]
+    other.append(m(900, f"{QUIET_DAY} 20:00", chatter(1)))  # she posted that day
+    write_room(svc, SHIZUKU, other)
+    calls = []
+    real = mf.load_texts
+
+    def texts(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    with time_machine.travel(PARTIAL, tick=False):
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == frozenset() and calls == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_quiet_scans_run_once(svc):
+    write_room(svc, HIKARI, daily_until_june(SAFE))
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        now = datetime.now(timezone.utc)
+        a, b = await asyncio.gather(
+            recap._quiet_days(svc, 2026, now), recap._quiet_days(svc, 2026, now)
+        )
+    assert a == b == {QUIET_DAY}
+    outcomes = sorted(e["outcome"] for e in logs if e["event"] == "recap.quiet_days")
+    assert outcomes == ["hit", "miss"]

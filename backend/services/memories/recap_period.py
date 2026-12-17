@@ -30,7 +30,7 @@ ENDED_AFTER_DAYS = 21
 LEADING_GAP_DAYS = 21
 INFER_MIN_RUN = 7
 INFER_P = 0.01
-_QUIET_MEMBERS = 3
+QUIET_MEMBERS = 3
 
 _ONE_DAY = timedelta(days=1)
 
@@ -196,6 +196,6 @@ def collective_quiet_days(
     """Dates present for at least ``min(3, eligible)`` members; empty when none eligible."""
     if eligible < 1:
         return set()
-    threshold = min(_QUIET_MEMBERS, eligible)
+    threshold = min(QUIET_MEMBERS, eligible)
     tally = Counter(d for dates in per_member.values() for d in dates)
     return {d for d, n in tally.items() if n >= threshold}
