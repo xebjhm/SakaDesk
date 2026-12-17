@@ -1371,7 +1371,7 @@
       "greetNightOnly_other": "This year she said “<ja>{{oyasumi}}</ja>” to you on {{count}} days.",
       "mataAshita": "On {{count}} evening, she said “<ja>{{phrase}}</ja>”.",
       "mataAshita_other": "On {{count}} evenings, she said “<ja>{{phrase}}</ja>”.",
-      "noPhrase": "She has no set catchphrase; her words were different every day.",
+      "noPhrase": "This year she had no line she kept coming back to.",
       "phraseCount": "× {{count}} time",
       "phraseCount_other": "× {{count}} times"
     },

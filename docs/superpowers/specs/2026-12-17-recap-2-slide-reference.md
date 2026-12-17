@@ -330,7 +330,8 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      `有 {{count}} 個晚上，她說了「<ja>{{phrase}}</ja>」。`. おはよう / おやすみ / また明日 are
      parameters (`HER_GREETINGS` in `recapCopy.ts`), drawn through `<Trans>` with `lang="ja"` in the
      reading serif; no locale writes or translates them (早安 / 晚安 above are superseded).
-   - **`noPhrase`** reads `她沒有固定的口頭禪，每天說的話都不太一樣。` (final round): its rule is
+   - **`noPhrase`** reads `這一年，她沒有掛在嘴邊的口頭禪。` (final round, follow-up: no "every
+     day", which no rule computes; the i18n guard holds it like every other line): its rule is
      "no sentence of hers came back often enough to be a phrase card", so it speaks of a
      catchphrase, never of greetings, and is drawn only when `phrases` is empty **and** neither the
      greeting line nor the `mataAshita` line is drawn (`herDayNoPhraseCopy`), so it never sits under
