@@ -1366,6 +1366,51 @@
       "title": "一个月一个月地，再走一次。",
       "label": "{{month}}<small>月</small>",
       "summary": "这一年的 {{count, number}} 个月：{{months}}"
+    },
+    "you": {
+      "eyebrow": "第二章 ・ 你",
+      "call": {
+        "one": "「<f1></f1>」",
+        "two": "「<f1></f1>」「<f2></f2>」",
+        "shift": "「<f1></f1>」<arrow></arrow>「<f2></f2>」"
+      },
+      "titleHonorific": "她这样称呼你，{{count, number}} 次。",
+      "titleNickname": "她这样叫你，{{count, number}} 次。",
+      "titleName": "她直接叫你的名字，{{count, number}} 次。",
+      "titleShift": "起初，她叫你「<f1></f1>」。\n从 {{month}}起，变成「<f2></f2>」。",
+      "titleTwoNone": "这一年，她没有叫过你的昵称。\n她叫你「<f1></f1>」，也叫你「<f2></f2>」。",
+      "titleTwoRare": "她叫你「<f1></f1>」，也叫你「<f2></f2>」。\n你的昵称，她也叫过。",
+      "titlePronounNone": "这一年，她没有叫过你的昵称。\n她叫你「<f1></f1>」。",
+      "titlePronounRare": "她叫你「<f1></f1>」。\n你的昵称，她也叫过。",
+      "shiftMonth": "{{month}} 月",
+      "asks": "她问起你的事，<b>{{count, number}} 次</b>。",
+      "subNickname": "这些，是她对你说过的话。",
+      "subSentences": "这一年，她对你说了 {{count, number}} 句话。",
+      "onlyName": "有 <b>{{count, number}} 次</b>，她只叫了你的名字。",
+      "topic": {
+        "eat": "吃了什么",
+        "doing": "在做什么",
+        "sleep": "睡了没、醒了没",
+        "like": "喜欢哪一个",
+        "watch": "看了没、听了没",
+        "day": "今天过得好吗"
+      }
+    },
+    "reminders": {
+      "eyebrow": "第二章 ・ 叮咛",
+      "title": "她提醒过你的事。",
+      "sub": "不是什么大事。\n但她说了一次又一次。",
+      "count": "{{count, number}}<small>次</small>",
+      "topic": {
+        "umbrella": "记得带伞",
+        "water": "多喝水",
+        "warm": "穿暖一点，别感冒",
+        "monday": "星期一替你打气",
+        "easy": "不要太勉强",
+        "sleep": "早点睡，好好休息",
+        "health": "保重身体",
+        "side": "站在你这边"
+      }
     }
   },
   "a11y": {

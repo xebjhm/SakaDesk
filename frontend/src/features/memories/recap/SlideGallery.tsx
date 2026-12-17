@@ -14,13 +14,13 @@ import React, { useMemo } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant } from './__fixtures__/galleryVariants';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryRecap, variantSlideKey, type GalleryQuery } from './gallery';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideClockAt } from './slides/kit/useSlideClock';
 
-/** The fan's nickname in the gallery (sample data). */
+/** The fan's nickname in the gallery (sample data); a named variant may draw another (`galleryNickname`). */
 const GALLERY_NICKNAME = 'ゆき';
 
 const noop = () => {};
@@ -30,6 +30,8 @@ interface SlideOnLayerProps {
     slide: RecapSlide;
     entry: SlideEntry<PlayerSlide['data']>;
     serviceId: string;
+    /** The fan's nickname drawn for the placeholder (a variant may name its own). */
+    nickname: string;
     /** Draw it playing at this fixed time on its own clock instead of at its final frame. */
     atMs?: number | null;
 }
@@ -38,7 +40,7 @@ interface SlideOnLayerProps {
  * One slide at its final frame (`still`, not paused), with the callbacks the player would give it;
  * with `atMs`, playing (not `still`) with its own clock held at that time (`SlideClockAt`).
  */
-const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, atMs = null }) => {
+const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, serviceId, nickname, atMs = null }) => {
     const Slide = entry.component;
     const callbacks = entry.gate ? { onStart: noop } : { onHoldForMedia: noop, onMediaEnd: noop };
     return (
@@ -46,7 +48,7 @@ const SlideOnLayer: React.FC<SlideOnLayerProps> = ({ recap, slide, entry, servic
             <Slide
                 data={slide.data}
                 recap={recap}
-                nickname={GALLERY_NICKNAME}
+                nickname={nickname}
                 serviceId={serviceId}
                 reducedMotion={false}
                 paused={false}
@@ -150,6 +152,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
     }, [query.recapCase]);
     const shots = useMemo(() => (recap ? shotsOf(query.recapCase, recap, registry) : []), [query.recapCase, recap, registry]);
     const picked = query.slide === null ? shots : shots.filter(({ slide }) => slide.key === query.slide);
+    const nickname = galleryNickname(query.recapCase, GALLERY_NICKNAME);
     if (!recap || picked.length === 0) return <Missing query={query} />;
 
     if (query.slide === null) {
@@ -159,7 +162,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
                     <figure key={slide.key} data-case={query.recapCase} data-key={slide.key} className="flex flex-col gap-2">
                         <figcaption className="text-caption text-muted">{`${query.recapCase} · ${slide.key}`}</figcaption>
                         <div data-testid="recap-gallery-layer" className="relative h-[800px] w-[1280px] shrink-0 overflow-hidden rounded-xl bg-memories-paper shadow-sheet">
-                            <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} />
+                            <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} />
                         </div>
                     </figure>
                 ))}
@@ -169,7 +172,7 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
 
     const { slide, entry } = picked[0];
     const shot = `${query.recapCase}-${slide.key}`;
-    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} atMs={query.atMs ?? null} />;
+    const onLayer = <SlideOnLayer recap={recap} slide={slide} entry={entry} serviceId={serviceId} nickname={nickname} atMs={query.atMs ?? null} />;
     if (query.fit) {
         return (
             <div data-testid="recap-gallery-single" data-recap-shot={shot} className="h-screen w-screen overflow-hidden bg-memories-paper">

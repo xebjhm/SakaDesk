@@ -5,8 +5,11 @@
  * payload's dates are JST calendar dates (`YYYY-MM-DD`), shown as they are, never shifted.
  */
 import type { TFunction } from 'i18next';
-import { replaceNickname } from '../../messages/utils/nickname';
-import type { FirstWordsData, HerDayData, MonthsData, RecapPeriod, RecapPhase, YearMapData, YearMapPin } from './api';
+import { isNicknamePlaceholder, replaceNickname } from '../../messages/utils/nickname';
+import type {
+    FirstWordsData, HerDayData, MonthsData, RecapAskTopic, RecapCareTopic, RecapPeriod, RecapPhase, RemindersData, YearMapData,
+    YearMapPin, YouData,
+} from './api';
 import { dlen } from './slides/kit/text';
 
 /** An i18n key and its parameters, for the slide to pass to `t`. */
@@ -345,4 +348,242 @@ export function monthsSummaryCopy(data: MonthsData, year: number, lang: string):
         key: 'recap.months.summary',
         params: { count: named.length, months: new ListFormat(lang, { type: 'conjunction' }).format(named) },
     };
+}
+
+// ---------------------------------------------------------------------------------------------
+// you (Ref §B.5)
+
+/** The big call's ladder steps, largest first; the last is its floor. */
+export const YOU_CALL_SIZES = [72, 60, 46, 42, 38] as const;
+export type YouCallSize = (typeof YOU_CALL_SIZES)[number];
+/** The width the big call is fitted to, in design px (Ref §B.5: `430 / bigLen`). */
+const CALL_FIT_WIDTH = 430;
+/** What the call adds around her forms, in ems: the brackets of one form, of two, of two with the arrow. */
+const CALL_EXTRA = { one: 2, two: 4, shift: 5 } as const;
+
+/** The big call: which string, and her forms in it (placeholder kept), in served order. */
+export interface YouCall {
+    key: 'recap.you.call.one' | 'recap.you.call.two' | 'recap.you.call.shift';
+    forms: string[];
+    /** The call's drawn length in ems (`bigLen`): her forms as drawn plus the brackets and arrow. */
+    length: number;
+    /** A code when the served forms do not fit the mode (it then draws the first form alone). */
+    fallback: string | null;
+}
+
+/**
+ * The big call by `mode`: one form for nickname and pronoun, two for `two`, two with the arrow
+ * for `shift`. A mode that needs two forms but is served fewer draws the first alone and says so.
+ */
+export function youCall(data: YouData, nickname: string): YouCall | null {
+    const [a, b] = data.forms;
+    if (a === undefined) return null;
+    const pair = data.mode === 'two' || data.mode === 'shift';
+    const measure = (forms: string[]) => forms.reduce((sum, f) => sum + dlen(f, nickname), 0);
+    if (pair && b !== undefined) {
+        const two = data.mode === 'two';
+        return {
+            key: two ? 'recap.you.call.two' : 'recap.you.call.shift',
+            forms: [a, b],
+            length: measure([a, b]) + (two ? CALL_EXTRA.two : CALL_EXTRA.shift),
+            fallback: null,
+        };
+    }
+    return { key: 'recap.you.call.one', forms: [a], length: measure([a]) + CALL_EXTRA.one, fallback: pair ? 'bad_forms' : null };
+}
+
+/** The big call's step: the largest of 72 / 60 / 46 / 42 / 38 not above `floor(430 / bigLen)`, else 38. */
+export function youCallSize(length: number): YouCallSize {
+    const fit = Math.floor(CALL_FIT_WIDTH / Math.max(length, 1));
+    return YOU_CALL_SIZES.find((s) => s <= fit) ?? YOU_CALL_SIZES[YOU_CALL_SIZES.length - 1];
+}
+
+/**
+ * Whether the call is past its floor (wider than 430 px even at 38): then it may wrap, between
+ * the forms or after the nickname, never inside the nickname.
+ */
+export function youCallWraps(length: number): boolean {
+    return Math.floor(CALL_FIT_WIDTH / Math.max(length, 1)) < YOU_CALL_SIZES[YOU_CALL_SIZES.length - 1];
+}
+
+/** A form she writes with an honorific suffix (さん / 様 / さま). */
+const HONORIFIC = /(さん|様|さま)$/;
+
+/** The title and her forms inside it (`<f1>` / `<f2>` in the string), placeholder kept. */
+export interface YouTitle extends CopyLine {
+    forms: string[];
+}
+
+/**
+ * The you title by mode. Nickname: the form's own count (`form_counts[0]`, times she wrote it),
+ * worded by the form: an honorific suffix, the bare name, or any other form of the name.
+ * Shift: her early form, then the month (`shift_month`) from which the later one took over.
+ * Two and pronoun: whether she used the nickname at all this period (`nickname_count`); the
+ * title says only that, never how often relative to her other forms.
+ */
+export function youTitleCopy(data: YouData, year: number, t: TFunction): YouTitle | null {
+    const [a, b] = data.forms;
+    if (a === undefined) return null;
+    if (data.mode === 'nickname') {
+        const count = data.form_counts[0] ?? data.nickname_count;
+        if (isNicknamePlaceholder(a)) return { key: 'recap.you.titleName', params: { count }, forms: [] };
+        const key = HONORIFIC.test(a) ? 'recap.you.titleHonorific' : 'recap.you.titleNickname';
+        return { key, params: { count }, forms: [] };
+    }
+    if (data.mode === 'shift' && b !== undefined) {
+        const month = t('recap.you.shiftMonth', {
+            month: data.shift_month, date: new Date(Date.UTC(year, data.shift_month - 1, 1)),
+            formatParams: { date: { month: 'long', timeZone: 'UTC' } },
+        });
+        return { key: 'recap.you.titleShift', params: { month }, forms: [a, b] };
+    }
+    const none = data.nickname_count === 0;
+    if (data.mode === 'two' && b !== undefined) {
+        return { key: none ? 'recap.you.titleTwoNone' : 'recap.you.titleTwoRare', forms: [a, b] };
+    }
+    return { key: none ? 'recap.you.titlePronounNone' : 'recap.you.titlePronounRare', forms: [a] };
+}
+
+/**
+ * The line under the title: how many times she asked about the fan when `asks` is served;
+ * otherwise, for a nickname member, a pointer to her lines beside it, and for the others her
+ * sentences to the fan (`you_sentences`). Never relates either count to the form counts.
+ */
+export function youSubCopy(data: YouData): CopyLine {
+    if (data.asks) return { key: 'recap.you.asks', params: { count: data.asks.n } };
+    if (data.mode === 'nickname') return { key: 'recap.you.subNickname' };
+    return { key: 'recap.you.subSentences', params: { count: data.you_sentences } };
+}
+
+/** Her messages that were only the fan's name, when that count is served. */
+export function youOnlyNameCopy(data: YouData): CopyLine | null {
+    return data.only_name ? { key: 'recap.you.onlyName', params: { count: data.only_name.n } } : null;
+}
+
+/** The ask topics this app can name (Ref §D.3), in spec order. */
+export const ASK_TOPICS: readonly RecapAskTopic[] = ['eat', 'day', 'doing', 'sleep', 'watch', 'like'];
+/** Pills are drawn only from this many topics (one topic is no breakdown). */
+const MIN_PILLS = 2;
+
+/** The topic pills: the named topics in served order, only when at least two can be drawn. */
+export function youAskPills(data: YouData): { pills: { key: RecapAskTopic; n: number }[]; unknown: boolean } {
+    const topics = data.asks?.topics ?? [];
+    const known = topics.filter((topic) => (ASK_TOPICS as readonly string[]).includes(topic.key));
+    return { pills: known.length >= MIN_PILLS ? known : [], unknown: known.length < topics.length };
+}
+
+/** At most this many bubbles beside the title (spec §7.5). */
+export const YOU_MAX_BUBBLES = 6;
+
+/** One bubble as drawn: a served bubble, or the name-only example (`only`, the dashed one). */
+export interface YouBubbleItem {
+    text: string;
+    date: string;
+    kind: 'form' | 'ask' | 'note' | 'only';
+}
+
+/**
+ * The bubbles in served (date) order, with the name-only example merged in by its date when it
+ * has a text and there is room for it (fewer than six served). An example whose date does not
+ * parse goes last and is reported.
+ */
+export function youBubbles(data: YouData): { items: YouBubbleItem[]; fallback: string | null } {
+    const items: YouBubbleItem[] = data.bubbles.slice(0, YOU_MAX_BUBBLES).map(({ text, date, kind }) => ({ text, date, kind }));
+    let fallback: string | null = data.bubbles.length > YOU_MAX_BUBBLES ? 'bad_bubbles' : null;
+    const only = data.only_name;
+    if (only?.text && items.length < YOU_MAX_BUBBLES) {
+        const date = only.date ?? '';
+        const dated = DAY.test(date);
+        if (!dated) fallback = 'bad_date';
+        const at = dated ? items.findIndex((b) => b.date > date) : -1;
+        items.splice(at === -1 ? items.length : at, 0, { text: only.text, date, kind: 'only' });
+    }
+    return { items, fallback };
+}
+
+/** Her bubble's text steps: 22, and 18 when the column cannot hold them at 22. */
+export type YouBubbleSize = 22 | 18;
+
+/** The bubble column's height (top 86, bottom 60) and the gap between bubbles, in design px. */
+const BUBBLE_COLUMN_H = 654;
+const BUBBLE_GAP = 20;
+/**
+ * A bubble's text width: the column (660 px: left 570, right 50) less 20 px padding and 2 px
+ * border each side. An indented bubble (every third, Ref §B.5) has 44 px less. Its height without
+ * the text: 14 + 16 px padding, 4 px border, the 12 px stamp line (1.7) and the 2 px under it.
+ */
+const BUBBLE_TEXT_W = 616;
+const BUBBLE_INDENT = 44;
+const BUBBLE_CHROME_H = 57;
+/** Her line's leading in a bubble (`leading-normal`). */
+const BUBBLE_LEADING = 1.5;
+/**
+ * Ems added to a line's drawn length when it is measured against a bubble: an emoji is drawn a
+ * little wider than the 1 em `dlen` counts (about 1.2 em), so a line that only just fits would wrap.
+ */
+const BUBBLE_SLACK = 1.5;
+
+/** Every third bubble may be indented (Ref §B.5). */
+const indentSlot = (index: number) => index % 3 === 2;
+
+/** How the bubbles are set: the text step, the most lines each bubble shows, which are indented. */
+export interface YouBubbleFit {
+    size: YouBubbleSize;
+    lines: 1 | 2;
+    /** Per bubble: indented 44 px. Every third, unless the indent would cost it a line. */
+    indent: boolean[];
+    /** True only in the last resort (one line each), which the backend's widths never need. */
+    tight: boolean;
+}
+
+/**
+ * Sets the bubbles so the column holds them: 22 when they fit at two lines at most, else 18,
+ * else 18 with one line each (clamped). Lines are estimated from each text's drawn length (`dlen`).
+ * The indent is decoration: a bubble whose line would wrap because of it is not indented.
+ */
+export function youBubbleFit(texts: readonly string[], nickname: string): YouBubbleFit {
+    const layout = (size: number, maxLines: number) => {
+        const lineCount = (width: number, w: number) => Math.min(maxLines, Math.max(1, Math.ceil(width / w)));
+        let height = Math.max(0, texts.length - 1) * BUBBLE_GAP;
+        const indent = texts.map((text, i) => {
+            const width = (dlen(text, nickname) + BUBBLE_SLACK) * size;
+            const full = lineCount(width, BUBBLE_TEXT_W);
+            const indented = indentSlot(i) && lineCount(width, BUBBLE_TEXT_W - BUBBLE_INDENT) === full;
+            height += BUBBLE_CHROME_H + full * size * BUBBLE_LEADING;
+            return indented;
+        });
+        return { height, indent };
+    };
+    for (const [size, lines] of [[22, 2], [18, 2]] as const) {
+        const { height, indent } = layout(size, lines);
+        if (height <= BUBBLE_COLUMN_H) return { size, lines, indent, tight: false };
+    }
+    return { size: 18, lines: 1, indent: layout(18, 1).indent, tight: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// reminders (Ref §B.6)
+
+/** The reminder topics this app can name (Ref §D.3). */
+export const CARE_TOPICS: readonly RecapCareTopic[] = ['umbrella', 'water', 'warm', 'monday', 'easy', 'sleep', 'health', 'side'];
+/** The most cards the payload carries (spec §7.6: the top four topics). */
+export const MAX_REMINDER_CARDS = 4;
+
+/** The cards to draw, in served order: unnamed topics left out, at most four; each omission is reported. */
+export function reminderCards(data: RemindersData): { cards: RemindersData['cards']; fallbacks: string[] } {
+    const known = data.cards.filter((card) => (CARE_TOPICS as readonly string[]).includes(card.topic));
+    const fallbacks: string[] = [];
+    if (known.length < data.cards.length) fallbacks.push('unknown_topic');
+    if (known.length > MAX_REMINDER_CARDS) fallbacks.push('bad_cards');
+    return { cards: known.slice(0, MAX_REMINDER_CARDS), fallbacks };
+}
+
+export type ReminderLineSize = 25 | 22 | 18;
+
+/** A reminder card's line by her drawn length: ≤ 17 → 25, ≤ 30 → 22, else 18 (Ref §B.6's 19, on the ladder). */
+export function reminderLineSize(text: string, nickname: string): ReminderLineSize {
+    const n = dlen(text, nickname);
+    if (n <= 17) return 25;
+    if (n <= 30) return 22;
+    return 18;
 }

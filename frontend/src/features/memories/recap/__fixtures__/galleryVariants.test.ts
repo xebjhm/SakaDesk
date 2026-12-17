@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapSlideKey } from '../api';
-import { bubbleSize, herDayTimeCopy } from '../recapCopy';
+import { bubbleSize, herDayTimeCopy, reminderLineSize, youBubbleFit, youBubbles, youCall, youCallSize, youCallWraps, youTitleCopy } from '../recapCopy';
+import i18n from '../../../../i18n';
 import { yearGrid } from '../slides/kit/yearGrid';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, isGalleryVariant, withRecap } from './galleryVariants';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v7';
 
 /** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
@@ -141,6 +142,73 @@ describe('gallery variants', () => {
             expect(r.period!.days_with_messages, name).toBe(values.length);
             expect(r.period!.messages, name).toBe(values.reduce((a, b) => a + b, 0));
         }
+    });
+
+    it('you variants: each mode and title, the call at each ladder step and past its floor, asks, the name-only line, the bubbles', () => {
+        const t = i18n.getFixedT('zh-TW');
+        const data = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'you');
+        const nick = (name: keyof typeof GALLERY_VARIANTS) => galleryNickname(name, NICK);
+        const titleKey = (name: keyof typeof GALLERY_VARIANTS) => youTitleCopy(data(name), 2026, t)?.key;
+        expect(titleKey('v-you-nickname-name')).toBe('recap.you.titleName');
+        expect(titleKey('v-you-nickname-suffix')).toBe('recap.you.titleNickname');
+        expect(titleKey('v-you-nickname-honorific')).toBe('recap.you.titleHonorific');
+        expect(titleKey('v-you-two-never')).toBe('recap.you.titleTwoNone');
+        expect(titleKey('v-you-two-rarely')).toBe('recap.you.titleTwoRare');
+        expect(titleKey('v-you-shift')).toBe('recap.you.titleShift');
+        expect(titleKey('v-you-pronoun-never')).toBe('recap.you.titlePronounNone');
+        expect(titleKey('v-you-pronoun-rarely')).toBe('recap.you.titlePronounRare');
+        const size = (name: keyof typeof GALLERY_VARIANTS) => youCallSize(youCall(data(name), nick(name))!.length);
+        expect(size('v-you-nickname-name')).toBe(72);
+        expect(size('v-you-nickname-suffix')).toBe(60);
+        expect(size('v-you-two-never')).toBe(46);
+        expect(size('v-you-shift')).toBe(42);
+        expect(size('v-you-call-38')).toBe(38);
+        expect(youCallWraps(youCall(data('v-you-call-38'), NICK)!.length)).toBe(false);
+        expect(size('v-you-nickname-latin')).toBe(38);
+        expect(youCallWraps(youCall(data('v-you-nickname-latin'), nick('v-you-nickname-latin'))!.length)).toBe(true);
+        expect(nick('v-you-nickname-latin')).toMatch(/^[A-Za-z ]{12,}$/);
+        expect(nick('v-you-nickname-blank')).toBe('');
+        expect(nick('v-you-shift')).toBe(NICK);
+        expect(galleryNickname('full_final', NICK)).toBe(NICK);
+        // A shift's bubbles: the first form before the shift month, the second after it.
+        const shift = data('v-you-shift');
+        expect(shift.mode === 'shift' && shift.shift_month).toBe(6);
+        for (const b of shift.bubbles) if (b.kind === 'form') expect(b.form).toBe(b.date < '2026-06-01' ? 'きみ' : 'あなた');
+        expect(data('v-you-asks-one-topic').asks?.topics).toHaveLength(1);
+        expect(data('v-you-asks-topics').asks?.topics).toHaveLength(6);
+        expect(youBubbles(data('v-you-only-name')).items.map((b) => b.kind)).toContain('only');
+        expect(data('v-you-only-name-no-text').only_name).toEqual({ n: 3, text: null, date: null });
+        expect(data('v-you-one-bubble').bubbles).toHaveLength(1);
+        expect(data('v-you-six-bubbles').bubbles).toHaveLength(6);
+        // The widest: every line within two columns of the served 26, with the gallery's nickname.
+        for (const b of data('v-you-six-bubbles').bubbles) expect(dlen(b.text, NICK)).toBeGreaterThanOrEqual(24);
+        for (const b of data('v-you-fullest').bubbles) expect(dlen(b.text, NICK)).toBe(26);
+        // Every variant's bubbles are within the served width (26) and set at 22 with the gallery's nickname.
+        for (const name of GALLERY_VARIANT_NAMES.filter((n) => n.startsWith('v-you-') && n !== 'v-you-nickname-latin')) {
+            for (const b of data(name).bubbles) expect(dlen(b.text, nick(name)), name).toBeLessThanOrEqual(26);
+            expect(youBubbleFit(data(name).bubbles.map((b) => b.text), nick(name)).size, name).toBe(22);
+            // Served bubbles are in date order.
+            const dates = data(name).bubbles.map((b) => b.date);
+            expect([...dates].sort(), name).toEqual(dates);
+        }
+        const fullest = data('v-you-fullest');
+        expect(fullest.asks?.topics).toHaveLength(6);
+        expect(fullest.only_name).not.toBeNull();
+        expect(fullest.bubbles).toHaveLength(6);
+    });
+
+    it('reminders variants: one to four cards, her line at each size and at its longest, the longest labels', () => {
+        const cards = (name: keyof typeof GALLERY_VARIANTS) => slideOf(GALLERY_VARIANTS[name](), 'reminders').cards;
+        expect(cards('v-reminders-one')).toHaveLength(1);
+        expect(cards('v-reminders-two')).toHaveLength(2);
+        expect(cards('v-reminders-three')).toHaveLength(3);
+        expect(cards('v-reminders-four')).toHaveLength(4);
+        expect(cards('v-reminders-four').map((c) => reminderLineSize(c.text, NICK))).toEqual([25, 22, 18, 18]);
+        // The longest: a served line's key is at most 34 characters, the nickname drawn on top.
+        const longest = cards('v-reminders-four')[3].text;
+        expect(Array.from(longest.replace('%%%', '')).length).toBeLessThanOrEqual(40);
+        expect(dlen(longest, NICK)).toBeGreaterThan(dlen(cards('v-reminders-four')[2].text, NICK));
+        expect(cards('v-reminders-long-labels').map((c) => c.topic)).toEqual(['warm', 'easy', 'sleep', 'monday']);
     });
 
     it('a variant changes only the slide it is about (and the period its map counts)', () => {

@@ -32,6 +32,16 @@ const YEAR_MAP_KEYS: readonly string[] = [
 const MONTHS_KEYS: readonly string[] = [
     'eyebrow', 'eyebrowCount', 'title', 'label', 'summary',
 ].map((k) => `recap.months.${k}`);
+/** The you and reminders narration (Ref §B.5, §B.6). */
+const YOU_KEYS: readonly string[] = [
+    'eyebrow', 'call.one', 'call.two', 'call.shift', 'titleHonorific', 'titleNickname', 'titleName', 'titleShift',
+    'titleTwoNone', 'titleTwoRare', 'titlePronounNone', 'titlePronounRare', 'shiftMonth', 'asks', 'subNickname',
+    'subSentences', 'onlyName', ...['eat', 'doing', 'sleep', 'like', 'watch', 'day'].map((k) => `topic.${k}`),
+].map((k) => `recap.you.${k}`);
+const REMINDERS_KEYS: readonly string[] = [
+    'eyebrow', 'title', 'sub', 'count',
+    ...['umbrella', 'water', 'warm', 'monday', 'easy', 'sleep', 'health', 'side'].map((k) => `topic.${k}`),
+].map((k) => `recap.reminders.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
@@ -52,6 +62,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
+    ...YOU_KEYS, ...REMINDERS_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -290,6 +301,90 @@ describe('recap strings', () => {
 
         it('English has the plural form of every counted key', () => {
             for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+    });
+    describe('you and reminders narration', () => {
+        const SLIDE_KEYS = [...YOU_KEYS, ...REMINDERS_KEYS];
+        const COUNTED = [
+            'recap.you.titleHonorific', 'recap.you.titleNickname', 'recap.you.titleName', 'recap.you.asks',
+            'recap.you.subSentences', 'recap.you.onlyName', 'recap.reminders.count',
+        ];
+        /** Her forms are tags the slide fills with her words (`<f1>` / `<f2>`), never written into the copy. */
+        const FORM_KEYS: Record<string, string[]> = {
+            'recap.you.call.one': ['f1'], 'recap.you.call.two': ['f1', 'f2'], 'recap.you.call.shift': ['f1', 'f2'],
+            'recap.you.titleShift': ['f1', 'f2'], 'recap.you.titleTwoNone': ['f1', 'f2'], 'recap.you.titleTwoRare': ['f1', 'f2'],
+            'recap.you.titlePronounNone': ['f1'], 'recap.you.titlePronounRare': ['f1'],
+        };
+        const MET = /出会|出逢|巡り会|めぐりあ|邂逅|\bmet\b|\bmeet|encounter|遇見|遇见|相遇|相識|相识|認識|认识|識咗|识咗|結識|结识/i;
+        // A count of a form is never "always", "every day" or a rank: it is how many times, said as such.
+        const ALWAYS = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも|一年中|一整年|成年|never|從不|从不|從來|从来|永遠|永远|決して|一度も|rarely|seldom|很少|めったに|ほとんど/i;
+        const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多|最常|いちばん|一番/i;
+        const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意/i;
+        // "Of these": the asks are not a part of the form count, and nothing relates the two.
+        const OF_THESE = /其中|當中|当中|之中|of these|of them|うち/i;
+
+        // 記得 here asks the fan to remember the umbrella; it is not her remembering anything.
+        const FAN_REMEMBERS = 'recap.reminders.topic.umbrella';
+
+        it.each(Object.entries(locales))('%s: every number is a parameter, and no exclamation mark is added', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted)).replace(/<\/?(f1|f2|arrow|b|small)>/g, '');
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: no meeting, no "always" / "never" / "rarely", no rank, nothing she noticed, no "of these"', (code, data) => {
+            for (const dotted of SLIDE_KEYS) {
+                const text = String(lookup(data, dotted));
+                expect(text, `${code} ${dotted}`).not.toMatch(MET);
+                expect(text, `${code} ${dotted}`).not.toMatch(ALWAYS);
+                expect(text, `${code} ${dotted}`).not.toMatch(RANK);
+                if (dotted !== FAN_REMEMBERS) expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
+                expect(text, `${code} ${dotted}`).not.toMatch(OF_THESE);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: her forms are <f1> / <f2> tags, never written into the copy', (code, data) => {
+            for (const [dotted, tags] of Object.entries(FORM_KEYS)) {
+                const text = String(lookup(data, dotted));
+                for (const tag of tags) expect(text, `${code} ${dotted}`).toContain(`<${tag}></${tag}>`);
+                expect(text.replace(/<(f1|f2|arrow)><\/\1>/g, ''), `${code} ${dotted}`).not.toMatch(/<|きみ|あなた|君|%%%|％％％/);
+            }
+            expect(String(lookup(data, 'recap.you.call.shift')), code).toContain('<arrow></arrow>');
+            // The titles that name no form carry no tag.
+            for (const dotted of ['titleHonorific', 'titleNickname', 'titleName'].map((k) => `recap.you.${k}`)) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/<f[12]>/);
+            }
+        });
+
+        it.each(Object.entries(locales))('%s: the counts and the month are parameters', (code, data) => {
+            for (const dotted of COUNTED) expect(String(lookup(data, dotted)), `${code} ${dotted}`).toContain('{{count, number}}');
+            expect(String(lookup(data, 'recap.you.titleShift')), code).toContain('{{month}}');
+            expect(String(lookup(data, 'recap.you.shiftMonth')), code).toMatch(code === 'en' ? /^\{\{date, datetime\}\}$/ : /^\{\{month\}\} ?月$/);
+            // The counts the slide stresses are in <b>; the reminder's small word in <small>.
+            for (const dotted of ['recap.you.asks', 'recap.you.onlyName']) {
+                expect(String(lookup(data, dotted)), `${code} ${dotted}`).toMatch(/<b>[^<]*\{\{count, number\}\}[^<]*<\/b>/);
+            }
+            expect(String(lookup(data, 'recap.reminders.count')), code).toMatch(/^\{\{count, number\}\}<small>[^<{}]+<\/small>$/);
+        });
+
+        it('Japanese never calls the member 彼女', () => {
+            for (const dotted of SLIDE_KEYS) expect(String(lookup(ja, dotted)), dotted).not.toMatch(/彼女/);
+        });
+
+        it('English has the plural form of every counted key', () => {
+            for (const dotted of COUNTED) expect(lookup(en, `${dotted}_other`), dotted).toBeTruthy();
+        });
+
+        it('the two-line titles break with \\n, never HTML', () => {
+            const TWO_LINE = ['titleShift', 'titleTwoNone', 'titleTwoRare', 'titlePronounNone', 'titlePronounRare'].map((k) => `recap.you.${k}`);
+            for (const [code, data] of Object.entries(locales)) {
+                for (const dotted of [...TWO_LINE, 'recap.reminders.sub']) {
+                    const text = String(lookup(data, dotted));
+                    expect(text, `${code} ${dotted}`).toContain('\n');
+                    expect(text, `${code} ${dotted}`).not.toMatch(/<br/i);
+                }
+            }
         });
     });
 });
