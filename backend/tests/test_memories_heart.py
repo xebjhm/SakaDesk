@@ -11,7 +11,7 @@ from backend.services.memories import heart
     ("raw", "key"),
     [
         ("おはよー！！", "おはよ"),
-        ("おはよーーー☀️", "おはよ"),
+        ("おはよーーー☀\ufe0f", "おはよ"),
         ("％％％さん、おやすみっ", "%%%さんおやすみ"),
         ("だいすきぃぃ", "だいすき"),
         ("Good morning 123", "Goodmorning123"),
@@ -44,8 +44,8 @@ def test_display_cols() -> None:
     assert heart.display_cols("ab") == pytest.approx(1.1)
     assert heart.display_cols("%%%へ") == 5.0
     assert heart.display_cols("％％％") == 4.0
-    assert heart.display_cols("☀️") == 1.0  # the variation selector is free
-    assert heart.display_cols("👍🏽‍") == 1.0  # skin tone and joiner are free
+    assert heart.display_cols("☀\ufe0f") == 1.0  # the variation selector is free
+    assert heart.display_cols("👍🏽\u200d") == 1.0  # skin tone and joiner are free
 
 
 SPANS = [
