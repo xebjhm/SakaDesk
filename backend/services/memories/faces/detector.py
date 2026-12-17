@@ -7,7 +7,8 @@ missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
 - **Models** are created from bytes in memory, never from a path: OpenCV on
   Windows cannot open a model file under a folder whose name has non-ASCII
   characters, and the app installs per user.
-- **Photos** are decoded with Pillow (EXIF orientation applied, so the boxes
+- **Photos** larger than :data:`MAX_PIXELS` are not decoded (unreadable).
+  Others are decoded with Pillow (EXIF orientation applied, so the boxes
   match what the browser shows; never ``cv2.imread``) and scaled to a
   :data:`DETECT_SIDE` px long side for YuNet (score threshold
   :data:`SCORE_THRESHOLD`, NMS :data:`NMS_THRESHOLD`, :data:`TOP_K`). A face
@@ -22,20 +23,23 @@ missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
 - **Videos**: :data:`VIDEO_PER_SECOND` frames per second of the first
   :data:`VIDEO_SECONDS`; per frame the number of counted faces and the
   largest one. A video OpenCV cannot open by its path is copied once to
-  ``<app data>/faces_tmp`` (or ``tmp_dir``) and opened from there. The copy
-  is deleted afterwards.
+  ``<app data>/faces_tmp`` (or ``tmp_dir``) under a unique name and opened
+  from there. The copy is deleted afterwards. A reported frame rate outside
+  :data:`FPS_MIN`..:data:`FPS_MAX` is replaced by :data:`FALLBACK_FPS`.
 
 :data:`MODEL_ID` names the models and these parameters. Change any of them
 and bump it (``test_faces_detector.py`` pins the pair): the store then
 recomputes every row. Thread-unsafe: one engine belongs to one thread (the
-face worker). Logs carry codes only: ``faces.image_unreadable``,
-``faces.video_unreadable`` (``reason``), ``faces.embed_failed`` (debug) and
+face worker). Logs carry codes only: ``faces.image_unreadable``
+(``error_type`` or ``reason="too_large"``), ``faces.video_unreadable`` (``reason``), ``faces.embed_failed`` (debug) and
 ``faces.video_copied`` (debug).
 """
 
 from __future__ import annotations
 
+import os
 import shutil
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,9 +54,8 @@ from backend.services.platform import get_app_data_dir
 
 logger = structlog.get_logger(__name__)
 
-Box = tuple[
-    float, float, float, float
-]  # x, y, w, h in pixels of the oriented full image
+# x, y, w, h in pixels of the oriented full image
+Box = tuple[float, float, float, float]
 
 DETECT_SIDE = 320
 SCORE_THRESHOLD = 0.6
@@ -64,6 +67,9 @@ EMBED_DIM = 128
 VIDEO_SECONDS = 12.0
 VIDEO_PER_SECOND = 2
 FALLBACK_FPS = 30.0
+FPS_MIN = 1.0  # a reported frame rate outside FPS_MIN..FPS_MAX is not believed
+FPS_MAX = 240.0
+MAX_PIXELS = 40_000_000  # a larger picture is not decoded
 MODEL_ID = "yunet2023mar+sface2021dec:320:0.6:0.3:50:0.75:0.012:v1"
 TMP_DIR = "faces_tmp"
 
@@ -71,7 +77,8 @@ TMP_DIR = "faces_tmp"
 class FacesUnavailable(Exception):
     """The face stack cannot run; ``reason`` is a log code.
 
-    One of ``import_error``, ``model_missing``, ``model_hash``, ``load_failed``.
+    One of ``import_error``, ``model_missing``, ``model_hash``,
+    ``model_unreadable`` (a model file cannot be read), ``load_failed``.
     """
 
     def __init__(self, reason: str) -> None:
@@ -115,11 +122,14 @@ class FaceEngine(Protocol):
 
     model_id: str
 
-    def load(self) -> None: ...
+    def load(self) -> None:
+        """Make the engine ready; raises only :class:`FacesUnavailable`."""
 
-    def analyse_photo(self, path: Path) -> PhotoFaces | None: ...
+    def analyse_photo(self, path: Path) -> PhotoFaces | None:
+        """``None`` when the file is unreadable; other exceptions may escape."""
 
-    def analyse_video(self, path: Path) -> VideoFaces | None: ...
+    def analyse_video(self, path: Path) -> VideoFaces | None:
+        """``None`` when the file is unreadable; other exceptions may escape."""
 
 
 def _import_cv2() -> Any:
@@ -146,9 +156,15 @@ def luma(bgr: np.ndarray) -> tuple[float, float]:
 
 
 def read_image(path: Path) -> np.ndarray | None:
-    """The image as a BGR array with its EXIF orientation applied; ``None`` when unreadable."""
+    """The image as a BGR array with its EXIF orientation applied.
+
+    ``None`` when it cannot be decoded or has more than :data:`MAX_PIXELS` pixels.
+    """
     try:
         with Image.open(path) as im:
+            if im.width * im.height > MAX_PIXELS:
+                logger.info("faces.image_unreadable", reason="too_large")
+                return None
             rgb = ImageOps.exif_transpose(im).convert("RGB")
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         logger.info("faces.image_unreadable", error_type=type(exc).__name__)
@@ -224,33 +240,40 @@ class OpenCVEngine:
             cv2 = _import_cv2()
         except Exception as exc:  # noqa: BLE001 - ImportError, a broken DLL, anything
             raise FacesUnavailable("import_error") from exc
+        self._cv2 = None  # a failed (re)load leaves the engine not ready
         if self._check_files:
-            bad = model_files.problem(self._dir)
+            try:
+                bad = model_files.problem(self._dir)
+            except OSError as exc:
+                raise FacesUnavailable("model_unreadable") from exc
             if bad is not None:
                 raise FacesUnavailable(bad)
         try:
-            self._det = self._make_detector(cv2, self._dir)
-            self._rec = self._make_recognizer(cv2, self._dir)
+            det = self._make_detector(cv2, self._dir)
+            rec = self._make_recognizer(cv2, self._dir)
         except Exception as exc:  # noqa: BLE001 - cv2.error, OSError
             raise FacesUnavailable("load_failed") from exc
         cv2.setNumThreads(1)
-        self._cv2 = cv2
+        self._det, self._rec, self._cv2 = det, rec, cv2
 
     def _ready(self) -> Any:
         if self._cv2 is None:
             raise RuntimeError("OpenCVEngine.load() was not called")
         return self._cv2
 
-    def _small(self, cv2: Any, img: np.ndarray) -> tuple[np.ndarray, float]:
+    def _small(self, cv2: Any, img: np.ndarray) -> np.ndarray:
         h, w = img.shape[:2]
         k = scale_for(w, h)
         size = (max(1, round(w * k)), max(1, round(h * k)))
-        return cv2.resize(img, size, interpolation=cv2.INTER_AREA), k
+        small: np.ndarray = cv2.resize(img, size, interpolation=cv2.INTER_AREA)
+        return small
 
     def _faces(
-        self, cv2: Any, img: np.ndarray, small: np.ndarray, k: float
+        self, cv2: Any, img: np.ndarray, small: np.ndarray
     ) -> list[DetectedFace]:
         h, w = img.shape[:2]
+        sx = small.shape[1] / w  # the small image's real factor per axis
+        sy = small.shape[0] / h
         self._det.setInputSize((small.shape[1], small.shape[0]))
         _, rows = self._det.detect(small)
         out: list[DetectedFace] = []
@@ -258,7 +281,8 @@ class OpenCVEngine:
             return out
         for raw in rows:
             row = np.asarray(raw, dtype=np.float32).copy()
-            row[:14] /= k
+            row[0:14:2] /= sx  # x, w and the landmarks' x
+            row[1:14:2] /= sy  # y, h and the landmarks' y
             x, y, bw, bh = (float(v) for v in row[:4])
             score = float(row[14])
             if not is_counted(score, bw, bh, w, h):
@@ -271,7 +295,7 @@ class OpenCVEngine:
                 logger.debug("faces.embed_failed", error_type=type(exc).__name__)
                 continue
             norm = float(np.linalg.norm(emb))
-            if emb.shape != (EMBED_DIM,) or norm <= 0:
+            if emb.shape != (EMBED_DIM,) or not np.isfinite(norm) or not norm > 0:
                 logger.debug("faces.embed_failed", error_type="bad_vector")
                 continue
             out.append(DetectedFace((x, y, bw, bh), score, emb / norm))
@@ -283,10 +307,10 @@ class OpenCVEngine:
         img = read_image(path)
         if img is None:
             return None
-        small, k = self._small(cv2, img)
+        small = self._small(cv2, img)
         mean, std = luma(small)
         h, w = img.shape[:2]
-        faces = tuple(self._faces(cv2, img, small, k))
+        faces = tuple(self._faces(cv2, img, small))
         return PhotoFaces(w, h, round(mean, 2), round(std, 2), faces)
 
     def analyse_video(self, path: Path) -> VideoFaces | None:
@@ -311,11 +335,16 @@ class OpenCVEngine:
             self._tmp_dir if self._tmp_dir is not None else get_app_data_dir() / TMP_DIR
         )
         suffix = path.suffix.lower() if path.suffix.isascii() else ".mp4"
-        tmp = tmp_dir / f"clip{suffix}"
+        tmp: Path | None = None
         try:
             tmp_dir.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(dir=tmp_dir, prefix="clip-", suffix=suffix)
+            os.close(fd)
+            tmp = Path(name)
             shutil.copyfile(path, tmp)
         except OSError as exc:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
             logger.info(
                 "faces.video_unreadable", reason="copy", error_type=type(exc).__name__
             )
@@ -331,7 +360,7 @@ class OpenCVEngine:
 
     def _sample(self, cv2: Any, cap: Any) -> VideoFaces | None:
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
-        if not fps > 0:  # also NaN
+        if not FPS_MIN <= fps <= FPS_MAX:  # also NaN
             fps = FALLBACK_FPS
         step = max(1, round(fps / VIDEO_PER_SECOND))
         frames: list[VideoFrame] = []
@@ -344,8 +373,8 @@ class OpenCVEngine:
                 ok, img = cap.retrieve()
                 if ok and img is not None:
                     h, w = img.shape[:2]
-                    small, k = self._small(cv2, img)
-                    found = self._faces(cv2, img, small, k)
+                    small = self._small(cv2, img)
+                    found = self._faces(cv2, img, small)
                     main = max(found, key=lambda f: f.box[2] * f.box[3], default=None)
                     frames.append(VideoFrame(round(i / fps, 2), len(found), main))
             i += 1

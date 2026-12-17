@@ -88,6 +88,37 @@ def _reset_session_alert():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_face_models(request, monkeypatch):
+    """Hermetic guard: only ``test_faces_integration.py`` may read the real model files.
+
+    The default model factories (``detector._yunet`` / ``_sface``) read the
+    bytes through ``detector._model_bytes``, looked up at call time. Here it
+    refuses the bundled models folder with a ``BaseException`` (so the
+    engine's ``except Exception`` cannot turn it into ``load_failed``). Costs
+    nothing when ``detector`` was never imported (it does not import ``cv2``).
+    """
+    detector = sys.modules.get("backend.services.memories.faces.detector")
+    if detector is None or request.node.path.name == "test_faces_integration.py":
+        return
+    from backend.services.memories.faces import model_files
+
+    real = detector._model_bytes
+    bundled = model_files.model_dir().resolve()
+
+    class RealFaceModelRefused(BaseException):
+        pass
+
+    def guarded(d, name):
+        if Path(d).resolve() == bundled:
+            raise RealFaceModelRefused(
+                "hermetic guard: only test_faces_integration.py may load the real face models"
+            )
+        return real(d, name)
+
+    monkeypatch.setattr(detector, "_model_bytes", guarded)
+
+
+@pytest.fixture(autouse=True)
 def _stop_thumbnail_pool():
     """The thumbnail route's IO pool is long-lived: never leave its threads alive
     into a later test that forks (multi-threaded fork warnings / deadlocks)."""
