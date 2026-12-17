@@ -54,6 +54,11 @@ class SlideInputs:
     quiet_days: frozenset[date]  # collective quiet days of the service
     nickname_messages: int
     videos: tuple[Video, ...] = ()  # ★ videos of the period with a §6.4 verdict
+    # The fan's choice (recap_choice.py), resolved for this build; None keeps the app's pick.
+    chosen_photo: Photo | None = (
+        None  # with its size and faces (attach_faces ``extra``)
+    )
+    chosen_line: Line | None = None
 
     @cached_property
     def photo_by_key(self) -> dict[Key, Photo]:

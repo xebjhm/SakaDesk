@@ -27,7 +27,8 @@ gift caption, a closing sentence or phrase, the ``only_name`` example, a
 pin quote, ★ text or letter highlight left out under §5.4),
 ``recap.month_line`` (``month``, ``candidates``, ``too_wide``, ``taken``:
 a month of the range left without a line), ``recap.address`` (``mode``,
-``forms``, ``shift_month``) and ``recap.slide_floor`` (``count``).
+``forms``, ``shift_month``), ``recap.slide_floor`` (``count``) and
+``recap_choice``'s ``recap.choice_applied``.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any
 
 import structlog
 
+from backend.services.memories import recap_choice
 from backend.services.memories.recap_photos import (
     Photo,
     is_dim,
@@ -139,7 +141,8 @@ def poster_block(
     ``year_text.sentences`` (the pick is not repeated); eight at most. ``photos``:
     ``recap_photos.poster_photos`` (the hero first). ``weekly[i]`` counts the
     messages of days ``7i … 7i+6`` from January 1 (the 53rd week also takes
-    the year's last day). ``None`` without a sentence or a photo.
+    the year's last day). ``chosen`` starts with both parts ``False``;
+    ``recap_choice.apply`` sets it. ``None`` without a sentence or a photo.
     """
     if pick is None:
         skip("poster", "no_sentence")
@@ -160,6 +163,7 @@ def poster_block(
         "sentences": sentences[:POSTER_SENTENCES],
         "photos": [photo_json(inp, p) for p in photos],
         "weekly": weekly,
+        "chosen": {"sentence": False, "photo": False},
     }
 
 
@@ -207,7 +211,9 @@ def build_slides(
     before the photos (its date steers the hero photo; the same pick goes to
     ``slide_sentence`` and ``poster_block``), and reserves its text only when
     its slide is shown. Fewer than ``MIN_SLIDES`` slides besides the cover
-    gives ``([], None)`` and logs ``recap.slide_floor``.
+    gives ``([], None)`` and logs ``recap.slide_floor``. The last step is
+    ``recap_choice.apply``: the fan's resolved choice replaces the sentence
+    slide's sentence and photo once the story is built without it.
     """
     reserved = Reserved()
     built: dict[str, dict[str, Any] | None] = {}
@@ -247,4 +253,6 @@ def build_slides(
     if len(slides) - 1 < MIN_SLIDES:
         logger.info("recap.slide_floor", count=len(slides) - 1)
         return [], None
-    return slides, poster_block(inp, pick, hero, sentence_day)
+    poster = poster_block(inp, pick, hero, sentence_day)
+    recap_choice.apply(inp, slides, poster)
+    return slides, poster

@@ -18,6 +18,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-07-12",
@@ -1655,6 +1659,1163 @@
    "version": 7,
    "year": 2026
   },
+  "full_chosen": {
+   "faces": "unavailable",
+   "member": {
+    "avatar_url": null,
+    "graduated": false,
+    "id": "58",
+    "name": "空野 ひかり"
+   },
+   "period": {
+    "days_subscribed": 342,
+    "days_with_messages": 195,
+    "end": "2026-12-08",
+    "ended": true,
+    "messages": 224,
+    "start": "2026-01-01"
+   },
+   "phase": "final",
+   "poster": {
+    "chosen": {
+     "photo": true,
+     "sentence": true
+    },
+    "photos": [
+     {
+      "date": "2026-07-12",
+      "face": null,
+      "favorited": true,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3506.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3506,
+      "w": 40
+     },
+     {
+      "date": "2026-10-14",
+      "face": null,
+      "favorited": true,
+      "h": null,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3508,
+      "w": null
+     },
+     {
+      "date": "2026-03-08",
+      "face": null,
+      "favorited": true,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3502.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3502,
+      "w": 40
+     },
+     {
+      "date": "2026-02-06",
+      "face": null,
+      "favorited": true,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3500.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3500,
+      "w": 40
+     },
+     {
+      "date": "2026-08-08",
+      "face": null,
+      "favorited": false,
+      "h": 40,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3302.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3302,
+      "w": 30
+     },
+     {
+      "date": "2026-05-05",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3300.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3300,
+      "w": 40
+     },
+     {
+      "date": "2026-10-15",
+      "face": null,
+      "favorited": false,
+      "h": null,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3509.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3509,
+      "w": null
+     },
+     {
+      "date": "2026-07-13",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3507.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3507,
+      "w": 40
+     },
+     {
+      "date": "2026-04-11",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3505.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3505,
+      "w": 40
+     },
+     {
+      "date": "2026-04-10",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3504.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3504,
+      "w": 40
+     },
+     {
+      "date": "2026-03-09",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3503.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3503,
+      "w": 40
+     },
+     {
+      "date": "2026-02-07",
+      "face": null,
+      "favorited": false,
+      "h": 30,
+      "is_her": null,
+      "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3501.jpg",
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3501,
+      "w": 40
+     }
+    ],
+    "sentences": [
+     {
+      "date": "2026-08-25",
+      "favorited": true,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3602,
+      "text": "%%%、いつも見つけてくれてありがとう🌟"
+     },
+     {
+      "date": "2026-06-25",
+      "favorited": true,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3601,
+      "text": "%%%のおかげで今日も笑えたよ😊"
+     },
+     {
+      "date": "2026-06-01",
+      "favorited": true,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3000,
+      "text": "%%%がいてくれたから、わたしは最後まで頑張れたよ💐"
+     },
+     {
+      "date": "2026-09-15",
+      "favorited": false,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
+      "text": "わたしは%%%を幸せにしたいし、もっと笑顔にしたいって思ってる。"
+     },
+     {
+      "date": "2026-04-25",
+      "favorited": true,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3600,
+      "text": "%%%と話せる時間がいちばん好き🫶"
+     },
+     {
+      "date": "2026-09-15",
+      "favorited": false,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
+      "text": "正直に言うと、ステージに立つのが怖い日もあったけど、%%%がそばにいてくれると思うと勇気が出たの。"
+     },
+     {
+      "date": "2026-09-15",
+      "favorited": false,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3001,
+      "text": "春に不安で泣いた夜も、%%%がくれた言葉に救われて、また頑張れたよ。"
+     },
+     {
+      "date": "2026-03-14",
+      "favorited": false,
+      "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+      "message_id": 3201,
+      "text": "%%%も折りたたみ傘を忘れないでね☂️"
+     }
+    ],
+    "weekly": [
+     5,
+     4,
+     3,
+     4,
+     4,
+     7,
+     3,
+     4,
+     4,
+     7,
+     5,
+     5,
+     3,
+     6,
+     5,
+     5,
+     4,
+     8,
+     3,
+     7,
+     3,
+     6,
+     4,
+     4,
+     4,
+     5,
+     5,
+     6,
+     6,
+     4,
+     4,
+     6,
+     3,
+     6,
+     3,
+     5,
+     4,
+     6,
+     3,
+     5,
+     4,
+     5,
+     3,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "slides": [
+    {
+     "data": {
+      "film": [
+       {
+        "month": 2,
+        "photo": {
+         "date": "2026-02-06",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3500.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3500,
+         "w": 40
+        }
+       },
+       {
+        "month": 3,
+        "photo": {
+         "date": "2026-03-08",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3502.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3502,
+         "w": 40
+        }
+       },
+       {
+        "month": 4,
+        "photo": {
+         "date": "2026-04-11",
+         "face": null,
+         "favorited": false,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3505.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3505,
+         "w": 40
+        }
+       },
+       {
+        "month": 5,
+        "photo": {
+         "date": "2026-05-05",
+         "face": null,
+         "favorited": false,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3300.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3300,
+         "w": 40
+        }
+       },
+       {
+        "month": 7,
+        "photo": {
+         "date": "2026-07-12",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3506.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3506,
+         "w": 40
+        }
+       },
+       {
+        "month": 8,
+        "photo": {
+         "date": "2026-08-08",
+         "face": null,
+         "favorited": false,
+         "h": 40,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3302.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3302,
+         "w": 30
+        }
+       },
+       {
+        "month": 10,
+        "photo": {
+         "date": "2026-10-14",
+         "face": null,
+         "favorited": true,
+         "h": null,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3508,
+         "w": null
+        }
+       }
+      ],
+      "photo": {
+       "date": "2026-10-14",
+       "face": null,
+       "favorited": true,
+       "h": null,
+       "is_her": null,
+       "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 3508,
+       "w": null
+      },
+      "video": null
+     },
+     "key": "cover"
+    },
+    {
+     "data": {
+      "count_from": 224,
+      "date": "2026-01-01",
+      "new_year": true,
+      "text": "あけましておめでとう🎍%%%、今年もよろしくね！",
+      "time": "00:00"
+     },
+     "key": "first_words"
+    },
+    {
+     "data": {
+      "first_median_min": 1282,
+      "hours": [
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       6,
+       0,
+       0,
+       0,
+       0,
+       10,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4,
+       9,
+       12,
+       174,
+       1,
+       7
+      ],
+      "last_median_min": 1287,
+      "mata_ashita_days": null,
+      "ohayo_days": null,
+      "oyasumi_days": null,
+      "peak_hour": 21,
+      "phrases": [
+       {
+        "count": 22,
+        "hour": 21,
+        "text": "今日はレッスンの日だったよ😊"
+       },
+       {
+        "count": 22,
+        "hour": 21,
+        "text": "今日は撮影の日だったよ😊"
+       },
+       {
+        "count": 22,
+        "hour": 21,
+        "text": "今日はリハーサルの日だったよ😊"
+       }
+      ]
+     },
+     "key": "her_day"
+    },
+    {
+     "data": {
+      "counts": {
+       "2026-01-01": 1,
+       "2026-01-02": 1,
+       "2026-01-04": 1,
+       "2026-01-05": 1,
+       "2026-01-06": 1,
+       "2026-01-08": 1,
+       "2026-01-10": 1,
+       "2026-01-12": 1,
+       "2026-01-14": 1,
+       "2026-01-16": 1,
+       "2026-01-18": 1,
+       "2026-01-20": 1,
+       "2026-01-22": 1,
+       "2026-01-24": 1,
+       "2026-01-26": 1,
+       "2026-01-28": 1,
+       "2026-01-30": 1,
+       "2026-02-01": 1,
+       "2026-02-03": 2,
+       "2026-02-05": 2,
+       "2026-02-06": 1,
+       "2026-02-07": 2,
+       "2026-02-09": 1,
+       "2026-02-11": 1,
+       "2026-02-13": 1,
+       "2026-02-15": 1,
+       "2026-02-17": 1,
+       "2026-02-19": 1,
+       "2026-02-21": 1,
+       "2026-02-23": 1,
+       "2026-02-25": 1,
+       "2026-02-27": 1,
+       "2026-03-01": 1,
+       "2026-03-03": 2,
+       "2026-03-05": 2,
+       "2026-03-07": 1,
+       "2026-03-08": 1,
+       "2026-03-09": 2,
+       "2026-03-11": 1,
+       "2026-03-13": 2,
+       "2026-03-14": 1,
+       "2026-03-15": 1,
+       "2026-03-17": 1,
+       "2026-03-19": 1,
+       "2026-03-20": 1,
+       "2026-03-21": 1,
+       "2026-03-23": 1,
+       "2026-03-25": 1,
+       "2026-03-27": 1,
+       "2026-03-29": 1,
+       "2026-03-31": 1,
+       "2026-04-02": 1,
+       "2026-04-03": 1,
+       "2026-04-04": 1,
+       "2026-04-05": 1,
+       "2026-04-06": 1,
+       "2026-04-08": 1,
+       "2026-04-10": 2,
+       "2026-04-11": 1,
+       "2026-04-12": 1,
+       "2026-04-14": 1,
+       "2026-04-16": 1,
+       "2026-04-18": 1,
+       "2026-04-20": 2,
+       "2026-04-22": 1,
+       "2026-04-24": 1,
+       "2026-04-25": 1,
+       "2026-04-26": 1,
+       "2026-04-28": 1,
+       "2026-04-30": 1,
+       "2026-05-02": 1,
+       "2026-05-03": 1,
+       "2026-05-04": 1,
+       "2026-05-05": 3,
+       "2026-05-06": 1,
+       "2026-05-08": 1,
+       "2026-05-10": 1,
+       "2026-05-12": 1,
+       "2026-05-14": 1,
+       "2026-05-15": 1,
+       "2026-05-16": 2,
+       "2026-05-18": 1,
+       "2026-05-20": 2,
+       "2026-05-22": 1,
+       "2026-05-24": 1,
+       "2026-05-26": 1,
+       "2026-05-28": 1,
+       "2026-05-30": 1,
+       "2026-06-01": 2,
+       "2026-06-03": 2,
+       "2026-06-05": 2,
+       "2026-06-07": 1,
+       "2026-06-09": 1,
+       "2026-06-11": 1,
+       "2026-06-13": 1,
+       "2026-06-15": 1,
+       "2026-06-17": 1,
+       "2026-06-19": 1,
+       "2026-06-20": 1,
+       "2026-06-21": 1,
+       "2026-06-23": 1,
+       "2026-06-25": 2,
+       "2026-06-27": 1,
+       "2026-06-29": 1,
+       "2026-07-01": 1,
+       "2026-07-03": 2,
+       "2026-07-05": 2,
+       "2026-07-07": 1,
+       "2026-07-09": 1,
+       "2026-07-11": 1,
+       "2026-07-12": 1,
+       "2026-07-13": 2,
+       "2026-07-15": 1,
+       "2026-07-17": 2,
+       "2026-07-18": 1,
+       "2026-07-19": 1,
+       "2026-07-20": 1,
+       "2026-07-21": 1,
+       "2026-07-23": 1,
+       "2026-07-25": 1,
+       "2026-07-27": 1,
+       "2026-07-29": 1,
+       "2026-07-31": 1,
+       "2026-08-02": 1,
+       "2026-08-04": 1,
+       "2026-08-05": 1,
+       "2026-08-06": 1,
+       "2026-08-08": 3,
+       "2026-08-10": 1,
+       "2026-08-12": 1,
+       "2026-08-14": 1,
+       "2026-08-16": 1,
+       "2026-08-18": 1,
+       "2026-08-20": 2,
+       "2026-08-22": 1,
+       "2026-08-24": 1,
+       "2026-08-25": 1,
+       "2026-08-26": 1,
+       "2026-08-28": 1,
+       "2026-08-30": 1,
+       "2026-09-01": 1,
+       "2026-09-03": 1,
+       "2026-09-05": 2,
+       "2026-09-07": 1,
+       "2026-09-09": 1,
+       "2026-09-11": 1,
+       "2026-09-13": 1,
+       "2026-09-15": 2,
+       "2026-09-17": 1,
+       "2026-09-19": 2,
+       "2026-09-20": 1,
+       "2026-09-21": 1,
+       "2026-09-23": 1,
+       "2026-09-25": 1,
+       "2026-09-27": 1,
+       "2026-09-29": 1,
+       "2026-10-01": 1,
+       "2026-10-03": 1,
+       "2026-10-05": 2,
+       "2026-10-07": 1,
+       "2026-10-09": 1,
+       "2026-10-11": 1,
+       "2026-10-13": 1,
+       "2026-10-14": 1,
+       "2026-10-15": 2,
+       "2026-10-17": 1,
+       "2026-10-19": 1,
+       "2026-10-21": 1,
+       "2026-10-23": 1,
+       "2026-10-25": 1,
+       "2026-10-27": 1,
+       "2026-10-29": 1,
+       "2026-10-31": 1,
+       "2026-11-02": 1,
+       "2026-11-04": 1,
+       "2026-11-05": 1,
+       "2026-11-06": 1,
+       "2026-11-08": 1,
+       "2026-11-10": 1,
+       "2026-11-12": 1,
+       "2026-11-14": 1,
+       "2026-11-16": 1,
+       "2026-11-18": 1,
+       "2026-11-20": 1,
+       "2026-11-21": 1,
+       "2026-11-22": 1,
+       "2026-11-24": 1,
+       "2026-11-26": 1,
+       "2026-11-28": 1,
+       "2026-11-30": 1,
+       "2026-12-02": 1,
+       "2026-12-04": 1,
+       "2026-12-05": 1,
+       "2026-12-06": 1,
+       "2026-12-08": 1
+      },
+      "month_from": 1,
+      "month_to": 12,
+      "off": [],
+      "pins": [
+       {
+        "date": "2026-01-01",
+        "kind": "first",
+        "quote": null
+       },
+       {
+        "date": "2026-05-05",
+        "kind": "top_day",
+        "n": 3,
+        "quote": null
+       },
+       {
+        "chars": 164,
+        "date": "2026-09-15",
+        "kind": "letter",
+        "quote": null
+       }
+      ],
+      "quartiles": [
+       1,
+       1,
+       1
+      ],
+      "star_days": [
+       "2026-02-06",
+       "2026-03-08",
+       "2026-04-25",
+       "2026-06-01",
+       "2026-06-25",
+       "2026-07-12",
+       "2026-08-25",
+       "2026-10-14"
+      ]
+     },
+     "key": "year_map"
+    },
+    {
+     "data": {
+      "cells": [
+       {
+        "line": {
+         "date": "2026-01-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3100,
+         "text": "%%%は今日なに食べた？🍙"
+        },
+        "month": 1,
+        "photo": null
+       },
+       {
+        "line": {
+         "date": "2026-02-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3101,
+         "text": "%%%は週末なにしてた？"
+        },
+        "month": 2,
+        "photo": {
+         "date": "2026-02-06",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3500.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3500,
+         "w": 40
+        }
+       },
+       {
+        "line": {
+         "date": "2026-03-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3102,
+         "text": "%%%は昨日ちゃんと寝れた？😴"
+        },
+        "month": 3,
+        "photo": {
+         "date": "2026-03-08",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3502.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3502,
+         "w": 40
+        }
+       },
+       {
+        "line": {
+         "date": "2026-04-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3103,
+         "text": "%%%はいちごとチョコどっち派？🍓"
+        },
+        "month": 4,
+        "photo": {
+         "date": "2026-04-11",
+         "face": null,
+         "favorited": false,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3505.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3505,
+         "w": 40
+        }
+       },
+       {
+        "line": {
+         "date": "2026-05-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3104,
+         "text": "%%%は今日どんな一日だった？"
+        },
+        "month": 5,
+        "photo": {
+         "date": "2026-05-05",
+         "face": null,
+         "favorited": false,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3300.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3300,
+         "w": 40
+        }
+       },
+       {
+        "line": {
+         "date": "2026-06-01",
+         "favorited": true,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3000,
+         "text": "%%%がいてくれたから、わたしは最後まで頑張れたよ💐"
+        },
+        "month": 6,
+        "photo": null
+       },
+       {
+        "line": {
+         "date": "2026-07-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3106,
+         "text": "%%%はお昼ごはん何にした？"
+        },
+        "month": 7,
+        "photo": {
+         "date": "2026-07-12",
+         "face": null,
+         "favorited": true,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3506.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3506,
+         "w": 40
+        }
+       },
+       {
+        "line": {
+         "date": "2026-08-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3107,
+         "text": "%%%は明日なにする予定？"
+        },
+        "month": 8,
+        "photo": {
+         "date": "2026-08-08",
+         "face": null,
+         "favorited": false,
+         "h": 40,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3302.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3302,
+         "w": 30
+        }
+       },
+       {
+        "line": {
+         "date": "2026-09-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3108,
+         "text": "%%%は元気にしてる？"
+        },
+        "month": 9,
+        "photo": null
+       },
+       {
+        "line": {
+         "date": "2026-10-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3109,
+         "text": "%%%は朝ちゃんと起きれた？⏰"
+        },
+        "month": 10,
+        "photo": {
+         "date": "2026-10-14",
+         "face": null,
+         "favorited": true,
+         "h": null,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3508,
+         "w": null
+        }
+       },
+       {
+        "line": {
+         "date": "2026-11-21",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3208,
+         "text": "%%%、こまめに水分補給してね💧"
+        },
+        "month": 11,
+        "photo": null
+       },
+       {
+        "line": {
+         "date": "2026-12-05",
+         "favorited": false,
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3111,
+         "text": "%%%は最近なに読んだ？📖"
+        },
+        "month": 12,
+        "photo": null
+       }
+      ]
+     },
+     "key": "months"
+    },
+    {
+     "data": {
+      "asks": null,
+      "bubbles": [
+       {
+        "date": "2026-03-14",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%も折りたたみ傘を忘れないでね☂️"
+       },
+       {
+        "date": "2026-04-25",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%と話せる時間がいちばん好き🫶"
+       },
+       {
+        "date": "2026-06-25",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%のおかげで今日も笑えたよ😊"
+       },
+       {
+        "date": "2026-07-17",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%も風邪ひかないように温かくしてね"
+       },
+       {
+        "date": "2026-07-18",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%、寒いからあったかくして寝てね⛄"
+       },
+       {
+        "date": "2026-09-20",
+        "form": "%%%",
+        "kind": "form",
+        "text": "%%%も熱中症に気をつけてね🌻"
+       }
+      ],
+      "form_counts": [
+       32
+      ],
+      "forms": [
+       "%%%"
+      ],
+      "mode": "nickname",
+      "nickname_count": 29,
+      "only_name": null,
+      "you_sentences": 32
+     },
+     "key": "you"
+    },
+    {
+     "data": {
+      "cards": [
+       {
+        "date": "2026-03-13",
+        "n": 3,
+        "text": "%%%、明日は雨だから傘を持って行ってね☔",
+        "topic": "umbrella"
+       },
+       {
+        "date": "2026-09-19",
+        "n": 3,
+        "text": "%%%、暑いから水分しっかりとってね🥤",
+        "topic": "water"
+       },
+       {
+        "date": "2026-05-16",
+        "n": 3,
+        "text": "%%%、今夜は冷えるから暖かくしてね🧣",
+        "topic": "warm"
+       }
+      ]
+     },
+     "key": "reminders"
+    },
+    {
+     "data": {
+      "items": [
+       {
+        "caption": "%%%にだけ見せちゃう📸",
+        "date": "2026-05-05",
+        "photo": {
+         "date": "2026-05-05",
+         "face": null,
+         "favorited": false,
+         "h": 30,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3300.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3300,
+         "w": 40
+        }
+       },
+       {
+        "caption": "%%%に見せたかった夕焼け🌅",
+        "date": "2026-08-08",
+        "photo": {
+         "date": "2026-08-08",
+         "face": null,
+         "favorited": false,
+         "h": 40,
+         "is_her": null,
+         "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3302.jpg",
+         "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+         "message_id": 3302,
+         "w": 30
+        }
+       }
+      ],
+      "total": 2
+     },
+     "key": "for_you"
+    },
+    {
+     "data": {
+      "count": 6,
+      "longest": {
+       "date": "2026-03-20",
+       "seconds": 65,
+       "time": "23:30"
+      },
+      "minutes": 7,
+      "night_count": 6,
+      "pick": {
+       "date": "2026-03-20",
+       "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/voice/3400.m4a",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 3400,
+       "seconds": 65,
+       "time": "23:30",
+       "why": "longest"
+      }
+     },
+     "key": "voice"
+    },
+    {
+     "data": {
+      "chars": 164,
+      "date": "2026-09-15",
+      "favorited": false,
+      "highlights": [
+       [
+        54,
+        103
+       ],
+       [
+        122,
+        154
+       ]
+      ],
+      "mode": "letter",
+      "photo": {
+       "date": "2026-10-14",
+       "face": null,
+       "favorited": true,
+       "h": null,
+       "is_her": null,
+       "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 3508,
+       "w": null
+      },
+      "text": "%%%へ。今年も一年、本当にありがとう。春に不安で泣いた夜も、%%%がくれた言葉に救われて、また頑張れたよ。正直に言うと、ステージに立つのが怖い日もあったけど、%%%がそばにいてくれると思うと勇気が出たの。これからもずっと一緒に歩いていこうね。わたしは%%%を幸せにしたいし、もっと笑顔にしたいって思ってる。寒くなるから体調に気をつけてね。大好きだよ💌"
+     },
+     "key": "letter"
+    },
+    {
+     "data": {
+      "by_type": {
+       "picture": 4,
+       "text": 4
+      },
+      "photos": [
+       {
+        "date": "2026-02-06",
+        "face": null,
+        "favorited": true,
+        "h": 30,
+        "is_her": null,
+        "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3500.jpg",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3500,
+        "w": 40
+       },
+       {
+        "date": "2026-03-08",
+        "face": null,
+        "favorited": true,
+        "h": 30,
+        "is_her": null,
+        "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3502.jpg",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3502,
+        "w": 40
+       },
+       {
+        "date": "2026-07-12",
+        "face": null,
+        "favorited": true,
+        "h": 30,
+        "is_her": null,
+        "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3506.jpg",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3506,
+        "w": 40
+       },
+       {
+        "date": "2026-10-14",
+        "face": null,
+        "favorited": true,
+        "h": null,
+        "is_her": null,
+        "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3508.jpg",
+        "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+        "message_id": 3508,
+        "w": null
+       }
+      ],
+      "texts": [],
+      "total": 8
+     },
+     "key": "stars"
+    },
+    {
+     "data": {
+      "chosen_by_fan": true,
+      "mode": "sentence",
+      "photo": {
+       "date": "2026-02-06",
+       "face": null,
+       "favorited": true,
+       "h": 30,
+       "is_her": null,
+       "media_url": "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/picture/3500.jpg",
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 3500,
+       "w": 40
+      },
+      "sentence": {
+       "date": "2026-09-15",
+       "favorited": false,
+       "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+       "message_id": 3001,
+       "text": "%%%へ。"
+      }
+     },
+     "key": "sentence"
+    }
+   ],
+   "tier": "full",
+   "version": 7,
+   "year": 2026
+  },
   "full_final": {
    "faces": "unavailable",
    "member": {
@@ -1673,6 +2834,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-07-12",
@@ -2826,6 +3991,10 @@
    },
    "phase": "partial",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-07-12",
@@ -3979,6 +5148,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-10-16",
@@ -4627,6 +5800,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-05-09",
@@ -4982,6 +6159,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-10-11",
@@ -5476,6 +6657,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-07-12",
@@ -7063,6 +8248,10 @@
    },
    "phase": "final",
    "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
     "photos": [
      {
       "date": "2026-06-11",

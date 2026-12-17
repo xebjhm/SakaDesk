@@ -1,0 +1,471 @@
+"""The fan's poster choice in the recap (recap_choice.py, spec §8.3, R4 decisions §2)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import pytest
+import time_machine
+from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
+
+from backend.main import app
+from backend.services import app_state
+from backend.services.memories import index as mi
+from backend.services.memories import people, recap_choice, user_store
+from backend.services.memories import recap_inputs as ri
+from backend.tests.faces_fakes import photo_result
+from backend.tests.test_memories_recap import (
+    CONTRACT,
+    FINAL,
+    HIKARI,
+    IMAGE_SIZES,
+    PHOTO_IDS,
+    SERVICE,
+    SVC_NAME,
+    EngineFactory,
+    _fast_face_polls,  # noqa: F401 - an autouse fixture: importing it applies it here
+    build,
+    faces_engine,
+    full_rows,
+    her_face,
+    m,
+    phrase_rows,
+    pic,
+    slides_of,
+    start_faces,
+    stop_faces,
+    summary_of,
+    write_images,
+    write_room,
+    write_subs,
+)
+
+NOW = datetime(2026, 12, 20, 3, 0, tzinfo=timezone.utc)
+OTHER_ROOM = f"{SVC_NAME}/messages/99 他の人/99 他の人"
+
+
+@pytest.fixture
+def svc(tmp_path):  # as in test_memories_recap.py
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    s = tmp_path / SVC_NAME
+    s.mkdir()
+    return s
+
+
+@pytest.fixture
+def full(svc):  # as in test_memories_recap.py
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    return svc
+
+
+async def person(svc):
+    return people.person_key(await summary_of(svc, "空野ひかり"))
+
+
+def chat(svc, room=HIKARI):
+    return people.chat_path(svc, f"messages/{room[0]}/{room[1]}")
+
+
+async def choose(svc, *, photo=None, sentence=None):
+    user_store.set_recap_choice(
+        SERVICE, await person(svc), 2026, photo=photo, sentence=sentence, now=NOW
+    )
+
+
+# --- the build -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_no_choice_builds_exactly_as_before(full):
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"] == {"sentence": False, "photo": False}
+    assert slides_of(p)["sentence"]["chosen_by_fan"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_photo_replaces_only_the_slide_photo(full):
+    before = await build(full, "空野ひかり", FINAL)
+    pick = PHOTO_IDS[3]
+    await choose(full, photo=(chat(full), pick))
+    with capture_logs() as logs:
+        after = await build(full, "空野ひかり", FINAL)
+    s = slides_of(after)["sentence"]
+    assert s["photo"]["message_id"] == pick
+    assert s["sentence"] == slides_of(before)["sentence"]["sentence"]
+    assert s["chosen_by_fan"] is True
+    assert after["poster"]["chosen"] == {"sentence": False, "photo": True}
+    # the story is built as without the choice: every other slide is unchanged
+    assert [x for x in after["slides"] if x["key"] != "sentence"] == [
+        x for x in before["slides"] if x["key"] != "sentence"
+    ]
+    assert after["poster"]["photos"] == before["poster"]["photos"]
+    applied = [e for e in logs if e["event"] == "recap.choice_applied"]
+    assert applied and applied[0]["photo"] is True and applied[0]["sentence"] is False
+    assert set(applied[0]) <= {"event", "log_level", "photo", "sentence", "year"}
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_sentence_turns_a_phrase_slide_into_a_sentence(svc):
+    write_room(svc, HIKARI, phrase_rows())  # the phrase_fallback case's rows
+    pick_text = "今年もよろしくお願いします"  # message 1 of phrase_rows, 2026-01-02
+    before = slides_of(await build(svc, "空野ひかり", FINAL))["sentence"]
+    assert before["mode"] == "phrase"
+    await choose(svc, sentence=(chat(svc), 1, pick_text))
+    p = await build(svc, "空野ひかり", FINAL)
+    s = slides_of(p)["sentence"]
+    assert s["mode"] == "sentence" and "phrase_count" not in s
+    assert s["sentence"]["text"] == pick_text and s["sentence"]["date"] == "2026-01-02"
+    assert s["sentence"]["message_id"] == 1 and s["photo"] == before["photo"]
+    assert p["poster"]["chosen"] == {"sentence": True, "photo": False}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "part, row",
+    [
+        ("photo", lambda svc: {"photo": (chat(svc), 999999)}),  # no such message
+        ("photo", lambda svc: {"photo": (chat(svc), 3000)}),  # a text, not a picture
+        ("photo", lambda svc: {"photo": (OTHER_ROOM, PHOTO_IDS[0])}),  # not her room
+        (
+            "sentence",
+            lambda svc: {"sentence": (chat(svc), 3000, "書いていない文")},
+        ),  # text not a sentence of it
+        (
+            "sentence",
+            lambda svc: {"sentence": (OTHER_ROOM, 3000, "書いていない文")},
+        ),  # not her room
+    ],
+)
+async def test_a_part_that_does_not_resolve_is_ignored_logged_and_kept(full, part, row):
+    await choose(full, **row(full))
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"][part] is False
+    assert slides_of(p)["sentence"]["chosen_by_fan"] is False
+    stale = [e for e in logs if e["event"] == "recap.choice_stale"]
+    assert [e["part"] for e in stale] == [part]
+    assert set(stale[0]) <= {
+        "event",
+        "log_level",
+        "part",
+        "member_id",
+        "year",
+        "timestamp",
+    }
+    assert not [e for e in logs if e["event"] == "recap.choice_applied"]
+    assert user_store.recap_choice(SERVICE, await person(full), 2026) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_sentence_outside_the_period_is_stale(full):
+    text = (
+        "冬の空がきれいだったね"  # invented; one whole sentence (heart.sentence_spans)
+    )
+    write_room(full, HIKARI, [*full_rows(), m(3701, "2025-12-20 21:00", text)])
+    await choose(full, sentence=(chat(full), 3701, text))
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"]["sentence"] is False
+    assert [e["part"] for e in logs if e["event"] == "recap.choice_stale"] == [
+        "sentence"
+    ]
+
+
+def test_a_poster_implies_a_sentence_slide_in_every_contract_case():
+    data = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    for name, r in data["member_recaps"].items():
+        if r["poster"] is not None:
+            assert "sentence" in slides_of(r), name
+
+
+def test_token_is_dash_without_a_row_and_changes_with_each_part():
+    assert recap_choice.token(None) == "-"
+    a = user_store.RecapChoice(photo=("p", 1), sentence=None, set_at=NOW)
+    b = user_store.RecapChoice(photo=("p", 2), sentence=None, set_at=NOW)
+    c = user_store.RecapChoice(photo=None, sentence=("p", 1, "x"), set_at=NOW)
+    toks = {recap_choice.token(x) for x in (a, b, c)}
+    assert len(toks) == 3 and all(len(t) == 16 for t in toks)
+    # set_at is not part of the digest: re-saving the same choice keeps the cache
+    later = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    assert recap_choice.token(a) == recap_choice.token(
+        user_store.RecapChoice(photo=("p", 1), sentence=None, set_at=later)
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_cache_follows_the_row(full):
+    first = await build(full, "空野ひかり", FINAL)
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert again == first
+    assert any(e.get("outcome") == "hit" for e in logs if e["event"] == "recap.cache")
+    await choose(full, photo=(chat(full), PHOTO_IDS[3]))
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert any(e.get("outcome") == "miss" for e in logs if e["event"] == "recap.cache")
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_choice_store_builds_without_it_and_does_not_cache(
+    full, monkeypatch
+):
+    def boom(*_a, **_k):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(user_store, "recap_choice", boom)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"] == {"sentence": False, "photo": False}
+    unreadable = [e for e in logs if e["event"] == "recap.choice_unreadable"]
+    assert [e["error_type"] for e in unreadable] == ["OperationalError"]
+    assert set(unreadable[0]) <= {
+        "event",
+        "log_level",
+        "member_id",
+        "year",
+        "error_type",
+    }
+    assert any(
+        e.get("outcome") == "uncacheable" for e in logs if e["event"] == "recap.cache"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_photo_outside_the_pool_is_faced_with_the_pool_identity(
+    full, monkeypatch
+):
+    extra_id = 3700
+    write_room(full, HIKARI, [*full_rows(), pic(extra_id, "2026-05-02 12:00")])
+    write_images(full, HIKARI, {extra_id: (40, 30)})
+    real_pool = ri.face_pool
+    monkeypatch.setattr(
+        ri,
+        "face_pool",
+        lambda photos: [p for p in real_pool(photos) if p.key[1] != extra_id],
+    )
+    await choose(full, photo=(chat(full), extra_id))
+    engine = faces_engine()
+    engine.photos[f"{extra_id}.jpg"] = photo_result(
+        w=40, h=30, faces=[her_face(extra_id)]
+    )
+    start_faces(EngineFactory(engine))
+    try:
+        p = await build(full, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    photo = slides_of(p)["sentence"]["photo"]
+    assert photo["message_id"] == extra_id
+    assert photo["w"] == 40 and photo["h"] == 30 and photo["face"] is not None
+    assert photo["is_her"] is True
+    assert p["faces"] == "ready"
+    assert all(x["message_id"] != extra_id for x in p["poster"]["photos"])
+
+
+@pytest.mark.asyncio
+async def test_a_chosen_photo_in_the_pool_is_not_queued_twice(full):
+    pick = PHOTO_IDS[3]
+    await choose(full, photo=(chat(full), pick))
+    summary = await summary_of(full, "空野ひかり")
+    from backend.services.memories import facts as mf
+
+    tagged = await mf.get_person_facts(full, summary)
+    with time_machine.travel(FINAL, tick=False):
+        now = datetime.now(timezone.utc)
+        choice = user_store.recap_choice(SERVICE, people.person_key(summary), 2026)
+        jobs = ri.face_jobs_for(full, summary, tagged, 2026, now, choice=choice)
+        plain = ri.face_jobs_for(full, summary, tagged, 2026, now)
+    assert [j.key for j in jobs] == [j.key for j in plain]
+
+
+def test_attach_faces_off_returns_the_extra_unchanged(full):
+    extra = ri._photo(next(i for i in _items(full) if i[1].id == PHOTO_IDS[0]))
+    fd = ri.attach_faces(full, [], [], None, extra=[extra])
+    assert fd.extra == (extra,) and fd.state == "unavailable"
+
+
+def test_attach_faces_failure_returns_the_extra_unchanged(full, monkeypatch):
+    from backend.services.memories.faces import store
+
+    def boom(*_a, **_k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(store, "photo_rows", boom)
+    extra = ri._photo(next(i for i in _items(full) if i[1].id == PHOTO_IDS[0]))
+    with capture_logs():
+        fd = ri.attach_faces(full, [], [], "m", extra=[extra])
+    assert fd.extra == (extra,) and fd.failed is True
+
+
+def _items(svc):
+    import asyncio
+
+    from backend.services.memories import facts as mf
+
+    async def go():
+        summary = await summary_of(svc, "空野ひかり")
+        return await mf.get_person_facts(svc, summary)
+
+    return asyncio.run(go())
+
+
+# --- the routes ------------------------------------------------------------------
+
+
+@pytest.fixture
+def api_full(tmp_path):
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / "out" / SVC_NAME
+    svc.mkdir(parents=True)
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    with (
+        patch("backend.api.memories.get_output_dir", return_value=svc.parent),
+        time_machine.travel(FINAL, tick=False),
+    ):
+        yield TestClient(app), svc
+
+
+def _url(year=2026):
+    return f"/api/memories/{SERVICE}/recap/{year}/choice"
+
+
+def test_choice_put_then_get_applies_and_delete_resets(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    body = {
+        "photo": {"member_path": member, "message_id": PHOTO_IDS[3]},
+        "sentence": None,
+    }
+    r = client.put(_url(), params={"member": member}, json=body)
+    assert r.status_code == 204
+    got = client.get(
+        f"/api/memories/{SERVICE}/recap/2026", params={"member": member}
+    ).json()
+    assert got["poster"]["chosen"]["photo"] is True
+    assert slides_of(got)["sentence"]["photo"]["message_id"] == PHOTO_IDS[3]
+    assert client.delete(_url(), params={"member": member}).status_code == 204
+    assert client.delete(_url(), params={"member": member}).status_code == 204
+    got = client.get(
+        f"/api/memories/{SERVICE}/recap/2026", params={"member": member}
+    ).json()
+    assert got["poster"]["chosen"] == {"sentence": False, "photo": False}
+
+
+def test_choice_put_stores_a_sentence_and_both_null_deletes(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    body = {
+        "photo": None,
+        "sentence": {"member_path": member, "message_id": 3000, "text": "あ" * 400},
+    }
+    assert client.put(_url(), params={"member": member}, json=body).status_code == 204
+    key = people.person_key(
+        next(s for s in _members(svc) if s.name_norm == "空野ひかり")
+    )
+    stored = user_store.recap_choice(SERVICE, key, 2026)
+    assert stored is not None and stored.sentence == (member, 3000, "あ" * 400)
+    body = {"photo": None, "sentence": None}
+    assert client.put(_url(), params={"member": member}, json=body).status_code == 204
+    assert user_store.recap_choice(SERVICE, key, 2026) is None
+
+
+def _members(svc):
+    import asyncio
+
+    return asyncio.run(mi.list_members(svc))
+
+
+def _bad_bodies():
+    own = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+
+    def sentence(text):
+        return json.dumps(
+            {
+                "photo": None,
+                "sentence": {"member_path": own, "message_id": 1, "text": text},
+            }
+        ).encode("utf-8")
+
+    return [
+        b"not json",
+        b"\xff\xfe",  # not UTF-8
+        b"[]",
+        b'{"photo": null}',  # missing key
+        b'{"photo": null, "sentence": null, "x": 1}',  # extra key
+        b'{"photo": 1, "sentence": null}',  # part not an object
+        b'{"photo": {"member_path": "a"}, "sentence": null}',  # part missing a key
+        json.dumps(
+            {"photo": {"member_path": own, "message_id": "1"}, "sentence": None}
+        ).encode("utf-8"),  # id not int
+        json.dumps(
+            {"photo": {"member_path": own, "message_id": True}, "sentence": None}
+        ).encode("utf-8"),  # bool is not int
+        json.dumps(
+            {"photo": {"member_path": own, "message_id": -1}, "sentence": None}
+        ).encode("utf-8"),  # negative id
+        sentence(""),
+        sentence("あ" * 401),
+        sentence(5),  # text not a string
+        json.dumps(
+            {"photo": None, "sentence": {"member_path": own, "message_id": 1}}
+        ).encode("utf-8"),  # sentence without text
+        json.dumps(
+            {"photo": {"member_path": OTHER_ROOM, "message_id": 1}, "sentence": None}
+        ).encode("utf-8"),  # not one of her rooms
+        json.dumps(
+            {"photo": {"member_path": ["a"], "message_id": 1}, "sentence": None}
+        ).encode("utf-8"),  # path not a string (unhashable)
+        b"x" * 4097,
+    ]
+
+
+@pytest.mark.parametrize("body", _bad_bodies(), ids=lambda b: f"{len(b)}b")
+def test_choice_put_rejects_bad_bodies(api_full, body):
+    client, svc = api_full
+    with capture_logs() as logs:
+        r = client.put(
+            _url(),
+            params={"member": chat(svc)},
+            content=body,
+            headers={"content-type": "application/json"},
+        )
+    assert r.status_code == 400 and r.json()["detail"] == "bad_body"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["bad_body"]
+
+
+def test_choice_routes_check_year_member_and_store(api_full, monkeypatch):
+    client, svc = api_full
+    member = chat(svc)
+    body = {"photo": None, "sentence": None}
+    assert (
+        client.put(_url(1999), params={"member": member}, json=body).status_code == 400
+    )
+    assert client.delete(_url(1999), params={"member": member}).status_code == 400
+    nobody = f"{SVC_NAME}/messages/99 他の人/99 他の人"
+    assert client.put(_url(), params={"member": nobody}, json=body).status_code == 404
+    assert client.delete(_url(), params={"member": nobody}).status_code == 404
+
+    async def boom(*_a, **_k):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(user_store, "aset_recap_choice", boom)
+    monkeypatch.setattr(user_store, "aclear_recap_choice", boom)
+    with capture_logs() as logs:
+        r = client.put(_url(), params={"member": member}, json=body)
+        d = client.delete(_url(), params={"member": member})
+    assert (r.status_code, r.json()["detail"]) == (503, "store_unavailable")
+    assert (d.status_code, d.json()["detail"]) == (503, "store_unavailable")
+    ops = [e["op"] for e in logs if e.get("reason") == "store_unavailable"]
+    assert ops == ["choice_set", "choice_clear"]

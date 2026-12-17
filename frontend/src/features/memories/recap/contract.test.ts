@@ -18,13 +18,15 @@ import i18n from '../../../i18n';
 import fixture from './__fixtures__/contract/recap_v7.json';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
-    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapSentence, RecapSlideKey, RecapYears,
+    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapSentence, RecapSlideKey,
+    RecapYears,
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
 import { hasRecap } from './api';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs } from './slideRegistry';
 import { RecapStage } from './RecapStage';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
+import { RECAP_CASES, recapCase, slideOf } from './__fixtures__/v7';
 
 // The slides leave breadcrumbs; none may reach the network from a test.
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -222,6 +224,7 @@ const slide: Check = (v, p, e) => {
 
 const poster = obj<RecapPoster>({
     sentences: arrayOf(sentenceOrPhrase), photos: arrayOf(photo), weekly: arrayOf(int, 53),
+    chosen: obj<RecapPosterChosen>({ sentence: bool, photo: bool } satisfies Shape<RecapPosterChosen>),
 } satisfies Shape<RecapPoster>);
 
 const payload = obj<RecapPayload>({
@@ -305,6 +308,18 @@ describe('backend recap payloads (v7) match the frontend types', () => {
         for (const [name, r] of typed) {
             expect(r.slides.length > 0, name).toBe(hasRecap(r));
             if (r.slides.length === 0) expect(r.poster, name).toBeNull();
+        }
+    });
+
+    it('marks the chosen parts on the poster and the slide together (full_chosen)', () => {
+        const r = recapCase('full_chosen');
+        expect(r.poster?.chosen).toEqual({ sentence: true, photo: true });
+        expect(slideOf(r, 'sentence').chosen_by_fan).toBe(true);
+        for (const name of RECAP_CASES) {
+            const c = recapCase(name);
+            if (c.poster) {
+                expect(slideOf(c, 'sentence').chosen_by_fan, name).toBe(c.poster.chosen.sentence || c.poster.chosen.photo);
+            }
         }
     });
 });

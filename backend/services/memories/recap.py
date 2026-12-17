@@ -71,7 +71,11 @@ person (sorted room folders) and year. ``data_hash`` folds ``PAYLOAD_VERSION``,
 ``subscriptions.json``, every room's member-index ``data_hash``, ``phase``,
 the JST date of ``now`` (a partial recap can change daily) and the faces
 token (:func:`_faces_token`: ``faces-off``, or the worker's model id and the
-face store's generation). The token is read again once the face wait is
+face store's generation), and the fan's choice row
+(``recap_choice.token``: ``-`` without one; a row that cannot be read
+builds without it, uncached, and logs ``recap.choice_unreadable``). The
+choice row is read once per request (:func:`_read_choice`) and passed to
+the job list and the build. The faces token is read again once the face wait is
 over and before the build reads the store, and the payload is stored under
 the hash it gives: it includes the recap's own job writes, and a store write
 during the build makes the next request miss.
@@ -81,11 +85,12 @@ rules are unchanged. New messages or favourites change a room's index hash; a
 new subscription sighting changes the stat of ``subscriptions.json``; a new
 JST day or phase changes the date and phase; any face-store write or a
 change of the faces' model or availability changes the faces token; a
-changed word list changes the lexicon fingerprint; a changed contract bumps
+changed word list changes the lexicon fingerprint; a stored or cleared
+poster choice changes the choice token; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
-twelve rule modules' sources. ``letters.json`` and ``transcriptions.json``
+thirteen rule modules' sources. ``letters.json`` and ``transcriptions.json``
 are not read by recap 2.0 and are not part of the hash. The in-process scan
 caches fold the same two versions.
 
@@ -105,8 +110,9 @@ paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 ``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
 background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
 ``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
-``recap.years`` (and the slide modules' ``recap.select`` /
-``recap.slide_skipped``).
+``recap.years``, ``recap.choice_unreadable`` (``error_type``), and the
+choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``) (and
+the slide modules' ``recap.select`` / ``recap.slide_skipped``).
 """
 
 from __future__ import annotations
@@ -131,8 +137,8 @@ from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
+from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
-from backend.services.memories import recap_lexicon
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
     quiet_threshold,
@@ -144,13 +150,14 @@ from backend.services.memories.selection import JST
 
 if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
     from backend.services.memories.faces.worker import FaceJob, FaceWorker
+    from backend.services.memories.user_store import RecapChoice
 
 logger = structlog.get_logger(__name__)
 
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
-# Bump when a rule module changes (any of the twelve recap modules; the
+# Bump when a rule module changes (any of the thirteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 28
+RULES_VERSION = 29
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -323,6 +330,7 @@ def _data_hash(
     phase: str,
     now: datetime,
     faces_token: str,
+    choice_token: str,
 ) -> str:
     parts = [
         str(PAYLOAD_VERSION),
@@ -336,6 +344,7 @@ def _data_hash(
     for rel in sorted(rooms):
         parts += [rel, rooms[rel].data_hash]
     parts.append(faces_token)
+    parts.append(choice_token)
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -456,13 +465,15 @@ def _build_sync(
     quiet_days: frozenset[date],
     faces_model: str | None,
     faces_settled: bool,
+    choice: RecapChoice | None,
 ) -> tuple[dict, bool]:
     """Blocking: the v7 payload of one member-year and whether a face step failed.
 
     ``window`` is :func:`recap_inputs.window_items` of her facts;
     ``faces_model`` the face worker's model id, ``None`` when faces are off;
     ``faces_settled`` whether the worker finished with every job the request
-    queued (see the module docstring).
+    queued (see the module docstring); ``choice`` the fan's poster choice row
+    (``None`` without one).
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
@@ -485,6 +496,7 @@ def _build_sync(
             load=ri.room_loader(service_data_dir),
             faces_model=faces_model,
             faces_settled=faces_settled,
+            choice=choice,
         )
         slides, poster = build_slides(inp)
     off = period.off_by_rule if period is not None else {}
@@ -649,6 +661,7 @@ def _face_todo(
     year: int,
     now: datetime,
     model: str,
+    choice: RecapChoice | None,
 ) -> tuple[int, list[FaceJob]] | None:
     """Blocking: ``(pool size, jobs still to do)``; ``None`` when a step failed.
 
@@ -656,7 +669,9 @@ def _face_todo(
     that leaves one ``recap.faces_failed`` (``stage="jobs"``).
     """
     try:
-        jobs = ri.face_jobs_for(service_data_dir, summary, tagged, year, now)
+        jobs = ri.face_jobs_for(
+            service_data_dir, summary, tagged, year, now, choice=choice
+        )
         return len(jobs), ri.pending_jobs(jobs, model)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         logger.warning("recap.faces_failed", stage="jobs", error_type=type(e).__name__)
@@ -681,6 +696,22 @@ def _enqueue(fw: FaceWorker, todo: list[FaceJob]) -> FaceWorker | None:
     return fw
 
 
+async def _read_choice(
+    service: str, person: str, year: int, member_id: str | None
+) -> tuple[RecapChoice | None, bool]:
+    """The fan's choice row, and whether it could be read (else built without it, uncached)."""
+    try:
+        return await user_store.arecap_choice(service, person, year), True
+    except sqlite3.Error as e:
+        logger.warning(
+            "recap.choice_unreadable",
+            member_id=member_id,
+            year=year,
+            error_type=type(e).__name__,
+        )
+        return None, False
+
+
 async def build_member_recap(
     service: str,
     service_data_dir: Path,
@@ -703,6 +734,9 @@ async def build_member_recap(
     phase = phase_flags(year, now)
     cacheable = all(idx.data_hash for idx in rooms.values())
     person = people.person_key(summary)
+    choice, choice_ok = await _read_choice(service, person, year, member_id)
+    ctoken = recap_choice.token(choice)
+    cacheable = cacheable and choice_ok
     faces_failed = False
     try:
         fw = _face_worker()
@@ -715,7 +749,7 @@ async def build_member_recap(
         faces_failed, fw = True, None  # no faces for this build
     if cacheable:
         data_hash = await asyncio.to_thread(
-            _data_hash, service_data_dir, rooms, phase, now, token
+            _data_hash, service_data_dir, rooms, phase, now, token, ctoken
         )
         hit = await asyncio.to_thread(_cache_get, service, person, year, data_hash)
         if hit is not None:
@@ -735,7 +769,14 @@ async def build_member_recap(
     if fw is not None and recap_tier:
         # Queued before the quiet-days scan, so the worker runs during it.
         listed = await asyncio.to_thread(
-            _face_todo, service_data_dir, summary, tagged, year, now, fw.model_id
+            _face_todo,
+            service_data_dir,
+            summary,
+            tagged,
+            year,
+            now,
+            fw.model_id,
+            choice,
         )
         if listed is None:
             faces_failed, fw = True, None
@@ -788,6 +829,7 @@ async def build_member_recap(
         quiet,
         model,
         settled,
+        choice,
     )
     faces_failed = faces_failed or build_failed
     reason = "faces_partial" if payload["faces"] == "partial" else None
@@ -801,7 +843,7 @@ async def build_member_recap(
         )
     elif cacheable:
         data_hash = await asyncio.to_thread(
-            _data_hash, service_data_dir, rooms, phase, now, token
+            _data_hash, service_data_dir, rooms, phase, now, token, ctoken
         )
         await asyncio.to_thread(_cache_put, service, person, year, data_hash, payload)
     logger.info(
