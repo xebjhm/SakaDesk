@@ -6,14 +6,15 @@
  * is `FACE_HALF` × the face width on each side of its centre, clipped to the stage before the
  * share is taken. The right side stays unless the left overlaps at least `SIDE_MARGIN` less.
  *
- * It measures the box the payload serves, which `photo_json` clips to the picture and rounds to
- * 4 decimal places, while `text_overlap` scores the raw detector box. So for a face partly
- * outside the picture, or when the two overlaps differ from the margin by less than the rounding,
- * the side here can differ from the one `text_overlap` scored. That cannot cost her visible face
- * more than the rule itself allows: for the face as it is drawn, the side chosen here overlaps at
- * most `SIDE_MARGIN` more than the other side would (the right side is kept unless the left is
- * better by that much). The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the
- * two implementations together for boxes inside the picture.
+ * Both sides measure the face box clipped to the picture: `text_overlap` clips the detector's box
+ * and this file measures the box the payload serves, which `photo_json` clips (a box given here
+ * partly outside the picture is clipped the same way). So the two agree on the side for every
+ * input, also for a face cut by the picture's edge, except where the two overlaps differ from the
+ * margin by less than the rounding: the served box is rounded to 4 decimal places. That cannot
+ * cost her visible face more than the rule itself allows: the side chosen here overlaps at most
+ * `SIDE_MARGIN` more than the other side would (the right side is kept unless the left is better
+ * by that much). The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the two
+ * implementations together, boxes cut by the picture's edge included.
  * Pure; the poster (R4) may import it.
  */
 import type { RecapPhoto } from '../../api';
@@ -54,9 +55,13 @@ function faceX(w: number, cx: number, s: number, aim: number): number {
 export function textPlacement(photo: RecapPhoto): TextPlacement {
     const { face, w, h } = photo;
     if (!face || !w || !h) return { side: 'right', overlap: 0 };
-    const cx = (face.x + face.w / 2) * w;
+    // Clipped to the picture, as `text_overlap` does (a served box is clipped already).
+    const x0 = Math.max(face.x, 0);
+    const x1 = Math.min(face.x + face.w, 1);
+    if (x1 <= x0 || Math.min(face.y + face.h, 1) <= Math.max(face.y, 0)) return { side: 'right', overlap: 0 };
+    const cx = ((x0 + x1) / 2) * w;
     const s = Math.max(STAGE_W / w, STAGE_H / h);
-    const half = ((face.w * w * s) / STAGE_W) * FACE_HALF;
+    const half = (((x1 - x0) * w * s) / STAGE_W) * FACE_HALF;
     let best: TextPlacement | null = null;
     for (const side of ORDER) {
         const {
