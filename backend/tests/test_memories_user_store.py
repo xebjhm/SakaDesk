@@ -517,6 +517,47 @@ async def test_recap_choice_async_wrappers():
     assert await us.aclear_recap_choice(SVC, PERSON, 2026) is True
 
 
+def test_recap_choice_partial_row_reads_the_broken_part_as_none():
+    # A photo path without its message id, a sentence without its text.
+    with us._db("test") as c:
+        c.execute(
+            "INSERT INTO memories_recap_choice(service, person_key, year, photo_path, "
+            "photo_message_id, sentence_path, sentence_message_id, sentence_text, "
+            "set_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                SVC,
+                PERSON,
+                2026,
+                PHOTO[0],
+                None,
+                LINE[0],
+                LINE[1],
+                None,
+                NOW.isoformat(),
+            ),
+        )
+    assert us.recap_choice(SVC, PERSON, 2026) == us.RecapChoice(
+        photo=None, sentence=None, set_at=NOW
+    )
+    with us._db("test") as c:
+        c.execute(
+            "UPDATE memories_recap_choice SET photo_message_id=? WHERE year=2026",
+            (PHOTO[1],),
+        )
+    assert us.recap_choice(SVC, PERSON, 2026) == us.RecapChoice(
+        photo=PHOTO, sentence=None, set_at=NOW
+    )  # the other part intact
+    with us._db("test") as c:
+        c.execute(
+            "UPDATE memories_recap_choice SET photo_message_id=NULL, sentence_text=? "
+            "WHERE year=2026",
+            (LINE[2],),
+        )
+    assert us.recap_choice(SVC, PERSON, 2026) == us.RecapChoice(
+        photo=None, sentence=LINE, set_at=NOW
+    )
+
+
 def test_recap_choice_read_error_is_logged_and_reraised(db):
     with closing(sqlite3.connect(db)) as c, c:
         c.execute("DROP TABLE memories_recap_choice")

@@ -2,8 +2,7 @@
 """Port-independent app state (SQLite, WAL). Source of truth for state the
 frontend used to keep in origin-scoped localStorage, and for the fan's own
 Memories state (capsule notes, cover overrides, gacha pulls, the recap poster
-choice). None of it ever
-goes into the archive.
+choice). None of it ever goes into the archive.
 
 Schema versions (``PRAGMA user_version``):
 
