@@ -21,8 +21,10 @@ one year. Blocking: it runs in the recap's worker thread.
   media file, plus every picture whose caption gives it to the fan
   (``recap_text.gift_weight`` > 0), by ``(ts, key)``; each pool photo's size
   is read once from the file header (``None`` when unreadable).
-- **Quiet days** (§7.3): ``quiet_days_of`` gives one member's message-less
-  days whose next text, within two days, mentions a disaster word.
+- **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
+  message-less days whose next text comes within two days (facts only);
+  ``confirm_quiet`` keeps those whose next text mentions a disaster word,
+  loading only those texts; ``quiet_days_of`` does both.
 
 Logs nothing itself; ``recap.py`` logs the counts in ``InputStats``.
 """
@@ -190,18 +192,13 @@ def _load_by_room(load: TextLoader, keys: Iterable[Key]) -> dict[str, dict[int, 
     return {rel: load(rel, ids) for rel, ids in sorted(wanted.items())}
 
 
-def quiet_days_of(
-    period: Period,
-    days: dict[date, int],
-    own: Sequence[Item],
-    load: TextLoader,
-) -> set[date] | None:
-    """§7.3: her message-less days that her next text calls a disaster day.
+def quiet_candidates(
+    period: Period, days: dict[date, int], own: Sequence[Item]
+) -> dict[date, Item] | None:
+    """§7.3, facts only: her missing days with her next text within two days.
 
     ``None`` when she misses more than ``QUIET_MAX_MISSING`` days (she is not
-    considered). A missing day counts when her next message with text after
-    it comes at most ``QUIET_NEXT_DAYS`` days later and matches
-    ``recap_lexicon.DISASTER``. Only those candidate texts are loaded.
+    considered). Maps each such day to that next text's item.
     """
     missing = missing_days(period, days)
     if len(missing) > QUIET_MAX_MISSING:
@@ -212,6 +209,14 @@ def quiet_days_of(
         nxt = next((i for i in texted if i[1].jst_date > d), None)
         if nxt is not None and nxt[1].jst_date <= d + timedelta(days=QUIET_NEXT_DAYS):
             candidates[d] = nxt
+    return candidates
+
+
+def confirm_quiet(candidates: dict[date, Item], load: TextLoader) -> set[date]:
+    """The candidate days whose next text matches ``recap_lexicon.DISASTER``.
+
+    Only those texts are loaded; none when there is no candidate.
+    """
     if not candidates:
         return set()
     texts = _load_by_room(load, ((rel, f.id) for rel, f in candidates.values()))
@@ -220,6 +225,21 @@ def quiet_days_of(
         for d, (rel, f) in candidates.items()
         if DISASTER.search(heart.nfkc(texts[rel].get(f.id, "")))
     }
+
+
+def quiet_days_of(
+    period: Period,
+    days: dict[date, int],
+    own: Sequence[Item],
+    load: TextLoader,
+) -> set[date] | None:
+    """§7.3: her message-less days that her next text calls a disaster day.
+
+    ``quiet_candidates`` then ``confirm_quiet``; ``None`` when she is not
+    considered.
+    """
+    candidates = quiet_candidates(period, days, own)
+    return None if candidates is None else confirm_quiet(candidates, load)
 
 
 def _photo(item: Item) -> Photo | None:
