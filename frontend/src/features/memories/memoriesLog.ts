@@ -274,13 +274,22 @@ export function logRecapLoad(
 
 export const RECAP_PLAY_PHASES = [
     'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
-    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback',
+    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
 /** Why a slide holds the player's timer (`media_hold` `reason`): its media plays, or a reader scrolls. */
 export const RECAP_HOLD_REASONS = ['media', 'scroll'] as const;
 export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
+
+/**
+ * The cover clip's breadcrumb (`cover_video` `reason`): `playing` its first frame played,
+ * `media_error` it failed to load or decode, `play_rejected` `play()` was refused (not an abort),
+ * `reduced_motion` / `still` it did not autoplay, `user_pause` / `user_play` the fan pressed the
+ * badge's button.
+ */
+export const RECAP_COVER_VIDEO_REASONS = ['playing', 'media_error', 'play_rejected', 'reduced_motion', 'still', 'user_pause', 'user_play'] as const;
+export type RecapCoverVideoReason = (typeof RECAP_COVER_VIDEO_REASONS)[number];
 
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
@@ -298,7 +307,9 @@ export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
  * paused, so the step waits for resume. `photo_error`: one of her photos on a slide failed to load
  * (once per URL; `key` is the slide, never the URL). `data_fallback`: a slide met data it could not
  * place and drew its plain form instead (`key` the slide, `reason` a code such as `no_period` or
- * `bad_date`; never the value). Ids and codes only.
+ * `bad_date`; never the value). `cover_video`: the cover's ★ clip (`key` `cover`, `reason` one of
+ * {@link RECAP_COVER_VIDEO_REASONS}; the fan's presses every time, the rest once per visit; never
+ * the URL). Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,

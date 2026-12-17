@@ -1351,7 +1351,10 @@
       "play": "Start the recap",
       "hint": "About {{count}} minute · pause any time",
       "hint_other": "About {{count}} minutes · pause any time",
-      "filmMonth": "{{date, datetime}}"
+      "filmMonth": "{{date, datetime}}",
+      "live": "A video you starred",
+      "videoPause": "Pause the video",
+      "videoPlay": "Play the video"
     },
     "firstWords": {
       "eyebrow": "PROLOGUE · THE FIRST LINE",

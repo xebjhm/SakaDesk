@@ -7,7 +7,7 @@ import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
     RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_HOLD_REASONS,
-    RECAP_OPENING_PHASES, logMemoriesPage,
+    RECAP_COVER_VIDEO_REASONS, RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
@@ -69,6 +69,13 @@ describe('memoriesLog codes', () => {
         // A reason is a free code (not in the fixture), but it must still pass the code pattern.
         expect([...RECAP_HOLD_REASONS]).toEqual(['media', 'scroll']);
         for (const reason of RECAP_HOLD_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names the cover clip\'s reason by a code (phase cover_video)', () => {
+        // A reason is a free code (not in the fixture), but it must still pass the code pattern.
+        expect(RECAP_PLAY_PHASES).toContain('cover_video');
+        expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'reduced_motion', 'still', 'user_pause', 'user_play']);
+        for (const reason of RECAP_COVER_VIDEO_REASONS) expect(CODE.test(reason)).toBe(true);
     });
 
     it('only emits values the backend code pattern accepts', () => {

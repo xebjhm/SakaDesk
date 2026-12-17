@@ -2,7 +2,7 @@
  * The recap's opening gate (Ref §B.0): her photo in a 560 px column fading into the paper, the
  * year, the title, the period, and the ▶ that starts the show. The cover never advances on its
  * own: the player draws no bar, Pause or step zones over it, and its ▶ (or Space / →) calls
- * `onStart`. `cover.video` is not drawn yet: its playback comes in wave R3b.
+ * `onStart`. With `cover.video`, `CoverVideo` plays the ★ clip over the photo (see there).
  */
 import React from 'react';
 import { Play } from 'lucide-react';
@@ -17,6 +17,7 @@ import { heldReveal } from './style';
 import { Eyebrow, SlideTitle } from './kit/chrome';
 import { SlideFrame } from './kit/SlideFrame';
 import { StagePhoto } from './kit/StagePhoto';
+import { CoverVideo, COVER_FOCUS, COVER_H, COVER_W } from './CoverVideo';
 import { useDataFallbacks } from './kit/useDataFallbacks';
 
 /** The film strip's span inside the text column (left 40, right 48) and its gap, in design px. */
@@ -63,7 +64,7 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
         <SlideFrame variant="paper" slideKey="cover">
             {data.photo ? (
                 <div data-testid="cover-photo" className="absolute left-0 top-0 h-[800px] w-[560px] mask-recap-fade">
-                    <StagePhoto photo={data.photo} boxW={560} boxH={800} fx={0.5} fy={0.4} />
+                    <StagePhoto photo={data.photo} boxW={COVER_W} boxH={COVER_H} fx={COVER_FOCUS.fx} fy={COVER_FOCUS.fy} />
                 </div>
             ) : (
                 // No photo: the column stays, as a still wash of the group's colour (Ref Decisions §3, row 11).
@@ -107,6 +108,9 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
                     <p data-testid="cover-hint" className="ml-4 font-sans text-stage-14 text-muted">{t(hint.key, hint.params)}</p>
                 </div>
             </div>
+
+            {/* After the text column, so ▶ stays first in the tab order; drawn later, the clip sits above the photo or panel. */}
+            {data.video && <CoverVideo video={data.video} reducedMotion={reducedMotion} still={still} paused={paused} />}
 
             {n > 0 && (
                 <ol data-testid="cover-film" className="absolute bottom-[44px] left-[600px] right-[48px] flex gap-2">
