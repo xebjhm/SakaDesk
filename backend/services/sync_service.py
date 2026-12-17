@@ -1586,9 +1586,16 @@ class SyncService:
             # Pre-generate this service's thumbnails once the worker is idle.
             media_pregen.request_safely(self._service)
             # In the recap season, queue the recap members' pools for faces.
-            from backend.services.memories.faces import feed as faces_feed
-
-            faces_feed.request_service_safely(self._service)
+            try:
+                from backend.services.memories.faces import feed as faces_feed
+            except Exception as e:  # the face libraries cannot be imported
+                logger.warning(
+                    "faces.feed_failed",
+                    service=self._service,
+                    error_type=type(e).__name__,
+                )
+            else:
+                faces_feed.request_service_safely(self._service)
             # Fill the album caches now, so the first album open is warm.
             await warm_album(self._service, sdir)
         finally:

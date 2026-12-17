@@ -158,9 +158,21 @@ async def _stop_all_sync_services() -> None:
 
 
 async def _stop_face_worker() -> None:
-    """Stop the face worker (a ``_writer_stops`` hook with its own name)."""
-    from backend.services.memories.faces import worker as face_worker
+    """Stop the face worker (a ``_writer_stops`` hook with its own name).
 
+    When the face modules cannot be imported (numpy or the face store cannot
+    load), no worker was ever started: it returns quietly, with one
+    ``faces_worker_stop_skipped`` (``reason="import_failed"``, ``error_type``).
+    """
+    try:
+        from backend.services.memories.faces import worker as face_worker
+    except Exception as exc:
+        logger.info(
+            "faces_worker_stop_skipped",
+            reason="import_failed",
+            error_type=type(exc).__name__,
+        )
+        return
     await face_worker.stop()
 
 

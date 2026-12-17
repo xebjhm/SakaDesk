@@ -213,6 +213,24 @@ def test_a_failing_stop_never_blocks_the_rest_of_shutdown(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_the_stop_hook_returns_quietly_when_the_faces_cannot_be_imported(
+    monkeypatch,
+):
+    """numpy (or the face store) cannot be imported: no worker ran, nothing to stop."""
+    import sys
+
+    import backend.services.memories.faces as faces_pkg
+
+    monkeypatch.delattr(faces_pkg, "worker")
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.worker", None)
+    with capture_logs() as logs:
+        await m._stop_face_worker()  # does not raise
+    assert [
+        (e["event"], e["reason"], e["error_type"], e["log_level"]) for e in logs
+    ] == [("faces_worker_stop_skipped", "import_failed", "ModuleNotFoundError", "info")]
+
+
+@pytest.mark.asyncio
 async def test_a_failure_before_the_start_is_contained_too(monkeypatch):
     from backend.services import sync_coordinator as sc
 
