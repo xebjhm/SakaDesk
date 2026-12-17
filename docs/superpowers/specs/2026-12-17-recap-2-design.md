@@ -126,11 +126,11 @@ Owner decision (2026-12-17): bundle the full stack. Measured on the owner's PC (
 
 Raw SFace similarity cannot separate members of the same group at its published threshold (62 % of other members' faces pass 0.363 in the owner's archive). Centring fixes that.
 
-- `μ` = mean embedding of every counted face in the store. **Centred mode** (at least three rooms with ≥ 20 counted faces each): `e' = normalise(e − μ)`, "her" when similarity ≥ **0.30**, "clearly her" ≥ 0.45. Measured on 3,564 photos of 19 members: ≈ 1 % of other members' faces pass, ≈ 16 % of faces in her own room are rejected (covered, tilted or laughing faces, and real strangers). That is the right trade for *choosing* photos: a wrong person on the cover is worse than a skipped good photo.
+- `μ` = mean embedding of every counted photo face in the store. **Centred mode** (at least three rooms with ≥ 20 counted faces each): `e' = normalise(e − μ)`, "her" when similarity ≥ **0.30**, "clearly her" ≥ 0.45. Measured on 3,564 photos of 19 members: ≈ 1 % of other members' faces pass, ≈ 16 % of faces in her own room are rejected (covered, tilted or laughing faces, and real strangers). That is the right trade for *choosing* photos: a wrong person on the cover is worse than a skipped good photo.
 - **Raw mode** (fewer rooms, so `μ` would be her own face): no centring, "her" when similarity ≥ **0.60** (measured: 4.4 % pass, 19 % rejected); no "clearly her" bonus.
-- **Her reference** = the densest cluster among her room's photos that show exactly one counted face (all counted faces when there are fewer than five such photos): pairwise similarities → threshold at their 0.6 quantile → seed = the face with most neighbours above it → mean of its neighbours → five refinement rounds keeping the faces above the 0.3 quantile of similarity to the mean. Fewer than ten faces → identity unknown for this member; picks fall back to quality only.
+- **Her reference** = the densest cluster among her room's photos that show exactly one counted face (no reference is built from group photos: it can settle on a companion who recurs in them): pairwise similarities → threshold at their 0.6 quantile → seed = the face with most neighbours above it → mean of its neighbours → five refinement rounds keeping the faces above the 0.3 quantile of similarity to the mean. Fewer than five such photos, or fewer than ten counted faces → identity unknown for this member; picks fall back to quality only. The limit that remains: when another person is alone in as many of her one-face photos as she is, the two cannot be told apart and the cluster that comes first in the stored order is taken.
 - Per photo: `her` = similarity of the largest counted face; if any face reaches the threshold, that face becomes the photo's **her-box** (used for every crop and for the poster) and `her` = the best similarity.
-- The same photos give the same answer on every run: means and quantiles run in float64 over the rows in stored order, and a tie goes to the lowest index (the reference seed, the largest face of equal areas, her best face), the earlier of two equal runs in a video.
+- The same pool gives the same answer on every run on one machine: means and quantiles run in float64 over the rows in stored order, and a tie goes to the lowest index (the reference seed, the largest face of equal areas, her best face), the earlier of two equal runs in a video. An embedding that is not finite (a damaged row) is dropped before any mean or quantile and leaves one `faces.identity_skipped` warning (`where`, a count); such a face is never her.
 
 ### 6.3 Photo score
 
@@ -152,9 +152,9 @@ On the 18 previews identity changed 3 of 36 cover / hero picks; it matters more 
 
 ### 6.4 Cover video
 
-Only the fan's ★ videos of the year (newest six). Two frames per second of the first 12 s; the largest counted face of each frame is embedded. Frame-by-frame identity is noisy on tilted close-ups, so the clip votes: with ≥ 3 face frames of which ≥ 35 % are "her", every face frame counts as her. `run` = the longest unbroken stretch of her frames.
+Only the fan's ★ videos of the year (newest six). Two frames per second of the first 12 s; the largest counted face of each frame is embedded. Frame-by-frame identity is noisy on tilted close-ups, so the clip votes: with ≥ 3 face frames of which ≥ 35 % are "her", every face frame counts as her. `run` = the longest unbroken stretch of her frames, the frames taken in ascending time: two her frames belong to one run only when the later is at most 0.75 s after the earlier, and a run lasts from its first frame to its last plus one 0.5 s step (so a dropped sample splits a run). `end` = `start` + min(run, 6 s).
 
-`score = 0 if run < 2 s, else min(run, 6)/6 × (0.5 + 0.5 × share of her frames) × size(face 4–35 % of the frame: 1.0, ≤ 50 %: 0.6, else 0.3) × (0.7 + 0.3 × share of single-face frames)`.
+`score = 0 if run < 2 s, else min(run, 6)/6 × (0.5 + 0.5 × share of her frames) × size(face 4–35 % of the frame: 1.0, below 4 % or 35–50 %: 0.6, above 50 %: 0.3) × (0.7 + 0.3 × share of single-face frames)`.
 
 The cover plays the best video with score ≥ 0.3, muted, looping `[start, start + min(run, 6)]`, cropped on the mean face centre. No such video → the cover is the photo alone. (A member whose ★ videos never show her gets the photo cover.)
 
@@ -341,7 +341,7 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `faces/store.py` | the two tables of §6.5 | `index` (connection) |
 | `faces/worker.py` | queue, priorities, pause, progress snapshot | `detector`, `store` |
 | `faces/identity.py` | `μ`, mode, reference, per-photo and per-video verdicts (numpy only) | `store`, and `recap_photos` for `FaceInfo` |
-| `recap_photos.py` | pool, `q`, `base`, hero / cover / month picks, video pick | `identity` |
+| `recap_photos.py` | pool, `q`, `base`, hero / cover / month picks, video pick; scores the `FaceInfo` that `identity` builds | — (imports nothing from `faces`) |
 | `recap_slides_base.py` | slide inputs, the §5.4 `Reserved` lines, the §9 `Photo` / `Sentence` objects, log helpers | `recap_text`, `recap_photos`, `recap_period` |
 | `recap_slides_year.py` | her year: cover, first words, her day, year map, months, voice, stars | `recap_slides_base` |
 | `recap_slides_fan.py` | what she says to the fan: you, reminders, photos for you, letter, the sentence (and its decision) | `recap_slides_base` |
