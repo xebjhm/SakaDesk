@@ -236,19 +236,45 @@ describe('RecapPlayer: progress', () => {
     });
 
     it('backs the pause and close with the badge pill on a dark slide only (the photo may be white there)', () => {
-        const registry = fakeRegistry(SLIDE_KEYS, { her_day: { dark: true } });
-        render(player({ registry }));
+        const registry = fakeRegistry(SLIDE_KEYS, { year_map: { dark: true } });
+        render(player({ registry, recap: recapOf(['cover', 'first_words', 'year_map', 'you']) }));
         right();
         // first_words is paper: the ghost buttons need no backing.
         const controls = () => screen.getByTestId('recap-controls');
         expect(controls()).not.toHaveClass('bg-recap-badge');
         expect(controls()).not.toHaveClass('rounded-pill');
         right();
-        // her_day is dark: one pill behind both buttons, the buttons' own fill untouched.
+        // year_map is dark here: one pill behind both buttons, the buttons' own fill untouched.
+        expect(current()).toBe('year_map');
         expect(controls()).toHaveClass('rounded-pill', 'bg-recap-badge');
         for (const b of within(controls()).getAllByRole('button')) expect(b).not.toHaveClass('bg-recap-badge');
         right();
         expect(controls()).not.toHaveClass('bg-recap-badge');
+    });
+
+    it('takes the light-on-dark look only over the dark span of a paper slide (her_day\'s night side)', () => {
+        const registry = fakeRegistry(SLIDE_KEYS, { her_day: { darkSpan: [0.66, 1] } });
+        render(player({ registry, recap: recapCase('full_final') }));
+        right();
+        right();
+        expect(current()).toBe('her_day');
+        const segs = screen.getAllByTestId('recap-progress-segment');
+        expect(segs).toHaveLength(11);
+        // A segment's centre: (40 + (k + .5) × 1200 / 11) / 1280; the eighth (.67) is the first past .66.
+        for (const seg of segs.slice(0, 7)) {
+            expect(seg).toHaveClass('bg-recap-ink-faint');
+            expect(seg).not.toHaveClass('shadow-recap-segment-edge');
+        }
+        for (const seg of segs.slice(7)) expect(seg).toHaveClass('bg-recap-on-dark-soft', 'shadow-recap-segment-edge');
+        const controls = screen.getByTestId('recap-controls');
+        expect(controls).toHaveClass('rounded-pill', 'bg-recap-badge');
+        for (const b of within(controls).getAllByRole('button')) expect(b.className).toMatch(/viewer-control/);
+        expect(screen.getByRole('progressbar')).toHaveAttribute('data-tone', 'mixed');
+        // The stage's own flag is the slide's: her_day stays a paper slide.
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-dark', 'false');
+        right();
+        expect(screen.getByRole('progressbar')).toHaveAttribute('data-tone', 'light');
+        expect(screen.getByTestId('recap-controls')).not.toHaveClass('bg-recap-badge');
     });
 
     it('follows the slide\'s dark flag (a value or a function of the data)', () => {

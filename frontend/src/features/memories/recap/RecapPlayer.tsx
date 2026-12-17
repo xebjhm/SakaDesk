@@ -7,7 +7,7 @@ import { logRecapPlay, type RecapHoldReason } from '../memoriesLog';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { RecapStage } from './RecapStage';
-import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
+import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 
 /** `start`: a gate's own ▶. */
 type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
@@ -52,8 +52,10 @@ interface SegmentProps {
 
 /**
  * Track and fill per state (Ref §A.5): on paper the stage ink at .14 / .5 and the current one in
- * the group colour (data state); on a dark slide white at .28 / .75 / full, each segment edged by
- * a 1 px navy ring (`shadow-recap-segment-edge`) so a white segment reads on a white photo.
+ * the group colour (data state); on a dark ground white at .28 / .75 / full, each segment edged by
+ * a 1 px navy ring (`shadow-recap-segment-edge`) so a white segment reads on a white photo. The
+ * tone is chosen per segment: on a dark slide all take the dark one, on a slide with a `darkSpan`
+ * only those whose centre lies in the span.
  */
 const SEGMENT_TONE = {
     light: { track: 'bg-recap-ink-faint', done: 'bg-recap-ink-mid', current: 'bg-recap-heat-3', edge: '' },
@@ -186,6 +188,11 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     const gate = !!entry?.gate;
     const durationMs = slide ? slideDurationMs(slide, registry) : null;
     const dark = slide ? slideIsDark(slide, registry) : false;
+    // Where the top band is dark (the whole width on a dark slide, her_day's night side, or none).
+    const span = slide ? slideDarkSpan(slide, registry) : null;
+    const inDark = (x: number) => span !== null && x >= span[0] && x <= span[1];
+    // Pause / Close: their centre lies at .92–.94 of the stage's width at every scale.
+    const controlsDark = inDark(0.93);
     const held = holding === index;
 
     const finish = useCallback(() => {
@@ -378,11 +385,11 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                     aria-valuemin={1}
                     aria-valuemax={segmented.length}
                     aria-valuenow={position + 1}
-                    data-tone={dark ? 'dark' : 'light'}
+                    data-tone={dark ? 'dark' : span ? 'mixed' : 'light'}
                     style={BAR_GAP}
                     className="pointer-events-none absolute left-[calc(40px*var(--recap-scale))] right-[calc(40px*var(--recap-scale))] top-[calc(22px*var(--recap-scale))] z-30 flex"
                 >
-                    {segmented.map((i) => (
+                    {segmented.map((i, k) => (
                         <Segment
                             key={`${slides[i].key}:${i}`}
                             state={i < index || (ended && i === index) ? 'done' : i > index ? 'todo' : 'current'}
@@ -390,32 +397,35 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                             remainingMs={i === index ? remaining : null}
                             reducedMotion={reducedMotion}
                             run={i === index ? restart : 0}
-                            dark={dark}
+                            // The segment's centre as a share of the stage (bar: 40 in, 1200 wide).
+                            dark={inDark((40 + ((k + 0.5) * 1200) / segmented.length) / 1280)}
                         />
                     ))}
                 </div>
             )}
-            {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). On a
-                dark slide the photo under them may be white (the closing sentence's text, and its scrim,
-                can sit on the left): one bg-recap-badge pill backs both, as on the cover's clip badge,
-                its padding taken back by a negative margin so the buttons stay on the grid. */}
+            {/* App size, lined up under the bar's right end on the grid (40 design px in, 36 down). Where
+                the ground under them is dark (a dark slide, or a darkSpan that covers their centre, as
+                her_day's night side does) they take the overlay look on one bg-recap-badge pill, as on
+                the cover's clip badge: on a dark slide the photo under them may still be white (the
+                closing sentence's text and scrim can sit on the left). The pill's padding is taken
+                back by a negative margin so the buttons stay on the grid. */}
             <div
                 data-testid="recap-controls"
                 className={cn(
                     'absolute right-[calc(40px*var(--recap-scale))] top-[calc(36px*var(--recap-scale))] z-30 flex gap-1',
-                    dark && '-m-0.5 rounded-pill bg-recap-badge p-0.5',
+                    controlsDark && '-m-0.5 rounded-pill bg-recap-badge p-0.5',
                 )}
             >
                 {!gate && (
                     <IconButton
                         size="sm"
-                        variant={dark ? 'overlay' : 'ghost'}
+                        variant={controlsDark ? 'overlay' : 'ghost'}
                         aria-label={paused ? t('recap.player.play') : t('recap.player.pause')}
                         icon={paused ? <Play /> : <Pause />}
                         onClick={togglePause}
                     />
                 )}
-                <IconButton size="sm" variant={dark ? 'overlay' : 'ghost'} aria-label={t('common.close')} icon={<X />} onClick={close} />
+                <IconButton size="sm" variant={controlsDark ? 'overlay' : 'ghost'} aria-label={t('common.close')} icon={<X />} onClick={close} />
             </div>
         </>
     );

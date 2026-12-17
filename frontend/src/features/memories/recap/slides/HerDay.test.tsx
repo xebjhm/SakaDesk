@@ -7,7 +7,8 @@ import i18n from '../../../../i18n';
 import { clientLog } from '../../../../utils/clientLog';
 import type { HerDayData, RecapPayload } from '../api';
 import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
-import { SLIDE_REGISTRY } from '../slideRegistry';
+import { DAY_NIGHT_FROM, recap } from '../../../../design/tokens/recap';
+import { SLIDE_KEYS, SLIDE_REGISTRY } from '../slideRegistry';
 import { HerDay } from './HerDay';
 
 interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; nickname?: string }
@@ -44,6 +45,14 @@ describe('HerDay', () => {
         expect(SLIDE_REGISTRY.her_day?.gate).toBeFalsy();
         expect(SLIDE_REGISTRY.her_day?.durationMs).toBeUndefined();
         expect(SLIDE_REGISTRY.her_day?.dark).toBeFalsy();
+    });
+
+    it('declares its night side as the dark span, the only paper slide with one', () => {
+        expect(SLIDE_REGISTRY.her_day?.darkSpan).toEqual([DAY_NIGHT_FROM, 1]);
+        expect(DAY_NIGHT_FROM).toBe(0.66);
+        expect(recap.background.day).toContain(`#8d8fd0 ${DAY_NIGHT_FROM * 100}%`);
+        const others = SLIDE_KEYS.filter((k) => k !== 'her_day' && SLIDE_REGISTRY[k]?.darkSpan !== undefined);
+        expect(others).toEqual([]);
     });
 
     it('stands on the day sky under its chapter line', () => {

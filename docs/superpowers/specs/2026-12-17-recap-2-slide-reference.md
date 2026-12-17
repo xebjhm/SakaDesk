@@ -143,6 +143,10 @@ interpolates, so `<Trans>` never parses it. Gallery: `v-cover-name-kanji` (直, 
 - Segment: `flex 1`, height 3, radius 3, colour `rgba(41,51,69,.14)`; done (`.on`) the same at .5;
   current (`.cur`) sky500.
 - On `.dark` slides: `rgba(255,255,255,.28)` / `.75` / `#fff`.
+- As built (wave fix round): the tone is chosen per segment. A paper slide whose ground turns dark
+  in part declares `darkSpan` in the registry (her_day: `[DAY_NIGHT_FROM, 1]`, .66 to the right
+  edge); a segment whose centre lies in the span takes the dark tone (with its navy edge), and
+  Pause / Close take the `overlay` look on the badge pill when their centre (.93) does.
 - Prototype always draws 12; the app draws **one per slide after the cover** (spec §3), none on the cover.
 - The current segment fills over the slide's own duration (today's `Segment` transition), not a step.
 
@@ -1266,7 +1270,7 @@ on loop; there is no timer and no progress bar on the cover. Each other frame dr
 | l.273–289 slide layer `pointer-events-none absolute inset-0 z-20` | | inside the scaled 1280 × 800 layer; interactive children opt in with `pointer-events-auto` |
 | l.290–301 zones `top-12 z-10 w-1/3 / w-2/3` | | unchanged; hidden on the cover (cover has only ▶). As built (final round): the focus ring is a `z-30` `pointer-events-none` sibling (named `peer`), above the opaque slide layer; a mouse-down never focuses a zone and blurs a zone Tab focused before, so Space after a click pauses |
 | l.302–331 progress + IconButtons `z-30`; `Segment` l.50–75 | segment per slide | segments for `slides.slice(1)`; hidden on cover; restyle to A.5 (3 px track, 6 gap, `top 22`, inset 40, white variant on dark slides) — the bar becomes part of the scaled layer or keeps its own layer with the same geometry ×scale. As built (R3b): on a dark slide Pause and Close share one `rounded-pill bg-recap-badge` pill (`recap-controls`), so they read on a white photo whichever side the sentence takes |
-| `slideRegistry.ts` `SlideEntry` l.18–23 | `{component, waitsForMedia?}` | add `durationMs: number \| ((data) => number)`, `dark?: boolean` (segment colour), `gate?: true` (cover) |
+| `slideRegistry.ts` `SlideEntry` l.18–23 | `{component, waitsForMedia?}` | add `durationMs: number \| ((data) => number)`, `dark?: boolean` (segment colour), `gate?: true` (cover). As built (wave fix round): `dark` may be a function of the data, and `darkSpan?: [from, to]` marks the share of the width whose top band is dark on a paper slide (her_day's night side); `slideDarkSpan` gives `[0, 1]` for a dark slide, the span, or `null`, and the player tones each segment and the Pause / Close group by it (`data-tone` `light` / `mixed` / `dark`) |
 | `SLIDE_REGISTRY` l.40–54 | `s01…s13` | `cover, first_words, her_day, year_map, months, you, reminders, for_you, voice (waitsForMedia), letter, stars, sentence` |
 | `SlideProps` (`common.tsx`) | `data, fallback, recap, nickname, reducedMotion, paused, onMediaEnd` | add `still: boolean` (stepped to manually → months grid), `onStart?: () => void` for the cover ▶, `group`/`serviceId` for the eyebrow |
 | voice | `s06` waitsForMedia always | waits only after the answer press: the slide calls a new `onHoldForMedia()`; until then the 8 s timer runs |

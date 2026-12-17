@@ -382,7 +382,10 @@ describe('the sentence scrims (Ref §B.11, R2 Task 12 and its review)', () => {
     it('fills the cover video badge so its white label and icon read on a white photo', () => {
         // The badge sits on any photo; the worst is pure white. Its overlay button is white at
         // `viewer.control` (rest) or `viewer.controlHover` over the badge: the icon needs 3 : 1.
-        expect(recap.color.badge).toBe(`rgba(20, 27, 43, ${COVER_BADGE.alpha})`);
+        // The paint is the navy the contrast below is computed from (written once, M4).
+        const navy = [1, 3, 5].map((i) => parseInt(COVER_BADGE.navy.slice(i, i + 2), 16)).join(', ');
+        expect(recap.color.badge).toBe(`rgba(${navy}, ${COVER_BADGE.alpha})`);
+        expect(recap.background.scrimTop).toContain(`rgba(${navy}, 0.46)`);
         const badge = mixHex('#ffffff', COVER_BADGE.navy, COVER_BADGE.alpha);
         expect(contrastRatio(white, badge)!).toBeGreaterThanOrEqual(4.5);
         const alphaOf = (rgba: string) => Number(/,\s*([\d.]+)\)$/.exec(rgba)![1]);

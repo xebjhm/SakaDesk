@@ -21,6 +21,8 @@ const flat = (c: string) => `linear-gradient(${c}, ${c})`;
 const onDark = (alpha: number) => `rgba(255, 255, 255, ${alpha})`;
 /** The stage ink at an alpha (`#rrggbb` → `rgba()`): the progress segments on paper (Ref §A.5). */
 const ink = (alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(INK.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
+/** A `#rrggbb` colour at an alpha, as `rgba()`. */
+const rgba = (hex: string, alpha: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
 /** The scrim navy of the sentence slide (Ref §B.11). */
 const scrimNavy = (alpha: number) => `rgba(10, 20, 40, ${alpha})`;
 
@@ -57,6 +59,14 @@ export const SENTENCE_SCRIM = {
  * own control tokens are white glass made for its black stage.
  */
 export const COVER_BADGE = { navy: '#141b2b', alpha: 0.7 } as const;
+
+/**
+ * her_day: where the day sky's last light stop lies (the share of the stage's width, Ref §B.2).
+ * From here to the right edge the ground is dusk turning to night, so the player's chrome over
+ * it takes its light-on-dark look (`darkSpan` in `slideRegistry.ts`). Written once: the gradient
+ * of `background.day` is built from it.
+ */
+export const DAY_NIGHT_FROM = 0.66;
 
 /** The progress segments' edge on a dark slide (`shadow.segmentEdge`): a 1 px navy ring. */
 export const SEGMENT_EDGE = { alpha: 0.55 } as const;
@@ -171,12 +181,12 @@ export const recap = {
         inkFaint: ink(0.14),
         inkMid: ink(0.5),
         /** The cover video badge's fill ({@link COVER_BADGE}). */
-        badge: `rgba(20, 27, 43, ${COVER_BADGE.alpha})`,
+        badge: rgba(COVER_BADGE.navy, COVER_BADGE.alpha),
     },
     background: {
         /** her_day: a white haze over the day sky (dawn → day → dusk → night, left to right). */
         day: 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, transparent 45%), '
-            + 'linear-gradient(90deg, #ffe3c4 0%, #d9eefb 14%, #bfe2f8 40%, #d3c8ee 56%, #8d8fd0 66%, #3c4680 78%, #141b33 100%)',
+            + `linear-gradient(90deg, #ffe3c4 0%, #d9eefb 14%, #bfe2f8 40%, #d3c8ee 56%, #8d8fd0 ${Math.round(DAY_NIGHT_FROM * 100)}%, #3c4680 78%, #141b33 100%)`,
         /** letter: tan paper. */
         letter: 'linear-gradient(135deg, #f3e7d3, #ead9bf)',
         /**
@@ -186,7 +196,7 @@ export const recap = {
          */
         scrimCorner: sentenceCorner(),
         /** months: behind the month numeral at the top of a photo. */
-        scrimTop: 'linear-gradient(180deg, rgba(20, 27, 43, 0.46), transparent)',
+        scrimTop: `linear-gradient(180deg, ${rgba(COVER_BADGE.navy, 0.46)}, transparent)`,
         /** year_map: a day before the subscription (`off`). */
         hatch: `repeating-linear-gradient(135deg, ${CELL_LINE} 0 2px, transparent 2px 5px)`,
         /** letter: the highlight band under a marked phrase. */
