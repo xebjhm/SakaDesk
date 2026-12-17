@@ -1398,7 +1398,7 @@
         "letter_other": "She wrote a letter of {{count, number}} characters",
         "latest": "Her latest message ({{time}})",
         "quiet": "A quiet day",
-        "quietNote": "* No messages that day. The members' next messages mentioned a disaster.",
+        "quietNote": "* No messages that day. Artists in Japan pause updates after a major disaster or incident.",
         "thousandth": "Her {{n, number}}th message",
         "first": "The first message",
         "join": " · "

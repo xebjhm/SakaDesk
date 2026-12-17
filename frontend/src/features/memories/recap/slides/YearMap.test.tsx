@@ -212,7 +212,7 @@ describe('YearMap', () => {
     it('gives a quiet day the note instead of her words', () => {
         map('shift_resubscribed');
         const quiet = cards()[0];
-        expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。之後成員們傳來的第一則，提到了災害的事。');
+        expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天沒有訊息。發生重大災害或事件時，暫停更新（自肅）是日本演藝圈的默契。');
         // The only block without a served bound: clamped at four lines, broken by phrase.
         expect(within(quiet).getByTestId('map-pin-note')).toHaveClass('line-clamp-4', 'phrase-break', 'text-pretty');
         expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
