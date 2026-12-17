@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import i18n from '../../../i18n';
-import { AUTO_ADVANCE_MS } from './RecapPlayer';
+import { DEFAULT_SLIDE_MS } from './slideRegistry';
 import { Opening } from './Opening';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
 import { overviewFixture } from './__fixtures__/v7';
@@ -59,7 +59,7 @@ describe('openingSlides', () => {
 
 describe('Opening', () => {
     it('draws every member as an equal-size star in star_order, with no numbers', () => {
-        render(<Opening overview={multi()} onDone={() => {}} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o1_stars');
         expect(screen.getByText('わたしの2026')).toBeInTheDocument();
         const stars = screen.getAllByTestId('opening-star');
@@ -84,7 +84,7 @@ describe('Opening', () => {
             name: `とても長い名前のメンバー${i}`, tier: 'short' as const, oshi: i === 0, title_key: null,
         }));
         big.opening = { star_order: big.members.map((m) => m.member_id), first_message: null, oyasumi_total: null };
-        render(<Opening overview={big} onDone={() => {}} />);
+        render(<Opening overview={big} serviceId="hinatazaka46" onDone={() => {}} />);
         const stars = screen.getAllByTestId('opening-star');
         expect(stars).toHaveLength(60);
         const grid = screen.getByRole('list', { name: '今年の星々' });
@@ -108,7 +108,7 @@ describe('Opening', () => {
     });
 
     it('shows one role-title chip per titled member in star order, without ranks or numbers', () => {
-        render(<Opening overview={multi()} onDone={() => {}} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         fireEvent.keyDown(window, { key: 'ArrowRight' });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o2_titles');
         const rows = screen.getAllByTestId('opening-title');
@@ -120,7 +120,7 @@ describe('Opening', () => {
     });
 
     it('the slide title is serif display and the narration the smaller sans', () => {
-        render(<Opening overview={multi()} onDone={() => {}} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         for (const key of ['o1_stars', 'o2_titles']) {
             const slide = screen.getByTestId(`slide-${key}`);
             const title = slide.querySelector('[data-voice="title"]')!;
@@ -135,7 +135,7 @@ describe('Opening', () => {
 
     it('ends after the last slide (→ past the end) and logs it', () => {
         const onDone = vi.fn();
-        render(<Opening overview={multi()} onDone={onDone} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={onDone} />);
         fireEvent.keyDown(window, { key: 'ArrowRight' });
         fireEvent.keyDown(window, { key: 'ArrowRight' });
         expect(onDone).toHaveBeenCalledWith('end');
@@ -144,7 +144,7 @@ describe('Opening', () => {
 
     it('← steps back and Esc closes to the list', () => {
         const onDone = vi.fn();
-        render(<Opening overview={multi()} onDone={onDone} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={onDone} />);
         fireEvent.keyDown(window, { key: 'ArrowRight' });
         fireEvent.keyDown(window, { key: 'ArrowLeft' });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o1_stars');
@@ -155,21 +155,21 @@ describe('Opening', () => {
 
     it('auto-advances, holds while paused and holds its reveals', () => {
         vi.useFakeTimers();
-        render(<Opening overview={multi()} onDone={() => {}} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         fireEvent.keyDown(window, { key: ' ' });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-paused', 'true');
         const star = screen.getAllByTestId('opening-star')[0];
         expect(star.style.animationPlayState).toBe('paused');
-        act(() => { vi.advanceTimersByTime(AUTO_ADVANCE_MS * 2); });
+        act(() => { vi.advanceTimersByTime(DEFAULT_SLIDE_MS * 2); });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o1_stars');
         fireEvent.keyDown(window, { key: ' ' });
-        act(() => { vi.advanceTimersByTime(AUTO_ADVANCE_MS); });
+        act(() => { vi.advanceTimersByTime(DEFAULT_SLIDE_MS); });
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o2_titles');
     });
 
     it('draws still with reduced motion', () => {
         window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as typeof window.matchMedia;
-        render(<Opening overview={multi()} onDone={() => {}} />);
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         for (const star of screen.getAllByTestId('opening-star')) expect(star.className).not.toMatch(/animate-/);
     });
 

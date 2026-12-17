@@ -2,11 +2,24 @@ import type React from 'react';
 import type { RecapOverview, RecapSlide, RecapSlideKey } from './api';
 import type { SlideProps } from './slides/common';
 
-export interface SlideEntry {
-    // Each entry renders its own slide key's data; the registry is keyed by slide key.
-    component: React.ComponentType<SlideProps<any>>;
-    /** No auto-advance: the slide calls `onMediaEnd` when its playback ends. */
-    waitsForMedia?: boolean;
+/** How long a slide shows when its entry names no duration (spec §3). */
+export const DEFAULT_SLIDE_MS = 8000;
+
+/**
+ * How the player plays one slide key. `D` is that key's data; the registry is keyed by slide
+ * key, so an entry only ever sees its own key's data.
+ */
+export interface SlideEntry<D = any> {
+    component: React.ComponentType<SlideProps<D>>;
+    /** Time on screen before the player moves on; a function reads the slide's data. Default {@link DEFAULT_SLIDE_MS}. */
+    durationMs?: number | ((data: D) => number);
+    /** The slide is dark (white ink): the progress bar and the player's buttons take their light-on-dark look. */
+    dark?: boolean | ((data: D) => boolean);
+    /**
+     * The cover: no timer, no progress bar, no step zones. The player waits for the slide's own
+     * ▶ (`onStart`), Space or →; ← does nothing there.
+     */
+    gate?: boolean;
 }
 
 /** The multi-member opening's slides (`Opening.tsx`): each renders the members overview. */
@@ -21,6 +34,24 @@ export interface OpeningSlide {
 export type PlayerSlide = RecapSlide | OpeningSlide;
 
 export type SlideRegistry = Partial<Record<PlayerSlide['key'], SlideEntry>>;
+
+/**
+ * The slide's time on screen in ms, or `null` for a gate (it waits for the viewer). A slide
+ * with no entry has no time either: the player never plays it.
+ */
+export function slideDurationMs(slide: PlayerSlide, registry: SlideRegistry): number | null {
+    const entry = registry[slide.key];
+    if (!entry || entry.gate) return null;
+    const { durationMs } = entry;
+    if (durationMs === undefined) return DEFAULT_SLIDE_MS;
+    return typeof durationMs === 'function' ? durationMs(slide.data) : durationMs;
+}
+
+/** Whether the slide is dark (white ink on a dark ground). */
+export function slideIsDark(slide: PlayerSlide, registry: SlideRegistry): boolean {
+    const dark = registry[slide.key]?.dark;
+    return typeof dark === 'function' ? dark(slide.data) : !!dark;
+}
 
 /** Every recap 2.0 slide key, in the order the backend serves them (spec §7). */
 export const SLIDE_KEYS: RecapSlideKey[] = [

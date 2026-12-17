@@ -270,21 +270,22 @@ export function logRecapLoad(
 }
 
 export const RECAP_PLAY_PHASES = [
-    'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_held',
+    'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
     'voice_start', 'voice_clip', 'voice_error', 'voice_end',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
- * `reason` the trigger (`auto`, `key`, `click`, `media`) or why a slide was
+ * `reason` the trigger (`auto`, `key`, `click`, `media`, `start`: a gate's own ▶) or why a slide was
  * skipped (`not_built`, `no_media`) or a voice clip failed (`media_error`,
  * `play_rejected`) or a voice sequence was stopped by another Memories voice
  * starting (`preempted`, on `voice_end`), `fallback` a fallback code. The
  * `voice_*` phases trace the voice slide: ▶ pressed (`count` clips), a clip
  * started (`index`), a clip failed, the sequence finished or was preempted.
- * `media_held`: a media slide's playback ended while the player was paused, so
- * the step waits for resume. Ids and codes only.
+ * `media_hold`: a slide started media on demand, so its timer stops until the
+ * media ends. `media_held`: a media slide's playback ended while the player was
+ * paused, so the step waits for resume. Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,

@@ -260,7 +260,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         }
         // The player logs `recap_play` `end` itself; the poster arrives in a later wave.
         return (
-            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} onClose={backToList} onEnd={backToList} />
+            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} serviceId={service} onClose={backToList} onEnd={backToList} />
         );
     }
 
@@ -272,6 +272,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             <Opening
                 key={seenYear}
                 overview={overview.data}
+                serviceId={service}
                 onDone={() => setOpeningSeen((prev) => new Set(prev).add(seenYear))}
             />
         );

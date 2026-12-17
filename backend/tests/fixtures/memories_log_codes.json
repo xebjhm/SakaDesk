@@ -271,6 +271,7 @@
     "end",
     "close",
     "skip",
+    "media_hold",
     "media_held",
     "voice_start",
     "voice_clip",
