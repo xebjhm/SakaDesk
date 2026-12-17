@@ -216,6 +216,9 @@ describe('YearMap', () => {
         // The only block without a served bound: clamped at four lines, broken by phrase.
         expect(within(quiet).getByTestId('map-pin-note')).toHaveClass('line-clamp-4', 'phrase-break', 'text-pretty');
         expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
+        // Chinese has no phrase breaking: the bracketed loanword is held on one line.
+        expect(within(quiet).getByTestId('map-pin-note-term')).toHaveTextContent('（自肅）');
+        expect(within(quiet).getByTestId('map-pin-note-term')).toHaveClass('whitespace-nowrap');
         expect(within(quiet).queryByTestId('memory-text')).toBeNull();
     });
 
@@ -319,6 +322,19 @@ describe('YearMap', () => {
         mapWith({ pins: [{ date: '2026-13-40', kind: 'birthday', quote: null }] });
         expect(cards()).toHaveLength(1);
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'year_map', reason: 'bad_date' });
+    });
+
+    it.each([
+        ['ja', '自粛', '＊メッセージのない一日でした。大きな災害や出来事の際は、更新を自粛する慣習があります。'],
+        ['zh-CN', '（自肃）', '＊这一天没有消息。发生重大灾害或事件时，暂停更新（自肃）是日本演艺圈的默契。'],
+        ['en', null, '* No messages that day. Artists in Japan pause updates after a major disaster or incident.'],
+    ])('%s: holds the quiet note\'s loanword whole where the language has one', async (lng, term, text) => {
+        await i18n.changeLanguage(lng);
+        map('shift_resubscribed');
+        const note = within(cards()[0]).getByTestId('map-pin-note');
+        expect(note.textContent).toBe(text);
+        if (term === null) expect(within(note).queryByTestId('map-pin-note-term')).toBeNull();
+        else expect(within(note).getByTestId('map-pin-note-term').textContent).toBe(term);
     });
 
     it('speaks the UI language while her words stay as written', async () => {

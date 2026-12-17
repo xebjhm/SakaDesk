@@ -386,7 +386,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
    | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
    | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
-   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。發生重大災害或事件時，暫停更新（自肅）是日本演藝圈的默契。` | `quiet` quote (narration, not `lang="ja"`); the fact of her map, then the custom of restraint |
+   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。發生重大災害或事件時，暫停更新<term>（自肅）</term>是日本演藝圈的默契。` | `quiet` quote (narration, not `lang="ja"`); the fact of her map, then the custom of restraint |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
    | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
    | `recap.yearMap.pin.join` | `・` | several kinds on one date |
@@ -429,7 +429,9 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
      as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
-     shows `quietNote` (narration); a card without a quote shows its label only. The card row has
+     shows `quietNote` (narration, through `<Trans>`: the loanword marked `<term>` in zh / yue / ja
+     is a `whitespace-nowrap` span, so `（自肅）` never breaks inside; English has no tag); a card
+     without a quote shows its label only. The card row has
      `max(n, 3)` columns. With up to three pins it is exactly as wide as the calendar card (`w-0
      min-w-full`: the cards' text never widens the map); with four or five it spans the slide's
      content width (72 … 72, 1136 px), centred under the calendar, whose card keeps its own width
