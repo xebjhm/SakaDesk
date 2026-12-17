@@ -40,6 +40,7 @@ def test_helper_patterns_and_system_line():
     assert rl.PHRASE_STOP.search("ご覧ください📣")
     assert rl.ONLY_NAME_FILLER.fullmatch("ねぇー")
     assert rl.URL.search("見てね https://example.com")
+    assert len(rl.KANA_KANJI.findall("%%%さんOK🌸今日")) == 4
     assert rl.SYSTEM_LINE == "入室しました"
 
 
