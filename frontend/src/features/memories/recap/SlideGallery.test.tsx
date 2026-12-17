@@ -198,9 +198,13 @@ describe('SlideGalleryPage', () => {
     );
 
     it('with player= on the cover draws the player at once, and says so for a slide the case lacks', () => {
-        render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false, player: 'cover' }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        const page = render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false, player: 'cover' }} registry={REGISTRY} serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-player')).toHaveAttribute('data-ready', 'true');
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+        page.unmount();
+        render(<SlideGalleryPage query={{ recapCase: 'full_final', slide: null, fit: false, player: 'nope' }} registry={REGISTRY} serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('full_final / nope');
+        expect(screen.queryByTestId('recap-gallery-player')).toBeNull();
     });
 
     it('says so for an unknown case, a slide the case lacks, an unregistered slide or a case with none', () => {
