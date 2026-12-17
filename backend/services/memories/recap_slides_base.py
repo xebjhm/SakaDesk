@@ -91,10 +91,16 @@ class Reserved:
         self._lines.append((key, y))
 
     def take_all(self, text: str) -> None:
-        """Reserve ``text`` and each sentence in it (``heart.sentence_spans``)."""
+        """Reserve ``text`` and each sentence in it (``heart.sentence_spans``).
+
+        A sentence that is nothing but the name (its key without the
+        nickname is empty) is not reserved on its own, so it does not take
+        every name-only message; the whole ``text`` still is.
+        """
         self.take(text)
         for sentence, _ in heart.sentence_spans(text):
-            self.take(sentence)
+            if heart.sig_key(sentence).replace("%%%", ""):
+                self.take(sentence)
 
 
 def skip(slide: str, reason: str) -> None:
