@@ -157,32 +157,49 @@ async def _stop_all_sync_services() -> None:
         await svc.stop()
 
 
+async def _stop_face_worker() -> None:
+    """Stop the face worker (a ``_writer_stops`` hook with its own name)."""
+    from backend.services.memories.faces import worker as face_worker
+
+    await face_worker.stop()
+
+
 async def _start_face_worker(services: Sequence[str]) -> None:
     """Start the face worker, then schedule its start-up feed (spec §6.5).
 
     The sync coordinator is created first: the worker's busy check reads it
     from the face thread. A second call keeps the one worker
-    (``worker.start``). A start that raises means faces are off for this
-    session: ``faces_worker_start_failed`` (``error_type``), a worker left
-    half-started is stopped and dropped, no feed is scheduled, and the app
-    starts as usual.
+    (``worker.start``). Never raises. Anything failing up to the start
+    means faces are off for this session: ``faces_worker_start_failed``
+    (``stage="start"``, ``error_type``), a worker left half-started is
+    stopped and dropped, and no feed is scheduled. A start-up feed that
+    cannot be scheduled logs ``stage="feed"`` (its coroutine is closed) and
+    keeps the worker: syncs and recaps still feed it. The app starts as
+    usual either way.
     """
-    from backend.services.background_tasks import track_background_task
-    from backend.services.memories.faces import feed as faces_feed
-    from backend.services.memories.faces import worker as face_worker
-    from backend.services.sync_coordinator import get_coordinator
-
-    get_coordinator()
     try:
+        from backend.services.background_tasks import track_background_task
+        from backend.services.memories.faces import feed as faces_feed
+        from backend.services.memories.faces import worker as face_worker
+        from backend.services.sync_coordinator import get_coordinator
+
+        get_coordinator()
         face_worker.start()
     except Exception as exc:
-        logger.warning("faces_worker_start_failed", error_type=type(exc).__name__)
+        logger.warning(
+            "faces_worker_start_failed", stage="start", error_type=type(exc).__name__
+        )
         with contextlib.suppress(Exception):
-            await face_worker.stop()
+            await _stop_face_worker()
         return
-    track_background_task(
-        faces_feed.feed_at_startup(services), name="faces_feed_startup"
-    )
+    coro = faces_feed.feed_at_startup(services)
+    try:
+        track_background_task(coro, name="faces_feed_startup")
+    except Exception as exc:
+        coro.close()
+        logger.warning(
+            "faces_worker_start_failed", stage="feed", error_type=type(exc).__name__
+        )
 
 
 @asynccontextmanager
@@ -276,9 +293,7 @@ async def lifespan(app: FastAPI):
     _writer_stops.append(media_pregen.stop)
     # The face worker (its thread abandoned after worker.STOP_TIMEOUT_S; a
     # no-op when it never started), before tracked tasks (its feeds) drain.
-    from backend.services.memories.faces import worker as face_worker
-
-    _writer_stops.append(face_worker.stop)
+    _writer_stops.append(_stop_face_worker)
     _writer_stops.append(drain_background_tasks)
 
     background_task = asyncio.create_task(_deferred_blog_backup())

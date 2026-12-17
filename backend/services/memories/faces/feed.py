@@ -4,16 +4,35 @@
   service whose tier for the year is ``full`` or ``standard``. Oshi members
   are queued first at ``P_OSHI``, the others at ``P_BACKGROUND``. Only the
   files still to do are queued (:func:`recap_inputs.pending_jobs`: no
-  missing file, no fresh row), so an archive already analysed costs one
-  store read per member. A store error for one member skips that member
-  (counted in ``store_failed``) and the feed goes on with the next. Nothing
-  is fed without an active, available worker (``outcome="off"``), and a
-  feed stops early when the worker turns off meanwhile
-  (``outcome="stopped"``).
+  missing file, no fresh row). Nothing is fed without an active, available
+  worker (``outcome="off"``), and a feed stops early when the worker turns
+  off meanwhile (``outcome="stopped"``).
+- **One member never stops the others.** Each member's steps are contained:
+  the face store's ``sqlite3.Error`` counts in ``store_failed``, any other
+  error in ``failed`` (one ``faces.feed_member_failed`` with ``service`` and
+  ``error_type``), and the feed goes on with the next member. Cancellation
+  still propagates.
+- **What a pass reads.** Once per pass: the member list, the oshi names, the
+  ``subscriptions.json`` stat and the index hash of every room in one batch
+  (:func:`index.data_hashes`, the hash the recap's cache key folds in).
+  A member whose rooms are unchanged since this process last fed her (same
+  service folder, year, model id, ``subscriptions.json`` stat and room
+  hashes; the memo :data:`_memo`) costs nothing more: no facts are read
+  (``unchanged``). A changed member costs her facts of the recap year (one
+  indexed query per room, Jan 1 – Dec 31 JST, the facts window's days), her
+  pool's job list (:func:`recap_inputs.face_jobs_for`: ``subscriptions.json``
+  and her room's ``messages.json`` for the captions), two ``stat`` calls per
+  pool file and one face-store read per kind. A member is remembered only
+  after a pass that reached her end: no failure, no store error, the worker
+  still available, every room hash known and no pool file missing on disk
+  (a file that arrives later is picked up by a later feed). The memo lives
+  for the process.
 - **Season** (:func:`season_year`, JST): Dec 1 – Jan 31. December feeds the
   current year, January the year before. Outside it nothing is fed in the
   background (``outcome="off_season"``). A recap the fan opens is fed by
   ``recap.build_member_recap`` itself at ``P_RECAP``, any time of the year.
+  ``off`` and ``off_season`` are logged at info once per process, service
+  and outcome, then at debug.
 - :func:`request_service_safely`: the sync hook (after the index build).
   :func:`feed_at_startup`: once, :data:`STARTUP_DELAY_S` after start-up,
   oshi services first. Both go through one guard per service: while a feed
@@ -24,16 +43,21 @@
 - :func:`photo_job` / :func:`request_photo`: one photo at ``P_PICK``, for the
   poster picker's photos outside the pool (R4).
 
-Logs carry codes and counts only: ``faces.feed`` (``service``, ``outcome``;
-when queued also ``year``, ``members``, ``pool`` (jobs before the store
-filter), ``jobs`` (jobs queued) and ``store_failed``) and
-``faces.feed_failed`` (``error_type``).
+Logs carry codes, counts and milliseconds only: ``faces.feed`` (``service``,
+``outcome``; after a pass also ``year``, ``members`` (fed), ``unchanged``,
+``pool`` (jobs before the store filter), ``jobs`` (jobs queued),
+``store_failed``, ``failed`` and ``ms``), ``faces.feed_member_failed``
+(``service``, ``error_type``), ``faces.feed_failed`` (``service``,
+``error_type``) and ``faces.feed_startup`` (``outcome``; when done also
+``services`` and ``jobs``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import sqlite3
+import time
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -46,6 +70,7 @@ from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories.faces import store
 from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.worker import (
     P_BACKGROUND,
@@ -59,9 +84,22 @@ logger = structlog.get_logger(__name__)
 
 STARTUP_DELAY_S = 60.0
 
-# Event-loop state of the per-service guard (see the module docstring).
+# Event-loop state (see the module docstring): the per-service guard, the
+# memo of unchanged members, and the quiet outcomes already logged at info.
 _running: set[str] = set()
 _again: set[str] = set()
+# (service folder, year, person key) -> (model id, subscriptions stat, room hashes)
+_MemoKey = tuple[str, int, str]
+_MemoState = tuple[str, str, tuple[tuple[str, str], ...]]
+_memo: dict[_MemoKey, _MemoState] = {}
+_told: set[tuple[str, str]] = set()
+
+
+def _reset_for_tests() -> None:
+    _running.clear()
+    _again.clear()
+    _memo.clear()
+    _told.clear()
 
 
 def _now() -> datetime:
@@ -77,6 +115,20 @@ def season_year(today: date) -> int | None:
     return None
 
 
+def _log_quiet(service: str, outcome: str) -> None:
+    """``faces.feed`` for ``off`` / ``off_season``: info the first time, then debug."""
+    first = (service, outcome) not in _told
+    _told.add((service, outcome))
+    log = logger.info if first else logger.debug
+    log("faces.feed", service=service, outcome=outcome)
+
+
+def _todo(jobs: list[FaceJob], model: str) -> tuple[list[FaceJob], int]:
+    """Blocking: ``(jobs still to do, pool files missing on disk)``; may raise ``sqlite3.Error``."""
+    missing = sum(1 for j in jobs if store.stamp(j.path) is None)
+    return ri.pending_jobs(jobs, model), missing
+
+
 async def feed_service(service: str, *, now: datetime, year: int | None = None) -> int:
     """Queue the pools of one service's recap members; returns the jobs queued.
 
@@ -84,17 +136,21 @@ async def feed_service(service: str, *, now: datetime, year: int | None = None) 
     """
     fw = face_worker.active()
     if fw is None or not fw.available():
-        logger.info("faces.feed", service=service, outcome="off")
+        _log_quiet(service, "off")
         return 0
     yr = year if year is not None else season_year(now.astimezone(JST).date())
     if yr is None:
-        logger.info("faces.feed", service=service, outcome="off_season")
+        _log_quiet(service, "off_season")
         return 0
+    started = time.perf_counter()
     sdd = people.service_data_dir(service)
     summaries = await mi.list_members(sdd)
     oshi = await oshi_mod.oshi_names(service)
     model = fw.model_id
-    queued = members = pool = store_failed = 0
+    subs = await asyncio.to_thread(recap._subscriptions_stat, sdd)
+    rels = [rel for s in summaries for rel in s.member_dirs]
+    hashes = dict(zip(rels, await mi.data_hashes(sdd, [sdd / r for r in rels])))
+    tally: Counter[str] = Counter()
     outcome = "queued"
     for s in sorted(
         summaries, key=lambda s: (s.name_norm not in oshi, people.person_key(s))
@@ -102,38 +158,75 @@ async def feed_service(service: str, *, now: datetime, year: int | None = None) 
         if not fw.available():
             outcome = "stopped"
             break
-        tagged = await mf.get_person_facts(sdd, s)
-        window = await asyncio.to_thread(ri.window_items, tagged, yr, now)
-        if recap.tier_for(len(window)) not in recap.RECAP_TIERS:
+        key = (str(sdd), yr, people.person_key(s))
+        state = (model, subs, tuple((r, hashes[r]) for r in sorted(s.member_dirs)))
+        if _memo.get(key) == state:
+            tally["unchanged"] += 1
             continue
-        jobs = await asyncio.to_thread(ri.face_jobs_for, sdd, s, tagged, yr, now)
+        priority = P_OSHI if s.name_norm in oshi else P_BACKGROUND
         try:
-            todo = await asyncio.to_thread(ri.pending_jobs, jobs, model)
-        except sqlite3.Error:
-            store_failed += 1
+            done = await _feed_member(fw, sdd, s, yr, now, model, priority, tally)
+        except Exception as exc:  # noqa: BLE001 - one member never stops the others
+            tally["failed"] += 1
+            logger.info(
+                "faces.feed_member_failed",
+                service=service,
+                error_type=type(exc).__name__,
+            )
             continue
-        members += 1
-        pool += len(jobs)
-        if todo:
-            queued += fw.enqueue(todo, P_OSHI if s.name_norm in oshi else P_BACKGROUND)
+        if done and fw.available() and all(h for _, h in state[2]):
+            _memo[key] = state
     logger.info(
         "faces.feed",
         service=service,
         year=yr,
-        members=members,
-        pool=pool,
-        jobs=queued,
-        store_failed=store_failed,
+        members=tally["members"],
+        unchanged=tally["unchanged"],
+        pool=tally["pool"],
+        jobs=tally["jobs"],
+        store_failed=tally["store_failed"],
+        failed=tally["failed"],
         outcome=outcome,
+        ms=round((time.perf_counter() - started) * 1000),
     )
-    return queued
+    return tally["jobs"]
+
+
+async def _feed_member(
+    fw: face_worker.FaceWorker,
+    sdd: Path,
+    s: mi.MemberSummary,
+    yr: int,
+    now: datetime,
+    model: str,
+    priority: int,
+    tally: Counter[str],
+) -> bool:
+    """Queue one member's pool; ``True`` when she may be remembered (nothing left out)."""
+    tagged = await mf.get_person_facts(sdd, s, date(yr, 1, 1), date(yr, 12, 31))
+    window = await asyncio.to_thread(ri.window_items, tagged, yr, now)
+    if recap.tier_for(len(window)) not in recap.RECAP_TIERS:
+        return True
+    jobs = await asyncio.to_thread(ri.face_jobs_for, sdd, s, tagged, yr, now)
+    try:
+        todo, missing = await asyncio.to_thread(_todo, jobs, model)
+    except sqlite3.Error:
+        tally["store_failed"] += 1
+        return False
+    tally["members"] += 1
+    tally["pool"] += len(jobs)
+    if todo:
+        tally["jobs"] += fw.enqueue(todo, priority)
+    return missing == 0
 
 
 async def _feed_logged(service: str) -> int:
     try:
         return await feed_service(service, now=_now())
     except Exception as exc:  # noqa: BLE001 - a feed never fails its caller
-        logger.warning("faces.feed_failed", error_type=type(exc).__name__)
+        logger.warning(
+            "faces.feed_failed", service=service, error_type=type(exc).__name__
+        )
         return 0
 
 
@@ -157,11 +250,18 @@ async def _feed_guarded(service: str) -> int:
 
 
 def request_service_safely(service: str) -> None:
-    """Schedule a feed of ``service`` (on the loop thread); never raises."""
+    """Schedule a feed of ``service`` (on the loop thread); never raises.
+
+    A coroutine that cannot be scheduled (no running loop) is closed.
+    """
+    coro = _feed_guarded(service)
     try:
-        track_background_task(_feed_guarded(service), name="faces_feed")
+        track_background_task(coro, name="faces_feed")
     except Exception as exc:  # noqa: BLE001
-        logger.warning("faces.feed_failed", error_type=type(exc).__name__)
+        coro.close()
+        logger.warning(
+            "faces.feed_failed", service=service, error_type=type(exc).__name__
+        )
 
 
 async def _oshi_services() -> list[str]:
@@ -175,12 +275,15 @@ async def feed_at_startup(
 ) -> int:
     """In season, feed every service once after ``delay_s``, oshi services first."""
     if season_year(_now().astimezone(JST).date()) is None:
+        logger.info("faces.feed_startup", outcome="off_season")
         return 0
     await asyncio.sleep(delay_s)
     first = [s for s in await _oshi_services() if s in services]
+    order = [*first, *(s for s in services if s not in first)]
     total = 0
-    for service in [*first, *(s for s in services if s not in first)]:
+    for service in order:
         total += await _feed_guarded(service)
+    logger.info("faces.feed_startup", outcome="done", services=len(order), jobs=total)
     return total
 
 
