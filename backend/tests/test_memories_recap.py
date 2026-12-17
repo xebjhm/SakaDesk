@@ -37,6 +37,7 @@ HIKARI = ("34 空野 ひかり", "58 空野 ひかり")
 SHIZUKU = ("40 海辺 しずく", "64 海辺 しずく")
 TSUMUGI = ("50 森川 つむぎ", "70 森川 つむぎ")
 AKARI = ("60 雲井 あかり", "80 雲井 あかり")
+MIZUKI = ("66 星野 みずき", "86 星野 みずき")
 PARTIAL = datetime(2026, 12, 10, 12, 0, tzinfo=JST)
 FINAL = datetime(2027, 1, 2, 9, 0, tzinfo=JST)
 
@@ -1633,6 +1634,16 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     write_room(shift, HIKARI, shift_rows())
     write_images(shift, HIKARI, SHIFT_IMAGES)
     write_subs(shift, {"34": "2026-02-01"}, {"34": SHIFT_STREAKS})
+    # a second member silent on the same day: a quiet day needs two members
+    quiet = date(2026, 7, 28)
+    write_room(
+        shift,
+        SHIZUKU,
+        [
+            *every(1, date(2026, 1, 1), date(2026, 12, 1), 50000, 20, skip={quiet}),
+            m(59000, "2026-07-29 07:00", "台風で大変だったね、みんな無事でいてね"),
+        ],
+    )
     two = service("two")
     write_room(two, HIKARI, two_forms_rows())
     write_images(two, HIKARI, {200 + j: (40, 30) for j in range(5)})
@@ -1772,7 +1783,7 @@ async def test_short_member_reads_no_texts_and_no_image_sizes(svc, monkeypatch):
 @pytest.mark.parametrize(
     ("rooms", "expected"),
     [
-        (((HIKARI, True),), {QUIET_DAY}),  # one eligible: one member is enough
+        (((HIKARI, True),), set()),  # one eligible: her own day off is not shared
         (((HIKARI, True), (SHIZUKU, True)), {QUIET_DAY}),  # two: both needed
         (((HIKARI, True), (SHIZUKU, False)), set()),
     ],
@@ -1826,6 +1837,7 @@ async def test_quiet_scan_reads_texts_only_for_days_that_can_reach_the_threshold
 @pytest.mark.asyncio
 async def test_concurrent_quiet_scans_run_once(svc):
     write_room(svc, HIKARI, daily_until_june(SAFE))
+    write_room(svc, SHIZUKU, daily_until_june(SAFE))
     with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
         now = datetime.now(timezone.utc)
         a, b = await asyncio.gather(
@@ -1834,3 +1846,45 @@ async def test_concurrent_quiet_scans_run_once(svc):
     assert a == b == {QUIET_DAY}
     outcomes = sorted(e["outcome"] for e in logs if e["event"] == "recap.quiet_days")
     assert outcomes == ["hit", "miss"]
+
+
+@pytest.mark.asyncio
+async def test_a_day_two_of_five_members_share_is_neither_read_nor_returned(
+    svc, monkeypatch
+):
+    rooms = (HIKARI, SHIZUKU, TSUMUGI, AKARI, MIZUKI)
+    for j, room in enumerate(rooms):
+        rows = daily_until_june(SAFE)
+        if j >= 2:  # three members posted on the quiet day
+            rows.append(m(900 + j, f"{QUIET_DAY} 20:00", chatter(j)))
+        write_room(svc, room, rows)
+    calls = []
+    real = mf.load_texts
+
+    def texts(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == frozenset() and calls == []
+    [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
+    assert crumb["eligible"] == 5 and crumb["candidate_days"] == 0
+
+
+@pytest.mark.parametrize(
+    "after", ["悲しい訃報が届きました", "昨日は更新を自粛していました"]
+)
+def test_a_quiet_day_is_confirmed_by_mourning_or_restraint(after):
+    d0 = date(2026, 3, 1)
+    days = {d0 + timedelta(days=k): 1 for k in range(10) if k != 3}
+    own = [("r", _fact(k, d0 + timedelta(days=k))) for k in range(10) if k != 3]
+
+    def load(member_dir, ids):
+        return {i: after if i == 4 else "" for i in ids}
+
+    period = _period(d0, d0 + timedelta(days=9))
+    assert recap_inputs.quiet_days_of(period, days, own, load) == {
+        d0 + timedelta(days=3)
+    }

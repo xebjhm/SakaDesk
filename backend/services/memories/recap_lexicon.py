@@ -112,7 +112,18 @@ REQUEST: re.Pattern[str] = re.compile(
     r"てね|でね|なさい|ように|んだよ|なよ|ましょう|ください|からね"
 )
 MATA_ASHITA: re.Pattern[str] = re.compile(r"また明日|またあした")
-DISASTER: re.Pattern[str] = re.compile(r"地震|被災|災害|お見舞い|台風|豪雨|津波")
+# Collective quiet day (§7.3): a cause word in her next message after a day
+# of restraint (自粛). Four groups, joined into one pattern below.
+_CAUSE_DISASTER = r"地震|余震|震度|津波|台風|豪雨|洪水|噴火|災害|被災|避難"
+_CAUSE_INCIDENT = r"事故|事件|火災|墜落|爆発"  # an accident or incident
+_CAUSE_MOURNING = r"訃報|ご冥福|お悔やみ|追悼|哀悼|黙祷|黙とう|逝去|亡くなら"
+_CAUSE_RESTRAINT = r"自粛|お見舞い"  # the restraint itself
+# Deliberately not cause words: everyday words that an ordinary message after a
+# day off carries (無事, 心配, 不安, 祈, 送れなくて, 控え, 大雨, 大雪, 停電);
+# with them one member's day off would read as a collective pause.
+QUIET_CAUSE: re.Pattern[str] = re.compile(
+    "|".join((_CAUSE_DISASTER, _CAUSE_INCIDENT, _CAUSE_MOURNING, _CAUSE_RESTRAINT))
+)
 GIFT_YOU: re.Pattern[str] = re.compile(r"%%%|あなた|きみ")
 GIFT_GIVE: re.Pattern[str] = re.compile(
     r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"

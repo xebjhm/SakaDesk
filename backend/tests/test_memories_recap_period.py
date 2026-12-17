@@ -9,6 +9,7 @@ from backend.services.memories.recap_period import (
     build_period,
     collective_quiet_days,
     missing_days,
+    quiet_threshold,
 )
 
 D = date
@@ -321,12 +322,19 @@ def test_collective_quiet_days_threshold_follows_eligible():
     d = D(2026, 5, 1)
     per = {"a": {d}, "b": {d}, "c": set()}
     assert collective_quiet_days(per, 2) == {d}
-    assert collective_quiet_days(per, 1) == {d}
     assert collective_quiet_days(per, 3) == set()
+    assert collective_quiet_days({"a": {d}, "b": set()}, 2) == set()  # both needed
 
 
-def test_collective_quiet_days_empty_without_eligible_members():
+def test_collective_quiet_days_never_from_fewer_than_two_members():
+    d = D(2026, 5, 1)
     assert collective_quiet_days({"a": {D(2026, 5, 1)}}, 0) == set()
+    assert collective_quiet_days({"a": {d}}, 1) == set()  # her own day off
+    assert collective_quiet_days({"a": {d}, "b": {d}}, 1) == set()
+
+
+def test_quiet_threshold():
+    assert [quiet_threshold(n) for n in range(6)] == [None, None, 2, 3, 3, 3]
 
 
 # --- inference threshold, leading gap, leap day, year end ------------------

@@ -23,7 +23,8 @@ one year. Blocking: it runs in the recap's worker thread.
   is read once from the file header (``None`` when unreadable).
 - **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
   message-less days whose next text comes within two days (facts only);
-  ``confirm_quiet`` keeps those whose next text mentions a disaster word,
+  ``confirm_quiet`` keeps those whose next text has a cause word
+  (``recap_lexicon.QUIET_CAUSE``: disaster, incident, mourning, restraint),
   loading only those texts; ``quiet_days_of`` does both.
 
 Logs nothing itself; ``recap.py`` logs the counts in ``InputStats``.
@@ -45,7 +46,7 @@ from backend.services.memories import people
 from backend.services.memories import selection as sel
 from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact
-from backend.services.memories.recap_lexicon import DISASTER
+from backend.services.memories.recap_lexicon import QUIET_CAUSE
 from backend.services.memories.recap_period import (
     Period,
     Streak,
@@ -213,7 +214,7 @@ def quiet_candidates(
 
 
 def confirm_quiet(candidates: dict[date, Item], load: TextLoader) -> set[date]:
-    """The candidate days whose next text matches ``recap_lexicon.DISASTER``.
+    """The candidate days whose next text has a cause word (``QUIET_CAUSE``).
 
     Only those texts are loaded; none when there is no candidate.
     """
@@ -223,7 +224,7 @@ def confirm_quiet(candidates: dict[date, Item], load: TextLoader) -> set[date]:
     return {
         d
         for d, (rel, f) in candidates.items()
-        if DISASTER.search(heart.nfkc(texts[rel].get(f.id, "")))
+        if QUIET_CAUSE.search(heart.nfkc(texts[rel].get(f.id, "")))
     }
 
 
@@ -233,7 +234,7 @@ def quiet_days_of(
     own: Sequence[Item],
     load: TextLoader,
 ) -> set[date] | None:
-    """§7.3: her message-less days that her next text calls a disaster day.
+    """§7.3: her message-less days whose next text has a cause word.
 
     ``quiet_candidates`` then ``confirm_quiet``; ``None`` when she is not
     considered.

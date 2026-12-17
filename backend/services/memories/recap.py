@@ -30,8 +30,11 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
 Quiet days (spec §7.3): every member whose tier for ``Y`` is ``full`` or
 ``standard`` is eligible; one who misses more than six days of her period is
 not considered; a missing day counts for her when her next text, at most two
-days later, mentions a disaster word; a day counted by ``min(3, eligible)``
-members is a collective quiet day. Computed only on a recap cache miss and
+days later, has a cause word (``recap_lexicon.QUIET_CAUSE``: a disaster, an
+accident or incident, mourning, or the restraint itself); a day counted by
+``recap_period.quiet_threshold(eligible)`` members — ``min(3, eligible)``,
+never fewer than two, none with fewer than two eligible — is a collective
+quiet day (a day of restraint, 自粛). Computed only on a recap cache miss and
 cached in process like the other service-wide scans; one scan per service
 and year runs at a time, and texts are read only for the days enough
 members share. A cached recap is keyed
@@ -99,7 +102,7 @@ from backend.services.memories import recap_inputs as ri
 from backend.services.memories import recap_lexicon
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
-    QUIET_MEMBERS,
+    quiet_threshold,
     Period,
     collective_quiet_days,
 )
@@ -111,7 +114,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the eleven recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 15
+RULES_VERSION = 16
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -465,7 +468,7 @@ async def _quiet_days(
 
     One scan per ``(service, year)`` at a time (a lock; the second caller
     reads the cache). Each member's candidate days come from her facts; only
-    days that enough members share to reach ``min(3, eligible)`` have their
+    days that enough members share to reach ``quiet_threshold`` have their
     texts read.
     """
     lock_key = (id(asyncio.get_running_loop()), str(service_data_dir), year)
@@ -496,7 +499,10 @@ async def _quiet_days_locked(
         if found is not None:
             candidates[people.person_key(s)] = found
     tally = Counter(d for found in candidates.values() for d in found)
-    shared = {d for d, n in tally.items() if n >= min(QUIET_MEMBERS, eligible)}
+    threshold = quiet_threshold(eligible)
+    shared = (
+        set() if threshold is None else {d for d, n in tally.items() if n >= threshold}
+    )
     load = ri.room_loader(service_data_dir)
     per_member: dict[str, set[date]] = {}
     for person, found in candidates.items():
