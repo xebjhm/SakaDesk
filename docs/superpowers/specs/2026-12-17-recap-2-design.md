@@ -233,7 +233,7 @@ Total ★ in the period by type; up to six tiles: ★ photos (one per day first,
 
 ### 7.11 `sentence`
 - The first candidate of §5.3 (best score first) with score ≥ 6 that an earlier slide does not show (§5.4: her first words and the gift captions are reserved before it). When there is none, the fallback is her most-said eligible signature phrase that is not shown already, labelled "she said this {n} times this year" instead of a date; when every one of those is shown already too, the best sentence scoring ≥ 6 closes all the same (a real line with its date and photo beats a repeated phrase), else her most-said phrase (last resorts, logged as `sentence_repeat` / `phrase_repeat`); with neither a sentence scoring ≥ 6 nor any phrase there is no `sentence` slide. The poster offers the pick first, then the other candidates (the pick is not repeated).
-- Vertical serif text in 1–5 columns (by length; the nickname is never split; one- or two-digit numbers are set upright), on the side of the hero photo away from her face; a portrait hero is shown beside a blurred copy of itself.
+- Vertical serif text in 1–5 columns (by length, one fewer when a column is a stub or a cut has no reason, slide reference §B.11.2; the nickname is never split; one- or two-digit numbers are set upright), on the side of the hero photo away from her face; a portrait hero is shown beside a blurred copy of itself.
 - Chips: "★ you starred this one" when it is, **another sentence**, **another photo**. A change made here is the fan's choice (§8.3) and is remembered.
 
 ## 8. Poster, pickers, share version
