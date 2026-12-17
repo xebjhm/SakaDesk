@@ -1445,9 +1445,9 @@ SHIFT_IMAGES = {9900 + j: (30, 40) for j in range(8)}  # portrait only
 def pronoun_rows():
     """Standard tier: きみ only, and notes that name the fan instead."""
     rows = [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
-    rows += [
-        m(20 + j, f"2026-{2 + 3 * j:02d}-08 20:00", t)
-        for j, t in enumerate(KIMI_LINES[:3])
+    rows += [  # five messages: the floor for stating a pronoun
+        m(20 + j, f"2026-{2 + 2 * j:02d}-08 20:00", t)
+        for j, t in enumerate(KIMI_LINES[:5])
     ]
     rows += [
         m(30, "2026-03-15 21:00", "%%%に会えて幸せな一年でした✨"),

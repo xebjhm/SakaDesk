@@ -424,7 +424,7 @@ describe('you copy', () => {
         expect(youSubCopy(youOf('shift_resubscribed'))).toEqual({ key: 'recap.you.asks', params: { count: 12 } });
         expect(youSubCopy(youOf('full_final'))).toEqual({ key: 'recap.you.subNickname' });
         expect(youSubCopy(youOf('two_forms'))).toEqual({ key: 'recap.you.subSentences', params: { count: 20 } });
-        expect(youSubCopy(youOf('pronoun_notes'))).toEqual({ key: 'recap.you.subSentences', params: { count: 6 } });
+        expect(youSubCopy(youOf('pronoun_notes'))).toEqual({ key: 'recap.you.subSentences', params: { count: 8 } });
     });
 
     it('the name-only line exactly when only_name is served', () => {

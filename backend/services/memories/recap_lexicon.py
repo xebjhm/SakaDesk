@@ -38,7 +38,25 @@ QUOTED: re.Pattern[str] = re.compile(r"[「『][^」』]*(?:[」』]|$)")
 CTX_START: re.Pattern[str] = re.compile(
     r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
 )
-ADDR_YOU: re.Pattern[str] = re.compile(r"%%%|あなた|きみ|君(?!は0)")
+# The second-person words (C1 of the R2 review). A kana きみ counts only when
+# something that ends a word follows it: a particle kana, one of the listed
+# endings, a character that is not hiragana, katakana, kanji or ー (a mark, a
+# space, an emoji, a Latin letter), or the end of the text, so 好きみたい,
+# 大好きみんな, きみどり and ゆきみだいふく are not the fan. Nothing is required
+# before it: a verb or adjective may modify it (がんばるきみを). A bare 君 also
+# needs no name character before it (山田君, ユウ君: an honorific for someone
+# else) and the same end, or 達; ``(?!は0)`` keeps out a song title.
+_WORD_CHAR = r"\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆"
+_YOU_END = (
+    r"(?=[はがをにのもへとでや]|って|たち|だけ|こそ|より|から|しか|じゃ|なら"
+    r"|だよ|だね|だか|だっ|です|さえ|まで|とか|なの|[^" + _WORD_CHAR + r"]|$)"
+)
+_KIMI = r"きみ" + _YOU_END
+_KUN = (
+    r"(?<![\u30a1-\u30fa\u30fc\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々A-Za-z0-9])"
+    r"君(?!は0)(?:" + _YOU_END + r"|(?=達))"
+)
+ADDR_YOU: re.Pattern[str] = re.compile(r"%%%|あなた|" + _KIMI + "|" + _KUN)
 ADDR_ALL: re.Pattern[str] = re.compile(
     r"みんな|皆さん|みなさん|みなさま|皆様|おひさま|Buddies|ファンの"
 )
@@ -83,7 +101,9 @@ THIRD_HON: re.Pattern[str] = re.compile(
 NAME_FORM: re.Pattern[str] = re.compile(
     r"(ねぇねぇ|ねえねえ|ねーねー|ねぇ|ねえ|ねー|ねね)?[、,\s]*%%%(さん|ちゃん|くん|君|様|たん|氏)?"
 )
-PRONOUN: re.Pattern[str] = re.compile(r"きみ|君(?!は0)|あなた")
+PRONOUN: re.Pattern[str] = re.compile(_KIMI + "|" + _KUN + "|あなた")
+# The form きみ of the ``you`` slide inside one of her lines (きみ or 君).
+YOU_KIMI: re.Pattern[str] = re.compile(_KIMI + "|" + _KUN)
 ASK_TOPICS: dict[str, re.Pattern[str]] = {
     "eat": re.compile(r"食べ|ご飯|ごはん|ランチ|朝ごはん|夜ご飯|お昼|夕飯"),
     "day": re.compile(r"どんな(一日|1日|日)|どうだった|元気|調子"),
@@ -124,15 +144,18 @@ _CAUSE_RESTRAINT = r"自粛|お見舞い"  # the restraint itself
 QUIET_CAUSE: re.Pattern[str] = re.compile(
     "|".join((_CAUSE_DISASTER, _CAUSE_INCIDENT, _CAUSE_MOURNING, _CAUSE_RESTRAINT))
 )
-# The fan for sure: her name slot or a kana second-person word. A bare 君 is
-# left out: it is also an honorific for someone else (〇〇君) and the "you" of
-# song titles and lyrics, which an unquoted title does not strip. Used where a
-# sentence promises the line is to the fan: the gift captions and the notes.
-ADDR_YOU_PLAIN: re.Pattern[str] = re.compile(r"%%%|あなた|きみ")
+# The fan for sure: her name slot or a kana second-person word (きみ with its
+# end, as above). A bare 君 is left out even with its guard: it is also the
+# "you" of song titles and lyrics, which an unquoted title does not strip. Used
+# where a sentence promises the line is to the fan: the gift captions and the
+# notes.
+ADDR_YOU_PLAIN: re.Pattern[str] = re.compile(r"%%%|あなた|" + _KIMI)
 GIFT_GIVE: re.Pattern[str] = re.compile(
     r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
 )
-_N = r"(?:%%%|あなた|きみ|君)(?:さん|ちゃん|くん)?"
+# The fan in a gift caption: her name slot, あなた or 君 with an optional
+# suffix, or きみ with its end (a きみ before さん / ちゃん / くん is a name).
+_N = r"(?:(?:%%%|あなた|君)(?:さん|ちゃん|くん)?|" + _KIMI + ")"
 _MID = r"[^。！？!?\n]"
 G_STRONG: re.Pattern[str] = re.compile(
     rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from backend.services.memories import index as mi
 from backend.services.memories import lexicon
 from backend.services.memories import recap_lexicon as rl
@@ -94,3 +96,66 @@ def test_quiet_cause_skips_everyday_words_after_a_day_off():
         "ちょっと心配だったけど大丈夫",
     ):
         assert not rl.QUIET_CAUSE.search(text), text
+
+
+# Invented text only. A kana きみ inside another word, or a 君 after a name,
+# is not the fan (spec Appendix A, the pronoun's end and the 君 guard).
+NOT_YOU = (
+    "最近この曲が好きみたい",
+    "続きみたいな感じ",
+    "大好きみんな",
+    "きみどり色のペン",
+    "ゆきみだいふく食べた",
+    "さっきみーぐり終わった",
+    "すきみくさん",
+    "山田君と話した",
+    "ユウ君",
+)
+YOU = (
+    "きみは",
+    "きみに",
+    "きみのこと",
+    "ねぇきみ、",
+    "がんばるきみを",
+    "きみ！",
+    "きみしか",
+    "きみたち",
+    "君が好き",
+    "そんな君に",
+    "君達",
+)
+
+
+@pytest.mark.parametrize("text", NOT_YOU)
+def test_a_pronoun_inside_another_word_is_not_the_fan(text: str) -> None:
+    from backend.services.memories import heart
+
+    norm = heart.nfkc(text)
+    for pattern in (rl.ADDR_YOU, rl.PRONOUN, rl.ADDR_YOU_PLAIN, rl.YOU_KIMI):
+        assert not pattern.search(norm), (pattern.pattern, text)
+
+
+@pytest.mark.parametrize("text", YOU)
+def test_a_pronoun_with_an_end_is_the_fan(text: str) -> None:
+    from backend.services.memories import heart
+
+    norm = heart.nfkc(text)
+    assert rl.ADDR_YOU.search(norm) and rl.PRONOUN.search(norm)
+    assert rl.YOU_KIMI.search(norm)
+    if "君" not in text:  # a bare 君 is never "the fan for sure"
+        assert rl.ADDR_YOU_PLAIN.search(norm)
+    else:
+        assert not rl.ADDR_YOU_PLAIN.search(norm)
+
+
+def test_the_kana_pronoun_ends_at_a_mark_a_latin_letter_or_the_text() -> None:
+    for text in ("きみ", "きみ🌸", "きみ OK", "きみA", "きみ\nまたね", "きみ…"):
+        assert rl.PRONOUN.search(text), text
+    for text in ("きみー", "きみカ", "きみ様"):
+        assert not rl.PRONOUN.search(text), text
+
+
+def test_the_gift_name_slot_needs_the_same_end() -> None:
+    assert rl.G_STRONG.search("きみにだけ見せるね")
+    assert rl.G_STRONG.search("君にだけ見せるね")
+    assert not rl.G_STRONG.search("好きみたいにだけ")

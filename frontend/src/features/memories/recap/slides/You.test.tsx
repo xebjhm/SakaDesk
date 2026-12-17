@@ -267,7 +267,7 @@ describe('You', () => {
             renderYou(GALLERY_VARIANTS['v-you-one-bubble']());
             expect(bubbles()).toHaveLength(1);
             renderYou(recapCase('pronoun_notes'));
-            expect(screen.getAllByTestId('you-bubble').slice(1).map((b) => b.dataset.kind)).toEqual(['form', 'form', 'note', 'form', 'note']);
+            expect(screen.getAllByTestId('you-bubble').slice(1).map((b) => b.dataset.kind)).toEqual(['form', 'form', 'form', 'note', 'form', 'form']);
         });
 
         it('sets them at 22, and at 18 when six long lines would not fit the column', () => {
