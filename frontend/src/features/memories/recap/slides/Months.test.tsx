@@ -114,7 +114,7 @@ describe('Months', () => {
             expect(line).toHaveAttribute('lang', 'ja');
             expect(line).toHaveTextContent('ゆき🌙は今日なに食べた？🍙');
             expect(line.querySelector('.underline')).toHaveTextContent('ゆき🌙');
-            expect(line).toHaveClass('font-reading', 'line-clamp-2', 'phrase-break', 'text-pretty');
+            expect(line).toHaveClass('font-reading', 'line-clamp-2', 'phrase-break', 'text-pretty', '[&_.underline]:whitespace-nowrap');
         });
 
         it('gives a month without a photo the tinted tile, never the failure mark', () => {
@@ -169,7 +169,9 @@ describe('Months', () => {
             expect(feb).toHaveAttribute('data-current', 'true');
             expect(within(feb).getByTestId('months-play-numeral').textContent).toBe('2月');
             expect(within(feb).getByTestId('memory-text')).toHaveTextContent('ゆき🌙は週末なにしてた？');
-            expect(within(feb).getByTestId('memory-text')).toHaveClass('text-stage-30');
+            expect(within(feb).getByTestId('memory-text')).toHaveClass(
+                'text-stage-30', 'line-clamp-4', 'phrase-break', 'text-pretty', '[&_.underline]:whitespace-nowrap',
+            );
             const photo = screen.getAllByTestId('months-play-photo')[1];
             expect(photo).toHaveAttribute('data-current', 'true');
             expect(within(photo).getByTestId('stage-photo')).toBeInTheDocument();
@@ -192,11 +194,27 @@ describe('Months', () => {
             months('full_final');
             tick(MONTH_STEP_MS * 2); // March
             expect(thumbs().map((t) => t.dataset.state)).toEqual(['past', 'past', 'current', ...Array(9).fill('future')]);
-            expect(thumbs()[2]).toHaveClass('-translate-y-2');
-            expect(within(thumbs()[2]).getByTestId('months-thumb-frame')).toHaveClass('ring-2', 'ring-accent');
+            const frame = (i: number) => within(thumbs()[i]).getByTestId('months-thumb-frame');
+            expect(frame(2)).toHaveClass('-translate-y-2', 'ring-2', 'ring-accent');
             expect(thumbs()[3]).toHaveClass('opacity-40');
             expect(thumbs()[0]).toHaveClass('opacity-100');
-            expect(thumbs()[0]).not.toHaveClass('-translate-y-2');
+            expect(frame(0)).not.toHaveClass('-translate-y-2');
+            // Only the frame rises: every caption stays on the strip's baseline.
+            for (const thumb of thumbs()) expect(thumb.className).not.toMatch(/translate/);
+        });
+
+        it('keeps a month to come without a photo visible on the strip, one step stronger than the tint', () => {
+            months('full_final'); // January has no photo
+            expect(within(thumbs()[0]).getByTestId('months-thumb-tile')).toHaveClass('bg-recap-heat-1');
+            expect(within(thumbs()[0]).getByTestId('months-thumb-tile')).not.toHaveClass('bg-recap-tint');
+        });
+
+        it('ends the strip at the text column\'s right edge, and centres the month block between eyebrow and strip', () => {
+            months('full_final');
+            expect(screen.getByTestId('months-strip')).toHaveClass('left-[600px]', 'right-[64px]');
+            for (const block of screen.getAllByTestId('months-play-month')) {
+                expect(block).toHaveClass('left-[600px]', 'right-[64px]', 'top-[130px]', 'bottom-[200px]', 'flex', 'flex-col', 'justify-center');
+            }
         });
 
         it('keeps the playing view (strip included) away from assistive technology', () => {
@@ -300,9 +318,35 @@ describe('Months', () => {
         months('two_forms', { still: true });
         expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Month by month, once more.');
         expect(within(screen.getByTestId('months-grid')).getByText('CHAPTER ONE · 8 MONTHS')).toBeInTheDocument();
-        expect(within(gridCells()[0]).getByTestId('months-numeral').textContent).toBe('2Feb');
+        expect(within(gridCells()[0]).getByTestId('months-numeral').textContent).toBe('Feb');
         expect(within(gridCells()[0]).getByTestId('memory-text')).toHaveTextContent('山登りはあなたも好き？');
         expect(screen.getByRole('list', { name: /^8 months of the year: February, March/ })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['en', 'Apr', 'Apr', 'Apr'],
+        ['ja', '4月', '4月', '4月'],
+        ['zh-TW', '4月', '4月', '4月'],
+    ])('%s: names a month the same way in all three places, never a number beside a name', async (lng, play, grid, strip) => {
+        await i18n.changeLanguage(lng);
+        vi.useFakeTimers();
+        const view = months('full_final');
+        tick(MONTH_STEP_MS * 3); // April
+        const april = screen.getAllByTestId('months-play-month')[3];
+        expect(within(april).getByTestId('months-play-numeral').textContent).toBe(play);
+        expect(within(thumbs()[3]).getByTestId('months-thumb-label').textContent).toBe(strip);
+        view.set({ still: true });
+        expect(within(gridCells()[3]).getByTestId('months-numeral').textContent).toBe(grid);
+        if (lng === 'en') expect(screen.getByTestId('months').textContent).not.toMatch(/\d+\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/);
+    });
+
+    it('draws at most twelve months, and leaves a breadcrumb for more', () => {
+        const cells = [...firstMonths(12), ...firstMonths(3)];
+        monthsWith({ cells }, { still: true });
+        expect(gridCells()).toHaveLength(12);
+        expect(screen.getAllByTestId('months-thumb')).toHaveLength(12);
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'months', reason: 'bad_cells' });
+        expect((SLIDE_REGISTRY.months!.durationMs as (d: MonthsData) => number)({ cells })).toBe(monthsDurationMs(12));
     });
 
     it('logs nothing for served data', () => {

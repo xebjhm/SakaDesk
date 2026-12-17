@@ -15,8 +15,9 @@
  * and the name gains `@<W>x<H>`; a non-default --viewport alone also adds it. --lang (zh-TW, the
  * reference's language, by default; en, ja, zh-CN, yue) is passed as `&lang=` to every page, and a
  * language other than the default adds `.<lang>` before `.png`. --at <ms> draws each slide playing
- * with its own clock held at that time (`&at=`; a slide with no clock of its own is unchanged) and
- * adds `-at<ms>` after the key, so a played-out state (months one at a time) can be looked at. When nothing matches
+ * with its own clock held at that time (`&at=`) and adds `-at<ms>` after the key, so a played-out
+ * state (months one at a time) can be looked at. A slide with no clock of its own is then drawn not
+ * still either: its entrance motion runs from page load, so use --at only on a slide with a clock. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *

@@ -15,11 +15,11 @@ import { useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
 import { logRecapPlay } from '../../memoriesLog';
 import type { MonthsData, RecapPhoto } from '../api';
-import { filmMonth, isMonth, monthsEyebrowCopy, monthsNumeral, monthsSuffix, monthsSummaryCopy } from '../recapCopy';
+import { isMonth, monthLabel, monthsEyebrowCopy, monthsSummaryCopy } from '../recapCopy';
 import type { SlideProps } from './common';
 import { Eyebrow, SlideTitle } from './kit/chrome';
 import { HerText } from './kit/HerText';
-import { monthsPhaseAt, nextMonthsChange } from './kit/monthsClock';
+import { monthsPhaseAt, monthsShown, nextMonthsChange } from './kit/monthsClock';
 import { SlideFrame } from './kit/SlideFrame';
 import { StagePhoto } from './kit/StagePhoto';
 import { useSlideClock } from './kit/useSlideClock';
@@ -34,22 +34,33 @@ const FIGURE_RATIO = 1.18;
 const PLAY_W = 560;
 const PLAY_H = 800;
 const PLAY_FACE_Y = 0.4;
-/** The strip spans the text column like the cover's film (left 40, right 48 inside it), thumbs ≤ 100 px. */
-const STRIP_W = 720 - 40 - 48;
+/**
+ * The text column of the playing view: from 600 to 64 px short of the right edge. The eyebrow, the
+ * month block and the strip all keep to it, so they share one right edge.
+ */
+const TEXT_LEFT = 600;
+const TEXT_RIGHT = 64;
+/** The strip spans the text column; thumbs share it, 8 px apart, at most 100 px wide (the cover film's thumb). */
+const STRIP_W = 1280 - TEXT_LEFT - TEXT_RIGHT;
 const STRIP_GAP = 8;
 const STRIP_MAX = 100;
 
 /** Every fade on the slide: the months' crossfade, the strip's steps, and the grid coming and going. */
 const FADE = 'transition-opacity duration-glide ease-standard motion-reduce:transition-none';
 
-/** The month's numeral with its small suffix (zh / ja `月`, en the short month name). */
-const Numeral: React.FC<{ month: number; year: number; big: boolean; testId: string; className?: string }> = ({ month, year, big, testId, className }) => {
+/**
+ * A month's label as `monthLabel` makes it for the language: the numeral and, when there is one,
+ * the small word after it (zh / ja `4月`; English the name alone, `Apr`). Read as one word.
+ */
+const MonthName: React.FC<{ month: number; year: number; suffixClass: string; testId?: string; className?: string }> = ({
+    month, year, suffixClass, testId, className,
+}) => {
     const { t } = useTranslation();
-    const suffix = monthsSuffix(month, year, t);
+    const { numeral, suffix } = monthLabel(month, year, t);
     return (
-        <p data-testid={testId} className={cn('font-display', className)}>
-            {monthsNumeral(month, t)}
-            {suffix !== null && <span className={big ? 'ml-2 text-stage-34' : 'ml-0.5 text-stage-12'}>{suffix}</span>}
+        <p data-testid={testId} className={className}>
+            {numeral}
+            {suffix && <span className={suffixClass}>{suffix}</span>}
         </p>
     );
 };
@@ -75,7 +86,10 @@ const MonthPhoto: React.FC<{ photo: RecapPhoto | null; boxW: number; boxH: numbe
 
 export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname, reducedMotion, paused, still }) => {
     const { t, i18n } = useTranslation();
-    const { cells } = data;
+    // A year has twelve months: more cells than that are malformed, and drawn as the first twelve.
+    const tooMany = data.cells.length > monthsShown(data.cells.length);
+    const cells = tooMany ? data.cells.slice(0, monthsShown(data.cells.length)) : data.cells;
+    const shownData = tooMany ? { ...data, cells } : data;
     const n = cells.length;
     const next = useCallback((ms: number) => nextMonthsChange(ms, n), [n]);
     // Still and reduced motion never start the clock; a pause holds it where it stopped.
@@ -90,10 +104,13 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
         // A month the slide cannot name is drawn as its bare number; say so once per visit, by code only.
         if (badMonths) logRecapPlay('data_fallback', { key: 'months', reason: 'bad_month' });
     }, [badMonths]);
+    useEffect(() => {
+        if (tooMany) logRecapPlay('data_fallback', { key: 'months', reason: 'bad_cells' });
+    }, [tooMany]);
 
-    const eyebrow = monthsEyebrowCopy(data);
+    const eyebrow = monthsEyebrowCopy(shownData);
     const eyebrowText = t(eyebrow.key, eyebrow.params);
-    const summary = monthsSummaryCopy(data, recap.year, i18n.language);
+    const summary = monthsSummaryCopy(shownData, recap.year, i18n.language);
     const columns = n > GRID_COLUMNS ? GRID_COLUMNS : Math.max(1, n);
     // The month the playing view holds under the grid: where a pause stopped (so resuming fades
     // straight back to it), or the last month once the months have played.
@@ -122,19 +139,25 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
                     <div className="absolute left-[600px] right-[64px] top-[92px]">
                         <Eyebrow>{eyebrowText}</Eyebrow>
                     </div>
+                    {/* The month block sits in the middle of the space between the eyebrow and the
+                        strip's tallest thumbnails (bottom 44 + 118 + caption), whatever its line's length. */}
                     {cells.map((cell, i) => (
                         <div
                             key={`month-${i}`}
                             data-testid="months-play-month"
                             data-current={String(i === shown)}
-                            className={cn('absolute left-[600px] right-[64px] top-[180px]', FADE, i === shown ? 'opacity-100' : 'opacity-0')}
+                            className={cn(
+                                'absolute bottom-[200px] left-[600px] right-[64px] top-[130px] flex flex-col justify-center',
+                                FADE,
+                                i === shown ? 'opacity-100' : 'opacity-0',
+                            )}
                         >
-                            <Numeral
+                            <MonthName
                                 month={cell.month}
                                 year={recap.year}
-                                big
                                 testId="months-play-numeral"
-                                className="text-stage-132 font-light tracking-stage-tight text-accent-strong"
+                                suffixClass="ml-2 text-stage-34"
+                                className="font-display text-stage-132 font-light tracking-stage-tight text-accent-strong"
                             />
                             {cell.line && (
                                 <HerText
@@ -148,7 +171,7 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
                     ))}
 
                     {n > 0 && (
-                        <ol data-testid="months-strip" className="absolute bottom-[44px] left-[600px] right-[48px] flex items-end gap-2">
+                        <ol data-testid="months-strip" className="absolute bottom-[44px] left-[600px] right-[64px] flex items-end gap-2">
                             {cells.map((cell, i) => {
                                 const state = i < shown ? 'past' : i === shown ? 'current' : 'future';
                                 return (
@@ -156,29 +179,39 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
                                         key={`thumb-${i}`}
                                         data-testid="months-thumb"
                                         data-state={state}
-                                        // Told apart without colour: the current month rises and is ringed, the
-                                        // months to come are faded, the months played stay whole.
+                                        // Told apart without colour: the current month's frame rises and is ringed
+                                        // (its caption stays on the strip's baseline), the months to come are
+                                        // faded, the months played stay whole.
                                         className={cn(
-                                            'min-w-0 max-w-[100px] flex-1 transition duration-glide ease-standard motion-reduce:transition-none',
+                                            'min-w-0 max-w-[100px] flex-1',
+                                            FADE,
                                             state === 'future' ? 'opacity-40' : 'opacity-100',
-                                            state === 'current' && '-translate-y-2',
                                         )}
                                     >
                                         <div
                                             data-testid="months-thumb-frame"
-                                            className={cn('relative aspect-[1/1.18] w-full rounded-xs shadow-recap-print', state === 'current' && 'ring-2 ring-accent')}
+                                            className={cn(
+                                                'relative aspect-[1/1.18] w-full rounded-xs shadow-recap-print transition-transform duration-glide ease-standard motion-reduce:transition-none',
+                                                state === 'current' && '-translate-y-2 ring-2 ring-accent',
+                                            )}
                                         >
                                             <MonthPhoto
                                                 photo={cell.photo}
                                                 boxW={thumbW}
                                                 boxH={thumbW * FIGURE_RATIO}
                                                 tileTestId="months-thumb-tile"
-                                                className="absolute inset-0 h-full w-full rounded-xs"
+                                                // One step stronger than the grid's tint: at 40 % a month to come
+                                                // without a photo keeps its shape on the paper.
+                                                className="absolute inset-0 h-full w-full rounded-xs bg-recap-heat-1"
                                             />
                                         </div>
-                                        <p className={cn('mt-1.5 font-sans text-stage-11 tracking-stage-meta', state === 'current' ? 'font-semibold text-primary' : 'text-muted')}>
-                                            {isMonth(cell.month) ? filmMonth(cell.month, recap.year, t) : monthsNumeral(cell.month, t)}
-                                        </p>
+                                        <MonthName
+                                            month={cell.month}
+                                            year={recap.year}
+                                            testId="months-thumb-label"
+                                            suffixClass=""
+                                            className={cn('mt-1.5 font-sans text-stage-11 tracking-stage-meta', state === 'current' ? 'font-semibold text-primary' : 'text-muted')}
+                                        />
                                     </li>
                                 );
                             })}
@@ -215,13 +248,13 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
                                     {/* The scrim keeps the white numeral readable on a photo; the tile is light and calm, so
                                         its numeral is the group's ink instead and needs none. */}
                                     {cell.photo && <div aria-hidden="true" className="absolute inset-x-0 top-0 h-16 bg-recap-scrim-top" />}
-                                    <Numeral
+                                    <MonthName
                                         month={cell.month}
                                         year={recap.year}
-                                        big={false}
                                         testId="months-numeral"
+                                        suffixClass="ml-0.5 text-stage-12"
                                         className={cn(
-                                            'absolute left-2.5 top-1.5 text-stage-25 font-normal',
+                                            'absolute left-2.5 top-1.5 font-display text-stage-25 font-normal',
                                             cell.photo ? 'text-recap-on-dark text-shadow-recap' : 'text-accent-strong',
                                         )}
                                     />

@@ -1364,8 +1364,7 @@
       "eyebrow": "第一章 ・ 十二個月",
       "eyebrowCount": "第一章 ・ {{count, number}} 個月",
       "title": "一個月一個月咁，再行一次。",
-      "month": "{{month}}",
-      "monthSuffix": "月",
+      "label": "{{month}}<small>月</small>",
       "summary": "呢一年嘅 {{count, number}} 個月：{{months}}"
     }
   },

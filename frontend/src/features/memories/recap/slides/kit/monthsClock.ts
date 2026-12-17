@@ -10,9 +10,17 @@ export const MONTH_STEP_MS = 1500;
 /** The closing grid's share of the slide: every month together, before the player steps on. */
 export const MONTHS_GRID_MS = 2000;
 
-/** The slide's time on screen for `cells` months: each month in turn, then the grid. */
+/** A year has twelve months: the slide never plays or draws more cells than this. */
+export const MAX_MONTHS = 12;
+
+/** The number of months the slide plays and draws for `cells` served cells (at most {@link MAX_MONTHS}). */
+export function monthsShown(cells: number): number {
+    return Math.min(MAX_MONTHS, Math.max(0, cells));
+}
+
+/** The slide's time on screen for `cells` served cells: each month shown in turn, then the grid. */
 export function monthsDurationMs(cells: number): number {
-    return MONTH_STEP_MS * Math.max(0, cells) + MONTHS_GRID_MS;
+    return MONTH_STEP_MS * monthsShown(cells) + MONTHS_GRID_MS;
 }
 
 /** What the slide shows: one month (its index in `cells`) or the whole grid. */
