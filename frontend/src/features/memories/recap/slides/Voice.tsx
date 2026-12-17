@@ -15,8 +15,10 @@
  *
  * A button that does nothing right now says why (the design system's disabled rule): it stays
  * focusable, is `aria-disabled`, and is described by the hint on screen (the call is over or cannot
- * play) or by a sentence of its own (the recap is paused). Drawn `still` (the gallery, a picture),
- * the buttons are inert: no press, out of the Tab order, no pulse.
+ * play) or by a sentence of its own (the recap is paused). `still` is a motion flag only (the
+ * player sets it on a step taken while paused and keeps it after the resume): it never blocks a
+ * press. The rings and the answer pulse are a looping ambience: they follow the player's pause and
+ * reduced motion, not `still`. Only the gallery's dev-only call shot is inert (a frozen picture).
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pause, Phone, PhoneOff, Play } from 'lucide-react';
@@ -75,7 +77,7 @@ interface CallButtonProps {
     onPress: () => void;
     /** Null when it acts. */
     blocked: Blocked | null;
-    /** Drawn still: no press, out of the Tab order, not a pointer target. */
+    /** The gallery's dev-only call shot: no press, out of the Tab order, not a pointer target. */
     inert: boolean;
     className?: string;
     style?: React.CSSProperties;
@@ -125,7 +127,7 @@ function release(s: Session): void {
 
 const isAbort = (err: unknown) => err instanceof Error && err.name === 'AbortError';
 
-export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMotion, paused, still, onHoldForMedia, onMediaEnd }) => {
+export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMotion, paused, onHoldForMedia, onMediaEnd }) => {
     const { t, i18n } = useTranslation();
     const url = voiceMediaUrl(data.pick);
     const [own, setOwn] = useState<VoiceCallState>(url ? 'ringing' : 'unavailable');
@@ -216,7 +218,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     }, [fail]);
 
     const answer = () => {
-        if (shot || paused || still) return;
+        if (shot || paused) return;
         if (own === 'playing') setOwn('paused');
         else if (own === 'paused') setOwn('playing');
         else if (own === 'ringing' && url && !session.current) {
@@ -261,7 +263,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     };
 
     const decline = () => {
-        if (shot || paused || still) return;
+        if (shot || paused) return;
         if (session.current) {
             finish('declined');
             return;
@@ -308,8 +310,9 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     const canAnswer = live && !paused;
     const canDecline = (live || call === 'failed' || call === 'unavailable') && !paused;
     const showRings = call === 'ringing' || call === 'unavailable';
-    // The rings and the pulse run only while it rings and something may move; paused, they hold.
-    const moving = call === 'ringing' && !still && !reducedMotion;
+    // The rings and the pulse: a looping ambience while it rings, held by the player's pause, at rest
+    // under reduced motion; `still` (an entrance at its final frame) does not stop them.
+    const moving = call === 'ringing' && !reducedMotion;
     const onCall = call === 'playing' || call === 'paused';
     const shown = shot ? SHOT_PROGRESS : progress;
     const answerLabel = call === 'playing' ? t('recap.voice.pause') : call === 'paused' ? t('recap.voice.resume') : t('recap.voice.answer');
@@ -321,7 +324,8 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
     const pausedReason: Blocked = { describedBy: pausedId, title: t('recap.voice.reasonPaused') };
     const answerBlocked = canAnswer ? null : live ? pausedReason : overReason;
     const declineBlocked = canDecline ? null : call === 'ended' || call === 'declined' ? overReason : pausedReason;
-    const inert = still || shot !== null;
+    // Only the dev-only call shot is inert: a frozen picture of a state the audio never produced.
+    const inert = shot !== null;
 
     return (
         <SlideFrame variant="night" slideKey={KEY}>

@@ -274,20 +274,30 @@ describe('Voice: the buttons', () => {
         expect(audio.made).toHaveLength(0);
     });
 
-    it('drawn still they are inert: no press, out of the Tab order, not a pointer target, no pulse', () => {
+    // `still` only means the entrance is at its final frame (the player sets it on a step taken while
+    // paused, and keeps it after the resume): it never blocks a press, the Tab order or a reason.
+    it('drawn still and not paused, they work as without still', async () => {
         const onHoldForMedia = vi.fn();
         const onMediaEnd = vi.fn();
         voice('full_final', { still: true, onHoldForMedia, onMediaEnd });
         for (const b of [answer(), decline()]) {
-            expect(b).toHaveAttribute('tabindex', '-1');
-            expect(b).not.toHaveClass('pointer-events-auto');
-            fireEvent.click(b);
+            expectLive(b);
+            expect(b).not.toHaveAttribute('tabindex');
+            expect(b).toHaveClass('pointer-events-auto');
         }
-        expect(answer().className).not.toMatch(/animate-/);
-        expect(onHoldForMedia).not.toHaveBeenCalled();
-        expect(onMediaEnd).not.toHaveBeenCalled();
-        expect(audio.made).toHaveLength(0);
-        expect(useVoicePlayback.getState().playing).toBeNull();
+        fireEvent.click(answer());
+        await flush();
+        expect(onHoldForMedia).toHaveBeenCalledTimes(1);
+        expect(audio.made).toHaveLength(1);
+        expect(last().playCalls).toBe(1);
+        fireEvent.click(decline());
+        expect(onMediaEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('drawn still and paused, they are blocked with the paused reason, as without still', () => {
+        voice('full_final', { still: true, paused: true });
+        expectBlocked(answer(), PAUSED);
+        expectBlocked(decline(), PAUSED);
     });
 });
 
@@ -629,11 +639,21 @@ describe('Voice: motion', () => {
         expect(answer().style.animationPlayState).toBe('paused');
     });
 
-    it('are drawn at rest when still or under reduced motion', () => {
-        const a = voice('full_final', { still: true });
-        for (const r of rings()) expect(r.className).not.toMatch(/animate-/);
-        expect(answer().className).not.toMatch(/animate-/);
-        a.unmount();
+    // A looping ambience: it follows the player's pause and reduced motion, not `still`.
+    it.each([
+        [false, 'running'],
+        [true, 'paused'],
+    ] as const)('under still they ring on, and hold on the player\'s pause (paused %s)', (paused, playState) => {
+        voice('full_final', { still: true, paused });
+        for (const r of rings()) {
+            expect(r).toHaveClass('animate-recap-ring');
+            expect(r.style.animationPlayState).toBe(playState);
+        }
+        expect(answer()).toHaveClass('animate-recap-pulse');
+        expect(answer().style.animationPlayState).toBe(playState);
+    });
+
+    it('are drawn at rest under reduced motion', () => {
         voice('full_final', { reducedMotion: true });
         for (const r of rings()) expect(r.className).not.toMatch(/animate-/);
         expect(answer().className).not.toMatch(/animate-/);
@@ -656,7 +676,10 @@ describe('Voice: the gallery\'s fixed call states (dev only)', () => {
         render(<SlideCallAt.Provider value={state}>{slide(recapCase('full_final'))}</SlideCallAt.Provider>);
         expect(hint()).toBe(text);
         expect(answer()).toHaveAccessibleName(label);
+        // The only inert case: a frozen picture of a state the audio never produced.
         expect(answer()).toHaveAttribute('tabindex', '-1');
+        expect(decline()).toHaveAttribute('tabindex', '-1');
+        expect(answer()).not.toHaveClass('pointer-events-auto');
         fireEvent.click(answer());
         fireEvent.click(decline());
         expect(audio.made).toHaveLength(0);
@@ -707,6 +730,36 @@ describe('Voice in the player', () => {
         expect(fireEvent.keyDown(answer(), { key: ' ' })).toBe(false);
         expect(stage()).toHaveAttribute('data-paused', 'false');
         expect(last().paused).toBe(false);
+    });
+
+    it('after a step taken while paused, the call is blocked with a reason, then answers once the recap resumes', async () => {
+        vi.useFakeTimers();
+        const order = () => {
+            const r = recapCase('full_final');
+            r.slides = [...r.slides.filter((s) => s.key === 'stars'), ...r.slides.filter((s) => s.key === 'voice')];
+            return r;
+        };
+        render(<RecapPlayer registry={registry} recap={order()} nickname="ゆき" serviceId="hinatazaka46" onClose={() => {}} />);
+        expect(stage()).toHaveAttribute('data-slide', 'stars');
+        fireEvent.keyDown(document.body, { key: ' ' });
+        expect(stage()).toHaveAttribute('data-paused', 'true');
+        fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+        expect(stage()).toHaveAttribute('data-slide', 'voice');
+        // Reachable and explained while paused.
+        expectBlocked(answer(), PAUSED);
+        answer().focus();
+        expect(document.activeElement).toBe(answer());
+        // Space on the blocked button resumes the recap; the call can then be answered.
+        fireEvent.keyDown(answer(), { key: ' ' });
+        expect(stage()).toHaveAttribute('data-paused', 'false');
+        expectLive(answer());
+        fireEvent.click(answer());
+        await act(async () => { await Promise.resolve(); });
+        expect(audio.made).toHaveLength(1);
+        expect(last().playCalls).toBe(1);
+        expect(playLogs()).toContainEqual(expect.objectContaining({ phase: 'media_hold', key: 'voice' }));
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(stage()).toHaveAttribute('data-slide', 'voice');
     });
 
     it('unanswered, it plays its eight seconds like any slide', () => {

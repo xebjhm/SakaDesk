@@ -869,7 +869,7 @@ export function voiceFallbacks(data: VoiceData): string[] {
     return out;
 }
 
-/** The minutes in a (leap) year: no year's calls can run longer. */
+/** A leap year's minutes (366 × 24 × 60): the ceiling for any year's calls, none can run longer. */
 export const VOICE_YEAR_MINUTES = 366 * 24 * 60;
 /**
  * The minutes numeral's steps, largest first: what a value up to a year's minutes needs in the

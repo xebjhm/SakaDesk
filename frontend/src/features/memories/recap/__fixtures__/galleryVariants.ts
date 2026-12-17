@@ -646,7 +646,7 @@ export const GALLERY_VARIANTS = {
     // Ref §B.8: the pick by star and by longest; with and without the night line; no audio; no
     // avatar (the contract always serves the pick's time, so a call without one is not a variant:
     // `Voice.test.tsx` covers it); the minutes numeral at each step's largest real value (170 to
-    // 999 in English, to 9,999 with 分鐘; 132 to 9,999 / 99,999; 84 to a year's 527,040); a longest
+    // 999 in English, to 9,999 with 分鐘; 132 to 9,999 / 99,999; 84 to the 2026 year's 525,600); a longest
     // call over an hour and one under a minute; the fullest (the longest lines in every language).
     // Every variant's numbers agree: the calls can make the minutes, the longest fits in them, the
     // night calls are among the calls, and a `longest` pick is the longest call.
@@ -658,8 +658,8 @@ export const GALLERY_VARIANTS = {
     'v-voice-minutes-999': () => voiceYear(412, 999, 138, { date: '2026-08-14', time: '00:12', seconds: 312 }),
     'v-voice-minutes-9999': () => voiceYear(1240, 9999, 402, { date: '2026-08-14', time: '00:12', seconds: 1980 }),
     'v-voice-minutes-99999': () => voiceYear(9812, 99_999, 3120, { date: '2026-08-14', time: '00:12', seconds: 3725 }),
-    // A whole leap year of calls back to back, one an hour: the most minutes any year holds.
-    'v-voice-minutes-527040': () => voiceYear(8784, 527_040, 2196, { date: '2026-12-31', time: '23:00', seconds: 3600 }),
+    // The whole of 2026 (not a leap year) in calls back to back, one an hour: the most minutes it holds.
+    'v-voice-minutes-525600': () => voiceYear(8760, 525_600, 2190, { date: '2026-12-31', time: '23:00', seconds: 3600 }),
     'v-voice-longest-hour': () => voiceYear(12, 75, 5, { date: '2026-03-20', time: '23:30', seconds: 3725 }),
     'v-voice-longest-short': () => voiceYear(12, 8, 5, { date: '2026-03-20', time: '23:30', seconds: 48 }),
     'v-voice-fullest': () => voice({
