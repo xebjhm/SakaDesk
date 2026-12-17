@@ -271,7 +271,12 @@ async def test_a_start_up_feed_that_cannot_be_scheduled_keeps_the_worker(
 
 
 def test_a_worker_whose_singleton_was_reset_is_still_stopped():
-    """The root conftest's teardown joins the workers ``start`` returned."""
+    """Proves the helper the root conftest's teardown calls (``stop_workers``).
+
+    A worker whose singleton was reset by another fixture is still stopped
+    and joined. That the conftest calls the helper is read in its code, not
+    tested here.
+    """
     w = face_worker.start()
     face_worker._reset_for_tests()  # what another fixture may do first
     assert w.thread is not None and w.thread.is_alive()

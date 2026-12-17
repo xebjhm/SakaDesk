@@ -50,8 +50,8 @@ def test_the_app_imports_without_numpy():
     assert done.returncode == 0, done.stderr[-2000:]
 
 
-def test_a_recap_build_without_numpy_has_faces_off():
-    """The recap's face steps fail as an import: no faces, nothing raised."""
+def test_the_recap_face_steps_without_numpy_are_off_and_raise_nothing_else():
+    """``recap._face_worker`` fails as an import; ``attach_faces`` without a worker is off."""
     code = BLOCK_NUMPY + (
         "from pathlib import Path\n"
         "from backend.services.memories import recap, recap_inputs\n"

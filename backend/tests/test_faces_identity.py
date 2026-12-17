@@ -645,5 +645,8 @@ def arc_pool(n: int, seed: int, power: float, span: float) -> np.ndarray:
 def test_ref_rounds_is_pinned_from_the_high_side_too(monkeypatch):
     E = arc_pool(200, 10, 0.7, 1.5)
     base = idn.reference(E)
+    # The five rounds written out: any other count (6, 7, 8 …) fails here.
+    assert np.array_equal(base, old_reference(E))
+    # And the pool still moves after round five, so the line above can tell.
     monkeypatch.setattr(idn, "REF_ROUNDS", 6)
     assert not np.array_equal(idn.reference(E), base)
