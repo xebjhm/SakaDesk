@@ -209,7 +209,9 @@ def test_main_stops_with_one_line_when_a_package_has_no_licence(
     tmp_path, monkeypatch, capsys
 ):
     tp = _third_party()
-    monkeypatch.setattr(tp, "build", lambda: ("text", ["nothing", "another"]))
+    monkeypatch.setattr(
+        tp, "build", lambda: tp.Build("text", ["nothing", "another"], [])
+    )
     out = tmp_path / "out.txt"
     assert tp.main(["--out", str(out)]) == 1
     assert capsys.readouterr().out == (
@@ -218,13 +220,69 @@ def test_main_stops_with_one_line_when_a_package_has_no_licence(
     assert not out.exists()
 
 
-def test_main_writes_the_file_as_utf8(tmp_path, monkeypatch, capsys):
+def test_main_writes_lf_utf8_and_reports_the_size_on_disk(
+    tmp_path, monkeypatch, capsys
+):
+    """The same bytes on every platform (no CRLF), and the size printed is the file's."""
     tp = _third_party()
-    monkeypatch.setattr(tp, "build", lambda: ("許諾 text\n", []))
+    text = "許諾 text\nsecond line\n"
+    monkeypatch.setattr(tp, "build", lambda: tp.Build(text, [], ["eta", "theta"]))
     out = tmp_path / "out.txt"
     assert tp.main(["--out", str(out)]) == 0
-    assert out.read_text(encoding="utf-8") == "許諾 text\n"
-    assert capsys.readouterr().out == "wrote out.txt (12 bytes)\n"
+    assert out.read_bytes() == text.encode("utf-8")
+    assert capsys.readouterr().out == (
+        f"wrote out.txt ({out.stat().st_size} bytes)\n"
+        "2 locked Python packages are not installed here and were left out\n"
+    )
+
+
+def _tree(root: Path, node_modules: bool) -> None:
+    """A project root with the fake lockfiles, and ``frontend/node_modules`` or not."""
+    (root / "uv.lock").write_text(LOCK, encoding="utf-8")
+    frontend = root / "frontend"
+    frontend.mkdir()
+    lock = {
+        "packages": {"": {}, "node_modules/ui-kit": {"version": "1", "license": "MIT"}}
+    }
+    (frontend / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    if node_modules:
+        (frontend / "node_modules" / "ui-kit").mkdir(parents=True)
+
+
+def test_build_stops_when_the_interface_packages_are_not_installed(
+    tmp_path, monkeypatch, capsys
+):
+    """Without node_modules every npm entry would ship with no licence text."""
+    tp = _third_party()
+    _tree(tmp_path, node_modules=False)
+    with pytest.raises(tp.MissingNodeModules):
+        tp.build(tmp_path)
+    monkeypatch.setattr(tp, "ROOT", tmp_path)
+    out = tmp_path / "out.txt"
+    assert tp.main(["--out", str(out)]) == 1
+    assert capsys.readouterr().out == (
+        "ERROR: frontend/node_modules is missing: run npm ci in frontend first "
+        "(without it the list has no licence texts of the interface packages)\n"
+    )
+    assert not out.exists()
+
+
+def test_build_names_the_locked_packages_that_are_not_installed(tmp_path):
+    tp = _third_party()
+    _tree(tmp_path, node_modules=True)
+    alpha = _dist(
+        tmp_path / "site", "alpha", "1.0", {"alpha-1.0.dist-info/LICENSE": "a\n"}
+    )
+    result = tp.build(tmp_path, [alpha])
+    assert result.skipped == [
+        "beta",
+        "delta",
+        "epsilon",
+        "gamma-lib",
+        "pyinstaller",
+        "pywebview",
+    ]
+    assert "alpha 1.0" in result.text and "ui-kit 1" in result.text
 
 
 def test_every_installed_shipped_python_package_has_a_licence():
