@@ -112,7 +112,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const fullCaptionId = useId();
     const paperCaptionId = useId();
     const shareHintId = useId();
-    const heldId = useId();
     const sectionRef = useRef<HTMLElement>(null);
     const headingRef = useRef<HTMLHeadingElement>(null);
     const actionsRef = useRef<HTMLDivElement>(null);
@@ -345,8 +344,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const note = layout !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
     // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
-    // The pills and switches held: the reason as title too, as a held Button shows it.
-    const holdProps = held === undefined ? {} : { 'aria-disabled': true as const, title: held };
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
         : choice.awaiting
@@ -357,7 +354,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // The live region beside Save repeats its reason, except a photo's wait: the preview's own
     // "Preparing this photo…" line already shows and announces that one.
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
-    const describedBy = (...ids: (string | false)[]) => ids.filter(Boolean).join(' ') || undefined;
 
     const view = {
         layout,
@@ -409,29 +405,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     </div>
 
                     <div className="flex w-full max-w-sm flex-col gap-4">
-                        {/* Why the controls are held (Save's or Watch again's wait), for assistive tech. */}
-                        {held !== undefined && <span id={heldId} className="sr-only">{held}</span>}
                         <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
                             <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill
-                                        selected={layout === 'full'}
-                                        aria-describedby={describedBy(fullCaptionId, held !== undefined && heldId)}
-                                        {...holdProps}
-                                        onClick={() => { if (held === undefined) setLayout('full'); }}
-                                    >
+                                    <Pill selected={layout === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
                                         {t('recap.poster.layoutFull')}
                                     </Pill>
                                     <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
                                 </div>
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill
-                                        selected={layout === 'paper'}
-                                        aria-describedby={describedBy(paperCaptionId, held !== undefined && heldId)}
-                                        {...holdProps}
-                                        onClick={() => { if (held === undefined) setLayout('paper'); }}
-                                    >
+                                    <Pill selected={layout === 'paper'} aria-describedby={paperCaptionId} disabledReason={held} onClick={() => setLayout('paper')}>
                                         {t('recap.poster.layoutPaper')}
                                     </Pill>
                                     <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
@@ -479,24 +463,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
                             <label className="flex items-center justify-between gap-3">
                                 <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
-                                <Switch
-                                    aria-label={t('recap.poster.blur')}
-                                    aria-describedby={held !== undefined ? heldId : undefined}
-                                    {...holdProps}
-                                    checked={blur}
-                                    onCheckedChange={(next) => { if (held === undefined) setBlur(next); }}
-                                />
+                                <Switch aria-label={t('recap.poster.blur')} disabledReason={held} checked={blur} onCheckedChange={setBlur} />
                             </label>
                             {!nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
-                                    <Switch
-                                        aria-label={t('recap.poster.showNickname')}
-                                        aria-describedby={held !== undefined ? heldId : undefined}
-                                        {...holdProps}
-                                        checked={showNick}
-                                        onCheckedChange={(next) => { if (held === undefined) setShowNick(next); }}
-                                    />
+                                    <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} checked={showNick} onCheckedChange={setShowNick} />
                                 </label>
                             )}
                         </div>

@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
 import { Spinner } from './Spinner';
+import { joinIds } from './joinIds';
 
 export type ButtonVariant = 'primary' | 'tonal' | 'secondary' | 'ghost' | 'danger' | 'warning' | 'overlay';
 export type IconButtonVariant = 'secondary' | 'ghost' | 'overlay' | 'accent' | 'soft';
@@ -90,7 +91,10 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
      * leading edge, so the button never shows an icon alone.
      */
     loading?: boolean;
-    /** Translated reason the action is unavailable. Alone (without `disabled`) it blocks the button: aria-disabled, focusable, clicks swallowed. */
+    /**
+     * Translated reason the action is unavailable. Alone (without `disabled`) it blocks the button: aria-disabled, focusable, clicks swallowed.
+     * A caller's own `aria-describedby` is kept in front of the reason.
+     */
     disabledReason?: string;
 }
 
@@ -108,7 +112,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 disabled={disabled && !reason}
                 aria-disabled={reason !== undefined ? true : undefined}
                 aria-busy={loading || undefined}
-                aria-describedby={reason !== undefined ? reasonId : undefined}
+                aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 data-loading={loading || undefined}
                 data-ghost-button={variant === 'ghost' || undefined}
                 data-tonal-button={variant === 'tonal' || undefined}
@@ -150,7 +154,10 @@ export interface IconButtonProps
     size?: ButtonSize;
     /** Defaults to `circle` for `overlay` / `accent` (floating) and `rounded` otherwise (inline). */
     shape?: IconButtonShape;
-    /** Translated reason the action is unavailable: aria-disabled, focusable, the reason as title and description, clicks swallowed (as `Button`). */
+    /**
+     * Translated reason the action is unavailable: aria-disabled, focusable, the reason as title and description, clicks swallowed (as `Button`).
+     * A caller's own `aria-describedby` is kept in front of the reason.
+     */
     disabledReason?: string;
 }
 
@@ -167,7 +174,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
                 type={type}
                 disabled={disabled && !reason}
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
-                aria-describedby={reason !== undefined ? reasonId : rest['aria-describedby']}
+                aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 title={reason ?? title}
                 data-shape={resolved}
                 className={cn(BASE, ICON_VARIANT[variant], ICON_SIZE[size], SHAPE[resolved], className)}

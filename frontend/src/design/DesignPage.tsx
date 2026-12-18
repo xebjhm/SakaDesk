@@ -559,6 +559,7 @@ export const DesignPage: React.FC = () => {
                     <div className="flex gap-2">
                         <Pill selected={filter === 'all'} onClick={() => setFilter('all')}>{t('designPage.filterAll')}</Pill>
                         <Pill selected={filter === 'unread'} onClick={() => setFilter('unread')}>{t('designPage.filterUnread')}</Pill>
+                        <Pill disabledReason={t('designPage.sampleDisabledReason')}>{t('designPage.disabled')}</Pill>
                     </div>
 
                     <h3 className="text-title text-secondary">{t('designPage.badges')}</h3>
@@ -582,6 +583,7 @@ export const DesignPage: React.FC = () => {
                     <h3 className="text-title text-secondary">{t('designPage.forms')}</h3>
                     <div className="flex max-w-md flex-col gap-3">
                         <Switch checked={switchOn} onCheckedChange={setSwitchOn} aria-label={t('designPage.switchSample')} />
+                        <Switch checked onCheckedChange={() => {}} aria-label={t('designPage.disabled')} disabledReason={t('designPage.sampleDisabledReason')} />
                         <Input aria-label={t('designPage.inputSample')} placeholder={t('designPage.inputSample')} />
                         <Select aria-label={t('designPage.selectSample')}><option>{t('designPage.selectSample')}</option></Select>
                     </div>

@@ -188,6 +188,15 @@ describe('DesignPage v2', () => {
         expect(screen.getAllByRole('button', { name: /^tonal$/ }).length).toBeGreaterThan(0);
         expect(screen.getByRole('button', { name: /disabled/ })).toHaveAccessibleDescription('Choose a group first');
     });
+    it('shows a held pill and a held switch, each with its reason', () => {
+        render(<DesignPage />);
+        const pill = screen.getByRole('button', { name: 'Disabled' });
+        expect(pill).toHaveAttribute('aria-disabled', 'true');
+        expect(pill).toHaveAccessibleDescription('Choose a group first');
+        const held = screen.getByRole('switch', { name: 'Disabled' });
+        expect(held).toHaveAttribute('aria-disabled', 'true');
+        expect(held).toHaveAccessibleDescription('Choose a group first');
+    });
 });
 
 describe('DesignPage loading states', () => {
