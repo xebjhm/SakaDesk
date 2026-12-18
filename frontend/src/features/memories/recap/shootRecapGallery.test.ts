@@ -4,9 +4,10 @@ import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES
 import { POSTER, estimateMeasure } from './poster/fitPoster';
 import { POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { posterFits, posterNickname } from './poster/posterFits';
+import { PERSONAL_VARIANT_NAMES } from './personal/personalVariants';
 import {
     ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
-    POSTER_W, textInsideProblem, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
+    POSTER_W, textInsideProblem, personalName, personalUrl, PERSONAL_VARIANTS as SCRIPT_PERSONAL_VARIANTS, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -219,5 +220,18 @@ describe('shoot-recap-gallery', () => {
         expect(() => parseArgs(['--lang', 'fr'])).toThrow(/--lang is one of zh-TW, en, ja, zh-CN, yue/);
         expect(() => parseArgs(['--lang'])).toThrow(/needs a value/);
         expect(() => parseArgs(['--out', 'x'])).toThrow(/unknown option/);
+    });
+
+    it('shoots a personal poster variant', () => {
+        const opts = parseArgs(['--personal', 'nine', '--lang', 'en']);
+        expect(personalUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&personal=nine');
+        expect(personalName(opts)).toBe('personal-nine.en.png');
+        expect(personalName(parseArgs(['--personal', 'together']))).toBe('personal-together.png');
+        expect(() => parseArgs(['--personal', 'nope'])).toThrow('--personal is one of');
+        expect(() => parseArgs(['--personal', 'nine', '--poster', 'full'])).toThrow('--personal takes no');
+    });
+
+    it('knows the same personal variants as the gallery', () => {
+        expect([...SCRIPT_PERSONAL_VARIANTS]).toEqual([...PERSONAL_VARIANT_NAMES]);
     });
 });

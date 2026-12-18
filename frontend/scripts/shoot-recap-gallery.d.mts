@@ -34,6 +34,8 @@ export interface ShootOptions {
     opening: string | null;
     /** The generated roster's size for `--opening` (`--roster`, 2 to 200), or null for the fixture's overview. */
     roster: number | null;
+    /** The personal year poster's gallery variant (`--personal`), or null. */
+    personal: string | null;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -51,10 +53,13 @@ export const POSTER_LAYOUTS: string[];
 export const POSTER_FOOT: number;
 export const POSTER_ROWS_BOTTOM: number;
 export const POSTER_PAGE_CASES: string[];
+export const PERSONAL_VARIANTS: string[];
 export const PICKER_TABS: string[];
 export const PICKER_ANSWERS: string[];
 export function posterPageUrl(opts: ShootOptions): string;
 export function posterPageName(opts: ShootOptions): string;
+export function personalUrl(opts: ShootOptions): string;
+export function personalName(opts: ShootOptions): string;
 export function footTopProblem(top: number): string | null;
 export function rowsBottomProblem(bottom: number): string | null;
 export const POSTER_W: number;

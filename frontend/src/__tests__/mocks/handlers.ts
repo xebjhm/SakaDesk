@@ -244,6 +244,12 @@ export const handlers = [
 
   // Read-state search copy (fire-and-forget)
   http.put('/api/read-states', () => new HttpResponse(null, { status: 204 })),
+
+  // The year recap's personal poster: not offered unless a test says otherwise.
+  http.get('/api/memories/:service/recap/:year/personal', ({ params }) => HttpResponse.json({
+    year: Number(params.year), phase: 'final', offered: false, people: 0, single: null, entries: [],
+    footer: { people: 0, letters: 0, oyasumi: 0 },
+  })),
 ]
 
 /**

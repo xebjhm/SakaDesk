@@ -1,12 +1,15 @@
 /**
  * The two slides of the multi-member opening (spec §9.6); `Opening.tsx` plays them. Both sit on
  * the stage's warm ground in a centred column, in the stage's type ladder (`kit/chrome.tsx`).
+ * The last slide carries the personal poster's title and button when it is offered
+ * (`personal/OpeningPersonal.tsx`).
  */
 import React from 'react';
 import { Heart, Sparkle } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
 import type { RecapOverview } from '../api';
+import { OpeningPersonalButton } from '../personal/OpeningPersonal';
 import {
     STAR_LABEL_MAX_PX, STAR_LABEL_SHARE, STAR_MAX_PX, STAR_SHARE, TITLE_ROWS_ONE_COLUMN, starGrid, starMembers, titledMembers,
 } from '../openingMembers';
@@ -82,6 +85,7 @@ export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap,
                     })}
                 </ul>
                 <SlideSub>{t('recap.opening.starsNarration')}</SlideSub>
+                <OpeningPersonalButton slideKey="o1_stars" />
             </div>
         </SlideFrame>
     );
@@ -119,6 +123,7 @@ export const OpeningTitles: React.FC<SlideProps<RecapOverview>> = ({ data, reduc
                     })}
                 </ul>
                 <SlideSub className="mt-10">{t('recap.opening.titlesNarration')}</SlideSub>
+                <OpeningPersonalButton slideKey="o2_titles" />
             </div>
         </SlideFrame>
     );

@@ -107,6 +107,7 @@ ClientEvent = Literal[
     "recap_play",
     "recap_poster",
     "recap_opening",
+    "recap_personal",
     "ui_wait",
     "media_grid",
     "media_poster",

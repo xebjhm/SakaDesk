@@ -254,7 +254,8 @@
   "recap_load.target": [
     "members",
     "member",
-    "years"
+    "years",
+    "personal"
   ],
   "recap_load.outcome": [
     "ok",
@@ -359,7 +360,30 @@
     "show",
     "skip",
     "end",
-    "close"
+    "close",
+    "personal"
+  ],
+  "recap_personal.phase": [
+    "open",
+    "close",
+    "layout",
+    "save",
+    "save_failed",
+    "font_fallback"
+  ],
+  "recap_personal.surface": [
+    "list",
+    "opening"
+  ],
+  "recap_personal.reason": [
+    "render_failed",
+    "encode_failed",
+    "write_failed",
+    "text_unfit"
+  ],
+  "recap_personal.outcome": [
+    "handed_off",
+    "cancelled"
   ],
   "notify_open_memories.target": [
     "on_this_day",

@@ -1,7 +1,7 @@
 # Year recap: poster styles and the personal year poster — design
 
 Status: draft for owner review (2026-12-18). Extends
-`2026-12-17-recap-2-design.md` (Recap 2.0, shipped in 0.5.0). Target: 0.5.1,
+`2026-12-17-recap-2-design.md` (Recap 2.0, shipped in 0.5.0). Target: the next release (the owner decides the version),
 before the public launch at the end of December 2026.
 
 ## 1. Goal and principles
@@ -161,7 +161,7 @@ her words, so it is the poster meant for sharing.
                      8 月 ●  這個月寫了 21 封信
                                 今年寫得最多的一個月
                    7.17 ●  空野 ひかり 的第 5,000 則訊息
-                 4.10 ●  遇見了 雲井 つばさ
+                 4.10 ●  雲井 つばさ 的訊息，從這一天開始
                2.8 ●  和 4 個人的第 100 天
              1.1 ●  新年一到，海辺 しずく 傳來今年的第一封
 
@@ -178,6 +178,7 @@ its last dot.
 - Title: "with {n} people, a year on the same slope" (n ≥ 2) or
   "with {name}, a year on the same slope" (n = 1), where n is the number of
   members the fan received a message from in the year.
+  For a group that is not a 坂 (`yodel`), the title is 'with {n} people, a year walked together' / 'with {name}, a year walked together'.
 - Footnote (each part only when above zero; the people part only when n ≥ 2):
   people, letters the fan wrote, good-nights received.
 - Footer: "{year} ・ {group} ・ {nickname}" (nickname only when shown) and the
@@ -194,7 +195,7 @@ letters (`letters_local`), and the opening's first message of the year.
 | Kind | From | Line (zh-TW reference) | Weight |
 |---|---|---|---|
 | `first_of_year` | opening `first_message` | 新年一到，{name} 傳來今年的第一封 (on Jan 1, before 01:00) / 今年的第一封，來自 {name} | always first |
-| `met` | `first.message` in the year | 遇見了 {name} | 90 |
+| `began` | `first.message` in the year | {name} 的訊息，從這一天開始 ("Messages from {name} began") | 90 |
 | `anniv` | `anniv.y1…y5`, `d1000` | 和 {name} 的 {k} 週年 / 第 1000 天 | 85 |
 | `anniv` | `anniv.d500` | 和 {name} 的第 500 天 | 80 |
 | `anniv` | `anniv.d100` | 和 {name} 的第 100 天 | 70 |
@@ -246,6 +247,32 @@ The same input always gives the same poster. A rules change bumps
 - Keyboard and screen-reader behaviour as on the member poster page (heading
   focused on open, a live status for saving, held controls say why).
 
+### 4.5 As built (Plan A)
+
+- **Event keys.** The lines are keyed `first_of_year.newyear`,
+  `first_of_year.plain`, `began`, `anniv.years`, `anniv.days`,
+  `letter_first`, `letter_n`, `letter_longest`, `letter_month`, `voice_hour`,
+  `count.messages`, `count.nicknames`, `count.pictures`, `birthday`,
+  `moment.oyasumi` and `moment.daisuki`. `count.messages.100`,
+  `count.pictures.100` and the `record.*` family are not used. `anniv.years`
+  covers every `anniv.y{k}`.
+- **Member ids** are strings, as in the members overview.
+- **`began`.** The kind of a member's first message is `began` ("Messages
+  from {name} began"); §4.2's row says so, and no line speaks of meeting.
+- **Fit.** The ladder has 16 steps (8 sizes down to 0.58, then the same
+  sizes with a line allowed to wrap to two rows), and it measures the
+  footnote too.
+- **Foot.** It draws the wordmark only, with no tagline, for every group.
+- **Card.** The "My {year}" card is drawn whenever the poster is offered,
+  also above the empty state when no member has a recap.
+- **Partial year.** The stretch past the last dot is drawn as round dashes
+  3 long and 2.5 thick, along the line.
+- **Title.** The title follows the group (`personalTitle`, the controller's
+  amendment): "a year on the same slope" for the three 坂 groups, "a year
+  walked together" for any other.
+- **Counts.** `people` and the footer's letters count only members with a
+  message in the year.
+
 ## 5. Payload and API
 
 - `GET /api/memories/{service}/recap/{year}/personal` →
@@ -257,7 +284,7 @@ The same input always gives the same poster. A rules change bumps
     "entries": [
       {"date": "2026-01-01", "month_only": false, "kind": "first_of_year",
        "key": "first_of_year.newyear", "n": null,
-       "members": [{"member_id": 12, "name": "海辺 しずく"}],
+       "members": [{"member_id": "12", "name": "海辺 しずく"}],
        "note": null}
     ],
     "footer": {"people": 5, "letters": 64, "oyasumi": 812}
@@ -333,7 +360,7 @@ export draw the same thing.
 3. Member poster: payload block, the three styles, the picker.
 4. Soft focus; removal of the frost and the Share version.
 5. Gallery, docs (this spec "as built", CHANGELOG), whole-branch review.
-6. Real-data verification, then 0.5.1.
+6. Real-data verification, then the next release.
 
 The Memories pages' visual uplift (home, entry list, shared page header) is a
 separate design with its own mock-up and spec.

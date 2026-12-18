@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   December 1 with the year so far and leads the Memories cards through
   January; past years stay on the shelf. With several members it starts
   with all of them together.
+- **A poster of your own year.** The year recap now draws your year with
+  every member as one rising line: the first message of the year,
+  anniversaries, your letters and the milestones you reached, in date
+  order. Save it as an image, with or without your nickname.
 - **Listen and leave notes in Memories.** A late-night voice radio with
   a sleep timer and a photo calendar that opens any day. Set an old day
   beside this year, see her day pieced together from different years, or

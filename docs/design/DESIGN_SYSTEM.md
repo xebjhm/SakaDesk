@@ -1447,6 +1447,25 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   (`recap/__fixtures__/galleryVariants.ts`, `v-…`) follow the fixture cases in the index: one per
   thin or boundary state a slide's reference section names, synthetic text only.
 
+### Personal poster (R6)
+
+The personal year poster (`R/personal/`) is drawn on `bg-recap-warm` at 448 × 560 and exported at
+1080 × 1350. Its geometry is written in export units (`slope.ts`) and scaled by 448 / 1080 when drawn;
+an inline `style` carries positions, sizes, the line's rotation and line heights only. Type sizes
+follow the poster rule: the variable `--ds-recap-poster-fit-size` with `text-recap-poster-fit`, never
+an inline font size. The rising line and its dotted stretch are `bg-recap-heat-2`; a dot is
+`bg-accent-strong` in a `bg-memories-paper` ring; the eyebrow, the year and the signature are
+`text-accent-strong` (identity); each date is `text-secondary` (metadata, not identity); notes and
+the footnote are `text-muted`. A pure fit (`fitPersonal.ts`) steps the type down for the whole
+poster, then lets a line wrap to two rows and drops its note; its step is logged. Names are drawn
+`lang="ja"`. The drawing is the same for every group; the title's words come from `personalTitle`
+(`R/slopeGroups.ts` `walksTheSlope`; the 坂 groups: "a year on the same slope"; others: "a year walked
+together"). The foot ends with the wordmark alone: no tagline, for any group. The page
+(`PersonalPosterPage.tsx`) reuses the member poster page's pattern (focus, held Save, live status,
+Esc); its chrome keeps the group colour to the one primary action (Save), and the entry's "My
+{year}" card and the opening's last-slide button are `secondary`. Preview:
+`?view=design&personal=<variant>`; `npm run shoot:recap -- --personal <variant>` photographs it.
+
 ### The group rail and the profile card
 
 The group rail's selected logo has a selection ring: a 2 px white gap plus a 2 px ring in the

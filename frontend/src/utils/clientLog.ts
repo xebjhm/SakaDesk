@@ -39,7 +39,7 @@ export type ClientLogEvent =
     | 'memories_open' | 'memories_page' | 'memories_load' | 'memories_jump' | 'memories_toggle' | 'memories_skip'
     | 'memories_radio' | 'memories_gacha' | 'memories_capsule'
     | 'recap_load' | 'recap_play'
-    | 'recap_poster' | 'recap_opening'
+    | 'recap_poster' | 'recap_opening' | 'recap_personal'
     | 'ui_wait'
     | 'media_grid' | 'media_poster' | 'external_link' | 'csp_violation'
     | 'output_folder_pick_failed' | 'output_folder_pick_ignored' | 'setup_save_failed'
