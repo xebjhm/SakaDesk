@@ -112,7 +112,8 @@ def _has_face(p: Photo) -> bool:
     return p.faces is not None and p.faces.count >= 1
 
 
-def _is_her(p: Photo) -> bool:
+def is_her(p: Photo) -> bool:
+    """A photo with a counted face that the identity says is hers."""
     f = p.faces
     return f is not None and f.her is not None and f.her >= f.her_min
 
@@ -214,7 +215,7 @@ def base_score(p: Photo) -> float:
 
 def _her_room(photos: Sequence[Photo]) -> bool:
     """True when at least ``POOL_MIN_HER`` of ``photos`` are "her"."""
-    return sum(1 for p in photos if _is_her(p)) >= POOL_MIN_HER
+    return sum(1 for p in photos if is_her(p)) >= POOL_MIN_HER
 
 
 def _floor(candidates: Sequence[Photo], her_first: bool) -> list[Photo]:
@@ -225,14 +226,14 @@ def _floor(candidates: Sequence[Photo], her_first: bool) -> list[Photo]:
     ``candidates`` is.
     """
     if her_first:
-        mine = [p for p in candidates if _is_her(p) and not is_dim(p)]
+        mine = [p for p in candidates if is_her(p) and not is_dim(p)]
         if mine:
             return mine
     bright = [p for p in candidates if not is_dim(p)]
     if bright:
         return bright
     if her_first:
-        mine = [p for p in candidates if _is_her(p)]
+        mine = [p for p in candidates if is_her(p)]
         if mine:
             return mine
     return list(candidates)

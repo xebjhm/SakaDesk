@@ -30,12 +30,13 @@ their inputs and the routes page them:
 
 - ``picker_photos``: the pool (``inp.photos``) and the picker's extras
   (``inp.extra_photos``). ★ first (date, then message id, descending); then
-  her photos (``recap_photos._is_her``) by ``base_score`` descending, then
+  her photos (``recap_photos.is_her``) by ``base_score`` descending, then
   date, then message id descending; then the rest by date, then message id
   descending. The room folder breaks a last tie.
 - ``picker_sentences``: ``year_text.candidates`` plus ``starred_low``,
-  without the lines whose ``sig`` is longer than ``POSTER_SIG_MAX``,
-  de-duplicated on ``(key, text)``; ★ first, then score descending, then
+  without the lines whose ``sig`` is longer than ``POSTER_SIG_MAX`` or whose
+  text the poster cannot take (``recap_text.poster_text_ok``, the bound the
+  ``PUT …/choice`` route applies), de-duplicated on ``(key, text)``; ★ first, then score descending, then
   date, then message id descending, then text, then the room folder.
 - ``filter_sentences``: the lines whose text, NFKC-normalised and
   casefolded, contains the query so normalised (stripped first); an empty
@@ -54,21 +55,20 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import structlog
 
 from backend.services.memories import heart
-from backend.services.memories.recap_photos import Photo, _is_her, base_score
+from backend.services.memories.recap_photos import Photo, base_score, is_her
 from backend.services.memories.recap_slides_base import (
     Item,
     SlideInputs,
     line_json,
     photo_json,
 )
-from backend.services.memories.recap_text import POSTER_SIG_MAX, Line
+from backend.services.memories.recap_text import POSTER_SIG_MAX, Line, poster_text_ok
 
 if TYPE_CHECKING:
     from backend.services.memories.user_store import RecapChoice
 
 logger = structlog.get_logger(__name__)
 
-CHOICE_TEXT_MAX = 400  # the PUT route's bound on a stored sentence (characters)
 PHOTO_PAGE = 48  # photos per picker page
 SENTENCE_PAGE = 50  # sentences per picker page
 FILTER_MAX = 40  # the longest sentence filter (characters, after strip)
@@ -204,7 +204,7 @@ def apply(
 def _photo_order(p: Photo) -> tuple[int, float, int, int, str]:
     if p.favorited:
         group, score = 0, 0.0
-    elif _is_her(p):
+    elif is_her(p):
         group, score = 1, -base_score(p)
     else:
         group, score = 2, 0.0
@@ -220,7 +220,9 @@ def picker_sentences(inp: SlideInputs) -> list[Line]:
     """Every sentence the picker offers, in its order (module docstring)."""
     yt = inp.year_text
     lines = [
-        x for x in (*yt.candidates, *yt.starred_low) if len(x.sig) <= POSTER_SIG_MAX
+        x
+        for x in (*yt.candidates, *yt.starred_low)
+        if len(x.sig) <= POSTER_SIG_MAX and poster_text_ok(x.text)
     ]
     ranked = sorted(
         lines,
