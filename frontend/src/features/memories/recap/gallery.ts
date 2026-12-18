@@ -5,6 +5,7 @@
  */
 import { aurora, brandInk } from '../../../design/tokens';
 import type { RecapPayload, RecapPhoto } from './api';
+import { PERSONAL_VARIANT_NAMES, type PersonalVariant } from './personal/personalVariants';
 import { POSTER_LAYOUTS, type PosterLayout } from './poster/posterFits';
 import { isCallShotState, type CallShotState } from './slides/kit/callShot';
 
@@ -120,6 +121,12 @@ export function galleryPosterHref(layout: PosterLayout, variant?: string): strin
     const q = new URLSearchParams({ view: 'design', poster: layout });
     if (variant) q.set('variant', variant);
     return `?${q}`;
+}
+
+/** The personal poster gallery's variant from `?view=design&personal=<variant>`; null when absent or unknown. */
+export function galleryPersonalQuery(search: string): { variant: PersonalVariant } | null {
+    const name = new URLSearchParams(search).get('personal');
+    return (PERSONAL_VARIANT_NAMES as readonly string[]).includes(name ?? '') ? { variant: name as PersonalVariant } : null;
 }
 
 /** The address of a gallery page (relative, so it keeps the dev server's origin). */

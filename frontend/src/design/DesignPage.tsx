@@ -21,7 +21,8 @@ import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
 import { OpeningShot, PosterGalleryPage, PosterPageShot, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
-import { galleryEntryStage, galleryOpeningQuery, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
+import { PersonalGallery } from '../features/memories/recap/personal/PersonalGallery';
+import { galleryEntryStage, galleryOpeningQuery, galleryPersonalQuery, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
 
@@ -321,6 +322,9 @@ export const DesignPage: React.FC = () => {
     // `&poster=<layout>[&variant=<name>]`: the year poster gallery (every variant, or one alone), no page chrome.
     const posterQuery = galleryPosterQuery(window.location.search);
     if (posterQuery) return <PosterGalleryPage {...posterQuery} serviceId={serviceId} />;
+    // `&personal=<variant>`: the personal year poster on one invented variant, no page chrome.
+    const personalQuery = galleryPersonalQuery(window.location.search);
+    if (personalQuery) return <PersonalGallery variant={personalQuery.variant} serviceId={serviceId} />;
     // `&recapOpening=<key>[&roster=<n>][&stage=fit]`: one slide of the multi-member opening, no page chrome.
     const opening = galleryOpeningQuery(window.location.search);
     if (opening) return <OpeningShot shot={opening.key} roster={opening.roster} fit={opening.fit} />;
