@@ -11,8 +11,8 @@ import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 import { BAR_INSET, STAGE_W } from './slides/kit/stage';
 
-/** `start`: a gate's own ▶. */
-type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start';
+/** `start`: a gate's own ▶. `error`: a slide threw and was skipped. */
+type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start' | 'error';
 
 interface SegmentProps {
     state: 'done' | 'todo' | 'current';
@@ -98,6 +98,27 @@ export interface RecapPlayerProps {
 export const STILL_CLASS = '[&_*:not([data-ambience])]:![animation-delay:-1000s]';
 
 /**
+ * Catches a slide that throws while rendering, so one bad slide never blanks the story: it draws
+ * nothing and tells the player once, which logs `slide_error` and steps on. It lives inside the
+ * keyed slide wrapper, so every visit starts with a fresh boundary.
+ */
+class SlideBoundary extends React.Component<{ onError: () => void; children: React.ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    componentDidCatch(): void {
+        this.props.onError();
+    }
+
+    render(): React.ReactNode {
+        return this.state.failed ? null : this.props.children;
+    }
+}
+
+/**
  * The year recap story player: the landscape `RecapStage` centred in the pane on the context's
  * orbs, progress segments over the stage (app chrome that follows the scale), → / click right
  * for the next slide, ← / click left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
@@ -106,7 +127,8 @@ export const STILL_CLASS = '[&_*:not([data-ambience])]:![animation-delay:-1000s]
  * hint and, when given, `onPoster` (the cover's Poster). A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
  * playback that ends while paused advances only on resume. The player takes focus when it
  * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
- * it too, with its own `slides` and `registry`.
+ * it too, with its own `slides` and `registry`. A slide that throws is skipped forward
+ * (`slide_error`). The slides sit in one persistent polite live region.
  */
 export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, onPoster, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
     const { t } = useTranslation();
@@ -228,6 +250,19 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
 
     const goRef = useRef(go);
     goRef.current = go;
+
+    // A slide threw: say which (never the error's text, which may quote her words) and step on.
+    const onSlideError = useCallback(() => {
+        logRecapPlay('slide_error', { index, key: slides[index]?.key, member_id: memberId });
+        goRef.current(1, 'error');
+    }, [index, slides, memberId]);
+
+    // The control that held focus left with its slide (the cover's ▶, a slide's own button): the
+    // player takes focus back, so the arrow keys and Esc keep working. Focus the fan put elsewhere stays.
+    useEffect(() => {
+        const active = document.activeElement;
+        if (active === null || active === document.body) rootRef.current?.focus({ preventScroll: true });
+    }, [index, restart]);
 
     // Auto-advance: count down what is left of this slide; a pause banks the time shown. A gate
     // (no duration) and a slide holding for its media have no countdown.
@@ -421,30 +456,35 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                     label={label ?? t('recap.player.label')}
                     chrome={chrome}
                 >
-                    {/* The slide lets clicks through to the step zones under the layer, so a
-                        slide's own control (`pointer-events-auto`) is clickable and a click
-                        anywhere else still steps. */}
-                    <div
-                        key={`${index}:${restart}`}
-                        data-testid={`slide-${slide.key}`}
-                        data-still={isStill ? 'true' : undefined}
-                        className={cn('pointer-events-none absolute inset-0', enter, isStill && STILL_CLASS)}
-                        aria-live="polite"
-                    >
-                        <Slide
-                            data={slide.data}
-                            recap={recap}
-                            nickname={nickname}
-                            serviceId={serviceId}
-                            reducedMotion={reducedMotion}
-                            paused={paused}
-                            still={isStill}
-                            onStart={gate ? onStart : undefined}
-                            onPoster={gate ? onPoster : undefined}
-                            showMs={gate ? showMs : undefined}
-                            onHoldForMedia={gate ? undefined : onHoldForMedia}
-                            onMediaEnd={gate ? undefined : onMediaEnd}
-                        />
+                    {/* One live region for the whole story: it outlives the slides, so the slide
+                        that arrives is announced, and so is what changes inside it. */}
+                    <div data-testid="recap-live" aria-live="polite" className="pointer-events-none absolute inset-0">
+                        {/* The slide lets clicks through to the step zones under the layer, so a
+                            slide's own control (`pointer-events-auto`) is clickable and a click
+                            anywhere else still steps. */}
+                        <div
+                            key={`${index}:${restart}`}
+                            data-testid={`slide-${slide.key}`}
+                            data-still={isStill ? 'true' : undefined}
+                            className={cn('pointer-events-none absolute inset-0', enter, isStill && STILL_CLASS)}
+                        >
+                            <SlideBoundary onError={onSlideError}>
+                                <Slide
+                                    data={slide.data}
+                                    recap={recap}
+                                    nickname={nickname}
+                                    serviceId={serviceId}
+                                    reducedMotion={reducedMotion}
+                                    paused={paused}
+                                    still={isStill}
+                                    onStart={gate ? onStart : undefined}
+                                    onPoster={gate ? onPoster : undefined}
+                                    showMs={gate ? showMs : undefined}
+                                    onHoldForMedia={gate ? undefined : onHoldForMedia}
+                                    onMediaEnd={gate ? undefined : onMediaEnd}
+                                />
+                            </SlideBoundary>
+                        </div>
                     </div>
                 </RecapStage>
             </div>

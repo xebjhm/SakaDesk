@@ -247,6 +247,25 @@ describe('PosterPicker', () => {
         expect(asked.sentences[1].searchParams.get('q')).toBe('有り難う');
     });
 
+    it('a composition abandoned by leaving the field does not block the filter for good', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const asked = serveFixture();
+        renderPicker();
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        const filter = within(panel()).getByRole('searchbox');
+        fireEvent.compositionStart(filter);
+        fireEvent.change(filter, { target: { value: 'あり' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS * 3); });
+        expect(asked.sentences).toHaveLength(1);
+        // No compositionend arrives (the IME was dismissed by a click elsewhere).
+        fireEvent.blur(filter);
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(2));
+        expect(asked.sentences[1].searchParams.get('q')).toBe('あり');
+    });
+
     it('keeps the rows on screen, busy and quiet, while a new filter loads, then swaps them', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

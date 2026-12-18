@@ -32,6 +32,11 @@ describe('StagePhoto', () => {
         expect(img.style.objectPosition).toBe('50% 25%');
     });
 
+    it('decodes off the main thread, so a large photo never stalls a slide\'s first frame', () => {
+        render(<StagePhoto photo={coverPhoto()} boxW={560} boxH={800} />);
+        expect(screen.getByTestId('stage-photo')).toHaveAttribute('decoding', 'async');
+    });
+
     it('uses the face focus when the photo has one', () => {
         const photo = { ...coverPhoto(), w: 2000, h: 1000, face: { x: 0.05, y: 0.2, w: 0.1, h: 0.2 } };
         render(<StagePhoto photo={photo} boxW={1280} boxH={800} fx={0.34} fy={0.42} />);
