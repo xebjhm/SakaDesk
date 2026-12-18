@@ -1520,6 +1520,7 @@
       "showNickname": "顯示暱稱",
       "shareVersion": "分享版",
       "shareVersionHint": "張相會模糊、唔顯示暱稱，啱公開分享",
+      "shareVersionHintBlurOnly": "張相會模糊，啱公開分享",
       "originalNotice": "呢張圖有佢嘅原相，請留返自己收藏",
       "save": "儲存圖片",
       "reset": "改返 App 揀嘅",
@@ -1530,7 +1531,9 @@
       "blurUnavailable": "呢張相模糊唔到，請關閉模糊或者換一張",
       "saveFailedRender": "整唔到張圖，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
-      "choiceFailed": "記唔低呢個選擇，請再試一次"
+      "choiceFailed": "記唔低呢個選擇，請再試一次",
+      "heldSaving": "儲存緊張圖…",
+      "heldStoring": "記低緊你嘅選擇…"
     },
     "picker": {
       "title": "自己揀",

@@ -1520,6 +1520,7 @@
       "showNickname": "顯示暱稱",
       "shareVersion": "分享版",
       "shareVersionHint": "照片模糊、不顯示暱稱，適合公開分享",
+      "shareVersionHintBlurOnly": "照片模糊，適合公開分享",
       "originalNotice": "這張圖含有她的原始照片，請留著自己收藏",
       "save": "儲存圖片",
       "reset": "改回 App 的選擇",
@@ -1530,7 +1531,9 @@
       "blurUnavailable": "這張照片無法模糊，請關閉模糊或換一張",
       "saveFailedRender": "圖片沒能做出來，請再試一次",
       "saveFailedWrite": "圖片沒能存下來，請再試一次",
-      "choiceFailed": "沒能記住這個選擇，請再試一次"
+      "choiceFailed": "沒能記住這個選擇，請再試一次",
+      "heldSaving": "正在儲存圖片…",
+      "heldStoring": "正在記住你的選擇…"
     },
     "picker": {
       "title": "自選",

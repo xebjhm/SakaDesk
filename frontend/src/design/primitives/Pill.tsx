@@ -23,6 +23,8 @@ export const Pill = React.forwardRef<HTMLButtonElement, PillProps>(
                 'inline-flex items-center gap-1 rounded-pill px-3 py-1 text-small shadow-pill',
                 'transition-colors duration-fast ease-standard',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                // Held (`aria-disabled`, focusable, the caller ignores the click): dimmed as a held Button.
+                'aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
                 selected
                     ? tone === 'oshi'
                         ? 'bg-semantic-oshi-subtle font-semibold text-semantic-oshi ring-1 ring-inset ring-semantic-oshi'
