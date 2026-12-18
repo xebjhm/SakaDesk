@@ -117,9 +117,11 @@ background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
 ``recap.years``, ``recap.choice_unreadable`` (``error_type``), the
 choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``) /
 ``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
-(``outcome`` ``hit`` / ``miss`` / ``uncacheable``), ``recap.picker_skipped``
-(``reason`` ``no_period``) and ``recap.picker_built`` (``photos``,
-``sentences``, ``elapsed_ms``) (and the slide modules' ``recap.select`` /
+(``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.picker_cache_skipped`` (``reason`` ``faces_failed``),
+``recap.picker_skipped`` (``reason`` ``no_period``) and
+``recap.picker_built`` (``photos``, ``missing_files``: pictures left out
+because their file is missing, ``sentences``, ``elapsed_ms``) (and the slide modules' ``recap.select`` /
 ``recap.slide_skipped``).
 
 The poster picker's lists (:func:`build_picker_lists`, spec §8.3): every
@@ -136,8 +138,8 @@ and checked against ``_data_hash`` with the choice token ``-`` (the lists
 never depend on the choice row), so a data, rules, day, phase or face-store
 change rebuilds them; a build whose rooms lack an index hash, whose face
 store cannot be read or whose face step failed (the import included) is
-not cached. They never
-touch the recap's own cache.
+not cached (a face step that failed during the build itself logs
+``recap.picker_cache_skipped``). They never touch the recap's own cache.
 """
 
 from __future__ import annotations
@@ -154,6 +156,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -1083,12 +1086,15 @@ PICKER_CACHE_MAX = 4  # member-years whose picker lists stay in process
 class PickerLists:
     """One member-year's picker lists (see the module docstring)."""
 
-    photos: tuple[dict[str, Any], ...]  # §9 Photo objects (photo_json), in order
+    # §9 Photo objects (photo_json), in order; shared by every request served
+    # from the cache, so read only (the photos route slices, never mutates)
+    photos: tuple[dict[str, Any], ...]
     sentences: tuple[Line, ...]  # in order; filtered and served per request
-    inp_paths: Mapping[str, str]  # room folder -> chat path, for sentence_json
+    # room folder -> chat path, for sentence_json; a read-only MappingProxyType
+    inp_paths: Mapping[str, str]
 
 
-_EMPTY_PICKER = PickerLists((), (), {})
+_EMPTY_PICKER = PickerLists((), (), MappingProxyType({}))
 _PICKER_CACHE: OrderedDict[tuple[str, str, int], tuple[str, PickerLists]] = (
     OrderedDict()
 )
@@ -1102,8 +1108,9 @@ def _picker_sync(
     now: datetime,
     tagged: list[Item],
     faces_model: str | None,
-) -> tuple[PickerLists, bool]:
-    """Blocking: the picker lists of one member-year and whether a face step failed.
+) -> tuple[PickerLists, bool, int]:
+    """Blocking: the picker lists of one member-year, whether a face step failed
+    and how many listed pictures were dropped because their file is missing.
 
     ``None`` period: empty lists (``recap.picker_skipped``).
     """
@@ -1117,7 +1124,7 @@ def _picker_sync(
         logger.info(
             "recap.picker_skipped", reason="no_period", member_id=member_id, year=year
         )
-        return _EMPTY_PICKER, False
+        return _EMPTY_PICKER, False, 0
     inp, stats = ri.build_inputs(
         service=service,
         service_data_dir=service_data_dir,
@@ -1132,16 +1139,19 @@ def _picker_sync(
         more_photos=True,
     )
     photos = []
+    missing = 0
     for p in recap_choice.picker_photos(inp):
         rel = people.media_rel(p.media_file)
         if rel is not None and (service_data_dir / rel).is_file():
             photos.append(photo_json(inp, p))
+        else:
+            missing += 1  # counted on recap.picker_built
     lists = PickerLists(
         tuple(photos),
         tuple(recap_choice.picker_sentences(inp)),
-        dict(inp.paths),
+        MappingProxyType(dict(inp.paths)),
     )
-    return lists, stats.faces_failed
+    return lists, stats.faces_failed, missing
 
 
 async def build_picker_lists(
@@ -1199,10 +1209,17 @@ async def build_picker_lists(
         year=year,
     )
     tagged = await mf.get_person_facts(service_data_dir, summary)
-    lists, build_failed = await asyncio.to_thread(
+    lists, build_failed, missing = await asyncio.to_thread(
         _picker_sync, service, service_data_dir, summary, year, now, tagged, model
     )
-    if cacheable and not build_failed:
+    if cacheable and build_failed:
+        logger.info(
+            "recap.picker_cache_skipped",
+            reason="faces_failed",
+            member_id=member_id,
+            year=year,
+        )
+    elif cacheable:
         _PICKER_CACHE[key] = (data_hash, lists)
         _PICKER_CACHE.move_to_end(key)
         while len(_PICKER_CACHE) > PICKER_CACHE_MAX:
@@ -1212,6 +1229,7 @@ async def build_picker_lists(
         member_id=member_id,
         year=year,
         photos=len(lists.photos),
+        missing_files=missing,
         sentences=len(lists.sentences),
         elapsed_ms=round((_clock() - started) * 1000),
     )

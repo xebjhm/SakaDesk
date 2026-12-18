@@ -802,17 +802,31 @@ async def test_build_picker_lists_lists_every_picture_of_the_period(full):
     )
     (built,) = [e for e in logs if e["event"] == "recap.picker_built"]
     assert built["photos"] == len(ids) and built["sentences"] == len(lists.sentences)
+    assert built["missing_files"] == 2  # PHOTO_IDS[8:] have no file
     assert set(built) <= {
         "event",
         "log_level",
         "member_id",
         "year",
         "photos",
+        "missing_files",
         "sentences",
         "elapsed_ms",
     }
     # the picker never touches the recap's own cache, nor queues a face job
     assert not [e for e in logs if e["event"] in ("recap.cache", "recap.faces_wait")]
+
+
+@pytest.mark.asyncio
+async def test_a_picture_whose_file_is_missing_is_dropped_and_counted(full):
+    write_images(full, HIKARI, {PHOTO_IDS[8]: (40, 30)})  # only PHOTO_IDS[9] lacks one
+    with capture_logs() as logs:
+        lists = await picker(full)
+    ids = _ids(lists)
+    assert PHOTO_IDS[9] not in ids and PHOTO_IDS[8] in ids
+    assert len(ids) == len(FULL_PICTURES) + 1
+    (built,) = [e for e in logs if e["event"] == "recap.picker_built"]
+    assert (built["photos"], built["missing_files"]) == (len(ids), 1)
 
 
 @pytest.mark.asyncio
@@ -849,11 +863,20 @@ async def test_extras_carry_a_stored_row_or_nulls_and_no_file_is_opened(
         monkeypatch.setattr(
             ri, "image_size", lambda path: opened.append(path) or real_size(path)
         )
+        queued = []
+        real_enqueue = face_worker.FaceWorker.enqueue
+
+        def spy(self, jobs, priority):
+            queued.append(len(jobs))
+            return real_enqueue(self, jobs, priority)
+
+        monkeypatch.setattr(face_worker.FaceWorker, "enqueue", spy)
         with capture_logs() as logs:
             lists = await picker(full)
     finally:
         await stop_faces()
     assert len(opened) == pool
+    assert queued == []  # no face job for any picture, extras included
     by_id = {p["message_id"]: p for p in lists.photos}
     assert set(by_id) == FULL_PICTURES | {EXTRA_ID, second}
     faced = by_id[EXTRA_ID]
@@ -902,13 +925,17 @@ async def test_the_picker_cache(full, monkeypatch):
 async def test_the_picker_cache_never_serves_another_member(full):
     write_room(full, SHIZUKU, full_rows(SHIZUKU))
     write_images(full, SHIZUKU, IMAGE_SIZES)
-    a = await picker(full)
-    b = await picker(full, "海辺しずく")
+    with capture_logs() as logs:
+        a = await picker(full)
+        b = await picker(full, "海辺しずく")
+    assert _picker_outcomes(logs) == ["miss", "miss"]  # b is not a's entry
     assert {p["member_path"] for p in a.photos} == {chat(full)}
     assert {p["member_path"] for p in b.photos} == {chat(full, SHIZUKU)}
     assert set(a.inp_paths.values()) == {chat(full)}
     assert set(b.inp_paths.values()) == {chat(full, SHIZUKU)}
-    assert a == await picker(full)  # each from its own cache entry
+    with capture_logs() as logs:
+        again = await picker(full)
+    assert again == a and _picker_outcomes(logs) == ["hit"]  # a's own entry
 
 
 @pytest.mark.asyncio
@@ -1100,6 +1127,10 @@ async def test_a_failed_face_read_is_not_cached(full, monkeypatch):
         "read",
         "read",
     ]
+    skipped = [e for e in logs if e["event"] == "recap.picker_cache_skipped"]
+    assert [e["reason"] for e in skipped] == ["faces_failed", "faces_failed"]
+    assert set(skipped[0]) <= {"event", "log_level", "reason", "member_id", "year"}
+    assert skipped[0]["member_id"] is not None and skipped[0]["year"] == 2026
 
 
 @pytest.mark.asyncio
