@@ -25,7 +25,6 @@ from backend.services.memories.faces.detector import MODEL_ID, VideoFrame
 from backend.services.memories.faces.worker import (
     P_BACKGROUND,
     P_OSHI,
-    P_PICK,
     P_RECAP,
     FaceJob,
     FaceWorker,
@@ -115,7 +114,7 @@ async def test_priority_order_then_first_queued(tmp_path, monkeypatch):
     a, b, c, d = jobs(tmp_path, ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
     w.enqueue([a, b], P_BACKGROUND)
     w.enqueue([c], P_RECAP)
-    w.enqueue([d], P_PICK)
+    w.enqueue([d], P_RECAP)
     with capture_logs() as logs:
         w.start()
         assert await w.wait_for([a, b, c, d], 5.0)
@@ -125,7 +124,7 @@ async def test_priority_order_then_first_queued(tmp_path, monkeypatch):
     assert entered == [True]
     (batch,) = [e for e in logs if e["event"] == "faces.batch"]
     assert batch["done"] == 4 and "seconds" in batch
-    assert not w.available() and w.enqueue([a], P_PICK) == 0
+    assert not w.available() and w.enqueue([a], P_RECAP) == 0
 
 
 @pytest.mark.asyncio
@@ -180,7 +179,7 @@ async def test_budget_full_never_pauses_and_shutdown_pauses_everything(tmp_path)
     eng2 = FakeEngine()
     w2 = make(eng2, busy=lambda: "shutdown")
     k = jobs(tmp_path, ["b.jpg"])
-    w2.enqueue(k, P_PICK)
+    w2.enqueue(k, P_RECAP)
     w2.start()
     assert not await w2.wait_for(k, 0.05)
     assert eng2.loads == 0  # a job that must wait never loads the models
@@ -337,7 +336,7 @@ async def test_a_failed_reload_turns_faces_off_without_retrying(tmp_path):
         assert not w.thread.is_alive()  # type: ignore[union-attr]
     assert eng.loads == 2  # no retry
     assert not w.available() and w.snapshot()["state"] == "unavailable"
-    assert w.model_id == "fake-model:1" and w.enqueue([b], P_PICK) == 0
+    assert w.model_id == "fake-model:1" and w.enqueue([b], P_RECAP) == 0
     (ev,) = [e for e in logs if e["event"] == "faces.unavailable"]
     assert ev["reason"] == "model_hash" and ev["dropped"] == 2
     await w.stop()
@@ -434,14 +433,14 @@ async def test_an_analysis_failure_is_not_retried_in_the_same_run(tmp_path):
     w.start()
     assert await w.wait_for([boom], 5.0)
     with capture_logs() as logs:
-        w.enqueue([boom], P_PICK)
+        w.enqueue([boom], P_RECAP)
         assert await w.wait_for([boom], 5.0)
     assert logged(logs, "faces.item_failed_before", kind="photo", log_level="info")
     assert eng.seen == ["boom.jpg"]
     snap = w.snapshot()
     assert (snap["failed"], snap["failed_before"], snap["skipped"]) == (1, 1, 0)
     boom.path.write_bytes(b"changed")  # a changed file is tried again
-    w.enqueue([boom], P_PICK)
+    w.enqueue([boom], P_RECAP)
     assert await w.wait_for([boom], 5.0)
     assert eng.seen == ["boom.jpg", "boom.jpg"] and w.snapshot()["failed"] == 2
     await w.stop()
@@ -583,7 +582,7 @@ async def test_stop_before_start_and_start_after_stop(tmp_path):
     assert w.snapshot()["state"] == "stopped" and not w.available()
     w.start()
     assert w.thread is None
-    assert w.enqueue(jobs(tmp_path, ["a.jpg"]), P_PICK) == 0
+    assert w.enqueue(jobs(tmp_path, ["a.jpg"]), P_RECAP) == 0
 
 
 @pytest.mark.asyncio
@@ -643,7 +642,7 @@ async def test_stop_during_a_job_is_prompt_and_stores_nothing_after(tmp_path):
     # prompt: well before the gate's own 5 s timeout could end the analysis
     assert await until(lambda: w.snapshot()["state"] == "stopped", timeout=1.0)
     assert await asyncio.wait_for(waiter, 1.0) is False  # wait_for sees it at once
-    assert not w.available() and w.enqueue(a, P_PICK) == 0
+    assert not w.available() and w.enqueue(a, P_RECAP) == 0
     eng.release.set()
     await asyncio.wait_for(stopping, 5.0)
     assert not w.thread.is_alive()  # type: ignore[union-attr]
@@ -711,7 +710,7 @@ async def test_a_better_priority_runs_the_file_once_at_that_priority(tmp_path):
     a, x = jobs(tmp_path, ["a.jpg", "x.jpg"])
     w.enqueue([a], P_BACKGROUND)
     w.enqueue([x], P_OSHI)
-    assert w.enqueue([a], P_PICK) == 1
+    assert w.enqueue([a], P_RECAP) == 1
     w.start()
     assert await w.wait_for([a, x], 5.0)
     assert eng.seen == ["a.jpg", "x.jpg"]
@@ -1031,14 +1030,13 @@ async def test_one_preempted_line_per_preemption_and_a_dry_queue_ends_the_pause(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("priority", [P_PICK, P_RECAP])
-async def test_the_newest_urgent_batch_runs_first(tmp_path, priority):
+async def test_the_newest_urgent_batch_runs_first(tmp_path):
     """I2: the member the fan opened last is not stuck behind an earlier one."""
     eng = FakeEngine()
     w = make(eng)
     a1, a2, b1, b2 = jobs(tmp_path, ["a1.jpg", "a2.jpg", "b1.jpg", "b2.jpg"])
-    w.enqueue([a1, a2], priority)
-    w.enqueue([b1, b2], priority)
+    w.enqueue([a1, a2], P_RECAP)
+    w.enqueue([b1, b2], P_RECAP)
     w.start()
     assert await w.wait_for([a1, a2, b1, b2], 5.0)
     await w.stop()

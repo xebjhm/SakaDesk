@@ -7,14 +7,13 @@ import gc
 import sqlite3
 import warnings
 from datetime import date, datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from structlog.testing import capture_logs
 
 from backend.services.memories.faces import feed
-from backend.services.memories.faces.worker import P_BACKGROUND, P_OSHI, P_PICK, FaceJob
+from backend.services.memories.faces.worker import P_BACKGROUND, P_OSHI, FaceJob
 
 DEC = datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 JUL = datetime(2026, 7, 5, 3, 0, tzinfo=timezone.utc)
@@ -561,25 +560,3 @@ async def test_oshi_services_come_from_the_settings(monkeypatch):
 
 def test_default_clock_is_aware_utc():
     assert feed._now().tzinfo is timezone.utc
-
-
-def test_photo_job_and_request(world, tmp_path):
-    job = feed.photo_job(tmp_path, "room", "messages\\a\\b\\picture\\1.jpg")
-    assert job == FaceJob(
-        "photo",
-        str(tmp_path),
-        "room",
-        "messages/a/b/picture/1.jpg",
-        tmp_path / "messages/a/b/picture/1.jpg",
-    )
-    assert feed.photo_job(tmp_path, "room", "..\\escape.jpg") is None
-    assert feed.request_photo(job) and world.calls[-1] == (P_PICK, ["room"])
-    world.ok = False
-    assert not feed.request_photo(job)
-
-
-def test_request_photo_without_a_worker(monkeypatch, tmp_path):
-    monkeypatch.setattr(feed.face_worker, "active", lambda: None)
-    job = feed.photo_job(tmp_path, "room", "a/1.jpg")
-    assert isinstance(job, FaceJob) and isinstance(job.path, Path)
-    assert feed.request_photo(job) is False
