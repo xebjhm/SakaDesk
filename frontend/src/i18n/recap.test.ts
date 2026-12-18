@@ -68,7 +68,8 @@ const SENTENCE_KEYS: readonly string[] = [
 /**
  * The year poster (R4): its foot (the year and group, "with" the nickname, her phrase's count, the
  * tagline) and the poster page around it (heading, layout switch, swaps, counter, notes, toggles,
- * share version, Save and its failures, Reset, Watch again, Back, the waits for a photo and a blur).
+ * share version (and its hint without a nickname), Save and its failures, Reset, Watch again, Back,
+ * the waits for a photo and a blur, and why the controls are held during a save or Watch again's wait).
  */
 const POSTER_KEYS: readonly string[] = [
     'footYear', 'withNickname', 'saidTimes', 'tagline',
@@ -76,8 +77,8 @@ const POSTER_KEYS: readonly string[] = [
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
-    'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur', 'blurUnavailable',
-    'saveFailedRender', 'saveFailedWrite', 'choiceFailed',
+    'shareVersionHintBlurOnly', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur',
+    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'choiceFailed', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [

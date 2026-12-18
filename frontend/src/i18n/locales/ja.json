@@ -1520,6 +1520,7 @@
       "showNickname": "ニックネームを表示",
       "shareVersion": "共有用",
       "shareVersionHint": "写真をぼかし、ニックネームを隠します。公開で共有するときに",
+      "shareVersionHintBlurOnly": "写真をぼかします。公開で共有するときに",
       "originalNotice": "この画像には元の写真が含まれています。ご自身で大切に保管してください",
       "save": "画像を保存",
       "reset": "アプリの選択に戻す",
@@ -1530,7 +1531,9 @@
       "blurUnavailable": "この写真はぼかせません。ぼかしをオフにするか、別の写真を選んでください",
       "saveFailedRender": "画像を作れませんでした。もう一度お試しください",
       "saveFailedWrite": "画像を保存できませんでした。もう一度お試しください",
-      "choiceFailed": "選択を保存できませんでした。もう一度お試しください"
+      "choiceFailed": "選択を保存できませんでした。もう一度お試しください",
+      "heldSaving": "画像を保存しています…",
+      "heldStoring": "選択を保存しています…"
     },
     "picker": {
       "title": "自分で選ぶ",

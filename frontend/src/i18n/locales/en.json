@@ -1591,6 +1591,7 @@
       "showNickname": "Show my nickname",
       "shareVersion": "Share version",
       "shareVersionHint": "Blurs the photo and hides your nickname, for sharing in public",
+      "shareVersionHintBlurOnly": "Blurs the photo, for sharing in public",
       "originalNotice": "This image contains her original photo. Keep it for yourself",
       "save": "Save image",
       "reset": "Reset to the app's pick",
@@ -1601,7 +1602,9 @@
       "blurUnavailable": "This photo cannot be blurred. Turn blur off or choose another photo",
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
-      "choiceFailed": "Your choice could not be saved. Try again"
+      "choiceFailed": "Your choice could not be saved. Try again",
+      "heldSaving": "Saving the image…",
+      "heldStoring": "Saving your choice…"
     },
     "picker": {
       "title": "Pick",

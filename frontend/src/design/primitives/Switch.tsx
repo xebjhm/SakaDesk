@@ -22,6 +22,8 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
                 'relative inline-flex h-6 w-11 shrink-0 rounded-pill transition-colors duration-fast ease-standard',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-surface',
                 'disabled:pointer-events-none disabled:opacity-50',
+                // Held (`aria-disabled`, focusable, the caller ignores the change): dimmed as when disabled.
+                'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
                 checked ? 'bg-accent' : 'bg-control-off',
                 className,
             )}
