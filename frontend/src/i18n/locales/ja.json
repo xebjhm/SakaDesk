@@ -1255,7 +1255,23 @@
       "eyebrow": "{{group}} ・ MEMORIES",
       "dot": "・",
       "railProgress": "{{earned, number}} / {{total, number}}",
-      "monthHeading": "{{month}}月 {{year}}"
+      "monthHeading": "{{month}}月 {{year}}",
+      "recapEyebrow": "一年の振り返り ・ 1月31日まで",
+      "recapPeople": "{{count, number}} 人と ・ いまのところ",
+      "recapPeopleAll": "{{count, number}} 人と",
+      "recapStart": "振り返りをはじめる",
+      "myYear": "わたしの一年",
+      "stampYearsAgo": "{{count, number}} 年前",
+      "openDay": "この日をひらく",
+      "countdownDays": "{{count, number}} 日",
+      "countdownBirthday": "{{name}}のお誕生日",
+      "countdownAnniversary": "{{name}}との記念日",
+      "descAlbum": "月ごとに写真をめくれます",
+      "descMemoir": "ひとりずつの生写真帳とタイムライン",
+      "descFavorites": "コルクボードに留めた宝物",
+      "descRadio": "深夜の放送局、おやすみタイマーつき",
+      "descCalendar": "どの日でもひらけます",
+      "descGacha": "毎日三枚、思い出を引けます"
     }
   },
   "recap": {

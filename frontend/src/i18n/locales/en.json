@@ -1287,7 +1287,27 @@
       "eyebrow": "{{group}} · MEMORIES",
       "dot": "·",
       "railProgress": "{{earned, number}} / {{total, number}}",
-      "monthHeading": "{{monthName}} {{year}}"
+      "monthHeading": "{{monthName}} {{year}}",
+      "recapEyebrow": "Year recap · until January 31",
+      "recapPeople": "with {{count, number}} person · so far",
+      "recapPeople_other": "with {{count, number}} people · so far",
+      "recapPeopleAll": "with {{count, number}} person",
+      "recapPeopleAll_other": "with {{count, number}} people",
+      "recapStart": "Start the recap",
+      "myYear": "My year",
+      "stampYearsAgo": "{{count, number}} year ago",
+      "stampYearsAgo_other": "{{count, number}} years ago",
+      "openDay": "Open this day",
+      "countdownDays": "{{count, number}} day",
+      "countdownDays_other": "{{count, number}} days",
+      "countdownBirthday": "{{name}}'s birthday",
+      "countdownAnniversary": "Your anniversary with {{name}}",
+      "descAlbum": "Leaf through their photos month by month",
+      "descMemoir": "A binder and a timeline for each person",
+      "descFavorites": "Your keepsakes, pinned to the cork board",
+      "descRadio": "A late-night station, with a sleep timer",
+      "descCalendar": "Open any day",
+      "descGacha": "Draw three memories a day"
     }
   },
   "recap": {

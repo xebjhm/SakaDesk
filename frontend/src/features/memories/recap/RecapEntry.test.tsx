@@ -966,3 +966,56 @@ describe('the personal poster', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'opening' }));
     });
 });
+
+describe('the personal poster opened from the home', () => {
+    beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
+    afterAll(async () => { await i18n.changeLanguage('ja'); });
+
+    /** Two members with a recap: without `openPersonal` the opening would play first. */
+    const serveTwo = () => serve({ overview: (year) => overview({
+        year,
+        members: [{ ...A, title_key: null }, { ...OPEN_B, title_key: null }],
+        opening: { star_order: [A.member_id, B.member_id], first_message: null, oyasumi_total: 120 },
+    }) });
+
+    it('opens the poster without the opening once it is offered, and logs the home surface', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serveTwo();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+        expect(await screen.findByTestId('personal-page')).toBeInTheDocument();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'home' }));
+    });
+
+    it('Back from that poster returns to the home', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serveTwo();
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(onBack).toHaveBeenCalledOnce();
+    });
+
+    it('not offered: the list shows, and the opening never plays', async () => {
+        serveTwo();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+        expect(await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') })).toBeInTheDocument();
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'empty' })));
+        expect(screen.queryByTestId('personal-page')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+    });
+
+    it('a personal answer that comes after the page moved on sets nothing and logs nothing', async () => {
+        // The answer ignores its signal and resolves `ok` after the abort: only the entry's own
+        // `signal.aborted` check keeps it out of the state and the log.
+        let answer!: (r: PollResult<RecapPersonal>) => void;
+        vi.mocked(fetchPersonal).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        serve();
+        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await screen.findByRole('button', { name: NAME_A });
+        unmount();
+        vi.mocked(clientLog).mockClear();
+        await act(async () => { answer({ status: 'ok', data: { ...PERSONAL_VARIANTS['two-four'](), year: 2026 } }); });
+        expect(loadLogs().filter(([, f]) => (f as { target?: string }).target === 'personal')).toEqual([]);
+    });
+});

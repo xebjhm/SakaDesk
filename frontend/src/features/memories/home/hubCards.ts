@@ -22,6 +22,10 @@ interface HubCardBase {
      * a button). Its route opens the hub (`openRoute` in `MemoriesFeature.tsx`).
      */
     parked?: true;
+    /** The card's one-line description (`memories.paper.desc*`); the recap card has none. */
+    descKey?: string;
+    /** The card's own surface on the paper: the favourites cork and the radio night. */
+    surface?: 'cork' | 'night';
 }
 
 /** A card shows a count only with its line: both fields or neither. */
@@ -46,30 +50,37 @@ export type HubCardDef = HubCardBase & HubCardCount & (
 );
 
 /**
- * The hub's entry cards, in board order. The recap card is drawn by `RecapHubCard` (its shelf
- * states), a parked card by `HubParkedCard`, the others by `HubEntryCard`.
+ * The hub's entry cards, in board order (the approved mock's: the gacha last). The recap card is
+ * drawn by `RecapHubCard` (its shelf states; out of the season only, the hero replaces it in the
+ * season), a parked card by `HubParkedCard`, the others by `HubEntryCard`.
  */
 export const HUB_CARDS: readonly HubCardDef[] = [
-    { id: 'album', icon: ImageIcon, titleKey: 'memories.home.album', route: { page: 'album' }, countKey: 'album', countLabelKey: 'memories.home.countAlbum' },
-    { id: 'memoir', icon: BookHeart, titleKey: 'memories.home.memoir', route: { page: 'memoir' }, countKey: 'members', countLabelKey: 'memories.home.countMembers' },
-    { id: 'favorites', icon: Star, titleKey: 'memories.home.favorites', route: { page: 'favorites' }, countKey: 'favorites', countLabelKey: 'memories.home.countFavorites' },
-    { id: 'recap', icon: Sparkles, titleKey: 'memories.home.recapCard', action: 'recap' },
-    { id: 'radio', icon: Radio, titleKey: 'memories.home.radio', route: { page: 'radio' }, countKey: 'voices', countLabelKey: 'memories.home.countVoices' },
     {
-        id: 'gacha', icon: Gift, titleKey: 'memories.home.gacha', route: { page: 'gacha' }, parked: true,
+        id: 'album', icon: ImageIcon, titleKey: 'memories.home.album', route: { page: 'album' }, descKey: 'memories.paper.descAlbum',
+        countKey: 'album', countLabelKey: 'memories.home.countAlbum',
+    },
+    {
+        id: 'memoir', icon: BookHeart, titleKey: 'memories.home.memoir', route: { page: 'memoir' }, descKey: 'memories.paper.descMemoir',
+        countKey: 'members', countLabelKey: 'memories.home.countMembers',
+    },
+    {
+        id: 'favorites', icon: Star, titleKey: 'memories.home.favorites', route: { page: 'favorites' }, descKey: 'memories.paper.descFavorites', surface: 'cork',
+        countKey: 'favorites', countLabelKey: 'memories.home.countFavorites',
+    },
+    { id: 'recap', icon: Sparkles, titleKey: 'memories.home.recapCard', action: 'recap' },
+    {
+        id: 'radio', icon: Radio, titleKey: 'memories.home.radio', route: { page: 'radio' }, descKey: 'memories.paper.descRadio', surface: 'night',
+        countKey: 'voices', countLabelKey: 'memories.home.countVoices',
+    },
+    {
+        id: 'calendar', icon: CalendarDays, titleKey: 'memories.home.calendar', route: { page: 'calendar' }, descKey: 'memories.paper.descCalendar',
+        countKey: 'days', countLabelKey: 'memories.home.countDays',
+    },
+    {
+        id: 'gacha', icon: Gift, titleKey: 'memories.home.gacha', route: { page: 'gacha' }, parked: true, descKey: 'memories.paper.descGacha',
         countKey: 'gacha_left', countLabelKey: 'memories.home.countGacha', zeroLabelKey: 'memories.home.gachaTomorrow',
     },
-    { id: 'calendar', icon: CalendarDays, titleKey: 'memories.home.calendar', route: { page: 'calendar' }, countKey: 'days', countLabelKey: 'memories.home.countDays' },
 ];
-
-/**
- * The cards in the order the hub draws them: the board order, or the recap card first while
- * the hub leads with it (the recap season; `MemoriesHome` `recapFirst`).
- */
-export function hubCardsInOrder(recapFirst: boolean): readonly HubCardDef[] {
-    if (!recapFirst) return HUB_CARDS;
-    return [...HUB_CARDS.filter((c) => c.action === 'recap'), ...HUB_CARDS.filter((c) => c.action !== 'recap')];
-}
 
 /**
  * The hub counts the cards read: `counts` plus the top-level `gacha_left` (one map, so every

@@ -1159,19 +1159,33 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   the postmark, the day's photo aged with `sepiaClass` and 「{{name}} より」; each back is an
   `aria-pressed` button (the picked one wears `ring-accent-border`) in one roving Tab stop moved by
   the arrow keys, Home and End, and leans by a still `±rotate-1`.
-- **The hub board** (`features/memories/MemoriesHome.tsx`, `home/`): a fixed viewport with a
-  serif title over one board (the large On This Day card, then a grid of entry cards) that
-  scrolls inside the pane when it is short, so every card stays reachable at the smallest window. The On This Day card is the hub's brand moment: an `Atmosphere`
-  (`fade`) behind a `bg-frost backdrop-blur-frost` card holding the rule's serif label (never
-  "today" for a nearby or first moment), her name, her words (three lines) and that day's photo
-  on `bg-memories-paper`, aged with `sepiaClass` (a photo that cannot load hides its frame). The entry cards (`hubCards.ts` registry, the
-  recap card included) share one neutral face: a `bg-expressive-soft` icon disc in `text-muted`,
-  a serif title and one count line, hidden when the count is zero. The 誕生日・記念日 card
-  carries one number per line (the days, or the anniversary year on the day itself). A card
-  can be parked (`parked`): it keeps its face, says "Coming soon" and is not a button (the gacha,
-  since R5). In the recap season (December 1 to January 31, JST) the recap card is drawn first and
-  spans the row; it does not lead while it has nothing to open. The
-  group colour appears only as the hover glow and focus ring.
+- **The hub board** (`features/memories/MemoriesHome.tsx`, `home/`; the approved mock
+  `home.html`): a fixed viewport on a `PaperGround`, the `PageHeader` (`titleSize="home"`, no Back)
+  with the same-time line under the title, over one board that scrolls inside the pane when it is
+  short, so every card stays reachable at the smallest window. In the recap season (December 1 to
+  January 31, JST) an open recap is the **hero** (`RecapHero`): a `PaperTile` with the eyebrow
+  "until January 31", the year as an `xl` `Figure`, the personal title's last row (else the
+  recap's slope line), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
+  person), the page's one primary `Button` "Start the recap" and a quiet "My year ›" text link
+  (`text-secondary`; it opens the personal poster directly, Back returns home), and at the right
+  a decorative fan of up to five `PhotoCard`s (`aria-hidden`, `hidden lg:flex`). The **today
+  row** puts On This Day (5/9) beside the countdown (4/9) from `lg`, one column below. On This Day
+  is a `PaperTile`: her name, the rule's serif label (never "today" for a nearby or first
+  moment), her words (two lines), "Open this day", a bordered stamp turned `rotate-2` in neutral
+  ink (`border-strong text-secondary`, the serif month.day in `text-primary`) and that day's photo
+  in a `PhotoCard`, aged with `sepiaClass` (a photo that cannot load hides its frame). The
+  誕生日・記念日 card draws the days left as an `md` `Figure`, the occasion in serif and the date
+  under it (the button is named by the whole sentence; on the day itself no figure, the "today"
+  sentence). The entry cards (`hubCards.ts` registry, in the mock's order) are left-aligned
+  `PaperTile`s: the icon (`text-muted`) and serif title on one row, the count as an `sm` `Figure`
+  (hidden when the count is zero) and a one-line description. The favourites card is
+  `bg-memories-cork` with the board's `bg-memories-washi` strip and an ink figure; the radio card
+  is `bg-memories-night` in `text-memories-night-ink` with its ON AIR tag (the `bg-memories-onair`
+  lamp is a non-text dot). A card can be parked (`parked`): a dashed `PaperTile locked` with a
+  quiet title, its description and "Coming soon", not a button (the gacha, since R5). Out of the
+  season the recap card stays in the grid after the favourites, its figure the year. The grid is
+  two columns below `lg` and three from `lg`. The group colour appears only on the eyebrows, the
+  figures, the one primary button, the hover glow and the focus ring.
 - **The time capsule** (`features/memories/capsule/`): the fan's own notes are `bg-memories-note`
   sticky notes under a `bg-memories-washi` strip, leaning by the cork board's id tilt (static; flat
   under reduced motion), body in `text-primary` with the written date in `text-secondary`. The
@@ -1180,9 +1194,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   plain `Modal` whose textarea uses the field look, shows a remaining count only past 1800 of
   2000 characters (a line without a number at the limit) and asks before 「はがす」. A resurfaced
   note sits beside her message of that day on `bg-memories-paper` (serif 「N年前のあなたが書いたメモ」
-  over both), below the hub's On This Day card and above On This Day's year strip.
-- **The same-time line** (`home/SameTimeLine.tsx`): a quiet one-line button above the hub's On
-  This Day card, `text-small text-secondary` with the JST clock in `text-muted` and her words in
+  over both), below the hub's today row and above On This Day's year strip.
+- **The same-time line** (`home/SameTimeLine.tsx`): a quiet one-line button in the hub's page
+  header, under the title, `text-small text-secondary` with the JST clock in `text-muted` and her words in
   `text-primary`, truncated to one line; `hover:bg-sunken`, no group colour beyond the focus ring.
 - **初見と今** (`features/memories/thenNow/FirstMeetPanel.tsx`): the memoir timeline's month
   header holds an あの頃と今 `Pill` (ja; zh-TW 初見與現在) (pressed while the rows replace the month). Column heads あの頃 / 今 (ja)
@@ -1230,7 +1244,7 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **Header**: `PageHeader` is about 96 px tall: a round hairline Back (`IconButton` secondary,
   circle, left out on the home), the letter-spaced eyebrow "{group} ・ MEMORIES"
   (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
-  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the serif title (`font-display text-memories-page-title`) which is the
+  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the serif title (`font-display text-memories-page-title`; `titleSize="home"` draws the home's `text-memories-home-title`) which is the
   page's only `h1` and carries `tabIndex={-1}` so a route change can focus it, a quiet subtitle
   beside it, a right slot and children under the title row. The eyebrow stays at the left edge,
   where the wash is transparent.

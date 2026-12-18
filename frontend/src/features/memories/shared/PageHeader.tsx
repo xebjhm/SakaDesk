@@ -12,6 +12,8 @@ interface PageHeaderProps {
     /** The page's service: the eyebrow names its group. */
     service: string;
     title: React.ReactNode;
+    /** `home`: the home's larger title (`text-memories-home-title`); every other page `page` (default). */
+    titleSize?: 'page' | 'home';
     /** Back to the previous page; the home leaves it out (no Back). */
     onBack?: () => void;
     /** A quiet line beside the title ("打開任何一天"). */
@@ -27,11 +29,11 @@ interface PageHeaderProps {
 /**
  * A Memories page header (DESIGN_SYSTEM "Memories paper"): a round hairline Back, the
  * letter-spaced "{group} ・ MEMORIES" eyebrow (a paragraph, not a heading), the serif page title
- * (the page's only `h1`, `tabIndex=-1` so a route change can focus it), an optional subtitle beside
+ * (the page's only `h1`, `tabIndex=-1` so a route change can focus it; the home's is larger), an optional subtitle beside
  * it and a right slot. About 96 px tall. The eyebrow stays at the left edge, where the wash is
  * transparent (small accent text never sits on the wash's tint).
  */
-export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, onBack, subtitle, right, tone = 'paper', children }) => {
+export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, titleSize = 'page', onBack, subtitle, right, tone = 'paper', children }) => {
     const { t } = useTranslation();
     const night = tone === 'night';
     // The group's name is never translated (`lang="ja"`); the word MEMORIES and the dot stay outside it.
@@ -62,7 +64,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, onBack, 
                 <div className="flex min-w-0 items-baseline gap-4">
                     <h1
                         tabIndex={-1}
-                        className={cn('min-w-0 truncate font-display text-memories-page-title focus:outline-none', night ? 'text-memories-night-ink' : 'text-primary')}
+                        className={cn(
+                            'min-w-0 truncate font-display focus:outline-none',
+                            titleSize === 'home' ? 'text-memories-home-title' : 'text-memories-page-title',
+                            night ? 'text-memories-night-ink' : 'text-primary',
+                        )}
                     >
                         {title}
                     </h1>
