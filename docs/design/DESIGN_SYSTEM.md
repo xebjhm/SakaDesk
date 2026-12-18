@@ -1356,9 +1356,10 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`
   (`poster/PosterFoot.tsx`). Type comes from the stage ladder only (`text-stage-11 … -46`);
   geometry lives in `poster/styles/styleGeometry.ts` only, and the gallery's shooter checks it
-  (`--poster-style`). The group colour on a poster is limited to the eyebrow
-  (`text-accent-strong`) and the foot's year line on paper; the Year map's heat cells are data
-  state (`bg-recap-heat-*`). A month tile without a photo is the quiet tile: `bg-recap-letter` at
+  (`--poster-style`). On the three paper styles the solid group colour is the eyebrow and the
+  foot's year line (`text-accent-strong`); the foot's weekly bars (Twelve months; the Sentence
+  style's own rule keeps the nickname mark) and the Year map's cells are data, drawn with the
+  group's heat tokens (`bg-recap-heat-*`). A month tile without a photo is the quiet tile: `bg-recap-letter` at
   `opacity-60`, no outline, no shadow. Soft focus is a look: a bitmap made once per photo and
   drawn by the preview and the export alike (`poster/softFocus.ts`); there is no Blur switch and
   no Share version.

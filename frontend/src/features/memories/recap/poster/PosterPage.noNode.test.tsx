@@ -32,7 +32,7 @@ describe('PosterPage without an export node', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         expect(screen.getByTestId('poster-error')).toHaveTextContent('画像を作れませんでした');
         expect(vi.mocked(clientLog).mock.calls.filter(([, f]) => (f as { phase?: string }).phase === 'save_failed')).toEqual([
-            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', error_code: 'no_node', member_id: '58' }],
+            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', error_code: 'no_node', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
         ]);
         expect(renderToCanvas).not.toHaveBeenCalled();
     });

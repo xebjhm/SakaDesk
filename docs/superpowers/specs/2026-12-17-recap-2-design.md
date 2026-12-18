@@ -240,7 +240,7 @@ Total ★ in the period by type; up to six tiles: ★ photos (one per day first,
 - Vertical serif text in 1–5 columns (by length, one fewer when a column is a stub or a cut has no reason, slide reference §B.11.2; the nickname is never split; one- or two-digit numbers are set upright), on the side of the hero photo away from her face (as built: the frontend's `slides/kit/textSide.ts` ports `recap_photos.text_overlap`'s geometry; `backend/tests/fixtures/recap_text_side.json` pins both; a portrait hero, and a hero without a size or without a face box, keeps the text right; both measure the face box clipped to the picture — `text_overlap` clips the detector's box, the frontend measures the served box, which is clipped — so the two take the same side for every input, a face cut by the picture's edge included, except when the two sides differ from the margin by less than the rounding of the served box (four decimals); even then, for the face as it is drawn, its side overlaps at most the keep-right margin more than the other side would); a portrait hero is shown beside a blurred copy of itself.
 - The slide is passive: no chips and nothing focusable. The fan swaps or picks the sentence and the photo on the poster page (§8.3). The choice is stored and applied late: the story is built as without it, then the slide's sentence and photo are replaced and `chosen_by_fan` is set, so the slide shows it from the next build on.
 
-## 8. Poster, pickers, share version
+## 8. Poster and pickers
 
 ### 8.1 Layouts (4:5, exported at 1080 × 1350)
 

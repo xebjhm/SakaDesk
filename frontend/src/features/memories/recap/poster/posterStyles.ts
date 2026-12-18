@@ -107,7 +107,7 @@ export function monthRange(recap: RecapPayload): { from: number; to: number } {
     return { from: Number(period.start.slice(5, 7)), to: period.ended ? Number(period.end.slice(5, 7)) : 12 };
 }
 
-/** Twelve slots, January first: her month-best photo, a paper tile without one, blank outside the period. */
+/** Twelve slots, January first: her month-best photo, a paper tile without one; a month outside the period is kind `blank`. Both kinds are drawn as the same quiet tile. */
 export function monthTiles(film: readonly { month: number; photo: RecapPhoto }[], range: { from: number; to: number }): MonthTile[] {
     const byMonth = new Map(film.map((f) => [f.month, f.photo]));
     return Array.from({ length: 12 }, (_, i): MonthTile => {

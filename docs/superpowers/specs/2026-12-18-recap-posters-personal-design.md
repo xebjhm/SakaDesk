@@ -68,7 +68,8 @@ The year as a book's title page.
 - Upper 58 %: the poster's photo (the same photo pool, swap and pick as the
   Sentence style; cropped by the existing her-box rules so her face is whole).
 - Lower part, on paper: eyebrow "{group} ・ MEMORIES", the year in the large
-  display serif, her name, then **up to three facts** and **one line of hers**.
+  display serif, then **up to three facts** and **one line of hers**; her
+  name is drawn by the shared foot, below them.
 - Facts are chosen by the backend, in this order, taking the first three whose
   floor is met (a fact below its floor is skipped, never shown as zero):
 
