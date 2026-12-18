@@ -77,6 +77,24 @@ describe('Figure', () => {
         expect(figure.querySelector('.sr-only')).toBeNull();
     });
 
+    it('rest="quiet" (default) draws the words small; rest="title" draws them in the display serif at the title steps', () => {
+        const { unmount } = render(<Figure value={11} phrase="11 月 2026" size="lg" grouping={false} />);
+        for (const part of screen.getByTestId('figure').querySelectorAll('[data-figure-rest]')) {
+            expect(part).toHaveClass('text-small', 'text-secondary');
+            expect(part).not.toHaveClass('font-display');
+        }
+        unmount();
+        render(<><Figure value={11} phrase="11 月 2026" size="lg" rest="title" grouping={false} /><Figure value={10} phrase="10 月 2026" size="md" rest="title" grouping={false} /></>);
+        const [lg, md] = screen.getAllByTestId('figure');
+        const lgRest = lg.querySelector('[data-figure-rest]')!;
+        expect(lgRest).toHaveTextContent('月 2026');
+        expect(lgRest).toHaveClass('font-display', 'text-heading', 'text-secondary');
+        expect(lgRest).not.toHaveClass('text-small');
+        expect(md.querySelector('[data-figure-rest]')).toHaveClass('font-display', 'text-title', 'text-secondary');
+        // Still read once.
+        expect(lg.querySelector('.sr-only')).toHaveTextContent('11 月 2026');
+    });
+
     it('never breaks the numeral or the mark across rows', () => {
         render(<><Figure value={1707} phrase="1,707 次" size="lg" /><Figure value={11} phrase="November 2026" mark="November" size="lg" /></>);
         for (const n of document.querySelectorAll('[data-figure-numeral]')) expect(n).toHaveClass('whitespace-nowrap');

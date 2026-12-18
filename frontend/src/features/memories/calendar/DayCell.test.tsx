@@ -95,10 +95,33 @@ describe('DayCell', () => {
         expect(screen.getByText('14')).toHaveClass('bg-card');
     });
 
-    it('rings today and marks it as the current date', () => {
+    it('rings today and marks it as the current date once: on the button of a day that opens', () => {
         render(<DayCell cell={cellOf('2024-09-14')} data={calendarDay('2024-09-14', 1)} today onOpen={vi.fn()} />);
         const cell = screen.getByTestId('calendar-cell-2024-09-14');
+        expect(within(cell).getByRole('button')).toHaveAttribute('aria-current', 'date');
+        expect(cell).not.toHaveAttribute('aria-current');
+        // The strong step: 3:1 or more on the paper in every group (paperContrast.test.ts).
+        expect(cell).toHaveClass('ring-2', 'ring-accent-strong');
+    });
+
+    it('marks today on the cell itself when the day does not open', () => {
+        render(<DayCell cell={cellOf('2024-09-17')} data={undefined} today onOpen={vi.fn()} />);
+        const cell = screen.getByTestId('calendar-cell-2024-09-17');
         expect(cell).toHaveAttribute('aria-current', 'date');
-        expect(cell).toHaveClass('ring-2', 'ring-accent');
+        expect(cell).toHaveClass('ring-2', 'ring-accent-strong');
+    });
+
+    it('draws ink member dots on a day without a photo (a real border, kept in forced colours), white ones on a photo', () => {
+        const { unmount } = render(<DayCell cell={cellOf('2024-09-16')} data={calendarDay('2024-09-16', 2)} onOpen={vi.fn()} />);
+        for (const dot of screen.getAllByTestId('calendar-dot')) {
+            expect(dot).toHaveClass('text-muted', 'bg-current', 'border-2', 'border-current');
+            expect(dot).not.toHaveClass('bg-card');
+        }
+        unmount();
+        render(<DayCell cell={cellOf('2024-09-14')} data={calendarDay('2024-09-14', 2, cellPhoto(41, '2024-09-14'))} onOpen={vi.fn()} />);
+        for (const dot of screen.getAllByTestId('calendar-dot')) {
+            expect(dot).toHaveClass('bg-card', 'ring-1', 'ring-strong');
+            expect(dot).not.toHaveClass('bg-current');
+        }
     });
 });

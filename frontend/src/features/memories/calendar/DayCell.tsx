@@ -16,7 +16,7 @@ interface DayCellProps {
     cell: MonthCell;
     /** The day's payload when it has messages (in-month days only); undefined = a plain paper day. */
     data: CalendarDay | undefined;
-    /** Today in Japan (`jstNow`): the cell is ringed and carries `aria-current="date"`. */
+    /** Today in Japan (`jstNow`): the cell is ringed; `aria-current="date"` marks the day once (its button, or the cell). */
     today?: boolean;
     /** The cell's drawn longest side in CSS px (`cellThumbPx` of the measured grid): the thumbnail width. */
     px?: number;
@@ -29,10 +29,13 @@ interface DayCellProps {
  * the clip's first frame as a still, with the play mark) the date sits in a white chip; without a
  * photo the cell is a paper cell with a hairline. Either way it shows the holiday name (Japanese,
  * truncated) and up to five member dots (never a digit: the people count is only in the
- * accessible name, with the date and the holiday). A day without messages is an inert paper cell
- * with its numeral. Days of the neighbouring months are not drawn: an empty cell, hidden from
- * assistive technology, keeps the grid's shape. Today has an accent ring and
- * `aria-current="date"` (High Contrast outlines it).
+ * accessible name, with the date and the holiday). On a photo the dots are white with a hairline
+ * ring; on a paper cell they are ink (`text-muted`, a filled `currentColor` border, so they stay in
+ * forced colours). A day without messages is an inert paper cell with its numeral. Days of the
+ * neighbouring months are not drawn: an empty cell, hidden from assistive technology, keeps the
+ * grid's shape. Today has the accent's strong step as a ring (3:1 or more on paper in every group)
+ * and `aria-current="date"` once: on the button of a day that opens, else on the cell; High
+ * Contrast outlines that element in Highlight (the ring is a shadow and is dropped there).
  */
 export const DayCell: React.FC<DayCellProps> = ({ cell, data, today = false, px = DEFAULT_CELL_PX, onOpen }) => {
     const { t, i18n } = useTranslation();
@@ -65,7 +68,7 @@ export const DayCell: React.FC<DayCellProps> = ({ cell, data, today = false, px 
         return <div data-testid={`calendar-cell-${dateStr}`} data-outside="" aria-hidden="true" className="min-h-0 min-w-0" />;
     }
     const todayMark = today ? { 'aria-current': 'date' as const } : {};
-    const todayRing = today && 'ring-2 ring-accent';
+    const todayRing = today && 'ring-2 ring-accent-strong';
 
     if (!day) {
         return (
@@ -88,7 +91,6 @@ export const DayCell: React.FC<DayCellProps> = ({ cell, data, today = false, px 
     return (
         <div
             data-testid={`calendar-cell-${dateStr}`}
-            {...todayMark}
             className={cn(
                 'relative min-h-0 min-w-0 overflow-hidden rounded-md',
                 photo ? 'bg-card shadow-card' : 'border border-memories-paper bg-memories-paper',
@@ -118,7 +120,14 @@ export const DayCell: React.FC<DayCellProps> = ({ cell, data, today = false, px 
                 {dots > 0 && (
                     <span aria-hidden="true" className="absolute bottom-1 right-1 flex gap-0.5">
                         {Array.from({ length: dots }, (_, i) => (
-                            <span key={i} data-testid="calendar-dot" className="h-1.5 w-1.5 rounded-pill bg-card ring-1 ring-strong" />
+                            <span
+                                key={i}
+                                data-testid="calendar-dot"
+                                className={cn(
+                                    'h-1.5 w-1.5 rounded-pill',
+                                    photo ? 'bg-card ring-1 ring-strong' : 'border-2 border-current bg-current text-muted',
+                                )}
+                            />
                         ))}
                     </span>
                 )}

@@ -14,14 +14,15 @@ interface MonthHeadingProps {
 }
 
 /**
- * A month as a serif figure, then 月 and the muted year, an optional count and a hairline rule
+ * A month as a serif figure, then 月 and the muted year as part of the title (`Figure`
+ * `rest="title"`: display serif at a title step), an optional count and a hairline rule
  * (DESIGN_SYSTEM "Memories paper"). The heading's name is the plain month phrase; the count sits
  * beside it, outside the heading.
  */
 export const MonthHeading: React.FC<MonthHeadingProps> = ({ month, count, size = 'lg', as = 'h2' }) => {
     const { t, i18n } = useTranslation();
     const { phrase, monthName } = monthHeadingParts(t, month, i18n.language);
-    const figure = <Figure value={Number(month.slice(5))} phrase={phrase} mark={monthName} size={size} grouping={false} />;
+    const figure = <Figure value={Number(month.slice(5))} phrase={phrase} mark={monthName} size={size} rest="title" grouping={false} />;
     if (as === 'span') return figure;
     return (
         <div className="flex items-baseline gap-3">

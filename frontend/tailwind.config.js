@@ -288,6 +288,8 @@ export default {
                 'expressive-header-focus': 'var(--ds-expressive-header-focus)',
                 'accent-border': 'var(--ds-accent-border)',
                 'accent-logo': 'var(--ds-accent-logo)',
+                // The calendar's today ring on paper: 3:1 or more in every group (paperContrast.test.ts).
+                'accent-strong': 'var(--ds-accent-strong)',
                 'accent-subtle': 'var(--ds-accent-subtle)',
                 'semantic-oshi': 'var(--ds-semantic-oshi-border)',
                 group: 'var(--ds-group-ring)',

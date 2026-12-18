@@ -19,7 +19,8 @@ import type { MemoriesRoute } from '../MemoriesFeature';
 import { membersPayload, NAO_OLD_PATH, NAO_PATH } from '../memoir/__fixtures__';
 import { MEMBER_PATH } from '../__fixtures__/memories';
 import { CalendarAlbumPage } from './CalendarAlbumPage';
-import { monthPayload, monthsPayload } from './__fixtures__';
+import { calendarPhotoDays } from './calendarPhotoDays';
+import { calendarDay, cellPhoto, monthPayload, monthsPayload } from './__fixtures__';
 
 type CalendarRoute = Extract<MemoriesRoute, { page: 'calendar' }>;
 
@@ -43,6 +44,17 @@ function renderPage(route: CalendarRoute = { page: 'calendar', month: '2024-09' 
 }
 
 const cell = (date: string) => screen.getByTestId(`calendar-cell-${date}`);
+
+describe('calendarPhotoDays', () => {
+    it('counts the days that kept a photo, not the days with messages only; no days is 0', () => {
+        expect(calendarPhotoDays([calendarDay('2024-09-14', 2, cellPhoto(41, '2024-09-14'))])).toBe(1);
+        expect(calendarPhotoDays([calendarDay('2024-09-16', 3)])).toBe(0);
+        expect(calendarPhotoDays([
+            calendarDay('2024-09-14', 2, cellPhoto(41, '2024-09-14')), calendarDay('2024-09-16', 3), calendarDay('2024-09-18', 1, cellPhoto(42, '2024-09-18')),
+        ])).toBe(2);
+        expect(calendarPhotoDays([])).toBe(0);
+    });
+});
 
 describe('CalendarAlbumPage', () => {
     it('draws the month: Sunday-first weekday header with 日 red and 土 blue, 42 cells', async () => {
@@ -198,6 +210,25 @@ describe('CalendarAlbumPage', () => {
         expect(header).toHaveTextContent('Open any day');
         expect(within(header).getByRole('combobox')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /September 2024/ })).toBeInTheDocument();
+    });
+
+    it('the month is a real h2 holding the title button, its phrase read once; still one h1', async () => {
+        renderPage();
+        await waitFor(() => expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument());
+        const heading = screen.getByRole('heading', { level: 2, name: /^September 2024\b/ });
+        expect(within(heading).getByRole('button', { name: /September 2024/ })).toHaveAttribute('aria-expanded');
+        // Named once by the month phrase (the drawn figure and its own sr-only copy are aria-hidden).
+        expect(heading).toHaveAccessibleName('September 2024, Choose year and month');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+
+    it('today is Japan’s date, not UTC’s or the machine’s (00:30 on the 20th in Japan, still the 19th in UTC and UTC+8)', async () => {
+        vi.setSystemTime(new Date('2024-09-19T15:30:00Z'));
+        renderPage();
+        await waitFor(() => expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument());
+        expect(cell('2024-09-20')).toHaveAttribute('aria-current', 'date');
+        expect(cell('2024-09-19')).not.toHaveAttribute('aria-current');
+        expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('today 9.20');
     });
 
     it('says how many days of the month kept a photo, and today’s date in this month', async () => {
