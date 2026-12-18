@@ -249,6 +249,11 @@ describe('PosterGalleryPage', () => {
         expect(shot).toHaveAttribute('data-ready', 'true');
         expect(screen.getAllByTestId('poster-view')).toHaveLength(1);
         expect(screen.getByTestId('poster-view')).toHaveAttribute('data-side', 'left');
+        rerender(<PosterGalleryPage layout="full" variant="blur" serviceId="hinatazaka46" />);
+        // The frost is still pending (jsdom loads no picture): not ready for a shot, and no photo drawn.
+        expect(screen.getByTestId('recap-gallery-poster')).toHaveAttribute('data-ready', 'false');
+        expect(screen.getByTestId('recap-gallery-poster')).toHaveAttribute('data-frost', 'pending');
+        expect(screen.queryByTestId('poster-photo')).toBeNull();
         rerender(<PosterGalleryPage layout="full" variant="nope" serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-missing')).toBeInTheDocument();
     });

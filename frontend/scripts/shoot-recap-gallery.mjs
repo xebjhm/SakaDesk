@@ -42,8 +42,11 @@
  * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm].png` (the whole window).
  *
  * --poster <layout> shoots the year poster gallery (`&poster=<layout>`): every variant its index
- * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`), the poster in its
- * frame only. It takes no --player, --slide, --entry or --case. Saved as
+ * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`) once its picture is
+ * settled (`data-ready`: the frost of a blurred poster ready or failed), the poster in its frame
+ * only. Each shot also checks, in the real fonts, that the foot's top is not above `POSTER.FOOT`
+ * (the line `fitPoster` keeps the text above): the measured top is printed, and the run fails when
+ * it is more than half a pixel above. It takes no --player, --slide, --entry or --case. Saved as
  * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm].png`.
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
@@ -67,6 +70,10 @@ export const ZONES = ['prev', 'next'];
 export const ENTRY_STAGES = ['shown', 'slow', 'verySlow', 'failed'];
 /** The year poster's layouts (`POSTER_LAYOUTS` in `src/features/memories/recap/gallery.ts`). */
 export const POSTER_LAYOUTS = ['full', 'paper'];
+/** `POSTER.FOOT` of `src/features/memories/recap/poster/fitPoster.ts`: the foot may not start above it. */
+export const POSTER_FOOT = 430;
+/** How far above `POSTER_FOOT` the foot's measured top may be (rounding). */
+const FOOT_SLACK_PX = 0.5;
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 
@@ -228,7 +235,14 @@ export function posterName(opts, variant) {
     return `poster-${opts.poster}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
-/** Shoot every poster variant the layout's index links, each from its own page; false when one could not be drawn. */
+/** Null when the foot's top (poster px, from the poster's top) leaves the fit's line free, else what is wrong. */
+export function footTopProblem(top) {
+    if (!Number.isFinite(top)) return 'the foot was not found';
+    if (top < POSTER_FOOT - FOOT_SLACK_PX) return `the foot starts at ${top.toFixed(2)} px, above POSTER.FOOT (${POSTER_FOOT}): the text may run into it`;
+    return null;
+}
+
+/** Shoot every poster variant the layout's index links, each from its own page; false when one could not be drawn or its foot is too tall. */
 async function shootPosters(page, opts, outDir) {
     await page.goto(posterUrl(opts), { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="recap-gallery-posters"]').waitFor({ state: 'attached' });
@@ -247,7 +261,17 @@ async function shootPosters(page, opts, outDir) {
         await settle(page);
         const file = path.join(outDir, posterName(opts, variant));
         await page.locator('[data-testid="recap-gallery-poster"]').screenshot({ path: file });
-        console.info(file);
+        const top = await page.evaluate(() => {
+            const view = document.querySelector('[data-testid="poster-view"]');
+            const foot = document.querySelector('[data-testid="poster-foot"]');
+            return view && foot ? foot.getBoundingClientRect().top - view.getBoundingClientRect().top : Number.NaN;
+        });
+        const problem = footTopProblem(top);
+        console.info(`${file} (foot top ${Number.isFinite(top) ? top.toFixed(2) : '?'} px)`);
+        if (problem) {
+            console.error(`poster / ${opts.poster} / ${variant}: ${problem}`);
+            ok = false;
+        }
     }
     return ok;
 }

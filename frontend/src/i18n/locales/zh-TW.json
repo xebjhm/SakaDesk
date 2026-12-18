@@ -1492,7 +1492,7 @@
     },
     "poster": {
       "footYear": "{{year}} ・ {{group}}",
-      "withNickname": "和 {{nickname}}",
+      "withNickname": "・ 和 {{nickname}}",
       "saidTimes": "說了 {{count, number}} 次",
       "tagline": "同じ坂道を歩いた一年"
     }

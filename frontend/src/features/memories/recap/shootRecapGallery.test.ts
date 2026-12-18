@@ -1,8 +1,9 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
 import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS } from './gallery';
+import { POSTER } from './poster/fitPoster';
 import {
-    ENTRY_STAGES, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, footTopProblem, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -99,6 +100,15 @@ describe('shoot-recap-gallery', () => {
         expect(SCRIPT_POSTER_LAYOUTS).toEqual([...POSTER_LAYOUTS]);
         expect(() => parseArgs(['--poster', 'paper', '--entry', 'slow'])).toThrow('--poster takes no --player, --slide, --entry or --case');
         expect(() => parseArgs(['--poster', 'paper', '--case', 'standard'])).toThrow('--poster takes no --player, --slide, --entry or --case');
+    });
+
+    it('checks the poster foot against the fit\'s FOOT line, allowing half a pixel', () => {
+        expect(POSTER_FOOT).toBe(POSTER.FOOT);
+        expect(footTopProblem(POSTER.FOOT)).toBeNull();
+        expect(footTopProblem(POSTER.FOOT + 20)).toBeNull();
+        expect(footTopProblem(POSTER.FOOT - 0.5)).toBeNull();
+        expect(footTopProblem(POSTER.FOOT - 0.6)).toMatch(/above POSTER\.FOOT \(430\)/);
+        expect(footTopProblem(Number.NaN)).toMatch(/not found/);
     });
 
     it('refuses an unknown language and the removed --out', () => {

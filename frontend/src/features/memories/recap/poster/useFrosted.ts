@@ -1,16 +1,28 @@
 /**
  * The frosted copy of the poster's photo while blur is on (spec §8.3): the picture is loaded off
- * the page (`new Image()`), never into the poster node, and handed to `frostImage`, whose 32 px
- * blurred square is returned as a PNG data URL. Until it is ready, while off, and when frosting is
- * unsupported (no 2D context, an empty or failed picture) the result is null: the poster then
- * draws no photo at all, never the original in its place.
+ * the page (`new Image()`), never into a poster node, and handed to `frostImage`, whose 32 px
+ * blurred square is returned as a PNG data URL. The page calls this once and hands the result to
+ * every `PosterView` it mounts (the preview and the export copy), so no copy can be saved with a
+ * frost the other one has not got yet.
+ *
+ * Status: `off` (blur off), `pending` (loading), `ready` (`url` set), `failed` (no picture, the
+ * picture did not load, frosting is unsupported, or the canvas threw, e.g. a tainted canvas's
+ * `toDataURL`; caught, never reaching the console). `url` is null in every status but `ready`:
+ * the poster then draws no photo at all, never the original in its place.
  */
 import { useEffect, useState } from 'react';
 import { frostImage } from '../share/sharePhotos';
 
-/** `frostImage(src)` as a PNG data URL while `on`; null while loading, off, or when frosting is unsupported. */
-export function useFrosted(src: string, on: boolean): string | null {
-    const [frosted, setFrosted] = useState<{ src: string; url: string | null } | null>(null);
+export type FrostStatus = 'off' | 'pending' | 'ready' | 'failed';
+export interface Frosted { url: string | null; status: FrostStatus }
+
+const OFF: Frosted = { url: null, status: 'off' };
+const PENDING: Frosted = { url: null, status: 'pending' };
+const FAILED: Frosted = { url: null, status: 'failed' };
+
+/** The frosted copy of `src` while `on`, and how far it is. */
+export function useFrosted(src: string, on: boolean): Frosted {
+    const [done, setDone] = useState<{ src: string; frosted: Frosted } | null>(null);
 
     useEffect(() => {
         if (!on || !src) return undefined;
@@ -19,11 +31,16 @@ export function useFrosted(src: string, on: boolean): string | null {
         img.decoding = 'async';
         img.onload = () => {
             if (!live) return;
-            const canvas = frostImage(img);
-            setFrosted({ src, url: canvas ? canvas.toDataURL('image/png') : null });
+            let url: string | null = null;
+            try {
+                url = frostImage(img)?.toDataURL('image/png') ?? null;
+            } catch {
+                url = null;
+            }
+            setDone({ src, frosted: url ? { url, status: 'ready' } : FAILED });
         };
         img.onerror = () => {
-            if (live) setFrosted({ src, url: null });
+            if (live) setDone({ src, frosted: FAILED });
         };
         img.src = src;
         return () => {
@@ -33,5 +50,7 @@ export function useFrosted(src: string, on: boolean): string | null {
         };
     }, [src, on]);
 
-    return on && frosted !== null && frosted.src === src ? frosted.url : null;
+    if (!on) return OFF;
+    if (!src) return FAILED;
+    return done !== null && done.src === src ? done.frosted : PENDING;
 }

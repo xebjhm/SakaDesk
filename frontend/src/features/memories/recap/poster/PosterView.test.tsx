@@ -1,30 +1,24 @@
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import { PosterView } from './PosterView';
-import { estimateMeasure, fitPaper, fitPoster, packRows } from './fitPoster';
-import { vsplit } from '../slides/kit/vsplit';
+import { estimateMeasure } from './fitPoster';
+import { posterFits, posterNickname } from './posterFits';
 import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 
-/** What the mocked frosting gives while blur is on: a frosted copy, or null (loading / unsupported). */
-const frost = vi.hoisted(() => ({ url: 'data:image/png;base64,FROST' as string | null }));
-vi.mock('./useFrosted', () => ({ useFrosted: (_src: string, on: boolean) => (on ? frost.url : null) }));
+/** The frosted copy a page would hand the poster (`useFrosted(...).url`). */
+const FROST = 'data:image/png;base64,FROST';
 
 beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
-beforeEach(() => { frost.url = 'data:image/png;base64,FROST'; });
 
 function props(name: keyof typeof POSTER_VARIANTS, layout: 'full' | 'paper' = 'full', text?: string) {
     const v = { ...POSTER_VARIANTS[name](), ...(text === undefined ? {} : { text }) };
-    const nick = v.showNickname ? v.nickname : '';
-    const measure = estimateMeasure(nick);
-    const columns = vsplit(v.text, nick).lines;
+    const { fit, paper } = posterFits(v, estimateMeasure(posterNickname(v)));
     return {
         layout, photo: v.photo, text: v.text, date: v.date, phraseCount: v.phraseCount ?? null,
         year: 2026, serviceId: 'hinatazaka46', memberName: '空野 ひかり', nickname: v.nickname,
-        showNickname: v.showNickname, blur: v.blur, weekly: v.weekly,
-        fit: fitPoster(v.photo, columns, (s) => packRows(columns, s, nick), measure),
-        paper: fitPaper(v.photo, columns, measure),
-    } as const;
+        showNickname: v.showNickname, blur: v.blur, frosted: FROST as string | null, weekly: v.weekly, fit, paper,
+    };
 }
 
 describe('PosterView', () => {
@@ -72,28 +66,61 @@ describe('PosterView', () => {
         expect(screen.getByTestId('poster-foot')).not.toHaveTextContent('和');
     });
 
-    it('never puts the original photo in the node while blurred', () => {
-        render(<PosterView {...props('blur')} />);
+    it('never puts the original photo in the node while blurred, and centres the frosted copy', () => {
+        const { rerender } = render(<PosterView {...props('blur')} />);
         const img = screen.getByTestId('poster-photo');
-        expect(img.getAttribute('src')).toBe('data:image/png;base64,FROST');
+        expect(img.getAttribute('src')).toBe(FROST);
+        expect(img.style.objectPosition).toBe('center');
+        expect(screen.getByTestId('poster-view').innerHTML).not.toContain(POSTER_VARIANTS.blur().photo.media_url);
+        rerender(<PosterView {...props('blur', 'paper')} />);
+        expect(screen.getByTestId('poster-photo').getAttribute('src')).toBe(FROST);
         expect(screen.getByTestId('poster-view').innerHTML).not.toContain(POSTER_VARIANTS.blur().photo.media_url);
     });
 
-    it('draws no photo at all while the frosted copy is not ready, in either layout', () => {
-        frost.url = null;
+    it('draws no photo at all while the frosted copy is null (pending or failed), in either layout', () => {
         const original = POSTER_VARIANTS.blur().photo.media_url;
-        const { rerender } = render(<PosterView {...props('blur')} />);
+        const { rerender } = render(<PosterView {...props('blur')} frosted={null} />);
         expect(screen.queryByTestId('poster-photo')).toBeNull();
         expect(screen.getByTestId('poster-view').innerHTML).not.toContain(original);
         expect(screen.getByTestId('poster-text')).toBeInTheDocument();
-        rerender(<PosterView {...props('blur', 'paper')} />);
+        rerender(<PosterView {...props('blur', 'paper')} frosted={null} />);
         expect(screen.queryByTestId('poster-photo')).toBeNull();
         expect(screen.getByTestId('poster-view').innerHTML).not.toContain(original);
     });
 
-    it('draws the original photo when not blurred', () => {
-        render(<PosterView {...props('face-left')} />);
-        expect(screen.getByTestId('poster-photo').getAttribute('src')).toBe(POSTER_VARIANTS['face-left']().photo.media_url);
+    it('draws the original photo at its crop when not blurred, ignoring a frosted copy', () => {
+        const p = props('face-left');
+        render(<PosterView {...p} />);
+        const img = screen.getByTestId('poster-photo');
+        expect(img.getAttribute('src')).toBe(POSTER_VARIANTS['face-left']().photo.media_url);
+        expect(img.style.objectPosition).toBe(p.fit.crop.objectPosition);
+    });
+
+    it('keeps the text where it is when blur toggles', () => {
+        const p = props('face-left');
+        const { rerender } = render(<PosterView {...p} />);
+        const before = screen.getByTestId('poster-text').getAttribute('style');
+        rerender(<PosterView {...p} blur />);
+        expect(screen.getByTestId('poster-text').getAttribute('style')).toBe(before);
+    });
+
+    it('marks the group and the nickname as Japanese, with the locale\'s one separator', async () => {
+        await i18n.changeLanguage('en');
+        try {
+            const { unmount } = render(<PosterView {...props('face-left')} />);
+            const line = screen.getByTestId('poster-foot').querySelector('p')!;
+            expect(line.textContent).toBe('2026 · 日向坂46 · with ゆき');
+            expect(Array.from(line.querySelectorAll('span[lang="ja"]')).map((s) => s.textContent)).toEqual(['日向坂46', 'ゆき']);
+            unmount();
+        } finally {
+            await i18n.changeLanguage('zh-TW');
+        }
+    });
+
+    it('draws the columns and rows the fits carry', () => {
+        const paper = props('nickname-hidden', 'paper');
+        render(<PosterView {...paper} />);
+        expect(screen.getByTestId('poster-text').innerHTML.split('<br>')).toHaveLength(paper.paper.lines.length);
     });
 
     it('shows the count instead of a date in phrase mode', () => {
@@ -106,6 +133,19 @@ describe('PosterView', () => {
         expect(screen.getByTestId('poster-date')).toHaveTextContent(/2026/);
         rerender(<PosterView {...props('face-left')} date="someday" />);
         expect(screen.queryByTestId('poster-date')).toBeNull();
+    });
+
+    it('scales the bars to the 53 weeks drawn, cutting a longer list and padding a shorter one', () => {
+        const long = { ...props('face-left'), weekly: [...props('face-left').weekly, 500] };
+        const { rerender } = render(<PosterView {...long} />);
+        let bars = screen.getAllByTestId('poster-bar');
+        expect(bars).toHaveLength(53);
+        expect(bars.map((b) => b.style.height)).toContain('22px');
+        rerender(<PosterView {...props('face-left')} weekly={[4, 0, 2]} />);
+        bars = screen.getAllByTestId('poster-bar');
+        expect(bars).toHaveLength(53);
+        expect(bars.slice(0, 3).map((b) => b.style.height)).toEqual(['22px', '2px', '11px']);
+        expect(bars.slice(3).every((b) => b.style.height === '2px')).toBe(true);
     });
 
     it('draws 53 bars scaled to the largest week, an empty week at 2 px', () => {

@@ -5,7 +5,7 @@
  */
 import { aurora, brandInk } from '../../../design/tokens';
 import type { RecapPayload, RecapPhoto } from './api';
-import type { PosterLayout } from './poster/PosterView';
+import { POSTER_LAYOUTS, type PosterLayout } from './poster/posterFits';
 import { isCallShotState, type CallShotState } from './slides/kit/callShot';
 
 /**
@@ -68,8 +68,8 @@ export function galleryEntryStage(search: string): EntryShotStage | null {
     return (ENTRY_SHOT_STAGES as readonly string[]).includes(stage ?? '') ? (stage as EntryShotStage) : null;
 }
 
-/** The year poster's layouts the gallery draws (`PosterLayout`), in the order the shoot script takes them. */
-export const POSTER_LAYOUTS = ['full', 'paper'] as const satisfies readonly PosterLayout[];
+/** The year poster's layouts (defined with `PosterLayout` in `poster/posterFits.ts`), in the order the shoot script takes them. */
+export { POSTER_LAYOUTS };
 
 /**
  * The poster gallery's page from `?view=design&poster=<layout>[&variant=<name>]`: every poster
