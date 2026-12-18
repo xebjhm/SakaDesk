@@ -28,7 +28,9 @@ pin quote, ★ text or letter highlight left out under §5.4),
 ``recap.month_line`` (``month``, ``candidates``, ``too_wide``, ``taken``:
 a month of the range left without a line), ``recap.address`` (``mode``,
 ``forms``, ``shift_month``), ``recap.slide_floor`` (``count``) and
-``recap_choice``'s ``recap.choice_applied``.
+``recap_choice``'s ``recap.choice_applied`` and ``recap.choice_skipped``
+(``reason``: ``slide_floor`` here when a resolved choice is dropped with
+the slides, ``no_poster`` / ``no_sentence_slide`` in ``apply``).
 """
 
 from __future__ import annotations
@@ -211,7 +213,8 @@ def build_slides(
     before the photos (its date steers the hero photo; the same pick goes to
     ``slide_sentence`` and ``poster_block``), and reserves its text only when
     its slide is shown. Fewer than ``MIN_SLIDES`` slides besides the cover
-    gives ``([], None)`` and logs ``recap.slide_floor``. The last step is
+    gives ``([], None)`` and logs ``recap.slide_floor`` (and, when a part of
+    the fan's choice had resolved, ``recap.choice_skipped``). The last step is
     ``recap_choice.apply``: the fan's resolved choice replaces the sentence
     slide's sentence and photo once the story is built without it.
     """
@@ -252,6 +255,7 @@ def build_slides(
             slides.append({"key": key, "data": data})
     if len(slides) - 1 < MIN_SLIDES:
         logger.info("recap.slide_floor", count=len(slides) - 1)
+        recap_choice.log_skipped(inp, "slide_floor")
         return [], None
     poster = poster_block(inp, pick, hero, sentence_day)
     recap_choice.apply(inp, slides, poster)

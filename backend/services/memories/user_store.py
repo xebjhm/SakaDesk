@@ -381,7 +381,12 @@ def set_recap_choice(
     sentence: tuple[str, int, str] | None,
     now: datetime,
 ) -> None:
-    """Replace the person-year's row; both parts ``None`` deletes it."""
+    """Replace the person-year's row; both parts ``None`` deletes it.
+
+    Logs ``choice_set`` with ``photo`` / ``sentence`` (the parts stored) and
+    ``photo_dropped`` / ``sentence_dropped`` (a stored part replaced with
+    ``None``), booleans only.
+    """
     if photo is None and sentence is None:
         clear_recap_choice(service, person_key, year)
         return
@@ -389,6 +394,16 @@ def set_recap_choice(
     p_path, p_mid = photo if photo is not None else (None, None)
     s_path, s_mid, s_text = sentence if sentence is not None else (None, None, None)
     with _db("choice_set") as c:
+        old = c.execute(
+            "SELECT photo_path IS NOT NULL AND photo_message_id IS NOT NULL, "
+            "sentence_path IS NOT NULL AND sentence_message_id IS NOT NULL "
+            "AND sentence_text IS NOT NULL FROM memories_recap_choice "
+            "WHERE service=? AND person_key=? AND year=?",
+            (service, person_key, year),
+        ).fetchone()
+        had_photo, had_sentence = (
+            (bool(old[0]), bool(old[1])) if old else (False, False)
+        )
         c.execute(
             "INSERT INTO memories_recap_choice(service, person_key, year, photo_path, "
             "photo_message_id, sentence_path, sentence_message_id, sentence_text, set_at) "
@@ -408,6 +423,9 @@ def set_recap_choice(
         year=year,
         photo=photo is not None,
         sentence=sentence is not None,
+        # a stored part replaced with null (the page sends both parts as shown)
+        photo_dropped=had_photo and photo is None,
+        sentence_dropped=had_sentence and sentence is None,
     )
 
 
