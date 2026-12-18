@@ -339,29 +339,34 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     }, [recap]);
 
     // Unmount: no refetch ever again; a press still waiting for its debounce is written now.
-    useEffect(() => () => {
-        alive.current = false;
-        seq.current += 1;
-        clearTimeout(timer.current);
-        clearTimeout(retryTimer.current);
-        refetching.current?.abort();
-        // A photo wait still running ends with the page (no state is touched, only the log).
-        if (awaitingRef.current) {
-            logRecapPoster('photo_wait', { outcome: 'cancelled', count: retries.current, member_id: live.current.memberId });
-            awaitingRef.current = null;
-        }
-        const pending = pendingRef.current;
-        pendingRef.current = null;
-        if (pending) {
-            // The pending press supersedes a write still in flight, as `send` does.
-            writing.current?.abort();
-            const { service: svc, year, memberPath: path } = live.current;
-            // Fire and forget, but never silently: no state is touched after unmount, only the log.
-            const memberIdNow = live.current.memberId;
-            writeChoice(svc, year, path, pending, new AbortController().signal).catch((e: unknown) => {
-                logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: memberIdNow });
-            });
-        }
+    // Mounted again (StrictMode's simulated unmount and remount in development): alive again, or
+    // every later failure would take the "failed after unmount" path and never revert or settle.
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+            seq.current += 1;
+            clearTimeout(timer.current);
+            clearTimeout(retryTimer.current);
+            refetching.current?.abort();
+            // A photo wait still running ends with the page (no state is touched, only the log).
+            if (awaitingRef.current) {
+                logRecapPoster('photo_wait', { outcome: 'cancelled', count: retries.current, member_id: live.current.memberId });
+                awaitingRef.current = null;
+            }
+            const pending = pendingRef.current;
+            pendingRef.current = null;
+            if (pending) {
+                // The pending press supersedes a write still in flight, as `send` does.
+                writing.current?.abort();
+                const { service: svc, year, memberPath: path } = live.current;
+                // Fire and forget, but never silently: no state is touched after unmount, only the log.
+                const memberIdNow = live.current.memberId;
+                writeChoice(svc, year, path, pending, new AbortController().signal).catch((e: unknown) => {
+                    logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: memberIdNow });
+                });
+            }
+        };
     }, []);
 
     const swapSentence = (other: RecapSentence) => {
