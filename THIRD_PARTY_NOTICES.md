@@ -8,6 +8,10 @@ wheels (their `.dist-info` folders). The two model texts are the `LICENSE`
 files of the model folders of the OpenCV model zoo at commit
 `48b10fa505aeb51fbd127fc60a5c660040e823b7`.
 
+This file covers the recap's face stack. The licence text of every other
+package bundled with SakaDesk is in `THIRD_PARTY_LICENSES.txt`, next to this
+file in the installed app; it is written at build time from the lockfiles.
+
 ## OpenCV (opencv-python-headless)
 
 - Project: https://opencv.org/ (Python packaging: https://github.com/opencv/opencv-python)
