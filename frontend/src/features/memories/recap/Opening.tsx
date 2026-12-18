@@ -61,6 +61,7 @@ export const Opening: React.FC<OpeningProps> = ({ overview, serviceId, onDone, o
                 slides={slides}
                 registry={OPENING_REGISTRY}
                 label={t('recap.opening.label')}
+                heading={t('recap.opening.starsTitle', { year: overview.year })}
                 nickname={t('recap.youFallback')}
                 serviceId={serviceId}
                 onEnd={() => finish('end', { count: slides.length })}

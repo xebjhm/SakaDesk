@@ -80,6 +80,7 @@ export function posterUrl(opts: ShootOptions, variant?: string): string;
 export function posterName(opts: ShootOptions, variant: string): string;
 export function posterStyleUrl(opts: ShootOptions, variant?: string): string;
 export function posterStyleName(opts: ShootOptions, variant: string): string;
+export function personalProblem(fits: string | null, rows: { name: string | null; top: number; left: number; right: number; bottom: number }[], box: { width: number; height: number }): string | null;
 export function blocksProblem(blocks: { name: string | null; top: number; left: number; right: number; bottom: number }[], footTop: number): string | null;
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;

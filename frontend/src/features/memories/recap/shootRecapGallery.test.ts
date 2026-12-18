@@ -7,7 +7,7 @@ import { posterFits, posterNickname } from './poster/posterFits';
 import { PERSONAL_VARIANT_NAMES } from './personal/personalVariants';
 import {
     ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, POSTER_STYLE_SHOTS as SCRIPT_POSTER_STYLE_SHOTS, posterStyleUrl, posterStyleName, blocksProblem, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
-    POSTER_W, textInsideProblem, personalName, personalUrl, PERSONAL_VARIANTS as SCRIPT_PERSONAL_VARIANTS, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
+    POSTER_W, textInsideProblem, personalName, personalProblem, personalUrl, PERSONAL_VARIANTS as SCRIPT_PERSONAL_VARIANTS, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -116,8 +116,9 @@ describe('shoot-recap-gallery', () => {
         expect(() => parseArgs(['--opening', 'cover'])).toThrow('--opening is one of o1_stars, o2_titles');
         expect(() => parseArgs(['--roster', '18'])).toThrow('--roster needs --opening');
         expect(() => parseArgs(['--opening', 'o1_stars', '--roster', '1'])).toThrow('--roster is a whole number from 2 to 200');
-        expect(() => parseArgs(['--opening', 'o1_stars', '--slide', 'cover'])).toThrow('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
-        expect(() => parseArgs(['--opening', 'o2_titles', '--entry', 'slow'])).toThrow('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--opening', 'o1_stars', '--slide', 'cover'])).toThrow('--opening takes no --poster, --poster-style, --poster-page, --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--opening', 'o2_titles', '--entry', 'slow'])).toThrow('--opening takes no --poster, --poster-style, --poster-page, --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--opening', 'o2_titles', '--poster-style', 'year_map'])).toThrow('--opening takes no --poster, --poster-style,');
     });
 
     it('shoots the poster gallery with --poster', () => {
@@ -248,6 +249,19 @@ describe('shoot-recap-gallery', () => {
         expect(personalName(parseArgs(['--personal', 'together']))).toBe('personal-together.png');
         expect(() => parseArgs(['--personal', 'nope'])).toThrow('--personal is one of');
         expect(() => parseArgs(['--personal', 'nine', '--poster', 'full'])).toThrow('--personal takes no');
+        expect(() => parseArgs(['--personal', 'nine', '--poster-style', 'year_map'])).toThrow('--personal takes no --poster, --poster-style,');
+    });
+
+    it('fails a personal shot that does not fit or has a row outside the poster', () => {
+        const box = { width: 448, height: 560 };
+        const inside = { name: 'personal-line', top: 100, left: 120, right: 420, bottom: 120 };
+        expect(personalProblem('true', [inside], box)).toBeNull();
+        expect(personalProblem('true', [{ ...inside, right: 448.5 }], box)).toBeNull();
+        expect(personalProblem('false', [inside], box)).toBe('the poster says it does not fit (data-fits="false")');
+        expect(personalProblem(null, [inside], box)).toBe('the poster says it does not fit (data-fits="null")');
+        expect(personalProblem('true', [{ ...inside, right: 449 }], box)).toBe('personal-line outside the poster');
+        expect(personalProblem('true', [{ ...inside, top: -1 }, { ...inside, name: 'personal-date', bottom: 561 }], box))
+            .toBe('personal-line, personal-date outside the poster');
     });
 
     it('knows the same personal variants as the gallery', () => {

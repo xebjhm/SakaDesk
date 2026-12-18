@@ -50,8 +50,9 @@
  * its own line asks for another photo, or for another style where the style offers no photo swap,
  * and goes when another photo or style is shown); the Year map draws none and is saved without
  * one. A Twelve months photo that cannot be loaded on screen is drawn as the quiet tile in both
- * copies for the rest of the visit, so the poster stays savable. A save still running when the page ends (Back, Esc, the app's navigation) is
- * cancelled: nothing is handed to the WebView afterwards, and its `save` line says `cancelled`.
+ * copies for the rest of the visit, so the poster stays savable. A save still running when the
+ * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
+ * afterwards, and its `save` line says `cancelled`.
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -187,7 +188,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     });
     const styles = availableStyles(poster);
     const memoryKey = styleMemoryKey(service, memberPath, recap.year);
-    const [style, setStyleState] = useState<RecapPosterStyle>(() => initialStyle(memoryKey, styles));
+    const [chosenStyle, setStyleState] = useState<RecapPosterStyle>(() => initialStyle(memoryKey, styles));
+    // A refreshed payload that no longer offers the chosen style shows the first one offered.
+    const style = styles.includes(chosenStyle) ? chosenStyle : styles[0];
     // The Sentence style's choice exists (and the Title page can take its photo from it).
     const canChoose = styles.includes('sentence');
     const controls = styleControls(style, canChoose);
@@ -413,8 +416,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     async function save() {
         // Save clears only its own lines: a standing choice failure stays until a press or Reset.
         setError((e) => (isChoiceError(e) ? e : null));
-        // The variant saved, as booleans (never the nickname itself).
-        const variant = { style, soft: soft && controls.soft, nickname_shown: !nicknameFallback && showNick };
+        // The variant saved: the style's code and booleans (never the nickname itself). `soft` is true
+        // only when the PNG really holds a softened photo (Twelve months: at least one tile).
+        const softDrawn = soft && controls.soft && softRequests.some((r) => softened.urlOf(r.src) !== null);
+        const variant = { style, soft: softDrawn, nickname_shown: !nicknameFallback && showNick };
         const node = exportRef.current;
         if (!node) {
             log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
@@ -551,7 +556,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         <section ref={sectionRef} aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
             {/* One group at every width: the heading and the two columns, bounded and centred together. */}
             <div data-testid="poster-page-body" className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:min-h-0 md:flex-1">
-                <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h2>
+                <h1 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h1>
                 <div className="flex flex-col gap-6 md:min-h-0 md:flex-1 md:flex-row">
                     {/* The preview column: its content box (the padding holds the photo's wait line) sets the scale. */}
                     <div ref={previewBox} className="relative flex shrink-0 items-start justify-center pb-8 md:min-h-0 md:flex-1">

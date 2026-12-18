@@ -151,7 +151,8 @@ describe('PosterPage', () => {
     it('focuses its heading on open, logs open with the surface, and Esc goes back', async () => {
         const onBack = vi.fn();
         renderPage({ onBack, surface: 'cover' });
-        expect(screen.getByRole('heading', { name: '一年のポスター' })).toHaveFocus();
+        expect(screen.getByRole('heading', { level: 1, name: '一年のポスター' })).toHaveFocus();
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
         expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover', member_id: '58' })]);
         await userEvent.keyboard('{Escape}');
         expect(onBack).toHaveBeenCalledTimes(1);
@@ -732,7 +733,8 @@ describe('PosterPage', () => {
         expect(save).not.toHaveAttribute('aria-disabled');
         await userEvent.click(save);
         await waitFor(() => expect(savePng).toHaveBeenCalled());
-        expect(phases('save')[0][1]).toMatchObject({ outcome: 'handed_off', soft: true, nickname_shown: false });
+        // the PNG holds the original photo, so the save line says it is not softened
+        expect(phases('save')[0][1]).toMatchObject({ outcome: 'handed_off', soft: false, nickname_shown: false });
     });
 
     it('hands both copies the same soft photo, made for the box the layout draws', async () => {
@@ -2145,6 +2147,52 @@ describe('poster styles', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(savePng).toHaveBeenCalled());
         expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months' });
+    });
+
+    it('a Twelve months photo that fails in the export copy alone is dropped from both copies, logged once', async () => {
+        renderPage({ recap: twelveFull() });
+        await userEvent.click(style('十二か月'));
+        const before = preview().getAllByTestId('poster-photo').length;
+        const src = exportCopy().getAllByTestId('poster-photo')[0].getAttribute('src')!;
+        fireEvent.error(exportCopy().getAllByTestId('poster-photo').find((i) => i.getAttribute('src') === src)!);
+        expect(preview().getAllByTestId('poster-photo')).toHaveLength(before - 1);
+        expect(exportCopy().getAllByTestId('poster-photo')).toHaveLength(before - 1);
+        expect(phases('photo_error')).toEqual([['recap_poster', { phase: 'photo_error', error_code: 'load_failed', member_id: '58' }]]);
+    });
+
+    it('falls back to the first style when a refreshed payload no longer offers the one shown', async () => {
+        const all = every();
+        const { rerender } = render(
+            <PosterPage recap={all} service={SERVICE} memberPath={PATH} nickname="ゆき" surface="end" onWatchAgain={() => {}} onBack={() => {}} onRecap={() => {}} />,
+        );
+        await userEvent.click(style('十二か月'));
+        expect(shown()).toBe('twelve_months');
+        const fewer = every();
+        fewer.poster!.styles = ['sentence', 'year_map'];
+        rerender(<PosterPage recap={fewer} service={SERVICE} memberPath={PATH} nickname="ゆき" surface="end" onWatchAgain={() => {}} onBack={() => {}} onRecap={() => {}} />);
+        expect(shown()).toBe('sentence');
+    });
+
+    it('a Twelve months save says soft only when at least one tile is drawn softened', async () => {
+        renderPage({ recap: twelveFull() });
+        await userEvent.click(style('十二か月'));
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        // one tile softened, the others could not be: the PNG holds a softened photo
+        softOn = (requests) => ({
+            status: 'failed',
+            urlOf: (src) => (src === requests[0]?.src ? SOFT : null),
+            failed: requests.slice(1).map((r) => r.src),
+        });
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(phases('save')).toHaveLength(1));
+        expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months', soft: true });
+        // none softened: the save says so
+        softOn = (requests) => ({ status: 'failed', urlOf: () => null, failed: requests.map((r) => r.src) });
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(phases('save')).toHaveLength(2));
+        expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months', soft: false });
     });
 
     it('twelve unreadable photos log twelve lines, no more on re-render, and Save says to try another style', async () => {

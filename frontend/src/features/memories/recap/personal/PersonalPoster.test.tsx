@@ -23,6 +23,7 @@ describe('PersonalPoster', () => {
         expect(root.style.height).toBe('560px');
         expect(root).toHaveAttribute('data-step');
         expect(root).toHaveAttribute('data-fits', 'true');
+        expect(screen.getByTestId('personal-title').tagName).toBe('H2');
     });
 
     it('draws one entry per moment, each one higher than the last', () => {
@@ -74,6 +75,18 @@ describe('PersonalPoster', () => {
         const p = props('nine');
         render(<PersonalPoster {...p} fit={{ ...p.fit, wrapped: p.fit.wrapped.map(() => true) }} />);
         expect(screen.queryAllByTestId('personal-note')).toHaveLength(0);
+    });
+
+    it('balances a wrapped line and breaks it between phrases; a one-row line stays on one row', () => {
+        const p = props('nine');
+        const { unmount } = render(<PersonalPoster {...p} fit={{ ...p.fit, wrapped: p.fit.wrapped.map((_, i) => i === 0) }} />);
+        const lines = screen.getAllByTestId('personal-line');
+        expect(lines[0].className).toContain('text-balance');
+        expect(lines[0].className).toContain('phrase-break');
+        expect(lines[0].className).not.toContain('whitespace-nowrap');
+        expect(lines[1].className).toContain('whitespace-nowrap');
+        expect(lines[1].className).not.toContain('text-balance');
+        unmount();
     });
 
     it('ends with the wordmark only: no tagline, no slope, for any group', () => {

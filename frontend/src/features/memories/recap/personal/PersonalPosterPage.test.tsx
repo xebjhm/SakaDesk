@@ -34,7 +34,9 @@ beforeEach(() => {
 describe('PersonalPosterPage', () => {
     it('focuses its heading and logs open once, with the layout step', () => {
         page();
-        expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+        // the poster's own title sits under the page's h1
+        expect(screen.getAllByTestId('personal-title')[0].tagName).toBe('H2');
         expect(phase('open')).toEqual([{ phase: 'open', surface: 'list', count: 9 }]);
         expect(phase('layout')).toHaveLength(1);
         expect(typeof phase('layout')[0].index).toBe('number');
