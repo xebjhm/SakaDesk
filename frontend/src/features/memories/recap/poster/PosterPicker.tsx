@@ -2,7 +2,8 @@
  * The poster page's "Pick…" dialog (spec §8.3, R4 Task 8): every photo of her year and her
  * sentences, so the fan can choose any of them for the poster. Two tabs (the tab pattern of
  * `MediaGalleryModal`: ← / → / Home / End move and select, roving `tabIndex`) in the `Modal`'s
- * toolbar, over one panel:
+ * toolbar, over one panel (the Photos tab alone with `photosOnly`: the Title page style picks only
+ * its photo):
  *
  * - **Photos**: a four-column grid of square thumbnails, drawn only through `MemoryThumb` with
  *   `px` (the thumbnail route; like every media tile it falls back to the original file when no
@@ -73,6 +74,8 @@ export interface PosterPickerProps {
     onClose: () => void;
     onPickPhoto: (photo: RecapPhoto) => void;
     onPickSentence: (sentence: RecapSentence) => void;
+    /** Draw the Photos tab alone (the Title page style picks only its photo). */
+    photosOnly?: boolean;
 }
 
 type Tab = 'photos' | 'sentences';
@@ -193,7 +196,7 @@ function firstPageBlock(state: ListState<unknown>, onRetry: () => void, loadFail
 
 /** The dialog while open: its content (and so its lists) mounts with every open. */
 const OpenPicker: React.FC<PosterPickerProps> = ({
-    service, year, memberPath, memberId, nickname, filterNickname = '', onClose, onPickPhoto, onPickSentence,
+    service, year, memberPath, memberId, nickname, filterNickname = '', onClose, onPickPhoto, onPickSentence, photosOnly = false,
 }) => {
     const { t } = useTranslation();
     const tabsId = useId();
@@ -201,6 +204,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({
     const panelId = `${tabsId}-panel`;
     const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ photos: null, sentences: null });
     const bodyRef = useRef<HTMLDivElement>(null);
+    const tabList: readonly Tab[] = photosOnly ? ['photos'] : TABS;
     const [tab, setTab] = useState<Tab>('photos');
     // The Sentences tab loads when first shown, and keeps its list across tab switches.
     const [sentencesSeen, setSentencesSeen] = useState(false);
@@ -234,17 +238,17 @@ const OpenPicker: React.FC<PosterPickerProps> = ({
         if (bodyRef.current) bodyRef.current.scrollTop = 0;
     };
     const onTabsKeyDown = (e: React.KeyboardEvent) => {
-        const at = TABS.indexOf(tab);
-        const next = e.key === 'ArrowRight' ? (at + 1) % TABS.length
-            : e.key === 'ArrowLeft' ? (at - 1 + TABS.length) % TABS.length
+        const at = tabList.indexOf(tab);
+        const next = e.key === 'ArrowRight' ? (at + 1) % tabList.length
+            : e.key === 'ArrowLeft' ? (at - 1 + tabList.length) % tabList.length
             : e.key === 'Home' ? 0
-            : e.key === 'End' ? TABS.length - 1
+            : e.key === 'End' ? tabList.length - 1
             : -1;
         if (next === -1) return;
         e.preventDefault();
         e.stopPropagation();
-        selectTab(TABS[next]);
-        tabRefs.current[TABS[next]]?.focus();
+        selectTab(tabList[next]);
+        tabRefs.current[tabList[next]]?.focus();
     };
 
     const choosePhoto = (photo: RecapPhoto) => { onClose(); onPickPhoto(photo); };
@@ -254,7 +258,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({
 
     const tabs = (
         <div role="tablist" aria-label={t('recap.picker.title')} className="flex px-6" onKeyDown={onTabsKeyDown}>
-            {TABS.map((id) => {
+            {tabList.map((id) => {
                 const selected = tab === id;
                 return (
                     <button

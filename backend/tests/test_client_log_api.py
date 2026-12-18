@@ -1131,8 +1131,15 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "photo_error",
         "choice_decided",
         "choice_unapplied",
+        "style",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
+    assert codes["recap_poster.style"] == [
+        "sentence",
+        "title_page",
+        "year_map",
+        "twelve_months",
+    ]
     assert "paper" in codes["recap_poster.reason"]
     assert "photo_unreadable" in codes["recap_poster.reason"]
     assert codes["recap_poster.outcome"] == [
@@ -1159,6 +1166,17 @@ def test_recap_poster_save_carries_the_variant_as_booleans():
                 "nickname_shown": False,
                 "member_id": "58",
             },
+        },
+    )
+    assert r.status_code == 204
+
+
+def test_recap_poster_carries_the_style():
+    r = client.post(
+        "/api/client-log",
+        json={
+            "event": "recap_poster",
+            "fields": {"phase": "style", "style": "year_map", "member_id": "58"},
         },
     )
     assert r.status_code == 204

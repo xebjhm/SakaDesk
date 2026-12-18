@@ -326,11 +326,18 @@
     "picker_failed",
     "photo_error",
     "choice_decided",
-    "choice_unapplied"
+    "choice_unapplied",
+    "style"
   ],
   "recap_poster.surface": [
     "end",
     "cover"
+  ],
+  "recap_poster.style": [
+    "sentence",
+    "title_page",
+    "year_map",
+    "twelve_months"
   ],
   "recap_poster.reason": [
     "vertical_right",

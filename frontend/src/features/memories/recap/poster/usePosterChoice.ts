@@ -5,7 +5,7 @@
  * - **A press shows at once.** A swap (Another sentence / photo), a picked sentence or Reset is
  *   shown through an override, held only between the press and the answer. Reset shows the app's
  *   pick at once: the app's photo (`appPhoto`) and the first entry of `poster.sentences` (the
- *   backend puts the app's pick first, her phrase in phrase mode); `hasChoice` follows the press,
+ *   backend puts the app's pick first, her phrase in phrase mode; `NO_SENTENCE` for an empty list); `hasChoice` follows the press,
  *   so Reset's own button goes at once and comes back only when a failed write reverts.
  * - **Latest press wins.** A press is stored with a `PUT` (Reset, or both parts the app's: a
  *   `DELETE`) after {@link CHOICE_DEBOUNCE_MS} of quiet, the latest press only; then the recap is
@@ -56,7 +56,7 @@ import { MemoriesFetchError, MemoriesTimeoutError, deleteRecapChoice, putRecapCh
 import { logRecapPoster } from '../../memoriesLog';
 import { fetchMemberRecap, type RecapPayload, type RecapPhoto, type RecapSentence } from '../api';
 import { safeMemberId } from '../safeMemberId';
-import { choiceBody, samePhoto, sameSentence, slideSentence, type PosterSentence } from './posterSelect';
+import { NO_SENTENCE, choiceBody, samePhoto, sameSentence, slideSentence, type PosterSentence } from './posterSelect';
 
 /** Presses within this many ms are stored once (the latest). */
 export const CHOICE_DEBOUNCE_MS = 400;
@@ -426,7 +426,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         endWait('cancelled');
         // The app's pick at once: its photo, and the first of the poster's sentences (its pick).
         commit({ photo: null, sentence: null }, {});
-        setOverride({ photo: appPhoto, sentence: recap.poster!.sentences[0] });
+        setOverride({ photo: appPhoto, sentence: recap.poster!.sentences[0] ?? NO_SENTENCE });
     };
     /** See {@link PosterChoice.flush}. */
     const flush = async (): Promise<FlushResult> => {

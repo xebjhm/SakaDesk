@@ -118,12 +118,14 @@ describe('galleryEntryStage', () => {
 
 describe('galleryPosterPageCase', () => {
     it('reads a case with a poster for the poster page, and nothing else', () => {
-        expect([...POSTER_PAGE_CASES]).toEqual(['full_final', 'phrase_fallback']);
+        expect([...POSTER_PAGE_CASES]).toEqual(['full_final', 'phrase_fallback', 'standard']);
         for (const name of POSTER_PAGE_CASES) expect(recapCase(name).poster).not.toBeNull();
         expect(galleryPosterPageCase('?view=design&posterPage=full_final')).toBe('full_final');
         expect(galleryPosterPageCase('?view=design&posterPage=phrase_fallback')).toBe('phrase_fallback');
-        // `standard` has no poster.
-        expect(galleryPosterPageCase('?view=design&posterPage=standard')).toBeNull();
+        // `standard` serves the Year map alone: the page without the Sentence style.
+        expect(recapCase('standard').poster!.styles).toEqual(['year_map']);
+        expect(galleryPosterPageCase('?view=design&posterPage=standard')).toBe('standard');
+        expect(galleryPosterPageCase('?view=design&posterPage=unknown_case')).toBeNull();
         expect(galleryPosterPageCase('?view=design')).toBeNull();
     });
 });

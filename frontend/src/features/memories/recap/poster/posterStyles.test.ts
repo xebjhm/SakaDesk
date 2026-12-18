@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { RecapPayload, RecapPhoto, YearMapPin } from '../api';
 import { recapCase, slideOf } from '../__fixtures__/v8';
 import {
-    MAP_PINS, TITLE_LINE_COLS, TWELVE_MONTHS_MIN, factCopy, factSize, filmOf, mapFootnote, mapPins, monthRange, monthTiles, styleData, titleLine, yearMapOf,
+    MAP_PINS, TITLE_LINE_COLS, TWELVE_MONTHS_MIN, availableStyles, drawsPhoto, factCopy, factSize, filmOf, forgetStyles, initialStyle, mapFootnote, mapPins,
+    monthRange, monthTiles, rememberStyle, styleControls, styleData, styleMemoryKey, titleLine, yearMapOf,
 } from './posterStyles';
 
 const photo = (id: number, month: number): RecapPhoto => ({
@@ -141,5 +142,41 @@ describe('styleData', () => {
         expect(d.map).toEqual(slideOf(r, 'year_map'));
         expect(d.tiles).toHaveLength(12);
         expect(styleData(r, { photo: null, text: null }, 'ゆき').title.photo).toEqual(r.poster!.photos[0]);
+    });
+});
+
+describe('the styles offered (spec §3.1)', () => {
+    it('are the served list, in its order', () => {
+        const r = recapCase('full_final');
+        r.poster!.styles = ['sentence', 'title_page', 'year_map', 'twelve_months'];
+        expect(availableStyles(r.poster!)).toEqual(['sentence', 'title_page', 'year_map', 'twelve_months']);
+        r.poster!.styles = ['year_map'];
+        expect(availableStyles(r.poster!)).toEqual(['year_map']);
+    });
+
+    it('each style shows its own controls', () => {
+        expect(styleControls('sentence', true)).toEqual({ layout: true, sentenceSwaps: true, photoSwaps: true, pick: 'both', soft: true, nickname: true });
+        expect(styleControls('title_page', true)).toEqual({ layout: false, sentenceSwaps: false, photoSwaps: true, pick: 'photos', soft: true, nickname: true });
+        expect(styleControls('title_page', false)).toEqual({ layout: false, sentenceSwaps: false, photoSwaps: false, pick: null, soft: true, nickname: true });
+        expect(styleControls('year_map', true)).toEqual({ layout: false, sentenceSwaps: false, photoSwaps: false, pick: null, soft: false, nickname: true });
+        expect(styleControls('twelve_months', true)).toEqual({ layout: false, sentenceSwaps: false, photoSwaps: false, pick: null, soft: true, nickname: true });
+    });
+
+    it('every style but the year map draws a photo', () => {
+        expect((['sentence', 'title_page', 'year_map', 'twelve_months'] as const).filter(drawsPhoto)).toEqual(['sentence', 'title_page', 'twelve_months']);
+    });
+
+    it('remembers the style per member and year for the session, else opens on the first', () => {
+        forgetStyles();
+        const a = styleMemoryKey('hinatazaka46', 'svc/58', 2026);
+        const b = styleMemoryKey('hinatazaka46', 'svc/58', 2025);
+        expect(initialStyle(a, ['sentence', 'year_map'])).toBe('sentence');
+        rememberStyle(a, 'year_map');
+        expect(initialStyle(a, ['sentence', 'year_map'])).toBe('year_map');
+        expect(initialStyle(b, ['sentence', 'year_map'])).toBe('sentence');
+        // a remembered style no longer served falls back to the first
+        expect(initialStyle(a, ['sentence', 'title_page'])).toBe('sentence');
+        forgetStyles();
+        expect(initialStyle(a, ['sentence', 'year_map'])).toBe('sentence');
     });
 });

@@ -269,6 +269,7 @@ export const OpeningShot: React.FC<{ shot: OpeningShotKey; roster: OpeningQuery[
  * The year poster page on a fixture case (`?view=design&posterPage=<case>`), opened from the end of
  * the story, on the app's sheet with the group's colours, for the shoot script. Its choice writes
  * go nowhere (no backend on the design page): they fail, which a shot of the first frame never sees.
+ * A poster with no photos (`standard`: the Year map alone) takes a stand-in room path.
  */
 export const PosterPageShot: React.FC<{ recapCase: PosterPageCase; serviceId: string }> = ({ recapCase, serviceId }) => {
     const [recap, setRecap] = useState(() => galleryRecap(payloadOf(recapCase)!));
@@ -277,7 +278,7 @@ export const PosterPageShot: React.FC<{ recapCase: PosterPageCase; serviceId: st
             <PosterPage
                 recap={recap}
                 service={serviceId}
-                memberPath={recap.poster!.photos[0].member_path}
+                memberPath={recap.poster!.photos[0]?.member_path ?? `gallery/${recap.member.id}`}
                 nickname={galleryNickname(recapCase, GALLERY_NICKNAME)}
                 surface="end"
                 onRecap={setRecap}

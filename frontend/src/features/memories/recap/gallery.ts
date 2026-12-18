@@ -92,8 +92,11 @@ export function galleryOpeningQuery(search: string): OpeningQuery | null {
     return { key: key as OpeningShotKey, roster, fit: params.get('stage') === 'fit' };
 }
 
-/** The recap cases the poster page is shot with (`?posterPage=`): each has a poster. */
-export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'] as const;
+/**
+ * The recap cases the poster page is shot with (`?posterPage=`): each has a poster (`standard`'s
+ * serves the Year map alone: the page without the Sentence style).
+ */
+export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback', 'standard'] as const;
 export type PosterPageCase = (typeof POSTER_PAGE_CASES)[number];
 
 /** The `posterPage` param, when it names one of {@link POSTER_PAGE_CASES}. */

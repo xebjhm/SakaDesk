@@ -147,7 +147,8 @@ describe('shoot-recap-gallery', () => {
         expect(posterPageName(parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,Tab,Enter']))).toBe('poster-page-full_final-TabTabEnter.png');
         expect(posterPageName(parseArgs(['--poster-page', 'full_final', '--keys', 'Shift+Tab,Space']))).toBe('poster-page-full_final-ShiftTabSpace.png');
         expect(SCRIPT_POSTER_PAGE_CASES).toEqual([...POSTER_PAGE_CASES]);
-        expect(() => parseArgs(['--poster-page', 'standard'])).toThrow('--poster-page is one of full_final, phrase_fallback');
+        expect(() => parseArgs(['--poster-page', 'phrase_only'])).toThrow('--poster-page is one of full_final, phrase_fallback, standard');
+        expect(posterPageName(parseArgs(['--poster-page', 'standard']))).toBe('poster-page-standard.png');
         expect(() => parseArgs(['--poster-page', 'full_final', '--poster', 'full'])).toThrow('--poster-page takes no --poster, --player, --slide, --entry or --case');
         expect(() => parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,F5'])).toThrow('--keys takes Tab, Shift+Tab, Enter, Space, Escape, ArrowLeft, ArrowRight');
         expect(() => parseArgs(['--keys', 'Tab'])).toThrow('--keys needs --poster-page');

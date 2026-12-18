@@ -3,15 +3,21 @@
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
  * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it), all
  * three bounded (`max-w-5xl`) and centred as one group; the preview grows up to 1.25× where its
- * box allows (`usePosterScale`): the layout switch (Full-bleed / Paper, each with its caption),
- * Another sentence / Another photo / Pick…, a counter of where the shown sentence and photo sit in
- * the payload's lists ("your pick" outside them) with the placement note (both in one polite live
- * region), the Soft focus and Show my nickname switches, the line about her original photo, Save (the page's
- * one primary), Reset to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
- * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
- * key). When Reset or Use paper removes itself while focused, or Use paper leaves while focused
- * without its own press (a reverted write), focus moves to the first enabled action of the swaps'
- * row.
+ * box allows (`usePosterScale`): the style picker, the layout switch (Full-bleed / Paper, each
+ * with its caption), Another sentence / Another photo / Pick…, a counter of where the shown
+ * sentence and photo sit in the payload's lists ("your pick" outside them) with the placement note
+ * (both in one polite live region), the Soft focus and Show my nickname switches, the line about
+ * her original photo, Save (the page's one primary), Reset to the app's pick (only with a choice),
+ * Watch again and Back to the list. Esc goes back unless something else owns it (the player's key
+ * guard, `keyIsOurs`: a dialog, a menu, a field, a held key). When Reset or Use paper removes
+ * itself while focused, or Use paper leaves while focused without its own press (a reverted
+ * write), focus moves to the first enabled action of the swaps' row.
+ *
+ * The style picker (`StylePicker`) offers the served styles (`poster.styles`: Sentence, Title page,
+ * Year map, Twelve months) and is not drawn for one; the page opens on the style last chosen for
+ * this member and year in the session (`posterStyles.ts`). Each style shows its own controls
+ * (`styleControls`); the Title page takes its photo from the Sentence style's choice. Save exports
+ * the style shown; the original-photo line shows for every style that draws a photo.
  *
  * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word,
  * without the foot's "with" line; the Show my nickname switch is not shown.
@@ -20,10 +26,10 @@
  * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
  * payload, a picked photo waiting for its face, flush, the unmount rule), is the choice machine's:
  * `usePosterChoice.ts`, whose doc states its rules. The page holds the photo the fan has not
- * chosen (decided once, on open), the layout, the toggles, the soft focus, saving and the markup.
- * "Pick…" (in the row of the two swaps) opens `PosterPicker`, whose choices go straight to the
- * machine's `pickPhoto` / `pickSentence`; the dialog shows her sentences with the nickname the
- * poster draws (`posterNickname`).
+ * chosen (decided once, on open), the style, the layout, the toggles, the soft focus, saving and
+ * the markup. "Pick…" (in the row of the two swaps) opens `PosterPicker` (the Photos tab alone for
+ * the Title page), whose choices go straight to the machine's `pickPhoto` / `pickSentence`; the
+ * dialog shows her sentences with the nickname the poster draws (`posterNickname`).
  *
  * Watch again with a press not yet in the payload (the latest one, or an earlier stored one the
  * payload never showed) waits for the latest write (`flush`; the button shows
@@ -31,16 +37,19 @@
  * plays (`onWatchAgain(true)`); failed, the page stays with its error line.
  *
  * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and the
- * soft bitmaps (`useSoftFocus`) go to both posters: the scaled preview and the unscaled export
- * copy, mounted in a portal on `document.body` (`aria-hidden`, outside any transformed ancestor,
- * with the group's colours). Save renders that copy to a 1080 × 1350 PNG named
- * `SakaDesk {year} {name}.png`; it is held while a soft bitmap is being made, a picked photo is still
- * being prepared, or her phrase is shown before the payload holds its count (Reset in phrase
- * mode). A photo that cannot be softened is drawn and saved as it is, with a line that says so. Save
- * is refused when the photo cannot be decoded or read (never a poster without her photo; its own
- * line asks for another photo and goes when one is shown). A save
- * still running when the page ends (Back, Esc, the app's navigation) is cancelled: nothing is
- * handed to the WebView afterwards, and its `save` line says `cancelled`.
+ * soft bitmaps (`useSoftFocus`, asked for the photos the shown style draws, each for its box; the
+ * request is memoised on what it names, so a re-render never asks again) go to both posters: the
+ * scaled preview and the unscaled export copy, mounted in a portal on `document.body`
+ * (`aria-hidden`, outside any transformed ancestor, with the group's colours). Save renders that
+ * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`; it is held while
+ * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
+ * before the payload holds its count (Reset in phrase mode). A photo that cannot be softened is
+ * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
+ * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
+ * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
+ * its own line asks for another photo and goes when one is shown); the Year map draws none and is
+ * saved without one. A save still running when the page ends (Back, Esc, the app's navigation) is
+ * cancelled: nothing is handed to the WebView afterwards, and its `save` line says `cancelled`.
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -55,7 +64,8 @@
  * region, shown once, while paper cannot hold the sentence and the fan has Paper selected (after
  * the rows' note, if any) or her face is covered (in place of the line that recommends paper).
  * Each refusal leaves one `layout` line when it starts: `paper_unfit` (paper refused or not
- * offered for the length, on open too), `text_unfit` (not even the full-bleed rows hold it).
+ * offered for the length, on open too), `text_unfit` (not even the full-bleed rows hold it). The
+ * `layout` lines are written only while the Sentence style is shown.
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -64,7 +74,7 @@ import { Button, Pill, StatusBlock, Switch } from '../../../../design/primitives
 import { groupScopeStyle } from '../../../../design/groupScope';
 import { serviceGroupId } from '../../../../config/serviceGroup';
 import { logRecapPoster } from '../../memoriesLog';
-import type { RecapPayload, RecapPhoto } from '../api';
+import type { RecapPayload, RecapPhoto, RecapPosterStyle } from '../api';
 import { ImageUnreadableError, POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 import { keyIsOurs } from '../recapKeys';
 import { safeMemberId } from '../safeMemberId';
@@ -73,6 +83,12 @@ import { posterFits, posterNickname, shownLayout, type PosterLayout } from './po
 import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
 import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
+import { StylePicker } from './StylePicker';
+import { availableStyles, drawsPhoto, initialStyle, rememberStyle, styleControls, styleData, styleMemoryKey } from './posterStyles';
+import { TitlePage } from './styles/TitlePage';
+import { TwelveMonths, TWELVE_TILE_BOX } from './styles/TwelveMonths';
+import { YearMapPoster } from './styles/YearMapPoster';
+import { TITLE } from './styles/styleGeometry';
 import { useSoftFocus, type SoftRequest } from './useSoftFocus';
 import { useMeasure } from './useMeasure';
 import { usePosterChoice } from './usePosterChoice';
@@ -116,6 +132,9 @@ const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 
 
 /** `r` as if no photo were chosen: the app's own opening photo is read from it. */
 const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poster!, chosen: { ...r.poster!.chosen, photo: false } } });
+
+/** The Year map draws no photo: nothing to soften. */
+const NO_SOFT: readonly SoftRequest[] = [];
 
 const photoKey = (p: RecapPhoto) => `${p.member_path}\u0000${p.message_id}`;
 
@@ -161,6 +180,18 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         const wanted: PosterLayout = firstFits.fit.coversFace ? 'paper' : 'full';
         return { app, layout: shownLayout(wanted, firstFits.paper) };
     });
+    const styles = availableStyles(poster);
+    const memoryKey = styleMemoryKey(service, memberPath, recap.year);
+    const [style, setStyleState] = useState<RecapPosterStyle>(() => initialStyle(memoryKey, styles));
+    // The Sentence style's choice exists (and the Title page can take its photo from it).
+    const canChoose = styles.includes('sentence');
+    const controls = styleControls(style, canChoose);
+    const chooseStyle = (next: RecapPosterStyle) => {
+        if (next === style) return;
+        setStyleState(next);
+        rememberStyle(memoryKey, next);
+        logRecapPoster('style', { style: next, member_id: live.current.memberId });
+    };
     const choice = usePosterChoice({
         recap, service, memberPath, onRecap, appPhoto: opening.app,
         onChoiceError: (error) => setError((e) => (error ? (error === 'unconfirmed' ? 'choiceUnconfirmed' : 'choice') : isChoiceError(e) ? null : e)),
@@ -176,15 +207,29 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // The layout drawn: the fan's, but paper only while it holds the sentence whole. `layout` itself
     // is never overwritten, so a shorter sentence brings the fan's layout back.
     const shown = shownLayout(layout, paper);
-    // The photo's box as drawn: the whole poster full-bleed, the paper layout's photo box.
-    const softRequests = useMemo<SoftRequest[]>(
+    // What the other styles draw: the Title page's photo, facts and line, the year map, the twelve tiles.
+    const drawn = posterNickname(nick);
+    const data = useMemo(
+        () => styleData(recap, { photo: canChoose ? shownPhoto : null, text: canChoose ? shownSentence.text : null }, drawn),
+        [recap, canChoose, shownPhoto, shownSentence.text, drawn],
+    );
+    // The soft bitmaps follow the style, each photo for its box as drawn (the Sentence style: the whole
+    // poster full-bleed, the paper layout's photo box). One memo per style, keyed on what it names
+    // (never on `data`'s identity), so a re-render that changes no photo or box of the shown style (a
+    // toggle, a fit that moved) hands the hook the same request.
+    const titleSrc = data.title.photo?.media_url ?? null;
+    const tileSrcs = data.tiles.flatMap((tile) => (tile.kind === 'photo' ? [tile.photo.media_url] : [])).join('\n');
+    const sentenceSoft = useMemo<SoftRequest[]>(
         () => [{ src: shownPhoto.media_url, box: shown === 'full' ? { w: POSTER.W, h: POSTER.H } : { w: paper.photo.w, h: paper.photo.h } }],
         [shownPhoto.media_url, shown, paper.photo.w, paper.photo.h],
     );
-    const softened = useSoftFocus(softRequests, soft);
+    const titleSoft = useMemo<SoftRequest[]>(() => (titleSrc !== null ? [{ src: titleSrc, box: { w: POSTER.W, h: TITLE.PHOTO_H } }] : []), [titleSrc]);
+    const twelveSoft = useMemo<SoftRequest[]>(() => (tileSrcs === '' ? [] : tileSrcs.split('\n').map((src) => ({ src, box: TWELVE_TILE_BOX }))), [tileSrcs]);
+    const softRequests = style === 'sentence' ? sentenceSoft : style === 'title_page' ? titleSoft : style === 'twelve_months' ? twelveSoft : NO_SOFT;
+    const softened = useSoftFocus(softRequests, soft && controls.soft);
     // The photo line is about the photo on screen: it goes when another one is shown.
     const shownPhotoKey = photoKey(shownPhoto);
-    useEffect(() => { setError((e) => (e === 'photo' ? null : e)); }, [shownPhotoKey]);
+    useEffect(() => { setError((e) => (e === 'photo' ? null : e)); }, [shownPhotoKey, style]);
 
     const log = (phase: Parameters<typeof logRecapPoster>[0], extra: Parameters<typeof logRecapPoster>[1] = {}) =>
         logRecapPoster(phase, { ...extra, member_id: memberId });
@@ -196,7 +241,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const unmounting = useRef(false);
     // The save in flight (its abort handle and the variant being saved), or null. A save ends with
     // the page: `logClose` aborts it and logs it `cancelled`, and nothing reaches the WebView after.
-    const saveRun = useRef<{ controller: AbortController; variant: { soft: boolean; nickname_shown: boolean } } | null>(null);
+    const saveRun = useRef<{ controller: AbortController; variant: { style: RecapPosterStyle; soft: boolean; nickname_shown: boolean } } | null>(null);
     const logClose = () => {
         if (closed.current) return;
         closed.current = true;
@@ -215,7 +260,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         headingRef.current?.focus();
         if (!opened.current) {
             opened.current = true;
-            logRecapPoster('open', { surface, member_id: live.current.memberId });
+            logRecapPoster('open', { surface, style, member_id: live.current.memberId });
         }
         return () => {
             unmounting.current = true;
@@ -225,16 +270,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // `layout` whenever the placement shown changes (the first one included).
+    // `layout` whenever the placement shown changes (the first one included), while the Sentence style is shown.
     const layoutReason = shown === 'paper' ? 'paper' : fitReason(fit);
     const layoutSize = shown === 'paper' ? paper.size : fit.size;
     const loggedLayout = useRef('');
     useEffect(() => {
+        if (style !== 'sentence') return;
         const key = `${layoutReason}:${layoutSize}`;
         if (loggedLayout.current === key) return;
         loggedLayout.current = key;
         logRecapPoster('layout', { reason: layoutReason, size: layoutSize, member_id: live.current.memberId });
-    }, [layoutReason, layoutSize]);
+    }, [style, layoutReason, layoutSize]);
 
     // What the fits refused, once each time it starts: the paper layout for a sentence it cannot hold
     // (`paper_unfit`): full-bleed drawn in place of the paper layout the fan chose, or her face
@@ -244,35 +290,42 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const textUnfit = shown === 'full' && !fit.fits;
     const loggedUnfit = useRef({ paper: false, text: false });
     useEffect(() => {
+        if (style !== 'sentence') return;
         const was = loggedUnfit.current;
         loggedUnfit.current = { paper: paperRefused, text: textUnfit };
         if (paperRefused && !was.paper) logRecapPoster('layout', { reason: 'paper_unfit', member_id: live.current.memberId });
         if (textUnfit && !was.text) logRecapPoster('layout', { reason: 'text_unfit', size: fit.size, member_id: live.current.memberId });
     // `fit.size` is read when the refusal starts, not followed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [paperRefused, textUnfit]);
+    }, [style, paperRefused, textUnfit]);
 
-    // A photo that cannot be softened is drawn as it is: one line per failure (the effect runs when
-    // the set of failed photos changes, never on a plain re-render; a retry that fails again is a new failure).
+    // A photo that cannot be softened is drawn as it is: one line per photo newly failed, that is not
+    // in the previous failed list (the effect runs when the list changes, never on a plain
+    // re-render; a photo that fails again after it left the list is a new failure).
     const failedKey = softened.failed.join('\n');
+    const loggedFailed = useRef<readonly string[]>([]);
     useEffect(() => {
-        const count = failedKey === '' ? 0 : failedKey.split('\n').length;
-        for (let i = 0; i < count; i++) {
-            logRecapPoster('soft_failed', { member_id: live.current.memberId });
+        const now = failedKey === '' ? [] : failedKey.split('\n');
+        const before = loggedFailed.current;
+        loggedFailed.current = now;
+        for (const src of now) {
+            if (!before.includes(src)) logRecapPoster('soft_failed', { member_id: live.current.memberId });
         }
     }, [failedKey]);
 
-    // A photo that cannot be loaded on screen: once per photo (both copies report it).
+    // A photo that cannot be loaded on screen: once per photo (both copies report it). The Twelve
+    // months tiles do not say which one failed: once for the grid.
     const photoFailed = useRef(new Set<string>());
     const onPhotoError = () => {
-        const key = photoKey(shownPhoto);
+        const key = style === 'twelve_months' ? 'twelve_months'
+            : photoKey(style === 'title_page' && data.title.photo ? data.title.photo : shownPhoto);
         if (photoFailed.current.has(key)) return;
         photoFailed.current.add(key);
         log('photo_error', { error_code: 'load_failed' });
     };
 
     const other = nextSentence(poster.sentences, choice.shownSentence);
-    const otherPhoto = nextPhoto(poster.photos, shownPhoto);
+    const otherPhoto = canChoose ? nextPhoto(poster.photos, shownPhoto) : shownPhoto;
     const canSwapPhoto = !samePhoto(otherPhoto, shownPhoto);
     const anotherSentence = () => { if (other) choice.swapSentence(other); };
     const anotherPhoto = () => { if (canSwapPhoto) choice.swapPhoto(otherPhoto); };
@@ -352,10 +405,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             return;
         }
         // The variant saved, as booleans (never the nickname itself).
-        const variant = { soft, nickname_shown: !nicknameFallback && showNick };
-        // Never a poster without her photo: none drawn (no file) is refused like an unreadable one,
-        // with the line that says so (trying again cannot help; another photo can).
-        if (!node.querySelector('img')) {
+        const variant = { style, soft: soft && controls.soft, nickname_shown: !nicknameFallback && showNick };
+        // Never a poster without her photo when the style draws one: none drawn (no file) is refused
+        // like an unreadable one, with the line that says so (trying again cannot help; another photo can).
+        if (drawsPhoto(style) && !node.querySelector('img')) {
             log('save_failed', { reason: 'photo_unreadable', ...variant });
             setError('photo');
             return;
@@ -368,7 +421,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         try {
             let canvas: HTMLCanvasElement;
             try {
-                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: true });
+                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                 if (ended()) return;
                 for (const f of r.fontFallbacks) {
                     if (fontLogged.current.has(f)) continue;
@@ -413,13 +466,16 @@ export const PosterPage: React.FC<PosterPageProps> = ({
 
     const photoAt = counterIndex(poster.photos, shownPhoto, samePhoto);
     const sentenceAt = counterIndex(poster.sentences, shownSentence, sameSentence);
-    const counter = t('recap.poster.counter', {
-        photo: photoAt === null ? t('recap.poster.counterPhotoPick') : t('recap.poster.counterPhoto', { index: photoAt, total: poster.photos.length }),
+    const photoCounter = photoAt === null ? t('recap.poster.counterPhotoPick') : t('recap.poster.counterPhoto', { index: photoAt, total: poster.photos.length });
+    const sentenceCounter = t('recap.poster.counter', {
+        photo: photoCounter,
         sentence: sentenceAt === null
             ? t('recap.poster.counterSentencePick')
             : t('recap.poster.counterSentence', { index: sentenceAt, total: poster.sentences.length }),
     });
-    const note = shown !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
+    // The Sentence style counts both; the Title page its photo (from the same choice); the others nothing.
+    const counter = style === 'sentence' ? sentenceCounter : style === 'title_page' && canChoose ? photoCounter : null;
+    const note = style !== 'sentence' || shown !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
     // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
     // The Paper pill's own hold: the sentence is too long for that layout. A save's reason comes first.
@@ -427,7 +483,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // Why paper is not drawn, as a line of the status region (once): when the fan selected Paper and it
     // is refused, and when her face is covered and paper cannot be offered (in place of the line that
     // recommends it).
-    const paperReasonLine = !paper.fits && (layout !== shown || note === 'coversFace');
+    const paperReasonLine = style === 'sentence' && !paper.fits && (layout !== shown || note === 'coversFace');
     // Her phrase is on the poster and the payload does not hold its count yet (Reset in phrase
     // mode, or a press after it): the count line is part of the poster, so Save waits for the
     // payload. Released when it is adopted, when a failed write reverts, or when the refetch fails
@@ -439,7 +495,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             ? t('recap.poster.preparingPhoto')
             : countPending
                 ? t('recap.poster.heldStoring')
-                : soft && softened.status === 'pending' ? t('recap.poster.preparingSoft') : undefined;
+                : soft && controls.soft && softened.status === 'pending' ? t('recap.poster.preparingSoft') : undefined;
     // The live region beside Save repeats its reason, except a photo's wait: the preview's own
     // "Preparing this photo…" line already shows and announces that one.
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
@@ -462,6 +518,19 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         paper,
         onPhotoError,
     };
+    // The foot the other styles share, and the node the preview and the export copy both draw.
+    const foot = { year: recap.year, serviceId: service, memberName: recap.member.name, nickname: view.nickname, showNickname: view.showNickname, nicknameFallback };
+    const drawStyle = (ref?: React.Ref<HTMLDivElement>) => {
+        switch (style) {
+            case 'sentence': return <PosterView ref={ref} {...view} />;
+            case 'title_page': return data.title.photo
+                ? <TitlePage ref={ref} {...foot} photo={data.title.photo} photoSrc={softened.urlOf(data.title.photo.media_url)} soft={soft} facts={data.title.facts} line={data.title.line} onPhotoError={onPhotoError} />
+                : null;
+            case 'year_map': return data.map ? <YearMapPoster ref={ref} {...foot} data={data.map} period={recap.period} counts={poster.counts} /> : null;
+            case 'twelve_months': return <TwelveMonths ref={ref} {...foot} tiles={data.tiles} srcOf={(p) => softened.urlOf(p.media_url)} soft={soft} weekly={poster.weekly} onPhotoError={onPhotoError} />;
+        }
+    };
+    const softUnavailable = soft && controls.soft && softened.status === 'failed';
 
     return (
         <section ref={sectionRef} aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
@@ -478,7 +547,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 style={{ width: POSTER.W * scale, height: POSTER.H * scale }}
                             >
                                 <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-                                    <PosterView {...view} />
+                                    {drawStyle()}
                                 </div>
                             </div>
                             {choice.awaiting && (
@@ -494,72 +563,90 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     </div>
 
                     <div className="flex w-full max-w-sm flex-col gap-4">
-                        <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
-                            <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
-                                        {t('recap.poster.layoutFull')}
-                                    </Pill>
-                                    <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
-                                </div>
-                                <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} onClick={() => setLayout('paper')}>
-                                        {t('recap.poster.layoutPaper')}
-                                    </Pill>
-                                    <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
+                        <StylePicker styles={styles} value={style} onChange={chooseStyle} disabledReason={held} />
+
+                        {controls.layout && (
+                            <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
+                                <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="flex flex-col items-start gap-1">
+                                        <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
+                                            {t('recap.poster.layoutFull')}
+                                        </Pill>
+                                        <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
+                                    </div>
+                                    <div className="flex flex-col items-start gap-1">
+                                        <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} onClick={() => setLayout('paper')}>
+                                            {t('recap.poster.layoutPaper')}
+                                        </Pill>
+                                        <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        )}
 
-                        <div ref={actionsRef} className="flex flex-wrap gap-2">
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={anotherSentence}
-                                disabledReason={held ?? (other ? undefined : t('recap.poster.noOtherSentence'))}
-                            >
-                                {t('recap.poster.anotherSentence')}
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={anotherPhoto}
-                                disabledReason={held ?? (canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto'))}
-                            >
-                                {t('recap.poster.anotherPhoto')}
-                            </Button>
-                            <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} onClick={() => setPicking(true)}>
-                                {t('recap.poster.pick')}
-                            </Button>
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            {/* The counter and the placement note are announced when they change. */}
-                            <div data-testid="poster-status-region" aria-live="polite" className="flex flex-col gap-1">
-                                <p data-testid="poster-status" className="text-small text-secondary">{counter}</p>
-                                {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
-                                {note === 'coversFace' && paper.fits && <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>}
-                                {/* The Paper pill's own reason, shown: in place of the covers-face line, or after the note. */}
-                                {paperReasonLine && <p className="text-small text-secondary">{t('recap.poster.paperTooLong')}</p>}
+                        {(controls.sentenceSwaps || controls.photoSwaps || controls.pick !== null) && (
+                            <div ref={actionsRef} className="flex flex-wrap gap-2">
+                                {controls.sentenceSwaps && (
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={anotherSentence}
+                                        disabledReason={held ?? (other ? undefined : t('recap.poster.noOtherSentence'))}
+                                    >
+                                        {t('recap.poster.anotherSentence')}
+                                    </Button>
+                                )}
+                                {controls.photoSwaps && (
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={anotherPhoto}
+                                        disabledReason={held ?? (canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto'))}
+                                    >
+                                        {t('recap.poster.anotherPhoto')}
+                                    </Button>
+                                )}
+                                {controls.pick !== null && (
+                                    <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} onClick={() => setPicking(true)}>
+                                        {t('recap.poster.pick')}
+                                    </Button>
+                                )}
                             </div>
-                            {note === 'coversFace' && paper.fits && (
-                                <div className="flex flex-col items-start">
-                                    <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
+                        )}
+
+                        {/* Only a style with a counter or notes has the block (no empty gap in the column). */}
+                        {(style === 'sentence' || counter !== null) && (
+                            <div className="flex flex-col gap-1">
+                                {/* The counter and the placement note are announced when they change. */}
+                                <div data-testid="poster-status-region" aria-live="polite" className="flex flex-col gap-1">
+                                    {counter !== null && <p data-testid="poster-status" className="text-small text-secondary">{counter}</p>}
+                                    {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
+                                    {note === 'coversFace' && paper.fits && <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>}
+                                    {/* The Paper pill's own reason, shown: in place of the covers-face line, or after the note. */}
+                                    {paperReasonLine && <p className="text-small text-secondary">{t('recap.poster.paperTooLong')}</p>}
                                 </div>
-                            )}
-                        </div>
+                                {note === 'coversFace' && paper.fits && (
+                                    <div className="flex flex-col items-start">
+                                        <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div className="flex flex-col gap-3">
                             {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
-                            <label className="flex items-center justify-between gap-3">
-                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.soft')}</span>
-                                <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
-                            </label>
-                            {soft && softened.status === 'failed' && (
-                                <p data-testid="poster-soft-unavailable" role="status" className="text-small text-secondary">{t('recap.poster.softUnavailable')}</p>
+                            {controls.soft && (
+                                <label className="flex items-center justify-between gap-3">
+                                    <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.soft')}</span>
+                                    <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
+                                </label>
                             )}
-                            {!nicknameFallback && (
+                            {/* Always mounted (empty while there is nothing to say), so the line is announced when it appears. */}
+                            <p data-testid="poster-soft-unavailable" role="status" className={softUnavailable ? 'text-small text-secondary' : 'sr-only'}>
+                                {softUnavailable ? t('recap.poster.softUnavailable') : ''}
+                            </p>
+                            {controls.nickname && !nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
                                     <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} checked={showNick} onCheckedChange={setShowNick} />
@@ -567,7 +654,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             )}
                         </div>
 
-                        <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>
+                        {drawsPhoto(style) && (
+                            <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>
+                        )}
 
                         <div className="flex flex-col items-start gap-2">
                             <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
@@ -576,7 +665,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
                                 announced when it happens: a polite live region, always mounted, empty while Save is free. */}
                             <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeldLine}</p>
-                            {choice.hasChoice && (
+                            {choice.hasChoice && canChoose && (style === 'sentence' || style === 'title_page') && (
                                 <Button variant="ghost" data-poster-reset="" disabledReason={held} onClick={reset}>{t('recap.poster.reset')}</Button>
                             )}
                         </div>
@@ -611,6 +700,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                 onClose={() => setPicking(false)}
                 onPickPhoto={pickPhoto}
                 onPickSentence={pickSentence}
+                photosOnly={controls.pick === 'photos'}
             />
 
             {createPortal(
@@ -620,7 +710,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     className="pointer-events-none fixed left-[-10000px] top-0"
                     style={groupScopeStyle(serviceGroupId(service))}
                 >
-                    <PosterView ref={exportRef} {...view} />
+                    {drawStyle(exportRef)}
                 </div>,
                 document.body,
             )}

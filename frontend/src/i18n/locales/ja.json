@@ -1499,6 +1499,13 @@
       "saidTimes": "{{count, number}}回書かれたことば",
       "tagline": "同じ坂道を歩いた一年",
       "taglineTogether": "一緒に歩いた一年",
+      "styleLabel": "スタイル",
+      "style": {
+        "sentence": "ひとこと",
+        "titlePage": "扉ページ",
+        "yearMap": "一年の地図",
+        "twelveMonths": "十二か月"
+      },
       "titleEyebrow": "{{group}} ・ MEMORIES",
       "fact": {
         "nickname": "名前を呼んでくれた {{count, number}}回",

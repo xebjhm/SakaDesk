@@ -16,7 +16,7 @@ import {
     NOTIFY_OPEN_MEMORIES_PAGES, NOTIFY_OPEN_MEMORIES_REASONS,
 } from './memoriesLog';
 import { ALBUM_KINDS, CAPSULE_ANCHOR_KINDS, GACHA_RARITIES, GACHA_REASONS, RADIO_PROGRAMS } from './types';
-import { RECAP_FACES } from './recap/api';
+import { RECAP_FACES, RECAP_POSTER_STYLES } from './recap/api';
 
 /** The backend posts every value in this fixture (`test_client_log_api.py`). */
 const FIXTURE = resolve(__dirname, '../../../../backend/tests/fixtures/memories_log_codes.json');
@@ -58,6 +58,7 @@ function emitted(): Record<string, string[]> {
         'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
         'recap_poster.surface': [...RECAP_POSTER_SURFACES],
+        'recap_poster.style': [...RECAP_POSTER_STYLES],
         'recap_poster.reason': [...RECAP_POSTER_REASONS],
         'recap_poster.outcome': [...RECAP_POSTER_OUTCOMES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
@@ -101,8 +102,12 @@ describe('memoriesLog codes', () => {
     it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
-            'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
+            'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style',
         ]);
+        logRecapPoster('style', { style: 'year_map', member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'style', style: 'year_map', member_id: '58' });
+        // @ts-expect-error a style outside the vocabulary
+        logRecapPoster('style', { style: 'collage' });
         logRecapPoster('picker_failed', { reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
             phase: 'picker_failed', reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58',

@@ -1570,6 +1570,13 @@
       "saidTimes_other": "said {{count, number}} times",
       "tagline": "同じ坂道を歩いた一年",
       "taglineTogether": "一緒に歩いた一年",
+      "styleLabel": "Style",
+      "style": {
+        "sentence": "Sentence",
+        "titlePage": "Title page",
+        "yearMap": "Year map",
+        "twelveMonths": "Twelve months"
+      },
       "titleEyebrow": "{{group}} · MEMORIES",
       "fact": {
         "nickname": "Called you by name {{count, number}} time",

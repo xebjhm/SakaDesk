@@ -27,6 +27,7 @@ import { useMeasure } from './useMeasure';
 import { estimateMeasure, type Measure } from './fitPoster';
 import { MEMORIES_TIMEOUT_MS } from '../../api';
 import { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS, PosterPage, type PosterPageProps } from './PosterPage';
+import { forgetStyles } from './posterStyles';
 
 const SERVICE = 'hinatazaka46';
 const SOFT = 'data:image/jpeg;base64,SOFT';
@@ -131,6 +132,7 @@ async function pickSentenceInDialog(index: number) {
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 beforeEach(() => {
+    forgetStyles();
     vi.mocked(clientLog).mockClear();
     vi.mocked(useMeasure).mockReset();
     softOn = () => ({ status: 'ready', urlOf: () => SOFT, failed: [] });
@@ -631,7 +633,7 @@ describe('PosterPage', () => {
         expect(savePng).toHaveBeenCalledWith(expect.any(Blob), 'SakaDesk 2026 空野 ひかり.png', undefined, expect.any(AbortSignal));
         // The variant saved, as booleans.
         await waitFor(() => expect(phases('save')).toEqual([
-            ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
         ]));
         expect(JSON.stringify(posterLogs())).not.toContain('空野'); // never a name or a file name
     });
@@ -643,7 +645,7 @@ describe('PosterPage', () => {
         expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした。もう一度お試しください');
         expect(screen.getByRole('heading', { name: '一年のポスター' })).toBeInTheDocument();
         expect(phases('save_failed')).toEqual([
-            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', soft: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
         ]);
         expect(savePng).not.toHaveBeenCalled();
 
@@ -667,7 +669,7 @@ describe('PosterPage', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(screen.getByTestId('poster-error')).toHaveTextContent('画像を保存できませんでした'));
         expect(phases('save_failed')).toContainEqual([
-            'recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', soft: false, nickname_shown: true, member_id: '58' },
+            'recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' },
         ]);
         expect(phases('save_failed')).toHaveLength(2);
     });
@@ -1206,7 +1208,7 @@ describe('PosterPage (R4 fix round)', () => {
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
             expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真はいま使えないようです。ほかの写真を選んでみてください');
             expect(phases('save_failed')).toEqual([
-                ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', soft: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(savePng).not.toHaveBeenCalled();
         });
@@ -1300,7 +1302,7 @@ describe('PosterPage (R4 fix round)', () => {
             expect(phases('swap')).toEqual([]);
             await act(async () => { finish({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null }); });
             await waitFor(() => expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'handed_off', style: 'sentence', soft: true, nickname_shown: false, member_id: '58' }],
             ]));
             expect(screen.getByRole('switch', { name: 'ソフトフォーカス' })).not.toHaveAttribute('aria-disabled');
             expect(screen.getByRole('button', { name: SENTENCE })).not.toHaveAttribute('aria-disabled');
@@ -1340,7 +1342,7 @@ describe('PosterPage (R4 fix round)', () => {
             expect(canvasToPng).not.toHaveBeenCalled();
             expect(savePng).not.toHaveBeenCalled();
             expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'cancelled', soft: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(phases('save_failed')).toEqual([]);
             const order = posterLogs().map(([, f]) => (f as { phase: string }).phase);
@@ -1366,7 +1368,7 @@ describe('PosterPage (R4 fix round)', () => {
             expect(signal?.aborted).toBe(true);
             await act(async () => {});
             expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'cancelled', soft: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(phases('save_failed')).toEqual([]);
             expect(screen.queryByTestId('poster-error')).toBeNull();
@@ -1797,7 +1799,7 @@ describe('PosterPage (the poster draws the whole sentence)', () => {
         expect(saved).toBe(exportView());
         expect(saved).toHaveAttribute('data-layout', 'full');
         await waitFor(() => expect(phases('save')).toEqual([
-            ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', style: 'sentence', soft: false, nickname_shown: true, member_id: '58' }],
         ]));
         expect(phases('save_failed')).toEqual([]);
         expect(unfitLogs()).toHaveLength(1);
@@ -1968,5 +1970,181 @@ describe('PosterPage (the poster draws the whole sentence)', () => {
         expect(screen.queryByRole('button', { name: USE_PAPER })).toBeNull();
         expect(document.activeElement).not.toBe(document.body);
         expect(screen.getByRole('button', { name: '別のひとこと' })).toHaveFocus();
+    });
+});
+
+describe('poster styles', () => {
+    const every = () => {
+        const r = recapCase('full_final');
+        r.poster!.styles = ['sentence', 'title_page', 'year_map', 'twelve_months'];
+        return r;
+    };
+    const style = (name: string) => screen.getByRole('button', { name });
+    const shown = () => screen.getAllByTestId('poster-view')[0].getAttribute('data-style');
+    const last = <T,>(list: readonly T[]): T => list[list.length - 1];
+
+    it('opens on the first style, switches, logs it and remembers it for the member and year', async () => {
+        const { unmount } = renderPage({ recap: every() });
+        expect(shown()).toBe('sentence');
+        expect(last(phases('open'))[1]).toMatchObject({ style: 'sentence' });
+        await userEvent.click(style('一年の地図'));
+        expect(shown()).toBe('year_map');
+        expect(phases('style')).toEqual([['recap_poster', { phase: 'style', style: 'year_map', member_id: '58' }]]);
+        // The shown style again: nothing to log.
+        await userEvent.click(style('一年の地図'));
+        expect(phases('style')).toHaveLength(1);
+        unmount();
+        renderPage({ recap: every() });
+        expect(shown()).toBe('year_map');
+        expect(last(phases('open'))[1]).toMatchObject({ style: 'year_map' });
+    });
+
+    it('has no picker for a poster with one style', () => {
+        const r = recapCase('full_final');
+        r.poster!.styles = ['sentence'];
+        renderPage({ recap: r });
+        expect(screen.queryByRole('group', { name: 'スタイル' })).toBeNull();
+    });
+
+    it('offers only the served styles, in their order, the shown one selected', () => {
+        const r = recapCase('full_final');
+        r.poster!.styles = ['sentence', 'year_map'];
+        renderPage({ recap: r });
+        const group = screen.getByRole('group', { name: 'スタイル' });
+        expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['ひとこと', '一年の地図']);
+        expect(within(group).getByRole('button', { name: 'ひとこと' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows each style its own controls', async () => {
+        renderPage({ recap: every() });
+        const has = (name: string, role: 'button' | 'switch' = 'button') => screen.queryByRole(role, { name }) !== null;
+        const controls = () => [has('余白'), has('別のひとこと'), has('別の写真'), has('ソフトフォーカス', 'switch'), has('ニックネームを表示', 'switch')];
+        expect(controls()).toEqual([true, true, true, true, true]);
+        await userEvent.click(style('扉ページ'));
+        expect(controls()).toEqual([false, false, true, true, true]);
+        await userEvent.click(style('一年の地図'));
+        expect(controls()).toEqual([false, false, false, false, true]);
+        expect(screen.queryByTestId('poster-status')).toBeNull();
+        await userEvent.click(style('十二か月'));
+        expect(controls()).toEqual([false, false, false, true, true]);
+        expect(screen.queryByTestId('poster-status')).toBeNull();
+    });
+
+    it('the title page picks its photo alone, and the counter counts photos only', async () => {
+        servePicker(every());
+        renderPage({ recap: every() });
+        await userEvent.click(style('扉ページ'));
+        expect(screen.getByTestId('poster-status').textContent).not.toMatch(/ひとこと/);
+        expect(screen.getByTestId('poster-status')).toHaveTextContent('写真 1 / 12');
+        await userEvent.click(screen.getByRole('button', { name: /選ぶ/ }));
+        expect(await screen.findAllByRole('tab')).toHaveLength(1);
+    });
+
+    it('a title page without the sentence style has no photo controls', async () => {
+        const r = every();
+        r.poster!.styles = ['title_page', 'year_map'];
+        r.poster!.sentences = [];
+        renderPage({ recap: r });
+        expect(shown()).toBe('title_page');
+        expect(screen.queryByRole('button', { name: '別の写真' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /選ぶ/ })).toBeNull();
+        expect(screen.queryByTestId('poster-status')).toBeNull();
+    });
+
+    it('says the image holds her photo for every style but the year map', async () => {
+        renderPage({ recap: every() });
+        for (const [name, notice] of [['扉ページ', true], ['一年の地図', false], ['十二か月', true], ['ひとこと', true]] as const) {
+            await userEvent.click(style(name));
+            expect(screen.queryByTestId('poster-original-notice') !== null, name).toBe(notice);
+        }
+    });
+
+    it('a soft twelve months asks one bitmap per photo tile, for the tile box', async () => {
+        renderPage({ recap: every() });
+        await userEvent.click(style('十二か月'));
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        const asked = last(vi.mocked(useSoftFocus).mock.calls)[0];
+        const film = slideOf(every(), 'cover').film;
+        expect(asked).toEqual(film.map((f) => ({ src: f.photo.media_url, box: { w: 93, h: 84 } })));
+    });
+
+    it('hands the soft-focus hook the same request across re-renders (no reload)', async () => {
+        renderPage({ recap: every() });
+        await userEvent.click(style('十二か月'));
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        const before = vi.mocked(useSoftFocus).mock.calls.length;
+        const asked = last(vi.mocked(useSoftFocus).mock.calls)[0];
+        // A re-render that changes nothing the tiles draw (the nickname, the shown style's own toggles).
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        expect(vi.mocked(useSoftFocus).mock.calls.length).toBeGreaterThan(before);
+        expect(vi.mocked(useSoftFocus).mock.calls.slice(before).every(([requests]) => requests === asked)).toBe(true);
+    });
+
+    it('logs soft_failed once per photo, never again for one already failed', async () => {
+        const film = slideOf(every(), 'cover').film.map((f) => f.photo.media_url);
+        let failed = [film[0]];
+        softOn = () => ({ status: 'failed', urlOf: () => null, failed });
+        renderPage({ recap: every() });
+        await userEvent.click(style('十二か月'));
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        expect(phases('soft_failed')).toHaveLength(1);
+        failed = [film[0], film[1]];
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        expect(phases('soft_failed')).toHaveLength(2);
+        failed = [film[1]];
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        expect(phases('soft_failed')).toHaveLength(2);
+    });
+
+    it('keeps the "cannot be softened" live region mounted and empty until it has something to say', async () => {
+        softOn = (requests) => ({ status: 'failed', urlOf: () => null, failed: requests.map((r) => r.src) });
+        renderPage({ recap: every() });
+        const region = screen.getByTestId('poster-soft-unavailable');
+        expect(region).toHaveAttribute('role', 'status');
+        expect(region).toHaveTextContent('');
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        expect(screen.getByTestId('poster-soft-unavailable')).toBe(region);
+        expect(region).toHaveTextContent('この写真はやわらかくできないため、そのまま表示しています');
+    });
+
+    it('draws the group\'s tagline in the sentence style: a non-slope group walked together', () => {
+        renderPage({ recap: every(), service: 'yodel' });
+        expect(shown()).toBe('sentence');
+        expect(within(screen.getAllByTestId('poster-view')[0]).getByText('一緒に歩いた一年')).toBeInTheDocument();
+    });
+
+    it.each([['ひとこと', 'sentence'], ['扉ページ', 'title_page'], ['一年の地図', 'year_map'], ['十二か月', 'twelve_months']] as const)(
+        'saves the %s style at 1080 wide (1350 tall), the style in the log',
+        async (name, key) => {
+            renderPage({ recap: every() });
+            await userEvent.click(style(name));
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(savePng).toHaveBeenCalled());
+            const [node, opts] = last(vi.mocked(renderToCanvas).mock.calls);
+            expect((node as HTMLElement).getAttribute('data-style')).toBe(key);
+            expect(opts).toMatchObject({ width: 1080, requireImages: key !== 'year_map' });
+            expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: key });
+        },
+    );
+
+    it('a year-map-only poster logs no sentence layout', () => {
+        const r = recapCase('full_final');
+        r.poster = { ...r.poster!, styles: ['year_map'], sentences: [], photos: [] };
+        renderPage({ recap: r });
+        expect(phases('layout')).toHaveLength(0);
+        expect(phases('paper_unfit')).toHaveLength(0);
+        expect(phases('text_unfit')).toHaveLength(0);
+    });
+
+    it('a year-map-only poster draws and saves with no photo at all', async () => {
+        const r = recapCase('full_final');
+        r.poster = { ...r.poster!, styles: ['year_map'], sentences: [], photos: [] };
+        renderPage({ recap: r });
+        expect(shown()).toBe('year_map');
+        expect(screen.queryByTestId('poster-original-notice')).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(savePng).toHaveBeenCalled());
+        expect(phases('save_failed')).toHaveLength(0);
     });
 });
