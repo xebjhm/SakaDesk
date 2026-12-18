@@ -177,6 +177,17 @@ describe('PosterView', () => {
         }
     });
 
+    it('keeps the foot\'s first line on one line, ending in an ellipsis, however long the nickname', () => {
+        for (const layout of ['full', 'paper'] as const) {
+            const { unmount } = render(<PosterView {...props('text-longest-nickname', layout)} />);
+            const line = screen.getByTestId('poster-foot').querySelector('p')!;
+            // One line whatever its length: the foot's height, which the fits assume, holds.
+            expect(line).toHaveClass('truncate');
+            expect(line.textContent).toContain('ゆき'.repeat(10));
+            unmount();
+        }
+    });
+
     it('draws the columns and rows the fits carry', () => {
         const paper = props('nickname-hidden', 'paper');
         render(<PosterView {...paper} />);

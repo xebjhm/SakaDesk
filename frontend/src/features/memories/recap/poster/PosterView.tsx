@@ -8,7 +8,8 @@
  * Full-bleed: the photo fills the poster, a navy scrim on the text's side (or at the foot for
  * rows) and her words over it. Paper: the photo in a box with a print shadow, her words in ink
  * beside it. Both end in the same foot: the year and the group (and "with <nickname>" when shown;
- * never for the fallback word a fan without a nickname is drawn with),
+ * never for the fallback word a fan without a nickname is drawn with) on one line that ends in an
+ * ellipsis when it is too long, so the foot's height never grows,
  * her name with the date (or, for her phrase, how often she said it), the 53 weekly bars, and the
  * Japanese tagline with the product name.
  *
@@ -177,7 +178,8 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             )}
 
             <div data-testid="poster-foot" className={cn('absolute bottom-[18px] left-[26px] right-[26px]', full ? 'text-recap-on-dark' : 'text-primary')}>
-                <p className={cn('font-sans text-stage-11 font-semibold tracking-recap-poster-foot', !full && 'text-accent-strong')}>
+                {/* One line, an ellipsis past the margin: the foot's height, which the fits assume, holds for any nickname. */}
+                <p className={cn('truncate font-sans text-stage-11 font-semibold tracking-recap-poster-foot', !full && 'text-accent-strong')}>
                     {yearLine}
                     {withNickname && <>{' '}{withNickname}</>}
                 </p>

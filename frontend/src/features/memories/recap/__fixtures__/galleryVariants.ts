@@ -950,6 +950,9 @@ const POSTER_TEXTS = {
     rows15: '%%%へ、ことしいちばんうれしかったのは、あの日のおてがみをよんだときでした、ありがとう',
 } as const;
 
+/** A long nickname: 20 full-width characters (invented). */
+const POSTER_LONG_NICKNAME = 'ゆき'.repeat(10);
+
 /** 53 weeks: quiet ones, a few empty, a busy spring and one clear maximum (week 31). */
 const POSTER_WEEKLY: readonly number[] = [
     3, 5, 0, 4, 6, 8, 7, 0, 5, 9, 12, 14, 11, 10, 13, 9, 8, 0, 6, 7, 9, 11, 10, 12, 15, 14, 13, 16, 18, 17, 21,
@@ -984,8 +987,8 @@ const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w
 /**
  * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
  * is (left, right, centre, filling the picture, none, too wide for a side: rows, long rows at 17 and
- * 15 px), the text's length (short, long, the longest the poster takes, two the paper layout
- * cannot hold and one with no break point), her phrase, a photo of unknown size, the blurred share
+ * 15 px), the text's length (short, long, the longest the poster takes, alone and with a long
+ * nickname, two the paper layout cannot hold and one with no break point), her phrase, a photo of unknown size, the blurred share
  * version and the hidden nickname. A fresh copy on every call.
  */
 export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
@@ -1003,6 +1006,9 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'text-long': () => posterVariant(faceLeft(6), { text: POSTER_TEXTS.long }),
     // The longest text the poster takes (120 characters): it must stay whole in both layouts.
     'text-longest': () => posterVariant(faceLeft(15), { text: POSTER_TEXTS.longest }),
+    // The longest text with a long nickname in the foot: the nickname has no maximum length in the
+    // settings, so 20 full-width characters (invented) stand for a long one.
+    'text-longest-nickname': () => posterVariant(faceLeft(19), { text: POSTER_TEXTS.longest, nickname: POSTER_LONG_NICKNAME }),
     // More than the paper layout holds (drawn full-bleed whatever is asked): 120 characters ending in one run of
     // marks, on a photo whose face is high enough for the rows to clear it, and thirty prolonged sound marks in a row.
     'text-run': () => posterVariant(posterPhoto(16, 2000, 1000, { x: 0.1, y: 0.05, w: 0.1, h: 0.15 }), { text: POSTER_TEXTS.run }),
