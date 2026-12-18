@@ -371,7 +371,7 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
     // CSP dependency: html-to-image must always get a non-empty `fontEmbedCSS` (EXPORT_FIT_CSS at the
     // least). Without it the library adds a <base> (refused by `base-uri 'none'`) and fetches
     // stylesheets through `connect-src`.
-    // Loaded at export time: the library is only needed when the user saves a poster or a share image.
+    // Loaded at export time: the library is only needed when the user saves a poster.
     const { toCanvas } = await import('html-to-image');
     const canvas = await toCanvas(node, {
         pixelRatio: 1,

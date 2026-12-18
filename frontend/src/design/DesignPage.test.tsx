@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 vi.mock('../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -46,12 +48,24 @@ describe('DesignPage', () => {
             'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
             'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-mid', 'bg-recap-on-dark', 'bg-recap-ink-faint', 'bg-recap-ink-mid', 'bg-recap-ink',
             'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
-            'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+            'bg-recap-scrim-corner', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
             'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card',
             'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
         ]) {
             expect(preview.querySelector(`.${cls}`), cls).not.toBeNull();
         }
+    });
+
+    it('previews no stage scrim the Tailwind config does not define', () => {
+        const config = readFileSync(path.resolve(__dirname, '../../tailwind.config.js'), 'utf-8');
+        render(<DesignPage />);
+        const preview = screen.getByTestId('recap-stage-preview');
+        const scrims = new Set<string>();
+        for (const el of preview.querySelectorAll('[class*="bg-recap-scrim-"]')) {
+            for (const cls of el.classList) if (cls.startsWith('bg-recap-scrim-')) scrims.add(cls);
+        }
+        expect([...scrims].sort()).toEqual(['bg-recap-scrim-corner', 'bg-recap-scrim-top']);
+        for (const cls of scrims) expect(config, cls).toContain(`'${cls.slice(3)}':`);
     });
 
     it('shows the calendar weekend and holiday swatches and no Sunday decor swatch', () => {
