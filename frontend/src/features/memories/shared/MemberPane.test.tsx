@@ -41,8 +41,30 @@ describe('MemberPane', () => {
         expect(line.parentElement).toHaveClass('flex-col', 'min-w-0', 'flex-1');
         expect(name).toHaveClass('min-w-0', 'truncate');
         expect(name).toHaveAttribute('title', '高井 俐香');
-        expect(trailing).toHaveClass('min-w-0', 'truncate');
+        // The detail line is the point of the row: it wraps, never ends in an ellipsis.
+        expect(trailing).toHaveClass('min-w-0', 'break-words', 'break-keep');
+        expect(trailing).not.toHaveClass('truncate');
         expect(trailing).toHaveAttribute('title', '1 hour 1 min');
+    });
+
+    it('wraps a long detail line (and the all row\'s total) instead of cutting it, in both variants', () => {
+        for (const variant of ['stack', 'rail'] as const) {
+            const { unmount } = render(
+                <MemberPane
+                    variant={variant}
+                    items={[{ key: 'a', name: '空野 ひかり', trailing: 'ボイス合計 2時間 30分' }]}
+                    selectedKey={null}
+                    onSelect={() => {}}
+                    allLabel="全員"
+                    allTrailing="ボイス合計 10時間"
+                />,
+            );
+            for (const el of [screen.getByTestId('member-pane-trailing'), screen.getByTestId('member-pane-all-trailing')]) {
+                expect(el).not.toHaveClass('truncate');
+                expect(el).toHaveClass('break-words');
+            }
+            unmount();
+        }
     });
 
     it('stacks the all row the same way, so 「全員」 never truncates beside its total (N2)', () => {

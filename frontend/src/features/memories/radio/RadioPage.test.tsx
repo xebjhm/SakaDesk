@@ -91,7 +91,7 @@ describe('RadioPage', () => {
 
     it('wears the night header over its own page', async () => {
         renderPage();
-        expect(await screen.findByTestId('memories-page-header')).toHaveClass('bg-memories-night');
+        expect(await screen.findByTestId('memories-page-header')).toHaveClass('bg-memories-night-top');
         expect(screen.getByTestId('memories-page-radio')).toHaveAttribute('data-memories-paper');
     });
 });

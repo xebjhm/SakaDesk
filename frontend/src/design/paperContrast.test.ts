@@ -47,6 +47,18 @@ describe('memories paper contrast', () => {
         expect(contrastRatio(color.text.secondary, ground)!).toBeGreaterThanOrEqual(4.5);
     });
 
+    it('the radio header\'s night band (the night\'s top colour) carries the night ink at AA', () => {
+        expect(contrastRatio(memories.nightInk, memories.nightTop)!).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('the night Back: its light icon on the translucent control over the band is at least 4.5:1, at rest and on hover', () => {
+        const alpha = (rgba: string) => Number(/,\s*([\d.]+)\)$/.exec(rgba)![1]);
+        const rest = mix('#ffffff', alpha(color.viewer.control), memories.nightTop);
+        const hover = mix('#ffffff', alpha(color.viewer.controlHover), memories.nightTop);
+        expect(contrastRatio(memories.nightInk, rest)!).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(memories.nightInk, hover)!).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('the night ink on the night ground (its lightest stop, the bottom) is at least 4.5:1', () => {
         // The night gradient's lightest point is its last stop: the lavender at 12% over the brand ink.
         const lightest = mix(aurora.stops[1], 0.12, brandInk[900]);

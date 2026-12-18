@@ -47,7 +47,7 @@ import { POSTER } from './poster/fitPoster';
 import { useSoftFocus } from './poster/useSoftFocus';
 import { useMeasure } from './poster/useMeasure';
 import { RecapPlayer } from './RecapPlayer';
-import { Failed } from './RecapEntry';
+import { EntryPage, Failed } from './RecapEntry';
 import { RecapPreparing } from './RecapPreparing';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
@@ -221,19 +221,25 @@ const GalleryPlayer: React.FC<{ recap: RecapPayload; index: number; registry: Sl
 
 /**
  * The recap's member wait held at a stage (`?view=design&recapEntry=<stage>`), for the shoot script;
- * `failed` draws the member load's timeout card (Retry and Back) that can follow the wait.
- * `h-full`: the atmosphere's content box is not a flex row, and the wait centres in the full pane as
+ * `failed` draws the member load's timeout card (Retry) that can follow the wait. Both sit on the
+ * entry's paper page (`EntryPage`) with Back to the list in its header, as in the app.
+ * `h-full`: the atmosphere's content box is not a flex row, and the page fills the full pane as
  * it does in the app's content sheet.
  */
-export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) => (
-    <Atmosphere className="flex h-screen w-screen">
-        <div data-testid="recap-gallery-entry" data-ready="true" className="flex h-full flex-1">
-            {stage === 'failed'
-                ? <Failed failure="timeout" onRetry={() => {}} onBack={() => {}} />
-                : <RecapPreparing stage={stage} onCancel={() => {}} />}
-        </div>
-    </Atmosphere>
-);
+export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) => {
+    const { t } = useTranslation();
+    return (
+        <Atmosphere className="flex h-screen w-screen">
+            <div data-testid="recap-gallery-entry" data-ready="true" className="flex h-full flex-1">
+                <EntryPage service="hinatazaka46" onBack={() => {}} backLabel={t('recap.poster.backToList')}>
+                    {stage === 'failed'
+                        ? <Failed failure="timeout" onRetry={() => {}} />
+                        : <RecapPreparing stage={stage} onCancel={() => {}} />}
+                </EntryPage>
+            </div>
+        </Atmosphere>
+    );
+};
 
 const OPENING_SHOT: Record<OpeningShotKey, React.FC<SlideProps<RecapOverview>>> = {
     o1_stars: OpeningStars,

@@ -200,9 +200,16 @@ New strings (five locales, zh-TW reference): the page subtitles; "together for
   `h2`. Today's ring is the accent's strong step, and `aria-current="date"` is set once. On a day
   with messages but no photo the dots are neutral ink.
 - **The album** keeps each month band's tint from its cover photo.
-- **The radio** is a paper page whose header wears the night palette, over the station's own
-  night surface.
+- **The radio** is a paper page whose header band is the night's top colour, so it runs straight
+  into the station's own night surface; Back there is a translucent night control with a light
+  icon.
+- **The day page** says the date once: the header's title, with the weekday, the holiday and the
+  count as its subtitle; the day view draws no date line of its own there.
 - **Her 24 hours, Then and now and the names list** are memoir tabs, not pages, so they have no
   header of their own. Favourites, the radio, On This Day, the day page, the parked gacha and the
   recap's member list each have the `PageHeader` on the `PaperGround`; the recap's member list
-  puts its year chevrons in the header's right slot.
+  puts its year chevrons in the header's right slot and the partial-year line in its subtitle. A
+  member's wait, failed load and quiet card, and the wait for "My year", stay on that same page
+  (Back to the list in the header). Only the recap's opening, player and poster pages are
+  full-screen.
+- **Member panes** wrap a long detail line under a name instead of cutting it.

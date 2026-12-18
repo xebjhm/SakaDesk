@@ -153,18 +153,18 @@ describe('RecapEntry', () => {
     it('the quiet card\'s Back puts focus on that member\'s row', async () => {
         serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
         const row = await screen.findByRole('button', { name: NAME_A });
         await waitFor(() => expect(document.activeElement).toBe(row));
     });
 
-    it('a member load that timed out offers Back too, which returns focus to her row', async () => {
+    it('a member load that timed out keeps Back in the page header, which returns focus to her row', async () => {
         serve();
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
         expect(await screen.findByRole('alert')).toHaveAttribute('data-kind', 'timeout');
         expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
         const row = await screen.findByRole('button', { name: NAME_A });
         await waitFor(() => expect(document.activeElement).toBe(row));
     });
@@ -174,7 +174,7 @@ describe('RecapEntry', () => {
         let answer: (r: PollResult<RecapOverview>) => void = () => {};
         vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
         expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
         await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
         const row = await screen.findByRole('button', { name: NAME_A });
@@ -191,12 +191,48 @@ describe('RecapEntry', () => {
                 <RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />
             </>,
         );
-        await userEvent.click(await screen.findByRole('button', { name: '戻る' }));
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
         const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
         elsewhere.focus();
         await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
         await screen.findByRole('button', { name: NAME_A });
         expect(document.activeElement).toBe(elsewhere);
+    });
+
+    describe('a member\'s wait, failure and quiet card sit on the list\'s paper page', () => {
+        const onePage = () => {
+            const header = screen.getByTestId('memories-page-header');
+            expect(screen.getByTestId('recap-entry')).toHaveAttribute('data-memories-paper');
+            expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+            expect(header).toContainElement(screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') }));
+            expect(header).toContainElement(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        };
+
+        it('the wait', async () => {
+            serve();
+            vi.mocked(fetchMemberRecap).mockImplementationOnce(() => new Promise(() => {}));
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            await screen.findByTestId('memories-page-header');
+            onePage();
+        });
+
+        it('the failure', async () => {
+            serve();
+            vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            await screen.findByRole('alert');
+            onePage();
+            // Back lives in the header only: the card offers Retry, not a second Back.
+            expect(screen.queryByRole('button', { name: i18n.t('recap.entry.back') })).toBeNull();
+        });
+
+        it('the quiet card', async () => {
+            serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            await screen.findByText('来年のあなたへ');
+            onePage();
+            expect(screen.queryByRole('button', { name: i18n.t('recap.entry.back') })).toBeNull();
+        });
     });
 
     it('the failed card of a member load takes focus on Retry when focus had fallen to the page', async () => {
@@ -282,7 +318,7 @@ describe('RecapEntry', () => {
         expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty', count: 0 })]);
-        await userEvent.click(screen.getByRole('button', { name: '戻る' }));
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
@@ -1009,6 +1045,21 @@ describe('the personal poster opened from the home', () => {
         expect(screen.queryByRole('button', { name: i18n.t('memories.common.back') })).toBeNull();
     });
 
+    it('while the poster is being opened the loading state shows, never the member list', async () => {
+        let answer: (r: PollResult<RecapPersonal>) => void = () => {};
+        vi.mocked(fetchPersonal).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        serveTwo();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+        await waitFor(() => expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'members', outcome: 'ok' })]));
+        expect(screen.getByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+        await act(async () => { answer({ status: 'ok', data: PERSONAL_VARIANTS['two-four']() }); });
+        expect(await screen.findByTestId('personal-page')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+    });
+
     it('not offered: the list shows, the opening never plays, and the dropped intent is logged once', async () => {
         serveTwo();
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
@@ -1030,6 +1081,16 @@ describe('the personal poster opened from the home', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
         await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason }));
         expect(screen.queryByTestId('personal-page')).toBeNull();
+    });
+
+    it('an answer for another year logs year_mismatch, never ok, and offers nothing', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'ok', data: { ...PERSONAL_VARIANTS['two-four'](), year: 2025 } });
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'personal', outcome: 'year_mismatch' }));
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'ok' }));
+        await screen.findByRole('button', { name: NAME_A });
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
     });
 
     it('a visit not from the home logs no skip when the poster is not offered', async () => {

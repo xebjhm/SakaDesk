@@ -1025,6 +1025,7 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
 | `bg-memories-rarity-r` | `--ds-mem-rarity-r` | Gacha R rarity: a warm rose gold, its hue well away from the magenta oshi pink. |
 | `bg-memories-rarity-sr` | `--ds-mem-rarity-sr` | Gacha SR rarity: the foil's gold, a gold sheen through the aurora peach stop (not the star yellow). |
 | `bg-memories-night` / `text-memories-night-ink` | `--ds-mem-night` / `--ds-mem-night-ink` | The voice radio's night surface (deep navy into the brand ink, lit by the aurora lavender) and the text on it (the aurora sky stop). |
+| `bg-memories-night-top` | `--ds-mem-night-top` | The night's top colour as a flat band: the radio page's header, which so ends in the colour the station's night begins with (13.3 : 1 for the night ink). |
 | `bg-memories-onair` | `--ds-mem-onair` | The radio's ON AIR lamp: a warm red-orange, apart from danger red. Non-text only (a lamp dot on the night surface); there is no text utility. |
 | `bg-memories-sky` | `--ds-mem-sky` | 彼女の24時間's vertical sky: dawn, day, dusk, night. |
 | `bg-memories-note` | `--ds-mem-note` | A 時光膠囊 sticky note: a warm paper yellow, apart from the favourite star. |
@@ -1054,16 +1055,17 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   elements: the colour ribbon's segments take the `/album/colors` values as their background,
   and each month band (`album/MonthSection.tsx`) is tinted from its own `cover_color` as
   `color-mix(in srgb, <colour> 18%, transparent)` (spec 8: the band tint comes from the cover
-  photo). A `null` colour falls back to the neutral `bg-sunken` (band and segment alike).
-- **The album** (`features/memories/album/`): month bands each hold a polaroid cover
-  (`bg-memories-paper`, `shadow-memories-polaroid`, her nearby words in `font-display
-  text-small` on one line, else the month label) and a square grid; photos are aged with
+  photo). A `null` colour falls back to the neutral `bg-sunken` segment in the ribbon and, for a
+  band, to no fill: a hairline paper band (`border-memories-paper`) on the page's paper.
+- **The album** (`features/memories/album/`): month bands each open with the month's
+  `MonthHeading` (the band's `h2`: the month as a serif `Figure` and its count) and hold a polaroid
+  cover (`bg-memories-paper`, `shadow-memories-polaroid`, her nearby words in `font-display
+  text-small` on one line, no caption without words) and a square grid; photos are aged with
   `sepiaClass` by year. A ★ photo wears the yellow `text-semantic-star` and, except under the
   ★ filter (where every photo is one), spans 2×2 with a `bg-memories-washi` strip; a burst of
   three or more is one stacked still with 「{{count}} 枚」 (the star on the stack and beside the
   frame when it holds a ★) that opens the sequence (`Modal`) with each caption beside its frame.
-  The month label is shown once: the band heading when the polaroid carries her words, else the
-  polaroid's caption. A tile's hover / focus caption is a frosted card (`bg-frost
+  The month is said once, always by the band's heading. A tile's hover / focus caption is a frosted card (`bg-frost
   backdrop-blur-frost`). Stills come from the thumbnail route (`thumbnailUrl`, full file on
   error); a video still mounts its player only while in view. The filters are `Pill`s, the ★
   one `tone="star"`. The ribbon on the right is a scrubber (click, drag, ↑ / ↓ / Home / End, one
@@ -1075,18 +1077,27 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `override`) sits in a menu button (`role="button"`, `aria-haspopup="menu"`, named by the month;
   the `figure` carries no ARIA) whose click or menu keys offer 「表紙を自動にもどす」. A failure
   shows the dark inline toast (`bg-toast text-viewer`, `role="status"`) over the pane.
-- **The calendar album** (`features/memories/calendar/`): the date-search calendar's grid and
-  picker (`core/calendar/monthGrid.ts`, `MonthYearPicker`, shared with `CalendarModal`) filling
-  the pane: a weekday header in the calendar tones, then 6 × 7 `rounded-md` cells in `grid-rows-6`
-  (no page scroll at the smallest window). A day with messages is a `bg-card shadow-card` button
-  under its best photo (thumbnail route at the measured cell size; a video-only day shows the
-  clip's first frame with a small play mark) with the date (calendar tone) and the holiday name
-  (`lang="ja"`, truncated) on `bg-frost` chips, and at most five `bg-card ring-strong` member dots;
-  the people count is never printed, only in the accessible name. Days without messages are inert
-  `bg-sunken` cells, neighbouring months' days are faded (`opacity-60`). ‹ / › step to the older /
-  newer month (the month on screen stays, dimmed and `aria-busy`, while the next one loads);
-  the member filter is a `Select`. The toolbar, weekday header and picker host are the shared
-  `core/calendar` pieces (`MonthNav.tsx`, `useMonthPickerView`), the same as `CalendarModal`.
+- **The calendar album** (`features/memories/calendar/`), on the Memories paper: the page header
+  says 「打開任何一天」 and holds the member filter (a `Select`) at its right. Above the grid the
+  month row: the month title is a button (`aria-expanded`, the shared `MonthTitleButton` with a
+  `MonthHeading` inside) within the month's `h2`, ‹ / › beside it step to the older / newer month
+  (the month on screen stays, dimmed and `aria-busy`, while the next one loads), and at its right a
+  quiet line counts the days with photos this month (with today's date when today is in it). Then the date-search calendar's grid
+  (`core/calendar/monthGrid.ts`, `MonthYearPicker`, shared with `CalendarModal`) fills the pane: a
+  weekday header in the calendar tones, then 6 × 7 `rounded-md` cells in `grid-rows-6` (no page
+  scroll at the smallest window). Every day of the month shows its numeral in the serif (holidays,
+  Sundays and Saturdays in the calendar tones). A day with its best photo is a `bg-card shadow-card` button under the photo
+  (thumbnail route at the measured cell size; a video-only day shows the clip's first frame with a
+  small play mark), the numeral on a `bg-card` chip and the holiday name (`lang="ja"`, truncated)
+  on a `bg-frost` chip, with at most five white member dots (`bg-card ring-1 ring-strong`). A day
+  with messages but no photo is a paper cell button (`bg-memories-paper`, a hairline
+  `border-memories-paper`) whose dots are neutral ink (`text-muted` as a filled `currentColor`
+  border). The people count is never printed, only in the button's accessible name. A day without
+  messages is an inert paper cell with its numeral. Days of the neighbouring months are not drawn:
+  an empty cell, `aria-hidden`, keeps the grid's shape. Today wears a `ring-2 ring-accent-strong`
+  and `aria-current="date"` once (on its button, or on the cell of a day that does not open). The
+  toolbar, weekday header and picker host are the shared `core/calendar` pieces (`MonthNav.tsx`,
+  `useMonthPickerView`), the same as `CalendarModal`.
 - **The favorites board** (`features/memories/favorites/`): a `bg-memories-cork` board scrolling
   inside the pane. Text favourites are `bg-memories-paper` notes (her words clamped to six
   lines), photos and videos are paper prints with her words as the caption, voices are paper
@@ -1098,7 +1109,10 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   focused message larger on paper with the yellow `text-semantic-star` when it is a favourite,
   its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. Long boards
   mount only the chunks near the viewport.
-- **The voice radio** (`features/memories/radio/`): the station is a `bg-memories-night`
+- **The voice radio** (`features/memories/radio/`): a paper page whose header is the night band
+  (`PageHeader tone="night"`: `bg-memories-night-top`, the colour the station's night begins with,
+  so header and station read as one night ground; Back is a night control, see "Memories paper").
+  The member pane is on the paper; the station is a `bg-memories-night`
   surface in `text-memories-night-ink` at any hour (the station's brand moment, not a clock).
   The ON AIR lamp is a `bg-memories-onair` dot lit only while sound plays (off: a dimmed
   `bg-current` dot) beside the serif station title. Program cards, the now-playing card and the
@@ -1128,9 +1142,10 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   (`lang="ja"`, an `h3` under her name, Japanese in every language) and a localised subtitle.
   Every card has a condition line for its silhouette. An earned card is a
   `bg-memories-paper` print with `shadow-memories-polaroid`: her photo or her words (four lines),
-  the date and the serif title. An unearned card is a `border-2 border-dashed
-  border-memories-silhouette` outline with the condition and, when there is progress, a thin
-  `bg-sunken` bar filled with the neutral `bg-skeleton` (never danger, never a digit). A foil
+  the date and the serif title. An unearned card is a locked `PaperTile` (a dashed
+  `border-memories-silhouette` edge, transparent, the card radius) with the condition, for an
+  anniversary a quiet days-to-go line (never 0) and, when there is progress, a thin `bg-sunken` bar
+  filled with the neutral `bg-skeleton` (never danger; the bar itself carries no digit). A foil
   card (earned only) has a still `bg-memories-foil` sheen under its face and one `animate-shimmer`
   sweep over it (`motion-reduce:hidden`: under reduced motion only the still sheen stays). The
   graduation card's memorial foil never sweeps. The あなた shelf shows an envelope and the fan's
@@ -1229,8 +1244,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `border-dashed border-strong` outline with 「這個時段沒有訊息」 in `text-caption text-muted` when
   tall enough. An older year's stills wear `sepiaClass`; with several people each card shows her
   small avatar. The columns keep their width and the day view's scroller scrolls sideways.
-- **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from a header
-  chip, neither tab pill selected). A serif title with her name `lang="ja"`, a `text-secondary`
+- **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from the link in
+  the memoir hero's facts line, neither text tab pressed). A serif title with her name `lang="ja"`, a `text-secondary`
   subtitle, and a narrow `bg-memories-sky` day line (morning at the top, night at the bottom, no
   text on it) beside `bg-card shadow-card` slots: the JST time in serif `tabular-nums`, the year in
   `text-caption text-muted` (both metadata) and her words, still or voice. 🎲 is a secondary
@@ -1248,12 +1263,19 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   (`memoriesGroupVars`), so it follows the group scope. The radio's night tone
   (`tone="night"`: `bg-memories-night`, `text-memories-night-ink`) has no wash.
 - **Header**: `PageHeader` is about 96 px tall: a round hairline Back (`IconButton` secondary,
-  circle, left out on the home), the letter-spaced eyebrow "{group} ・ MEMORIES"
+  circle, left out on the home; named by `backLabel` when it leads to a list rather than out of the
+  page), the letter-spaced eyebrow "{group} ・ MEMORIES"
   (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
   `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the serif title (`font-display text-memories-page-title`; `titleSize="home"` draws the home's `text-memories-home-title`) which is the
   page's only `h1` and carries `tabIndex={-1}` so a route change can focus it, a quiet subtitle
-  beside it, a right slot and children under the title row. The eyebrow stays at the left edge,
-  where the wash is transparent.
+  beside it (cut to one line, or with `wrapSubtitle` moved under the title when the row is too
+  narrow), a right slot and children under the title row. Back and the right slot sit in boxes as
+  tall as the eyebrow and the title (`h-16`, at the top), so a wrapped subtitle or a line under the
+  title never moves them off the title row. The eyebrow stays at the left edge, where the wash is
+  transparent. On the night tone the band is `bg-memories-night-top` and Back is a night control:
+  the translucent `bg-viewer-control` (the station's control fill) with a `text-memories-night-ink`
+  icon (7.0 : 1 at rest, 4.95 : 1 on hover, pinned in `paperContrast.test.ts`), the shared focus
+  ring and, since its fill is its only edge, the High Contrast hairline (`data-tonal-button`).
 - **Type** (fixed px; the interface zoom scales them; `tokens/memories.ts` `type`):
 
   | Utility | Size / leading | Use |
@@ -1291,6 +1313,9 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with an
   accent bar; from `lg` the count at the right edge of the name line, below `lg` under the name as a
   second quiet line, so a name is never cut for a number; the oshi heart keeps its semantic pink).
+  In both the rail and the default stacked pane the detail under a name wraps onto another line
+  when it is too long, never cut with an ellipsis, and only at its spaces (`break-keep`), so
+  「ボイス合計 / 2時間30分」 keeps its figure whole.
 - **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
   numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
   `TextTabs` underline, the selected rail bar, a progress fill (the memoir hero's binder bar) and the
@@ -1309,18 +1334,25 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
   compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
   the timeline keeps room above its month rail; the rail's counts move under the names.
-- **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`:
+- **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`, except the
+  recap's opening, its player and its poster pages, which are full-screen pieces of their own:
   - the home (`titleSize="home"`, no Back);
   - the memoir and the album (with `MemberPane variant="rail"`);
   - the calendar;
   - the favorites (the board keeps its cork, `bg-memories-cork`, inside the paper);
-  - the radio: a paper page whose header takes `tone="night"`, over the station's own night
-    surface (the night ink is 7.25 : 1 at the night ground's lightest stop);
+  - the radio: a paper page whose header takes `tone="night"` (the night's top colour, where the
+    station's night begins; the night ink is 13.3 : 1 there and 7.25 : 1 at the station's lightest
+    stop);
   - On This Day (its date steps and date picker in the header's right slot);
-  - the day page;
+  - the day page: the date is said once, the header's title, with the weekday, the holiday and
+    the count of messages shown as its subtitle; the day view under it draws no date line of its
+    own there (elsewhere it keeps it);
   - the parked gacha;
-  - the recap's member list (the year chevrons in the right slot, the partial-year line under the
-    title; the player and the poster pages keep their own grounds).
+  - the recap's member list (the year chevrons in the right slot, the space of a hidden chevron
+    kept so the year never jumps; the partial-year line as the subtitle, under the title when the
+    row is narrow), and on the same page a member's wait, failed load and quiet card (Back to the
+    list in the header) and the wait for the home's "My year" (the loading state, never a flash of
+    the list).
 
   Her 24 hours, Then and now and the names list are memoir tabs, not pages: they have no header of
   their own. The favorites and the radio keep the default member pane; only the memoir and the

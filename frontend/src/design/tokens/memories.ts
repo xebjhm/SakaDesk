@@ -54,6 +54,11 @@ export const memories = {
     },
     /** The radio's night surface (spec 11): deep navy down into the brand ink, lit by the aurora lavender. */
     night: `linear-gradient(180deg, ${MIDNIGHT} 0%, ${brandInk[900]} 65%, color-mix(in srgb, ${lavender} 12%, ${brandInk[900]}) 100%)`,
+    /**
+     * The night's top colour as a flat band: the radio page's header, so the band ends in the colour
+     * the station's night begins with (one continuous night ground).
+     */
+    nightTop: MIDNIGHT,
     /** Text on the night surface: the aurora sky stop. */
     nightInk: sky,
     /**

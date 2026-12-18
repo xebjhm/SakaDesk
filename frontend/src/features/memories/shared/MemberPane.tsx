@@ -59,7 +59,7 @@ export const MEMBER_PANE_WIDTH = 'w-[clamp(12.5rem,24%,15rem)]';
 
 /** A trailing detail worth drawing: never a bare 0 (spec 1.1: no call-out of an absence). */
 const shown = (trailing: React.ReactNode) => trailing !== undefined && trailing !== null && trailing !== 0;
-/** A text or number trailing detail as a tooltip (the full value when it truncates). */
+/** A text or number trailing detail as a tooltip (its full value, also when read on hover). */
 const plain = (trailing: React.ReactNode) =>
     typeof trailing === 'string' || typeof trailing === 'number' ? String(trailing) : undefined;
 
@@ -74,7 +74,9 @@ const ROW = cn(
 const TEXT = 'flex min-w-0 flex-1 flex-col';
 const NAME_LINE = 'flex min-w-0 items-center gap-1';
 const NAME = 'min-w-0 truncate';
-const TRAILING = 'min-w-0 truncate text-small tabular-nums text-muted';
+// The detail is the point of its line (「ボイス合計 2時間30分」): it wraps onto a second line, never an
+// ellipsis, and only at its spaces (keep-all), so 「2時間30分」 stays whole; a word too long for the pane still breaks.
+const TRAILING = 'min-w-0 break-keep break-words text-small tabular-nums text-muted';
 // Group colour only on the selected row (identity / current state).
 const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-accent-subtle';
 // Rail variant: the selected row is a white tile with an accent bar (state). From lg the count sits
@@ -82,7 +84,7 @@ const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-acc
 // quiet line, as in the stack, so a name is never cut to make room for a number.
 const RAIL_SELECTED = 'relative bg-card font-semibold text-primary hover:bg-card';
 const RAIL_TEXT = 'flex min-w-0 flex-1 flex-col lg:flex-row lg:items-center lg:gap-1';
-const RAIL_TRAILING = 'min-w-0 truncate text-small tabular-nums text-secondary lg:ml-auto lg:shrink-0';
+const RAIL_TRAILING = 'min-w-0 break-keep break-words text-small tabular-nums text-secondary lg:ml-auto lg:shrink-0';
 const RAIL_BAR = 'absolute inset-y-2 left-0 w-1 rounded-pill bg-accent';
 
 /** Skeleton rows drawn while the member list loads. */
@@ -112,7 +114,8 @@ const LoadingRows: React.FC = () => {
  * The Memories left list (album, favorites, memoir, radio): an optional all row, then one
  * row per person with her avatar, name (`lang="ja"`), an oshi heart in the semantic oshi tone
  * (never the group accent) and a trailing detail (never a 0) on its own line below the name, so a
- * long detail (「1 小時 1 分」) never takes the name's width. Scrolls inside itself.
+ * long detail (「1 小時 1 分」) never takes the name's width; a detail too long for the pane wraps
+ * onto another line instead of being cut. Scrolls inside itself.
  * While the list loads (`status` `loading`) the all row stays and six skeleton rows follow from
  * the reveal delay (`role="status"`, `loading.label`); a failed load shows an inline
  * `StatusBlock` below the all row: `memories.common.membersError` (error) or the Memories

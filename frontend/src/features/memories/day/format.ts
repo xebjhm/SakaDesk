@@ -15,6 +15,13 @@ export function formatDayHeading(day: string, lang: string): string {
     }).format(date);
 }
 
+/** A day's weekday alone in the UI language ("土曜日" / "Saturday"), or the raw string. */
+export function formatWeekday(day: string, lang: string): string {
+    const date = utcDay(day);
+    if (!date) return day;
+    return dateTimeFormat(lang, { weekday: 'long', timeZone: 'UTC' }).format(date);
+}
+
 /** An `MM-DD` month-day in the UI language ("9月14日" / "September 14"). */
 export function formatMonthDayLabel(monthDay: string, lang: string): string {
     const date = utcDay(`2000-${monthDay}`);
