@@ -6,16 +6,13 @@
  * nickname placeholder is replaced by the fan's nickname and marked with a line beside (vertical)
  * or under (rows) it; a hidden or blank nickname is drawn as the mask (`NICKNAME_MASK`), unmarked.
  *
- * `useMeasure` measures through the same classes and the same text (`posterTextStyle.ts`), so a
- * measured block is the drawn one.
+ * The pieces and classes come from `posterTextStyle.ts`, whose `posterTextHtml` is exactly this
+ * block's inner markup: `useMeasure` measures that markup, so the measured block is the drawn one.
  */
 import React from 'react';
 import { cn } from '../../../../utils/classnames';
-import { splitNickname } from '../../../messages/utils/nickname';
-import { shownNickname } from '../../shared/nicknameMask';
-import { uprightDigits } from '../slides/kit/vsplit';
 import type { PosterMode } from './fitPoster';
-import { posterTextClass } from './posterTextStyle';
+import { POSTER_ROW_CLASS, POSTER_UPRIGHT_CLASS, posterLinePieces, posterNicknameClass, posterTextClass } from './posterTextStyle';
 
 interface PosterTextProps {
     mode: PosterMode;
@@ -34,27 +31,12 @@ interface PosterTextProps {
 }
 
 export const PosterText: React.FC<PosterTextProps> = ({ mode, lines, nickname, size, dark, className, style }) => {
-    const vertical = mode === 'vertical';
-    const marked = nickname.trim() !== '';
-    const name = shownNickname(nickname);
-    const mark = cn(vertical ? 'border-l-2 py-1' : 'border-b-2 pb-0.5', dark ? 'border-recap-on-dark-strong' : 'border-accent');
-    const renderLine = (line: string): React.ReactNode[] => {
-        const nodes: React.ReactNode[] = [];
-        // Upright numbers only stand in a column; a row reads them as they are.
-        const pieces = vertical ? uprightDigits(line) : [line];
-        pieces.forEach((piece, j) => {
-            if (typeof piece !== 'string') {
-                nodes.push(<span key={`d${j}`} className="[text-combine-upright:all]">{piece.tcy}</span>);
-                return;
-            }
-            splitNickname(piece).forEach((part, k) => {
-                if (!part.placeholder) nodes.push(<React.Fragment key={`t${j}-${k}`}>{part.text}</React.Fragment>);
-                else if (marked) nodes.push(<span key={`n${j}-${k}`} data-testid="poster-nickname" className={mark}>{name}</span>);
-                else nodes.push(<React.Fragment key={`m${j}-${k}`}>{name}</React.Fragment>);
-            });
-        });
-        return nodes;
-    };
+    const mark = posterNicknameClass(mode, dark);
+    const renderLine = (line: string): React.ReactNode[] => posterLinePieces(mode, line, nickname).map((p, i) => {
+        if (p.kind === 'upright') return <span key={i} className={POSTER_UPRIGHT_CLASS}>{p.text}</span>;
+        if (p.kind === 'nickname') return <span key={i} data-testid="poster-nickname" className={mark}>{p.text}</span>;
+        return <React.Fragment key={i}>{p.text}</React.Fragment>;
+    });
     return (
         <div
             data-testid="poster-text"
@@ -62,14 +44,14 @@ export const PosterText: React.FC<PosterTextProps> = ({ mode, lines, nickname, s
             className={cn(posterTextClass(mode, dark), className)}
             style={{ ...style, '--ds-recap-poster-fit-size': `${size}px` } as React.CSSProperties}
         >
-            {vertical
+            {mode === 'vertical'
                 ? lines.map((line, i) => (
                     <React.Fragment key={i}>
                         {i > 0 && <br />}
                         {renderLine(line)}
                     </React.Fragment>
                 ))
-                : lines.map((line, i) => <span key={i} className="block">{renderLine(line)}</span>)}
+                : lines.map((line, i) => <span key={i} className={POSTER_ROW_CLASS}>{renderLine(line)}</span>)}
         </div>
     );
 };

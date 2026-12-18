@@ -48,8 +48,9 @@ describe('fitPoster: the table (decisions §3)', () => {
         ['no size → right, never marked', { w: null, h: null, face: null }, 2, 10, 'vertical', 'right', 30, false],
         ['long text → horizontal', { ...landscape, face: face(0.1) }, 5, 40, 'horizontal', null, 19, false],
         ['long text, face at the bottom → least overlap among the rows, marked', { ...landscape, face: face(0.1, 0.6, 0.1, 0.3) }, 5, 40, 'horizontal', null, 15, true],
-        // her face top at y 440, under the rows' box (bottom 430): only the 0.32 growth above it reaches the rows;
-        // every size overlaps by the same area (all boxes end at 430), so the first, 19, wins the tie
+        // her face top at y 440.16, under the rows' box (bottom 410, grown by PAD to 418): only the 0.32 growth above
+        // it (grown top 440.16 − 35.84 = 404.32) reaches the rows; every size overlaps by the same area (all boxes
+        // end at 418: 13.68 high), so the first, 19, wins the tie
         ['long text, face just below the rows → its growth above covers them', { ...landscape, face: face(0.1, 0.786, 0.1, 0.2) }, 5, 40, 'horizontal', null, 19, true],
     ] as const)('%s', (_n, photo, n, len, mode, side, size, covers) => {
         const fit = fitPoster(photo, cols(n), rows, box(n, len));
@@ -89,13 +90,15 @@ describe('fitPoster: the table (decisions §3)', () => {
         expect(l.text.x).toBe(POSTER.M);
     });
 
-    it('puts horizontal text with its bottom edge at FOOT − PAD, the full inner width', () => {
+    it('puts horizontal text with its bottom edge at FOOT − PAD − GAP, the full inner width', () => {
         const fit = fitPoster({ ...landscape, face: face(0.1) }, cols(5), rows, box(5, 40));
         expect(fit.text.x).toBe(POSTER.M);
         expect(fit.text.w).toBe(POSTER.W - 2 * POSTER.M);
-        expect(fit.text.y + fit.text.h).toBe(POSTER.FOOT - POSTER.PAD);
+        expect(fit.text.y + fit.text.h).toBe(POSTER.FOOT - POSTER.PAD - POSTER.GAP);
+        expect(fit.text.y + fit.text.h).toBe(410);
         expect(fit.lines.length).toBeGreaterThan(0);
-        expect(fit.lines.join('')).toBe(cols(3).join(''))  // `rows` packs three columns;
+        // `rows` packs three columns.
+        expect(fit.lines.join('')).toBe(cols(3).join(''));
     });
 
     it('never counts a zero-area face box as an overlap', () => {
@@ -146,6 +149,10 @@ describe('fitPaper', () => {
         expect(p.size).toBe(24);
         expect(p.text.x + p.text.w).toBeCloseTo(POSTER.W - POSTER.M);
         expect(p.photo).toEqual({ x: POSTER.M, y: POSTER.M, w: POSTER.W - 2 * POSTER.M - p.text.w - POSTER.PAPER_GAP, h: POSTER.PAPER_PHOTO_H });
+    });
+    it('carries the columns it was fitted for', () => {
+        const columns = cols(2);
+        expect(fitPaper({ ...landscape, face: null }, columns, box(2, 10)).lines).toBe(columns);
     });
     it('goes down to 13 and never below', () => {
         expect(fitPaper({ ...landscape, face: null }, cols(5), box(5, 60)).size).toBe(13);

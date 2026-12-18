@@ -37,7 +37,14 @@ export interface PosterFit {
     overlap: number;
 }
 
-export interface PaperFit { size: number; text: Box; photo: Box; crop: Crop }
+export interface PaperFit {
+    size: number;
+    /** The columns drawn: the ones the block was fitted for (as `PosterFit.lines`). */
+    lines: readonly string[];
+    text: Box;
+    photo: Box;
+    crop: Crop;
+}
 
 const pct = (v: number) => `${Math.round(v * 100) / 100}%`;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -91,7 +98,8 @@ function intersection(a: Box | null, b: Box): number {
 /**
  * The poster's layout: the largest vertical size whose block passes the height and width bounds
  * and clears her grown box (right side first, then left), else the largest horizontal size below
- * the photo that clears it; when nothing clears, the placement with the least overlap, marked
+ * the photo that clears it (the rows' box ends at `FOOT − PAD − GAP`, so a gap is kept above the
+ * foot); when nothing clears, the placement with the least overlap, marked
  * `coversFace`.
  */
 export function fitPoster(
@@ -120,7 +128,7 @@ export function fitPoster(
     for (const size of recap.poster.horizontal) {
         const lines = rowsAt(size);
         const b = measure('horizontal', lines, size);
-        const text = { x: M, y: FOOT - PAD - b.h, w: W - 2 * M, h: b.h };
+        const text = { x: M, y: FOOT - PAD - GAP - b.h, w: W - 2 * M, h: b.h };
         const c = crop(photo, W, POSTER.H, 0.5, TARGET_Y.horizontal);
         const overlap = intersection(grownFace(photo, c), grow(text, PAD));
         const fit: PosterFit = { mode: 'horizontal', size, side: null, lines, text, crop: c, coversFace: false, overlap };
@@ -151,6 +159,7 @@ export function fitPaper(photo: PosterPhotoGeometry, columns: readonly string[],
     const photoBox = { x: M, y: M, w: Math.max(0, W - 2 * M - b.w - PAPER_GAP), h: PAPER_PHOTO_H };
     return {
         size,
+        lines: columns,
         text: { x: W - M - b.w, y: M, w: b.w, h: b.h },
         photo: photoBox,
         crop: crop(photo, photoBox.w, photoBox.h, 0.5, POSTER.TARGET_Y.vertical),
