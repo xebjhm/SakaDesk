@@ -6,7 +6,7 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_HOLD_REASONS,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
     RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
@@ -58,6 +58,7 @@ function emitted(): Record<string, string[]> {
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
         'recap_poster.surface': [...RECAP_POSTER_SURFACES],
         'recap_poster.reason': [...RECAP_POSTER_REASONS],
+        'recap_poster.outcome': [...RECAP_POSTER_OUTCOMES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],
@@ -97,6 +98,9 @@ describe('memoriesLog codes', () => {
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
             'photo_wait',
         ]);
+        expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled']);
+        // @ts-expect-error an outcome outside the vocabulary
+        logRecapPoster('photo_wait', { outcome: 'something_else' });
         logRecapPoster('photo_wait', { outcome: 'gave_up', count: 4, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'photo_wait', outcome: 'gave_up', count: 4, member_id: '58' });
         expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);

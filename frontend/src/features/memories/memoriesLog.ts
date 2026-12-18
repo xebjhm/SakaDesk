@@ -360,6 +360,9 @@ export const RECAP_POSTER_REASONS = [
     'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
 ] as const;
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
+/** `recap_poster` outcomes: Save's (`handed_off`) and how a photo wait ended (`settled`, `gave_up`, `cancelled`). */
+export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled'] as const;
+export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
  * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface`
@@ -375,14 +378,16 @@ export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
  * and, for a refused handoff, `error_code` (`export_rejected`, `export_too_large`,
  * `export_timeout`, `export_network`), or `no_node` when the export copy was not mounted;
  * `blur_failed` the photo could not be frosted (once per photo; Save is held); `photo_wait` a
- * picked photo's wait for its face ended, once: `outcome` `settled` (shown with its analysis) or
- * `gave_up` (shown as it is), `count` the retries it used. Every line may carry `member_id`. Ids, codes and counts only: never a
+ * picked photo's wait for its face ended (exactly one line per wait): `outcome` `settled` (shown
+ * with its analysis), `gave_up` (shown as it is: out of retries, or a refetch failed) or
+ * `cancelled` (a newer press or pick, Reset, a failed write or unmount ended it), `count` the
+ * retries it used. Every line may carry `member_id`. Ids, codes and counts only: never a
  * text, a name, a nickname or a file name.
  */
 export function logRecapPoster(
     phase: RecapPosterPhase,
     extra: {
-        count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: string; fallback?: string;
+        count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: RecapPosterOutcome; fallback?: string;
         member_id?: string; surface?: RecapPosterSurface; error_code?: string; size?: number;
     } = {},
 ): void {

@@ -16,14 +16,18 @@
  * - **A picked photo waits for its face.** It stays off screen (the old photo is held) until the
  *   payload carries it as final; while its face is still being analysed (`face: null` in a
  *   `partial` recap) the recap is asked for again after {@link AWAIT_RETRY_MS}, at most
- *   {@link AWAIT_RETRIES} times, then the photo is shown as it is. The wait's end is logged once
- *   (`photo_wait`, `settled` or `gave_up`, with the retries used).
+ *   {@link AWAIT_RETRIES} times, then the photo is shown as it is. Every wait that begins ends
+ *   in exactly one `photo_wait` line, with the retries used as `count`: `settled` (the payload
+ *   carries it as final), `gave_up` (out of retries, or a refetch failed), or `cancelled` (a newer
+ *   press or pick superseded it, Reset, a failed write, or unmount).
  * - **Unmount** writes a press still waiting for its debounce (fire and forget, a failure logged),
  *   lets a write in flight finish, and never refetches: a late refetch would take over the
  *   `recap_member` poll that `RecapEntry` uses for the next member.
  *
- * Every decision and failure leaves a `recap_poster` line (`swap`, `pick`, `reset`,
- * `choice_failed`, `photo_wait`) with ids and codes only.
+ * Every decision and every failed write leaves a `recap_poster` line (`swap`, `pick`, `reset`,
+ * `choice_failed`, `photo_wait`) with ids and codes only. A refetch that fails after a stored
+ * write leaves only `pollJson`'s own `poll_failed` line (the choice is stored; the next open shows
+ * it), plus `photo_wait` `gave_up` when a photo was waiting.
  */
 import { useEffect, useRef, useState } from 'react';
 import { MemoriesFetchError, MemoriesTimeoutError, deleteRecapChoice, putRecapChoice } from '../../api';
@@ -138,14 +142,19 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     const log = (phase: Parameters<typeof logRecapPoster>[0], extra: Parameters<typeof logRecapPoster>[1] = {}) =>
         logRecapPoster(phase, { ...extra, member_id: memberId });
 
-    /** Start a photo wait, or end it (`outcome` logged once, with the retries it used). */
+    /** Start a photo wait (a wait it replaces ends `cancelled`). */
     function beginWait(next: Awaiting) {
+        endWait('cancelled');
         retries.current = 0;
         awaitingRef.current = next;
         setAwaiting(next);
     }
-    function endWait(outcome?: 'settled' | 'gave_up') {
-        if (awaitingRef.current && outcome) {
+    /**
+     * End the photo wait, if one runs: its one `photo_wait` line (`outcome`, the retries used), then
+     * cleared, so a second call for the same wait logs nothing.
+     */
+    function endWait(outcome: 'settled' | 'gave_up' | 'cancelled') {
+        if (awaitingRef.current) {
             logRecapPoster('photo_wait', { outcome, count: retries.current, member_id: live.current.memberId });
         }
         awaitingRef.current = null;
@@ -186,7 +195,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     function revert(to: RecapPayload) {
         live.current.onChoiceError(true);
         setOverride(null);
-        endWait();
+        endWait('cancelled');
         setDraft(fromPayload(to));
     }
 
@@ -248,7 +257,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
             return;
         }
         // Final, out of retries, or not the awaited photo any more (stale, or a newer press won).
-        endWait(!carried ? undefined : analysing ? 'gave_up' : 'settled');
+        endWait(!carried ? 'cancelled' : analysing ? 'gave_up' : 'settled');
     // Decided when a payload arrives, never when the pick itself sets `awaiting`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recap]);
@@ -259,6 +268,11 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         clearTimeout(timer.current);
         clearTimeout(retryTimer.current);
         refetching.current?.abort();
+        // A photo wait still running ends with the page (no state is touched, only the log).
+        if (awaitingRef.current) {
+            logRecapPoster('photo_wait', { outcome: 'cancelled', count: retries.current, member_id: live.current.memberId });
+            awaitingRef.current = null;
+        }
         const pending = pendingRef.current;
         pendingRef.current = null;
         if (pending) {
@@ -283,7 +297,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         log('reset');
         commit({ photo: null, sentence: null }, {});
         setOverride(null);
-        endWait();
+        endWait('cancelled');
     };
     const pickPhoto = (photo: RecapPhoto) => {
         log('pick', { reason: 'photo' });
