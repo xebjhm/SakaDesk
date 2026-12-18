@@ -30,6 +30,10 @@ export interface ShootOptions {
     picker: string | null;
     /** How the routed picker lists answer (`--picker-answer`: ok, empty, error, slow). */
     pickerAnswer: string;
+    /** One slide of the multi-member opening (`--opening`: o1_stars, o2_titles), or null. */
+    opening: string | null;
+    /** The generated roster's size for `--opening` (`--roster`, 2 to 200), or null for the fixture's overview. */
+    roster: number | null;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -42,6 +46,7 @@ export const LANGS: string[];
 export const CALLS: string[];
 export const ZONES: string[];
 export const ENTRY_STAGES: string[];
+export const OPENING_KEYS: string[];
 export const POSTER_LAYOUTS: string[];
 export const POSTER_FOOT: number;
 export const POSTER_ROWS_BOTTOM: number;
@@ -56,6 +61,8 @@ export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;
 export function entryUrl(opts: ShootOptions): string;
 export function entryName(opts: ShootOptions): string;
+export function openingUrl(opts: ShootOptions): string;
+export function openingName(opts: ShootOptions): string;
 export function posterUrl(opts: ShootOptions, variant?: string): string;
 export function posterName(opts: ShootOptions, variant: string): string;
 export function parseArgs(argv: string[]): ShootOptions;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryOpeningQuery, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -168,5 +168,21 @@ describe('variantSlideKey', () => {
         expect(variantSlideKey('full_final', KEYS)).toBeNull();
         expect(variantSlideKey('v-months-thin', KEYS)).toBeNull();
         expect(variantSlideKey('v-covering', KEYS)).toBeNull();
+    });
+});
+
+describe('galleryOpeningQuery', () => {
+    it('reads an opening slide, an optional roster size and the fit stage', () => {
+        expect([...OPENING_SHOT_KEYS]).toEqual(['o1_stars', 'o2_titles']);
+        expect(galleryOpeningQuery('?view=design&recapOpening=o1_stars')).toEqual({ key: 'o1_stars', roster: null, fit: false });
+        expect(galleryOpeningQuery('?view=design&recapOpening=o2_titles&roster=18&stage=fit')).toEqual({ key: 'o2_titles', roster: 18, fit: true });
+    });
+
+    it('is null for an unknown slide and ignores a roster that is not 2 to 200', () => {
+        expect(galleryOpeningQuery('?view=design&recapOpening=cover')).toBeNull();
+        expect(galleryOpeningQuery('?view=design')).toBeNull();
+        for (const bad of ['1', '201', '-3', '2.5', 'many']) {
+            expect(galleryOpeningQuery(`?view=design&recapOpening=o1_stars&roster=${bad}`)?.roster, bad).toBeNull();
+        }
     });
 });

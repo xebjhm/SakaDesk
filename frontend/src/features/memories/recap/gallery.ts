@@ -68,6 +68,29 @@ export function galleryEntryStage(search: string): EntryShotStage | null {
     return (ENTRY_SHOT_STAGES as readonly string[]).includes(stage ?? '') ? (stage as EntryShotStage) : null;
 }
 
+/** The opening's slides the gallery can draw alone (`OpeningShot`); the keys of `OPENING_REGISTRY`. */
+export const OPENING_SHOT_KEYS = ['o1_stars', 'o2_titles'] as const;
+export type OpeningShotKey = (typeof OPENING_SHOT_KEYS)[number];
+
+export interface OpeningQuery {
+    key: OpeningShotKey;
+    /** A generated roster of this many members (2 to 200), or null for the fixture's own overview. */
+    roster: number | null;
+    /** Through `RecapStage`, scaled to the window (`&stage=fit`), instead of the bare 1280 × 800 layer. */
+    fit: boolean;
+}
+
+/** An opening slide from `?view=design&recapOpening=<key>[&roster=<n>][&stage=fit]`, or null. */
+export function galleryOpeningQuery(search: string): OpeningQuery | null {
+    const params = new URLSearchParams(search);
+    const key = params.get('recapOpening');
+    if (!(OPENING_SHOT_KEYS as readonly string[]).includes(key ?? '')) return null;
+    const raw = params.get('roster') ?? '';
+    const n = /^\d+$/.test(raw) ? Number(raw) : null;
+    const roster = n !== null && n >= 2 && n <= 200 ? n : null;
+    return { key: key as OpeningShotKey, roster, fit: params.get('stage') === 'fit' };
+}
+
 /** The recap cases the poster page is shot with (`?posterPage=`): each has a poster. */
 export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'] as const;
 export type PosterPageCase = (typeof POSTER_PAGE_CASES)[number];

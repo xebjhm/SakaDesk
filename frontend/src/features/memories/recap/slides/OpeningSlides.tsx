@@ -14,7 +14,7 @@ const STAGGER_MS = 120;
 const STAGGER_CAP = 12;
 
 /** 「わたしの{year}」: every member as an equal-size star, in star order. No counts, no ranks. */
-export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap, reducedMotion, paused }) => {
+export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap, reducedMotion, paused, still }) => {
     const { t } = useTranslation();
     const stars = starMembers(data);
     const firstId = data.opening.first_message?.member_id ?? null;
@@ -40,7 +40,7 @@ export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap,
                 className="recap-star-grid grid min-h-0 w-full flex-1 gap-x-2"
             >
                 {stars.map((m, i) => {
-                    const r = heldReveal(reducedMotion, paused, Math.min(i, STAGGER_CAP) * STAGGER_MS);
+                    const r = heldReveal(reducedMotion || still, paused, Math.min(i, STAGGER_CAP) * STAGGER_MS);
                     return (
                         <li
                             key={m.member_id}
@@ -70,7 +70,7 @@ export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap,
 };
 
 /** Role titles: one chip per titled member, in star order (never ordered by a score). */
-export const OpeningTitles: React.FC<SlideProps<RecapOverview>> = ({ data, reducedMotion, paused }) => {
+export const OpeningTitles: React.FC<SlideProps<RecapOverview>> = ({ data, reducedMotion, paused, still }) => {
     const { t } = useTranslation();
     const rows = titledMembers(data);
     return (
@@ -78,7 +78,7 @@ export const OpeningTitles: React.FC<SlideProps<RecapOverview>> = ({ data, reduc
             <Headline>{t('recap.opening.titlesTitle')}</Headline>
             <ul className="flex min-h-0 w-full flex-col items-center gap-3 overflow-y-auto">
                 {rows.map((m, i) => {
-                    const r = heldReveal(reducedMotion, paused, Math.min(i, STAGGER_CAP) * STAGGER_MS);
+                    const r = heldReveal(reducedMotion || still, paused, Math.min(i, STAGGER_CAP) * STAGGER_MS);
                     return (
                         <li
                             key={m.member_id}
