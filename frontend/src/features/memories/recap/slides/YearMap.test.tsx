@@ -219,12 +219,12 @@ describe('YearMap', () => {
         const texts = cards().map((c) => [
             within(c).getByTestId('map-pin-number').textContent,
             within(c).getByTestId('map-pin-date').textContent,
-            within(c).queryByTestId('map-pin-detail')?.textContent ?? null,
+            within(c).queryAllByTestId('map-pin-detail').map((d) => d.textContent).join('|') || null,
             within(c).getByTestId('map-pin-label').textContent,
         ]);
         expect(texts).toEqual([
             ['1', '7 月 28 日', null, '安靜的一天'],
-            ['2', '8 月 8 日', '・10 則', '話最多的一天'],
+            ['2', '8 月 8 日', '10 則', '話最多的一天'],
             ['3', '10 月 17 日', null, '第 1,000 則訊息'],
             ['4', '10 月 20 日', null, '她寫了一封 619 字的信'],
         ]);
@@ -235,13 +235,19 @@ describe('YearMap', () => {
         const [top, birthday, latest] = cards();
         const date = within(top).getByTestId('map-pin-date');
         const detail = within(top).getByTestId('map-pin-detail');
-        expect(detail.textContent).toBe('・2 則');
+        expect(detail.textContent).toBe('2 則');
         expect(detail).toHaveClass('whitespace-nowrap');
-        // One line: date and detail are siblings in the date line, in reading order number, date, detail, label.
-        expect(date.parentElement).toBe(detail.parentElement);
-        expect(date.nextElementSibling).toBe(detail);
+        // Date and detail share the date line, in reading order number, date, detail, label; the joiner
+        // between them is decorative and trimmed, with the same gap on both sides (the row's gap).
+        const line = date.parentElement!;
+        expect(detail.closest('p')).toBe(line);
+        expect(line).toHaveClass('flex-wrap');
+        const joiner = within(top).getByTestId('map-pin-joiner');
+        expect(joiner).toHaveAttribute('aria-hidden', 'true');
+        expect(joiner.textContent).toBe('・');
+        expect(date.nextElementSibling).toBe(joiner.parentElement);
         expect(within(top).getByTestId('map-pin-label').textContent).toBe('話最多的一天');
-        expect(within(latest).getByTestId('map-pin-detail').textContent).toBe('・3:15');
+        expect(within(latest).getByTestId('map-pin-detail').textContent).toBe('3:15');
         expect(within(latest).getByTestId('map-pin-label').textContent).toBe('最晚的一則');
         // A pin without a detail kind has no detail element.
         expect(within(birthday).queryByTestId('map-pin-detail')).toBeNull();
@@ -255,7 +261,12 @@ describe('YearMap', () => {
             ],
         });
         const card = cards()[0];
-        expect(within(card).getByTestId('map-pin-detail').textContent).toBe('・3 則・3:15');
+        const details = within(card).getAllByTestId('map-pin-detail');
+        expect(details.map((d) => d.textContent)).toEqual(['3 則', '3:15']);
+        // One nowrap per detail; the date line may wrap between them, never inside one.
+        details.forEach((d) => expect(d).toHaveClass('whitespace-nowrap'));
+        expect(within(card).getAllByTestId('map-pin-joiner').map((j) => j.textContent)).toEqual(['・', '・']);
+        expect(within(card).getByTestId('map-pin-date').parentElement).toHaveClass('flex-wrap');
         expect(within(card).getByTestId('map-pin-label').textContent).toBe('話最多的一天・最晚的一則');
     });
 
@@ -272,7 +283,7 @@ describe('YearMap', () => {
         const quiet = cards()[0];
         expect(within(quiet).getByTestId('map-pin-note').textContent).toBe('＊這一天的安靜，是一種默契。');
         // The only block without a served bound: clamped at four lines, broken by phrase.
-        expect(within(quiet).getByTestId('map-pin-note')).toHaveClass('line-clamp-4', 'phrase-break', 'text-pretty');
+        expect(within(quiet).getByTestId('map-pin-note')).toHaveClass('line-clamp-4', 'phrase-break', 'text-balance');
         expect(within(quiet).getByTestId('map-pin-note')).not.toHaveAttribute('lang');
         expect(within(quiet).queryByTestId('memory-text')).toBeNull();
     });
@@ -303,7 +314,7 @@ describe('YearMap', () => {
         });
         expect(cards()).toHaveLength(2);
         expect(within(cards()[1]).getByTestId('map-pin-label').textContent).toBe('話最多的一天・她的生日');
-        expect(within(cards()[1]).getByTestId('map-pin-detail').textContent).toBe('・3 則');
+        expect(within(cards()[1]).getByTestId('map-pin-detail').textContent).toBe('3 則');
         expect(within(cards()[1]).getByTestId('memory-text')).toHaveTextContent('おめでとう🎂');
         expect(cell('2026-05-05')).toHaveAttribute('data-pin', '2');
     });
@@ -399,7 +410,8 @@ describe('YearMap', () => {
         expect(within(rows()[0]).getByTestId('map-month').textContent).toBe('Jan');
         expect(screen.getByTestId('map-foot').textContent).toBe('Of 284 days, 57 brought a message from her\n59 messages in all');
         expect(within(cards()[0]).getByTestId('map-pin-label').textContent).toBe('Her busiest day');
-        expect(within(cards()[0]).getByTestId('map-pin-detail').textContent).toBe(' · 2 messages');
+        expect(within(cards()[0]).getByTestId('map-pin-detail').textContent).toBe('2 messages');
+        expect(within(cards()[0]).getByTestId('map-pin-joiner').textContent).toBe('·');
         expect(within(cards()[0]).getByTestId('map-pin-date').textContent).toBe('March 18');
         expect(within(cards()[0]).getByTestId('memory-text')).toHaveTextContent('街の灯りがあなたみたいに優しい');
     });

@@ -463,7 +463,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      so its state does not count. Order: none, off, ★, future, outside. Samples match the cells.
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
-     as `{{n, number}}` and `pin.letter` / `pin.topDayCount` count with `{{count, number}}`. A number is a detail, not the headline: the busiest day's count and the latest message's time are drawn in a `map-pin-detail` span on the date line (the date, then `pin.join` and each detail in label order, `whitespace-nowrap`), so a label is a phrase and never breaks inside a parenthesis; `thousandth` and `letter` keep their number in the phrase. A `quiet` card
+     as `{{n, number}}` and `pin.letter` / `pin.topDayCount` count with `{{count, number}}`. A number is a detail, not the headline: the busiest day's count and the latest message's time are drawn on the date line (a wrapping flex row with one gap: the date, then for each detail in label order a `whitespace-nowrap` unit of the trimmed `pin.join` glyph, `aria-hidden` and `map-pin-joiner`, and the detail itself, `map-pin-detail`; the line may wrap between units, never inside one), so a label is a phrase and never breaks inside a parenthesis; `thousandth` and `letter` keep their number in the phrase. A `quiet` card
      shows `quietNote` (narration, plain `t()`: the note has no tag and no parameter since 2026-12-18); a card
      without a quote shows its label only. The card row has
      `max(n, 3)` columns. With up to three pins it is exactly as wide as the calendar card (`w-0
@@ -491,7 +491,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      en `* A day when words were quietly held back.`
      Every form is whole in four lines at five cards (row bottom ≤ 776). It is the only block on the
      slide without a served bound, so it is clamped at four lines (`line-clamp-4`) and broken by
-     phrase (`phrase-break text-pretty`).
+     phrase (`phrase-break text-balance`, so a short note breaks after its comma rather than leaving a two-character last line).
    - **Title** stays even in the (never served) case of no pins: `top_day` is pinned whenever she
      wrote at all.
 

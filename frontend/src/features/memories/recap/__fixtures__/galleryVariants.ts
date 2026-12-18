@@ -604,6 +604,17 @@ export const GALLERY_VARIANTS = {
             { date: '2026-10-14', kind: 'latest', quote: LONG_QUOTES[3], time: '03:15' },
         ],
     }),
+    // One day that is both her busiest and her latest: its card carries two details on the date line.
+    'v-year-map-five-both': () => withSlide(base(), 'year_map', {
+        pins: [
+            { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
+            { date: '2026-03-20', kind: 'thousandth', quote: LONG_QUOTES[0] },
+            { date: '2026-05-05', kind: 'top_day', quote: LONG_QUOTES[2], n: 12 },
+            { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15' },
+            { date: firstQuiet('2026-07-01', '2026-07-31'), kind: 'quiet' as const, quote: null },
+            { date: '2026-09-15', kind: 'letter', quote: null, chars: 1640 },
+        ],
+    }),
     'v-year-map-four': () => withSlide(base(), 'year_map', {
         pins: [
             { date: '2026-02-06', kind: 'birthday', quote: LONG_QUOTES[1] },
