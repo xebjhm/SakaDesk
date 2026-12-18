@@ -74,15 +74,6 @@ function parseUnicodeRange(range: string): [number, number][] {
     return spans;
 }
 
-/** Whether a CSS `unicode-range` value covers at least one of the code points. */
-export function unicodeRangeMatches(range: string, codePoints: Set<number>): boolean {
-    const spans = parseUnicodeRange(range);
-    for (const cp of codePoints) {
-        if (spans.some(([lo, hi]) => cp >= lo && cp <= hi)) return true;
-    }
-    return false;
-}
-
 function normalizeFamily(family: string): string {
     return family.trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
 }
