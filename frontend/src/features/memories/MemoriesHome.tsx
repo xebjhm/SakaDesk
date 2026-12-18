@@ -36,7 +36,7 @@ interface MemoriesHomeProps {
  * cards stay usable), or its error / timeout with Retry. While the board on screen is `refreshing`
  * and still re-polled, one "still gathering" line sits under the title (`HubGatheringLine`, its
  * empty status region always mounted). A
- * zero count shows no number; a parked card (the gacha) shows "Coming soon" and is not a button;
+ * zero count shows no number; a parked card (the gacha) wears a "Coming soon" corner label and is not a button;
  * a `null` moment or countdown leaves its card out. The recap
  * card keeps its own shelf states (`RecapHubCard`). In the recap season (`recapFirst`) the recap card is the first entry card and
  * spans the row; the other cards keep their order.
