@@ -73,7 +73,7 @@
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -327,7 +327,6 @@ const PLACEHOLDER_SVG = [
  * {@link PLACEHOLDER_SVG} and the media meta batch with no rows.
  */
 async function routePicker(page, recapCase, answer) {
-    const { readFile } = await import('node:fs/promises');
     const fixture = JSON.parse(await readFile(FIXTURE, 'utf-8'));
     const poster = fixture.member_recaps[recapCase].poster;
     const lists = { photos: poster.photos, sentences: poster.sentences.filter((s) => s.message_id !== null) };

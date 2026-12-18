@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../../__tests__/mocks/server';
@@ -183,6 +183,82 @@ describe('PosterPicker', () => {
         await waitFor(async () => expect(await sentenceRows()).toHaveLength(2));
         await act(async () => { releaseOld(); await vi.advanceTimersByTimeAsync(10); });
         expect(await sentenceRows()).toHaveLength(2);
+    });
+
+    it('sends nothing while an IME composition is in progress, and the committed text 250 ms after it ends', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const asked = serveFixture();
+        renderPicker();
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        const filter = within(panel()).getByRole('searchbox');
+        fireEvent.compositionStart(filter);
+        fireEvent.change(filter, { target: { value: 'あり' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS * 3); });
+        fireEvent.change(filter, { target: { value: '有り難う' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS * 3); });
+        expect(asked.sentences).toHaveLength(1);
+        fireEvent.compositionEnd(filter);
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS - 50); });
+        expect(asked.sentences).toHaveLength(1);
+        await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(2));
+        expect(asked.sentences[1].searchParams.get('q')).toBe('有り難う');
+    });
+
+    it('keeps the rows on screen, busy and quiet, while a new filter loads, then swaps them', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        let release!: () => void;
+        const held = new Promise<void>((r) => { release = r; });
+        server.use(
+            http.get(PHOTOS_ROUTE, () => HttpResponse.json(page(PHOTOS))),
+            http.get(SENTENCES_ROUTE, async ({ request }) => {
+                if (new URL(request.url).searchParams.get('q') === null) return HttpResponse.json(page(SENTENCES));
+                await held;
+                return HttpResponse.json(page(SENTENCES.slice(0, 2)));
+            }),
+        );
+        renderPicker();
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        expect(await sentenceRows()).toHaveLength(SENTENCES.length);
+        expect(within(panel()).getByRole('list')).not.toHaveAttribute('aria-busy');
+        await user.type(within(panel()).getByRole('searchbox'), 'ゆ');
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS + 300); });
+        const list = within(panel()).getByRole('list');
+        expect(list).toHaveAttribute('aria-busy', 'true');
+        expect(list).toHaveClass('opacity-60');
+        expect(await sentenceRows()).toHaveLength(SENTENCES.length);
+        expect(within(panel()).queryByRole('status')).toBeNull();
+        await act(async () => { release(); await vi.advanceTimersByTimeAsync(10); });
+        await waitFor(async () => expect(await sentenceRows()).toHaveLength(2));
+        expect(within(panel()).getByRole('list')).not.toHaveAttribute('aria-busy');
+    });
+
+    it('says she has no sentence yet when the list is empty without a filter', async () => {
+        serve(() => HttpResponse.json(page(PHOTOS)), () => HttpResponse.json(page([])));
+        renderPicker();
+        await userEvent.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        expect(await within(panel()).findByText('選べるひとことはまだありません')).toBeInTheDocument();
+        expect(within(panel()).queryByText('当てはまるひとことはありません')).toBeNull();
+    });
+
+    it('Home and End select the first and last tab; each tab controls the panel', async () => {
+        serveFixture();
+        renderPicker();
+        const [photos, sentences] = within(dialog()).getAllByRole('tab');
+        for (const tab of [photos, sentences]) expect(tab).toHaveAttribute('aria-controls', panel().id);
+        act(() => photos.focus());
+        await userEvent.keyboard('{End}');
+        expect(sentences).toHaveFocus();
+        expect(sentences).toHaveAttribute('aria-selected', 'true');
+        expect(sentences).toHaveAttribute('aria-controls', panel().id);
+        await userEvent.keyboard('{Home}');
+        expect(photos).toHaveFocus();
+        expect(photos).toHaveAttribute('aria-selected', 'true');
+        await sentenceRows().catch(() => undefined);
+        await photoButtons();
     });
 
     it('moves between the tabs with ← / →, focusing and selecting', async () => {

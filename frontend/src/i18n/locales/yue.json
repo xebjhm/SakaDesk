@@ -1539,6 +1539,7 @@
       "loadMore": "載入更多",
       "filter": "篩選句子",
       "empty": "冇符合嘅句子",
+      "emptySentences": "仲未有可以揀嘅句子",
       "emptyPhotos": "冇相",
       "starred": "你收藏嘅",
       "photoLabel": "{{date}} 嘅相",

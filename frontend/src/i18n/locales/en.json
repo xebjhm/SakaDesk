@@ -1610,6 +1610,7 @@
       "loadMore": "Load more",
       "filter": "Filter sentences",
       "empty": "No sentence matches",
+      "emptySentences": "No sentences to choose from yet",
       "emptyPhotos": "No photos",
       "starred": "Starred",
       "photoLabel": "Photo from {{date}}",
