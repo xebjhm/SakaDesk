@@ -186,4 +186,10 @@ describe('MemberPane', () => {
         // The oshi heart keeps its semantic pink.
         expect(row.querySelector('.fill-semantic-oshi')).not.toBeNull();
     });
+
+    it('the rail variant keeps the selected row on its card ground on hover', () => {
+        render(<MemberPane variant="rail" items={[{ key: 'a', name: '空野 ひかり' }, { key: 'b', name: '海辺 しずく' }]} selectedKey="a" onSelect={vi.fn()} />);
+        expect(screen.getByRole('button', { name: /空野 ひかり/ })).toHaveClass('hover:bg-card');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).not.toHaveClass('hover:bg-card');
+    });
 });

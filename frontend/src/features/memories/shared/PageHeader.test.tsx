@@ -47,4 +47,12 @@ describe('PageHeader', () => {
         expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-memories-night-ink');
         expect(screen.getByTestId('memories-eyebrow')).toHaveClass('text-memories-night-ink');
     });
+
+    it('the group name in the eyebrow is her language; the word MEMORIES and the dot are not', () => {
+        render(<PageHeader service="hinatazaka46" title="相簿" />);
+        const name = screen.getByTestId('memories-eyebrow').querySelector('[lang="ja"]')!;
+        expect(name).toHaveTextContent('日向坂46');
+        expect(name.textContent).toBe('日向坂46');
+        expect(screen.getByTestId('memories-eyebrow')).toHaveTextContent('日向坂46 ・ MEMORIES');
+    });
 });

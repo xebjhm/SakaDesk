@@ -5,6 +5,9 @@ import { getServiceDisplayName } from '../../../data/services';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../utils/classnames';
 
+/** A stand-in for the group's name while the eyebrow phrase is split around it. */
+const GROUP_MARK = '@@group@@';
+
 interface PageHeaderProps {
     /** The page's service: the eyebrow names its group. */
     service: string;
@@ -31,6 +34,8 @@ interface PageHeaderProps {
 export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, onBack, subtitle, right, tone = 'paper', children }) => {
     const { t } = useTranslation();
     const night = tone === 'night';
+    // The group's name is never translated (`lang="ja"`); the word MEMORIES and the dot stay outside it.
+    const eyebrow = t('memories.paper.eyebrow', { group: GROUP_MARK }).split(GROUP_MARK);
     return (
         <header
             data-testid="memories-page-header"
@@ -50,7 +55,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, onBack, 
                     data-testid="memories-eyebrow"
                     className={cn('text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow', night ? 'text-memories-night-ink' : 'text-accent-strong')}
                 >
-                    {t('memories.paper.eyebrow', { group: getServiceDisplayName(service) })}
+                    {eyebrow[0]}
+                    <span lang="ja">{getServiceDisplayName(service)}</span>
+                    {eyebrow[1]}
                 </p>
                 <div className="flex min-w-0 items-baseline gap-4">
                     <h1

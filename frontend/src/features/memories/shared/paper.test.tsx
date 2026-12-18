@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
 import { MonthHeading } from './MonthHeading';
@@ -67,13 +67,17 @@ describe('MonthHeading', () => {
         expect(h).not.toContainElement(screen.getByTestId('month-heading-count'));
     });
 
-    it('draws an English month name once, in the figure face', async () => {
-        await i18n.changeLanguage('en');
+    it('draws an English month name as the figure with the year small beside it', async () => {
+        await act(async () => { await i18n.changeLanguage('en'); });
         render(<MonthHeading month="2026-10" />);
         expect(screen.getByRole('heading', { level: 2, name: 'October 2026' })).toBeInTheDocument();
-        expect(screen.getAllByText('October 2026')).toHaveLength(1);
+        // The month name is the figure; the year is small beside it, and the name is read once.
+        const h = screen.getByRole('heading', { level: 2 });
+        expect(h.querySelector('[data-figure-numeral]')).toHaveTextContent('October');
+        expect(h.querySelector('[aria-hidden="true"]')!.textContent).toBe('October 2026');
+        expect(h.querySelector('.text-small')).toHaveTextContent('2026');
         expect(screen.queryByTestId('month-heading-count')).toBeNull();
-        await i18n.changeLanguage('zh-TW');
+        await act(async () => { await i18n.changeLanguage('zh-TW'); });
     });
 
     it('never shows a zero count', () => {
