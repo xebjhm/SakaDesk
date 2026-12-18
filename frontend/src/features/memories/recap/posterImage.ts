@@ -286,8 +286,23 @@ export interface RenderResult {
     fontTruncation: { needed: number; truncated: number } | null;
 }
 
+/** A border width in px from the computed style (0 when unset). */
+function borderPx(style: CSSStyleDeclaration, side: 'left' | 'right' | 'top' | 'bottom'): number {
+    return parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0;
+}
+
+/** The node's layout box as html-to-image 1.11.13 measures it (`util.js` `getNodeWidth` / `getNodeHeight`). */
+function layoutBox(node: HTMLElement): { width: number; height: number } {
+    const style = getComputedStyle(node);
+    return {
+        width: node.clientWidth + borderPx(style, 'left') + borderPx(style, 'right'),
+        height: node.clientHeight + borderPx(style, 'top') + borderPx(style, 'bottom'),
+    };
+}
+
 /**
- * Draws the node on a canvas `width` pixels wide (the height follows its aspect). Children
+ * Draws the node on a canvas exactly `width` pixels wide (the height follows its layout box's
+ * aspect, rounded to a whole pixel). Children
  * marked {@link EXCLUDE_ATTR} are left out; those marked {@link NOWRAP_ATTR} stay on one line
  * ({@link EXPORT_FIT_CSS}). Font embedding never blocks past its budget; it
  * degrades to system fonts instead. Rejects when the node cannot be drawn.
@@ -316,14 +331,22 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
     } finally {
         budget.abort();
     }
-    const shown = node.getBoundingClientRect().width || node.offsetWidth;
+    // The canvas is sized exactly: html-to-image draws the node's layout box (`clientWidth` plus the
+    // borders, never the client rect, which is fractional under display scaling) and assigns
+    // `canvasWidth * pixelRatio` to `canvas.width`, which truncates. So the ratio is 1 and the
+    // integer size is given outright: `width`, and the height that follows the box's aspect.
+    const box = layoutBox(node);
+    const size = box.width > 0 && box.height > 0
+        ? { canvasWidth: width, canvasHeight: Math.round((width * box.height) / box.width) }
+        : {};
     // CSP dependency: html-to-image must always get a non-empty `fontEmbedCSS` (EXPORT_FIT_CSS at the
     // least). Without it the library adds a <base> (refused by `base-uri 'none'`) and fetches
     // stylesheets through `connect-src`.
     // Loaded at export time: the library is only needed when the user saves a poster or a share image.
     const { toCanvas } = await import('html-to-image');
     const canvas = await toCanvas(node, {
-        pixelRatio: shown > 0 ? width / shown : 1,
+        pixelRatio: 1,
+        ...size,
         fontEmbedCSS: fontEmbedCSS ? `${fontEmbedCSS}\n${EXPORT_FIT_CSS}` : EXPORT_FIT_CSS,
         cacheBust: false,
         imagePlaceholder: IMAGE_PLACEHOLDER,
