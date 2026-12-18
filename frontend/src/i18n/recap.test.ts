@@ -78,7 +78,7 @@ const POSTER_KEYS: readonly string[] = [
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
     'shareVersionHintBlurOnly', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur',
-    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'choiceFailed', 'heldSaving', 'heldStoring',
+    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
@@ -266,7 +266,7 @@ describe('recap strings', () => {
     });
     describe('her_day and year_map narration', () => {
         const SLIDE_KEYS = [...HER_DAY_KEYS, ...YEAR_MAP_KEYS];
-        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも|一年中|一整年|成年/i;
+        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも(?!の一日)|一年中|一整年|成年/i;
         const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多|最常|いちばん|一番/i;
         const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意/i;
         const ABSENCE = /まだ|只有|只是|僅|仅|淨係|\bonly\b|\bstill\b|not yet|還只|还只|仲係/i;
@@ -539,7 +539,7 @@ describe('recap strings', () => {
             ...['hours', 'minutes', 'seconds'].flatMap((k) => [`recap.voice.duration.${k}`, `recap.voice.durationShort.${k}`]),
         ];
         // Her calls are facts the payload counts: no feeling, no motive, nothing she knows of the reader.
-        const CLAIM = /想你|想念|寂しい|miss(ed)? you|because|因為|因为|ために|為了你|为了你|為咗你|気持ち|心意|feel|特別|特别|special|最愛|最爱|favou?rite/i;
+        const CLAIM = /想你|想念|寂しい|miss(ed)? you|because|因為|因为|ために|為了你|为了你|為咗你|気持ち|心意|feel|特別|特别|special|最愛|最爱|(?<!your )favou?rite/i;
         const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意|覚えて/i;
         // The hint names the action, never a colour (high contrast and colour-blind readers).
         const COLOUR = /綠|绿|緑|\bgreen\b|紅|红|赤|\bred\b/i;
@@ -719,18 +719,41 @@ describe('recap strings', () => {
             }
         });
 
-        /**
-         * Written before the 彼女 rule and kept for the copy-polish wave, which rewords them with the
-         * owner. Shrink this list as they are fixed; never add to it.
-         */
-        const KANOJO_PENDING: readonly string[] = [
-            'recap.firstWords.titleNewYear', 'recap.herDay.eyebrow', 'recap.herDay.range', 'recap.herDay.around',
-            'recap.yearMap.pin.birthday',
-        ];
-
-        it('no Japanese recap string calls the member 彼女 (but the five awaiting the copy polish)', () => {
+        it('no Japanese recap string calls the member 彼女', () => {
             const found = strings(ja).filter(([, v]) => String(v).includes('彼女')).map(([k]) => base(k));
-            expect([...new Set(found)].sort()).toEqual([...KANOJO_PENDING].sort());
+            expect([...new Set(found)].sort()).toEqual([]);
+        });
+
+        it('English names the ★ list as the rest of the app does: favorites, never "starred"', () => {
+            const found = strings(en).filter(([, v]) => /starred/i.test(String(v))).map(([k]) => base(k));
+            expect(found).toEqual([]);
+        });
+
+        it('the six things she asks are six questions in Japanese', () => {
+            for (const topic of ['eat', 'sleep', 'doing', 'watch', 'like', 'day']) {
+                expect(String(lookup(ja, `recap.you.topic.${topic}`)), topic).toMatch(/？$/);
+            }
+        });
+
+        it('the Japanese reminders title keeps its zero-width break', () => {
+            expect(lookup(ja, 'recap.reminders.title')).toBe('気にかけて\u200bくれたこと。');
+        });
+
+        it('a choice that could not be confirmed never says it was not saved', () => {
+            const DENIES = /沒能記住|没能记住|記唔低|保存できませんでした|could not be saved/i;
+            for (const [code, data] of [['zh-TW', zhTW], ['ja', ja], ['zh-CN', zhCN], ['yue', yue], ['en', en]] as const) {
+                const text = String(lookup(data, 'recap.poster.choiceUnconfirmed'));
+                expect(text, code).not.toBe('undefined');
+                expect(text, code).not.toMatch(DENIES);
+            }
+        });
+
+        it('no recap string names the app: Reset says what comes back', () => {
+            for (const [code, data] of [['zh-TW', zhTW], ['ja', ja], ['zh-CN', zhCN], ['yue', yue]] as const) {
+                const found = strings(data).filter(([, v]) => /App|アプリ/.test(String(v))).map(([k]) => base(k));
+                expect(found, code).toEqual([]);
+            }
+            expect(String(lookup(en, 'recap.poster.reset'))).not.toMatch(/\bapp\b/i);
         });
 
         /** The parameters a string uses (`{{count}}`, `{{date, datetime}}` → count, date). */

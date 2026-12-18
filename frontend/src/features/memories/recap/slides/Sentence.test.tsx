@@ -171,7 +171,7 @@ describe('Sentence: copy selection', () => {
         await i18n.changeLanguage('en');
         const { unmount } = renderSentence(recapCase('full_final'));
         expect(screen.getByTestId('sentence-date')).toHaveTextContent('August 25, 2026');
-        expect(screen.getByTestId('sentence-starred')).toHaveTextContent('From a message you starred');
+        expect(screen.getByTestId('sentence-starred')).toHaveTextContent('From a message in your favorites');
         expect(columns().map((c) => c.textContent).join('')).toBe('ゆき、いつも見つけてくれてありがとう🌟');
         unmount();
         renderSentence(recapCase('phrase_fallback'));

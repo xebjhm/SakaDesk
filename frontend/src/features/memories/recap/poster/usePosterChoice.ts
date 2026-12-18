@@ -12,10 +12,11 @@
  *   refetched and handed to `onRecap`. Every press (and unmount) bumps a sequence number: a write
  *   answer, a write failure or a refetch that belongs to an older press is dropped, and a newer
  *   write aborts the older one.
- * - **A failed write reverts** the screen to the payload and calls `onChoiceError(true)` (a press
- *   calls `onChoiceError(false)`). A write that **timed out** may still have been stored
- *   (`features/memories/api.ts`): the recap is refetched and decides; only when it lacks the press
- *   (or cannot be fetched) does the screen revert and say so.
+ * - **A failed write reverts** the screen to the payload and calls `onChoiceError('failed')` (a
+ *   press calls `onChoiceError(null)`). A write that **timed out** may still have been stored
+ *   (`features/memories/api.ts`): the recap is refetched and decides; when it lacks the press the
+ *   screen reverts and says `failed`, and when that fetch fails too it reverts and says
+ *   `unconfirmed`, because the write may have been stored.
  * - **A picked photo waits for its face.** It stays off screen (the old photo is held) until the
  *   payload carries it as final; while its face is still being analysed (`face: null` in a
  *   `partial` recap) the recap is asked for again after {@link AWAIT_RETRY_MS}, at most
@@ -97,6 +98,13 @@ function carries(r: RecapPayload, d: Draft): boolean {
     return photoOk && sentenceOk;
 }
 
+/**
+ * Why a choice write left the screen reverted: `failed` (the server refused it, the network
+ * dropped it, or a timed-out write is missing from the refetched payload) or `unconfirmed` (it
+ * timed out and the refetch failed too, so it may have been stored).
+ */
+export type ChoiceError = 'failed' | 'unconfirmed';
+
 export interface PosterChoiceInput {
     /** The member's recap; its `poster` is not null. */
     recap: RecapPayload;
@@ -106,8 +114,8 @@ export interface PosterChoiceInput {
     onRecap: (next: RecapPayload) => void;
     /** The photo shown while the fan has chosen none (the page's opening pick, decided once). */
     appPhoto: RecapPhoto;
-    /** A write failed (true: the page shows its line), or a press cleared that (false). */
-    onChoiceError: (failed: boolean) => void;
+    /** A write left the screen reverted (the page shows the line of that kind), or a press cleared it (null). */
+    onChoiceError: (error: ChoiceError | null) => void;
 }
 
 /** How a flush ended: nothing to store, the store holds the press, or the write failed. */
@@ -249,9 +257,9 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         }
     }
 
-    /** A write that failed: the screen goes back to `to` and says so. */
-    function revert(to: RecapPayload) {
-        live.current.onChoiceError(true);
+    /** A write that did not stick: the screen goes back to `to` and says so. */
+    function revert(to: RecapPayload, error: ChoiceError = 'failed') {
+        live.current.onChoiceError(error);
         setOverride(null);
         endWait('cancelled');
         setDraft(fromPayload(to));
@@ -284,7 +292,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
             if (got === 'stale') return;
             const decided = got === 'failed' ? 'unknown' : carries(got, next) ? 'stored' : 'not_stored';
             logRecapPoster('choice_decided', { outcome: decided, member_id: live.current.memberId });
-            if (got === 'failed') revert(recapRef.current);
+            if (got === 'failed') revert(recapRef.current, 'unconfirmed');
             else if (decided === 'stored') {
                 settle(mine, true);
                 adopt(got);
@@ -305,7 +313,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     function commit(next: Draft, show: Shown) {
         setDraft(next);
         setOverride((o) => ({ ...o, ...show }));
-        live.current.onChoiceError(false);
+        live.current.onChoiceError(null);
         const mine = ++seq.current;
         // The older press's answer no longer matters to a flush (this one supersedes it).
         unsettled.current?.settle(false);

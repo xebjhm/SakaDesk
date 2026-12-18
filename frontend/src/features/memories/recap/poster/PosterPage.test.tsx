@@ -341,7 +341,7 @@ describe('PosterPage', () => {
             );
             const onRecap = vi.fn();
             renderPage({ recap: recapCase('full_chosen'), onRecap });
-            await user.click(screen.getByRole('button', { name: 'アプリの選択に戻す' }));
+            await user.click(screen.getByRole('button', { name: '元の選択に戻す' }));
             await tick(CHOICE_DEBOUNCE_MS);
             await tick(MEMORIES_TIMEOUT_MS);
             await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
@@ -351,20 +351,29 @@ describe('PosterPage', () => {
         it('a timed-out Reset is carried by a payload with no choice: no error, Reset goes away', async () => {
             await resetTimedOut(recapCase('full_final'));
             expect(screen.queryByRole('alert')).toBeNull();
-            expect(screen.queryByRole('button', { name: 'アプリの選択に戻す' })).toBeNull();
+            expect(screen.queryByRole('button', { name: '元の選択に戻す' })).toBeNull();
         });
 
         it('a timed-out Reset is not carried by a payload that still holds a choice: reverted with the line', async () => {
             await resetTimedOut(recapCase('full_chosen'));
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
-            expect(screen.getByRole('button', { name: 'アプリの選択に戻す' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '元の選択に戻す' })).toBeInTheDocument();
         });
 
-        it('the refetch fails too: the screen reverts and says so', async () => {
+        it('the refetch fails too: the screen reverts and says the choice could not be confirmed', async () => {
             const { before } = await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
-            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            const alert = await screen.findByRole('alert');
+            expect(alert).toHaveTextContent('選択を保存できたか確認できませんでした。もう一度お試しください');
+            expect(alert).not.toHaveTextContent('選択を保存できませんでした');
             expect(preview().getByTestId('poster-text').textContent).toBe(before);
             expect(phases('choice_decided')).toEqual([['recap_poster', { phase: 'choice_decided', outcome: 'unknown', member_id: '58' }]]);
+        });
+
+        it('the unconfirmed line goes at the next press', async () => {
+            await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
+            await screen.findByRole('alert');
+            fireEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+            await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
         });
     });
 
@@ -514,16 +523,16 @@ describe('PosterPage', () => {
             http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(recapCase('full_final'))),
         );
         const { unmount } = renderPage();
-        expect(screen.queryByRole('button', { name: 'アプリの選択に戻す' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '元の選択に戻す' })).toBeNull();
         unmount();
         const onRecap = vi.fn();
         renderPage({ recap: recapCase('full_chosen'), onRecap });
-        await userEvent.click(screen.getByRole('button', { name: 'アプリの選択に戻す' }));
+        await userEvent.click(screen.getByRole('button', { name: '元の選択に戻す' }));
         expect(phases('reset')).toHaveLength(1);
         await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
         expect(deletes).toEqual([PATH]);
         // The refetched payload holds no choice: Reset goes away.
-        expect(screen.queryByRole('button', { name: 'アプリの選択に戻す' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '元の選択に戻す' })).toBeNull();
     });
 
     it('opens in Paper when the opening photo would cover her face', () => {
@@ -885,7 +894,7 @@ describe('PosterPage', () => {
             const { gets } = await waiting([stillAnalysing(), recap]);
             server.use(http.delete('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })));
             // The picked photo is the payload's choice now, so Reset is offered.
-            await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'アプリの選択に戻す' }));
+            await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: '元の選択に戻す' }));
             expect(phases('photo_wait')).toEqual(cancelled(1));
             // The DELETE and its refetch run inside the test; nothing logs a second line.
             await tick(CHOICE_DEBOUNCE_MS);
@@ -1004,7 +1013,7 @@ describe('PosterPage', () => {
 
 describe('PosterPage (R4 fix round)', () => {
     const SENTENCE = '別のひとこと';
-    const RESET = 'アプリの選択に戻す';
+    const RESET = '元の選択に戻す';
 
     describe('Watch again with a press the payload does not hold yet', () => {
         it('a press still waiting for its debounce is sent at once, the controls are held, then the payload is reloaded', async () => {

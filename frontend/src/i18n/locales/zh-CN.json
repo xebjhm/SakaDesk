@@ -1494,7 +1494,7 @@
     },
     "poster": {
       "footYear": "{{year}} ・ {{group}}",
-      "withNickname": "・ 和 {{nickname}}",
+      "withNickname": "・ 和 {{nickname}} 一起",
       "saidTimes": "说了 {{count, number}} 次",
       "tagline": "同じ坂道を歩いた一年",
       "heading": "年度海报",
@@ -1524,7 +1524,7 @@
       "shareVersionHintBlurOnly": "照片模糊，适合公开分享",
       "originalNotice": "这张图含有她的原始照片，请留着自己收藏",
       "save": "保存图片",
-      "reset": "改回 App 的选择",
+      "reset": "恢复原本的选择",
       "watchAgain": "再看一次",
       "backToList": "返回列表",
       "preparingPhoto": "正在准备这张照片…",
@@ -1533,6 +1533,7 @@
       "saveFailedRender": "图片没能生成，请再试一次",
       "saveFailedWrite": "图片没能保存，请再试一次",
       "choiceFailed": "没能记住这个选择，请再试一次",
+      "choiceUnconfirmed": "没能确认这个选择有没有记住，请再试一次",
       "heldSaving": "正在保存图片…",
       "heldStoring": "正在记住你的选择…"
     },
