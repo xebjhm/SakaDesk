@@ -135,6 +135,15 @@ describe('PosterView', () => {
         expect(screen.queryByTestId('poster-date')).toBeNull();
     });
 
+    it('sets her name on a tight line with the date on its baseline, in a flex row rather than placed', () => {
+        render(<PosterView {...props('face-left')} />);
+        const row = screen.getByTestId('poster-name-row');
+        expect(row).toHaveClass('flex', 'items-baseline', 'justify-between');
+        expect(within(row).getByText('空野 ひかり')).toHaveClass('leading-tight');
+        const date = within(row).getByTestId('poster-date');
+        expect(date.className).not.toMatch(/absolute|bottom-/);
+    });
+
     it('scales the bars to the 53 weeks drawn, cutting a longer list and padding a shorter one', () => {
         const long = { ...props('face-left'), weekly: [...props('face-left').weekly, 500] };
         const { rerender } = render(<PosterView {...long} />);

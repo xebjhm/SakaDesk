@@ -155,10 +155,11 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
                     {yearLine}
                     {withNickname && <>{' '}{withNickname}</>}
                 </p>
-                <div className="relative mt-1">
-                    <p lang="ja" className="font-display text-stage-25 font-semibold">{memberName}</p>
+                {/* Her name on a tight line (the reference's 1.25), the date or "said N times" on its baseline at the right. */}
+                <div data-testid="poster-name-row" className="mt-1 flex items-baseline justify-between">
+                    <p lang="ja" className="font-display text-stage-25 font-semibold leading-tight">{memberName}</p>
                     {dateLine !== null && (
-                        <p data-testid="poster-date" className={cn('absolute bottom-1 right-0 font-display text-stage-12', !full && 'text-secondary')}>
+                        <p data-testid="poster-date" className={cn('font-display text-stage-12', !full && 'text-secondary')}>
                             {dateLine}
                         </p>
                     )}
