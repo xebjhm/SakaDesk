@@ -121,6 +121,13 @@ These override the task text below wherever the two differ.
     `recap_choice.picker_sentences`) and the picker drops every line whose `sig` is longer. There is no
     lower bound for the picker. The choice route keeps its own 1–400 bound: it guards the API, and a
     longer sentence stored by hand still draws (horizontal rows; the paper layout clamps its photo box).
+11. **What Task 5's review changed for the page (governs Task 6 where its text differs).**
+    `PosterView` takes `frosted: string | null` and never frosts by itself; `useFrosted(src, on)`
+    returns `{ url, status: 'off' | 'pending' | 'ready' | 'failed' }`; both fits come from
+    `posterFits({ photo, text, nickname, showNickname }, measure)` (`R/poster/posterFits.ts`), which is
+    the only place that cuts a text into columns and rows, and `PaperFit` carries its `lines`; the
+    rows' box ends at `FOOT − PAD − GAP`; the shot run fails when the foot's top is above `POSTER.FOOT`.
+    Task 6's section carries the consequences (its "Amendment 11" block).
 
 ## File structure
 
@@ -2410,6 +2417,16 @@ Before the render, wait for the export image to load (`img.decode()` on `exportR
 | `recap.poster.tagline` (Task 5) | 同じ坂道を歩いた一年 | 同じ坂道を歩いた一年 | 同じ坂道を歩いた一年 | 同じ坂道を歩いた一年 | 同じ坂道を歩いた一年 |
 
 Amendment 1 fixes the tagline: the one Japanese line 「同じ坂道を歩いた一年」 in all five locale files, zh-TW and en included (it replaces the zh-TW and en wordings of decisions §4). It stays a key so a locale can take its own line later, and `PosterView` draws it in a `span lang="ja"`. Add `recap.poster.saidTimes` to `COUNTED_KEYS`. Add `POSTER_KEYS` (every `recap.poster.*` key above) and `'recap.cover.poster'` to `RECAP_KEYS`. Add one test: "no poster string has an exclamation mark" (`/[!！]/` over every poster key in every locale).
+
+**Amendment 11 (after Task 5's review; governs where the text of this task differs):**
+- **Fits.** The page never calls `vsplit`, `packRows`, `fitPoster` or `fitPaper` itself. `fitOf(p)` is `posterFits({ photo: p, text: shownSentence.text, nickname, showNickname }, measure).fit`, and the shown photo's `{ fit, paper }` come from one `posterFits` call (memoised on the photo, the text, the nickname as drawn and the measurer). `measure = useMeasure(posterNickname({ nickname, showNickname }))`: one measurer for the page.
+- **Frost.** `const frost = useFrosted(shownPhoto.media_url, blur)` is called once by the page; `frost.url` goes to **both** `PosterView` copies (the scaled preview and the export copy) as `frosted`. In tests `vi.mock('./useFrosted')` returns `{ url, status }` objects.
+  - While `blur && frost.status === 'pending'`: Save is disabled with `disabledReason={t('recap.poster.preparingBlur')}`.
+  - When `blur && frost.status === 'failed'`: the poster shows no photo (the view's rule), Save is disabled with `disabledReason={t('recap.poster.blurUnavailable')}`, and `logRecapPoster('blur_failed', { member_id })` is logged once per photo. The original is never shown or saved in place of the blurred one.
+  - Log vocabulary: `RECAP_POSTER_PHASES` gains `'blur_failed'` (frontend list, `T/fixtures/memories_log_codes.json`, the backend allowlist test).
+  - Strings (five locales): `recap.poster.preparingBlur` — 正在模糊照片… / 写真をぼかしています… / 正在模糊照片… / 模糊緊張相… / Blurring the photo…; `recap.poster.blurUnavailable` — 這張照片無法模糊，請關閉模糊或換一張 / この写真はぼかせません。ぼかしをオフにするか、別の写真を選んでください / 这张照片无法模糊，请关闭模糊或换一张 / 呢張相模糊唔到，請關閉模糊或者換一張 / This photo cannot be blurred. Turn blur off or choose another photo.
+  - Tests: Save is disabled while the frost is pending and enabled once it is ready; a failed frost disables Save, logs `blur_failed` once, and no `img` with the original URL exists in either copy; both copies receive the same `frosted` value.
+- **`R/share/sharePhotos.ts`:** its comments that speak of "the share renderer" now name the poster export (Task 3's review).
 
 - [ ] **Step 1: Failing tests.**
 
