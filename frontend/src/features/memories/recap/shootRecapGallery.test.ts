@@ -1,9 +1,9 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS } from './gallery';
+import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
 import { POSTER } from './poster/fitPoster';
 import {
-    ENTRY_STAGES, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, footTopProblem, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -100,6 +100,30 @@ describe('shoot-recap-gallery', () => {
         expect(SCRIPT_POSTER_LAYOUTS).toEqual([...POSTER_LAYOUTS]);
         expect(() => parseArgs(['--poster', 'paper', '--entry', 'slow'])).toThrow('--poster takes no --player, --slide, --entry or --case');
         expect(() => parseArgs(['--poster', 'paper', '--case', 'standard'])).toThrow('--poster takes no --player, --slide, --entry or --case');
+    });
+
+    it('shoots the poster page with --poster-page', () => {
+        const opts = parseArgs(['--poster-page', 'full_final', '--viewport', '960x640', '--lang', 'en', '--forced-colors']);
+        expect(posterPageUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&posterPage=full_final');
+        expect(posterPageName(opts)).toBe('poster-page-full_final@960x640.en.fc.png');
+        expect(posterPageName(parseArgs(['--poster-page', 'phrase_fallback']))).toBe('poster-page-phrase_fallback.png');
+        expect(posterPageName(parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,Tab,Enter']))).toBe('poster-page-full_final-TabTabEnter.png');
+        expect(posterPageName(parseArgs(['--poster-page', 'full_final', '--keys', 'Shift+Tab,Space']))).toBe('poster-page-full_final-ShiftTabSpace.png');
+        expect(SCRIPT_POSTER_PAGE_CASES).toEqual([...POSTER_PAGE_CASES]);
+        expect(() => parseArgs(['--poster-page', 'standard'])).toThrow('--poster-page is one of full_final, phrase_fallback');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--poster', 'full'])).toThrow('--poster-page takes no --poster, --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,F5'])).toThrow('--keys takes Tab, Shift+Tab, Enter, Space, Escape');
+        expect(() => parseArgs(['--keys', 'Tab'])).toThrow('--keys needs --poster-page');
+    });
+
+    it('emulates forced colours with --forced-colors in every mode, named .fc after .rm', () => {
+        expect(parseArgs([]).forcedColors).toBe(false);
+        expect(pageOptions(parseArgs([]))).not.toHaveProperty('forcedColors');
+        expect(pageOptions(parseArgs(['--forced-colors'])).forcedColors).toBe('active');
+        expect(shotName(parseArgs(['--forced-colors', '--reduced-motion']), 'full_final', 'cover')).toBe('full_final-cover.rm.fc.png');
+        expect(playerName(parseArgs(['--player', '--slide', 'cover', '--forced-colors']))).toBe('player-full_final-cover.fc.png');
+        expect(entryName(parseArgs(['--entry', 'shown', '--forced-colors', '--lang', 'en']))).toBe('entry-shown.en.fc.png');
+        expect(posterName(parseArgs(['--poster', 'full', '--forced-colors', '--reduced-motion']), 'blur')).toBe('poster-full-blur.rm.fc.png');
     });
 
     it('checks the poster foot against the fit\'s FOOT line, allowing half a pixel', () => {

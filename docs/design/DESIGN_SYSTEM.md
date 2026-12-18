@@ -1297,6 +1297,17 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   variable to `measureAt` on its hidden `lang="ja"` node and writes the drawn markup itself
   (`posterTextHtml` in `poster/posterTextStyle.ts`: the same classes, the nickname's marked span,
   the upright-digit spans), so the measured block is the drawn one; it scales the result.
+- **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
+  app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
+  lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
+  it), `Switch` for Blur and Show my nickname, `secondary` Buttons for the swaps, Share version and
+  Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
+  only group colour there besides the selected pill and the on switches). A held Save names its
+  wait (`disabledReason`, the same words in a `text-small text-secondary` line under it). The
+  preview's radius and shadow sit on its wrapper only (`rounded-recap-poster shadow-recap-card`,
+  plus `forced-colors:outline` so it keeps a boundary in High Contrast); the poster inside is
+  scaled with a transform. The export copy is a second, unscaled `PosterView` in a portal on
+  `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data

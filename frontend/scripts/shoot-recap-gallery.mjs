@@ -12,6 +12,8 @@
  *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
  *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
+ *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
+ *   (every form also takes --forced-colors)
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -26,7 +28,7 @@
  * `-call-<state>` after the key. --reduced-motion shoots with `prefers-reduced-motion: reduce`
  * emulated, so a slide with a looping ambience (the voice slide's rings) gives the same picture
  * every time; the name gains `.rm` just before `.png`. In full:
- * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm].png`. When nothing matches
+ * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm][.fc].png`. When nothing matches
  * (no slide registered yet), the index itself is saved as `gallery.png`, and the exit
  * code is 1 if --case or --slide asked for something.
  *
@@ -34,12 +36,12 @@
  * playing, paused at the first slide --slide names (required), drawn complete, with the player's
  * chrome over it (progress bar, step zones, Pause, Close) in a window of --viewport. --focus
  * prev|next then presses Tab until that step zone has keyboard focus, so its focus ring shows.
- * Saved as `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png` (the whole window).
+ * Saved as `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm][.fc].png` (the whole window).
  *
  * --entry <stage> shoots the recap's member wait ("choosing photos", `RecapPreparing`) held at that
  * stage (`&recapEntry=<stage>`), or `failed`: the member load's timeout card with Retry and Back
  * that can follow the wait, over the recap's atmosphere in a window of --viewport. It takes no
- * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm].png` (the whole window).
+ * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm][.fc].png` (the whole window).
  *
  * --poster <layout> shoots the year poster gallery (`&poster=<layout>`): every variant its index
  * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`) once its picture is
@@ -47,7 +49,17 @@
  * only. Each shot also checks, in the real fonts, that the foot's top is not above `POSTER.FOOT`
  * (the line `fitPoster` keeps the text above): the measured top is printed, and the run fails when
  * it is more than half a pixel above. It takes no --player, --slide, --entry or --case. Saved as
- * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm].png`.
+ * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
+ *
+ * --poster-page <case> shoots the year poster page (`&posterPage=<case>`, a case with a poster) as
+ * the end of the story opens it, in a window of --viewport. --keys presses those keys first (Tab,
+ * Shift+Tab, Enter, Space, Escape, comma-separated), so a focus ring or a press's result shows; it
+ * needs --poster-page. It takes no --poster, --player, --slide, --entry or --case. Saved as
+ * `poster-page-<case>[-<keys>][@<W>x<H>][.<lang>][.rm][.fc].png` (the whole window; the keys
+ * joined without their `+`).
+ *
+ * --forced-colors shoots with `forced-colors: active` emulated (Windows High Contrast), in every
+ * mode; the name gains `.fc` after `.rm`.
  *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
  */
@@ -76,12 +88,16 @@ export const POSTER_FOOT = 430;
 const FOOT_SLACK_PX = 0.5;
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
+/** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
+export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'];
+/** The keys --keys may press, and what Playwright calls each. */
+const KEYS = { Tab: 'Tab', 'Shift+Tab': 'Shift+Tab', Enter: 'Enter', Space: ' ', Escape: 'Escape' };
 
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
-        reducedMotion: false, player: false, focus: null, entry: null, poster: null,
+        reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterPage: null, forcedColors: false, keys: [],
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -128,8 +144,21 @@ export function parseArgs(argv) {
             const v = value();
             if (!POSTER_LAYOUTS.includes(v)) throw new Error(`--poster is one of ${POSTER_LAYOUTS.join(', ')}`);
             opts.poster = v;
-        } else throw new Error(`unknown option ${arg}`);
+        } else if (arg === '--poster-page') {
+            const v = value();
+            if (!POSTER_PAGE_CASES.includes(v)) throw new Error(`--poster-page is one of ${POSTER_PAGE_CASES.join(', ')}`);
+            opts.posterPage = v;
+        } else if (arg === '--keys') {
+            const keys = value().split(',');
+            if (keys.some((k) => !(k in KEYS))) throw new Error(`--keys takes ${Object.keys(KEYS).join(', ')}`);
+            opts.keys = keys;
+        } else if (arg === '--forced-colors') opts.forcedColors = true;
+        else throw new Error(`unknown option ${arg}`);
     }
+    if (opts.posterPage !== null && (opts.poster !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--poster-page takes no --poster, --player, --slide, --entry or --case');
+    }
+    if (opts.keys.length > 0 && opts.posterPage === null) throw new Error('--keys needs --poster-page');
     if (opts.poster !== null && (opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster takes no --player, --slide, --entry or --case');
     }
@@ -156,13 +185,13 @@ export function playerUrl(opts) {
     return `${opts.base}/?${q}`;
 }
 
-/** `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm].png`. */
+/** `player-<case>-<key>[-focus-<zone>][@<W>x<H>][.<lang>][.rm][.fc].png`. */
 export function playerName(opts) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const focus = opts.focus === null ? '' : `-focus-${opts.focus}`;
-    const rm = opts.reducedMotion ? '.rm' : '';
+    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
     return `player-${opts.case ?? PLAYER_CASE}-${opts.slide}${focus}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
@@ -200,12 +229,12 @@ export function entryUrl(opts) {
     return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang, recapEntry: opts.entry })}`;
 }
 
-/** `entry-<stage>[@<W>x<H>][.<lang>][.rm].png`, by the same size, language and `.rm` rules as `playerName`. */
+/** `entry-<stage>[@<W>x<H>][.<lang>][.rm][.fc].png`, by the same size, language and `.rm` rules as `playerName`. */
 export function entryName(opts) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    const rm = opts.reducedMotion ? '.rm' : '';
+    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
     return `entry-${opts.entry}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
@@ -226,13 +255,44 @@ export function posterUrl(opts, variant) {
     return `${opts.base}/?${q}`;
 }
 
-/** `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm].png`, by the same size, language and `.rm` rules as `entryName`. */
+/** `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`, by the same size, language and `.rm` rules as `entryName`. */
 export function posterName(opts, variant) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    const rm = opts.reducedMotion ? '.rm' : '';
+    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
     return `poster-${opts.poster}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** The poster page on a case with a poster. */
+export function posterPageUrl(opts) {
+    return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang, posterPage: opts.posterPage })}`;
+}
+
+/** `poster-page-<case>[-<keys>][@<W>x<H>][.<lang>][.rm][.fc].png`, by the same rules as `entryName`. */
+export function posterPageName(opts) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const keys = opts.keys.length === 0 ? '' : `-${opts.keys.join('').replace(/\+/g, '')}`;
+    return `poster-page-${opts.posterPage}${keys}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** Shoot the poster page (the whole window), after the keys --keys names. */
+async function shootPosterPage(page, opts, outDir) {
+    await page.goto(posterPageUrl(opts), { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="recap-gallery-poster-page"][data-ready="true"]').waitFor({ state: 'attached' });
+    await settle(page);
+    for (const key of opts.keys) await page.keyboard.press(KEYS[key]);
+    // A press's result (a swap, a frost) and its focus ring settle.
+    if (opts.keys.length > 0) {
+        await page.waitForTimeout(700);
+        await settle(page);
+    }
+    const file = path.join(outDir, posterPageName(opts));
+    await page.screenshot({ path: file });
+    console.info(file);
 }
 
 /** Null when the foot's top (poster px, from the poster's top) leaves the fit's line free, else what is wrong. */
@@ -282,9 +342,9 @@ export function indexUrl(opts) {
 }
 
 /**
- * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm].png`: the clock time when held, the
+ * `<case>-<key>[-at<ms>][-call-<state>][@<W>x<H>][.<lang>][.rm][.fc].png`: the clock time when held, the
  * call's state when held, the size when fitted or at another viewport, the language when not the
- * default, `.rm` when shot with reduced motion.
+ * default, `.rm` when shot with reduced motion, `.fc` with forced colours.
  */
 export function shotName(opts, recapCase, key) {
     const { width, height } = opts.viewport;
@@ -292,13 +352,16 @@ export function shotName(opts, recapCase, key) {
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const at = opts.at === null ? '' : `-at${opts.at}`;
     const call = opts.call === null ? '' : `-call-${opts.call}`;
-    const rm = opts.reducedMotion ? '.rm' : '';
+    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
     return `${recapCase}-${key}${at}${call}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
-/** The browser page: the viewport at device scale 1, and reduced motion emulated when asked. */
+/** The browser page: the viewport at device scale 1, and reduced motion and forced colours emulated when asked. */
 export function pageOptions(opts) {
-    return { viewport: opts.viewport, deviceScaleFactor: 1, reducedMotion: opts.reducedMotion ? 'reduce' : 'no-preference' };
+    return {
+        viewport: opts.viewport, deviceScaleFactor: 1, reducedMotion: opts.reducedMotion ? 'reduce' : 'no-preference',
+        ...(opts.forcedColors ? { forcedColors: 'active' } : {}),
+    };
 }
 
 /** Wait until web fonts and every picture on the page are loaded, so the shot is final. */
@@ -320,6 +383,10 @@ async function main() {
     try {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
+        if (opts.posterPage !== null) {
+            await shootPosterPage(page, opts, outDir);
+            return;
+        }
         if (opts.poster !== null) {
             if (!(await shootPosters(page, opts, outDir))) process.exitCode = 1;
             return;

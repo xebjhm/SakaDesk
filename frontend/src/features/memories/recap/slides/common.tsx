@@ -30,6 +30,8 @@ export interface SlideProps<D> {
     still: boolean;
     /** A gate slide's ▶: the player moves to the next slide. Given only to a gate. */
     onStart?: () => void;
+    /** Given only to a gate, and only when the recap has a poster: opens the poster page. */
+    onPoster?: () => void;
     /**
      * Given only to a gate: how long the slides after it will show, in ms (the sum of their
      * registry durations), so the cover can say about how long the show runs.

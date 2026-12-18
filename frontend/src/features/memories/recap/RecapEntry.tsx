@@ -10,6 +10,8 @@ import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
 import { RecapPlayer } from './RecapPlayer';
 import { RecapPreparing } from './RecapPreparing';
+import { PosterPage, type PosterSurface } from './poster/PosterPage';
+import { safeMemberId } from './safeMemberId';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -34,6 +36,9 @@ type Load<T> = { status: 'loading' } | { status: 'ok'; data: T } | { status: 'er
 /** A member recap load, tagged with the member path it was requested for. */
 type MemberLoad = { path: string | null; load: Load<RecapPayload> };
 
+/** What an opened member shows: her story, or the year poster page (opened from its end or the cover). */
+type View = { kind: 'player' } | { kind: 'poster'; surface: PosterSurface };
+
 /**
  * Outcome code of a finished request, or null when it was aborted by our own cleanup (no
  * breadcrumb). A `skipped` poll (the same request already in flight) shows the retry state, so a
@@ -49,9 +54,6 @@ function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'emp
         case 'aborted': return null;
     }
 }
-
-/** The member id when it is a safe log code (`[a-z0-9_]{1,40}`), else undefined. */
-const safeMemberId = (id: string): string | undefined => (/^[a-z0-9_]{1,40}$/.test(id) ? id : undefined);
 
 /** The payload's `faces` when it is one of `RECAP_FACES` (a log code), else undefined. */
 const safeFaces = (faces: unknown): RecapFaces | undefined =>
@@ -191,10 +193,12 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * `hasRecap` list. When two or more members have a recap, the multi-member opening plays
  * first (once per year in this visit; not when a member was opened straight away).
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
- * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of
- * the story returns to the member list. While a member's recap is built, `RecapPreparing` says
+ * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of the
+ * story opens the poster page when the recap has one, else returns to the member list; the
+ * cover's Poster opens it too, and its Watch again plays the story from the cover. While a member's recap is built, `RecapPreparing` says
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
- * Esc, its end, the quiet card's Back, the wait's Back, the failed card's Back) returns focus to
+ * Esc, its end without a poster, the poster page's Back or Esc, the quiet card's Back, the wait's
+ * Back, the failed card's Back) returns focus to
  * that member's row; a member's failed load offers Back beside Retry.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
@@ -219,6 +223,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const recap: Load<RecapPayload> = memberLoad.path === selected ? memberLoad.load : { status: 'loading' };
     // Bumped on every open, so reopening a member remounts the player.
     const [run, setRun] = useState(0);
+    const [view, setView] = useState<View>({ kind: 'player' });
     const resolvedNickname = nickname?.trim() || t('recap.youFallback');
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
@@ -300,10 +305,12 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const openMember = (path: string | null) => {
         setMemberLoad({ path: null, load: { status: 'loading' } });
         setRun((n) => n + 1);
+        setView({ kind: 'player' });
         setSelected(path);
     };
-    // Every way out of a member (the player's Close / Esc and its end, the quiet card's Back, the
-    // wait's Back, the failed card's Back): back to the list, with focus on the row the fan opened.
+    // Every way out of a member (the player's Close / Esc and its end without a poster, the poster
+    // page's Back / Esc, the quiet card's Back, the wait's Back, the failed card's Back): back to
+    // the list, with focus on the row the fan opened.
     const backToRow = () => {
         returnFocus.current = selected;
         openMember(null);
@@ -347,9 +354,33 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 </div>
             );
         }
-        // The player logs `recap_play` `end` itself; the poster arrives in a later wave.
+        if (view.kind === 'poster' && data.poster) {
+            return (
+                <PosterPage
+                    key={selected}
+                    recap={data}
+                    service={service}
+                    memberPath={selected}
+                    nickname={nickname?.trim() ?? ''}
+                    surface={view.surface}
+                    onRecap={(next) => setMemberLoad({ path: selected, load: { status: 'ok', data: next } })}
+                    onWatchAgain={() => { setRun((n) => n + 1); setView({ kind: 'player' }); }}
+                    onBack={backToRow}
+                />
+            );
+        }
+        // The player logs `recap_play` `end` itself; its end (or the cover's Poster) opens the
+        // poster page when the recap has one, else its end returns to the list.
         return (
-            <RecapPlayer key={`${selected}:${run}`} recap={data} nickname={resolvedNickname} serviceId={service} onClose={backToRow} onEnd={backToRow} />
+            <RecapPlayer
+                key={`${selected}:${run}`}
+                recap={data}
+                nickname={resolvedNickname}
+                serviceId={service}
+                onClose={backToRow}
+                onEnd={data.poster ? () => setView({ kind: 'poster', surface: 'end' }) : backToRow}
+                onPoster={data.poster ? () => setView({ kind: 'poster', surface: 'cover' }) : undefined}
+            />
         );
     }
 

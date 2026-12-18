@@ -40,7 +40,7 @@ describe('posterFits', () => {
             for (const layout of POSTER_LAYOUTS) {
                 const { unmount } = render(
                     <PosterView
-                        layout={layout} photo={photo} text={TEXT} date="2026-05-24" year={2026} serviceId="hinatazaka46"
+                        layout={layout} photo={photo} date="2026-05-24" year={2026} serviceId="hinatazaka46"
                         memberName="空野 ひかり" nickname="ゆき" showNickname={showNickname} blur={false} frosted={null}
                         weekly={[]} fit={fit} paper={paper}
                     />,

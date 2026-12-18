@@ -10,9 +10,12 @@
  * `&at=<ms>` draws that one slide playing, its own clock (`useSlideClock`) held at that time;
  * `&call=<state>` draws the voice slide's call at a state only a press reaches, without sound.
  * `&player=<key>` draws the real `RecapPlayer` on the case, paused at that slide (`GalleryPlayer`),
- * so the player's chrome over a slide (the progress bar, a focused step zone) can be shot.
+ * so the player's chrome over a slide (the progress bar, a focused step zone) can be shot; a case
+ * with a poster also gets the cover's Poster (a no-op here).
  * `?view=design&recapEntry=<stage>` draws the recap's member wait held at a stage, or its failed card
  * (`failed`) (`RecapEntryShot`).
+ * `?view=design&posterPage=<case>` draws the poster page on a fixture case with a poster, as the
+ * end of the story opens it (`PosterPageShot`), which `--poster-page <case>` photographs.
  * `?view=design&poster=<layout>` draws every year poster variant (`POSTER_VARIANTS`) in that layout,
  * unscaled, each under a link to its own page; `&variant=<name>` draws that one alone
  * (`PosterGalleryPage`), which `scripts/shoot-recap-gallery.mjs --poster <layout>` photographs.
@@ -24,7 +27,10 @@ import { Atmosphere } from '../../../design/primitives';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery } from './gallery';
+import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type PosterPageCase } from './gallery';
+import { PosterPage } from './poster/PosterPage';
+import { groupScopeStyle } from '../../../design/groupScope';
+import { serviceGroupId } from '../../../config/serviceGroup';
 import { posterFits, posterNickname, type PosterLayout } from './poster/posterFits';
 import { PosterView } from './poster/PosterView';
 import { useFrosted } from './poster/useFrosted';
@@ -195,7 +201,7 @@ const GalleryPlayer: React.FC<{ recap: RecapPayload; index: number; registry: Sl
     }, [index]);
     return (
         <div data-testid="recap-gallery-player" data-ready={ready ? 'true' : 'false'} className="flex h-screen w-screen overflow-hidden bg-memories-paper">
-            <RecapPlayer recap={recap} nickname={nickname} serviceId={serviceId} registry={registry} onClose={noop} />
+            <RecapPlayer recap={recap} nickname={nickname} serviceId={serviceId} registry={registry} onClose={noop} onPoster={recap.poster ? noop : undefined} />
         </div>
     );
 };
@@ -215,6 +221,29 @@ export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) =
         </div>
     </Atmosphere>
 );
+
+/**
+ * The year poster page on a fixture case (`?view=design&posterPage=<case>`), opened from the end of
+ * the story, on the app's sheet with the group's colours, for the shoot script. Its choice writes
+ * go nowhere (no backend on the design page): they fail, which a shot of the first frame never sees.
+ */
+export const PosterPageShot: React.FC<{ recapCase: PosterPageCase; serviceId: string }> = ({ recapCase, serviceId }) => {
+    const [recap, setRecap] = useState(() => galleryRecap(payloadOf(recapCase)!));
+    return (
+        <div data-testid="recap-gallery-poster-page" data-ready="true" className="flex h-screen w-screen bg-sheet" style={groupScopeStyle(serviceGroupId(serviceId))}>
+            <PosterPage
+                recap={recap}
+                service={serviceId}
+                memberPath={recap.poster!.photos[0].member_path}
+                nickname={galleryNickname(recapCase, GALLERY_NICKNAME)}
+                surface="end"
+                onRecap={setRecap}
+                onWatchAgain={noop}
+                onBack={noop}
+            />
+        </div>
+    );
+};
 
 /** A gallery page: one case's registered slides, or one slide of it alone with no page chrome. */
 export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> = ({ query, registry = SLIDE_REGISTRY, serviceId }) => {
@@ -289,7 +318,6 @@ const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; se
         <PosterView
             layout={layout}
             photo={variant.photo}
-            text={variant.text}
             date={variant.date}
             phraseCount={variant.phraseCount ?? null}
             year={POSTER_YEAR}

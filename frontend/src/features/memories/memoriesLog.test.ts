@@ -6,12 +6,12 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_HOLD_REASONS,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_HOLD_REASONS,
     RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
-    logMemoriesRadio, logMemoriesGacha, logMemoriesCapsule,
+    logMemoriesRadio, logMemoriesGacha, logMemoriesCapsule, logRecapPoster,
     NOTIFY_OPEN_MEMORIES_PAGES, NOTIFY_OPEN_MEMORIES_REASONS,
 } from './memoriesLog';
 import { ALBUM_KINDS, CAPSULE_ANCHOR_KINDS, GACHA_RARITIES, GACHA_REASONS, RADIO_PROGRAMS } from './types';
@@ -56,6 +56,8 @@ function emitted(): Record<string, string[]> {
         // Why the side rule did not decide (`layout`); the other recap_play fallbacks are free codes.
         'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
+        'recap_poster.surface': [...RECAP_POSTER_SURFACES],
+        'recap_poster.reason': [...RECAP_POSTER_REASONS],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],
@@ -88,6 +90,22 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_LAYOUT_REASONS]).toEqual(['text_right', 'text_left']);
         expect([...RECAP_LAYOUT_FALLBACKS]).toEqual(['no_face', 'no_size', 'portrait']);
         for (const code of [...RECAP_LAYOUT_REASONS, ...RECAP_LAYOUT_FALLBACKS]) expect(CODE.test(code)).toBe(true);
+    });
+
+    it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
+        expect([...RECAP_POSTER_PHASES]).toEqual([
+            'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
+        ]);
+        expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
+        expect([...RECAP_POSTER_REASONS]).toEqual([
+            'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
+        ]);
+        logRecapPoster('layout', { reason: 'vertical_left', size: 24, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'vertical_left', size: 24, member_id: '58' });
+        // @ts-expect-error a reason outside the vocabulary
+        logRecapPoster('swap', { reason: 'something_else' });
+        // @ts-expect-error never a text field
+        logRecapPoster('save', { text: 'x' });
     });
 
     it('only emits values the backend code pattern accepts', () => {

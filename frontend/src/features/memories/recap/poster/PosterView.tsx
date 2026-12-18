@@ -10,8 +10,9 @@
  *
  * Blur: the photo drawn is `frosted`, the frosted copy the caller made once (`useFrosted`) for
  * every copy of the poster it mounts; it is centred (a blurred centre square has no crop to keep).
- * The original never enters this node (no `src`, no background), and while `frosted` is null
- * (pending, or frosting failed) no photo is drawn. The text never moves when blur toggles. The
+ * The original never enters this node (no `src`, no background): while `frosted` is null (pending,
+ * or frosting failed), or is not a `data:image/` URL, or is the original's own URL, no photo is
+ * drawn. The text never moves when blur toggles. The
  * root has no radius and no shadow: those are the preview wrapper's.
  */
 import React, { forwardRef } from 'react';
@@ -21,7 +22,7 @@ import { cn } from '../../../../utils/classnames';
 import type { RecapPhoto } from '../api';
 import { sentenceDate } from '../recapCopy';
 import type { PaperFit, PosterFit } from './fitPoster';
-import type { PosterLayout } from './posterFits';
+import { posterNickname, type PosterLayout } from './posterFits';
 import { PosterText } from './posterText';
 
 export type { PosterLayout } from './posterFits';
@@ -29,8 +30,6 @@ export type { PosterLayout } from './posterFits';
 export interface PosterViewProps {
     layout: PosterLayout;
     photo: RecapPhoto;
-    /** Her words, placeholder kept (drawn through the fits' lines, which `posterFits` cut from it). */
-    text: string;
     /** Sentence mode: its date (`YYYY-MM-DD`). Phrase mode: null, and `phraseCount` is set. */
     date: string | null;
     phraseCount?: number | null;
@@ -42,7 +41,11 @@ export interface PosterViewProps {
     nickname: string;
     showNickname: boolean;
     blur: boolean;
-    /** The frosted copy of `photo` (`useFrosted(...).url`): drawn under blur; null draws no photo. Ignored without blur. */
+    /**
+     * The frosted copy of `photo` (`useFrosted(...).url`): drawn under blur only when it is a
+     * `data:image/` URL other than `photo.media_url`; anything else (null included) draws no
+     * photo. Ignored without blur.
+     */
     frosted: string | null;
     weekly: readonly number[];
     /** The full-bleed placement and the paper one, from `posterFits`; each carries the lines it draws. */
@@ -71,14 +74,20 @@ function withMarks(text: string, marks: Record<string, React.ReactNode>): React.
         .map((part, i) => <React.Fragment key={i}>{part in marks ? marks[part] : part}</React.Fragment>);
 }
 
+/** The frosted copy when it can only be one (a `data:image/` URL that is not the original), else null. */
+function frostedOnly(frosted: string | null, original: string): string | null {
+    return frosted !== null && frosted.startsWith('data:image/') && frosted !== original ? frosted : null;
+}
+
 export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
     layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, blur, frosted, weekly, fit, paper,
 }, ref) => {
     const { t } = useTranslation();
     const full = layout === 'full';
-    const drawnNickname = showNickname ? nickname : '';
-    // Blurred: the frosted copy or nothing; never the original.
-    const src = blur ? frosted : photo.media_url || null;
+    // The one rule the fits and the measurer use for the nickname as drawn.
+    const drawnNickname = posterNickname({ nickname, showNickname });
+    // Blurred: a frosted data URL or nothing; never the original (not even one handed back as its frost).
+    const src = blur ? frostedOnly(frosted, photo.media_url) : photo.media_url || null;
     const side = full ? (fit.side ?? 'bottom') : 'right';
     const mode = full ? fit.mode : 'vertical';
 
@@ -86,8 +95,8 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
     const yearLine = withMarks(t('recap.poster.footYear', { year, group: GROUP_MARK }), {
         [GROUP_MARK]: <span lang="ja">{getServiceDisplayName(serviceId)}</span>,
     });
-    const withNickname = showNickname && nickname.trim() !== ''
-        ? withMarks(t('recap.poster.withNickname', { nickname: NICK_MARK }), { [NICK_MARK]: <span lang="ja">{nickname}</span> })
+    const withNickname = drawnNickname.trim() !== ''
+        ? withMarks(t('recap.poster.withNickname', { nickname: NICK_MARK }), { [NICK_MARK]: <span lang="ja">{drawnNickname}</span> })
         : null;
     const counted = typeof phraseCount === 'number';
     const dateLine = counted ? t('recap.poster.saidTimes', { count: phraseCount }) : date !== null ? sentenceDate(date, t) : null;

@@ -15,7 +15,7 @@ import { clientLog } from '../../../../utils/clientLog';
 
 const SERVICE = 'hinatazaka46';
 
-interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; onStart?: () => void; nickname?: string; showMs?: number; strict?: boolean }
+interface Opts { reducedMotion?: boolean; still?: boolean; paused?: boolean; onStart?: () => void; onPoster?: () => void; nickname?: string; showMs?: number; strict?: boolean }
 
 function coverElement(recap: RecapPayload, opts: Opts = {}) {
     return (
@@ -28,6 +28,7 @@ function coverElement(recap: RecapPayload, opts: Opts = {}) {
             paused={opts.paused ?? false}
             still={opts.still ?? false}
             onStart={opts.onStart ?? (() => {})}
+            onPoster={opts.onPoster}
             // What the player hands its gate: the registry time of every slide in the recap.
             showMs={opts.showMs ?? showDurationMs(recap.slides, SLIDE_REGISTRY)}
         />
@@ -129,6 +130,26 @@ describe('Cover', () => {
         fireEvent.click(play);
         expect(onStart).toHaveBeenCalledTimes(1);
         expect(container.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')).toHaveLength(1);
+    });
+
+    it('offers Poster after ▶ in the tab order when it is given one, and calls it', () => {
+        const onPoster = vi.fn();
+        const { container } = cover('full_final', { onPoster });
+        const focusable = Array.from(container.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]'));
+        const play = screen.getByRole('button', { name: '開始回顧' });
+        const poster = screen.getByRole('button', { name: '海報' });
+        // ▶ stays the first focusable control; Poster follows it.
+        expect(focusable.indexOf(play)).toBe(0);
+        expect(focusable.indexOf(poster)).toBe(1);
+        expect(poster).toHaveClass('pointer-events-auto');
+        fireEvent.click(poster);
+        expect(onPoster).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers no Poster without onPoster', () => {
+        cover('full_final');
+        expect(screen.queryByRole('button', { name: '海報' })).toBeNull();
+        expect(screen.queryByTestId('cover-poster')).toBeNull();
     });
 
     it('estimates the show from the slides after the cover', () => {

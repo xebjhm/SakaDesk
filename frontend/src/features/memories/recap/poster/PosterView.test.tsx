@@ -15,7 +15,7 @@ function props(name: keyof typeof POSTER_VARIANTS, layout: 'full' | 'paper' = 'f
     const v = { ...POSTER_VARIANTS[name](), ...(text === undefined ? {} : { text }) };
     const { fit, paper } = posterFits(v, estimateMeasure(posterNickname(v)));
     return {
-        layout, photo: v.photo, text: v.text, date: v.date, phraseCount: v.phraseCount ?? null,
+        layout, photo: v.photo, date: v.date, phraseCount: v.phraseCount ?? null,
         year: 2026, serviceId: 'hinatazaka46', memberName: '空野 ひかり', nickname: v.nickname,
         showNickname: v.showNickname, blur: v.blur, frosted: FROST as string | null, weekly: v.weekly, fit, paper,
     };
@@ -86,6 +86,25 @@ describe('PosterView', () => {
         rerender(<PosterView {...props('blur', 'paper')} frosted={null} />);
         expect(screen.queryByTestId('poster-photo')).toBeNull();
         expect(screen.getByTestId('poster-view').innerHTML).not.toContain(original);
+    });
+
+    it('under blur, draws only a frosted data:image URL, never one that is not data:image/', () => {
+        const { rerender } = render(<PosterView {...props('blur')} frosted="/api/content/media/x.jpg" />);
+        expect(screen.queryByTestId('poster-photo')).toBeNull();
+        rerender(<PosterView {...props('blur', 'paper')} frosted="https://example.invalid/frost.png" />);
+        expect(screen.queryByTestId('poster-photo')).toBeNull();
+        rerender(<PosterView {...props('blur')} frosted={FROST} />);
+        expect(screen.getByTestId('poster-photo').getAttribute('src')).toBe(FROST);
+    });
+
+    it('under blur, draws no photo when the frosted URL is the original itself', () => {
+        // The gallery's originals are data:image URLs too: one handed back as its own frost is still the original.
+        const p = props('blur');
+        expect(p.photo.media_url.startsWith('data:image/')).toBe(true);
+        const { rerender } = render(<PosterView {...p} frosted={p.photo.media_url} />);
+        expect(screen.queryByTestId('poster-photo')).toBeNull();
+        rerender(<PosterView {...props('blur', 'paper')} frosted={p.photo.media_url} />);
+        expect(screen.queryByTestId('poster-photo')).toBeNull();
     });
 
     it('draws the original photo at its crop when not blurred, ignoring a frosted copy', () => {
@@ -185,12 +204,13 @@ describe('PosterView', () => {
 
     it('sets 1–2 digit numbers upright only in vertical text', () => {
         const v = props('text-short');
-        expect(v.text).toContain('24');
+        const text = POSTER_VARIANTS['text-short']().text;
+        expect(text).toContain('24');
         expect(v.fit.mode).toBe('vertical');
         const { container, rerender } = render(<PosterView {...v} />);
         const upright = container.querySelectorAll('[class*="text-combine-upright"]');
         expect(Array.from(upright).map((n) => n.textContent)).toEqual(['24']);
-        const rows = props('face-wide', 'full', v.text);
+        const rows = props('face-wide', 'full', text);
         expect(rows.fit.mode).toBe('horizontal');
         rerender(<PosterView {...rows} />);
         expect(screen.getByTestId('poster-text')).toHaveTextContent('24');

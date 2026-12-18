@@ -20,8 +20,8 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
-import { PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
-import { galleryEntryStage, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
+import { PosterGalleryPage, PosterPageShot, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
+import { galleryEntryStage, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
 
@@ -315,6 +315,9 @@ export const DesignPage: React.FC = () => {
     // `&recapEntry=<stage>`: the recap's member wait held at a stage, no page chrome.
     const entryStage = galleryEntryStage(window.location.search);
     if (entryStage) return <RecapEntryShot stage={entryStage} />;
+    // `&posterPage=<case>`: the year poster page on a fixture case, no page chrome.
+    const posterPage = galleryPosterPageCase(window.location.search);
+    if (posterPage) return <PosterPageShot recapCase={posterPage} serviceId={serviceId} />;
     // `&poster=<layout>[&variant=<name>]`: the year poster gallery (every variant, or one alone), no page chrome.
     const posterQuery = galleryPosterQuery(window.location.search);
     if (posterQuery) return <PosterGalleryPage {...posterQuery} serviceId={serviceId} />;

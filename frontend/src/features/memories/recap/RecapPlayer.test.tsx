@@ -155,6 +155,16 @@ describe('RecapPlayer: the cover gate', () => {
         expect(screen.getByTestId('fake-first_words')).toHaveAttribute('data-callbacks', 'hold end');
     });
 
+    it('hands onPoster to the gate only, and only when given', () => {
+        const onPoster = vi.fn();
+        render(player({ onPoster }));
+        expect(screen.getByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start poster');
+        fireEvent.click(screen.getByRole('button', { name: 'poster' }));
+        expect(onPoster).toHaveBeenCalledTimes(1);
+        right();
+        expect(screen.getByTestId('fake-first_words')).toHaveAttribute('data-callbacks', 'hold end');
+    });
+
     it('Esc closes from the cover', () => {
         const onClose = vi.fn();
         render(player({ onClose }));
