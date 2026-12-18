@@ -1230,7 +1230,7 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **Header**: `PageHeader` is about 96 px tall: a round hairline Back (`IconButton` secondary,
   circle, left out on the home), the letter-spaced eyebrow "{group} ・ MEMORIES"
   (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
-  `p`, not a heading), the serif title (`font-display text-memories-page-title`) which is the
+  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the serif title (`font-display text-memories-page-title`) which is the
   page's only `h1` and carries `tabIndex={-1}` so a route change can focus it, a quiet subtitle
   beside it, a right slot and children under the title row. The eyebrow stays at the left edge,
   where the wash is transparent.
@@ -1253,8 +1253,12 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **`Figure`**: a key number as a serif numeral in the accent (`tone` `accent`, `night` or `ink`)
   and the rest of the localised phrase small beside it. It reads as one phrase (an `sr-only` copy;
   the drawn parts are `aria-hidden`). The number is matched as the language formats it and never
-  inside a longer number; when it is not in the phrase (an English month name) the phrase is drawn
-  once, in the figure face, with no split.
+  inside a longer number. When it is not in the phrase (an English month name), the optional `mark`
+  prop (the part to draw as the figure: "November" in "November 2026") is split out the same way,
+  the year small and quiet beside it, as with "11" and "月 2026"; the number wins when both are
+  found. When neither is found the phrase is drawn once, in the figure face, with no split. The
+  numeral or mark never breaks across rows (`whitespace-nowrap`). `MonthHeading` always passes the
+  month name it used as `mark`.
 - **Pieces**: `SectionHeading` (serif title, small caption, hairline rule; `h2`, or `h3` under a
   person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
   heading's name, a rule; `as="span"` inside the calendar's title button), `PaperTile` (white,
@@ -1280,7 +1284,8 @@ fits to the pane. Slides are laid out on that grid in design px: positions and s
 Tailwind's arbitrary position / size utilities (`left-[72px] top-[118px] w-[500px]`,
 `aspect-[…]`, `rotate-[…]`, `translate-…-[…]`); paddings, margins and gaps snap to the default
 spacing scale (at most 2 px drift). Everything else on the layer uses the tokens below, from
-`design/tokens/recap.ts`, written as `--ds-recap-*` variables. Nothing outside the stage uses them.
+`design/tokens/recap.ts`, written as `--ds-recap-*` variables. Nothing outside the stage uses them
+except the Memories wash, which reads `--ds-recap-tint` (see "Memories paper").
 
 - **Fixed px type.** The app's text roles (`text-body`, `text-title` …) follow the user's
   text-size setting; inside a layer that is already scaled they would scale twice. Text on the

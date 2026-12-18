@@ -27,6 +27,11 @@ interface FigureProps {
     grouping?: boolean;
     /** The numeral's ink (default `accent`); `night` on the radio night, `ink` on the cork. */
     tone?: keyof typeof TONE;
+    /**
+     * The part of the phrase drawn as the figure when the number is not in it (an English month
+     * name: "November" in "November 2026"). The number wins when both are found.
+     */
+    mark?: string;
     className?: string;
 }
 
@@ -36,14 +41,19 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A key number as a serif figure (DESIGN_SYSTEM "Memories paper"): the number in the accent at a
  * Memories figure size, the rest of the localised phrase small and muted beside it. The phrase is
  * read once (an sr-only copy; the drawn parts are hidden from screen readers). The number is found
- * in the phrase as the language formats it, never inside a longer number; when it is not there
- * (an English month name), the phrase is drawn once in the figure face, with no split.
+ * in the phrase as the language formats it, never inside a longer number. When it is not there
+ * (an English month name), `mark` is split out the same way and drawn as the figure; when neither
+ * is found the whole phrase is drawn once in the figure face, with no split. The figure never
+ * breaks across rows.
  */
-export const Figure: React.FC<FigureProps> = ({ value, phrase, size, grouping = true, tone = 'accent', className }) => {
+export const Figure: React.FC<FigureProps> = ({ value, phrase, size, grouping = true, tone = 'accent', mark, className }) => {
     const { i18n } = useTranslation();
     const formatted = new Intl.NumberFormat(i18n.language, { useGrouping: grouping }).format(value);
-    const match = new RegExp(`(?<![\\d.,])${escape(formatted)}(?![\\d.,])`).exec(phrase);
-    if (!match) {
+    const byNumber = new RegExp(`(?<![\\d.,])${escape(formatted)}(?![\\d.,])`).exec(phrase);
+    const markAt = !byNumber && mark ? phrase.indexOf(mark) : -1;
+    const at = byNumber ? byNumber.index : markAt;
+    const drawn = byNumber ? formatted : mark ?? '';
+    if (at < 0) {
         return (
             <span data-testid="figure" className={cn('inline-flex', className)}>
                 <span className={cn('font-display', TONE[tone], NUMERAL[size])}>{phrase}</span>
@@ -51,14 +61,14 @@ export const Figure: React.FC<FigureProps> = ({ value, phrase, size, grouping = 
         );
     }
     // Untrimmed: the phrase's own spaces stay (the drawn text equals the phrase; `whitespace-pre-wrap` keeps them and lets a long phrase wrap).
-    const before = phrase.slice(0, match.index);
-    const after = phrase.slice(match.index + formatted.length);
+    const before = phrase.slice(0, at);
+    const after = phrase.slice(at + drawn.length);
     return (
         <span data-testid="figure" className={cn('inline-flex', className)}>
             <span className="sr-only">{phrase}</span>
             <span aria-hidden="true" className="inline-flex items-baseline whitespace-pre-wrap break-words">
                 {before && <span className={cn('text-small', REST[tone])}>{before}</span>}
-                <span data-figure-numeral="" className={cn('font-display tabular-nums', TONE[tone], NUMERAL[size])}>{formatted}</span>
+                <span data-figure-numeral="" className={cn('whitespace-nowrap font-display', byNumber && 'tabular-nums', TONE[tone], NUMERAL[size])}>{drawn}</span>
                 {after && <span className={cn('text-small', REST[tone])}>{after}</span>}
             </span>
         </span>

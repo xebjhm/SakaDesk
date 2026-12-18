@@ -1,11 +1,7 @@
 import React from 'react';
 import { Figure } from '../../../design/primitives';
 import { useTranslation } from '../../../i18n';
-import { monthHeadingPhrase } from './monthHeadingPhrase';
-
-// Lives in its own file (a component file exports only components); re-exported for the pages.
-// eslint-disable-next-line react-refresh/only-export-components
-export { monthHeadingPhrase };
+import { monthHeadingParts } from './monthHeadingPhrase';
 
 interface MonthHeadingProps {
     /** `YYYY-MM`. */
@@ -24,8 +20,8 @@ interface MonthHeadingProps {
  */
 export const MonthHeading: React.FC<MonthHeadingProps> = ({ month, count, size = 'lg', as = 'h2' }) => {
     const { t, i18n } = useTranslation();
-    const phrase = monthHeadingPhrase(t, month, i18n.language);
-    const figure = <Figure value={Number(month.slice(5))} phrase={phrase} size={size} grouping={false} />;
+    const { phrase, monthName } = monthHeadingParts(t, month, i18n.language);
+    const figure = <Figure value={Number(month.slice(5))} phrase={phrase} mark={monthName} size={size} grouping={false} />;
     if (as === 'span') return figure;
     return (
         <div className="flex items-baseline gap-3">

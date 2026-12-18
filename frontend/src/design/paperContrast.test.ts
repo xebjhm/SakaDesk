@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { contrastRatio } from './contrast';
-import { color, groupAccent, groupTokens, memories, GROUP_IDS } from './tokens';
+import { aurora, brandInk, color, groupAccent, groupTokens, memories, GROUP_IDS } from './tokens';
+
+/** `color-mix(in srgb, a p%, b)` for two `#rrggbb` colours, as a hex string. */
+const mix = (a: string, p: number, b: string) => '#' + [1, 3, 5]
+    .map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, '0'))
+    .join('');
 
 // DESIGN_SYSTEM "Memories paper": AA on the paper and on the wash's strongest point (the group's
 // step-100 tint at the upper right corner).
@@ -19,5 +24,16 @@ describe('memories paper contrast', () => {
 
     it.each(GROUP_IDS)('%s: an accent-strong figure (large text) on the full wash tint is at least 3:1', (id) => {
         expect(contrastRatio(groupAccent(id).strong, groupTokens[id].scale[100])!).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(GROUP_IDS)('%s: text-primary on the full wash tint is at least 4.5:1', (id) => {
+        expect(contrastRatio(color.text.primary, groupTokens[id].scale[100])!).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('the night ink on the night ground (its lightest stop, the bottom) is at least 4.5:1', () => {
+        // The night gradient's lightest point is its last stop: the lavender at 12% over the brand ink.
+        const lightest = mix(aurora.stops[1], 0.12, brandInk[900]);
+        expect(contrastRatio(memories.nightInk, lightest)!).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(memories.nightInk, brandInk[900])!).toBeGreaterThanOrEqual(4.5);
     });
 });

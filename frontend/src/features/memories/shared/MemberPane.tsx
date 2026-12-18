@@ -78,7 +78,7 @@ const TRAILING = 'min-w-0 truncate text-small tabular-nums text-muted';
 const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-accent-subtle';
 // Rail variant: the selected row is a white tile with an accent bar (state); the count sits at the
 // right edge of the name's line.
-const RAIL_SELECTED = 'relative bg-card font-semibold text-primary';
+const RAIL_SELECTED = 'relative bg-card font-semibold text-primary hover:bg-card';
 const RAIL_TRAILING = 'ml-auto shrink-0 text-small tabular-nums text-secondary';
 const RAIL_BAR = 'absolute inset-y-2 left-0 w-1 rounded-pill bg-accent';
 
