@@ -66,8 +66,10 @@ one year. Blocking: it runs in the recap's worker thread.
 - **The fan's choice** (``recap_choice``): ``build_inputs`` resolves the
   stored row against the period's items (``chosen_photo_item``: the
   chosen picture of hers in the period whose file exists;
-  ``sentence_line``; ``log_stale`` for a part that does not resolve). A
-  chosen photo in the pool is the pool's faced photo; one outside it is
+  ``recap_choice.resolve_sentence``; ``recap_choice.log_stale`` with a
+  reason for a part that does not resolve). A chosen photo in the pool is
+  the pool's faced photo (one the face step did not return is stale,
+  ``not_in_pool``); one outside it is
   sized and passed to ``attach_faces`` as ``extra``. Both land in
   ``SlideInputs.chosen_photo`` / ``chosen_line``.
 - **The picker's extras** (``more_photos``, the picker build only): every
@@ -420,17 +422,20 @@ def chosen_photo_item(
     choice: RecapChoice | None,
     items: Sequence[Item],
     paths: Mapping[str, str],
-) -> tuple[Item, str] | None:
-    """The chosen photo's item and media file, or ``None``.
+) -> tuple[tuple[Item, str] | None, str | None]:
+    """The chosen photo's item and media file, or ``None`` and the stale reason.
 
-    ``recap_choice.photo_item`` resolves the message; a picture whose file
-    does not exist (or has no usable path) does not resolve either.
+    ``recap_choice.resolve_photo`` resolves the message; a picture whose file
+    does not exist (or has no usable path) does not resolve either
+    (``file_missing``). The reason is ``None`` without a photo part.
     """
-    it = recap_choice.photo_item(choice, items, paths)
-    rel = people.media_file_for(it[1]) if it is not None else None
-    if it is None or rel is None or not (service_data_dir / rel).is_file():
-        return None
-    return it, rel
+    it, why = recap_choice.resolve_photo(choice, items, paths)
+    if it is None:
+        return None, why
+    rel = people.media_file_for(it[1])
+    if rel is None or not (service_data_dir / rel).is_file():
+        return None, "file_missing"
+    return (it, rel), None
 
 
 def face_jobs_for(
@@ -444,8 +449,8 @@ def face_jobs_for(
 ) -> list[FaceJob]:
     """Blocking: ``face_jobs`` of one person's year (``[]`` without a period).
 
-    The fan's chosen photo (``recap_choice.photo_item``) is appended when it
-    resolves and is not already a photo job.
+    The fan's chosen photo (``chosen_photo_item``: the message and its file)
+    is appended when it resolves and is not already a photo job.
     """
     own = own_items(window_items(tagged, year, now))
     period = member_period(
@@ -458,7 +463,7 @@ def face_jobs_for(
         return []
     items = period_items(own, period)
     jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir))
-    found = chosen_photo_item(
+    found, _ = chosen_photo_item(
         service_data_dir, choice, items, chat_paths(service_data_dir, summary)
     )
     if found is not None and all(
@@ -752,13 +757,10 @@ def build_inputs(
     text_ms = round((time.perf_counter() - started) * 1000)
 
     paths = chat_paths(service_data_dir, summary)
-    found = chosen_photo_item(service_data_dir, choice, items, paths)
+    found, photo_why = chosen_photo_item(service_data_dir, choice, items, paths)
     photo_it = found[0] if found is not None else None
-    line = recap_choice.sentence_line(choice, items, paths, texts)
+    line, line_why = recap_choice.resolve_sentence(choice, items, paths, texts)
     member_id = summary.member_ids[0] if summary.member_ids else None
-    recap_choice.log_stale(
-        choice, photo_it is not None, line is not None, member_id=member_id, year=year
-    )
     fact_of = {(rel, f.id): f for rel, f in items}
     sized = [
         _sized(service_data_dir, p, fact_of[p.key]) for p in pool_photos(items, texts)
@@ -787,10 +789,15 @@ def build_inputs(
     photos = fd.photos
     chosen_photo: Photo | None = None
     if in_pool:
-        chosen_photo = next(p for p in photos if p.key == chosen_key)
+        # attach_faces returns every pool photo; should it ever lose this one,
+        # the part is stale for this build (never a StopIteration in a thread)
+        chosen_photo = next((p for p in photos if p.key == chosen_key), None)
+        if chosen_photo is None:
+            photo_why = "not_in_pool"
     elif chosen_extra:
         chosen_photo = fd.extra[0]
     extra_photos = fd.extra[chosen_extra:]
+    recap_choice.log_stale(photo_why, line_why, member_id=member_id, year=year)
 
     bday = parse_day(summary.birthday)
     birthday = None

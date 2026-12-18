@@ -115,8 +115,8 @@ paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
 ``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
 ``recap.years``, ``recap.choice_unreadable`` (``error_type``), the
-choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``) /
-``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
+choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``,
+``reason``) / ``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
 (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.picker_cache_skipped`` (``reason`` ``faces_failed``),
 ``recap.picker_skipped`` (``reason`` ``no_period``) and

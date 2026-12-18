@@ -11,18 +11,28 @@ photo and mode, sets ``chosen_by_fan`` and fills ``poster.chosen``.
 A stored part resolves only against this build's year:
 
 - the photo: a picture message of hers inside the period (``inp.items``)
-  whose file exists (``photo_item`` checks the message;
-  ``recap_inputs.build_inputs``, where the file I/O lives, checks the
+  whose file exists (``resolve_photo`` checks the message;
+  ``recap_inputs.chosen_photo_item``, where the file I/O lives, checks the
   file);
 - the sentence: a message of hers inside the period whose text, split by
   today's splitter (``heart.sentence_spans``), still has a sentence equal
-  to the stored text.
+  to the stored text (``resolve_sentence``).
 
 A part that does not resolve is ignored for this build and logged
-``recap.choice_stale`` (``part``; ids only); its row is kept. A build that
-applies a part logs ``recap.choice_applied`` (``member_id``, ``year``,
-``sentence``, ``photo``: booleans); a story without a sentence slide is left
-as it is and logs ``recap.choice_skipped`` (``reason`` ``no_sentence_slide``).
+``recap.choice_stale`` (``log_stale``: ``part`` and ``reason``, ids only).
+The reasons: ``no_room`` (the stored path is none of her rooms),
+``no_message`` (no message of hers with that id inside the period),
+``not_picture`` (the message is not a picture with a media file),
+``file_missing`` (its file does not exist), ``not_in_pool`` (the face step
+did not return the pool photo; ``recap_inputs.build_inputs``) and
+``not_sentence`` (today's splitter no longer makes the stored text from
+it). The row is not touched here. A build that applies a part logs
+``recap.choice_applied`` (``member_id``, ``year``, ``sentence``,
+``photo``: booleans). A resolved part that is not applied logs
+``recap.choice_skipped`` (``log_skipped``: ``reason`` ``no_poster`` when
+the build has no poster, ``slide_floor`` when ``recap_slides.build_slides``
+stops at the slide floor); a story without a sentence slide is left as it
+is and logs ``recap.choice_skipped`` (``reason`` ``no_sentence_slide``).
 Nothing here reads the store: ``recap.build_member_recap`` reads the row once.
 
 The picker lists (spec §8.3), pure; ``recap.build_picker_lists`` builds
@@ -104,45 +114,58 @@ def _item(items: Sequence[Item], room: str, message_id: int) -> Item | None:
     return None
 
 
-def photo_item(
-    choice: RecapChoice | None, items: Sequence[Item], paths: Mapping[str, str]
-) -> Item | None:
-    """The chosen photo's item, or ``None`` (no photo part, or it does not resolve).
+def _message(
+    items: Sequence[Item], paths: Mapping[str, str], member_path: str, mid: int
+) -> tuple[Item | None, str | None]:
+    """Her message of the period at ``(member_path, mid)``, or ``None`` and why."""
+    room = _room_of(paths, member_path)
+    if room is None:
+        return None, "no_room"
+    it = _item(items, room, mid)
+    return (it, None) if it is not None else (None, "no_message")
 
-    Pure: the caller checks that the item's file exists.
+
+def resolve_photo(
+    choice: RecapChoice | None, items: Sequence[Item], paths: Mapping[str, str]
+) -> tuple[Item | None, str | None]:
+    """The chosen photo's item, or ``None`` and the stale reason.
+
+    The reason is ``None`` without a photo part, else ``no_room`` /
+    ``no_message`` / ``not_picture`` (module docstring). Pure: the caller
+    (``recap_inputs.chosen_photo_item``) checks that the item's file exists.
     """
     if choice is None or choice.photo is None:
-        return None
-    member_path, mid = choice.photo
-    room = _room_of(paths, member_path)
-    it = _item(items, room, mid) if room is not None else None
-    if it is None or it[1].type != "picture" or not it[1].media_file:
-        return None
-    return it
+        return None, None
+    it, why = _message(items, paths, *choice.photo)
+    if it is None:
+        return None, why
+    if it[1].type != "picture" or not it[1].media_file:
+        return None, "not_picture"
+    return it, None
 
 
-def sentence_line(
+def resolve_sentence(
     choice: RecapChoice | None,
     items: Sequence[Item],
     paths: Mapping[str, str],
     texts: Callable[[str, int], str],
-) -> Line | None:
-    """The chosen sentence as a ``Line`` of its message, or ``None``.
+) -> tuple[Line | None, str | None]:
+    """The chosen sentence as a ``Line`` of its message, or ``None`` and the stale reason.
 
-    Score and tags are not recomputed: the slide and the poster read only the
-    text, date, key and ★ of a line.
+    The reason is ``None`` without a sentence part, else ``no_room`` /
+    ``no_message`` / ``not_sentence``. Score and tags are not recomputed: the
+    slide and the poster read only the text, date, key and ★ of a line.
     """
     if choice is None or choice.sentence is None:
-        return None
+        return None, None
     member_path, mid, text = choice.sentence
-    room = _room_of(paths, member_path)
-    it = _item(items, room, mid) if room is not None else None
+    it, why = _message(items, paths, member_path, mid)
     if it is None:
-        return None
+        return None, why
     body = heart.normalise_newlines(texts(it[0], it[1].id))
     if not any(sen.strip() == text for sen, _ in heart.sentence_spans(body)):
-        return None
-    return Line(
+        return None, "not_sentence"
+    line = Line(
         text=text,
         date=it[1].jst_date,
         key=(it[0], it[1].id),
@@ -151,18 +174,26 @@ def sentence_line(
         sig=heart.sig_key(text),
         favorited=it[1].favorited,
     )
+    return line, None
 
 
-def log_stale(
-    choice: RecapChoice | None, photo: bool, line: bool, **ids: object
-) -> None:
-    """One ``recap.choice_stale`` per stored part that did not resolve."""
-    if choice is None:
-        return
-    if choice.photo is not None and not photo:
-        logger.info("recap.choice_stale", part="photo", **ids)
-    if choice.sentence is not None and not line:
-        logger.info("recap.choice_stale", part="sentence", **ids)
+def log_stale(photo_why: str | None, sentence_why: str | None, **ids: object) -> None:
+    """One ``recap.choice_stale`` (``part``, ``reason``) per stored part that did not resolve."""
+    if photo_why is not None:
+        logger.info("recap.choice_stale", part="photo", reason=photo_why, **ids)
+    if sentence_why is not None:
+        logger.info("recap.choice_stale", part="sentence", reason=sentence_why, **ids)
+
+
+def log_skipped(inp: SlideInputs, reason: str) -> None:
+    """``recap.choice_skipped`` when a resolved part is not applied (``reason``)."""
+    if inp.chosen_photo is not None or inp.chosen_line is not None:
+        logger.info(
+            "recap.choice_skipped",
+            reason=reason,
+            member_id=inp.member_id,
+            year=inp.year,
+        )
 
 
 def apply(
@@ -170,6 +201,7 @@ def apply(
 ) -> None:
     """Put the resolved choice on the sentence slide and ``poster.chosen`` (in place)."""
     if poster is None:
+        log_skipped(inp, "no_poster")
         return
     # a poster implies the sentence slide (test pins it); guard all the same
     slide = next((s for s in slides if s["key"] == "sentence"), None)

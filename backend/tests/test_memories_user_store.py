@@ -505,6 +505,18 @@ def test_recap_choice_logs_ids_and_outcomes_only():
         ("choice_clear", "not_found"),
     ]
     assert events[0]["photo"] is True and events[0]["sentence"] is True
+    assert (events[0]["photo_dropped"], events[0]["sentence_dropped"]) == (False, False)
+    assert set(events[0]) <= {
+        "event",
+        "log_level",
+        "op",
+        "service",
+        "year",
+        "photo",
+        "sentence",
+        "photo_dropped",
+        "sentence_dropped",
+    }
     text = repr(events)
     for secret in (PERSON, PHOTO[0], LINE[2], "空野"):
         assert secret not in text
@@ -566,4 +578,34 @@ def test_recap_choice_read_error_is_logged_and_reraised(db):
     [e] = [e for e in logs if e.get("outcome") == "error"]
     assert e["event"] == "memories_user_store"
     assert e["op"] == "choice_read" and e["error_type"] == "OperationalError"
+    assert PERSON not in json.dumps(e, ensure_ascii=False, default=str)
+
+
+def test_recap_choice_set_says_when_it_replaced_a_stored_part_with_null():
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=LINE, now=NOW)
+    with capture_logs() as logs:
+        us.set_recap_choice(SVC, PERSON, 2026, photo=None, sentence=LINE, now=NOW)
+        us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+        us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=LINE, now=NOW)
+    sets = [e for e in logs if e.get("op") == "choice_set"]
+    assert [(e["photo_dropped"], e["sentence_dropped"]) for e in sets] == [
+        (True, False),  # the stored photo replaced with null
+        (False, True),  # the photo was null already; the sentence now dropped
+        (False, False),
+    ]
+    assert PERSON not in repr(sets) and LINE[2] not in repr(sets)
+
+
+@pytest.mark.parametrize("op", ["choice_set", "choice_clear"])
+def test_recap_choice_write_error_is_logged_and_reraised(db, op):
+    with closing(sqlite3.connect(db)) as c, c:
+        c.execute("DROP TABLE memories_recap_choice")
+    with capture_logs() as logs, pytest.raises(sqlite3.OperationalError):
+        if op == "choice_set":
+            us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+        else:
+            us.clear_recap_choice(SVC, PERSON, 2026)
+    [e] = [e for e in logs if e.get("outcome") == "error"]
+    assert e["event"] == "memories_user_store"
+    assert e["op"] == op and e["error_type"] == "OperationalError"
     assert PERSON not in json.dumps(e, ensure_ascii=False, default=str)

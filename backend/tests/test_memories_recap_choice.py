@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -142,42 +143,47 @@ async def test_a_chosen_sentence_turns_a_phrase_slide_into_a_sentence(svc):
     assert p["poster"]["chosen"] == {"sentence": True, "photo": False}
 
 
+STALE_KEYS = {"event", "log_level", "part", "reason", "member_id", "year", "timestamp"}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "part, row",
+    "part, reason, row",
     [
-        ("photo", lambda svc: {"photo": (chat(svc), 999999)}),  # no such message
-        ("photo", lambda svc: {"photo": (chat(svc), 3000)}),  # a text, not a picture
-        ("photo", lambda svc: {"photo": (OTHER_ROOM, PHOTO_IDS[0])}),  # not her room
+        ("photo", "no_message", lambda svc: {"photo": (chat(svc), 999999)}),
+        ("photo", "not_picture", lambda svc: {"photo": (chat(svc), 3000)}),
+        ("photo", "no_room", lambda svc: {"photo": (OTHER_ROOM, PHOTO_IDS[0])}),
         # a picture of hers in the period whose file is missing (IMAGE_SIZES
         # writes only the first eight PHOTO_IDS)
-        ("photo", lambda svc: {"photo": (chat(svc), PHOTO_IDS[9])}),
+        ("photo", "file_missing", lambda svc: {"photo": (chat(svc), PHOTO_IDS[9])}),
         (
             "sentence",
+            "not_sentence",
             lambda svc: {"sentence": (chat(svc), 3000, "書いていない文")},
         ),  # text not a sentence of it
         (
             "sentence",
+            "no_message",
+            lambda svc: {"sentence": (chat(svc), 999999, "書いていない文")},
+        ),
+        (
+            "sentence",
+            "no_room",
             lambda svc: {"sentence": (OTHER_ROOM, 3000, "書いていない文")},
         ),  # not her room
     ],
 )
-async def test_a_part_that_does_not_resolve_is_ignored_logged_and_kept(full, part, row):
+async def test_a_part_that_does_not_resolve_is_ignored_logged_and_kept(
+    full, part, reason, row
+):
     await choose(full, **row(full))
     with capture_logs() as logs:
         p = await build(full, "空野ひかり", FINAL)
     assert p["poster"]["chosen"][part] is False
     assert slides_of(p)["sentence"]["chosen_by_fan"] is False
     stale = [e for e in logs if e["event"] == "recap.choice_stale"]
-    assert [e["part"] for e in stale] == [part]
-    assert set(stale[0]) <= {
-        "event",
-        "log_level",
-        "part",
-        "member_id",
-        "year",
-        "timestamp",
-    }
+    assert [(e["part"], e["reason"]) for e in stale] == [(part, reason)]
+    assert set(stale[0]) <= STALE_KEYS
     assert not [e for e in logs if e["event"] == "recap.choice_applied"]
     assert user_store.recap_choice(SERVICE, await person(full), 2026) is not None
 
@@ -192,9 +198,9 @@ async def test_a_sentence_outside_the_period_is_stale(full):
     with capture_logs() as logs:
         p = await build(full, "空野ひかり", FINAL)
     assert p["poster"]["chosen"]["sentence"] is False
-    assert [e["part"] for e in logs if e["event"] == "recap.choice_stale"] == [
-        "sentence"
-    ]
+    assert [
+        (e["part"], e["reason"]) for e in logs if e["event"] == "recap.choice_stale"
+    ] == [("sentence", "no_message")]
 
 
 @pytest.mark.asyncio
@@ -206,7 +212,9 @@ async def test_a_picture_outside_the_period_is_stale(full):
         p = await build(full, "空野ひかり", FINAL)
     assert p["poster"]["chosen"]["photo"] is False
     assert slides_of(p)["sentence"]["photo"]["message_id"] != 3702
-    assert [e["part"] for e in logs if e["event"] == "recap.choice_stale"] == ["photo"]
+    assert [
+        (e["part"], e["reason"]) for e in logs if e["event"] == "recap.choice_stale"
+    ] == [("photo", "no_message")]
 
 
 def test_a_poster_implies_a_sentence_slide_in_every_contract_case():
@@ -1217,3 +1225,78 @@ async def test_every_sentence_the_app_offers_passes_the_choice_route(full):
         _parses(full, entry)  # raises HTTPException (400) on a refused line
     ids = {x["message_id"] for x in offered}
     assert not ids & {3801, 3802, 3803}
+
+
+# --- the fix round: the choice's skip paths (B3, B6) ------------------------------
+
+SKIP_KEYS = {"event", "log_level", "reason", "member_id", "year", "timestamp"}
+
+
+@pytest.mark.asyncio
+async def test_a_pool_photo_the_face_step_lost_is_stale_not_a_hang(full, monkeypatch):
+    pick = PHOTO_IDS[3]
+    await choose(full, photo=(chat(full), pick))
+    real = ri.attach_faces
+
+    def losing(*a, **k):
+        fd = real(*a, **k)
+        return dataclasses.replace(
+            fd, photos=tuple(p for p in fd.photos if p.key[1] != pick)
+        )
+
+    monkeypatch.setattr(ri, "attach_faces", losing)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"]["photo"] is False
+    stale = [e for e in logs if e["event"] == "recap.choice_stale"]
+    assert [(e["part"], e["reason"]) for e in stale] == [("photo", "not_in_pool")]
+    assert set(stale[0]) <= STALE_KEYS
+    assert not [e for e in logs if e["event"] == "recap.choice_applied"]
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_choice_under_the_slide_floor_is_logged_skipped(
+    full, monkeypatch
+):
+    from backend.services.memories import recap_slides
+
+    await choose(full, photo=(chat(full), PHOTO_IDS[3]))
+    monkeypatch.setattr(recap_slides, "MIN_SLIDES", 99)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["slides"] == [] and p["poster"] is None
+    skipped = [e for e in logs if e["event"] == "recap.choice_skipped"]
+    assert [e["reason"] for e in skipped] == ["slide_floor"]
+    assert set(skipped[0]) <= SKIP_KEYS
+    assert skipped[0]["member_id"] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_choice_without_a_poster_is_logged_skipped(full, monkeypatch):
+    from backend.services.memories import recap_slides
+
+    await choose(full, sentence=None, photo=(chat(full), PHOTO_IDS[3]))
+    monkeypatch.setattr(recap_slides, "poster_block", lambda *_a, **_k: None)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"] is None and p["slides"]
+    skipped = [e for e in logs if e["event"] == "recap.choice_skipped"]
+    assert [e["reason"] for e in skipped] == ["no_poster"]
+    assert set(skipped[0]) <= SKIP_KEYS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "patch_name, value", [("poster_block", None), ("MIN_SLIDES", 99)]
+)
+async def test_no_skip_line_without_a_resolved_choice(
+    full, monkeypatch, patch_name, value
+):
+    from backend.services.memories import recap_slides
+
+    new = (lambda *_a, **_k: None) if patch_name == "poster_block" else value
+    monkeypatch.setattr(recap_slides, patch_name, new)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"] is None
+    assert not [e for e in logs if e["event"] == "recap.choice_skipped"]
