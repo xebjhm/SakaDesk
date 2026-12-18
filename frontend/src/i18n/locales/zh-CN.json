@@ -1274,7 +1274,10 @@
       "memoirViews": "卡册与时光轴",
       "memoirSubtitle": "{{count, number}} 位 ・ 每个人一本卡册与时光轴",
       "togetherDays": "一起走了 {{count, number}} 天",
-      "daysToGo": "还有 {{count, number}} 天"
+      "daysToGo": "还有 {{count, number}} 天",
+      "calendarLine": "这个月有 {{count, number}} 天留下了照片",
+      "calendarToday": "今天 {{date}}",
+      "albumSubtitle": "{{count, number}} 张 ・ 按月份翻看她们的照片"
     }
   },
   "recap": {

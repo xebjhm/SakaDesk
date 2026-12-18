@@ -297,18 +297,21 @@ describe('AlbumPage', () => {
         const old = section('2022-05');
         // a null colour falls back to the neutral band
         expect(old.style.backgroundColor).toBe('');
-        expect(old).toHaveClass('bg-sunken');
+        expect(old).toHaveClass('border', 'border-memories-paper');
+        expect(old).not.toHaveClass('bg-sunken');
         expect(within(within(old).getByTestId('album-polaroid')).getByTestId('memory-thumb')).toHaveClass('sepia-memories-3');
     });
 
-    it('labels a cover without words with the month only', async () => {
+    it('the polaroid holds no heading; the month heading is the band’s h2', async () => {
         vi.mocked(fetchAlbumMonths).mockResolvedValue(monthsPayload([
             monthSummary('2026-10', { cover: monthSummary('2026-10').cover && { ...monthSummary('2026-10').cover, caption: null, text: null } }),
         ]));
         renderAlbum();
-        const cover = within(await screen.findByTestId('album-month-2026-10')).getByTestId('album-polaroid');
+        const bare = await screen.findByTestId('album-month-2026-10');
+        const cover = within(bare).getByTestId('album-polaroid');
         expect(within(cover).queryByTestId('memory-text')).toBeNull();
-        expect(cover).toHaveTextContent('October 2026');
+        expect(within(cover).queryByRole('heading')).toBeNull();
+        expect(within(bare).getByRole('heading', { level: 2, name: 'October 2026' })).toBeInTheDocument();
     });
 
     it('pins favourites larger with tape, stacks bursts and shows hover captions', async () => {
@@ -502,6 +505,28 @@ describe('AlbumPage', () => {
         expect(within(bare).getAllByText('October 2026')).toHaveLength(1);
         expect(within(bare).getByRole('heading', { name: 'October 2026' })).toBeInTheDocument();
         expect(within(section('2026-09')).getByRole('heading', { name: 'September 2026' })).toBeInTheDocument();
+    });
+
+    it('heads the album with the picture count and moves the filter pills into the header', async () => {
+        renderAlbum();
+        const header = await screen.findByTestId('memories-page-header');
+        await waitFor(() => expect(header).toHaveTextContent(/photos · leaf through them month by month/));
+        expect(within(header).getByRole('button', { name: /Photos/ })).toHaveAttribute('aria-pressed');
+    });
+
+    it('gives every month band an h2 month heading with its count', async () => {
+        renderAlbum();
+        const band = await screen.findByTestId('album-month-2026-10');
+        expect(within(band).getByRole('heading', { level: 2, name: 'October 2026' })).toBeInTheDocument();
+        expect(within(band).getByTestId('month-heading-count')).toHaveTextContent(/photos?/);
+    });
+
+    it('uses the paper rail with the total on the Everyone row', async () => {
+        renderAlbum();
+        const all = await screen.findByRole('button', { name: /Everyone/ });
+        // The rail's count sits at the right edge from lg (`lg:ml-auto`; under the name below lg).
+        await waitFor(() => expect(within(all).getByTestId('member-pane-all-trailing')).toHaveClass('lg:ml-auto'));
+        expect(all.querySelector('[data-rail-bar]')).not.toBeNull();
     });
 });
 

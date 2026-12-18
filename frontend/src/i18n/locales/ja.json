@@ -1274,7 +1274,10 @@
       "memoirViews": "生写真帳とタイムライン",
       "memoirSubtitle": "{{count, number}} 人 ・ ひとりずつの生写真帳とタイムライン",
       "togetherDays": "一緒に歩いて {{count, number}} 日",
-      "daysToGo": "あと {{count, number}} 日"
+      "daysToGo": "あと {{count, number}} 日",
+      "calendarLine": "今月は {{count, number}} 日、写真が残っています",
+      "calendarToday": "今日 {{date}}",
+      "albumSubtitle": "{{count, number}} 枚 ・ 月ごとにめくれます"
     }
   },
   "recap": {

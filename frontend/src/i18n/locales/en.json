@@ -1313,7 +1313,12 @@
       "togetherDays": "together for {{count, number}} day",
       "togetherDays_other": "together for {{count, number}} days",
       "daysToGo": "{{count, number}} day to go",
-      "daysToGo_other": "{{count, number}} days to go"
+      "daysToGo_other": "{{count, number}} days to go",
+      "calendarLine": "{{count, number}} day with photos this month",
+      "calendarLine_other": "{{count, number}} days with photos this month",
+      "calendarToday": "today {{date}}",
+      "albumSubtitle": "{{count, number}} photo · leaf through them month by month",
+      "albumSubtitle_other": "{{count, number}} photos · leaf through them month by month"
     }
   },
   "recap": {

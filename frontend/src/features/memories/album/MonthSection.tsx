@@ -10,6 +10,7 @@ import { MediaGridContext, primeMediaMeta, useGridColumns } from '../../../core/
 import { cn } from '../../../utils/classnames';
 import { fetchAlbumMonth } from '../api';
 import { MemoriesStatus } from '../shared/memoriesStatus';
+import { MonthHeading } from '../shared/MonthHeading';
 import { sepiaClass } from '../shared/sepia';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { jstDateFormat } from '../shared/jst';
@@ -247,11 +248,12 @@ const MonthGrid: React.FC<MonthGridProps> = ({ data, initialWidth = 0, kind, nam
 
 /**
  * One month band of the album (spec 8): tinted from its cover photo (`cover_color`, the
- * data-driven exception; neutral `bg-sunken` without one), the polaroid cover beside the grid,
+ * data-driven exception; a hairline paper band without one), the polaroid cover beside the grid,
  * photos aged with `sepiaClass` by year. The grid's columns come from its own width
  * (`MEDIA_GRID_COLS`, the shared media tile density); a band too narrow for the polaroid and a
- * two-tile grid side by side wraps the grid below the polaroid (`MEDIA_GRID_MIN`). The month label is the band's heading: above the band
- * when the polaroid carries her words, else the polaroid's own caption (never shown twice).
+ * two-tile grid side by side wraps the grid below the polaroid (`MEDIA_GRID_MIN`). The month is
+ * the band's heading, always above it: `MonthHeading` (an `h2` with the month as a serif figure
+ * and the month's count beside it); the polaroid only captions her words.
  * Tiles are the shared media tile, sized from the grid's measured tile edge; a month's media are
  * primed into the meta store in one batch when its payload lands.
  * The grid is fetched once `requested` and mounted only while `live`; a band that is not live
@@ -348,7 +350,6 @@ export const MonthSection = React.memo<MonthSectionProps>(({
         if (showGrid && own.current) height.current = own.current.getBoundingClientRect().height;
     });
     const tint = tintOf(summary.cover_color);
-    const hasWords = Boolean(summary.cover.caption ?? summary.cover.text);
     const style: React.CSSProperties = {};
     if (tint) style.backgroundColor = tint;
     if (!showGrid && height.current) style.minHeight = height.current;
@@ -363,7 +364,7 @@ export const MonthSection = React.memo<MonthSectionProps>(({
                 {requested && data === undefined && (
                     <MonthLoader service={service} month={month} member={member} kind={kind} onLoaded={loaded} onSettled={onSettled} onFailed={setFailed} />
                 )}
-                {/* On the neutral sunken band the tiles take the paper skeleton tone, so they show. */}
+                {/* On the untinted paper band the tiles take the paper skeleton tone, so they show. */}
                 {!failed && <BandSkeleton count={summary.count} pinsLikely={summary.has_favorites && kind !== 'favorite'} revealed={held} tone={tint ? 'sunken' : 'paper'} onWidth={onSkeletonWidth} />}
             </>
         );
@@ -376,9 +377,11 @@ export const MonthSection = React.memo<MonthSectionProps>(({
             data-testid={`album-month-${month}`}
             aria-label={label}
             style={style}
-            className={cn('scroll-mt-2 rounded-lg p-4', !tint && 'bg-sunken')}
+            className={cn('scroll-mt-2 rounded-lg p-4', !tint && 'border border-memories-paper')}
         >
-            {hasWords && <h2 className="mb-3 font-display text-title text-primary">{label}</h2>}
+            <div className="mb-3">
+                <MonthHeading month={month} count={summary.count} size="md" />
+            </div>
             <div data-testid="album-band-row" className="flex flex-wrap items-start gap-4">
                 <PolaroidCover cover={summary.cover} label={label} sepia={sepia} onResetCover={resetCover} />
                 <div data-testid="album-band-body" className={cn('flex min-w-0 flex-1', MEDIA_GRID_MIN)}>{body}</div>

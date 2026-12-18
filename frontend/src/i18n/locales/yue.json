@@ -1274,7 +1274,10 @@
       "memoirViews": "卡冊同時光軸",
       "memoirSubtitle": "{{count, number}} 位 ・ 每個人一本卡冊同時光軸",
       "togetherDays": "一齊行咗 {{count, number}} 日",
-      "daysToGo": "仲有 {{count, number}} 日"
+      "daysToGo": "仲有 {{count, number}} 日",
+      "calendarLine": "呢個月有 {{count, number}} 日留低咗相",
+      "calendarToday": "今日 {{date}}",
+      "albumSubtitle": "{{count, number}} 張 ・ 按月份睇佢哋嘅相"
     }
   },
   "recap": {

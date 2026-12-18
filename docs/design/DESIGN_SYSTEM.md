@@ -1288,8 +1288,9 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   second quiet line, so a name is never cut for a number; the oshi heart keeps its semantic pink).
 - **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
   numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
-  `TextTabs` underline, the selected rail bar and a progress fill (the memoir hero's binder bar).
-  Tiles, headings, rules and text links are neutral.
+  `TextTabs` underline, the selected rail bar, a progress fill (the memoir hero's binder bar) and the
+  calendar's today ring (`aria-current="date"`, outlined in High Contrast). Tiles, headings, rules
+  and text links are neutral.
 - **Contrast** (pinned by `design/paperContrast.test.ts`): `text-primary`, `text-secondary` and
   `text-muted` are AA on the paper. On the wash only `text-primary` / `text-secondary` carry small
   text (`text-muted` measures about 4.1 : 1 on the full tint, so never at the upper right); small
