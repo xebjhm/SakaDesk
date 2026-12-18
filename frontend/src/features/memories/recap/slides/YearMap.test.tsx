@@ -5,7 +5,7 @@ vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
 import i18n from '../../../../i18n';
 import type { RecapPayload, YearMapData } from '../api';
-import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v8';
 import { SLIDE_REGISTRY } from '../slideRegistry';
 import { YearMap } from './YearMap';
 

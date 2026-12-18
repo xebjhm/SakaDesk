@@ -6,7 +6,7 @@ import { RecapPlayer, STILL_CLASS } from './RecapPlayer';
 import { DEFAULT_SLIDE_MS, SLIDE_KEYS, SLIDE_REGISTRY, type SlideRegistry } from './slideRegistry';
 import type { SlideProps } from './slides/common';
 import type { LetterData, RecapPayload, RecapSlideKey } from './api';
-import { recapCase } from './__fixtures__/v7';
+import { recapCase } from './__fixtures__/v8';
 import { fakeMediaSlide, fakeRegistry } from './__fixtures__/fakeSlides';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));

@@ -5,7 +5,7 @@ import i18n from '../../../i18n';
 import type { CoverData, MonthsData, VoiceData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
-import { RECAP_CASES, recapCase } from './__fixtures__/v7';
+import { RECAP_CASES, recapCase } from './__fixtures__/v8';
 import { GALLERY_VARIANT_NAMES, POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
 import { OpeningShot, PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';

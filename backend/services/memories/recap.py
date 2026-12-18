@@ -1,9 +1,9 @@
-"""Year recap: window, tiers, phase, cache, payload v7, overview, years (spec §4, §9).
+"""Year recap: window, tiers, phase, cache, payload v8, overview, years (spec §4, §9).
 
 Turns one person's message facts (:func:`facts.get_person_facts`, every 1:1
 room merged) into the JSON payload the recap API serves.
 
-Per member (:func:`build_member_recap`, payload ``version`` 7):
+Per member (:func:`build_member_recap`, payload ``version`` 8):
 
 - ``phase`` is ``final`` from Jan 1 00:00 JST of ``Y + 1``, else ``partial``.
 - The facts window runs from Jan 1 00:00 JST of ``Y`` to ``min(now, Dec 31
@@ -21,7 +21,11 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
   sizes) feeds :func:`recap_slides.build_slides`, with the service's
   collective quiet days (:func:`_quiet_days`). Fewer than four slides after
   the cover, ``short``, ``none`` or no period give ``slides: []`` and
-  ``poster: None``; ``tier`` and ``period`` stay as computed.
+  ``poster: None``; ``tier`` and ``period`` stay as computed. A ``poster``
+  block names the styles it can draw (``styles``), the Title page's ``facts``
+  and ``phrase`` and the ``counts`` of the Year map's footnote
+  (:func:`recap_slides.poster_block`); it is ``None`` only when no style can
+  be drawn.
 - ``faces`` (§6.5) comes from :func:`recap_inputs.attach_faces` when the
   slide inputs were built: ``ready``, ``partial`` or ``unavailable``.
   Without slide inputs (a short or none tier, or no period) it is ``ready``
@@ -98,10 +102,11 @@ poster choice changes the choice token; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
-fourteen rule modules' sources. ``letters.json`` and ``transcriptions.json``
-are not read by the member recap and are not part of its hash; the personal
-poster's scan key adds a stat of each room's ``letters.json`` (``recap_personal``). The in-process scan
-caches fold the same two versions.
+fourteen rule modules' sources. Each room's ``letters.json`` is part of the
+hash (its stat): the Title page counts the fan's letters.
+``transcriptions.json`` is not read and is not part of it. The personal
+poster's scan key adds the same stat (``recap_personal``).
+The in-process scan caches fold the same two versions.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
@@ -159,7 +164,7 @@ import sqlite3
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -190,7 +195,7 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 
 logger = structlog.get_logger(__name__)
 
-PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
+PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the fourteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
 RULES_VERSION = 33
@@ -322,6 +327,13 @@ def _subscriptions_stat(service_data_dir: Path) -> str:
     return _stat(service_data_dir / "memories" / "subscriptions.json")
 
 
+def _letters_stat(service_data_dir: Path, rooms: Mapping[str, Any]) -> str:
+    """The stat of each room's ``letters.json`` (the Title page's ``letters`` fact)."""
+    return ",".join(
+        _stat(service_data_dir / rel / "letters.json") for rel in sorted(rooms)
+    )
+
+
 def _face_worker() -> FaceWorker | None:
     """The app's face worker while it is available (faces on), else ``None``.
 
@@ -378,6 +390,7 @@ def _data_hash(
     ]
     parts.append(now.astimezone(JST).date().isoformat())
     parts.append(_subscriptions_stat(service_data_dir))
+    parts.append(_letters_stat(service_data_dir, rooms))
     for rel in sorted(rooms):
         parts += [rel, rooms[rel].data_hash]
     parts.append(faces_token)
@@ -466,7 +479,7 @@ def _scan_put(key: str | None, value: Any) -> None:
         _scan_cache.popitem(last=False)
 
 
-# --- composition (payload v7) ---------------------------------------------------
+# --- composition (payload v8) ---------------------------------------------------
 
 
 def _period_json(period: Period | None) -> dict[str, Any] | None:
@@ -503,14 +516,16 @@ def _build_sync(
     faces_model: str | None,
     faces_settled: bool,
     choice: RecapChoice | None,
+    letter_days: tuple[date, ...],
 ) -> tuple[dict, bool]:
-    """Blocking: the v7 payload of one member-year and whether a face step failed.
+    """Blocking: the v8 payload of one member-year and whether a face step failed.
 
     ``window`` is :func:`recap_inputs.window_items` of her facts;
     ``faces_model`` the face worker's model id, ``None`` when faces are off;
     ``faces_settled`` whether the worker finished with every job the request
     queued (see the module docstring); ``choice`` the fan's poster choice row
-    (``None`` without one).
+    (``None`` without one); ``letter_days`` the JST dates of the fan's letters
+    (:func:`_letter_days`).
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
@@ -535,6 +550,7 @@ def _build_sync(
             faces_settled=faces_settled,
             choice=choice,
         )
+        inp = replace(inp, letter_days=letter_days)
         slides, poster = build_slides(inp)
     off = period.off_by_rule if period is not None else {}
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -692,6 +708,14 @@ async def _room_indexes(
     }
 
 
+async def _letter_days(
+    service: str, service_data_dir: Path, summary: mi.MemberSummary
+) -> tuple[date, ...]:
+    """JST dates of the fan's letters to her (``people.letters_of``), for the facts."""
+    rows = await people.letters_of(service, service_data_dir, summary)
+    return tuple(d for _, _, d in rows)
+
+
 def _face_todo(
     service_data_dir: Path,
     summary: mi.MemberSummary,
@@ -766,7 +790,7 @@ async def build_member_recap(
     *,
     now: datetime,
 ) -> dict:
-    """The per-member recap payload v7 for ``year`` (see the module docstring).
+    """The per-member recap payload v8 for ``year`` (see the module docstring).
 
     ``summary`` is the person (all their 1:1 rooms); ``now`` must be aware.
     Facts come only from :func:`facts.get_person_facts`; the composition runs
@@ -835,8 +859,10 @@ async def build_member_recap(
             fw = _enqueue(fw, todo)
             faces_failed = fw is None
     quiet: frozenset[date] = frozenset()
+    letters: tuple[date, ...] = ()
     if recap_tier:
         quiet = await _quiet_days(service_data_dir, year, now)
+        letters = await _letter_days(service, service_data_dir, summary)
     settled = False
     if fw is not None and recap_tier:
         waited = _clock()
@@ -880,6 +906,7 @@ async def build_member_recap(
         model,
         settled,
         choice,
+        letters,
     )
     faces_failed = faces_failed or build_failed
     reason = "faces_partial" if payload["faces"] == "partial" else None

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { recapCase, slideOf } from './__fixtures__/v7';
+import { recapCase, slideOf } from './__fixtures__/v8';
 import { OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryOpeningQuery, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 

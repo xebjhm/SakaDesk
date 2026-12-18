@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../../__tests__/mocks/server';
 import i18n from '../../../../i18n';
 import type { RecapFaces, RecapPayload, RecapPhoto, RecapSentence } from '../api';
-import { recapCase, slideOf } from '../__fixtures__/v7';
+import { recapCase, slideOf } from '../__fixtures__/v8';
 import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 import type { Frosted } from './useFrosted';
 

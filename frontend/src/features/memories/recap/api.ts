@@ -271,16 +271,34 @@ export interface RecapPosterChosen {
     photo: boolean;
 }
 
+/** The member poster's styles, in the picker's order (posters spec §3.5); the backend serves those it can draw. */
+export const RECAP_POSTER_STYLES = ['sentence', 'title_page', 'year_map', 'twelve_months'] as const;
+export type RecapPosterStyle = (typeof RECAP_POSTER_STYLES)[number];
+
+/** A Title page fact (posters spec §3.2): a count, and for `voice` the minutes too. */
+export type RecapPosterFactKey = 'nickname' | 'voice' | 'oyasumi' | 'letters' | 'stars' | 'photos' | 'messages';
+export type RecapPosterFact =
+    | { key: Exclude<RecapPosterFactKey, 'voice'>; n: number }
+    | { key: 'voice'; n: number; m: number };
+
 /** The year poster's material and the fan's choice (`PosterPage`). */
 export interface RecapPoster {
-    /** Up to 8, the app's pick first; a phrase-mode sentence has no message. */
+    /** Up to 8, the app's pick first; a phrase-mode sentence has no message. Empty without the `sentence` style. */
     sentences: (RecapSentence | RecapPhrase)[];
-    /** Up to 12, the hero first. */
+    /** Up to 12, the hero first; empty when the period has no photo the poster can use. */
     photos: RecapPhoto[];
     /** Her messages per week, 53 entries. */
     weekly: number[];
     /** Which parts of the `sentence` slide come from the fan's choice (`chosen_by_fan` is their or). */
     chosen: RecapPosterChosen;
+    /** The Title page's facts, at most three, in the order they are drawn. */
+    facts: RecapPosterFact[];
+    /** Her most-said phrase when it is at most 26 display columns (the Title page's fallback line). */
+    phrase: string | null;
+    /** The styles that can be drawn, in picker order; never empty (no style → no poster). */
+    styles: RecapPosterStyle[];
+    /** The period's messages and her photos (the Year map's footnote). */
+    counts: { messages: number; photos: number };
 }
 
 /**
@@ -302,7 +320,7 @@ export interface RecapPayload {
     year: number;
     phase: RecapPhase;
     tier: RecapTier;
-    version: 7;
+    version: 8;
     member: RecapMemberBlock;
     period: RecapPeriod | null;
     faces: RecapFaces;

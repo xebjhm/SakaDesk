@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import { getServiceDisplayName } from '../../../../data/services';
 import type { RecapCoverVideo, RecapPayload } from '../api';
-import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v8';
 import { SLIDE_REGISTRY, showDurationMs } from '../slideRegistry';
 import { Cover } from './Cover';
 import { getAnnouncement } from '../../../../design/primitives/announcer';

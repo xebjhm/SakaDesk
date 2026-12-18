@@ -25,7 +25,7 @@ export function openingPayload(overview: RecapOverview): RecapPayload {
         year: overview.year,
         phase: overview.phase,
         tier: 'full',
-        version: 7,
+        version: 8,
         member: { id: '', name: '', avatar_url: null, graduated: false },
         period: null,
         faces: 'unavailable',

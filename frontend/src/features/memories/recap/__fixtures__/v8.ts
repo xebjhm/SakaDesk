@@ -1,10 +1,10 @@
 /**
- * Typed loader over the v7 contract fixture (`contract/recap_v7.json`, real backend output on
+ * Typed loader over the v8 contract fixture (`contract/recap_v8.json`, real backend output on
  * synthetic archives). Tests build their payloads from these cases instead of hand-written
  * ones, so a slide is always tested against data the backend really serves; `contract.test.ts`
  * checks the JSON against the types this loader casts to.
  */
-import fixture from './contract/recap_v7.json';
+import fixture from './contract/recap_v8.json';
 import type { RecapOverview, RecapPayload, RecapSlideKey, RecapYears, SlideDataOf } from '../api';
 
 export type RecapCaseName = keyof typeof fixture.member_recaps;

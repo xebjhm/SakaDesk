@@ -27,7 +27,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { Atmosphere } from '../../../design/primitives';
 import type { RecapOverview, RecapPayload, RecapSlide } from './api';
-import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
+import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v8';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type OpeningQuery, type OpeningShotKey, type PosterPageCase } from './gallery';
 import { openingRoster } from './__fixtures__/openingRoster';

@@ -24,7 +24,7 @@ vi.mock('../../shared/clipSequencer', async (importOriginal) => {
 import { clientLog } from '../../../../utils/clientLog';
 import i18n from '../../../../i18n';
 import type { RecapPayload, VoiceData } from '../api';
-import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v8';
 import { GALLERY_VARIANTS } from '../__fixtures__/galleryVariants';
 import { SLIDE_REGISTRY, type SlideRegistry } from '../slideRegistry';
 import { RecapPlayer, STILL_CLASS } from '../RecapPlayer';

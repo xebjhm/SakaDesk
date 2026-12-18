@@ -4,7 +4,7 @@ import i18n from '../../../i18n';
 import { DEFAULT_SLIDE_MS, slideDurationMs } from './slideRegistry';
 import { Opening } from './Opening';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
-import { overviewFixture } from './__fixtures__/v7';
+import { overviewFixture } from './__fixtures__/v8';
 import { STAR_LABEL_MAX_PX, STAR_LABEL_SHARE, STAR_LINE_HEIGHT, STAR_MAX_PX, STAR_SHARE, TITLE_ROWS_ONE_COLUMN, starGrid } from './openingMembers';
 import type { RecapOverview, RecapTitleKey } from './api';
 
@@ -50,7 +50,7 @@ describe('openingSlides', () => {
         const p = openingPayload(multi());
         expect(p.member.id).toBe('');
         expect(p.year).toBe(2026);
-        expect(p.version).toBe(7);
+        expect(p.version).toBe(8);
         expect(p.period).toBeNull();
         expect(p.slides).toEqual([]);
         expect(p.poster).toBeNull();

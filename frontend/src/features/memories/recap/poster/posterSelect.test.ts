@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RecapPayload, RecapPhoto, RecapPhrase, RecapSentence } from '../api';
-import { recapCase } from '../__fixtures__/v7';
+import { recapCase } from '../__fixtures__/v8';
 import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 import { estimateMeasure } from './fitPoster';
 import { posterFits } from './posterFits';

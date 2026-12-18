@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import { fetchMemberRecap, fetchRecapMembers } from './api';
-import { overviewFixture, recapCase } from './__fixtures__/v7';
+import { overviewFixture, recapCase } from './__fixtures__/v8';
 
 const MEMBER_PATH = overviewFixture().members[0].member_path;
 

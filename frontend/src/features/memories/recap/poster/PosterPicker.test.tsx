@@ -6,7 +6,7 @@ import { server } from '../../../../__tests__/mocks/server';
 import { installMediaTileHarness, type MediaTileHarness } from '../../../../__tests__/mediaTileHarness';
 import i18n from '../../../../i18n';
 import type { RecapPickerPage, RecapSentence } from '../api';
-import { recapCase } from '../__fixtures__/v7';
+import { recapCase } from '../__fixtures__/v8';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';

@@ -259,11 +259,14 @@ async def test_a_picture_outside_the_period_is_stale(full):
     ] == [("photo", "no_message")]
 
 
-def test_a_poster_implies_a_sentence_slide_in_every_contract_case():
+def test_a_poster_has_the_sentence_slide_exactly_with_the_sentence_style():
     data = json.loads(CONTRACT.read_text(encoding="utf-8"))
     for name, r in data["member_recaps"].items():
         if r["poster"] is not None:
-            assert "sentence" in slides_of(r), name
+            has = "sentence" in slides_of(r)
+            assert has is ("sentence" in r["poster"]["styles"]), name
+            if not has:
+                assert r["poster"]["sentences"] == [], name
 
 
 def test_token_is_dash_without_a_row_and_changes_with_each_part():
@@ -688,19 +691,27 @@ def test_choice_put_accepts_the_largest_sqlite_id(api_full):
     assert stored is not None and stored.photo == (member, 2**63 - 1)
 
 
-def test_apply_without_a_sentence_slide_logs_and_leaves_the_poster():
+@pytest.mark.parametrize("resolved", [False, True])
+def test_apply_without_a_sentence_slide_leaves_the_poster_and_logs_a_resolved_choice(
+    resolved,
+):
     from types import SimpleNamespace
 
     inp = SimpleNamespace(
-        member_id="34", year=2026, chosen_photo=None, chosen_line=None
+        member_id="34",
+        year=2026,
+        chosen_photo=object() if resolved else None,
+        chosen_line=None,
     )
     poster = {"sentences": [], "photos": []}
     with capture_logs() as logs:
         recap_choice.apply(inp, [{"key": "cover", "data": {}}], poster)  # type: ignore[arg-type]
     assert poster == {"sentences": [], "photos": []}
     skipped = [e for e in logs if e["event"] == "recap.choice_skipped"]
-    assert [e["reason"] for e in skipped] == ["no_sentence_slide"]
-    assert set(skipped[0]) <= {"event", "log_level", "reason", "member_id", "year"}
+    assert [e["reason"] for e in skipped] == (["no_sentence_slide"] if resolved else [])
+    assert all(
+        set(e) <= {"event", "log_level", "reason", "member_id", "year"} for e in skipped
+    )
 
 
 # --- the picker lists (Task 7) ---------------------------------------------------
