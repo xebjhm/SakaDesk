@@ -1193,9 +1193,8 @@ async def build_picker_lists(
     try:
         fw = _face_worker()
     except Exception as e:  # noqa: BLE001 - faces never fail a picker list
-        _import_failed(
-            e
-        )  # faces off for this build; cached as such (see build_member_recap)
+        # Faces are off for this build, which is cached as such (see build_member_recap).
+        _import_failed(e)
         fw = None
     model = fw.model_id if fw else None
     token = await asyncio.to_thread(_faces_token, model)
