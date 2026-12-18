@@ -1206,7 +1206,7 @@ describe('PosterPage (R4 fix round)', () => {
             vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
             renderPage();
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません。別の写真を選んでください');
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真はいま使えないようです。ほかの写真を選んでみてください');
             expect(phases('save_failed')).toEqual([
                 ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', blur: false, nickname_shown: true, member_id: '58' }],
             ]);
@@ -1220,7 +1220,7 @@ describe('PosterPage (R4 fix round)', () => {
             (slide.data as { photo: RecapPhoto }).photo = { ...(slide.data as { photo: RecapPhoto }).photo, media_url: '' };
             renderPage({ recap });
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません。別の写真を選んでください');
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真はいま使えないようです。ほかの写真を選んでみてください');
             expect(phases('save_failed')).toEqual([
                 ['recap_poster', expect.objectContaining({ phase: 'save_failed', reason: 'photo_unreadable' })],
             ]);
@@ -1232,7 +1232,7 @@ describe('PosterPage (R4 fix round)', () => {
             server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
             renderPage();
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません');
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真はいま使えないようです');
             await userEvent.click(screen.getByRole('button', { name: '別の写真' }));
             expect(screen.queryByTestId('poster-error')).toBeNull();
             vi.mocked(renderToCanvas).mockRejectedValueOnce(new Error('render'));
