@@ -1353,3 +1353,31 @@ def test_another_spelling_of_the_service_reads_and_writes_the_same_row(api_full)
         )
         is None
     )
+
+
+# --- the fix round: a damaged set_at (B7) ------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_damaged_set_at_builds_without_the_choice_uncached(full):
+    await choose(full, photo=(chat(full), PHOTO_IDS[3]))
+    from contextlib import closing
+
+    with closing(app_state.connect()) as c, c:
+        c.execute("UPDATE memories_recap_choice SET set_at='not a time'")
+    for _ in range(2):  # never cached: every request builds, none answers 500
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert p["poster"]["chosen"] == {"sentence": False, "photo": False}
+        unreadable = [e for e in logs if e["event"] == "recap.choice_unreadable"]
+        assert [e["error_type"] for e in unreadable] == ["ValueError"]
+        assert set(unreadable[0]) <= {
+            "event",
+            "log_level",
+            "member_id",
+            "year",
+            "error_type",
+        }
+        assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == [
+            "uncacheable"
+        ]
