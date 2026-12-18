@@ -1562,7 +1562,7 @@
     },
     "poster": {
       "footYear": "{{year}} · {{group}}",
-      "withNickname": "with {{nickname}}",
+      "withNickname": "· with {{nickname}}",
       "saidTimes": "said {{count, number}} time",
       "saidTimes_other": "said {{count, number}} times",
       "tagline": "同じ坂道を歩いた一年"

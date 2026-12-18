@@ -1,0 +1,39 @@
+/**
+ * The poster's two fits from one input, so the columns are made in one place only: her text cut
+ * into columns by `vsplit` for the nickname as drawn (`showNickname ? nickname : ''`; a hidden
+ * one is drawn, and so measured, as the mask), rows packed from those columns, and `fitPoster` /
+ * `fitPaper` placing them. Both fits carry the lines they were fitted for (`fit.lines`,
+ * `paper.lines`), and `PosterView` draws exactly those. Blur is not an input: it never moves the
+ * text. Pure: the caller passes the measurer (`useMeasure(posterNickname(input))` in the app,
+ * `estimateMeasure` in tests).
+ */
+import { vsplit } from '../slides/kit/vsplit';
+import { fitPaper, fitPoster, packRows, type Measure, type PaperFit, type PosterFit, type PosterPhotoGeometry } from './fitPoster';
+
+/** The poster's layouts: full-bleed (the photo fills it) and paper (a photo box beside ink text). */
+export const POSTER_LAYOUTS = ['full', 'paper'] as const;
+export type PosterLayout = (typeof POSTER_LAYOUTS)[number];
+
+export interface PosterFitsInput {
+    photo: PosterPhotoGeometry;
+    /** Her words, placeholder kept. */
+    text: string;
+    /** The fan's nickname as entered; '' when none. */
+    nickname: string;
+    showNickname: boolean;
+}
+
+/** The nickname as the poster draws it, and as its measurer must measure it: '' (the mask) when hidden. */
+export function posterNickname(input: Pick<PosterFitsInput, 'nickname' | 'showNickname'>): string {
+    return input.showNickname ? input.nickname : '';
+}
+
+/** The full-bleed and paper fits of `input`, both from the same columns. */
+export function posterFits(input: PosterFitsInput, measure: Measure): { fit: PosterFit; paper: PaperFit } {
+    const nick = posterNickname(input);
+    const columns = vsplit(input.text, nick).lines;
+    return {
+        fit: fitPoster(input.photo, columns, (size) => packRows(columns, size, nick), measure),
+        paper: fitPaper(input.photo, columns, measure),
+    };
+}

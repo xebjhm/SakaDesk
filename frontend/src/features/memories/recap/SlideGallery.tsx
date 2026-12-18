@@ -25,8 +25,9 @@ import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
 import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery } from './gallery';
-import { fitPaper, fitPoster, packRows } from './poster/fitPoster';
-import { PosterView, type PosterLayout } from './poster/PosterView';
+import { posterFits, posterNickname, type PosterLayout } from './poster/posterFits';
+import { PosterView } from './poster/PosterView';
+import { useFrosted } from './poster/useFrosted';
 import { useMeasure } from './poster/useMeasure';
 import { RecapPlayer } from './RecapPlayer';
 import { Failed } from './RecapEntry';
@@ -35,7 +36,6 @@ import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
 import { SlideClockAt } from './slides/kit/useSlideClock';
-import { vsplit } from './slides/kit/vsplit';
 
 /** The fan's nickname in the gallery (sample data); a named variant may draw another (`galleryNickname`). */
 const GALLERY_NICKNAME = 'ゆき';
@@ -273,20 +273,19 @@ const POSTER_YEAR = 2026;
 const POSTER_VARIANT_NAMES = Object.keys(POSTER_VARIANTS);
 
 /**
- * One poster variant in `layout`, its fits computed as the app computes them: the columns from
- * `vsplit`, measured in the real fonts by `useMeasure` (renewed when a web font loads).
+ * One poster variant in `layout`, its fits computed as the app computes them (`posterFits`,
+ * measured in the real fonts by `useMeasure`, renewed when a web font loads) and its frosted
+ * photo made once (`useFrosted`). With `single`, it sits alone in the shot frame
+ * (`recap-gallery-poster`), whose `data-ready` turns "true" only once the picture is settled
+ * (blur off, or the frost ready or failed), so a blur shot never captures a frost still pending.
  */
-const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; serviceId: string }> = ({ layout, variant, serviceId }) => {
-    const nick = variant.showNickname ? variant.nickname : '';
-    const measure = useMeasure(nick);
-    const { fit, paper } = useMemo(() => {
-        const columns = vsplit(variant.text, nick).lines;
-        return {
-            fit: fitPoster(variant.photo, columns, (size) => packRows(columns, size, nick), measure),
-            paper: fitPaper(variant.photo, columns, measure),
-        };
-    }, [variant, nick, measure]);
-    return (
+const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; serviceId: string; single?: boolean; name?: string }> = ({
+    layout, variant, serviceId, single = false, name,
+}) => {
+    const measure = useMeasure(posterNickname(variant));
+    const { fit, paper } = useMemo(() => posterFits(variant, measure), [variant, measure]);
+    const frost = useFrosted(variant.photo.media_url, variant.blur);
+    const poster = (
         <PosterView
             layout={layout}
             photo={variant.photo}
@@ -299,18 +298,33 @@ const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; se
             nickname={variant.nickname}
             showNickname={variant.showNickname}
             blur={variant.blur}
+            frosted={frost.url}
             weekly={variant.weekly}
             fit={fit}
             paper={paper}
         />
+    );
+    if (!single) return poster;
+    const settled = frost.status === 'off' || frost.status === 'ready' || frost.status === 'failed';
+    return (
+        <div
+            data-testid="recap-gallery-poster"
+            data-ready={settled ? 'true' : 'false'}
+            data-frost={frost.status}
+            data-layout={layout}
+            data-variant={name}
+            className="inline-block bg-sunken p-6"
+        >
+            {poster}
+        </div>
     );
 };
 
 /**
  * The poster gallery (`?view=design&poster=<layout>[&variant=<name>]`). Without a variant: every
  * variant drawn unscaled, each under a link `a[data-poster-shot][data-variant]` to its own page.
- * With one: that poster alone in a `p-6` frame (`recap-gallery-poster`, `data-ready`), which the
- * shoot script photographs.
+ * With one: that poster alone in a `p-6` frame (`recap-gallery-poster`, `data-ready` once its
+ * picture is settled), which the shoot script photographs.
  */
 export const PosterGalleryPage: React.FC<{ layout: PosterLayout; variant: string | null; serviceId: string }> = ({ layout, variant, serviceId }) => {
     const { t } = useTranslation();
@@ -327,11 +341,7 @@ export const PosterGalleryPage: React.FC<{ layout: PosterLayout; variant: string
                 </p>
             );
         }
-        return (
-            <div data-testid="recap-gallery-poster" data-ready="true" data-layout={layout} data-variant={variant} className="inline-block bg-sunken p-6">
-                <GalleryPoster layout={layout} variant={built[0].v} serviceId={serviceId} />
-            </div>
-        );
+        return <GalleryPoster layout={layout} variant={built[0].v} serviceId={serviceId} single name={variant} />;
     }
     return (
         <div data-testid="recap-gallery-posters" data-layout={layout} className="flex flex-wrap gap-8 bg-sunken p-6">

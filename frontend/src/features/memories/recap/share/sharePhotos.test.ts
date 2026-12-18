@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canvasFilterSupported, FROST_SOURCE_PX, frostImage, isFrosted, type CanvasEnv } from './sharePhotos';
+import { canvasFilterSupported, FROST_EDGE_PX, FROST_SOURCE_PX, frostImage, isFrosted, type CanvasEnv } from './sharePhotos';
 import { drawnSources, filterAt, recordingEnv } from '../__fixtures__/recordingCanvas';
 
 /** A fake canvas whose context records draw calls and answers getImageData with one flat colour. */
@@ -92,5 +92,24 @@ describe('frostImage without canvas filter support', () => {
         expect(made).toHaveLength(1);
         const i = made[0].log.findIndex((e) => e[0] === 'drawImage');
         expect(filterAt(made[0].log, i)).toMatch(/^blur\(/);
+    });
+
+    it('lays the blurred square past the edges first, so the blur at an edge samples picture', () => {
+        const { env, made } = recordingEnv();
+        const raw = img(1200, 900);
+        frostImage(raw, env);
+        const log = made[0].log;
+        const draws = log.map((e, i) => [e, i] as const).filter(([e]) => e[0] === 'drawImage');
+        expect(draws).toHaveLength(2);
+        const [under, exact] = draws;
+        // Same source (the centre square), same blur; the under-layer reaches FROST_EDGE_PX past every edge.
+        expect(under[0].slice(2, 6)).toEqual([150, 0, 900, 900]);
+        expect(exact[0].slice(2, 6)).toEqual([150, 0, 900, 900]);
+        const e = FROST_EDGE_PX;
+        expect(e).toBeGreaterThan(0);
+        expect(under[0].slice(6, 10)).toEqual([-e, -e, FROST_SOURCE_PX + 2 * e, FROST_SOURCE_PX + 2 * e]);
+        expect(exact[0].slice(6, 10)).toEqual([0, 0, FROST_SOURCE_PX, FROST_SOURCE_PX]);
+        expect(filterAt(log, under[1])).toBe(filterAt(log, exact[1]));
+        expect(filterAt(log, under[1])).toMatch(/^blur\(/);
     });
 });

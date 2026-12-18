@@ -1,33 +1,35 @@
 /**
  * The year poster itself (spec §8.2, R4 decisions §3–4): a 448 × 560 design-px node, purely
- * presentational, drawn from a fit computed outside (`fitPoster` for full-bleed, `fitPaper` for
- * paper). Full-bleed: the photo fills the poster, a navy scrim on the text's side (or at the foot
- * for rows) and her words over it. Paper: the photo in a box with a print shadow, her words in ink
+ * presentational, drawn from the fits computed outside (`posterFits`: `fitPoster` for full-bleed,
+ * `fitPaper` for paper); it draws the lines each fit carries and never cuts the text itself.
+ * Full-bleed: the photo fills the poster, a navy scrim on the text's side (or at the foot for
+ * rows) and her words over it. Paper: the photo in a box with a print shadow, her words in ink
  * beside it. Both end in the same foot: the year and the group (and "with <nickname>" when shown),
  * her name with the date (or, for her phrase, how often she said it), the 53 weekly bars, and the
  * Japanese tagline with the product name.
  *
- * Blur: the photo drawn is the frosted copy (`useFrosted`); the original never enters this node
- * (no `src`, no background), and until the frosted copy is ready, or when frosting is unsupported,
- * no photo is drawn. The root has no radius and no shadow: those are the preview wrapper's.
+ * Blur: the photo drawn is `frosted`, the frosted copy the caller made once (`useFrosted`) for
+ * every copy of the poster it mounts; it is centred (a blurred centre square has no crop to keep).
+ * The original never enters this node (no `src`, no background), and while `frosted` is null
+ * (pending, or frosting failed) no photo is drawn. The text never moves when blur toggles. The
+ * root has no radius and no shadow: those are the preview wrapper's.
  */
-import { forwardRef, useMemo } from 'react';
+import React, { forwardRef } from 'react';
 import { useTranslation } from '../../../../i18n';
 import { getServiceDisplayName } from '../../../../data/services';
 import { cn } from '../../../../utils/classnames';
 import type { RecapPhoto } from '../api';
 import { sentenceDate } from '../recapCopy';
-import { vsplit } from '../slides/kit/vsplit';
 import type { PaperFit, PosterFit } from './fitPoster';
+import type { PosterLayout } from './posterFits';
 import { PosterText } from './posterText';
-import { useFrosted } from './useFrosted';
 
-export type PosterLayout = 'full' | 'paper';
+export type { PosterLayout } from './posterFits';
 
 export interface PosterViewProps {
     layout: PosterLayout;
     photo: RecapPhoto;
-    /** Her words, placeholder kept. */
+    /** Her words, placeholder kept (drawn through the fits' lines, which `posterFits` cut from it). */
     text: string;
     /** Sentence mode: its date (`YYYY-MM-DD`). Phrase mode: null, and `phraseCount` is set. */
     date: string | null;
@@ -40,11 +42,10 @@ export interface PosterViewProps {
     nickname: string;
     showNickname: boolean;
     blur: boolean;
+    /** The frosted copy of `photo` (`useFrosted(...).url`): drawn under blur; null draws no photo. Ignored without blur. */
+    frosted: string | null;
     weekly: readonly number[];
-    /**
-     * The full-bleed placement (from `fitPoster`) and the paper one (from `fitPaper`), both fitted
-     * to `vsplit(text, showNickname ? nickname : '').lines`: the columns the paper layout draws.
-     */
+    /** The full-bleed placement and the paper one, from `posterFits`; each carries the lines it draws. */
     fit: PosterFit;
     paper: PaperFit;
 }
@@ -60,32 +61,48 @@ const SCRIM: Record<'right' | 'left' | 'bottom', string> = {
     bottom: 'bg-recap-poster-scrim-bottom',
 };
 
-/** A private-use mark standing in for the nickname in the translated "with" phrase, so it can be wrapped. */
+/** Private-use marks standing in for the nickname and the group in a translated line, so each can be wrapped. */
 const NICK_MARK = '\uE000';
+const GROUP_MARK = '\uE001';
+
+/** `text` with each mark replaced by its node (the strings around them kept as they are). */
+function withMarks(text: string, marks: Record<string, React.ReactNode>): React.ReactNode[] {
+    return text.split(/([\uE000\uE001])/u).filter((part) => part !== '')
+        .map((part, i) => <React.Fragment key={i}>{part in marks ? marks[part] : part}</React.Fragment>);
+}
 
 export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
-    layout, photo, text, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, blur, weekly, fit, paper,
+    layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, blur, frosted, weekly, fit, paper,
 }, ref) => {
     const { t } = useTranslation();
     const full = layout === 'full';
     const drawnNickname = showNickname ? nickname : '';
-    const frosted = useFrosted(photo.media_url, blur);
     // Blurred: the frosted copy or nothing; never the original.
     const src = blur ? frosted : photo.media_url || null;
-    // Paper sets her words in columns whatever the full-bleed fit chose.
-    const columns = useMemo(() => (full ? [] : vsplit(text, drawnNickname).lines), [full, text, drawnNickname]);
     const side = full ? (fit.side ?? 'bottom') : 'right';
     const mode = full ? fit.mode : 'vertical';
 
+    // Each locale's strings carry their own separator; the group and the nickname are Japanese text.
+    const yearLine = withMarks(t('recap.poster.footYear', { year, group: GROUP_MARK }), {
+        [GROUP_MARK]: <span lang="ja">{getServiceDisplayName(serviceId)}</span>,
+    });
     const withNickname = showNickname && nickname.trim() !== ''
-        ? t('recap.poster.withNickname', { nickname: NICK_MARK }).split(NICK_MARK)
+        ? withMarks(t('recap.poster.withNickname', { nickname: NICK_MARK }), { [NICK_MARK]: <span lang="ja">{nickname}</span> })
         : null;
     const counted = typeof phraseCount === 'number';
     const dateLine = counted ? t('recap.poster.saidTimes', { count: phraseCount }) : date !== null ? sentenceDate(date, t) : null;
-    const most = Math.max(0, ...weekly);
+    // The bars and their scale read the same 53 weeks (a longer list is cut, a shorter one padded).
+    const weeks = Array.from({ length: WEEKS }, (_, i) => weekly[i] ?? 0);
+    const most = Math.max(0, ...weeks);
 
     const img = (objectPosition: string) => (src === null ? null : (
-        <img data-testid="poster-photo" alt="" src={src} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition }} />
+        <img
+            data-testid="poster-photo"
+            alt=""
+            src={src}
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: blur ? 'center' : objectPosition }}
+        />
     ));
 
     return (
@@ -123,7 +140,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
                     </div>
                     <PosterText
                         mode="vertical"
-                        lines={columns}
+                        lines={paper.lines}
                         nickname={drawnNickname}
                         size={paper.size}
                         dark={false}
@@ -135,15 +152,8 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
 
             <div data-testid="poster-foot" className={cn('absolute bottom-[18px] left-[26px] right-[26px]', full ? 'text-recap-on-dark' : 'text-primary')}>
                 <p className={cn('font-sans text-stage-11 font-semibold tracking-recap-poster-foot', !full && 'text-accent-strong')}>
-                    {t('recap.poster.footYear', { year, group: getServiceDisplayName(serviceId) })}
-                    {withNickname && (
-                        <>
-                            {' ・ '}
-                            {withNickname[0]}
-                            <span lang="ja">{nickname}</span>
-                            {withNickname.slice(1).join('')}
-                        </>
-                    )}
+                    {yearLine}
+                    {withNickname && <>{' '}{withNickname}</>}
                 </p>
                 <div className="relative mt-1">
                     <p lang="ja" className="font-display text-stage-25 font-semibold">{memberName}</p>
@@ -154,8 +164,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
                     )}
                 </div>
                 <div aria-hidden data-testid="poster-bars" className="mt-3 flex h-[22px] items-end gap-0.5">
-                    {Array.from({ length: WEEKS }, (_, i) => {
-                        const c = weekly[i] ?? 0;
+                    {weeks.map((c, i) => {
                         const height = most > 0 ? Math.max(BAR_MIN, Math.round((BAR_H * c) / most)) : BAR_MIN;
                         const tone = full
                             ? (c > 0 ? 'bg-recap-on-dark-strong' : 'bg-recap-on-dark-soft')

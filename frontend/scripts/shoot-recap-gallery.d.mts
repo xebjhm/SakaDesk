@@ -32,6 +32,8 @@ export const CALLS: string[];
 export const ZONES: string[];
 export const ENTRY_STAGES: string[];
 export const POSTER_LAYOUTS: string[];
+export const POSTER_FOOT: number;
+export function footTopProblem(top: number): string | null;
 export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;
 export function entryUrl(opts: ShootOptions): string;

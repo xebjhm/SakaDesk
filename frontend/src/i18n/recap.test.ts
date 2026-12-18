@@ -800,7 +800,10 @@ describe('year poster strings', () => {
     it.each(Object.entries(locales))('%s: the tagline is the one Japanese line, the foot takes its values as parameters', (code, data) => {
         // Amendment 1: the tagline is part of the artwork, Japanese in every locale.
         expect(lookup(data, 'recap.poster.tagline'), code).toBe('同じ坂道を歩いた一年');
-        expect(String(lookup(data, 'recap.poster.footYear')), code).toMatch(/^\{\{year\}\} [・·] \{\{group\}\}$/);
         expect(String(lookup(data, 'recap.poster.withNickname')).match(/\{\{nickname\}\}/g), code).toHaveLength(1);
+        // One separator glyph per locale, carried by the strings (the foot adds none): en "·", the others "・".
+        const sep = code === 'en' ? '·' : '・';
+        expect(String(lookup(data, 'recap.poster.footYear')), code).toBe(`{{year}} ${sep} {{group}}`);
+        expect(String(lookup(data, 'recap.poster.withNickname')).startsWith(`${sep} `), code).toBe(true);
     });
 });

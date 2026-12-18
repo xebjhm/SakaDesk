@@ -25,41 +25,58 @@ afterEach(() => {
 });
 
 describe('useFrosted', () => {
-    it('is null while off and loads nothing', () => {
+    it('is off while blur is off and loads nothing', () => {
         const { result } = renderHook(() => useFrosted('/photo.jpg', false));
-        expect(result.current).toBeNull();
+        expect(result.current).toEqual({ url: null, status: 'off' });
         expect(FakeImage.last).toBeNull();
     });
 
-    it('is null while loading, then the frosted copy as a PNG data URL', () => {
+    it('is pending while loading, then ready with the frosted copy as a PNG data URL', () => {
         frostImage.mockReturnValue({ toDataURL: (type: string) => `data:${type};base64,FROST` });
         const { result } = renderHook(() => useFrosted('/photo.jpg', true));
-        expect(result.current).toBeNull();
+        expect(result.current).toEqual({ url: null, status: 'pending' });
         expect(FakeImage.last?.src).toBe('/photo.jpg');
         expect(FakeImage.last?.decoding).toBe('async');
         act(() => FakeImage.last?.onload?.());
         expect(frostImage).toHaveBeenCalledWith(FakeImage.last);
-        expect(result.current).toBe('data:image/png;base64,FROST');
+        expect(result.current).toEqual({ url: 'data:image/png;base64,FROST', status: 'ready' });
     });
 
-    it('stays null when frosting is unsupported or the picture fails', () => {
+    it('fails when frosting is unsupported', () => {
         frostImage.mockReturnValue(null);
-        const { result, rerender } = renderHook(({ src }) => useFrosted(src, true), { initialProps: { src: '/a.jpg' } });
+        const { result } = renderHook(() => useFrosted('/a.jpg', true));
         act(() => FakeImage.last?.onload?.());
-        expect(result.current).toBeNull();
-        rerender({ src: '/b.jpg' });
+        expect(result.current).toEqual({ url: null, status: 'failed' });
+    });
+
+    it('fails when the picture does not load', () => {
+        const { result } = renderHook(() => useFrosted('/a.jpg', true));
         act(() => FakeImage.last?.onerror?.());
-        expect(result.current).toBeNull();
+        expect(result.current).toEqual({ url: null, status: 'failed' });
+        expect(frostImage).not.toHaveBeenCalled();
+    });
+
+    it('fails, without throwing, when the canvas refuses (a tainted canvas)', () => {
+        frostImage.mockReturnValue({ toDataURL: () => { throw new DOMException('tainted', 'SecurityError'); } });
+        const { result } = renderHook(() => useFrosted('/a.jpg', true));
+        expect(() => act(() => FakeImage.last?.onload?.())).not.toThrow();
+        expect(result.current).toEqual({ url: null, status: 'failed' });
+    });
+
+    it('fails at once without a picture', () => {
+        const { result } = renderHook(() => useFrosted('', true));
+        expect(result.current).toEqual({ url: null, status: 'failed' });
+        expect(FakeImage.last).toBeNull();
     });
 
     it('drops the copy when turned off or given another photo', () => {
         frostImage.mockReturnValue({ toDataURL: () => 'data:image/png;base64,A' });
         const { result, rerender } = renderHook(({ src, on }) => useFrosted(src, on), { initialProps: { src: '/a.jpg', on: true } });
         act(() => FakeImage.last?.onload?.());
-        expect(result.current).toBe('data:image/png;base64,A');
+        expect(result.current.status).toBe('ready');
         rerender({ src: '/a.jpg', on: false });
-        expect(result.current).toBeNull();
+        expect(result.current).toEqual({ url: null, status: 'off' });
         rerender({ src: '/b.jpg', on: true });
-        expect(result.current).toBeNull();
+        expect(result.current).toEqual({ url: null, status: 'pending' });
     });
 });

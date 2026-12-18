@@ -14,6 +14,12 @@
 export const FROST_SOURCE_PX = 32;
 /** Blur applied while shrinking (in pixels of the tiny copy). */
 const FROST_SOURCE_BLUR_PX = 1;
+/**
+ * How far the under-layer of the filter path reaches past each edge of the tiny canvas (pixels of
+ * the tiny copy): three blur radii, so the blur at the canvas edge samples picture, never the
+ * transparency outside it (which shows as a pale band once the copy is scaled up on the poster).
+ */
+export const FROST_EDGE_PX = 3 * FROST_SOURCE_BLUR_PX;
 /** Downscale factors of the box blur used where the canvas `filter` is unsupported. */
 export const FROST_FALLBACK_PASSES = [3, 2] as const;
 
@@ -103,6 +109,12 @@ function sizeOf(src: CanvasImageSource): { w: number; h: number } {
  * The frosted copy of a photo: its centre square shrunk to {@link FROST_SOURCE_PX} with a blur
  * (the `filter` blur, or {@link boxBlurByRescale} where `filter` is unsupported). Returns null
  * for an empty image or when no 2D context is available.
+ *
+ * On the filter path the square is drawn twice with the same blur: first stretched
+ * {@link FROST_EDGE_PX} past every edge (an opaque under-layer, so the blur at the edges finds
+ * picture to sample), then exactly over the canvas. Both are the same 32 px copy at the same blur:
+ * nothing finer than before survives. The fallback path draws once without a filter (opaque to
+ * the edges) and blurs by rescaling a canvas that has no transparent border to fade into.
  */
 export function frostImage(src: CanvasImageSource, env: CanvasEnv = browserCanvasEnv): FrostedImage | null {
     const { w, h } = sizeOf(src);
@@ -114,8 +126,14 @@ export function frostImage(src: CanvasImageSource, env: CanvasEnv = browserCanva
     const filterOk = canvasFilterSupported(ctx, env);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
-    if (filterOk) ctx.filter = `blur(${FROST_SOURCE_BLUR_PX}px)`;
-    ctx.drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, FROST_SOURCE_PX, FROST_SOURCE_PX);
+    const sx = (w - side) / 2;
+    const sy = (h - side) / 2;
+    if (filterOk) {
+        ctx.filter = `blur(${FROST_SOURCE_BLUR_PX}px)`;
+        const e = FROST_EDGE_PX;
+        ctx.drawImage(src, sx, sy, side, side, -e, -e, FROST_SOURCE_PX + 2 * e, FROST_SOURCE_PX + 2 * e);
+    }
+    ctx.drawImage(src, sx, sy, side, side, 0, 0, FROST_SOURCE_PX, FROST_SOURCE_PX);
     if (filterOk) ctx.filter = 'none';
     else if (!boxBlurByRescale(canvas, ctx, env, FROST_FALLBACK_PASSES)) return null;
     return markFrosted(canvas);
