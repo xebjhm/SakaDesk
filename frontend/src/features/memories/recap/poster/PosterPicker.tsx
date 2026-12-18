@@ -5,12 +5,15 @@
  * toolbar, over one panel:
  *
  * - **Photos**: a four-column grid of square thumbnails, drawn only through `MemoryThumb` with
- *   `px` (the thumbnail route, never the original file), ★ marked, 48 a page with Load more.
+ *   `px` (the thumbnail route; like every media tile it falls back to the original file when no
+ *   thumbnail can be served), ★ marked, 48 a page with Load more.
  * - **Sentences**: a filter field (sent {@link FILTER_DEBOUNCE_MS} after the last committed key,
  *   nothing during an IME composition, trimmed, at most 40 characters as the route accepts; while
  *   a new filter loads, the shown rows stay, busy and quiet, until its answer replaces them) over a list of her lines in Japanese with the
  *   nickname the poster draws (`nickname` is `posterNickname(...)`: a hidden one shows the mask,
- *   so a capture of the dialog gives nothing away), each with its date and ★; 50 a page.
+ *   so a capture of the dialog gives nothing away), each with its date and ★; 50 a page. Her lines
+ *   are stored with the placeholder `%%%` where the dialog shows the nickname, so a filter holding
+ *   the fan's own nickname (`filterNickname`) is sent with the placeholder in its place.
  *
  * The routes order both lists (★ first). Every open loads from the top (the dialog's content
  * mounts with it); a page appended by Load more drops the items already shown (`samePhoto` /
@@ -34,6 +37,15 @@ import { monthDay } from '../recapCopy';
 import { HerText } from '../slides/kit/HerText';
 import { samePhoto, sameSentence } from './posterSelect';
 
+/** The placeholder her stored lines hold where the fan's nickname is shown. */
+const NICKNAME_PLACEHOLDER = '%%%';
+
+/** The filter as the route matches it: the fan's own (non-empty) nickname replaced by the placeholder. */
+function storedFilter(query: string, nickname: string): string {
+    const nick = nickname.trim();
+    return nick === '' ? query : query.split(nick).join(NICKNAME_PLACEHOLDER);
+}
+
 /** The filter is sent this long after the last key. */
 export const FILTER_DEBOUNCE_MS = 250;
 /** The longest filter the sentences route accepts (after trimming). */
@@ -50,6 +62,8 @@ export interface PosterPickerProps {
     memberId?: string;
     /** The nickname as the poster draws it (`posterNickname`): '' shows the mask. */
     nickname: string;
+    /** The fan's own nickname ('' when none): typed in the filter, it is sent as the placeholder. */
+    filterNickname?: string;
     /** Focus returns to "Pick…" (the `Modal` restores focus to its opener). */
     onClose: () => void;
     onPickPhoto: (photo: RecapPhoto) => void;
@@ -173,7 +187,9 @@ function firstPageBlock(state: ListState<unknown>, onRetry: () => void, loadFail
 }
 
 /** The dialog while open: its content (and so its lists) mounts with every open. */
-const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, memberId, nickname, onClose, onPickPhoto, onPickSentence }) => {
+const OpenPicker: React.FC<PosterPickerProps> = ({
+    service, year, memberPath, memberId, nickname, filterNickname = '', onClose, onPickPhoto, onPickSentence,
+}) => {
     const { t } = useTranslation();
     const tabsId = useId();
     // One panel, shown for the selected tab: both tabs control it.
@@ -203,7 +219,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
         true, '', (offset, signal) => fetchRecapPhotos(service, year, memberPath, offset, signal), samePhoto, fail('photo'),
     );
     const sentences = usePagedList<RecapSentence>(
-        sentencesSeen, query, (offset, signal) => fetchRecapSentences(service, year, memberPath, query, offset, signal), sameSentence,
+        sentencesSeen, query, (offset, signal) => fetchRecapSentences(service, year, memberPath, storedFilter(query, filterNickname), offset, signal), sameSentence,
         fail('sentence', query.length),
     );
 
