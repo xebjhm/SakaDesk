@@ -177,6 +177,40 @@ describe('renderToCanvas', () => {
         expect(out.fontFallbacks).toEqual(['font_embed_failed']);
     });
 
+    /** A node whose layout box (what html-to-image sizes from) is `w` × `h`, its client rect `rect`. */
+    function sized(w: number, h: number, rect: { width: number; height: number }) {
+        const node = stage('A', []);
+        Object.defineProperty(node, 'clientWidth', { configurable: true, get: () => w });
+        Object.defineProperty(node, 'clientHeight', { configurable: true, get: () => h });
+        node.getBoundingClientRect = () => ({ ...rect, x: 0, y: 0, top: 0, left: 0, right: rect.width, bottom: rect.height, toJSON: () => ({}) });
+        return node;
+    }
+    /** The canvas size html-to-image 1.11.13 makes from these options (index.js `toCanvas`), truncated as `canvas.width` is. */
+    function canvasSize(w: number, h: number, o: { pixelRatio?: number; canvasWidth?: number; canvasHeight?: number }) {
+        const ratio = o.pixelRatio || 1;
+        return { width: Math.trunc((o.canvasWidth || w) * ratio), height: Math.trunc((o.canvasHeight || h) * ratio) };
+    }
+
+    it('sizes the canvas exactly 1080 x 1350 from the layout box under fractional display scaling', async () => {
+        const node = sized(448, 560, { width: 448.0000305175781, height: 560.0000381469727 });
+        await renderToCanvas(node, { width: 1080, fetchImpl: vi.fn() as unknown as typeof fetch });
+        const o = vi.mocked(toCanvas).mock.calls[0][1]!;
+        expect(o).toEqual(expect.objectContaining({ pixelRatio: 1, canvasWidth: 1080, canvasHeight: 1350 }));
+        expect(canvasSize(448, 560, o)).toEqual({ width: 1080, height: 1350 });
+    });
+
+    it('never truncates a size whose float product falls just under an integer', async () => {
+        // 1080 / 268 * 335 is 1349.9999999999998 in floating point.
+        const tall = sized(268, 335, { width: 268, height: 335 });
+        await renderToCanvas(tall, { width: 1080, fetchImpl: vi.fn() as unknown as typeof fetch });
+        expect(canvasSize(268, 335, vi.mocked(toCanvas).mock.calls[0][1]!)).toEqual({ width: 1080, height: 1350 });
+        // 113 / 41 * 41 is 112.99999999999999: a caller's width is kept as asked.
+        vi.mocked(toCanvas).mockClear();
+        const narrow = sized(41, 82, { width: 41, height: 82 });
+        await renderToCanvas(narrow, { width: 113, fetchImpl: vi.fn() as unknown as typeof fetch });
+        expect(canvasSize(41, 82, vi.mocked(toCanvas).mock.calls[0][1]!)).toEqual({ width: 113, height: 226 });
+    });
+
     it('rejects when the html-to-image chunk cannot be loaded (the poster then shows its export-failed state)', async () => {
         vi.resetModules();
         vi.doMock('html-to-image', () => { throw new TypeError('Failed to fetch dynamically imported module'); });
