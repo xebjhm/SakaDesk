@@ -70,6 +70,11 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
         }
         logRecapPersonal('close');
     };
+    // Back and Esc: `close` (once), then the entry's list.
+    const goBack = () => {
+        logClose();
+        live.current.onBack();
+    };
 
     // Mount: the heading takes focus; `open` once (StrictMode runs effects twice).
     const opened = useRef(false);
@@ -107,11 +112,12 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== 'Escape' || !keyIsOurs(e, sectionRef.current)) return;
             e.preventDefault();
-            logClose();
-            live.current.onBack();
+            goBack();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
+    // Once: `goBack` reads refs only (`closed`, `saveRun`, `live`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fontLogged = useRef(new Set<string>());
@@ -204,7 +210,7 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
                             <Button variant="primary" loading={saving} disabledReason={held} onClick={() => { void save(); }}>
                                 {t('recap.poster.save')}
                             </Button>
-                            <Button variant="ghost" onClick={() => { logClose(); onBack(); }}>{t('recap.poster.backToList')}</Button>
+                            <Button variant="ghost" onClick={goBack}>{t('recap.poster.backToList')}</Button>
                         </div>
                         <p data-testid="personal-save-held" role="status" aria-live="polite" className="text-small text-secondary">{held ?? ''}</p>
                         {error && (

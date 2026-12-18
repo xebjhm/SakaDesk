@@ -1,21 +1,13 @@
 /**
- * The last opening slide's way to the personal year poster (decisions §3.1). `Opening` provides
- * the context: the key of its last slide, the action (null when the poster is not offered) and the
- * poster's title (`personalTitle`, as the entry card draws it). The story player hands callbacks
- * only to the gate slide, so the slide reads them here.
+ * The last opening slide's way to the personal year poster (decisions §3.1): the poster's title
+ * and a button, read from `OpeningPersonalContext` (`openingPersonalContext.ts`), which `Opening`
+ * provides. The button is sized for the stage as the cover's quieter button is: a stage type step
+ * (`text-stage-16`, the title's step), a pill, `min-h-0`.
  */
-import React, { createContext, useContext } from 'react';
+import React, { useContext } from 'react';
 import { useTranslation } from '../../../../i18n';
 import { Button } from '../../../../design/primitives';
-import type { Part } from './personalCopy';
-
-export interface OpeningPersonalValue {
-    lastKey: string | null;
-    onPersonal: (() => void) | null;
-    title: Part[][] | null;
-}
-
-export const OpeningPersonalContext = createContext<OpeningPersonalValue>({ lastKey: null, onPersonal: null, title: null });
+import { OpeningPersonalContext } from './openingPersonalContext';
 
 /** Drawn only on the last slide and only when the poster is offered: its title, then the button. */
 export const OpeningPersonalButton: React.FC<{ slideKey: string }> = ({ slideKey }) => {
@@ -35,8 +27,9 @@ export const OpeningPersonalButton: React.FC<{ slideKey: string }> = ({ slideKey
             )}
             <Button
                 variant="secondary"
+                size="sm"
                 data-testid="opening-personal"
-                className="pointer-events-auto"
+                className="pointer-events-auto min-h-0 rounded-pill px-6 py-2 text-stage-16 font-medium"
                 // The player's step zones must not take the press as a step.
                 onClick={(e) => { e.stopPropagation(); onPersonal(); }}
             >
