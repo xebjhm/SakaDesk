@@ -1294,7 +1294,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
 - **Poster text size.** The poster's text takes its size from `--ds-recap-poster-fit-size`, set inline
   on the text block by `PosterView` (`poster/posterText.tsx`); it never adds a stage-ladder step and
   never writes an inline `font-size`. The DOM measurer (`poster/useMeasure.ts`) sets the same
-  variable to `measureAt` on its hidden node, with the same classes, and scales the result.
+  variable to `measureAt` on its hidden `lang="ja"` node and writes the drawn markup itself
+  (`posterTextHtml` in `poster/posterTextStyle.ts`: the same classes, the nickname's marked span,
+  the upright-digit spans), so the measured block is the drawn one; it scales the result.
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data

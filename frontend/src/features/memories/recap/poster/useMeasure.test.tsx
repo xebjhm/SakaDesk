@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { estimateMeasure } from './fitPoster';
+import { posterTextHtml } from './posterTextStyle';
 import { useMeasure } from './useMeasure';
 
 const hidden = () => document.body.querySelector<HTMLElement>('[data-poster-measure]');
@@ -15,24 +16,30 @@ describe('useMeasure', () => {
         expect(result.current('horizontal', lines, 17)).toEqual(estimateMeasure('ゆき')('horizontal', lines, 17));
     });
 
-    it('measures one hidden node at 20 px with the poster text classes and scales linearly', () => {
+    it('measures the drawn markup in one hidden lang="ja" node at 20 px and scales linearly', () => {
         vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(72);
         vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
         const { result, unmount } = renderHook(() => useMeasure('ゆき'));
-        expect(result.current('vertical', ['あ<b>&', '%%%へ'], 30)).toEqual({ w: 108, h: 300 });
+        const columns = ['あ<b>&', '%%%へ24日'];
+        expect(result.current('vertical', columns, 30)).toEqual({ w: 108, h: 300 });
         const node = hidden();
         expect(node).not.toBeNull();
         expect(node!.getAttribute('aria-hidden')).toBe('true');
+        expect(node!.getAttribute('lang')).toBe('ja');
         expect(node!.className).toContain('text-recap-poster-fit');
         expect(node!.className).toContain('leading-recap-poster-column');
         expect(node!.style.getPropertyValue('--ds-recap-poster-fit-size')).toBe('20px');
         expect(node!.style.visibility).toBe('hidden');
         expect(node!.style.position).toBe('fixed');
-        // Text only, escaped; the nickname as drawn; a line break between columns.
-        expect(node!.innerHTML).toBe('あ&lt;b&gt;&amp;<br>ゆきへ');
+        // The drawn markup: escaped text, the marked nickname span, the upright number, a break between columns.
+        expect(node!.innerHTML).toBe(posterTextHtml('vertical', columns, 'ゆき', false));
+        expect(node!.innerHTML).toContain('あ&lt;b&gt;&amp;<br>');
+        expect(node!.querySelector('[data-testid="poster-nickname"]')?.className).toContain('py-1');
+        expect(node!.querySelector('[class*="text-combine-upright"]')?.textContent).toBe('24');
         expect(result.current('horizontal', ['ひとつめ', 'ふたつめ'], 10)).toEqual({ w: 36, h: 100 });
         expect(node!.className).toContain('leading-recap-poster-row');
-        expect(node!.querySelectorAll('div')).toHaveLength(2);
+        expect(node!.style.width).toBe('396px');
+        expect(node!.querySelectorAll('span.block')).toHaveLength(2);
         // One node, however often it measures.
         expect(document.body.querySelectorAll('[data-poster-measure]')).toHaveLength(1);
         unmount();
@@ -45,6 +52,32 @@ describe('useMeasure', () => {
         const { result, unmount } = renderHook(() => useMeasure(''));
         result.current('vertical', ['%%%へ'], 20);
         expect(hidden()!.textContent).toBe('『＊＊＊』へ');
+        expect(hidden()!.querySelector('[data-testid="poster-nickname"]')).toBeNull();
         unmount();
+    });
+
+    it('measures again, with a new measurer, when a web font finishes loading', () => {
+        const fonts = new EventTarget();
+        Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+        try {
+            let width = 40;
+            vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+            vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100);
+            const { result, unmount } = renderHook(() => useMeasure('ゆき'));
+            const first = result.current;
+            expect(first('vertical', ['あいう'], 20)).toEqual({ w: 40, h: 100 });
+            width = 50;
+            // Cached until the fonts change.
+            expect(first('vertical', ['あいう'], 20)).toEqual({ w: 40, h: 100 });
+            act(() => { fonts.dispatchEvent(new Event('loadingdone')); });
+            expect(result.current).not.toBe(first);
+            expect(result.current('vertical', ['あいう'], 20)).toEqual({ w: 50, h: 100 });
+            // The old generation's measurement was dropped: the old measurer measures afresh too.
+            width = 60;
+            expect(first('vertical', ['あいう'], 20)).toEqual({ w: 60, h: 100 });
+            unmount();
+        } finally {
+            delete (document as { fonts?: unknown }).fonts;
+        }
     });
 });
