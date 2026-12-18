@@ -4,6 +4,7 @@
  *
  * - The current year's recap opens on Dec 1 00:00 JST, as "{year}年の、ここまで" (partial).
  * - From Jan 1 00:00 JST the year just ended is shown first (the default selection).
+ * - The recap season runs from Dec 1 to Jan 31 (JST): the hub leads with the recap card (`season`).
  * - Before Dec 1 only past years are offered: the shelf of yearbooks, limited to
  *   years with data (`GET /api/memories/{service}/recap/years`).
  */
@@ -28,6 +29,8 @@ export interface RecapAvailability {
     maxYear: number;
     /** The year shown first when it has data: the current year in December, else the year just ended. */
     defaultYear: number;
+    /** Dec 1 to Jan 31 (JST): the weeks the hub leads with the recap card. */
+    season: boolean;
 }
 
 /** Which recap years are open at `now` (defaults to the current time). */
@@ -35,7 +38,7 @@ export function recapAvailability(now: Date = new Date()): RecapAvailability {
     const { year, month } = jstNow(now);
     const currentOpen = month >= OPEN_MONTH;
     const maxYear = currentOpen ? year : year - 1;
-    return { year, currentOpen, maxYear, defaultYear: maxYear };
+    return { year, currentOpen, maxYear, defaultYear: maxYear, season: month === OPEN_MONTH || month === 1 };
 }
 
 /**

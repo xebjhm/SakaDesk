@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import en from '../../../i18n/locales/en.json';
 import { CalendarDays, Gift, ImageIcon, Radio } from 'lucide-react';
-import { HUB_CARDS, hubCardCount, hubCardCounts, hubCardLine, type HubCardCounts, type HubCardDef } from './hubCards';
+import { HUB_CARDS, hubCardCount, hubCardsInOrder, hubCardCounts, hubCardLine, type HubCardCounts, type HubCardDef } from './hubCards';
 import { hubPayload } from './__fixtures__';
 
 const lookup = (dotted: string): unknown =>
@@ -13,6 +13,11 @@ const COUNTS: HubCardCounts = { album: 0, members: 3, favorites: 1, voices: 0, d
 describe('hub card registry', () => {
     it('registers album, memoir, favorites, the year recap, then radio, gacha and calendar in order', () => {
         expect(HUB_CARDS.map((c) => c.id)).toEqual(['album', 'memoir', 'favorites', 'recap', 'radio', 'gacha', 'calendar']);
+    });
+
+    it('leads with the recap card in its season and keeps the board order otherwise', () => {
+        expect(hubCardsInOrder(false)).toBe(HUB_CARDS);
+        expect(hubCardsInOrder(true).map((c) => c.id)).toEqual(['recap', 'album', 'memoir', 'favorites', 'radio', 'gacha', 'calendar']);
     });
 
     it('parks the gacha card and no other', () => {

@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { Button, Card, Spinner } from '../../../design/primitives';
 import { useDelayedLoading } from '../../../design/loading';
 import { useTranslation } from '../../../i18n';
+import { cn } from '../../../utils/classnames';
 import { HUB_CARD_BUTTON, HUB_CARD_STILL, HubCardFace } from './HubEntryCard';
 
 /**
@@ -19,6 +20,8 @@ interface RecapHubCardProps {
     recap: RecapCardState;
     onOpenRecap: (year: number) => void;
     onRetry: () => void;
+    /** Span the whole row of the hub grid (the hub leads with the card in the recap season). */
+    wide?: boolean;
 }
 
 const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
@@ -33,7 +36,7 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
  * saying when it opens.
  */
-export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, onRetry }) => {
+export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, onRetry, wide = false }) => {
     const { t } = useTranslation();
     const quiet = HUB_CARD_STILL;
     /** The loading face stays neutral (title only) for the 200 ms reveal, so a fast shelf never flashes. */
@@ -76,5 +79,9 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
             </div>
         );
     }
-    return <Card className="h-full p-0">{body}</Card>;
+    return (
+        <Card data-testid="memories-recap-card" data-wide={wide || undefined} className={cn('h-full p-0', wide && 'col-span-full')}>
+            {body}
+        </Card>
+    );
 };
