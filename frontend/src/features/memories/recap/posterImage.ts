@@ -48,11 +48,6 @@ export const EXPORT_FIT_CSS =
     `[${NOWRAP_ATTR}], [${NOWRAP_ATTR}] * { white-space: nowrap !important; width: max-content !important; `
     + 'min-width: max-content !important; max-width: none !important; flex-shrink: 0 !important; }';
 
-/** A CSS custom property's computed value (canvas renderers read the tokens this way, never literals). */
-export function readCssVar(name: string, el: Element = document.documentElement): string {
-    return getComputedStyle(el).getPropertyValue(name).trim();
-}
-
 /** Whether a CSS `unicode-range` value covers at least one of the code points. */
 export function unicodeRangeMatches(range: string, codePoints: Set<number>): boolean {
     const spans: [number, number][] = [];
@@ -276,6 +271,38 @@ export interface RenderOptions extends Omit<FontFetchOptions, 'signal'> {
     width?: number;
     /** Budget of the whole font embed (default {@link FONT_BUDGET_MS}). */
     fontBudgetMs?: number;
+    /**
+     * Refuse to draw (reject with {@link ImageUnreadableError}) when an `<img>` of the node cannot
+     * be decoded or its file cannot be read, instead of drawing the transparent placeholder.
+     */
+    requireImages?: boolean;
+}
+
+/** An `<img>` of the node could not be decoded or read: the image is not drawn (`requireImages`). */
+export class ImageUnreadableError extends Error {
+    constructor() {
+        super('image_unreadable');
+        this.name = 'ImageUnreadableError';
+    }
+}
+
+/**
+ * Every `<img>` of the node decodes, and its file (unless a data URL) can be read: the request
+ * html-to-image makes to inline it. Rejects with {@link ImageUnreadableError} otherwise. A runtime
+ * without `decode` (jsdom) skips that step.
+ */
+async function checkImages(node: HTMLElement, opts: FontFetchOptions): Promise<void> {
+    for (const img of Array.from(node.querySelectorAll('img'))) {
+        try {
+            if (typeof img.decode === 'function') await img.decode();
+            const src = img.currentSrc || img.src;
+            if (!src || src.startsWith('data:')) continue;
+            const res = await fetchWithTimeout(src, opts);
+            if (!res.ok) throw new Error('image_status');
+        } catch {
+            throw new ImageUnreadableError();
+        }
+    }
 }
 
 export interface RenderResult {
@@ -305,10 +332,12 @@ function layoutBox(node: HTMLElement): { width: number; height: number } {
  * aspect, rounded to a whole pixel). Children
  * marked {@link EXCLUDE_ATTR} are left out; those marked {@link NOWRAP_ATTR} stay on one line
  * ({@link EXPORT_FIT_CSS}). Font embedding never blocks past its budget; it
- * degrades to system fonts instead. Rejects when the node cannot be drawn.
+ * degrades to system fonts instead. Rejects when the node cannot be drawn, and with
+ * {@link ImageUnreadableError} when `requireImages` is set and one of its images cannot be read.
  */
 export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}): Promise<RenderResult> {
     const width = opts.width ?? POSTER_EXPORT_WIDTH;
+    if (opts.requireImages) await checkImages(node, opts);
     const budget = new AbortController();
     const fallbacks = new Set<FontFallback>();
     let fontEmbedCSS = '';

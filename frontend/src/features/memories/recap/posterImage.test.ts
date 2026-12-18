@@ -5,7 +5,7 @@ vi.mock('../../../utils/download', () => ({ openDownloadUrl: vi.fn() }));
 import { toCanvas } from 'html-to-image';
 import { openDownloadUrl } from '../../../utils/download';
 import {
-    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
+    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
     unicodeRangeMatches,
 } from './posterImage';
 
@@ -209,6 +209,47 @@ describe('renderToCanvas', () => {
         const narrow = sized(41, 82, { width: 41, height: 82 });
         await renderToCanvas(narrow, { width: 113, fetchImpl: vi.fn() as unknown as typeof fetch });
         expect(canvasSize(41, 82, vi.mocked(toCanvas).mock.calls[0][1]!)).toEqual({ width: 113, height: 226 });
+    });
+
+    describe('requireImages', () => {
+        /** A node holding one picture at `src`, its `decode` answering `decodes`. */
+        function withImage(src: string, decodes = true) {
+            const node = stage('A', []);
+            const img = document.createElement('img');
+            img.src = src;
+            img.decode = () => (decodes ? Promise.resolve() : Promise.reject(new DOMException('broken', 'EncodingError')));
+            node.appendChild(img);
+            return node;
+        }
+
+        it('draws when every picture decodes and its file can be read', async () => {
+            const fetchImpl = vi.fn(async () => new Response('x'));
+            await renderToCanvas(withImage('/api/content/media/a.jpg'), { requireImages: true, fetchImpl: fetchImpl as unknown as typeof fetch });
+            expect(toCanvas).toHaveBeenCalledTimes(1);
+            // A data URL (the frosted copy) needs no request.
+            fetchImpl.mockClear();
+            await renderToCanvas(withImage('data:image/png;base64,AAAA'), { requireImages: true, fetchImpl: fetchImpl as unknown as typeof fetch });
+            expect(fetchImpl).not.toHaveBeenCalled();
+        });
+
+        it('refuses a picture that cannot be decoded or whose file cannot be read, drawing nothing', async () => {
+            const ok = vi.fn(async () => new Response('x'));
+            await expect(renderToCanvas(withImage('/api/content/media/a.jpg', false), { requireImages: true, fetchImpl: ok as unknown as typeof fetch }))
+                .rejects.toBeInstanceOf(ImageUnreadableError);
+            const missing = vi.fn(async () => new Response('', { status: 404 }));
+            await expect(renderToCanvas(withImage('/api/content/media/b.jpg'), { requireImages: true, fetchImpl: missing as unknown as typeof fetch }))
+                .rejects.toBeInstanceOf(ImageUnreadableError);
+            const offline = vi.fn(async () => { throw new TypeError('offline'); });
+            await expect(renderToCanvas(withImage('/api/content/media/c.jpg'), { requireImages: true, fetchImpl: offline as unknown as typeof fetch }))
+                .rejects.toBeInstanceOf(ImageUnreadableError);
+            expect(toCanvas).not.toHaveBeenCalled();
+        });
+
+        it('is off by default: a picture is not checked', async () => {
+            const missing = vi.fn(async () => new Response('', { status: 404 }));
+            await renderToCanvas(withImage('/api/content/media/b.jpg', false), { fetchImpl: missing as unknown as typeof fetch });
+            expect(toCanvas).toHaveBeenCalledTimes(1);
+        });
     });
 
     it('rejects when the html-to-image chunk cannot be loaded (the poster then shows its export-failed state)', async () => {
