@@ -20,9 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recap: a short story of her messages, photos and voice from the year,
   and a poster you can save with your choice of photo and sentence, with
   her photo blurred or your nickname hidden if you like. It opens on
-  December 1 with the year so far, its card leads the Memories cards in
-  December and January, and past years stay on the shelf. With several
-  members it starts with all of them together.
+  December 1 with the year so far and leads the Memories cards through
+  January; past years stay on the shelf. With several members it starts
+  with all of them together.
 - **Listen and leave notes in Memories.** A late-night voice radio with
   a sleep timer and a photo calendar that opens any day. Set an old day
   beside this year, see her day pieced together from different years, or
