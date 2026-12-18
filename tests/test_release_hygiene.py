@@ -76,7 +76,7 @@ def test_the_spec_ships_no_tests_and_no_debug_bootloader():
     """report-hardening #7 and #74 (audit 2026-11-13)."""
     spec = (ROOT / "tooling" / "build_windows.spec").read_text(encoding="utf-8")
     assert "debug=False" in spec and "debug=True" not in spec
-    assert "excludes=['backend.tests']" in spec
+    assert "excludes=['backend.tests', 'PyInstaller'] + unused_modules" in spec
     assert "exclude_datas=['tests/**']" in spec
 
 
@@ -630,6 +630,83 @@ def test_the_spec_excludes_f2py_even_when_nothing_collected_it(monkeypatch):
     assert "numpy.f2py" in _spec_analysis(monkeypatch)["excludes"]
 
 
+def test_the_spec_leaves_out_numpys_packaging_hook(monkeypatch):
+    """numpy's own PyInstaller hook imports PyInstaller: neither belongs in the app."""
+    canned = {
+        "numpy": (
+            [
+                ("/site/numpy/_pyinstaller/hook-numpy.py", "numpy/_pyinstaller"),
+                ("/site/numpy/linalg/x.py", "numpy/linalg"),
+            ],
+            [("/site/numpy/_pyinstaller/x.pyd", "numpy\\_pyinstaller")],
+            [
+                "numpy.linalg",
+                "numpy._pyinstaller",
+                "numpy._pyinstaller.hook-numpy",
+                "numpy._pyinstaller.tests.test_pyinstaller",
+            ],
+        ),
+    }
+    seen = _spec_analysis(monkeypatch, canned)
+    dests = {_slashed(d) for _, d in [*seen["datas"], *seen["binaries"]]}
+    assert "numpy/linalg" in dests
+    assert not any(d.startswith("numpy/_pyinstaller") for d in dests)
+    dropped = {
+        "numpy._pyinstaller",
+        "numpy._pyinstaller.hook-numpy",
+        "numpy._pyinstaller.tests.test_pyinstaller",
+    }
+    assert "numpy.linalg" in seen["hiddenimports"]
+    assert not set(seen["hiddenimports"]) & dropped
+    assert dropped <= set(seen["excludes"])
+
+
+def test_the_spec_excludes_the_hook_folder_and_the_packager_by_default(monkeypatch):
+    excludes = _spec_analysis(monkeypatch)["excludes"]
+    assert "numpy._pyinstaller" in excludes
+    assert "PyInstaller" in excludes
+    assert "backend.tests" in excludes
+
+
+def test_the_spec_passes_hidden_imports_sorted_and_once(monkeypatch):
+    canned = {
+        "fastapi": ([], [], ["zeta.mod", "alpha.mod", "mid.mod"]),
+        "starlette": ([], [], ["mid.mod", "beta.mod", "alpha.mod"]),
+    }
+    hidden = _spec_analysis(monkeypatch, canned)["hiddenimports"]
+    assert hidden == sorted(set(hidden))
+    assert {"alpha.mod", "beta.mod", "mid.mod", "zeta.mod"} <= set(hidden)
+
+
+def test_the_spec_keeps_names_that_only_look_like_numpys_hook(monkeypatch):
+    """Only ``numpy._pyinstaller`` right under numpy is numpy's hook folder."""
+    look_alike = [
+        "numpy._pyinstaller_like",
+        "other._pyinstaller.hook-x",
+        "numpy.lib._pyinstaller",
+    ]
+    canned = {
+        "numpy": (
+            [
+                ("/site/numpy/_pyinstaller_like/x.py", "numpy/_pyinstaller_like"),
+                ("/site/other/_pyinstaller/x.py", "other/_pyinstaller"),
+                ("/site/numpy/lib/_pyinstaller/x.py", "numpy/lib/_pyinstaller"),
+            ],
+            [],
+            look_alike,
+        ),
+    }
+    seen = _spec_analysis(monkeypatch, canned)
+    dests = {_slashed(d) for _, d in seen["datas"]}
+    assert {
+        "numpy/_pyinstaller_like",
+        "other/_pyinstaller",
+        "numpy/lib/_pyinstaller",
+    } <= dests
+    assert set(look_alike) <= set(seen["hiddenimports"])
+    assert not set(seen["excludes"]) & set(look_alike)
+
+
 def test_the_spec_filters_what_hooks_add_after_analysis(monkeypatch):
     toc = {
         "datas": [
@@ -686,6 +763,7 @@ def test_the_build_accepts_a_lean_bundle(tmp_path):
         ("cv2/data", "cv2/data/*.xml"),
         ("numpy/_core/tests", "numpy/_core/tests"),
         ("numpy/f2py", "numpy/f2py"),
+        ("numpy/_pyinstaller", "numpy/_pyinstaller"),
     ],
 )
 def test_the_build_stops_on_unused_parts_of_numpy_or_opencv(

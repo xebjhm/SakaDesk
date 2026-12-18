@@ -107,8 +107,12 @@ for pkg in packages_to_collect:
     hiddenimports += tmp_ret[2]
 
 # Parts of numpy and OpenCV the app never loads: OpenCV's cascade files (detection uses the
-# bundled YuNet model), numpy's own test suites, and f2py (numpy reaches it only on attribute
-# access). `numpy.testing` and `numpy._core._multiarray_tests` are not tests and stay.
+# bundled YuNet model), numpy's own test suites, f2py (numpy reaches it only on attribute
+# access) and numpy._pyinstaller (numpy's packaging hook, which imports PyInstaller).
+# `numpy.testing` and `numpy._core._multiarray_tests` are not tests and stay.
+# Analysis' excludes also hold PyInstaller itself: the packager never belongs in the app,
+# whichever library's hook asks for it.
+# The hidden imports reach Analysis sorted, so every build analyses them in the same order.
 def _dest_parts(dest):
     return PurePosixPath(str(dest).replace('\\', '/')).parts
 
@@ -118,21 +122,23 @@ def _is_unused_data(dest):
     parts = _dest_parts(dest)
     if parts[:2] == ('cv2', 'data'):
         return True
-    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] == ('f2py',))
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in (('f2py',), ('_pyinstaller',)))
 
 
 def _is_unused_module(name):
     parts = tuple(name.split('.'))
-    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] == ('f2py',))
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in (('f2py',), ('_pyinstaller',)))
 
 
-unused_modules = sorted({'numpy.f2py', *(m for m in hiddenimports if _is_unused_module(m))})
+unused_modules = sorted(
+    {'numpy.f2py', 'numpy._pyinstaller', *(m for m in hiddenimports if _is_unused_module(m))}
+)
 datas = [d for d in datas if not _is_unused_data(d[1])]
 binaries = [b for b in binaries if not _is_unused_data(b[1])]
 hiddenimports = [m for m in hiddenimports if not _is_unused_module(m)]
 
-# Ensure no duplicates in hiddenimports
-hiddenimports = list(set(hiddenimports))
+# No duplicates, in a fixed order.
+hiddenimports = sorted(set(hiddenimports))
 
 a = Analysis(
     [str(project_root / 'desktop.py')],
@@ -143,7 +149,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['backend.tests'] + unused_modules,
+    excludes=['backend.tests', 'PyInstaller'] + unused_modules,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

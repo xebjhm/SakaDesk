@@ -252,8 +252,9 @@ def verify_bundle_is_lean(app_dir: Path) -> None:
     """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
 
     OpenCV's cascade files (``cv2/data/*.xml``), numpy's test-suite folders (a
-    ``tests`` folder anywhere under ``numpy``) and the ``numpy/f2py`` folder:
-    the PyInstaller spec filters them out. A PyInstaller, hook or wheel change
+    ``tests`` folder anywhere under ``numpy``), the ``numpy/f2py`` folder and
+    the ``numpy/_pyinstaller`` folder (numpy's packaging hook): the PyInstaller
+    spec filters them out. A PyInstaller, hook or wheel change
     that brings one back is named here, with exit code 1. Only folders and files
     on disk under ``_internal`` are checked: Python modules compiled into the
     PYZ archive are kept out by the spec's ``excludes``, not by this gate.
@@ -271,6 +272,8 @@ def verify_bundle_is_lean(app_dir: Path) -> None:
         )
         if (numpy_dir / "f2py").is_dir():
             found.append("numpy/f2py")
+        if (numpy_dir / "_pyinstaller").is_dir():
+            found.append("numpy/_pyinstaller")
     if found:
         sys.stdout.write(
             "ERROR: the bundle holds unused parts of numpy or OpenCV: "
