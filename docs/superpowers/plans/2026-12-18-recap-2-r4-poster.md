@@ -128,6 +128,11 @@ These override the task text below wherever the two differ.
     the only place that cuts a text into columns and rows, and `PaperFit` carries its `lines`; the
     rows' box ends at `FOOT − PAD − GAP`; the shot run fails when the foot's top is above `POSTER.FOOT`.
     Task 6's section carries the consequences (its "Amendment 11" block).
+12. **What Task 6's review changed for the picker (governs Task 8 where its text differs).** The
+    page's choice machine lives in `R/poster/usePosterChoice.ts`; its `pickPhoto` / `pickSentence`
+    are the picker's entry points. The page is two columns from `md` (the app's minimum window is
+    960 px wide). `PosterView` ignores forced colours. Task 8's section carries the consequences
+    (its "Amendment 12" block).
 
 ## File structure
 
@@ -2791,6 +2796,14 @@ export const FILTER_DEBOUNCE_MS = 250;
 | `recap.picker.starred` | 你收藏的 | お気に入り | 你收藏的 | 你收藏嘅 | Starred |
 | `recap.picker.photoLabel` | {{date}} 的照片 | {{date}}の写真 | {{date}} 的照片 | {{date}} 嘅相 | Photo from {{date}} |
 | `recap.picker.loadFailed` | 清單沒能載入 | 一覧を読み込めませんでした | 列表没能加载 | 載入唔到清單 | The list could not be loaded |
+
+**Amendment 12 (after Task 6's review; governs where the text of this task differs):**
+- **No choice logic in the page.** `PosterPage` already holds `const choice = usePosterChoice(…)`. The picker's `onPickSentence` is `choice.pickSentence` and its `onPickPhoto` is `choice.pickPhoto`: they show a sentence at once, hold a picked photo until the payload carries it, store the pick, log `pick` and run the wait (`photo_wait`). The "Choosing" bullet's `commit(…)` / `awaiting = photo` text describes what the hook does; this task writes none of it.
+- **Remove the test seam.** `pickRef` and `PosterPickHandle` leave `PosterPage`. The page tests that used them drive their pick through the dialog (msw serves the two list routes); a test that needs only the machine may use `renderHook(usePosterChoice)` instead. No test-only prop remains on the page.
+- **Names.** Where the test list says `MediaTile`, it means `MemoryThumb` (the Markup section governs).
+- **A list that fails to load leaves a breadcrumb.** If the picker loads through `useMemoriesQuery`, its `memories_load` line is the breadcrumb. Otherwise log a new `recap_poster` phase `picker_failed` with `reason: 'photo' | 'sentence'` and `error_code` (vocabulary in `memoriesLog.ts`, `T/fixtures/memories_log_codes.json` and the backend allowlist test). Never the query text; its length may be logged as `count`.
+- **Layout.** "Pick…" joins the wrap row after Another photo. The page is two columns from `md`: at 960 × 640 every control down to "back to the list" must still be on screen without scrolling (shoot it).
+- **Shots.** The gallery's poster page has no backend. The shot script answers the picker's two list routes from the fixture case's `poster.photos` / `poster.sentences` with Playwright's `page.route` (the shot tool only; no product code knows about it), behind a flag `--picker photos|sentences`, and gives the thumbnails the gallery's placeholder picture the same way. Shoot both tabs, the dialog in forced colours, and one keyboard run (← / → between the tabs, Enter on a row). If routing the thumbnails needs more than a small addition to the script, shoot the Sentences tab and the loading, empty and error states only and say so in the report: the photo grid is then checked on the Windows build (Task 9).
 
 - [ ] **Step 1: Failing tests** (msw for the two routes):
   - the dialog opens on "Pick…" with the Photos tab selected;
