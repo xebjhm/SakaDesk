@@ -91,19 +91,20 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // The route is tagged with its service so a service change falls back to home on the same
     // render (no flash of the old service's page), and with the nonce of the deep link it came
     // from (null for any other route).
-    const [state, setState] = useState<{ service: string; route: MemoriesRoute; linkNonce: number | null }>(() => (
+    // Only a route that has a page is ever stored: a parked one is mapped on every write.
+    const [state, setState] = useState<{ service: string; route: OpenRoute; linkNonce: number | null }>(() => (
         deepLink?.service === service
-            ? { service, route: deepLink.route, linkNonce: deepLink.nonce }
-            : { service, route: initialRoute ?? HOME, linkNonce: null }
+            ? { service, route: openRoute(deepLink.route), linkNonce: deepLink.nonce }
+            : { service, route: openRoute(initialRoute ?? HOME), linkNonce: null }
     ));
     // A deep link for this service not applied yet wins on this very render (React's
     // set-state-during-render pattern), so neither the old page nor home is ever committed
     // before the linked page. Otherwise re-tag on a service change, so switching back to the
     // earlier service does not restore its old page.
     const pending = deepLink && deepLink.service === service && deepLink.nonce !== state.linkNonce ? deepLink : null;
-    if (pending) setState({ service, route: pending.route, linkNonce: pending.nonce });
+    if (pending) setState({ service, route: openRoute(pending.route), linkNonce: pending.nonce });
     else if (state.service !== service) setState({ service, route: HOME, linkNonce: null });
-    const route = openRoute(pending ? pending.route : state.service === service ? state.route : HOME);
+    const route = pending ? openRoute(pending.route) : state.service === service ? state.route : HOME;
 
     // A route given on mount opens without a `go`: log it like one (once, also under StrictMode).
     // A deep link present on mount is logged by the effect below instead.
@@ -125,7 +126,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     }, [deepLink?.nonce, service]);
 
     const go = (next: MemoriesRoute) => {
-        setState((s) => ({ ...s, service, route: next }));
+        setState((s) => ({ ...s, service, route: openRoute(next) }));
         logOpened(next.page);
     };
 
