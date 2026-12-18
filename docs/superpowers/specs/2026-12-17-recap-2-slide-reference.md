@@ -1352,7 +1352,7 @@ New file **`frontend/src/design/tokens/recap.ts`** (`--ds-recap-*`); group-scope
 | day sky | — | `backgroundImage.recap-day` (global stops, A–B.2) |
 | voice night | `memories.night` (`#141b33`) | `backgroundImage.recap-night` (group glow `color-mix(var(--ds-accent) 60%)` + `#18203c → #0b1022`) |
 | letter tan | — | `backgroundImage.recap-letter` |
-| sentence scrims, months scrim | — | `backgroundImage.recap-scrim-side`, `-side-flip`, `-bottom`, `recap-scrim-top` |
+| sentence scrims, months scrim | — | `backgroundImage.recap-scrim-corner`, `recap-scrim-top` |
 | cell hatch | — | `backgroundImage.recap-hatch` |
 | `#111` sentence bg | — | `recap.black #111111` |
 | white overlays on dark (.55 bars, chips .12/.55, segments .28/.75) | `overlay.glass .2`, `frostBorder .4` | `recap.onDark{Faint .12, Soft .28, Mid .55, Strong .75}` |

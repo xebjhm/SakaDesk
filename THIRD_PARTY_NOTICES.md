@@ -1,9 +1,9 @@
 # Third-party notices
 
 SakaDesk uses the components below to find and compare faces in the photos
-and video frames of the year-end recap. Each section names the project and reproduces its licence text
-unchanged. The texts of OpenCV and numpy are the licence files shipped
-inside the installed `opencv-python-headless` 4.14.0.94 and `numpy` 2.5.5
+and video frames of the year-end recap. Each section names the project and
+reproduces its licence text unchanged. The texts of OpenCV and numpy are
+the licence files shipped inside the installed `opencv-python-headless` 4.14.0.94 and `numpy` 2.5.5
 wheels (their `.dist-info` folders). The two model texts are the `LICENSE`
 files of the model folders of the OpenCV model zoo at commit
 `48b10fa505aeb51fbd127fc60a5c660040e823b7`.

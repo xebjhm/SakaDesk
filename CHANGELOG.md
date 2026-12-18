@@ -18,14 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   milestones, a month-by-month timeline and the times she called you by name.
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
-  a poster you can save, with a choice of photo and sentence, a blur for her
-  photo and a switch that hides your nickname.
-  It opens on December 1 with the year so far, and past years stay on the
-  shelf; with several members it starts with all of them together.
+  and a poster you can save with your choice of photo and sentence, with
+  her photo blurred or your nickname hidden if you like. It opens on
+  December 1 with the year so far, and past years stay on the shelf.
+  With several members it starts with all of them together.
 - **Listen and leave notes in Memories.** A late-night voice radio with
-  a sleep timer and a photo calendar that opens any day. Set an old day beside this year, see her day pieced
-  together from different years, or pick a month's album cover; notes you
-  leave on a day or a card come back a year later and stay on this PC.
+  a sleep timer and a photo calendar that opens any day. Set an old day
+  beside this year, see her day pieced together from different years, or
+  pick a month's album cover; notes you leave on a day or a card come back
+  a year later and stay on this PC.
 - **Memories can now remind you.** SakaDesk can send a Windows notification
   for On This Day, members' birthdays, your membership anniversaries and the
   year recap, and, if you turn it on, when a foil card joins a binder.
