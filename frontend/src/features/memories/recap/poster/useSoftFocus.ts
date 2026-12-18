@@ -1,7 +1,12 @@
 /**
  * The soft bitmaps of the photos a poster style draws (`softFocus.ts`), made once per photo and box
- * for the page's life and handed to every copy of the poster it mounts (the preview and the export),
- * so no copy can be saved with a bitmap the other has not got yet.
+ * and handed to every copy of the poster it mounts (the preview and the export), so no copy can be
+ * saved with a bitmap the other has not got yet.
+ *
+ * Cache: at most {@link SOFT_CACHE_MAX} bitmaps, the least recently used dropped first (never one
+ * the current request wants). A bitmap is a data-URL string and holds nothing else to release. A
+ * failure is not cached: it is remembered only while the same request stays on, so it is not retried
+ * in a loop; switching off and on, or coming back to the photo, tries once more.
  *
  * Status: `off` (the switch is off, or nothing to soften), `pending` (a bitmap is still being
  * made: the original is drawn meanwhile and Save waits), `ready`, `failed` (a photo did not load,
@@ -11,6 +16,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { SOFT_JPEG_QUALITY, softImage, softKey, type SoftBox } from './softFocus';
+
+/** The most bitmaps kept; each is a full-size JPEG data URL. */
+export const SOFT_CACHE_MAX = 4;
 
 export type SoftStatus = 'off' | 'pending' | 'ready' | 'failed';
 export interface SoftRequest {
@@ -24,8 +32,10 @@ export interface SoftFocus {
 }
 
 export function useSoftFocus(requests: readonly SoftRequest[], on: boolean): SoftFocus {
-    // Bitmaps made so far (null: could not be made), kept for the page's life.
-    const made = useRef(new Map<string, string | null>());
+    // Bitmaps made so far, least recently used first.
+    const made = useRef(new Map<string, string>());
+    // Keys that failed while the current request stayed on.
+    const failedKeys = useRef(new Set<string>());
     const [, setVersion] = useState(0);
     const wanted = on ? requests.filter((r) => r.src !== '') : [];
     const keys = wanted.map((r) => softKey(r.src, r.box));
@@ -34,12 +44,31 @@ export function useSoftFocus(requests: readonly SoftRequest[], on: boolean): Sof
     const signature = keys.join('\n');
 
     useEffect(() => {
-        if (!on) return undefined;
+        if (!on) {
+            failedKeys.current.clear();
+            return undefined;
+        }
         let live = true;
         const loading: HTMLImageElement[] = [];
+        const wantedKeys = new Set(latest.current.map((r) => softKey(r.src, r.box)));
+        // A failure is forgotten once its photo is no longer asked for.
+        for (const k of Array.from(failedKeys.current)) if (!wantedKeys.has(k)) failedKeys.current.delete(k);
+        const remember = (key: string, url: string) => {
+            made.current.delete(key);
+            made.current.set(key, url);
+            for (const k of Array.from(made.current.keys())) {
+                if (made.current.size <= SOFT_CACHE_MAX) break;
+                if (!wantedKeys.has(k)) made.current.delete(k);
+            }
+        };
         for (const r of latest.current) {
             const key = softKey(r.src, r.box);
-            if (made.current.has(key)) continue;
+            const hit = made.current.get(key);
+            if (hit !== undefined) {
+                remember(key, hit);
+                continue;
+            }
+            if (failedKeys.current.has(key)) continue;
             const img = new Image();
             img.decoding = 'async';
             img.onload = () => {
@@ -50,12 +79,13 @@ export function useSoftFocus(requests: readonly SoftRequest[], on: boolean): Sof
                 } catch {
                     url = null;
                 }
-                made.current.set(key, url);
+                if (url === null) failedKeys.current.add(key);
+                else remember(key, url);
                 setVersion((v) => v + 1);
             };
             img.onerror = () => {
                 if (!live) return;
-                made.current.set(key, null);
+                failedKeys.current.add(key);
                 setVersion((v) => v + 1);
             };
             img.src = r.src;
@@ -70,14 +100,15 @@ export function useSoftFocus(requests: readonly SoftRequest[], on: boolean): Sof
         };
     }, [signature, on]);
 
-    const urls = keys.map((k) => made.current.get(k));
+    const urls = keys.map((k) => made.current.get(k) ?? null);
+    const failedAt = keys.map((k, i) => urls[i] === null && failedKeys.current.has(k));
     const status: SoftStatus = keys.length === 0 ? 'off'
-        : urls.some((u) => u === undefined) ? 'pending'
-            : urls.some((u) => u === null) ? 'failed' : 'ready';
-    const bySrc = new Map(wanted.map((r, i) => [r.src, urls[i] ?? null]));
+        : urls.some((u, i) => u === null && !failedAt[i]) ? 'pending'
+            : failedAt.some(Boolean) ? 'failed' : 'ready';
+    const bySrc = new Map(wanted.map((r, i) => [r.src, urls[i]]));
     return {
         status,
         urlOf: (src) => bySrc.get(src) ?? null,
-        failed: wanted.filter((_, i) => urls[i] === null).map((r) => r.src),
+        failed: wanted.filter((_, i) => failedAt[i]).map((r) => r.src),
     };
 }

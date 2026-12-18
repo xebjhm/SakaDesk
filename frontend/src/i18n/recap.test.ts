@@ -68,7 +68,7 @@ const SENTENCE_KEYS: readonly string[] = [
 /**
  * The year poster (R4): its foot (the year and group, "with" the nickname, her phrase's count, the
  * tagline) and the poster page around it (heading, layout switch, swaps, counter, notes, toggles,
- * share version (and its hint without a nickname), Save and its failures, Reset, Watch again, Back,
+ * Save and its failures, Reset, Watch again, Back,
  * the waits for a photo and a soft bitmap, and why the controls are held during a save or Watch again's wait).
  */
 const POSTER_KEYS: readonly string[] = [

@@ -6,16 +6,15 @@
  * box allows (`usePosterScale`): the layout switch (Full-bleed / Paper, each with its caption),
  * Another sentence / Another photo / Pick…, a counter of where the shown sentence and photo sit in
  * the payload's lists ("your pick" outside them) with the placement note (both in one polite live
- * region), the Soft focus and Show my nickname switches, the line about her original photo, Save (the page's one primary), Reset
- * to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
+ * region), the Soft focus and Show my nickname switches, the line about her original photo, Save (the page's
+ * one primary), Reset to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
  * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
  * key). When Reset or Use paper removes itself while focused, or Use paper leaves while focused
  * without its own press (a reverted write), focus moves to the first enabled action of the swaps'
  * row.
  *
- * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word, on the
- * draws the story's fallback word, without the foot's "with" line; the Show my nickname switch is
- * not shown.
+ * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word,
+ * without the foot's "with" line; the Show my nickname switch is not shown.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
  * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
@@ -37,8 +36,8 @@
  * with the group's colours). Save renders that copy to a 1080 × 1350 PNG named
  * `SakaDesk {year} {name}.png`; it is held while a soft bitmap is being made, a picked photo is still
  * being prepared, or her phrase is shown before the payload holds its count (Reset in phrase
- * mode), a photo that cannot be softened is drawn and saved as it is, with a line that says so, and
- * refused when the photo cannot be decoded or read (never a poster without her photo; its own
+ * mode). A photo that cannot be softened is drawn and saved as it is, with a line that says so. Save
+ * is refused when the photo cannot be decoded or read (never a poster without her photo; its own
  * line asks for another photo and goes when one is shown). A save
  * still running when the page ends (Back, Esc, the app's navigation) is cancelled: nothing is
  * handed to the WebView afterwards, and its `save` line says `cancelled`.
@@ -253,15 +252,15 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [paperRefused, textUnfit]);
 
-    // A photo that cannot be softened is drawn as it is: one line per photo for the visit.
-    const softFailed = useRef(new Set<string>());
+    // A photo that cannot be softened is drawn as it is: one line per failure (the effect runs when
+    // the set of failed photos changes, never on a plain re-render; a retry that fails again is a new failure).
+    const failedKey = softened.failed.join('\n');
     useEffect(() => {
-        for (const src of softened.failed) {
-            if (softFailed.current.has(src)) continue;
-            softFailed.current.add(src);
+        const count = failedKey === '' ? 0 : failedKey.split('\n').length;
+        for (let i = 0; i < count; i++) {
             logRecapPoster('soft_failed', { member_id: live.current.memberId });
         }
-    }, [softened.failed]);
+    }, [failedKey]);
 
     // A photo that cannot be loaded on screen: once per photo (both copies report it).
     const photoFailed = useRef(new Set<string>());
@@ -558,7 +557,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
                             </label>
                             {soft && softened.status === 'failed' && (
-                                <p data-testid="poster-soft-unavailable" className="text-small text-secondary">{t('recap.poster.softUnavailable')}</p>
+                                <p data-testid="poster-soft-unavailable" role="status" className="text-small text-secondary">{t('recap.poster.softUnavailable')}</p>
                             )}
                             {!nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
