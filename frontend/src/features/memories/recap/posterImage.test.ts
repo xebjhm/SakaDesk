@@ -6,21 +6,10 @@ import { toCanvas } from 'html-to-image';
 import { openDownloadUrl } from '../../../utils/download';
 import {
     buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
-    unicodeRangeMatches,
 } from './posterImage';
 import type { TextRun } from './posterImage';
 
 const cps = (s: string) => new Set(Array.from(s).map((c) => c.codePointAt(0) as number));
-
-describe('unicodeRangeMatches', () => {
-    it('matches single points, spans and wildcards', () => {
-        expect(unicodeRangeMatches('U+0000-00FF, U+0131', cps('A'))).toBe(true);
-        expect(unicodeRangeMatches('U+3000-30FF', cps('あ'))).toBe(true);
-        expect(unicodeRangeMatches('U+4??', cps('ѐ'))).toBe(true);
-        expect(unicodeRangeMatches('U+0131', cps('ı'))).toBe(true);
-        expect(unicodeRangeMatches('U+3000-30FF', cps('A🌸'))).toBe(false);
-    });
-});
 
 const CSS = `
 @font-face { font-family: 'Noto Serif JP'; src: url(https://fonts.example/a.woff2) format('woff2'); unicode-range: U+3000-30FF; }
@@ -39,6 +28,17 @@ describe('pickFontFaces', () => {
         expect(picked).toHaveLength(2);
         expect(picked[0]).toContain('a.woff2');
         expect(picked[1]).toContain('c.woff2');
+    });
+
+    it('reads unicode-range lists, spans, single points and wildcards', () => {
+        const covers = (range: string, text: string) =>
+            pickFontFaces([`@font-face { font-family: 'R'; src: url(/r.woff2); unicode-range: ${range}; }`], [run(['r'], text)])[0].length === 1;
+        expect(covers('U+0000-00FF, U+0131', 'A')).toBe(true);
+        expect(covers('U+0000-00FF, U+0131', 'ı')).toBe(true);
+        expect(covers('U+3000-30FF', 'あ')).toBe(true);
+        expect(covers('U+4??', 'ѐ')).toBe(true);
+        expect(covers('U+0131', 'ı')).toBe(true);
+        expect(covers('U+3000-30FF', 'A🌸')).toBe(false);
     });
 
     it('takes a code point from the first family of the stack that covers it, never from a later one', () => {
