@@ -14,9 +14,10 @@ A stored part resolves only against this build's year:
   whose file exists (``resolve_photo`` checks the message;
   ``recap_inputs.chosen_photo_item``, where the file I/O lives, checks the
   file);
-- the sentence: a message of hers inside the period whose text, split by
-  today's splitter (``heart.sentence_spans``), still has a sentence equal
-  to the stored text (``resolve_sentence``).
+- the sentence: a text the poster still takes (``recap_text.poster_text_ok``),
+  of a message of hers inside the period whose text, split by today's
+  splitter (``heart.sentence_spans``), still has a sentence equal to the
+  stored text (``resolve_sentence``).
 
 A part that does not resolve is ignored for this build and logged
 ``recap.choice_stale`` (``log_stale``: ``part`` and ``reason``, ids only).
@@ -26,7 +27,9 @@ The reasons: ``no_room`` (the stored path is none of her rooms),
 ``file_missing`` (its file does not exist), ``not_in_pool`` (the face step
 did not return the pool photo; ``recap_inputs.build_inputs``) and
 ``not_sentence`` (today's splitter no longer makes the stored text from
-it). The row is not touched here. A build that applies a part logs
+it) and ``too_long`` (the stored text is longer than the poster takes,
+``recap_text.poster_text_ok``; only a row stored under an older, wider bound
+can be). The row is not touched here. A build that applies a part logs
 ``recap.choice_applied`` (``member_id``, ``year``, ``sentence``,
 ``photo``: booleans). A resolved part that is not applied logs
 ``recap.choice_skipped`` (``log_skipped``: ``reason`` ``no_poster`` when
@@ -152,13 +155,18 @@ def resolve_sentence(
 ) -> tuple[Line | None, str | None]:
     """The chosen sentence as a ``Line`` of its message, or ``None`` and the stale reason.
 
-    The reason is ``None`` without a sentence part, else ``no_room`` /
-    ``no_message`` / ``not_sentence``. Score and tags are not recomputed: the
-    slide and the poster read only the text, date, key and ★ of a line.
+    The reason is ``None`` without a sentence part, else ``too_long`` (the
+    text is not one the poster takes, ``recap_text.poster_text_ok``; checked
+    first, before the message is looked up) / ``no_room`` / ``no_message`` /
+    ``not_sentence``. Score and tags are not recomputed: the slide and the
+    poster read only the text, date, key and ★ of a line.
     """
     if choice is None or choice.sentence is None:
         return None, None
     member_path, mid, text = choice.sentence
+    if not poster_text_ok(text):
+        # Stored under an older, wider bound: the poster cannot draw it whole.
+        return None, "too_long"
     it, why = _message(items, paths, member_path, mid)
     if it is None:
         return None, why

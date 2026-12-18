@@ -54,6 +54,19 @@ from backend.tests.test_memories_recap import (
 NOW = datetime(2026, 12, 20, 3, 0, tzinfo=timezone.utc)
 OTHER_ROOM = f"{SVC_NAME}/messages/99 他の人/99 他の人"
 
+# Invented, at the poster's text bound: five phrases whose letters make the
+# longest key the poster takes (13 + 13 + 13 + 13 + 12 = 64), joined by commas,
+# then marks the key drops. One sentence for the splitter.
+BOUND_WORDS = (
+    "ことしもたくさんわらったね",
+    "あめのひもはれのひもそばに",
+    "てがみをよんでげんきがでた",
+    "らいねんもおなじばしょでね",
+    "ゆっくりあるいていこうね",
+)
+LINE_120 = "、".join(BOUND_WORDS) + "\u2728" * 52
+LINE_121 = LINE_120 + "\u2728"
+
 
 @pytest.fixture
 def svc(tmp_path):  # as in test_memories_recap.py
@@ -201,6 +214,35 @@ async def test_a_sentence_outside_the_period_is_stale(full):
     assert [
         (e["part"], e["reason"]) for e in logs if e["event"] == "recap.choice_stale"
     ] == [("sentence", "no_message")]
+
+
+@pytest.mark.asyncio
+async def test_a_stored_sentence_longer_than_the_poster_takes_is_stale(full):
+    """A row stored while the bound was wider: ignored, logged and kept."""
+    before = slides_of(await build(full, "空野ひかり", FINAL))["sentence"]
+    write_room(full, HIKARI, [*full_rows(), m(3812, "2026-03-05 21:00", LINE_121)])
+    await choose(full, sentence=(chat(full), 3812, LINE_121))
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    after = slides_of(p)["sentence"]
+    assert p["poster"]["chosen"]["sentence"] is False
+    assert after["chosen_by_fan"] is False
+    assert after["sentence"] == before["sentence"]  # the app's pick, as without a row
+    stale = [e for e in logs if e["event"] == "recap.choice_stale"]
+    assert [(e["part"], e["reason"]) for e in stale] == [("sentence", "too_long")]
+    assert set(stale[0]) <= STALE_KEYS
+    assert user_store.recap_choice(SERVICE, await person(full), 2026) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_stored_sentence_of_120_characters_is_applied(full):
+    write_room(full, HIKARI, [*full_rows(), m(3811, "2026-03-04 21:00", LINE_120)])
+    await choose(full, sentence=(chat(full), 3811, LINE_120))
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["poster"]["chosen"]["sentence"] is True
+    assert slides_of(p)["sentence"]["sentence"]["text"] == LINE_120
+    assert not [e for e in logs if e["event"] == "recap.choice_stale"]
 
 
 @pytest.mark.asyncio
@@ -519,14 +561,14 @@ def test_choice_put_stores_a_sentence_and_both_null_deletes(api_full):
     member = chat(svc)
     body = {
         "photo": None,
-        "sentence": {"member_path": member, "message_id": 3000, "text": "あ" * 400},
+        "sentence": {"member_path": member, "message_id": 3000, "text": LINE_120},
     }
     assert client.put(_url(), params={"member": member}, json=body).status_code == 204
     key = people.person_key(
         next(s for s in _members(svc) if s.name_norm == "空野ひかり")
     )
     stored = user_store.recap_choice(SERVICE, key, 2026)
-    assert stored is not None and stored.sentence == (member, 3000, "あ" * 400)
+    assert stored is not None and stored.sentence == (member, 3000, LINE_120)
     body = {"photo": None, "sentence": None}
     assert client.put(_url(), params={"member": member}, json=body).status_code == 204
     assert user_store.recap_choice(SERVICE, key, 2026) is None
@@ -576,7 +618,7 @@ def _bad_bodies():
             }
         ).encode("utf-8"),  # the same for the sentence part
         sentence(""),
-        sentence("あ" * 401),
+        sentence(LINE_121),  # one character past the bound; its key is still 64
         sentence("\ud800"),  # a lone surrogate: valid JSON, not encodable as UTF-8
         sentence(5),  # text not a string
         json.dumps(
@@ -1212,6 +1254,30 @@ def heart_sig(text):
     return heart.sig_key(text)
 
 
+def test_the_poster_takes_120_characters_and_no_more():
+    """What the poster can draw (spec §5.3). The key stays 64: the text decides."""
+    assert rt.POSTER_TEXT_MAX == 120
+    assert (len(LINE_120), len(LINE_121)) == (120, 121)
+    assert heart_sig(LINE_120) == heart_sig(LINE_121) == "".join(BOUND_WORDS)
+    assert len(heart_sig(LINE_120)) == rt.POSTER_SIG_MAX == 64
+    assert rt.poster_text_ok(LINE_120)
+    assert not rt.poster_text_ok(LINE_121)
+
+
+@pytest.mark.parametrize(
+    "text, offered", [(LINE_120, True), (LINE_121, False)], ids=["120", "121"]
+)
+def test_the_apps_pick_and_the_picker_offer_120_characters_not_121(text, offered):
+    line = ln(1, "2026-03-01", text, sig=heart_sig(text))
+    yt = rt.YearText()
+    yt.candidates = [line]
+    yt.sig = {line.sig: 1}  # type: ignore[assignment]
+    want = [text] if offered else []
+    assert [x.text for x in rt._sentences(yt)] == want
+    picked = recap_choice.picker_sentences(inp_of(candidates=[line]))
+    assert [x.text for x in picked] == want
+
+
 def test_the_apps_pick_and_the_picker_skip_a_text_the_route_refuses():
     short_key = ln(1, "2026-03-01", EMOJI_RUN, score=9.0, sig="応援ありがとううれしい")
     fine = ln(2, "2026-03-02", "今年もたくさん笑ったね、ありがとう", score=5.0)
@@ -1259,6 +1325,44 @@ async def test_every_sentence_the_app_offers_passes_the_choice_route(full):
         _parses(full, entry)  # raises HTTPException (400) on a refused line
     ids = {x["message_id"] for x in offered}
     assert not ids & {3801, 3802, 3803}
+
+
+@pytest.mark.asyncio
+async def test_a_line_of_120_characters_is_offered_and_one_of_121_is_not(full):
+    rows = [
+        *full_rows(),
+        m(3811, "2026-03-04 21:00", LINE_120, fav=True),
+        m(3812, "2026-03-05 21:00", LINE_121, fav=True),
+    ]
+    write_room(full, HIKARI, rows)
+    p = await build(full, "空野ひかり", FINAL)
+    lists = await picker(full)
+    offered = [x for x in p["poster"]["sentences"] if x["message_id"] is not None]
+    offered += [sentence_json(lists.inp_paths, x) for x in lists.sentences]
+    for entry in offered:
+        _parses(full, entry)  # raises HTTPException (400) on a refused line
+    ids = {x["message_id"] for x in offered}
+    assert 3811 in ids and 3812 not in ids
+    assert max(len(x["text"]) for x in offered) == 120
+
+
+def test_choice_put_takes_120_characters_and_refuses_121(api_full):
+    client, svc = api_full
+    member = chat(svc)
+
+    def put(text):
+        sentence = {"member_path": member, "message_id": 3000, "text": text}
+        body = {"photo": None, "sentence": sentence}
+        return client.put(_url(), params={"member": member}, json=body)
+
+    assert put(LINE_120).status_code == 204
+    refused = put(LINE_121)
+    assert refused.status_code == 400 and refused.json() == {"detail": "bad_body"}
+    key = people.person_key(
+        next(s for s in _members(svc) if s.name_norm == "空野ひかり")
+    )
+    stored = user_store.recap_choice(SERVICE, key, 2026)
+    assert stored is not None and stored.sentence == (member, 3000, LINE_120)
 
 
 # --- the fix round: the choice's skip paths (B3, B6) ------------------------------
