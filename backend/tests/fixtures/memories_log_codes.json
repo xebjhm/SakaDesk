@@ -337,6 +337,12 @@
     "encode_failed",
     "write_failed"
   ],
+  "recap_poster.outcome": [
+    "handed_off",
+    "settled",
+    "gave_up",
+    "cancelled"
+  ],
   "recap_opening.phase": [
     "show",
     "skip",

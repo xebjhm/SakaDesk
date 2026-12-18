@@ -1089,6 +1089,12 @@ def test_recap_poster_events_are_allowlisted():
         },
         {"phase": "photo_wait", "outcome": "settled", "count": 1, "member_id": "58"},
         {"phase": "photo_wait", "outcome": "gave_up", "count": 4, "member_id": "58"},
+        {
+            "phase": "photo_wait",
+            "outcome": "cancelled",
+            "count": 0,
+            "member_id": "58",
+        },
     ):
         r = client.post(
             "/api/client-log", json={"event": "recap_poster", "fields": fields}
@@ -1116,6 +1122,12 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert "paper" in codes["recap_poster.reason"]
+    assert codes["recap_poster.outcome"] == [
+        "handed_off",
+        "settled",
+        "gave_up",
+        "cancelled",
+    ]
 
 
 def test_recap_poster_rejects_file_names():

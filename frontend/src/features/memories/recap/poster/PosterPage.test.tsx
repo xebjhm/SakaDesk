@@ -255,6 +255,81 @@ describe('PosterPage', () => {
             expect(onRecap).toHaveBeenCalledTimes(1);
         });
 
+        it('a newer press while the timeout\'s refetch is awaited wins: that refetch\'s answer is dropped', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const recap = recapCase('full_final');
+            const [, , third] = recap.poster!.sentences as RecapSentence[];
+            const firstGet = deferred();
+            let firstAnswered = false;
+            let puts = 0;
+            let gets = 0;
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => {
+                    puts += 1;
+                    return puts === 1 ? new Promise<Response>(() => {}) : new HttpResponse(null, { status: 204 });
+                }),
+                http.get('/api/memories/:service/recap/:year', async () => {
+                    gets += 1;
+                    if (gets === 1) {
+                        await firstGet.promise;
+                        firstAnswered = true;
+                        // Not stored: had it been taken, the screen would revert and say so.
+                        return HttpResponse.json(recap);
+                    }
+                    return HttpResponse.json(withChosenSentence(recap, third));
+                }),
+            );
+            const onRecap = vi.fn();
+            renderPage({ recap, onRecap });
+            await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await tick(MEMORIES_TIMEOUT_MS);
+            await waitFor(() => expect(gets).toBe(1));
+            await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+            const newer = preview().getByTestId('poster-text').textContent;
+            firstGet.release();
+            await waitFor(() => expect(firstAnswered).toBe(true));
+            await tick(0);
+            expect(onRecap).not.toHaveBeenCalled();
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(preview().getByTestId('poster-text').textContent).toBe(newer);
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            expect(onRecap.mock.calls[0][0]).toEqual(withChosenSentence(recap, third));
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'timeout', member_id: '58' }]]);
+        });
+
+        /** Reset on a recap with a choice, its DELETE hanging past the timeout; the refetch answers `answer`. */
+        async function resetTimedOut(answer: RecapPayload) {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            server.use(
+                http.delete('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(answer)),
+            );
+            const onRecap = vi.fn();
+            renderPage({ recap: recapCase('full_chosen'), onRecap });
+            await user.click(screen.getByRole('button', { name: 'アプリの選択に戻す' }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await tick(MEMORIES_TIMEOUT_MS);
+            await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'timeout', member_id: '58' }]]);
+        }
+
+        it('a timed-out Reset is carried by a payload with no choice: no error, Reset goes away', async () => {
+            await resetTimedOut(recapCase('full_final'));
+            expect(screen.queryByRole('alert')).toBeNull();
+            expect(screen.queryByRole('button', { name: 'アプリの選択に戻す' })).toBeNull();
+        });
+
+        it('a timed-out Reset is not carried by a payload that still holds a choice: reverted with the line', async () => {
+            await resetTimedOut(recapCase('full_chosen'));
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(screen.getByRole('button', { name: 'アプリの選択に戻す' })).toBeInTheDocument();
+        });
+
         it('the refetch fails too: the screen reverts and says so', async () => {
             const { before } = await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
@@ -269,13 +344,17 @@ describe('PosterPage', () => {
             const recap = recapCase('full_final');
             const [, second, third] = recap.poster!.sentences as RecapSentence[];
             const firstPut = deferred();
+            let firstAnswered = false;
             const puts: string[] = [];
             const gets: number[] = [];
             server.use(
                 http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
                     const body = await request.json() as { sentence: { text: string } };
                     puts.push(body.sentence.text);
-                    if (puts.length === 1) await firstPut.promise;
+                    if (puts.length === 1) {
+                        await firstPut.promise;
+                        firstAnswered = true;
+                    }
                     return new HttpResponse(null, { status: 204 });
                 }),
                 http.get('/api/memories/:service/recap/:year', () => { gets.push(Date.now()); return HttpResponse.json(withChosenSentence(recap, third)); }),
@@ -288,6 +367,8 @@ describe('PosterPage', () => {
             // A newer press while the first PUT is in flight; the first answers before the newer one is sent.
             await user.click(screen.getByRole('button', { name: '別のひとこと' }));
             firstPut.release();
+            // The first PUT's answer was delivered before anything is said not to follow it.
+            await waitFor(() => expect(firstAnswered).toBe(true));
             await tick(0);
             expect(gets).toEqual([]);
             expect(onRecap).not.toHaveBeenCalled();
@@ -303,12 +384,16 @@ describe('PosterPage', () => {
             const recap = recapCase('full_final');
             const [, second] = recap.poster!.sentences as RecapSentence[];
             const firstGet = deferred();
+            let firstAnswered = false;
             let gets = 0;
             server.use(
                 http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
                 http.get('/api/memories/:service/recap/:year', async () => {
                     gets += 1;
-                    if (gets === 1) await firstGet.promise;
+                    if (gets === 1) {
+                        await firstGet.promise;
+                        firstAnswered = true;
+                    }
                     return HttpResponse.json(withChosenSentence(recap, second));
                 }),
             );
@@ -320,6 +405,7 @@ describe('PosterPage', () => {
             await user.click(screen.getByRole('button', { name: '別のひとこと' }));
             const newer = preview().getByTestId('poster-text').textContent;
             firstGet.release();
+            await waitFor(() => expect(firstAnswered).toBe(true));
             await tick(0);
             expect(onRecap).not.toHaveBeenCalled();
             expect(preview().getByTestId('poster-text').textContent).toBe(newer);
@@ -333,12 +419,14 @@ describe('PosterPage', () => {
             const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
             const recap = recapCase('full_final');
             const firstPut = deferred();
+            let firstAnswered = false;
             let puts = 0;
             server.use(
                 http.put('/api/memories/:service/recap/:year/choice', async () => {
                     puts += 1;
                     if (puts === 1) {
                         await firstPut.promise;
+                        firstAnswered = true;
                         return HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 });
                     }
                     return new HttpResponse(null, { status: 204 });
@@ -352,6 +440,7 @@ describe('PosterPage', () => {
             await user.click(screen.getByRole('button', { name: '別のひとこと' }));
             const newer = preview().getByTestId('poster-text').textContent;
             firstPut.release();
+            await waitFor(() => expect(firstAnswered).toBe(true));
             await tick(0);
             expect(screen.queryByRole('alert')).toBeNull();
             expect(phases('choice_failed')).toEqual([]);
@@ -693,6 +782,72 @@ describe('PosterPage', () => {
             await act(async () => { await vi.advanceTimersByTimeAsync(AWAIT_RETRY_MS * 3); });
             expect(gets).toHaveLength(1);
             expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'settled', count: 0, member_id: '58' }]]);
+        });
+
+        /** Pick `picked`, its first refetch answering it still analysed: the page waits (one retry pending). */
+        async function waiting(answers: RecapPayload[], opts: PageOpts = {}) {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const gets = serveAnswers(answers);
+            const handle = createRef<PosterPickHandle>();
+            const view = renderPage({ recap, pickRef: handle, ...opts });
+            await pick(handle);
+            await waitFor(() => expect(gets).toHaveLength(1));
+            expect(phases('photo_wait')).toEqual([]);
+            return { gets, handle, ...view };
+        }
+        const stillAnalysing = () => withChosenPhoto(recap, { ...picked, face: null }, 'partial');
+        const cancelled = (count: number) => [['recap_poster', { phase: 'photo_wait', outcome: 'cancelled', count, member_id: '58' }]];
+
+        it('a wait superseded by a newer swap ends cancelled, once', async () => {
+            const other = recap.poster!.photos[1];
+            const { gets } = await waiting([stillAnalysing(), withChosenPhoto(recap, other, 'ready')]);
+            await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: '別の写真' }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(gets).toHaveLength(2));
+            await waitFor(() => expect(phases('photo_wait')).toEqual(cancelled(1)));
+            await tick(AWAIT_RETRY_MS * 2);
+            expect(phases('photo_wait')).toEqual(cancelled(1));
+        });
+
+        it('a wait replaced by a new pick ends cancelled; the new wait has its own line', async () => {
+            const { handle, unmount } = await waiting([stillAnalysing()]);
+            const another = recap.poster!.photos[5];
+            act(() => { handle.current!.pickPhoto(another); });
+            expect(phases('photo_wait')).toEqual(cancelled(1));
+            // The second wait ends too (its payload never carries it, or the page closes): one line of its own.
+            await tick(CHOICE_DEBOUNCE_MS);
+            unmount();
+            expect(phases('photo_wait')).toEqual([...cancelled(1), ...cancelled(0)]);
+        });
+
+        it('Reset ends a wait cancelled', async () => {
+            const { gets } = await waiting([stillAnalysing(), recap]);
+            server.use(http.delete('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })));
+            // The picked photo is the payload's choice now, so Reset is offered.
+            await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'アプリの選択に戻す' }));
+            expect(phases('photo_wait')).toEqual(cancelled(1));
+            // The DELETE and its refetch run inside the test; nothing logs a second line.
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(gets).toHaveLength(2));
+            expect(phases('photo_wait')).toEqual(cancelled(1));
+        });
+
+        it('a failed write ends a wait cancelled', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+            const handle = createRef<PosterPickHandle>();
+            renderPage({ recap, pickRef: handle });
+            await pick(handle);
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(phases('photo_wait')).toEqual(cancelled(0));
+        });
+
+        it('unmount ends a wait cancelled, once', async () => {
+            const { unmount } = await waiting([stillAnalysing()]);
+            unmount();
+            expect(phases('photo_wait')).toEqual(cancelled(1));
+            await tick(AWAIT_RETRY_MS * 2);
+            expect(phases('photo_wait')).toEqual(cancelled(1));
         });
 
         it('asks nothing after unmount during a retry wait', async () => {
