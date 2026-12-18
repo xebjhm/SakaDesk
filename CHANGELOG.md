@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recap: a short story of her messages, photos and voice from the year,
   and a poster you can save with your choice of photo and sentence, with
   her photo blurred or your nickname hidden if you like. It opens on
-  December 1 with the year so far, and past years stay on the shelf.
-  With several members it starts with all of them together.
+  December 1 with the year so far, its card leads the Memories cards in
+  December and January, and past years stay on the shelf. With several
+  members it starts with all of them together.
 - **Listen and leave notes in Memories.** A late-night voice radio with
   a sleep timer and a photo calendar that opens any day. Set an old day
   beside this year, see her day pieced together from different years, or
@@ -33,12 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Clicking one opens that page in Memories, and nothing is shown while you
   are already in Memories. Each kind has its own switch in Settings, along
   with the time of day they arrive (Japan time).
-
-### Changed
-- **The year recap leads Memories in December and January.** Its card moves
-  to the top of the Memories page while the recap is in season.
 - **Open-source licences are included.** The installed app carries the
   licence text of every bundled component.
+
+### Changed
 - **Long messages are easier to read on a wide screen.** A message no longer
   stretches across the whole chat; its lines wrap at about 45 Japanese
   characters.
@@ -149,11 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Switches, the selected group, conversation, tab or filter, the current sync
   step and the edges of dialogs and cards stay visible with every contrast
   theme.
-- **High Contrast shows plain buttons and the recap's charts.** Borderless
-  buttons get an outline, the recap's progress bar shows which part is
-  playing, and the recap's charts and marks stay visible.
-- **A recap keeps playing if one page cannot be shown.** The page is skipped
-  instead of leaving a blank screen.
+- **High Contrast shows borderless buttons.** Buttons without a border of
+  their own now get an outline, so they stay visible with every contrast
+  theme.
 - **Translations look like the language they are in.** Chinese and Cantonese
   translations now use Chinese characters' own shapes instead of Japanese ones,
   are no longer slanted, and their controls are easier to read.

@@ -126,7 +126,8 @@ class SlideBoundary extends React.Component<{ onError: () => void; children: Rea
  * timer, progress bar or step zones; it is handed the show's time (`showMs`) for its length
  * hint and, when given, `onPoster` (the cover's Poster). A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
  * playback that ends while paused advances only on resume. The player takes focus when it
- * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
+ * opens, and takes it back after a step or a restart when the control that held it left with its
+ * slide (focus the fan put elsewhere stays). With prefers-reduced-motion nothing animates. The multi-member opening plays through
  * it too, with its own `slides` and `registry`. A slide that throws is skipped forward
  * (`slide_error`). The slides sit in one persistent polite live region.
  */
