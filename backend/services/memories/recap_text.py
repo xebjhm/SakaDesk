@@ -3,7 +3,8 @@
 ``analyse_year`` reads her messages once and returns a ``YearText``: the
 candidate sentences, "the sentence" and its alternatives, her signature
 phrases, the best line of each day and of each month, and short notes to the
-fan (spec §5). Rule-based and deterministic; patterns come from
+fan (spec §5), plus the ★ sentences scoring <= 0 that only the sentence
+picker offers (``starred_low``). Rule-based and deterministic; patterns come from
 ``recap_lexicon`` and the sentence score from ``heart``. Her text is never
 logged here (the caller logs counts).
 """
@@ -30,6 +31,7 @@ PHRASE_WALK = 80
 PHRASE_ELIGIBLE = 14
 PHRASE_MIN_COUNT = 5
 HABIT = 3  # a key said this often is a habit, never a pick
+POSTER_SIG_MAX = 64  # longest key the poster takes: the app's pick and the picker
 ASK_EXAMPLES = 40  # examples kept per ask topic
 LETTER_MIN_CHARS = 150
 LETTER_MIN_HEART = 8.0
@@ -133,6 +135,8 @@ class YearText:
     you_sentences: int = 0
     sig: Counter[str] = field(default_factory=Counter)
     candidates: list[Line] = field(default_factory=list)  # score > 0, message order
+    # ★ sentences scoring <= 0, for the sentence picker only (never a slide)
+    starred_low: list[Line] = field(default_factory=list)  # message order
     sentences: list[Line] = field(default_factory=list)  # "the sentence" + alternatives
     phrases: list[Phrase] = field(default_factory=list)  # <= 3, through the day
     top_phrase: Phrase | None = None  # the most said eligible habit
@@ -229,8 +233,10 @@ def _read_message(
 ) -> list[_Sentence]:
     """Score each sentence of one message and record it on ``yt`` / ``st``.
 
-    Returns the message's kept sentences with their bonus-free scores, for the
-    letter and the per-sentence counts.
+    A sentence scoring > 0 is a candidate; one scoring <= 0 (not rejected)
+    of a ★ message goes to ``starred_low``. Returns the message's kept
+    sentences with their bonus-free scores, for the letter and the
+    per-sentence counts.
     """
     kept: list[_Sentence] = []
     quotes = heart.multiline_quotes(text)
@@ -255,6 +261,18 @@ def _read_message(
         if you:
             yt.you_sentences += 1
         if scored.score <= 0:
+            if msg.favorited:
+                yt.starred_low.append(
+                    Line(
+                        text=sen.strip(),
+                        date=msg.jst_date,
+                        key=msg.key,
+                        score=scored.score,
+                        tags=scored.tags,
+                        sig=key,
+                        favorited=True,
+                    )
+                )
             continue
         line = Line(
             text=sen.strip(),
@@ -476,7 +494,8 @@ def _sentences(yt: YearText) -> list[Line]:
     """Pick the sentence of the year and its alternatives: best first, at most eight.
 
     Order: score descending, then nickname-tagged first, then longer first.
-    Skips habits, repeated or similar keys and keys outside 10–64 characters.
+    Skips habits, repeated or similar keys and keys outside 10–``POSTER_SIG_MAX``
+    (64) characters.
     """
     ranked = sorted(
         yt.candidates, key=lambda c: (-c.score, "nick" not in c.tags, -len(c.text))
@@ -484,7 +503,11 @@ def _sentences(yt: YearText) -> list[Line]:
     seen: list[str] = []
     out: list[Line] = []
     for c in ranked:
-        if yt.sig[c.sig] >= HABIT or c.sig in seen or not 10 <= len(c.sig) <= 64:
+        if (
+            yt.sig[c.sig] >= HABIT
+            or c.sig in seen
+            or not 10 <= len(c.sig) <= POSTER_SIG_MAX
+        ):
             continue
         if any(heart.similar(c.sig, k) for k in seen):
             continue

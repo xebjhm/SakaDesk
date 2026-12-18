@@ -21,26 +21,47 @@ A stored part resolves only against this build's year:
 A part that does not resolve is ignored for this build and logged
 ``recap.choice_stale`` (``part``; ids only); its row is kept. A build that
 applies a part logs ``recap.choice_applied`` (``member_id``, ``year``,
-``sentence``, ``photo``: booleans). Nothing here reads the store:
-``recap.build_member_recap`` reads the row once.
+``sentence``, ``photo``: booleans); a story without a sentence slide is left
+as it is and logs ``recap.choice_skipped`` (``reason`` ``no_sentence_slide``).
+Nothing here reads the store: ``recap.build_member_recap`` reads the row once.
+
+The picker lists (spec §8.3), pure; ``recap.build_picker_lists`` builds
+their inputs and the routes page them:
+
+- ``picker_photos``: the pool (``inp.photos``) and the picker's extras
+  (``inp.extra_photos``). ★ first (date, then message id, descending); then
+  her photos (``recap_photos._is_her``) by ``base_score`` descending, then
+  date, then message id descending; then the rest by date, then message id
+  descending. The room folder breaks a last tie.
+- ``picker_sentences``: ``year_text.candidates`` plus ``starred_low``,
+  without the lines whose ``sig`` is longer than ``POSTER_SIG_MAX``,
+  de-duplicated on ``(key, text)``; ★ first, then score descending, then
+  date, then message id descending, then text, then the room folder.
+- ``filter_sentences``: the lines whose text, NFKC-normalised and
+  casefolded, contains the query so normalised (stripped first); an empty
+  query keeps every line.
+- ``page``: a slice of ``size`` from ``offset`` and the next offset
+  (``None`` on the last page).
 """
 
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import structlog
 
 from backend.services.memories import heart
+from backend.services.memories.recap_photos import Photo, _is_her, base_score
 from backend.services.memories.recap_slides_base import (
     Item,
     SlideInputs,
     line_json,
     photo_json,
 )
-from backend.services.memories.recap_text import Line
+from backend.services.memories.recap_text import POSTER_SIG_MAX, Line
 
 if TYPE_CHECKING:
     from backend.services.memories.user_store import RecapChoice
@@ -48,6 +69,11 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 CHOICE_TEXT_MAX = 400  # the PUT route's bound on a stored sentence (characters)
+PHOTO_PAGE = 48  # photos per picker page
+SENTENCE_PAGE = 50  # sentences per picker page
+FILTER_MAX = 40  # the longest sentence filter (characters, after strip)
+
+T = TypeVar("T")
 
 
 def token(choice: RecapChoice | None) -> str:
@@ -145,8 +171,16 @@ def apply(
     """Put the resolved choice on the sentence slide and ``poster.chosen`` (in place)."""
     if poster is None:
         return
-    # a poster implies the sentence slide (test pins it)
-    slide = next(s for s in slides if s["key"] == "sentence")
+    # a poster implies the sentence slide (test pins it); guard all the same
+    slide = next((s for s in slides if s["key"] == "sentence"), None)
+    if slide is None:
+        logger.info(
+            "recap.choice_skipped",
+            reason="no_sentence_slide",
+            member_id=inp.member_id,
+            year=inp.year,
+        )
+        return
     data = slide["data"]
     photo, line = inp.chosen_photo, inp.chosen_line
     if line is not None:
@@ -162,3 +196,65 @@ def apply(
         logger.info(
             "recap.choice_applied", member_id=inp.member_id, year=inp.year, **chosen
         )
+
+
+# --- the picker lists ------------------------------------------------------------
+
+
+def _photo_order(p: Photo) -> tuple[int, float, int, int, str]:
+    if p.favorited:
+        group, score = 0, 0.0
+    elif _is_her(p):
+        group, score = 1, -base_score(p)
+    else:
+        group, score = 2, 0.0
+    return (group, score, -p.date.toordinal(), -p.key[1], p.key[0])
+
+
+def picker_photos(inp: SlideInputs) -> list[Photo]:
+    """Every listed picture of the period in the picker's order (module docstring)."""
+    return sorted((*inp.photos, *inp.extra_photos), key=_photo_order)
+
+
+def picker_sentences(inp: SlideInputs) -> list[Line]:
+    """Every sentence the picker offers, in its order (module docstring)."""
+    yt = inp.year_text
+    lines = [
+        x for x in (*yt.candidates, *yt.starred_low) if len(x.sig) <= POSTER_SIG_MAX
+    ]
+    ranked = sorted(
+        lines,
+        key=lambda x: (
+            not x.favorited,
+            -x.score,
+            -x.date.toordinal(),
+            -x.key[1],
+            x.text,
+            x.key[0],
+        ),
+    )
+    seen: set[tuple[tuple[str, int], str]] = set()
+    out: list[Line] = []
+    for x in ranked:
+        if (x.key, x.text) not in seen:
+            seen.add((x.key, x.text))
+            out.append(x)
+    return out
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def filter_sentences(lines: Sequence[Line], q: str) -> list[Line]:
+    """The lines whose folded text contains the folded, stripped ``q`` (all when empty)."""
+    needle = _fold(q.strip())
+    if not needle:
+        return list(lines)
+    return [x for x in lines if needle in _fold(x.text)]
+
+
+def page(items: Sequence[T], offset: int, size: int) -> tuple[list[T], int | None]:
+    """``items[offset:offset + size]`` and the next page's offset (``None`` at the end)."""
+    end = offset + size
+    return list(items[offset:end]), end if end < len(items) else None

@@ -1,4 +1,4 @@
-"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff.
+"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice and its picker lists, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff.
 
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
@@ -48,10 +48,13 @@ from backend.services.memories import (
 )
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
+    PickerLists,
     build_member_recap,
     build_members_overview,
+    build_picker_lists,
     recap_years,
 )
+from backend.services.memories.recap_slides_base import sentence_json
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
 logger = structlog.get_logger(__name__)
@@ -275,6 +278,100 @@ async def recap_choice_clear_route(
     with _store_guard("choice_clear"):
         await user_store.aclear_recap_choice(service, people.person_key(summary), year)
     return Response(status_code=204)
+
+
+PICKER_OFFSET_MAX = 100_000
+
+
+def _check_offset(offset: int) -> None:
+    """A picker page offset: ``0 … PICKER_OFFSET_MAX``, else 400 ``bad_offset``."""
+    if not 0 <= offset <= PICKER_OFFSET_MAX:
+        logger.warning("memories.api.reject", reason="bad_offset")
+        raise HTTPException(status_code=400, detail="bad_offset")
+
+
+def _check_query(q: str) -> str:
+    """The stripped sentence filter, at most ``FILTER_MAX`` characters; else 400 ``bad_query``.
+
+    Only its length is ever logged.
+    """
+    stripped = q.strip()
+    if len(stripped) > recap_choice.FILTER_MAX:
+        logger.warning("memories.api.reject", reason="bad_query", q_len=len(stripped))
+        raise HTTPException(status_code=400, detail="bad_query")
+    return stripped
+
+
+@router.get("/{service}/recap/{year}/photos")
+async def recap_picker_photos_route(
+    service: str, year: int, member: str = Query(...), offset: int = Query(0)
+) -> dict:
+    """One page of the poster picker's photos (spec §8.3, ``recap.build_picker_lists``).
+
+    ``{"items": [Photo], "total", "next_offset"}``, ``PHOTO_PAGE`` a page;
+    400 for a year or an ``offset`` out of range, 404 for an unknown member.
+    """
+    now = datetime.now(timezone.utc)
+    service_data_dir = _service_dir(service)
+    _check_year(year, now)
+    _check_offset(offset)
+    summary = await _person(service_data_dir, member, year=year)
+    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
+    logger.info(
+        "memories.api.picker",
+        kind="photos",
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+        offset=offset,
+        q_len=0,
+        total=len(lists.photos),
+    )
+    return {"items": items, "total": len(lists.photos), "next_offset": nxt}
+
+
+def _sentence_page(
+    lists: PickerLists, q: str, offset: int
+) -> tuple[list[dict], int, int | None]:
+    """Blocking (NFKC over every line): the filtered page, the filtered total, the next offset."""
+    found = recap_choice.filter_sentences(lists.sentences, q)
+    items, nxt = recap_choice.page(found, offset, recap_choice.SENTENCE_PAGE)
+    return [sentence_json(lists.inp_paths, x) for x in items], len(found), nxt
+
+
+@router.get("/{service}/recap/{year}/sentences")
+async def recap_picker_sentences_route(
+    service: str,
+    year: int,
+    member: str = Query(...),
+    q: str = Query(""),
+    offset: int = Query(0),
+) -> dict:
+    """One page of the poster picker's sentences (spec §8.3, ``recap.build_picker_lists``).
+
+    ``{"items": [Sentence], "total", "next_offset"}``, ``SENTENCE_PAGE`` a
+    page; ``total`` counts the lines left by the filter ``q``
+    (``recap_choice.filter_sentences``). 400 for a year or an ``offset`` out
+    of range and ``bad_query`` for a ``q`` longer than ``FILTER_MAX``
+    characters after strip, 404 for an unknown member. ``q`` is never
+    logged, only its length.
+    """
+    now = datetime.now(timezone.utc)
+    service_data_dir = _service_dir(service)
+    _check_year(year, now)
+    _check_offset(offset)
+    query = _check_query(q)
+    summary = await _person(service_data_dir, member, year=year)
+    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    items, total, nxt = await asyncio.to_thread(_sentence_page, lists, query, offset)
+    logger.info(
+        "memories.api.picker",
+        kind="sentences",
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+        offset=offset,
+        q_len=len(query),
+        total=total,
+    )
+    return {"items": items, "total": total, "next_offset": nxt}
 
 
 @router.get("/{service}/memoir/cards")

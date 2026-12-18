@@ -284,6 +284,17 @@ export interface RecapPoster {
 }
 
 /**
+ * One page of the poster picker (R4): `GET …/recap/{year}/photos?member=&offset=` (48 a page,
+ * `RecapPhoto`) or `GET …/recap/{year}/sentences?member=&q=&offset=` (50 a page, `RecapSentence`;
+ * `total` counts the lines left by the filter `q`). `next_offset` is null on the last page.
+ */
+export interface RecapPickerPage<T> {
+    items: T[];
+    total: number;
+    next_offset: number | null;
+}
+
+/**
  * `GET /api/memories/{service}/recap/{year}?member=...`. A member has a recap exactly when
  * `slides` is not empty (otherwise the quiet card); `poster` is null whenever `slides` is empty.
  */

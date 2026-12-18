@@ -57,9 +57,9 @@ one year. Blocking: it runs in the recap's worker thread.
   ``recap.faces_failed`` (``stage`` ``read`` or ``identity``,
   ``error_type``). ``bg_faces`` and ``bg_rooms`` are the background's
   faces and full rooms (``identity.Background``). ``extra`` photos (the
-  fan's chosen photo when it is outside the pool) have their rows read
-  with the pool's and are faced with the pool's identity; they never
-  change the identity, ``missing``, ``her``, ``not_her`` or ``dim``, and
+  fan's chosen photo when it is outside the pool, and the picker's extras)
+  have their rows read with the pool's and are faced with the pool's
+  identity; they never change the identity, ``missing``, ``her``, ``not_her`` or ``dim``, and
   count only in ``extra_missing`` (so a chosen photo still waiting for its
   analysis makes the state ``partial`` unless the wait settled); with
   faces off or failed they come back unchanged.
@@ -70,6 +70,12 @@ one year. Blocking: it runs in the recap's worker thread.
   chosen photo in the pool is the pool's faced photo; one outside it is
   sized and passed to ``attach_faces`` as ``extra``. Both land in
   ``SlideInputs.chosen_photo`` / ``chosen_line``.
+- **The picker's extras** (``more_photos``, the picker build only): every
+  other picture item of the period with a media file, outside the pool and
+  not the chosen photo, is appended to ``extra`` unsized (no file is
+  opened; ``attach_faces`` reads only its stat), by ``(ts, key)``. Faced from
+  their stored rows, they land in ``SlideInputs.extra_photos``; without a
+  row they keep ``w`` / ``h`` / ``faces`` ``None``.
 - **Quiet days** (§7.3): ``quiet_candidates`` gives one member's
   message-less days whose next text comes within two days (facts only);
   ``confirm_quiet`` keeps those whose next text has a cause word
@@ -156,7 +162,7 @@ class InputStats:
     sizes_unreadable: int
     faces: str = "unavailable"  # FaceData.state
     faces_missing: int = 0
-    extra_missing: int = 0  # FaceData.extra_missing: the chosen photo still unanalysed
+    extra_missing: int = 0  # FaceData.extra_missing: ``extra`` files still unanalysed
     identity: str = "off"  # FaceData.identity
     faces_counted: int = 0
     her_photos: int = 0
@@ -495,7 +501,11 @@ class FaceData:
 def _stamps(
     service_data_dir: Path, pairs: Iterable[tuple[str, str | None]]
 ) -> dict[tuple[str, str], store.Stamp]:
-    """``(member_dir, media_file)`` -> stamp of every pool file that exists."""
+    """``(member_dir, media_file)`` -> stamp of every file of ``pairs`` that exists.
+
+    ``pairs`` are the pool's photos or videos, or the ``extra`` photos (the
+    fan's chosen photo outside the pool, the picker's extras).
+    """
     from backend.services.memories.faces import store
 
     out: dict[tuple[str, str], store.Stamp] = {}
@@ -701,12 +711,14 @@ def build_inputs(
     faces_model: str | None = None,
     faces_settled: bool = False,
     choice: RecapChoice | None = None,
+    more_photos: bool = False,
 ) -> tuple[SlideInputs, InputStats]:
     """The ``SlideInputs`` of her year (see the module docstring) and its counts.
 
     ``faces_model`` is the worker's model id, ``None`` when faces are off;
     ``faces_settled`` is ``attach_faces``'s ``settled``; ``choice`` the fan's
-    stored poster choice (``None`` without a row).
+    stored poster choice (``None`` without a row); ``more_photos`` adds the
+    picker's extras (``SlideInputs.extra_photos``).
     """
     items = period_items(own, period)
     keys: list[Key] = []
@@ -758,6 +770,11 @@ def build_inputs(
         # chosen_photo_item only returns pictures with a media file
         base = cast(Photo, _photo(photo_it))
         extra = [_sized(service_data_dir, base, photo_it[1])]
+    chosen_extra = len(extra)  # 1 when the chosen photo leads ``extra``
+    if more_photos:
+        taken = {p.key for p in sized} | {p.key for p in extra}
+        more = [p for i in items if (p := _photo(i)) is not None and p.key not in taken]
+        extra += sorted(more, key=lambda p: (p.ts, p.key))
     fd = attach_faces(
         service_data_dir,
         sized,
@@ -771,8 +788,9 @@ def build_inputs(
     chosen_photo: Photo | None = None
     if in_pool:
         chosen_photo = next(p for p in photos if p.key == chosen_key)
-    elif extra:
+    elif chosen_extra:
         chosen_photo = fd.extra[0]
+    extra_photos = fd.extra[chosen_extra:]
 
     bday = parse_day(summary.birthday)
     birthday = None
@@ -797,6 +815,7 @@ def build_inputs(
         chosen_photo=chosen_photo,
         chosen_line=line,
         member_id=member_id,
+        extra_photos=extra_photos,
     )
     stats = InputStats(
         sentences=year_text.sentences_seen,

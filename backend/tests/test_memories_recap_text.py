@@ -771,3 +771,25 @@ def test_mata_ashita_counts_evenings_only() -> None:
         ]
     )
     assert yt.mata_ashita_days == 3
+
+
+def test_a_starred_sentence_scoring_zero_or_less_lands_in_starred_low() -> None:
+    plain = rt.analyse_year([tm(1, "2026-03-01", "こんにちは")])
+    starred = rt.analyse_year([tm(1, "2026-03-01", "こんにちは", fav=True)])
+    assert plain.starred_low == [] and plain.candidates == []
+    assert starred.candidates == []
+    (low,) = starred.starred_low
+    assert (low.text, low.key, low.favorited) == ("こんにちは", (ROOM, 1), True)
+    assert low.score <= 0 and low.sig == "こんにちは"
+    # everything else of the pass is as without the star
+    assert starred.sentences == plain.sentences == []
+    assert starred.sig == plain.sig and starred.notes == plain.notes
+
+
+def test_a_rejected_starred_sentence_is_not_in_starred_low() -> None:
+    yt = rt.analyse_year([tm(1, "2026-03-01", "✉ %%%に会いたい", fav=True)])
+    assert yt.starred_low == [] and yt.candidates == []
+
+
+def test_poster_sig_max_is_the_pick_upper_bound() -> None:
+    assert rt.POSTER_SIG_MAX == 64

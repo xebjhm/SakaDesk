@@ -114,9 +114,30 @@ paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 ``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
 background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
 ``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
-``recap.years``, ``recap.choice_unreadable`` (``error_type``), and the
-choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``) (and
-the slide modules' ``recap.select`` / ``recap.slide_skipped``).
+``recap.years``, ``recap.choice_unreadable`` (``error_type``), the
+choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``) /
+``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
+(``outcome`` ``hit`` / ``miss`` / ``uncacheable``), ``recap.picker_skipped``
+(``reason`` ``no_period``) and ``recap.picker_built`` (``photos``,
+``sentences``, ``elapsed_ms``) (and the slide modules' ``recap.select`` /
+``recap.slide_skipped``).
+
+The poster picker's lists (:func:`build_picker_lists`, spec §8.3): every
+picture of her period whose file exists and every sentence the picker
+offers, in ``recap_choice``'s orders. Built in a worker thread from the
+same inputs as the recap (``recap_inputs.build_inputs`` with
+``more_photos``), without a choice, the quiet days or the slides; no face
+job is queued and nothing is awaited: the pictures outside the pool get the
+faces the store already holds, faced with the pool's identity, and no file
+of theirs is opened. A member-year without a period gives empty lists. The
+lists are cached in process (:data:`_PICKER_CACHE`, the newest
+:data:`PICKER_CACHE_MAX` member-years), keyed by service, person and year
+and checked against ``_data_hash`` with the choice token ``-`` (the lists
+never depend on the choice row), so a data, rules, day, phase or face-store
+change rebuilds them; a build whose rooms lack an index hash, whose face
+store cannot be read or whose face step failed (the import included) is
+not cached. They never
+touch the recap's own cache.
 """
 
 from __future__ import annotations
@@ -129,7 +150,7 @@ import json
 import sqlite3
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -150,6 +171,8 @@ from backend.services.memories.recap_period import (
     collective_quiet_days,
 )
 from backend.services.memories.recap_slides import build_slides
+from backend.services.memories.recap_slides_base import photo_json
+from backend.services.memories.recap_text import Line
 from backend.services.memories.selection import JST
 
 if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
@@ -161,7 +184,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the thirteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 29
+RULES_VERSION = 30
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -1051,10 +1074,155 @@ async def recap_years(service_data_dir: Path, *, now: datetime) -> list[int]:
     return out
 
 
+# --- the poster picker's lists ----------------------------------------------------
+
+PICKER_CACHE_MAX = 4  # member-years whose picker lists stay in process
+
+
+@dataclass(frozen=True)
+class PickerLists:
+    """One member-year's picker lists (see the module docstring)."""
+
+    photos: tuple[dict[str, Any], ...]  # §9 Photo objects (photo_json), in order
+    sentences: tuple[Line, ...]  # in order; filtered and served per request
+    inp_paths: Mapping[str, str]  # room folder -> chat path, for sentence_json
+
+
+_EMPTY_PICKER = PickerLists((), (), {})
+_PICKER_CACHE: OrderedDict[tuple[str, str, int], tuple[str, PickerLists]] = (
+    OrderedDict()
+)
+
+
+def _picker_sync(
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    year: int,
+    now: datetime,
+    tagged: list[Item],
+    faces_model: str | None,
+) -> tuple[PickerLists, bool]:
+    """Blocking: the picker lists of one member-year and whether a face step failed.
+
+    ``None`` period: empty lists (``recap.picker_skipped``).
+    """
+    own = ri.own_items(ri.window_items(tagged, year, now))
+    subs = ri.load_subscriptions(service_data_dir)
+    period = ri.member_period(
+        year, now, ri.message_days(own), ri.streak_inputs(subs, summary)
+    )
+    if period is None:
+        member_id = summary.member_ids[0] if summary.member_ids else None
+        logger.info(
+            "recap.picker_skipped", reason="no_period", member_id=member_id, year=year
+        )
+        return _EMPTY_PICKER, False
+    inp, stats = ri.build_inputs(
+        service=service,
+        service_data_dir=service_data_dir,
+        summary=summary,
+        year=year,
+        period=period,
+        own=own,
+        quiet_days=frozenset(),
+        load=ri.room_loader(service_data_dir),
+        faces_model=faces_model,
+        faces_settled=True,
+        more_photos=True,
+    )
+    photos = []
+    for p in recap_choice.picker_photos(inp):
+        rel = people.media_rel(p.media_file)
+        if rel is not None and (service_data_dir / rel).is_file():
+            photos.append(photo_json(inp, p))
+    lists = PickerLists(
+        tuple(photos),
+        tuple(recap_choice.picker_sentences(inp)),
+        dict(inp.paths),
+    )
+    return lists, stats.faces_failed
+
+
+async def build_picker_lists(
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    year: int,
+    *,
+    now: datetime,
+) -> PickerLists:
+    """The poster picker's lists of one member-year (see the module docstring).
+
+    ``now`` must be aware. Cached in process unless a room lacks an index
+    hash, the face store cannot be read or a face step failed.
+    """
+    started = _clock()
+    member_id = summary.member_ids[0] if summary.member_ids else None
+    rooms = await _room_indexes(service_data_dir, summary)
+    person = people.person_key(summary)
+    import_failed = False
+    try:
+        fw = _face_worker()
+    except Exception as e:  # noqa: BLE001 - faces never fail a picker list
+        _import_failed(e)
+        fw, import_failed = None, True
+    model = fw.model_id if fw else None
+    token = await asyncio.to_thread(_faces_token, model)
+    failed = import_failed or _token_failed(model, token)
+    if failed:
+        model = None  # no faces for this build
+    cacheable = not failed and all(idx.data_hash for idx in rooms.values())
+    key = (service, person, year)
+    data_hash = ""
+    if cacheable:
+        data_hash = await asyncio.to_thread(
+            _data_hash,
+            service_data_dir,
+            rooms,
+            phase_flags(year, now),
+            now,
+            token,
+            recap_choice.token(None),
+        )
+        hit = _PICKER_CACHE.get(key)
+        if hit is not None and hit[0] == data_hash:
+            _PICKER_CACHE.move_to_end(key)
+            logger.info(
+                "recap.picker_cache", outcome="hit", member_id=member_id, year=year
+            )
+            return hit[1]
+    logger.info(
+        "recap.picker_cache",
+        outcome="miss" if cacheable else "uncacheable",
+        member_id=member_id,
+        year=year,
+    )
+    tagged = await mf.get_person_facts(service_data_dir, summary)
+    lists, build_failed = await asyncio.to_thread(
+        _picker_sync, service, service_data_dir, summary, year, now, tagged, model
+    )
+    if cacheable and not build_failed:
+        _PICKER_CACHE[key] = (data_hash, lists)
+        _PICKER_CACHE.move_to_end(key)
+        while len(_PICKER_CACHE) > PICKER_CACHE_MAX:
+            _PICKER_CACHE.popitem(last=False)
+    logger.info(
+        "recap.picker_built",
+        member_id=member_id,
+        year=year,
+        photos=len(lists.photos),
+        sentences=len(lists.sentences),
+        elapsed_ms=round((_clock() - started) * 1000),
+    )
+    return lists
+
+
 __all__ = [
     "assign_titles",
     "build_member_recap",
     "build_members_overview",
+    "build_picker_lists",
     "phase_flags",
     "recap_years",
     "tier_for",
