@@ -203,7 +203,7 @@ Layout (private version): year + member + "with <nickname>"; a large polaroid be
 
 ### 9.5 Share export
 - Outputs: **GIF** (≈8 s loop, Pillow-assembled from canvas frames) and an optional **MP4/WebM** (≈12 s, `canvas.captureStream` + `MediaRecorder`); a share-version poster PNG. No music, no voice.
-- Images: **frosted collage** (small, rotated, overlapping, blurred thumbnails; each ≤ 18% of stage width) — not mosaic — and/or the **colour record** (monthly dominant-colour rings of the year's photos). No raw member photos or avatars.
+- Images: **frosted collage** (small, rotated, overlapping, blurred thumbnails; each ≤ 18% of stage width) — not mosaic — and/or the **colour record** (monthly dominant-colour rings of the year's photos). No raw member photos or avatars. The year poster's photo styles are the fan's own keepsake, saved with a line that says the image holds her original photo; the Year map style holds none.
 - Text: numbers, times ("00:00:07", "21時台"), whitelisted greetings, and **up to two of her sentences** (user decision). Defaults chosen by rule; the user can swap or remove them before exporting.
 - Identity: the fan's nickname, own avatar (user-chosen image) and "N年目" are **opt-in, off by default**; nickname masked as 『＊＊＊』 when off. A "SakaDesk" footer toggle (default on).
 - Export writes only to a folder the user picks.

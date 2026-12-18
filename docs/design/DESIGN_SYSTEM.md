@@ -1259,7 +1259,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `bg-recap-you` | `--ds-recap-you` (group) | A blush and the group tint over paper: you. |
 | `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
 | `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group's step 500 (`var(--ds-recap-heat-3)`, one step lighter than the accent) over a deep navy. |
-| `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper. |
+| `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper; the member poster's quiet month tile (at `opacity-60`). |
 | `bg-recap-scrim-corner` | `--ds-recap-scrim-corner` | sentence (both layouts): a soft ellipse 1000 × 440 px from the stage's bottom-left corner behind the name, the date or count line and the ★ label, navy .7 easing out as `(1 − r⁴)²` to nothing at its rim (many stops, no edge); the meta block is 320 px wide (`SENTENCE_SCRIM.metaWidth`) and truncates a longer line, so the corner keeps every line at 4.9 : 1 or more on a pure white photo (the bottom centre at under half the maximum). With the text on the left (her face on the right, `kit/textSide.ts`), both boxes are mirrored with `-scale-x-100` (the column box at the stage's left edge); the same curves and contrast hold. |
 | `sentenceColumnScrim(span)` (inline `backgroundImage`) | — | sentence (both layouts): the column scrim, on a box from 320 px left of the vertical text to the stage's right edge, built per text width in `tokens/recap.ts`: one eased curve (two C¹ Hermite pieces, many stops) from 0 to navy .6 at the text's left edge (4.83 : 1 on a pure white photo) and on to .7 at the stage's edge. Maxima are single constants in `SENTENCE_SCRIM`. With the text on the left (her face on the right, `kit/textSide.ts`), both boxes are mirrored with `-scale-x-100` (the column box at the stage's left edge); the same curves and contrast hold. |
 | `bg-recap-scrim-top` | `--ds-recap-scrim-top` | months: behind the numeral at a photo's top. |
@@ -1280,7 +1280,7 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
 | `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
 
-**Poster (R4).** The year poster is a 448 × 560 design-px card (exported at 1080 px wide, 1350 tall)
+**Poster (R4, R6).** The year poster is a 448 × 560 design-px card (exported at 1080 px wide, 1350 tall)
 laid out by `features/memories/recap/poster/fitPoster.ts` from `recap.poster` (token data, no
 variable): vertical sizes 30 / 28 / 26 / 24 / 22 / 20 / 18 / 16, horizontal 19 / 17 / 15, the paper
 layout's range 24 down to 13, and 20 px as the size at which the DOM measures a block. Its tokens:
@@ -1319,7 +1319,8 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
 - **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
   app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
   lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
-  it), `Switch` for Blur and Show my nickname, `secondary` Buttons for the swaps, Pick…, Share version and
+  it), `Switch` for Soft focus and Show my nickname, a `Pill` group for the style (`StylePicker`, first in the
+  controls column, drawn only when more than one style is served; the selected pill is state), `secondary` Buttons for the swaps, Pick… and
   Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
   only group colour there besides the selected pill and the on switches). A held Save names its
   wait (`disabledReason`, the same words in a `text-small text-secondary` polite live region
@@ -1328,7 +1329,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   still carries it as its description. From Save's press until the save ends, and while Watch
   again waits for a press to be stored (Watch again shows `loading`), every control that changes
   the poster is held through its own `disabledReason` (`Button`, `Pill`, `Switch`): the reason is
-  its `title` and its description. The Share version button and the layout pills keep their
+  its `title` and its description. The layout pills keep their
   caption as description too. A sentence the paper layout cannot hold whole is drawn full-bleed
   whatever is selected (`shownLayout` in `poster/posterFits.ts`): the Paper `Pill` is then held
   with its own reason (`recap.poster.paperTooLong`; a save's reason comes first), the Full-bleed
@@ -1341,7 +1342,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   action of the swaps' row, never to the page. A fan without a
   nickname gets no Show my nickname switch. The
   heading and the two columns are one group, bounded (`max-w-5xl`) and centred; the preview
-  grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Blur and nickname
+  grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Soft focus and nickname
   rows are `label`s, so clicking their text toggles the switch. The
   preview's radius and shadow sit on its wrapper only (`rounded-recap-poster shadow-recap-card`,
   plus `forced-colors:outline` so it keeps a boundary in High Contrast); the poster inside is
@@ -1350,6 +1351,17 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
   `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled `PosterView` in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
+- **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
+  Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with
+  `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`
+  (`poster/PosterFoot.tsx`). Type comes from the stage ladder only (`text-stage-11 … -46`);
+  geometry lives in `poster/styles/styleGeometry.ts` only, and the gallery's shooter checks it
+  (`--poster-style`). The group colour on a poster is limited to the eyebrow
+  (`text-accent-strong`) and the foot's year line on paper; the Year map's heat cells are data
+  state (`bg-recap-heat-*`). A month tile without a photo is the quiet tile: `bg-recap-letter` at
+  `opacity-60`, no outline, no shadow. Soft focus is a look: a bitmap made once per photo and
+  drawn by the preview and the export alike (`poster/softFocus.ts`); there is no Blur switch and
+  no Share version.
 - **Poster picker.** "Pick…" opens `poster/PosterPicker.tsx`, a `Modal` with `header="plain"` that follows
   the page's group context (not `scope="brand"`). Its two tabs sit in the `toolbar` and follow the
   tab pattern of `MediaGalleryModal`: native `role="tab"` buttons (no `Pill`: a tab carries

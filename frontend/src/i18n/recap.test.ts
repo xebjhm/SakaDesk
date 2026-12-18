@@ -66,9 +66,10 @@ const SENTENCE_KEYS: readonly string[] = [
     'date', 'times', 'timesPlain', 'starred',
 ].map((k) => `recap.sentence.${k}`);
 /**
- * The year poster (R4): its foot (the year and group, "with" the nickname, her phrase's count, the
- * tagline) and the poster page around it (heading, layout switch, swaps, counter, notes, toggles,
- * Save and its failures, Reset, Watch again, Back,
+ * The year poster (R4, R6): its foot (the year and group, "with" the nickname, her phrase's count, the
+ * two taglines) and the poster page around it (heading, the style picker and the four styles' names,
+ * the Title page's eyebrow and facts, the Year map's footnote parts, layout switch, swaps, counter,
+ * notes, toggles, Save and its failures (one per kind of photo refusal), Reset, Watch again, Back,
  * the waits for a photo and a soft bitmap, and why the controls are held during a save or Watch again's wait).
  */
 const POSTER_KEYS: readonly string[] = [
