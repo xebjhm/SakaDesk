@@ -214,8 +214,8 @@ def _parse_choice_body(
     Exactly ``photo`` and ``sentence``, each ``null`` or an object with exactly
     its keys; every ``member_path`` one of her own rooms (``own``); ``text``
     a string the poster can take (``recap_text.poster_text_ok``: 1–
-    ``POSTER_TEXT_MAX`` characters, encodable as UTF-8), the same bound the
-    picker and the app's own pick apply.
+    ``POSTER_TEXT_MAX`` characters (code points), encodable as UTF-8), the
+    same bound the picker, the app's own pick and a stored choice are held to.
     """
     try:
         body = json.loads(raw.decode("utf-8"))
