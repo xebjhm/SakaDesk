@@ -166,7 +166,6 @@ def _step2_memories_notify(c: sqlite3.Connection) -> None:
     )
 
 
-# Append-only: step N (1-based) brings the DB from version N-1 to N.
 def _step3_memories_recap_choice(c: sqlite3.Connection) -> None:
     """Version 3: the fan's recap poster choice (one row per person-year).
 
@@ -187,6 +186,7 @@ def _step3_memories_recap_choice(c: sqlite3.Connection) -> None:
     )
 
 
+# Append-only: step N (1-based) brings the DB from version N-1 to N.
 _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _step1_memories_user_state,
     _step2_memories_notify,

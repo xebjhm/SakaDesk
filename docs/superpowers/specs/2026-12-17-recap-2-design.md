@@ -361,10 +361,10 @@ Backend, under `backend/services/memories/` — each unit has one job and is tes
 | `recap_slides_base.py` | slide inputs, the §5.4 `Reserved` lines, the §9 `Photo` / `Sentence` objects, log helpers | `recap_text`, `recap_photos`, `recap_period` |
 | `recap_slides_year.py` | her year: cover, first words, her day, year map, months, voice, stars | `recap_slides_base` |
 | `recap_slides_fan.py` | what she says to the fan: you, reminders, photos for you, letter, the sentence (and its decision) | `recap_slides_base` |
-| `recap_choice.py` | the fan's poster choice: resolve the stored row against the year, apply it late to the sentence slide and `poster.chosen`, its cache token | `recap_slides_base`, `recap_text`, `heart` |
+| `recap_choice.py` | the fan's poster choice: resolve the stored row against the year (with a stale reason per part), apply it late to the sentence slide and `poster.chosen`, its cache token; the picker's lists: the photo and sentence orders, the sentence filter and paging | `recap_slides_base`, `recap_text`, `recap_photos`, `heart` |
 | `recap_slides.py` | entry point: the §5.4 reservation order, slide order, poster block, `build_slides` (its last step `recap_choice.apply`); re-exports the builders | the three above, `recap_choice` |
 | `recap_inputs.py` | from one member's archived facts to the period and the `SlideInputs`: facts window, items, texts, the text pass, the photo pool with file sizes, the pool's face jobs and stored faces (§6.5), the streak inputs, one member's quiet days, the fan's resolved choice (its photo's face job and faces) | `facts`, `index`, `subscriptions`, `recap_text`, `recap_period`, `recap_photos`, `recap_choice`, `faces` |
-| `recap.py` | window, tiers, phase, cache, composition, overview, years (kept API: `build_member_recap`, `build_members_overview`, `recap_years`) | all |
+| `recap.py` | window, tiers, phase, cache, composition, overview, years, the picker's lists and their in-process cache (kept API: `build_member_recap`, `build_members_overview`, `recap_years`; new: `build_picker_lists`) | all |
 | `subscriptions.py` | + `streaks` | — |
 | `user_store.py` | + recap choices | `app_state` |
 
