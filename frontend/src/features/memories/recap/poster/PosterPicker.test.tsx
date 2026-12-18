@@ -130,6 +130,28 @@ describe('PosterPicker', () => {
         expect(within(dialog()).queryByRole('button', { name: 'さらに読み込む' })).toBeNull();
     });
 
+    it('sends the fan\'s own nickname in a filter as the stored placeholder, and nothing when there is none', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const asked = serve(() => HttpResponse.json(page(PHOTOS)), () => HttpResponse.json(page(SENTENCES)));
+        const { unmount } = renderPicker({ filterNickname: 'ゆき' });
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        await user.type(within(panel()).getByRole('searchbox'), 'ゆきへ');
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(2));
+        expect(asked.sentences[1].searchParams.get('q')).toBe('%%%へ');
+        unmount();
+        // A fan with no nickname: the filter is sent as typed.
+        renderPicker({ filterNickname: '' });
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        await user.type(within(panel()).getByRole('searchbox'), 'ゆきへ');
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(4));
+        expect(asked.sentences[3].searchParams.get('q')).toBe('ゆきへ');
+    });
+
     it('filters sentences 250 ms after the last key, from the top, and says when nothing matches', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
