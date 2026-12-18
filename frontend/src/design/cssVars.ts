@@ -74,6 +74,7 @@ export function staticTokenVars(): Record<string, string> {
     // Memories fun-wave semantic surfaces (tokens/memories.ts).
     for (const [tier, value] of Object.entries(memories.rarity)) vars[`--ds-mem-rarity-${tier}`] = value;
     vars['--ds-mem-night'] = memories.night;
+    vars['--ds-mem-night-top'] = memories.nightTop;
     vars['--ds-mem-night-ink'] = memories.nightInk;
     vars['--ds-mem-onair'] = memories.onAir;
     vars['--ds-mem-sky'] = memories.sky;

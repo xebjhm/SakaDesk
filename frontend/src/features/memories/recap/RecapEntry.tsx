@@ -64,28 +64,24 @@ const Status: React.FC = () => {
 };
 
 /**
- * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. A
- * member's load also offers Back (`onBack`) right under it, so the card is never a dead end;
- * when that card replaces the wait while focus has fallen to `<body>` (the wait's Back was
- * focused), Retry takes focus. Exported for the gallery's `failed` entry shot.
+ * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. Back is the
+ * page header's (`EntryPage`), never a second one on the card. With `takeFocus` (a member's load,
+ * whose card replaces the wait) Retry takes focus when focus had fallen to `<body>` (the wait's
+ * Back was focused). Exported for the gallery's `failed` entry shot.
  */
-export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; onBack?: () => void }> = ({ failure, onRetry, onBack }) => {
+export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
     const { t } = useTranslation();
-    const cardRef = useRef<HTMLDivElement>(null);
+    const boxRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (onBack && document.activeElement === document.body) cardRef.current?.querySelector<HTMLElement>('button')?.focus();
+        if (takeFocus && document.activeElement === document.body) boxRef.current?.querySelector<HTMLElement>('button')?.focus();
     // On mount only: the card that replaced the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const variant = onBack ? 'dialog' : 'pane';
-    // Under Back, the dialog variant's bottom padding would set Back apart from the card.
-    const fit = onBack ? 'pb-3' : undefined;
     const block = failure === 'timeout' ? (
         <StatusBlock
             kind="timeout"
             surface="memories_recap"
-            variant={variant}
-            className={fit}
+            variant="pane"
             title={t('memories.common.timeout')}
             hint={t('memories.common.timeoutHint')}
             onRetry={onRetry}
@@ -95,21 +91,40 @@ export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => voi
         <StatusBlock
             kind="error"
             surface="memories_recap"
-            variant={variant}
-            className={fit}
+            variant="pane"
             title={t('recap.entry.loadFailed')}
             onRetry={onRetry}
             retryLabel={t('common.retry')}
         />
     );
-    if (!onBack) return block;
-    return (
-        <div ref={cardRef} className="flex flex-1 flex-col items-center justify-center p-6">
-            {block}
-            <Button variant="ghost" size="sm" onClick={onBack}>{t('recap.entry.back')}</Button>
-        </div>
-    );
+    return <div ref={boxRef} className="contents">{block}</div>;
 };
+
+/**
+ * The recap entry's page (DESIGN_SYSTEM "Memories paper"): the paper ground under the page header
+ * titled with the recap's line (the page's one `h1`), its content scrolling below. The member list
+ * wears it, and so do a member's wait, failed load and quiet card (Back to the list), and the wait
+ * for the home's "My year", so the ground and the header stay put when a load ends. The opening and
+ * the poster pages are full-screen pieces of their own. Exported for the gallery's entry shots.
+ */
+export const EntryPage = React.forwardRef<HTMLDivElement, {
+    service: string;
+    onBack: () => void;
+    /** Back's name when it leads to the member list rather than out of the recap. */
+    backLabel?: string;
+    subtitle?: React.ReactNode;
+    right?: React.ReactNode;
+    children: React.ReactNode;
+}>(({ service, onBack, backLabel, subtitle, right, children }, ref) => {
+    const { t } = useTranslation();
+    return (
+        <PaperGround ref={ref} data-testid="recap-entry" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageHeader service={service} title={t('recap.entry.heading')} onBack={onBack} backLabel={backLabel} subtitle={subtitle} wrapSubtitle right={right} />
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">{children}</div>
+        </PaperGround>
+    );
+});
+EntryPage.displayName = 'EntryPage';
 
 /**
  * The quiet card's title: 来年のあなたへ for the current year; a past year (where
@@ -118,7 +133,7 @@ export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => voi
 const emptyTitleKey = (past: boolean) => (past ? 'recap.entry.emptyTitlePast' : 'recap.entry.emptyTitle');
 
 /** Nothing (or too little) to look back on: a gentle card, never a "0". */
-const NotYet: React.FC<{ past: boolean; action?: React.ReactNode }> = ({ past, action }) => {
+const NotYet: React.FC<{ past: boolean }> = ({ past }) => {
     const { t } = useTranslation();
     return (
         <div className="flex flex-1 items-center justify-center">
@@ -126,7 +141,6 @@ const NotYet: React.FC<{ past: boolean; action?: React.ReactNode }> = ({ past, a
                 icon={<Sparkles />}
                 title={t(emptyTitleKey(past))}
                 description={t('recap.entry.emptyBody')}
-                action={action}
             />
         </div>
     );
@@ -208,19 +222,22 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * poster draw the same word for the fan: their nickname, or the fallback word when they set none.
  * While a member's recap is built, `RecapPreparing` says
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
- * Esc, its end without a poster, the poster page's Back or Esc, the quiet card's Back, the wait's
- * Back, the failed card's Back) returns focus to
- * that member's row; a member's failed load offers Back beside Retry. When the multi-member
+ * Esc, its end without a poster, the poster page's Back or Esc, the page header's Back to the list
+ * from her wait, failed load or quiet card, the wait's own Back from its very-slow stage) returns
+ * focus to that member's row; a member's failed load offers Retry. When the multi-member
  * opening ends, focus goes to the list's heading.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
  * failed load is logged and never shown. With `openPersonal` (the home's "My year") the opening is
- * skipped and the poster opens as soon as it is offered (the list's loading state meanwhile); Back
- * from it (the generic Back label) returns to the home. When it is not offered or fails, the list
- * shows and `recap_personal` `skip` (`surface` `home`, a reason code) records the dropped intent.
- * The member list lies on the Memories paper (`PaperGround`) under the page header: its title (the
- * page's `h1`, the heading that takes focus) with Back, the year chevrons at the right and the
- * partial-year line under the title. The player and the poster pages keep their own grounds.
+ * skipped and the poster opens as soon as it is offered (the loading state meanwhile, never the
+ * list); Back from it (the generic Back label) returns to the home. When it is not offered or
+ * fails, the list shows and `recap_personal` `skip` (`surface` `home`, a reason code) records the
+ * dropped intent. A personal answer for another year logs `recap_load` `year_mismatch`, never `ok`.
+ * The member list, a member's wait, failed load and quiet card, and the "My year" wait share one
+ * paper page (`EntryPage`): the page header's title is the page's `h1` (the heading that takes
+ * focus), the list puts the year chevrons at its right and the partial-year line as its subtitle
+ * (wrapping under the title when the row is narrow). The opening, the player and the poster pages
+ * keep their own full-screen grounds.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
@@ -244,6 +261,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const personalBack = useRef(false);
     // The home's "My year": open the poster once this year's answer offers it (cleared by any other answer).
     const personalFromHome = useRef(openPersonal === true);
+    // Its wait: while the poster is being opened the page shows the loading state, never the list.
+    const [awaitingPoster, setAwaitingPoster] = useState(openPersonal === true);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
@@ -292,6 +311,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         const dropHomeIntent = (reason: RecapPersonalSkipReason) => {
             if (!personalFromHome.current) return;
             personalFromHome.current = false;
+            setAwaitingPoster(false);
             logRecapPersonal('skip', { surface: 'home', reason });
         };
         setPersonal({ status: 'loading' });
@@ -302,7 +322,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
-                logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
+                // An answer for another year offers nothing: its own outcome, never `ok`.
+                if (res.data.year !== year) logRecapLoad('personal', 'year_mismatch');
+                else logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
                 if (!(res.data.year === year && res.data.offered)) dropHomeIntent('not_offered');
                 setPersonal({ status: 'ok', data: res.data });
             } else {
@@ -325,6 +347,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     useEffect(() => {
         if (!personalFromHome.current || !offered) return;
         personalFromHome.current = false;
+        setAwaitingPoster(false);
         setPersonalOpen('home');
     }, [offered]);
 
@@ -433,18 +456,17 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [openingSeen]);
 
     if (selected) {
-        if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={backToRow} /></div>;
+        // A member's wait, failure and quiet card: the list's page, Back (to the list) in its header.
+        // Its own key: the list mounts afresh after Back, so focus is free to go to her row.
+        const memberPage = (body: React.ReactNode) => (
+            <EntryPage key="member" service={service} onBack={backToRow} backLabel={t('recap.poster.backToList')}>{body}</EntryPage>
+        );
+        if (recap.status === 'loading') return memberPage(<RecapPreparing onCancel={backToRow} />);
         if (recap.status === 'error') {
-            return <div data-testid="recap-entry" className="flex flex-1"><Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} onBack={backToRow} /></div>;
+            return memberPage(<Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} takeFocus />);
         }
         const data = recap.data;
-        if (data.slides.length === 0) {
-            return (
-                <div data-testid="recap-entry" className="flex flex-1">
-                    <NotYet past={past} action={<Button variant="secondary" onClick={backToRow}>{t('recap.entry.back')}</Button>} />
-                </div>
-            );
-        }
+        if (data.slides.length === 0) return memberPage(<NotYet past={past} />);
         if (view.kind === 'poster' && data.poster) {
             return (
                 <PosterPage
@@ -507,6 +529,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
 
+    // The home's "My year" while its poster is asked for: the loading state, never a flash of the list.
+    // (The list's key: when the poster is not offered, the same page stays and the list fills it.)
+    if (awaitingPoster) return <EntryPage key="list" service={service} onBack={onBack}><Status /></EntryPage>;
+
     const members = overview.status === 'ok' ? overview.data.members.filter(hasRecap) : [];
     const quiet = overview.status === 'ok' && members.length > 0 ? overview.data.members.filter((m) => !hasRecap(m)) : [];
     if (overview.status === 'ok' && overview.data.year === year && members.length >= 2 && !openingSeen.has(year)) {
@@ -539,41 +565,41 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         </>
     );
     return (
-        <PaperGround ref={listRef} data-testid="recap-entry" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader service={service} title={t('recap.entry.heading')} onBack={onBack} right={yearSteps}>
-                {overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 && (
-                    <p className="text-small text-secondary">{t('recap.entry.partial', { year })}</p>
-                )}
-            </PageHeader>
-            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
-                {overview.status === 'loading' && <Status />}
-                {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
-                {offered && offeredTitle && (
-                    <div className="mx-auto w-full max-w-md">
-                        <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
-                    </div>
-                )}
-                {overview.status === 'ok' && members.length === 0 && <NotYet past={past} />}
-                {members.length > 0 && (
-                    <section className="mx-auto flex w-full max-w-md flex-col gap-3">
-                        <p className="text-center text-small text-secondary">{t('recap.entry.choose')}</p>
-                        <ul className="flex flex-col gap-3">
-                            {members.map((m) => (
-                                <MemberRow
-                                    key={m.member_path}
-                                    member={m}
-                                    onOpen={() => openMember(m.member_path)}
-                                />
-                            ))}
+        <EntryPage
+            key="list"
+            ref={listRef}
+            service={service}
+            onBack={onBack}
+            right={yearSteps}
+            subtitle={overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 ? t('recap.entry.partial', { year }) : undefined}
+        >
+            {overview.status === 'loading' && <Status />}
+            {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
+            {offered && offeredTitle && (
+                <div className="mx-auto w-full max-w-md">
+                    <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
+                </div>
+            )}
+            {overview.status === 'ok' && members.length === 0 && <NotYet past={past} />}
+            {members.length > 0 && (
+                <section className="mx-auto flex w-full max-w-md flex-col gap-3">
+                    <p className="text-center text-small text-secondary">{t('recap.entry.choose')}</p>
+                    <ul className="flex flex-col gap-3">
+                        {members.map((m) => (
+                            <MemberRow
+                                key={m.member_path}
+                                member={m}
+                                onOpen={() => openMember(m.member_path)}
+                            />
+                        ))}
+                    </ul>
+                    {quiet.length > 0 && (
+                        <ul className="flex flex-col gap-2">
+                            {quiet.map((m) => <QuietMember key={m.member_path} member={m} past={past} />)}
                         </ul>
-                        {quiet.length > 0 && (
-                            <ul className="flex flex-col gap-2">
-                                {quiet.map((m) => <QuietMember key={m.member_path} member={m} past={past} />)}
-                            </ul>
-                        )}
-                    </section>
-                )}
-            </div>
-        </PaperGround>
+                    )}
+                </section>
+            )}
+        </EntryPage>
     );
 };

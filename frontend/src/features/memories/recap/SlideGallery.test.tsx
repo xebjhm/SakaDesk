@@ -221,16 +221,18 @@ describe('SlideGalleryPage', () => {
 });
 
 describe('RecapEntryShot', () => {
-    it('draws the member load\'s timeout card with Retry and Back for the failed stage', () => {
+    it('draws the member load\'s timeout card with Retry on the entry\'s paper page, Back in its header', () => {
         render(<RecapEntryShot stage="failed" />);
         expect(screen.getByRole('alert')).toHaveAttribute('data-kind', 'timeout');
         expect(screen.getByRole('button', { name: i18n.t('common.retry') })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: i18n.t('recap.entry.back') })).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-header')).toContainElement(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     });
 
-    it('draws the wait for a wait stage', () => {
+    it('draws the wait for a wait stage, on the same page', () => {
         render(<RecapEntryShot stage="slow" />);
         expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'slow');
+        expect(screen.getByTestId('memories-page-header')).toBeInTheDocument();
     });
 });
 

@@ -43,9 +43,43 @@ describe('PageHeader', () => {
 
     it('the night tone draws on the radio night with its ink', () => {
         render(<PageHeader service="hinatazaka46" title="語音電台" tone="night" onBack={vi.fn()} />);
-        expect(screen.getByTestId('memories-page-header')).toHaveClass('bg-memories-night', 'text-memories-night-ink');
+        // The band is the night's top colour, the colour the station below it begins with.
+        expect(screen.getByTestId('memories-page-header')).toHaveClass('bg-memories-night-top', 'text-memories-night-ink');
         expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-memories-night-ink');
         expect(screen.getByTestId('memories-eyebrow')).toHaveClass('text-memories-night-ink');
+    });
+
+    it('on the night tone Back is a night control: translucent, a light icon, never the white disc', () => {
+        render(<PageHeader service="hinatazaka46" title="語音電台" tone="night" onBack={vi.fn()} />);
+        const back = screen.getByRole('button', { name: '返回' });
+        expect(back).toHaveClass('bg-viewer-control', 'text-memories-night-ink', 'rounded-full');
+        expect(back).not.toHaveClass('bg-pill');
+        // Its fill is its only edge: High Contrast outlines it (the tonal-button hook).
+        expect(back).toHaveAttribute('data-tonal-button');
+    });
+
+    it('keeps Back and the right slot on the title row, whatever sits under the title', () => {
+        render(
+            <PageHeader service="hinatazaka46" title="走在同一條坡道上的一年" subtitle="2026年，到目前為止" wrapSubtitle onBack={vi.fn()} right={<button type="button">2026</button>}>
+                <p>line</p>
+            </PageHeader>,
+        );
+        // Both sit in a box as tall as the eyebrow and the title, at its top, so a wrapped subtitle or
+        // a line under the title never moves them down.
+        const lead = screen.getByRole('button', { name: '返回' }).parentElement!;
+        const right = screen.getByRole('button', { name: '2026' }).parentElement!;
+        expect(lead).toHaveClass('h-16', 'self-start', 'items-center');
+        expect(right).toHaveClass('h-16', 'self-start', 'items-center');
+        // A wrapping subtitle goes under the title instead of being cut.
+        const subtitle = screen.getByText('2026年，到目前為止');
+        expect(subtitle).not.toHaveClass('truncate');
+        expect(subtitle.parentElement).toHaveClass('flex-wrap');
+    });
+
+    it('names Back with backLabel when one is given', () => {
+        render(<PageHeader service="hinatazaka46" title="相簿" onBack={vi.fn()} backLabel="回到列表" />);
+        expect(screen.getByRole('button', { name: '回到列表' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '返回' })).toBeNull();
     });
 
     it('the group name in the eyebrow is her language; the word MEMORIES and the dot are not', () => {

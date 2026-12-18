@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   board with a moment from this day in past years and leads to On This Day
   with that whole day's messages, a photo album by month, your favorites on a
   cork board, and a memoir for each member. A memoir collects cards for her
-  milestones, a month-by-month timeline and the times she called you by name.
+  milestones, a month-by-month timeline and the times she called you by name,
+  and shows how long you have walked together. Every page lies on warm paper
+  touched with your group's colour.
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
   and a poster you can save with your choice of photo and sentence, with
@@ -26,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A poster of your own year.** The year recap now draws your year with
   every member as one rising line: the first message of the year,
   anniversaries, your letters and the milestones you reached, in date
-  order. Save it as an image, with or without your nickname.
+  order. In December and January, My year on the Memories home opens it
+  straight away; save it as an image, with or without your nickname.
 - **Four ways to keep her year.** The year poster comes as a single line
   of hers, a title page, a map of the year or twelve months of photos. Pick
   the one you like, and soften her photos if you wish.
@@ -98,11 +101,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tidier text.** Message times and unread counts line up, headings and
   Japanese blog titles break at more natural places, and Settings no longer
   shifts sideways when you switch tabs.
-- **Memories pages feel like paper now.** Each page sits on warm paper with a
-  soft wash of your group's colour, a calm header and the key numbers drawn
-  large, while the radio keeps its night sky. In December and January the
-  home opens with your year in review. Member pages show how long you have
-  walked together, and the calendar and the album show what each month kept.
 
 ### Fixed
 - **SakaDesk reopens at the size and place you left it.** With Windows display

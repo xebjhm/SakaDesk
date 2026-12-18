@@ -177,6 +177,8 @@ export default {
                 'memories-rarity-r': 'var(--ds-mem-rarity-r)',
                 'memories-onair': 'var(--ds-mem-onair)',
                 'memories-note': 'var(--ds-mem-note)',
+                // The radio header's night band: the night's top colour, where the station's night begins.
+                'memories-night-top': 'var(--ds-mem-night-top)',
                 // Recap stage: the group tint and heat steps (data state), and the global colours.
                 'recap-tint': 'var(--ds-recap-tint)',
                 'recap-heat-1': 'var(--ds-recap-heat-1)',
