@@ -49,8 +49,8 @@ const card = (name: RegExp) => screen.getByRole('button', { name });
 
 describe('Station', () => {
     it('names the station for a member, or the plain station for everyone', async () => {
-        const { rerender } = render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="金村 美玖" />);
-        expect(await screen.findByRole('heading', { name: "金村 美玖's late-night station" })).toBeInTheDocument();
+        const { rerender } = render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="空野 ひかり" />);
+        expect(await screen.findByRole('heading', { name: "空野 ひかり's late-night station" })).toBeInTheDocument();
         rerender(<Station service="hinatazaka46" />);
         expect(await screen.findByRole('heading', { name: 'Late-night station' })).toBeInTheDocument();
     });
@@ -72,7 +72,7 @@ describe('Station', () => {
     });
 
     it('picking a program plays it, lights the lamp and shows its one number', async () => {
-        render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="金村 美玖" />);
+        render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="空野 ひかり" />);
         await screen.findByRole('button', { name: /Good-night broadcast/ });
         expect(lamp()).toHaveTextContent('OFF AIR');
         expect(lamp()).toHaveAttribute('aria-live', 'polite');
@@ -169,10 +169,10 @@ describe('Station', () => {
     });
 
     it('a member switch never shows the previous member\'s track', async () => {
-        const { rerender } = render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="金村 美玖" />);
+        const { rerender } = render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="空野 ひかり" />);
         await userEvent.click(await screen.findByRole('button', { name: /Good-night broadcast/ }));
         await screen.findByTestId('now-playing');
-        rerender(<Station service="hinatazaka46" member="other" memberName="小坂 菜緒" />);
+        rerender(<Station service="hinatazaka46" member="other" memberName="海辺 しずく" />);
         expect(screen.queryByTestId('now-playing')).toBeNull();
         await screen.findByRole('button', { name: /Good-night broadcast/ });
         expect(screen.queryByTestId('now-playing')).toBeNull();
@@ -181,10 +181,10 @@ describe('Station', () => {
     });
 
     it('marks only her name as Japanese in the station title', async () => {
-        render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="金村 美玖" />);
-        const heading = await screen.findByRole('heading', { name: "金村 美玖's late-night station" });
+        render(<Station service="hinatazaka46" member={MEMBER_PATH} memberName="空野 ひかり" />);
+        const heading = await screen.findByRole('heading', { name: "空野 ひかり's late-night station" });
         expect(heading).not.toHaveAttribute('lang');
-        expect(heading.querySelector('[lang="ja"]')).toHaveTextContent(/^金村 美玖$/);
+        expect(heading.querySelector('[lang="ja"]')).toHaveTextContent(/^空野 ひかり$/);
     });
 
     it('replays on fresh elements when the waveform graph gives up on a suspended context', async () => {

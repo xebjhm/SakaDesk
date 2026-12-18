@@ -10,7 +10,7 @@ vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 vi.mock('../../../shell/openChat', () => ({ openChat: vi.fn() }));
 import { FOCUS_HOLD_MS, MergedTimeline, WINDOW_FROM } from './MergedTimeline';
 import { dayPeople } from './people';
-import { dayMessage, dayPayload, MIKU, NAO } from './__fixtures__';
+import { dayMessage, dayPayload, SORANO, UMIBE } from './__fixtures__';
 import type { DayMessage } from '../types';
 import { useVoicePlayback } from '../shared/voicePlayback';
 
@@ -23,7 +23,7 @@ beforeEach(() => {
     );
 });
 
-const peopleOf = (messages: DayMessage[]) => new Map(dayPeople([MIKU, NAO], messages).map((p) => [p.key, p]));
+const peopleOf = (messages: DayMessage[]) => new Map(dayPeople([SORANO, UMIBE], messages).map((p) => [p.key, p]));
 
 describe('MergedTimeline media', () => {
     it('draws pictures from lazy 640-px thumbnails and opens the viewer on the full file', async () => {
@@ -41,7 +41,7 @@ describe('MergedTimeline media', () => {
 });
 
 describe('MergedTimeline windowing', () => {
-    const many = Array.from({ length: WINDOW_FROM * 3 }, (_, i) => dayMessage(i % 2 ? MIKU : NAO, {
+    const many = Array.from({ length: WINDOW_FROM * 3 }, (_, i) => dayMessage(i % 2 ? SORANO : UMIBE, {
         id: i + 1,
         ts: new Date(Date.UTC(2024, 8, 14, 0, i)).toISOString(),
         text: `メッセージ${i + 1}`,
@@ -72,7 +72,7 @@ describe('MergedTimeline windowing', () => {
 
 describe('MergedTimeline voices', () => {
     it('plays one voice at a time with the other Memories voices', () => {
-        const voice = (id: number) => dayMessage(MIKU, {
+        const voice = (id: number) => dayMessage(SORANO, {
             id, ts: `2024-09-14T0${id}:00:00Z`, type: 'voice', text: null,
             media_file: `messages/x/voice/${id}.m4a`,
             media_url: `/api/content/media/hinatazaka46/messages/1/voice/${id}.m4a`,

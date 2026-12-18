@@ -14,7 +14,7 @@ import { openChat } from '../../../shell/openChat';
 import { fetchDay } from '../api';
 import { NicknameProvider } from '../shared/useNickname';
 import { MEMBER_PATH } from '../__fixtures__/memories';
-import { dayMessage, dayPayload, MIKU } from '../day/__fixtures__';
+import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
 import { FilmStrip } from './FilmStrip';
 import { stopMemoriesVoices, useVoicePlayback } from '../shared/voicePlayback';
 
@@ -22,8 +22,8 @@ beforeAll(async () => { await i18n.changeLanguage('en'); });
 
 /** Five of her messages that day, 10:00 … 14:00 JST; the third is a ★. */
 const DAY = dayPayload({
-    members: [MIKU],
-    messages: [1, 2, 3, 4, 5].map((n) => dayMessage(MIKU, {
+    members: [SORANO],
+    messages: [1, 2, 3, 4, 5].map((n) => dayMessage(SORANO, {
         id: n,
         ts: `2024-09-14T0${n}:00:00Z`,
         text: `メッセージ${n}`,
@@ -102,7 +102,7 @@ describe('FilmStrip', () => {
         await userEvent.keyboard('{ArrowRight}');
         await userEvent.click(screen.getByRole('button', { name: 'View in chat' }));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '金村 美玖', message_id: 4,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', message_id: 4,
         }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'favorites', has_target: true });
         expect(onClose).toHaveBeenCalled();
@@ -141,10 +141,10 @@ describe('FilmStrip', () => {
 
     it("leaves ← / → to the voice player's slider", async () => {
         vi.mocked(fetchDay).mockResolvedValue(dayPayload({
-            members: [MIKU],
+            members: [SORANO],
             messages: [
-                dayMessage(MIKU, { id: 1, ts: '2024-09-14T01:00:00Z', text: 'まえ' }),
-                dayMessage(MIKU, {
+                dayMessage(SORANO, { id: 1, ts: '2024-09-14T01:00:00Z', text: 'まえ' }),
+                dayMessage(SORANO, {
                     id: 2, ts: '2024-09-14T02:00:00Z', type: 'voice', text: null, duration_s: 30,
                     media_url: '/api/content/media/hinatazaka46/x/voice/2.m4a',
                 }),
@@ -163,8 +163,8 @@ describe('FilmStrip', () => {
 
     it('plays its focused voice alone', async () => {
         vi.mocked(fetchDay).mockResolvedValue(dayPayload({
-            members: [MIKU],
-            messages: [dayMessage(MIKU, {
+            members: [SORANO],
+            messages: [dayMessage(SORANO, {
                 id: 2, ts: '2024-09-14T02:00:00Z', type: 'voice', text: null,
                 media_url: '/api/content/media/hinatazaka46/x/voice/2.m4a',
             })],
@@ -173,7 +173,7 @@ describe('FilmStrip', () => {
         renderStrip(2);
         await screen.findByTestId('film-focus');
         await userEvent.click(within(focused()).getByRole('button', { name: 'Play voice' }));
-        expect(useVoicePlayback.getState().playing).toBe('strip|messages/34 金村 美玖/58 金村 美玖|2');
+        expect(useVoicePlayback.getState().playing).toBe('strip|messages/34 空野 ひかり/58 空野 ひかり|2');
         act(() => stopMemoriesVoices());
     });
 
@@ -195,10 +195,10 @@ describe('FilmStrip', () => {
 
     it('keeps the keys working after ▶ swaps the focused voice frame for the player', async () => {
         vi.mocked(fetchDay).mockResolvedValue(dayPayload({
-            members: [MIKU],
+            members: [SORANO],
             messages: [
-                dayMessage(MIKU, { id: 1, ts: '2024-09-14T01:00:00Z', text: 'まえ' }),
-                dayMessage(MIKU, {
+                dayMessage(SORANO, { id: 1, ts: '2024-09-14T01:00:00Z', text: 'まえ' }),
+                dayMessage(SORANO, {
                     id: 2, ts: '2024-09-14T02:00:00Z', type: 'voice', text: null, duration_s: 30,
                     media_url: '/api/content/media/hinatazaka46/x/voice/2.m4a',
                 }),

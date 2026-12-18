@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 const renderLetter = (id = 1, onClose = vi.fn()) => {
-    render(<SentLetter service="hinatazaka46" name="金村 美玖" letter={{ member_path: MEMBER_PATH, id }} onClose={onClose} />);
+    render(<SentLetter service="hinatazaka46" name="空野 ひかり" letter={{ member_path: MEMBER_PATH, id }} onClose={onClose} />);
     return onClose;
 };
 

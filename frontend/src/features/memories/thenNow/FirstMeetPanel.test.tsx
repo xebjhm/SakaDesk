@@ -38,7 +38,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 const renderPanel = () => render(
     <NicknameProvider nickname="みーぱん">
-        <FirstMeetPanel service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" />
+        <FirstMeetPanel service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" />
     </NicknameProvider>,
 );
 

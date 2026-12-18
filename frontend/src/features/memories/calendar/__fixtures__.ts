@@ -1,7 +1,7 @@
 import { memoryMessage } from '../__fixtures__/memories';
 import type { CalendarDay, CalendarMonthPayload, CalendarMonthsPayload, MemoryMessage } from '../types';
 
-const ROOM = 'messages/34 金村 美玖/58 金村 美玖';
+const ROOM = 'messages/34 空野 ひかり/58 空野 ひかり';
 
 /** A day's text-free cell photo (the backend leaves `text`, `caption` and `avatar_url` null). */
 export function cellPhoto(id: number, date: string, over: Partial<MemoryMessage> = {}): MemoryMessage {

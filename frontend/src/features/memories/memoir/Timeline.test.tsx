@@ -67,7 +67,7 @@ beforeEach(() => {
 function renderTimeline() {
     return render(
         <NicknameProvider nickname="みーぱん">
-            <Timeline service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" />
+            <Timeline service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" />
         </NicknameProvider>,
     );
 }
@@ -79,7 +79,7 @@ describe('Timeline', () => {
         const heading = await screen.findByRole('heading', { name: '2024年12月' });
         expect(heading).toHaveClass('font-display');
         expect(await screen.findByText('37 件')).toBeInTheDocument();
-        expect(screen.getByRole('img', { name: '金村 美玖' })).toHaveAttribute('src', '/api/content/avatar/avatar-dec.jpg?w=64');
+        expect(screen.getByRole('img', { name: '空野 ひかり' })).toHaveAttribute('src', '/api/content/avatar/avatar-dec.jpg?w=64');
         expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2024年12月');
     });
 

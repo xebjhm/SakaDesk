@@ -69,8 +69,8 @@ describe('memories api', () => {
             raw = request.url;
             return HttpResponse.json({});
         }));
-        await api.fetchMemoirHeader(S, 'a b&c#d/金村', signal());
-        expect(raw).toContain(`member=${encodeURIComponent('a b&c#d/金村')}`);
+        await api.fetchMemoirHeader(S, 'a b&c#d/空野', signal());
+        expect(raw).toContain(`member=${encodeURIComponent('a b&c#d/空野')}`);
     });
 
     it('throws a MemoriesFetchError with the HTTP status on a rejected request', async () => {
@@ -188,7 +188,7 @@ describe('memories api writes', () => {
 
     it('putAlbumCover sends the cover body as JSON and resolves on 204', async () => {
         const rec = recordWrites(204);
-        const body = { member: null, month: '2024-09', room: 'messages/34 金村 美玖/58 金村 美玖', id: 7 };
+        const body = { member: null, month: '2024-09', room: 'messages/34 空野 ひかり/58 空野 ひかり', id: 7 };
         await expect(api.putAlbumCover(S, body, signal())).resolves.toBeUndefined();
         expect(rec.seen[0]).toMatchObject({ method: 'PUT', body, type: 'application/json' });
         expect(rec.seen[0].url.pathname).toBe(`/api/memories/${S}/album/cover`);

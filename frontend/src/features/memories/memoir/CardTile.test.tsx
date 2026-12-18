@@ -135,7 +135,7 @@ describe('CardTile', () => {
         const onOpen = vi.fn();
         render(
             <NicknameProvider nickname="みーぱん">
-                <CardTile card={cardOf('special.newyear')} onOpen={onOpen} sender={{ name: '金村 美玖', oshi: true }} />
+                <CardTile card={cardOf('special.newyear')} onOpen={onOpen} sender={{ name: '空野 ひかり', oshi: true }} />
             </NicknameProvider>,
         );
         const tile = screen.getByTestId('card-tile');
@@ -152,7 +152,7 @@ describe('CardTile', () => {
         expect(within(layers[0]).getByTestId('postcard-postmark')).toHaveTextContent('1.1');
         expect(within(layers[0]).getByTestId('memory-text')).toHaveTextContent('あけおめ！');
         expect(layers[0]).toHaveTextContent('謹賀新年');
-        expect(layers[0]).toHaveTextContent('金村 美玖 より');
+        expect(layers[0]).toHaveTextContent('空野 ひかり より');
         // the oshi pink only for the ♥
         expect(within(layers[0]).getByTestId('postcard-oshi')).toHaveClass('text-semantic-oshi-solid');
         expect(within(layers[1]).queryByTestId('memory-text')).toBeNull();

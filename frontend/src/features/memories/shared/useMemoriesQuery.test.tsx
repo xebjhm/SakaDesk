@@ -198,7 +198,7 @@ describe('useMemoriesQuery', () => {
         });
 
         it('reads failure null while loading and once ready', async () => {
-            const { result } = renderHook(() => useMemoriesQuery('album', async () => ({ items: ['金村 🌸'] }), []));
+            const { result } = renderHook(() => useMemoriesQuery('album', async () => ({ items: ['空野 🌸'] }), []));
             expect(result.current.failure).toBeNull();
             await waitFor(() => expect(result.current.status).toBe('ready'));
             expect(result.current.failure).toBeNull();
@@ -222,12 +222,12 @@ describe('useMemoriesQuery', () => {
             const { load, resolvers } = deferred();
             const { result, rerender } = renderHook(
                 ({ dep, scope }) => useMemoriesQuery('timeline_month', load, [dep], { keepPrevious: { scope } }),
-                { initialProps: { dep: 1, scope: ['hinatazaka46', '金村 美玖'] as unknown } },
+                { initialProps: { dep: 1, scope: ['hinatazaka46', '空野 ひかり'] as unknown } },
             );
             await act(async () => { resolvers[0]({ n: 1, title: '思い出 🌸' }); });
             expect(result.current).toMatchObject({ status: 'ready', data: { n: 1 }, stale: false });
             // A fresh array of the same values is the same scope (compared element-wise).
-            rerender({ dep: 2, scope: ['hinatazaka46', '金村 美玖'] });
+            rerender({ dep: 2, scope: ['hinatazaka46', '空野 ひかり'] });
             expect(result.current).toMatchObject({ status: 'loading', data: { n: 1, title: '思い出 🌸' }, stale: true });
             await act(async () => { resolvers[1]({ n: 2, title: '二月' }); });
             expect(result.current).toMatchObject({ status: 'ready', data: { n: 2 }, stale: false });

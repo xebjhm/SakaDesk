@@ -18,7 +18,7 @@ const moment = (over: Partial<SameTimeMoment> = {}): SameTimeMoment => ({
     year: 2024,
     date: '2024-06-02',
     member_path: MEMBER_PATH,
-    name: '金村 美玖',
+    name: '空野 ひかり',
     message: memoryMessage({ id: 5, ts: '2024-06-02T12:02:00Z', text: '%%%、いま帰ってきたよ' }),
     ...over,
 });
@@ -58,14 +58,14 @@ describe('SameTimeLine', () => {
         renderLine();
         const line = screen.getByTestId('memories-same-time');
         expect(line).toHaveTextContent('いま 21:03');
-        expect(line).toHaveTextContent(/いま 21:03\s*·\s*2024年6月2日 21:02、金村 美玖は/);
+        expect(line).toHaveTextContent(/いま 21:03\s*·\s*2024年6月2日 21:02、空野 ひかりは/);
         expect(screen.getByTestId('memory-text')).toHaveTextContent('みーぱん、いま帰ってきたよ');
         expect(fetchSameTime).not.toHaveBeenCalled();
     });
 
     it('uses the this-year copy with the date for a moment of this JST year', () => {
         renderLine(moment({ year: 2026, date: '2026-03-01', message: memoryMessage({ id: 5, ts: '2026-03-01T12:04:00Z', text: 'x' }) }));
-        expect(screen.getByTestId('memories-same-time')).toHaveTextContent('3月1日 21:04、金村 美玖は');
+        expect(screen.getByTestId('memories-same-time')).toHaveTextContent('3月1日 21:04、空野 ひかりは');
     });
 
     it('shows her message\'s own JST time, not now\'s clock, in every locale', async () => {
@@ -74,11 +74,11 @@ describe('SameTimeLine', () => {
         try {
             await i18n.changeLanguage('en');
             const { unmount } = renderLine(late);
-            expect(screen.getByTestId('memories-same-time')).toHaveTextContent('On June 3, 2024 at 00:30, 金村 美玖 wrote');
+            expect(screen.getByTestId('memories-same-time')).toHaveTextContent('On June 3, 2024 at 00:30, 空野 ひかり wrote');
             unmount();
             await i18n.changeLanguage('zh-TW');
             renderLine(late);
-            expect(screen.getByTestId('memories-same-time')).toHaveTextContent('2024年6月3日 00:30，金村 美玖說');
+            expect(screen.getByTestId('memories-same-time')).toHaveTextContent('2024年6月3日 00:30，空野 ひかり說');
         } finally {
             await i18n.changeLanguage('ja');
         }
@@ -142,9 +142,9 @@ describe('SameTimeLine', () => {
 
     it('tags her name as Japanese inside the label', () => {
         renderLine();
-        const name = screen.getByText('金村 美玖');
+        const name = screen.getByText('空野 ひかり');
         expect(name).toHaveAttribute('lang', 'ja');
-        expect(name.parentElement).toHaveTextContent('2024年6月2日 21:02、金村 美玖は');
+        expect(name.parentElement).toHaveTextContent('2024年6月2日 21:02、空野 ひかりは');
     });
 
     it('hides instead of keeping an older minute\'s moment under a newer clock when a refetch fails', async () => {

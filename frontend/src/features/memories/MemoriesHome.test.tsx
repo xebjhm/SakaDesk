@@ -49,7 +49,7 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         const card = await screen.findByTestId('memories-hub-otd');
         expect(card).toHaveTextContent('2 years ago today');
-        expect(card).toHaveTextContent('金村 美玖');
+        expect(card).toHaveTextContent('空野 ひかり');
         expect(screen.getByRole('heading', { name: 'Memories' })).toBeInTheDocument();
         expect(vi.mocked(fetchHub)).toHaveBeenCalledWith('hinatazaka46', expect.any(AbortSignal));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'hub', outcome: 'ok', count: 1 });
@@ -183,7 +183,7 @@ describe('MemoriesHome (hub board)', () => {
     it('shows the countdown, and hides it for null', async () => {
         vi.mocked(fetchHub).mockResolvedValue(hubPayload());
         const { unmount } = renderHome();
-        expect(await screen.findByTestId('memories-hub-countdown')).toHaveAccessibleName("12 days until 金村 美玖's birthday");
+        expect(await screen.findByTestId('memories-hub-countdown')).toHaveAccessibleName("12 days until 空野 ひかり's birthday");
         unmount();
         vi.mocked(fetchHub).mockResolvedValue(hubPayload({ countdown: null }));
         renderHome();

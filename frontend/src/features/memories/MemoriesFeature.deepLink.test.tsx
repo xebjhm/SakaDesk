@@ -30,7 +30,7 @@ vi.mock('./memoir/MemoirPage', () => ({
 import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 import { MemoriesFeature } from './MemoriesFeature';
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 function link(service: string, route: MemoriesRoute) {
     act(() => { useAppStore.getState().openMemoriesAt(service, route); });

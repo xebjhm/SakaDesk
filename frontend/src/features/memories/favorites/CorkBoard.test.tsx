@@ -64,7 +64,7 @@ describe('CorkBoard', () => {
         for (const id of [11, 12, 13]) {
             const item = screen.getByTestId(`cork-item-${id}`);
             expect(within(item).getByTestId('cork-washi')).toHaveClass('bg-memories-washi');
-            expect(within(item).getAllByText('金村 美玖').length).toBeGreaterThan(0);
+            expect(within(item).getAllByText('空野 ひかり').length).toBeGreaterThan(0);
         }
         // 2023-12-31T15:30Z is already Jan 1 in Tokyo.
         expect(within(screen.getByTestId('cork-item-13')).getByText(/2024/)).toBeInTheDocument();
@@ -121,8 +121,8 @@ describe('CorkBoard', () => {
     });
 
     it("names each item by the payload's name, not the room folder", () => {
-        renderBoard([favorite(31, { text: '新しい名前で', name: '金村 美玖（改名）' })]);
-        expect(within(screen.getByTestId('cork-item-31')).getByText('金村 美玖（改名）')).toBeInTheDocument();
+        renderBoard([favorite(31, { text: '新しい名前で', name: '空野 ひかり（改名）' })]);
+        expect(within(screen.getByTestId('cork-item-31')).getByText('空野 ひかり（改名）')).toBeInTheDocument();
     });
 
     it('plays one voice at a time across the board', async () => {
