@@ -21,8 +21,8 @@ Principles:
 - **A number is a quiet figure, never a dashboard.** One figure per block at
   most, in the display serif, with its unit small beside it.
 - **Accent restraint** (design system, R-e): the group colour is for identity
-  (the eyebrow), state (selected, today), the key figure and the one primary
-  action. ★ and the oshi heart keep their own colours.
+  (the eyebrow), state (selected, today), a page's key figures and the one
+  primary action. ★ and the oshi heart keep their own colours.
 - **Japanese sensibility in every locale**: soft wording ("together for
   376 days", not "subscribed for 376 days"); Japanese copy never says 彼女.
 - Tokens and primitives only; `guard.test.ts` passes without a new baseline
