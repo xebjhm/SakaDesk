@@ -3,30 +3,44 @@
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
  * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it), all
  * three bounded (`max-w-5xl`) and centred as one group; the preview grows up to 1.25× where its
- * box allows (`usePosterScale`): the
- * layout switch (Full-bleed / Paper, each with its caption), Another sentence / Another photo /
- * Pick…, a counter of where the shown sentence and photo sit in the payload's lists ("your pick"
- * outside them) with the placement note, the Blur and Show my nickname switches, the Share
- * version preset (blur on, nickname off), the line about her original photo while blur is off,
- * Save (the page's one primary), Reset to the app's pick (only with a choice), Watch again and
- * Back to the list. Esc goes back unless a dialog is open.
+ * box allows (`usePosterScale`): the layout switch (Full-bleed / Paper, each with its caption),
+ * Another sentence / Another photo / Pick…, a counter of where the shown sentence and photo sit in
+ * the payload's lists ("your pick" outside them) with the placement note (both in one polite live
+ * region), the Blur and Show my nickname switches, the Share version preset (blur on, nickname
+ * off), the line about her original photo while blur is off, Save (the page's one primary), Reset
+ * to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
+ * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
+ * key). When Reset removes itself while focused, focus moves to the first enabled action of the
+ * swaps' row.
+ *
+ * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word, on the
+ * share version too (nothing private to mask), without the foot's "with" line; the Show my
+ * nickname switch and the nickname part of the Share version hint are not shown.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
  * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
- * payload, a picked photo waiting for its face, the unmount rule), is the choice machine's:
+ * payload, a picked photo waiting for its face, flush, the unmount rule), is the choice machine's:
  * `usePosterChoice.ts`, whose doc states its rules. The page holds the photo the fan has not
  * chosen (decided once, on open), the layout, the toggles, the frost, saving and the markup.
  * "Pick…" (in the row of the two swaps) opens `PosterPicker`, whose choices go straight to the
  * machine's `pickPhoto` / `pickSentence`; the dialog shows her sentences with the nickname the
  * poster draws (`posterNickname`), so the share version masks them there too.
  *
+ * Watch again with a press not yet in the payload waits for its write (`flush`; the button shows
+ * its spinner): stored, the page asks `RecapEntry` to reload the member payload before the story
+ * plays (`onWatchAgain(true)`); failed, the page stays with its error line.
+ *
  * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and one
  * frosted copy (`useFrosted`) goes to both posters: the scaled preview and the unscaled export
  * copy, mounted in a portal on `document.body` (`aria-hidden`, outside any transformed ancestor,
  * with the group's colours). Save renders that copy to a 1080 × 1350 PNG named
- * `SakaDesk {year} {name}.png`; it is held while a frost is pending and refused when the photo
- * cannot be frosted (the original is never saved in its place). Every decision, failure and skip
- * leaves a `recap_poster` breadcrumb with ids, codes and counts only.
+ * `SakaDesk {year} {name}.png`; it is held while a frost is pending or a picked photo is still
+ * being prepared, refused when the photo cannot be frosted (the original is never saved in its
+ * place) and refused when the photo cannot be decoded or read (never a poster without her photo).
+ * From the press until the save (or Watch again's wait) ends, every control that changes what the
+ * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
+ * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
+ * once however the page ends (app navigation and a year change included).
  */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,7 +50,8 @@ import { groupScopeStyle } from '../../../../design/groupScope';
 import { serviceGroupId } from '../../../../config/serviceGroup';
 import { logRecapPoster } from '../../memoriesLog';
 import type { RecapPayload, RecapPhoto } from '../api';
-import { POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
+import { ImageUnreadableError, POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
+import { keyIsOurs } from '../recapKeys';
 import { safeMemberId } from '../safeMemberId';
 import { POSTER, fitReason } from './fitPoster';
 import { posterFits, posterNickname, type PosterLayout } from './posterFits';
@@ -58,12 +73,15 @@ export interface PosterPageProps {
     recap: RecapPayload;
     service: string;
     memberPath: string;
-    /** The fan's nickname as entered ('' when none). */
+    /** The word drawn for the fan: their nickname, or the story's fallback word (`nicknameFallback`). */
     nickname: string;
+    /** The fan set no nickname: `nickname` is the fallback word. */
+    nicknameFallback?: boolean;
     surface: PosterSurface;
     /** Commit a refetched payload to `RecapEntry`'s member load. */
     onRecap: (next: RecapPayload) => void;
-    onWatchAgain: () => void;
+    /** Play the story again; `reload`: the member payload lacks a stored press, load it first. */
+    onWatchAgain: (reload: boolean) => void;
     /** `RecapEntry`'s way back: the member list, with focus on her row. */
     onBack: () => void;
 }
@@ -82,7 +100,7 @@ const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poste
 const photoKey = (p: RecapPhoto) => `${p.member_path}\u0000${p.message_id}`;
 
 export const PosterPage: React.FC<PosterPageProps> = ({
-    recap, service, memberPath, nickname, surface, onRecap, onWatchAgain, onBack,
+    recap, service, memberPath, nickname, nicknameFallback = false, surface, onRecap, onWatchAgain, onBack,
 }) => {
     const { t } = useTranslation();
     const headingId = useId();
@@ -90,7 +108,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const fullCaptionId = useId();
     const paperCaptionId = useId();
     const shareHintId = useId();
+    const heldId = useId();
+    const sectionRef = useRef<HTMLElement>(null);
     const headingRef = useRef<HTMLHeadingElement>(null);
+    const actionsRef = useRef<HTMLDivElement>(null);
     const previewBox = useRef<HTMLDivElement>(null);
     const exportRef = useRef<HTMLDivElement>(null);
     const scale = usePosterScale(previewBox);
@@ -100,18 +121,21 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const [blur, setBlur] = useState(false);
     const [showNick, setShowNick] = useState(true);
     const [saving, setSaving] = useState(false);
+    // Watch again is waiting for the latest press's write.
+    const [leaving, setLeaving] = useState(false);
     const [error, setError] = useState<PageError | null>(null);
     const [picking, setPicking] = useState(false);
 
     // What the window listener reads (the props of the latest render).
     const live = useRef({ onBack, memberId });
     useEffect(() => { live.current = { onBack, memberId }; });
+    const nick = { nickname, showNickname: showNick, nicknameFallback };
     // What is shown comes from the choice machine; the photo the fan has not chosen is decided once
     // here, with the sentence the page opened on, so it never jumps on its own.
-    const measure = useMeasure(posterNickname({ nickname, showNickname: showNick }));
+    const measure = useMeasure(posterNickname(nick));
     const [opening] = useState(() => {
         const base = slideSentence(recap);
-        const fitsOf = (p: RecapPhoto) => posterFits({ photo: p, text: base.sentence.text, nickname, showNickname: showNick }, measure);
+        const fitsOf = (p: RecapPhoto) => posterFits({ photo: p, text: base.sentence.text, ...nick }, measure);
         const app = openingPhoto(appPick(recap), (p) => fitsOf(p).fit);
         const first = poster.chosen.photo ? base.photo : app;
         return { app, layout: (fitsOf(first).fit.coversFace ? 'paper' : 'full') as PosterLayout };
@@ -125,21 +149,38 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const text = shownSentence.text;
     const [layout, setLayout] = useState<PosterLayout>(opening.layout);
     const { fit, paper } = useMemo(
-        () => posterFits({ photo: shownPhoto, text, nickname, showNickname: showNick }, measure),
-        [shownPhoto, text, nickname, showNick, measure],
+        () => posterFits({ photo: shownPhoto, text, nickname, showNickname: showNick, nicknameFallback }, measure),
+        [shownPhoto, text, nickname, showNick, nicknameFallback, measure],
     );
     const frost = useFrosted(shownPhoto.media_url, blur);
 
     const log = (phase: Parameters<typeof logRecapPoster>[0], extra: Parameters<typeof logRecapPoster>[1] = {}) =>
         logRecapPoster(phase, { ...extra, member_id: memberId });
 
+    // `close` exactly once per visit, however the page ends. Unmount (app navigation, a year
+    // change) logs it in a microtask, after StrictMode's simulated remount has had its chance to
+    // cancel it, so that simulated unmount logs nothing.
+    const closed = useRef(false);
+    const unmounting = useRef(false);
+    const logClose = () => {
+        if (closed.current) return;
+        closed.current = true;
+        logRecapPoster('close', { member_id: live.current.memberId });
+    };
+
     // Mount: the heading takes focus; `open` once (StrictMode runs effects twice).
     const opened = useRef(false);
     useEffect(() => {
+        unmounting.current = false;
         headingRef.current?.focus();
-        if (opened.current) return;
-        opened.current = true;
-        logRecapPoster('open', { surface, member_id: live.current.memberId });
+        if (!opened.current) {
+            opened.current = true;
+            logRecapPoster('open', { surface, member_id: live.current.memberId });
+        }
+        return () => {
+            unmounting.current = true;
+            queueMicrotask(() => { if (unmounting.current) logClose(); });
+        };
     // On mount only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -165,29 +206,65 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         logRecapPoster('blur_failed', { member_id: live.current.memberId });
     }, [blur, frost.status, shownPhoto]);
 
+    // A photo that cannot be loaded on screen: once per photo (both copies report it).
+    const photoFailed = useRef(new Set<string>());
+    const onPhotoError = () => {
+        const key = photoKey(shownPhoto);
+        if (photoFailed.current.has(key)) return;
+        photoFailed.current.add(key);
+        log('photo_error', { error_code: 'load_failed' });
+    };
+
     const other = nextSentence(poster.sentences, choice.shownSentence);
     const otherPhoto = nextPhoto(poster.photos, shownPhoto);
     const canSwapPhoto = !samePhoto(otherPhoto, shownPhoto);
     const anotherSentence = () => { if (other) choice.swapSentence(other); };
     const anotherPhoto = () => { if (canSwapPhoto) choice.swapPhoto(otherPhoto); };
-    const { reset, pickPhoto, pickSentence } = choice;
+    const { pickPhoto, pickSentence } = choice;
+
+    // Reset removes its own button: focus then moves to the first enabled action of the swaps' row.
+    const refocus = useRef(false);
+    const reset = () => {
+        refocus.current = document.activeElement !== null && document.activeElement.closest('[data-poster-reset]') !== null;
+        choice.reset();
+    };
+    useEffect(() => {
+        if (!refocus.current) return;
+        refocus.current = false;
+        const active = document.activeElement;
+        if (active && active !== document.body && document.contains(active)) return;
+        const buttons = Array.from(actionsRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+        (buttons.find((b) => b.getAttribute('aria-disabled') !== 'true' && !b.disabled) ?? buttons[0])?.focus();
+    });
 
     const leave = (then: () => void) => {
-        log('close');
+        logClose();
         then();
     };
-    // Esc goes back, unless a dialog is open (it owns Esc).
+    // Esc goes back, unless something else owns it (the player's guard: a dialog, a menu, a field, a held key).
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape' || e.defaultPrevented) return;
-            if (document.querySelector('[aria-modal="true"]')) return;
+            if (e.key !== 'Escape' || !keyIsOurs(e, sectionRef.current)) return;
             e.preventDefault();
-            logRecapPoster('close', { member_id: live.current.memberId });
+            logClose();
             live.current.onBack();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, []);
+
+    // Watch again: a press not yet in the payload is stored first (and the payload reloaded).
+    const watchAgain = async () => {
+        setLeaving(true);
+        const result = await choice.flush();
+        // The page ended meanwhile (Back, Esc, the app's navigation): nothing more to do.
+        if (closed.current) return;
+        if (result === 'failed') {
+            setLeaving(false);
+            return;
+        }
+        leave(() => onWatchAgain(result === 'stored'));
+    };
 
     const shareVersion = () => {
         setBlur(true);
@@ -205,14 +282,19 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             setError('render');
             return;
         }
+        // The variant saved, as booleans (never the nickname itself).
+        const variant = { blur, nickname_shown: !nicknameFallback && showNick };
+        // Never a poster without her photo: none drawn (no file) is refused like an unreadable one.
+        if (!node.querySelector('img')) {
+            log('save_failed', { reason: 'photo_unreadable', ...variant });
+            setError('render');
+            return;
+        }
         setSaving(true);
         try {
-            // Never capture an empty box: the export copy's picture is decoded first.
-            const img = node.querySelector('img');
-            if (img && typeof img.decode === 'function') await img.decode().catch(() => undefined);
             let canvas: HTMLCanvasElement;
             try {
-                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH });
+                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: true });
                 for (const f of r.fontFallbacks) {
                     if (fontLogged.current.has(f)) continue;
                     fontLogged.current.add(f);
@@ -222,8 +304,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     });
                 }
                 canvas = r.canvas;
-            } catch {
-                log('save_failed', { reason: 'render_failed' });
+            } catch (e) {
+                log('save_failed', { reason: e instanceof ImageUnreadableError ? 'photo_unreadable' : 'render_failed', ...variant });
                 setError('render');
                 return;
             }
@@ -231,17 +313,16 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             try {
                 blob = await canvasToPng(canvas);
             } catch {
-                log('save_failed', { reason: 'encode_failed' });
+                log('save_failed', { reason: 'encode_failed', ...variant });
                 setError('render');
                 return;
             }
             try {
                 const { outcome } = await savePng(blob, `SakaDesk ${recap.year} ${recap.member.name}.png`);
-                log('save', { outcome });
+                log('save', { outcome, ...variant });
             } catch (e) {
                 const code = e instanceof SaveError ? e.code : 'export_network';
-                if (code === 'export_cancelled') return;
-                log('save_failed', { reason: 'write_failed', error_code: code });
+                log('save_failed', { reason: 'write_failed', error_code: code, ...variant });
                 setError('write');
             }
         } finally {
@@ -258,10 +339,20 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             : t('recap.poster.counterSentence', { index: sentenceAt, total: poster.sentences.length }),
     });
     const note = layout !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
-    const saveHeld = blur && frost.status === 'pending'
-        ? t('recap.poster.preparingBlur')
-        : blur && frost.status === 'failed' ? t('recap.poster.blurUnavailable') : undefined;
-    const chosen = poster.chosen.sentence || poster.chosen.photo;
+    // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
+    const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
+    const holdProps = held === undefined ? {} : { 'aria-disabled': true as const };
+    const saveHeld = leaving
+        ? t('recap.poster.heldStoring')
+        : choice.awaiting
+            ? t('recap.poster.preparingPhoto')
+            : blur && frost.status === 'pending'
+                ? t('recap.poster.preparingBlur')
+                : blur && frost.status === 'failed' ? t('recap.poster.blurUnavailable') : undefined;
+    // The live region beside Save repeats its reason, except a photo's wait: the preview's own
+    // "Preparing this photo…" line already shows and announces that one.
+    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
+    const describedBy = (...ids: (string | false)[]) => ids.filter(Boolean).join(' ') || undefined;
 
     const view = {
         layout,
@@ -273,15 +364,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         memberName: recap.member.name,
         nickname,
         showNickname: showNick,
+        nicknameFallback,
         blur,
         frosted: frost.url,
         weekly: poster.weekly,
         fit,
         paper,
+        onPhotoError,
     };
 
     return (
-        <section aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
+        <section ref={sectionRef} aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
             {/* One group at every width: the heading and the two columns, bounded and centred together. */}
             <div data-testid="poster-page-body" className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:min-h-0 md:flex-1">
                 <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h2>
@@ -311,17 +404,29 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     </div>
 
                     <div className="flex w-full max-w-sm flex-col gap-4">
+                        {/* Why the controls are held (Save's or Watch again's wait), for assistive tech. */}
+                        {held !== undefined && <span id={heldId} className="sr-only">{held}</span>}
                         <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
                             <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={layout === 'full'} aria-describedby={fullCaptionId} onClick={() => setLayout('full')}>
+                                    <Pill
+                                        selected={layout === 'full'}
+                                        aria-describedby={describedBy(fullCaptionId, held !== undefined && heldId)}
+                                        {...holdProps}
+                                        onClick={() => { if (held === undefined) setLayout('full'); }}
+                                    >
                                         {t('recap.poster.layoutFull')}
                                     </Pill>
                                     <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
                                 </div>
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={layout === 'paper'} aria-describedby={paperCaptionId} onClick={() => setLayout('paper')}>
+                                    <Pill
+                                        selected={layout === 'paper'}
+                                        aria-describedby={describedBy(paperCaptionId, held !== undefined && heldId)}
+                                        {...holdProps}
+                                        onClick={() => { if (held === undefined) setLayout('paper'); }}
+                                    >
                                         {t('recap.poster.layoutPaper')}
                                     </Pill>
                                     <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
@@ -329,12 +434,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap gap-2">
+                        <div ref={actionsRef} className="flex flex-wrap gap-2">
                             <Button
                                 variant="secondary"
                                 size="sm"
                                 onClick={anotherSentence}
-                                disabledReason={other ? undefined : t('recap.poster.noOtherSentence')}
+                                disabledReason={held ?? (other ? undefined : t('recap.poster.noOtherSentence'))}
                             >
                                 {t('recap.poster.anotherSentence')}
                             </Button>
@@ -342,20 +447,25 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 variant="secondary"
                                 size="sm"
                                 onClick={anotherPhoto}
-                                disabledReason={canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto')}
+                                disabledReason={held ?? (canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto'))}
                             >
                                 {t('recap.poster.anotherPhoto')}
                             </Button>
-                            <Button variant="secondary" size="sm" data-testid="poster-pick" onClick={() => setPicking(true)}>{t('recap.poster.pick')}</Button>
+                            <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} onClick={() => setPicking(true)}>
+                                {t('recap.poster.pick')}
+                            </Button>
                         </div>
 
                         <div className="flex flex-col gap-1">
-                            <p data-testid="poster-status" aria-live="polite" className="text-small text-secondary">{counter}</p>
-                            {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
+                            {/* The counter and the placement note are announced when they change. */}
+                            <div data-testid="poster-status-region" aria-live="polite" className="flex flex-col gap-1">
+                                <p data-testid="poster-status" className="text-small text-secondary">{counter}</p>
+                                {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
+                                {note === 'coversFace' && <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>}
+                            </div>
                             {note === 'coversFace' && (
-                                <div className="flex flex-col items-start gap-1">
-                                    <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>
-                                    <Button variant="ghost" size="sm" onClick={() => setLayout('paper')}>{t('recap.poster.usePaper')}</Button>
+                                <div className="flex flex-col items-start">
+                                    <Button variant="ghost" size="sm" disabledReason={held} onClick={() => setLayout('paper')}>{t('recap.poster.usePaper')}</Button>
                                 </div>
                             )}
                         </div>
@@ -364,17 +474,35 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
                             <label className="flex items-center justify-between gap-3">
                                 <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
-                                <Switch aria-label={t('recap.poster.blur')} checked={blur} onCheckedChange={setBlur} />
+                                <Switch
+                                    aria-label={t('recap.poster.blur')}
+                                    aria-describedby={held !== undefined ? heldId : undefined}
+                                    {...holdProps}
+                                    checked={blur}
+                                    onCheckedChange={(next) => { if (held === undefined) setBlur(next); }}
+                                />
                             </label>
-                            <label className="flex items-center justify-between gap-3">
-                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
-                                <Switch aria-label={t('recap.poster.showNickname')} checked={showNick} onCheckedChange={setShowNick} />
-                            </label>
+                            {!nicknameFallback && (
+                                <label className="flex items-center justify-between gap-3">
+                                    <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
+                                    <Switch
+                                        aria-label={t('recap.poster.showNickname')}
+                                        aria-describedby={held !== undefined ? heldId : undefined}
+                                        {...holdProps}
+                                        checked={showNick}
+                                        onCheckedChange={(next) => { if (held === undefined) setShowNick(next); }}
+                                    />
+                                </label>
+                            )}
                         </div>
 
                         <div className="flex flex-col items-start gap-1">
-                            <Button variant="secondary" size="sm" aria-describedby={shareHintId} onClick={shareVersion}>{t('recap.poster.shareVersion')}</Button>
-                            <p id={shareHintId} className="text-caption text-secondary">{t('recap.poster.shareVersionHint')}</p>
+                            <Button variant="secondary" size="sm" aria-describedby={shareHintId} disabledReason={held} onClick={shareVersion}>
+                                {t('recap.poster.shareVersion')}
+                            </Button>
+                            <p id={shareHintId} className="text-caption text-secondary">
+                                {t(nicknameFallback ? 'recap.poster.shareVersionHintBlurOnly' : 'recap.poster.shareVersionHint')}
+                            </p>
                         </div>
 
                         {!blur && <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>}
@@ -385,12 +513,21 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             </Button>
                             {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
                                 announced when it happens: a polite live region, always mounted, empty while Save is free. */}
-                            <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeld ?? ''}</p>
-                            {chosen && <Button variant="ghost" onClick={reset}>{t('recap.poster.reset')}</Button>}
+                            <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeldLine}</p>
+                            {choice.hasChoice && (
+                                <Button variant="ghost" data-poster-reset="" disabledReason={held} onClick={reset}>{t('recap.poster.reset')}</Button>
+                            )}
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                            <Button variant="secondary" onClick={() => leave(onWatchAgain)}>{t('recap.poster.watchAgain')}</Button>
+                            <Button
+                                variant="secondary"
+                                loading={leaving}
+                                disabledReason={saving ? held : undefined}
+                                onClick={() => { void watchAgain(); }}
+                            >
+                                {t('recap.poster.watchAgain')}
+                            </Button>
                             <Button variant="ghost" onClick={() => leave(onBack)}>{t('recap.poster.backToList')}</Button>
                         </div>
 
@@ -407,7 +544,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                 year={recap.year}
                 memberPath={memberPath}
                 memberId={memberId}
-                nickname={posterNickname({ nickname, showNickname: showNick })}
+                nickname={posterNickname(nick)}
+                filterNickname={nicknameFallback ? '' : nickname}
                 onClose={() => setPicking(false)}
                 onPickPhoto={pickPhoto}
                 onPickSentence={pickSentence}

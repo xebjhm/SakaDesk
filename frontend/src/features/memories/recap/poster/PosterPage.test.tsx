@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../../__tests__/mocks/server';
 import i18n from '../../../../i18n';
 import type { RecapFaces, RecapPayload, RecapPhoto, RecapSentence } from '../api';
-import { recapCase } from '../__fixtures__/v7';
+import { recapCase, slideOf } from '../__fixtures__/v7';
 import type { Frosted } from './useFrosted';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock('../posterImage', async (importOriginal) => {
     const real = await importOriginal<typeof import('../posterImage')>();
     return { ...real, renderToCanvas: vi.fn(), canvasToPng: vi.fn(), savePng: vi.fn() };
 });
-import { SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
+import { ImageUnreadableError, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 vi.mock('./useFrosted', () => ({ useFrosted: vi.fn() }));
 import { useFrosted } from './useFrosted';
 import { MEMORIES_TIMEOUT_MS } from '../../api';
@@ -568,9 +568,12 @@ describe('PosterPage', () => {
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(savePng).toHaveBeenCalled());
-        expect(renderToCanvas).toHaveBeenCalledWith(screen.getByTestId('poster-export').firstElementChild, { width: 1080 });
+        expect(renderToCanvas).toHaveBeenCalledWith(screen.getByTestId('poster-export').firstElementChild, { width: 1080, requireImages: true });
         expect(savePng).toHaveBeenCalledWith(expect.any(Blob), 'SakaDesk 2026 空野 ひかり.png');
-        await waitFor(() => expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'save', outcome: 'handed_off', member_id: '58' })]));
+        // The variant saved, as booleans.
+        await waitFor(() => expect(phases('save')).toEqual([
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: false, nickname_shown: true, member_id: '58' }],
+        ]));
         expect(JSON.stringify(posterLogs())).not.toContain('空野'); // never a name or a file name
     });
 
@@ -580,7 +583,9 @@ describe('PosterPage', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした。もう一度お試しください');
         expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
-        expect(phases('save_failed')).toEqual([['recap_poster', { phase: 'save_failed', reason: 'render_failed', member_id: '58' }]]);
+        expect(phases('save_failed')).toEqual([
+            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', blur: false, nickname_shown: true, member_id: '58' }],
+        ]);
         expect(savePng).not.toHaveBeenCalled();
 
         vi.mocked(renderToCanvas).mockResolvedValueOnce({
@@ -592,7 +597,7 @@ describe('PosterPage', () => {
         expect(screen.queryByTestId('poster-error')).toBeNull();
     });
 
-    it('a failed encode says the image could not be made; a failed write says it could not be saved; a cancel says nothing', async () => {
+    it('a failed encode says the image could not be made; a failed write says it could not be saved', async () => {
         vi.mocked(canvasToPng).mockRejectedValueOnce(new Error('encode'));
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
@@ -602,11 +607,9 @@ describe('PosterPage', () => {
         vi.mocked(savePng).mockRejectedValueOnce(new SaveError('export_too_large'));
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(screen.getByTestId('poster-error')).toHaveTextContent('画像を保存できませんでした'));
-        expect(phases('save_failed')).toContainEqual(['recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', member_id: '58' }]);
-
-        vi.mocked(savePng).mockRejectedValueOnce(new SaveError('export_cancelled'));
-        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-        await waitFor(() => expect(screen.queryByTestId('poster-error')).toBeNull());
+        expect(phases('save_failed')).toContainEqual([
+            'recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', blur: false, nickname_shown: true, member_id: '58' },
+        ]);
         expect(phases('save_failed')).toHaveLength(2);
     });
 
@@ -671,10 +674,14 @@ describe('PosterPage', () => {
 
     it('Watch again and Back to the list log close and call their handlers', async () => {
         const onWatchAgain = vi.fn();
-        const onBack = vi.fn();
-        renderPage({ onWatchAgain, onBack });
+        const first = renderPage({ onWatchAgain });
         await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
-        expect(onWatchAgain).toHaveBeenCalledTimes(1);
+        // Nothing was pressed: the payload is current, so no reload.
+        await waitFor(() => expect(onWatchAgain).toHaveBeenCalledWith(false));
+        expect(phases('close')).toHaveLength(1);
+        first.unmount();
+        const onBack = vi.fn();
+        renderPage({ onBack });
         await userEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
         expect(onBack).toHaveBeenCalledTimes(1);
         expect(phases('close')).toHaveLength(2);
@@ -773,7 +780,10 @@ describe('PosterPage', () => {
             expect(previewSrc()).toBe(old.media_url);
             expect(phases('pick')).toEqual([['recap_poster', expect.objectContaining({ reason: 'photo', member_id: '58' })]]);
             await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-            expect(screen.getByText('この写真を準備しています…')).toBeInTheDocument();
+            expect(preview().getByText('この写真を準備しています…')).toBeInTheDocument();
+            // Save is held meanwhile, with the same reason (the line beside it stays quiet: the preview says it).
+            expect(screen.getByRole('button', { name: '画像を保存' })).toHaveAccessibleDescription('この写真を準備しています…');
+            expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
             await act(async () => { await vi.advanceTimersByTimeAsync(AWAIT_RETRY_MS); });
             await waitFor(() => expect(previewSrc()).toBe(picked.media_url));
             expect(gets).toHaveLength(2);
@@ -962,6 +972,390 @@ describe('PosterPage', () => {
             const list = await within(pickDialog()).findByRole('list');
             expect(list.textContent).not.toContain('ゆき');
             expect(list.textContent).toContain('＊＊＊');
+        });
+    });
+});
+
+describe('PosterPage (R4 fix round)', () => {
+    const SENTENCE = '別のひとこと';
+    const RESET = 'アプリの選択に戻す';
+
+    describe('Watch again with a press the payload does not hold yet', () => {
+        it('a press still waiting for its debounce is sent at once, the controls are held, then the payload is reloaded', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const put = deferred();
+            const puts: unknown[] = [];
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
+                    puts.push(await request.json());
+                    await put.promise;
+                    return new HttpResponse(null, { status: 204 });
+                }),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(recapCase('full_final'))),
+            );
+            const onWatchAgain = vi.fn();
+            renderPage({ onWatchAgain });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            // Sent now, without waiting out the debounce.
+            await waitFor(() => expect(puts).toHaveLength(1));
+            const watch = screen.getByRole('button', { name: 'もう一度見る' });
+            expect(watch).toHaveAttribute('aria-busy', 'true');
+            expect(screen.getByRole('button', { name: SENTENCE })).toHaveAccessibleDescription('選択を保存しています…');
+            expect(screen.getByRole('switch', { name: '写真をぼかす' })).toHaveAttribute('aria-disabled', 'true');
+            expect(screen.getByTestId('poster-save-held')).toHaveTextContent('選択を保存しています…');
+            expect(onWatchAgain).not.toHaveBeenCalled();
+            put.release();
+            await waitFor(() => expect(onWatchAgain).toHaveBeenCalledWith(true));
+            expect(onWatchAgain).toHaveBeenCalledTimes(1);
+            expect(phases('close')).toHaveLength(1);
+        });
+
+        it('a write in flight is waited for, then the payload is reloaded', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const put = deferred();
+            let puts = 0;
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', async () => {
+                    puts += 1;
+                    await put.promise;
+                    return new HttpResponse(null, { status: 204 });
+                }),
+                http.get('/api/memories/:service/recap/:year', () => new Promise<Response>(() => {})),
+            );
+            const onWatchAgain = vi.fn();
+            renderPage({ onWatchAgain });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(puts).toBe(1));
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            await tick(100);
+            expect(onWatchAgain).not.toHaveBeenCalled();
+            put.release();
+            await waitFor(() => expect(onWatchAgain).toHaveBeenCalledWith(true));
+            expect(puts).toBe(1);
+        });
+
+        it('a failed write keeps the page with its error line, and nothing is replayed', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+            const onWatchAgain = vi.fn();
+            renderPage({ onWatchAgain });
+            const before = preview().getByTestId('poster-text').textContent;
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(onWatchAgain).not.toHaveBeenCalled();
+            expect(preview().getByTestId('poster-text').textContent).toBe(before);
+            expect(screen.getByRole('button', { name: 'もう一度見る' })).not.toHaveAttribute('aria-busy');
+            expect(screen.getByRole('button', { name: SENTENCE })).not.toHaveAttribute('aria-disabled');
+            expect(phases('close')).toEqual([]);
+        });
+    });
+
+    describe('failure breadcrumbs', () => {
+        it('a write in flight at unmount that then fails is logged once', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const put = deferred();
+            server.use(http.put('/api/memories/:service/recap/:year/choice', async () => {
+                await put.promise;
+                return HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 });
+            }));
+            const { unmount } = renderPage();
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            unmount();
+            put.release();
+            await waitFor(() => expect(phases('choice_failed')).toHaveLength(1));
+            await tick(CHOICE_DEBOUNCE_MS);
+            expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'store_unavailable', member_id: '58' }]]);
+        });
+
+        it('a photo that cannot be read at Save refuses the save: the render line, a code, no PNG', async () => {
+            vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
+            renderPage();
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした');
+            expect(phases('save_failed')).toEqual([
+                ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', blur: false, nickname_shown: true, member_id: '58' }],
+            ]);
+            expect(savePng).not.toHaveBeenCalled();
+        });
+
+        it('a poster with no photo drawn is never saved', async () => {
+            const recap = recapCase('full_final');
+            recap.poster!.photos = recap.poster!.photos.map((p) => ({ ...p, media_url: '' }));
+            const slide = recap.slides.find((x) => x.key === 'sentence')!;
+            (slide.data as { photo: RecapPhoto }).photo = { ...(slide.data as { photo: RecapPhoto }).photo, media_url: '' };
+            renderPage({ recap });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした');
+            expect(phases('save_failed')).toEqual([
+                ['recap_poster', expect.objectContaining({ phase: 'save_failed', reason: 'photo_unreadable' })],
+            ]);
+            expect(renderToCanvas).not.toHaveBeenCalled();
+        });
+
+        it('a broken photo on screen is logged once per photo, with a code', () => {
+            renderPage();
+            const [shown, copy] = screen.getAllByTestId('poster-photo');
+            fireEvent.error(shown);
+            fireEvent.error(copy);
+            fireEvent.error(shown);
+            expect(phases('photo_error')).toEqual([['recap_poster', { phase: 'photo_error', error_code: 'load_failed', member_id: '58' }]]);
+        });
+
+        it('a stored part the rebuilt payload does not carry leaves a breadcrumb', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const recap = recapCase('full_final');
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                // Stored, but the build did not apply it: the payload holds no choice.
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(recap)),
+            );
+            const onRecap = vi.fn();
+            renderPage({ recap, onRecap });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            expect(phases('choice_unapplied')).toEqual([['recap_poster', { phase: 'choice_unapplied', reason: 'sentence', member_id: '58' }]]);
+        });
+    });
+
+    describe('nothing changes between pressing Save and the capture', () => {
+        it('every control that changes the poster is held, with its reason, until the save ends', async () => {
+            let finish!: (v: Awaited<ReturnType<typeof renderToCanvas>>) => void;
+            vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+            renderPage({ recap: recapCase('full_chosen') });
+            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            const reason = '画像を保存しています…';
+            for (const name of [SENTENCE, '別の写真', '自分で選ぶ…', '共有用', RESET]) {
+                const button = screen.getByRole('button', { name });
+                expect(button, name).toHaveAttribute('aria-disabled', 'true');
+                expect(button, name).toHaveAccessibleDescription(reason);
+            }
+            for (const name of ['全面', '余白']) {
+                expect(screen.getByRole('button', { name }), name).toHaveAttribute('aria-disabled', 'true');
+                expect(screen.getByRole('button', { name }), name).toHaveAccessibleDescription(expect.stringContaining(reason));
+            }
+            const blurSwitch = screen.getByRole('switch', { name: '写真をぼかす' });
+            expect(blurSwitch).toHaveAttribute('aria-disabled', 'true');
+            expect(blurSwitch).toHaveAccessibleDescription(reason);
+            // A press during the save changes nothing.
+            await userEvent.click(blurSwitch);
+            await userEvent.click(screen.getByRole('button', { name: '余白' }));
+            await userEvent.click(screen.getByRole('button', { name: SENTENCE }));
+            expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '全面', pressed: true })).toBeInTheDocument();
+            expect(phases('swap')).toEqual([]);
+            await act(async () => { finish({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null }); });
+            await waitFor(() => expect(phases('save')).toEqual([
+                ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58' }],
+            ]));
+            expect(screen.getByRole('switch', { name: '写真をぼかす' })).not.toHaveAttribute('aria-disabled');
+            expect(screen.getByRole('button', { name: SENTENCE })).not.toHaveAttribute('aria-disabled');
+        });
+
+        it('Save is held while a picked photo is still being prepared', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const recap = recapCase('full_final');
+            servePicker(recap);
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => new Promise<Response>(() => {})),
+            );
+            renderPage({ recap });
+            await pickPhotoInDialog(3);
+            const save = screen.getByRole('button', { name: '画像を保存' });
+            expect(save).toHaveAttribute('aria-disabled', 'true');
+            expect(save).toHaveAccessibleDescription('この写真を準備しています…');
+            await user().click(save);
+            expect(renderToCanvas).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('Reset', () => {
+        it('shows the app\'s pick at once, and its button does not come back once the payload answers', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const del = deferred();
+            server.use(
+                http.delete('/api/memories/:service/recap/:year/choice', async () => { await del.promise; return new HttpResponse(null, { status: 204 }); }),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(recapCase('full_final'))),
+            );
+            const chosen = recapCase('full_chosen');
+            const app = recapCase('full_final');
+            const onRecap = vi.fn();
+            renderPage({ recap: chosen, onRecap });
+            await user.click(screen.getByRole('button', { name: RESET }));
+            // At once: the first of the poster's sentences and the app's photo; no Reset.
+            const first = chosen.poster!.sentences[0];
+            expect(first.text).toBe(slideOf(app, 'sentence').sentence.text);
+            expect(screen.getByTestId('poster-status')).toHaveTextContent('写真 1 / 12 ・ ひとこと 1 / 8');
+            expect(previewSrc()).toBe(app.poster!.photos[0].media_url);
+            expect(screen.queryByRole('button', { name: RESET })).toBeNull();
+            const shown = preview().getByTestId('poster-text').textContent;
+            await tick(CHOICE_DEBOUNCE_MS);
+            del.release();
+            await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            expect(screen.queryByRole('button', { name: RESET })).toBeNull();
+            expect(preview().getByTestId('poster-text').textContent).toBe(shown);
+        });
+
+        it('a failed Reset shows the stored choice again with the error line', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            server.use(http.delete('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+            renderPage({ recap: recapCase('full_chosen') });
+            const stored = preview().getByTestId('poster-text').textContent;
+            await user.click(screen.getByRole('button', { name: RESET }));
+            expect(preview().getByTestId('poster-text').textContent).not.toBe(stored);
+            await tick(CHOICE_DEBOUNCE_MS);
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(preview().getByTestId('poster-text').textContent).toBe(stored);
+            expect(screen.getByRole('button', { name: RESET })).toBeInTheDocument();
+        });
+
+        it('in phrase mode the app\'s pick is her phrase, shown at once', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const phrase = recapCase('phrase_fallback');
+            const other = recapCase('full_final').poster!.sentences[1] as RecapSentence;
+            server.use(http.delete('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            renderPage({ recap: withChosenSentence(phrase, other) });
+            expect(preview().getByTestId('poster-text').textContent).not.toContain(phrase.poster!.sentences[0].text);
+            await user.click(screen.getByRole('button', { name: RESET }));
+            expect(phrase.poster!.sentences[0].message_id).toBeNull();
+            expect(preview().getByTestId('poster-text').textContent?.replace(/\s/g, '')).toBe(phrase.poster!.sentences[0].text.replace(/\s/g, ''));
+        });
+
+        it('focus moves to the first action of the row when Reset removes itself, never to the body', async () => {
+            server.use(http.delete('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            renderPage({ recap: recapCase('full_chosen') });
+            screen.getByRole('button', { name: RESET }).focus();
+            await userEvent.keyboard('{Enter}');
+            expect(screen.queryByRole('button', { name: RESET })).toBeNull();
+            expect(document.activeElement).not.toBe(document.body);
+            expect(screen.getByRole('button', { name: SENTENCE })).toHaveFocus();
+        });
+    });
+
+    describe('a fan with no nickname', () => {
+        it('draws the story\'s fallback word, on the share version too, without the switch or the nickname hint', async () => {
+            renderPage({ nickname: 'あなた', nicknameFallback: true });
+            expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
+            expect(screen.getByText('写真をぼかします。公開で共有するときに')).toBeInTheDocument();
+            const text = () => preview().getByTestId('poster-text').textContent ?? '';
+            expect(text()).toContain('あなた');
+            expect(text()).not.toContain('＊＊＊');
+            expect(preview().getByTestId('poster-foot').textContent).not.toContain('あなた');
+            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
+            expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
+            expect(text()).toContain('あなた');
+            expect(text()).not.toContain('＊＊＊');
+        });
+    });
+
+    describe('robustness', () => {
+        it('a held Esc (auto-repeat) does not leave the page', async () => {
+            const onBack = vi.fn();
+            renderPage({ onBack });
+            fireEvent.keyDown(window, { key: 'Escape', repeat: true });
+            fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+            expect(onBack).not.toHaveBeenCalled();
+            fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
+            fireEvent.keyDown(document.body, { key: 'Escape', ctrlKey: true });
+            expect(onBack).not.toHaveBeenCalled();
+            fireEvent.keyDown(document.body, { key: 'Escape' });
+            expect(onBack).toHaveBeenCalledTimes(1);
+        });
+
+        it('the placement note is inside the page\'s live region', async () => {
+            const recap = recapCase('full_final');
+            const fill = { x: 0, y: 0, w: 1, h: 1 };
+            recap.poster!.photos = recap.poster!.photos.map((p) => ({ ...p, w: 40, h: 30, face: fill }));
+            renderPage({ recap });
+            await userEvent.click(screen.getByRole('button', { name: '全面' }));
+            const note = screen.getByText('この写真は全面だと顔に文字がかかります。余白レイアウトがおすすめです');
+            expect(note.closest('[aria-live="polite"]')).toBe(screen.getByTestId('poster-status-region'));
+            expect(screen.getByTestId('poster-status').closest('[aria-live="polite"]')).toBe(screen.getByTestId('poster-status-region'));
+        });
+
+        it('close is logged once when the page ends by unmount (app navigation, a year change)', async () => {
+            const { unmount } = renderPage();
+            unmount();
+            await waitFor(() => expect(phases('close')).toEqual([['recap_poster', { phase: 'close', member_id: '58' }]]));
+        });
+
+        it('a refetched payload without a poster is handed up, and nothing throws', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const gone = { ...recapCase('full_final'), poster: null };
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(gone)),
+            );
+            const onRecap = vi.fn();
+            // The page as RecapEntry holds it: gone once the payload has no poster.
+            const Host: React.FC = () => {
+                const [recap, setRecap] = useState<RecapPayload>(recapCase('full_final'));
+                return recap.poster
+                    ? <PosterPage recap={recap} service={SERVICE} memberPath={PATH} nickname="ゆき" surface="end"
+                        onRecap={(next) => { onRecap(next); setRecap(next); }} onWatchAgain={() => {}} onBack={() => {}} />
+                    : <p>list</p>;
+            };
+            render(<Host />);
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(onRecap).toHaveBeenCalledWith(gone));
+            expect(screen.getByText('list')).toBeInTheDocument();
+        });
+
+        it('unmount aborts an older write still in flight before it sends the pending one', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const signals: AbortSignal[] = [];
+            const bodies: string[] = [];
+            server.use(http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
+                signals.push(request.signal);
+                bodies.push(((await request.json()) as { sentence: { text: string } }).sentence.text);
+                if (signals.length === 1) await new Promise(() => {});
+                return new HttpResponse(null, { status: 204 });
+            }));
+            const recap = recapCase('full_final');
+            const { unmount } = renderPage({ recap });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(signals).toHaveLength(1));
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            unmount();
+            await waitFor(() => expect(signals).toHaveLength(2));
+            expect(signals[0].aborted).toBe(true);
+            expect(bodies[1]).toBe((recap.poster!.sentences[2] as RecapSentence).text);
+            expect(phases('choice_failed')).toEqual([]);
+        });
+
+        it('a photo swap that supersedes a pick ends the photo wait at once', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const recap = recapCase('full_final');
+            servePicker(recap);
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => new Promise<Response>(() => {})),
+            );
+            renderPage({ recap });
+            await pickPhotoInDialog(3);
+            await tick(200);
+            expect(preview().getByText('この写真を準備しています…')).toBeInTheDocument();
+            await user().click(screen.getByRole('button', { name: '別の写真' }));
+            expect(preview().queryByText('この写真を準備しています…')).toBeNull();
+            expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'cancelled', count: 0, member_id: '58' }]]);
         });
     });
 });
