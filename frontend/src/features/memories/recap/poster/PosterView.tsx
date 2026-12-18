@@ -14,6 +14,10 @@
  * or frosting failed), or is not a `data:image/` URL, or is the original's own URL, no photo is
  * drawn. The text never moves when blur toggles. The
  * root has no radius and no shadow: those are the preview wrapper's.
+ *
+ * Forced colours (Windows High Contrast) never restyle it: the poster is artwork, like an image,
+ * so the root sets `forced-color-adjust: none` and the preview shows exactly what Save writes
+ * (no system backplates under the text, the scrim kept). The preview wrapper keeps its own outline.
  */
 import React, { forwardRef } from 'react';
 import { useTranslation } from '../../../../i18n';
@@ -122,7 +126,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             data-mode={mode}
             data-side={side}
             data-blur={blur ? 'true' : 'false'}
-            className={cn('relative h-[560px] w-[448px] overflow-hidden', full ? 'bg-recap-black' : 'bg-memories-paper')}
+            className={cn('relative h-[560px] w-[448px] overflow-hidden [forced-color-adjust:none]', full ? 'bg-recap-black' : 'bg-memories-paper')}
         >
             {full ? (
                 <>

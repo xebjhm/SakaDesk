@@ -38,6 +38,14 @@ describe('PosterView', () => {
         expect(screen.getByTestId('poster-scrim').className).toContain('bg-recap-poster-scrim-left');
     });
 
+    it('is never restyled by forced colours: the poster is artwork, in both layouts', () => {
+        for (const layout of ['full', 'paper'] as const) {
+            const { unmount } = render(<PosterView {...props('face-left', layout)} />);
+            expect(screen.getByTestId('poster-view').className).toContain('[forced-color-adjust:none]');
+            unmount();
+        }
+    });
+
     it('sets horizontal rows below her with the bottom scrim when no side has room', () => {
         const p = props('face-wide');
         expect(p.fit.mode).toBe('horizontal');

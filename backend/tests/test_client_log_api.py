@@ -1080,6 +1080,15 @@ def test_recap_poster_events_are_allowlisted():
             "member_id": "58",
         },
         {"phase": "blur_failed", "member_id": "58"},
+        {"phase": "choice_failed", "error_code": "timeout", "member_id": "58"},
+        {
+            "phase": "save_failed",
+            "reason": "render_failed",
+            "error_code": "no_node",
+            "member_id": "58",
+        },
+        {"phase": "photo_wait", "outcome": "settled", "count": 1, "member_id": "58"},
+        {"phase": "photo_wait", "outcome": "gave_up", "count": 4, "member_id": "58"},
     ):
         r = client.post(
             "/api/client-log", json={"event": "recap_poster", "fields": fields}
@@ -1103,6 +1112,7 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "save_failed",
         "font_fallback",
         "blur_failed",
+        "photo_wait",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert "paper" in codes["recap_poster.reason"]

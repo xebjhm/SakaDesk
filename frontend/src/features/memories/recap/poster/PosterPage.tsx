@@ -1,7 +1,7 @@
 /**
  * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
- * the `lg` breakpoint (one scrolling column below it): the layout switch (Full-bleed / Paper, each
+ * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it): the layout switch (Full-bleed / Paper, each
  * with its caption), Another sentence / Another photo, a counter of where the shown sentence and
  * photo sit in the payload's lists ("your pick" outside them) with the placement note, the Blur and
  * Show my nickname switches, the Share version preset (blur on, nickname off), the line about her
@@ -32,7 +32,7 @@ import { useTranslation } from '../../../../i18n';
 import { Button, Pill, StatusBlock, Switch } from '../../../../design/primitives';
 import { groupScopeStyle } from '../../../../design/groupScope';
 import { serviceGroupId } from '../../../../config/serviceGroup';
-import { MemoriesFetchError, deleteRecapChoice, putRecapChoice } from '../../api';
+import { MemoriesFetchError, MemoriesTimeoutError, deleteRecapChoice, putRecapChoice } from '../../api';
 import { logRecapPoster } from '../../memoriesLog';
 import { fetchMemberRecap, type RecapPayload, type RecapPhoto, type RecapSentence } from '../api';
 import { POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
@@ -116,6 +116,21 @@ function writeChoice(service: string, year: number, memberPath: string, next: Dr
 
 const photoKey = (p: RecapPhoto) => `${p.member_path}\u0000${p.message_id}`;
 
+/** A failed write as a log code: `timeout`, the server's reason code or HTTP status, else `network`. */
+function writeErrorCode(e: unknown): string {
+    if (e instanceof MemoriesTimeoutError) return 'timeout';
+    if (e instanceof MemoriesFetchError) return e.code ?? String(e.httpStatus);
+    return 'network';
+}
+
+/** Whether `r` carries `d` as its stored choice: each part null ↔ not chosen, set ↔ chosen and the same. */
+function carries(r: RecapPayload, d: Draft): boolean {
+    const got = fromPayload(r);
+    const photoOk = d.photo === null ? got.photo === null : got.photo !== null && samePhoto(got.photo, d.photo);
+    const sentenceOk = d.sentence === null ? got.sentence === null : got.sentence !== null && sameSentence(got.sentence, d.sentence);
+    return photoOk && sentenceOk;
+}
+
 export const PosterPage: React.FC<PosterPageProps> = ({
     recap, service, memberPath, nickname, surface, onRecap, onWatchAgain, onBack, pickRef,
 }) => {
@@ -145,6 +160,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const timer = useRef<ReturnType<typeof setTimeout>>();
     const retryTimer = useRef<ReturnType<typeof setTimeout>>();
     const retries = useRef(0);
+    // The photo wait as the timers see it (state lags a render): its end is logged once.
+    const awaitingRef = useRef<Awaiting | null>(null);
     const writing = useRef<AbortController | null>(null);
     const refetching = useRef<AbortController | null>(null);
     // The choice waiting for its debounce: unmount still writes it.
@@ -211,23 +228,56 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         logRecapPoster('blur_failed', { member_id: live.current.memberId });
     }, [blur, frost.status, shownPhoto]);
 
-    /** Ask for the recap again and show it, unless a newer press (or unmount) owns the screen. */
-    async function refetch(mine: number) {
+    /** Start a photo wait, or end it (`outcome` logged once, with the retries it used). */
+    function beginWait(next: Awaiting) {
+        retries.current = 0;
+        awaitingRef.current = next;
+        setAwaiting(next);
+    }
+    function endWait(outcome?: 'settled' | 'gave_up') {
+        if (awaitingRef.current && outcome) {
+            logRecapPoster('photo_wait', { outcome, count: retries.current, member_id: live.current.memberId });
+        }
+        awaitingRef.current = null;
+        setAwaiting(null);
+    }
+
+    /**
+     * Ask for the recap again: the payload, `failed` (`pollJson` logged why), or `stale` when a
+     * newer press (or unmount) owns the screen and nothing may be shown.
+     */
+    async function fetchLatest(mine: number): Promise<RecapPayload | 'failed' | 'stale'> {
         refetching.current?.abort();
         const ctl = new AbortController();
         refetching.current = ctl;
-        const { service: svc, year, memberPath: path, onRecap: commitRecap } = live.current;
+        const { service: svc, year, memberPath: path } = live.current;
         const res = await fetchMemberRecap(svc, year, path, ctl.signal);
-        if (mine !== seq.current) return;
-        if (res.status === 'ok') {
-            commitRecap(res.data);
-            setOverride(null);
-            setDraft(fromPayload(res.data));
-        } else if (res.status !== 'aborted') {
-            // The choice is stored and the next open shows it; a picked photo stops waiting here
-            // (`pollJson` logged the failure).
-            setAwaiting(null);
-        }
+        if (mine !== seq.current || res.status === 'aborted') return 'stale';
+        return res.status === 'ok' ? res.data : 'failed';
+    }
+
+    /** Show the refetched payload: it is the only source of the choice. */
+    function adopt(next: RecapPayload) {
+        live.current.onRecap(next);
+        setOverride(null);
+        setDraft(fromPayload(next));
+    }
+
+    /** Ask for the recap again and show it, unless a newer press (or unmount) owns the screen. */
+    async function refetch(mine: number) {
+        const got = await fetchLatest(mine);
+        if (got === 'stale') return;
+        // A failed refetch: the choice is stored and the next open shows it; a picked photo stops waiting.
+        if (got === 'failed') endWait('gave_up');
+        else adopt(got);
+    }
+
+    /** A write that failed: the screen goes back to `to` and says so. */
+    function revert(to: RecapPayload) {
+        setError('choice');
+        setOverride(null);
+        endWait();
+        setDraft(fromPayload(to));
     }
 
     async function send(next: Draft, mine: number) {
@@ -239,12 +289,20 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             await writeChoice(svc, year, path, next, ctl.signal);
         } catch (e) {
             if (ctl.signal.aborted || mine !== seq.current) return;
-            const code = e instanceof MemoriesFetchError ? (e.code ?? String(e.httpStatus)) : 'network';
-            logRecapPoster('choice_failed', { error_code: code, member_id: live.current.memberId });
-            setError('choice');
-            setOverride(null);
-            setAwaiting(null);
-            setDraft(fromPayload(recapRef.current));
+            logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: live.current.memberId });
+            if (!(e instanceof MemoriesTimeoutError)) {
+                revert(recapRef.current);
+                return;
+            }
+            // A timed-out write may still have been stored (api.ts): the refetched payload decides.
+            const got = await fetchLatest(mine);
+            if (got === 'stale') return;
+            if (got === 'failed') revert(recapRef.current);
+            else if (carries(got, next)) adopt(got);
+            else {
+                live.current.onRecap(got);
+                revert(got);
+            }
             return;
         }
         // Unmounted or superseded: never refetch.
@@ -270,7 +328,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     useEffect(() => {
         if (!awaiting) return;
         const shown = slideSentence(recap).photo;
-        if (samePhoto(shown, awaiting.photo) && shown.face === null && recap.faces === 'partial' && retries.current < AWAIT_RETRIES) {
+        const carried = samePhoto(shown, awaiting.photo);
+        const analysing = carried && shown.face === null && recap.faces === 'partial';
+        if (analysing && retries.current < AWAIT_RETRIES) {
             retries.current += 1;
             const mine = seq.current;
             clearTimeout(retryTimer.current);
@@ -278,7 +338,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             return;
         }
         // Final, out of retries, or not the awaited photo any more (stale, or a newer press won).
-        setAwaiting(null);
+        endWait(!carried ? undefined : analysing ? 'gave_up' : 'settled');
     // Decided when a payload arrives, never when the pick itself sets `awaiting`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recap]);
@@ -293,7 +353,11 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         pendingRef.current = null;
         if (pending) {
             const { service: svc, year, memberPath: path } = live.current;
-            writeChoice(svc, year, path, pending, new AbortController().signal).catch(() => undefined);
+            // Fire and forget, but never silently: no state is touched after unmount, only the log.
+            const memberIdNow = live.current.memberId;
+            writeChoice(svc, year, path, pending, new AbortController().signal).catch((e: unknown) => {
+                logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: memberIdNow });
+            });
         }
     }, []);
 
@@ -315,12 +379,11 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         log('reset');
         commit({ photo: null, sentence: null }, {});
         setOverride(null);
-        setAwaiting(null);
+        endWait();
     };
     const pickPhoto = (photo: RecapPhoto) => {
         log('pick', { reason: 'photo' });
-        retries.current = 0;
-        setAwaiting({ photo, held: shownPhoto });
+        beginWait({ photo, held: shownPhoto });
         commit({ ...draft, photo }, {});
         // No override for a picked photo: it shows once the payload carries it as final.
         setOverride((o) => (o ? { sentence: o.sentence } : o));
@@ -356,10 +419,15 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
     async function save() {
+        // Save clears only its own lines: a standing choice failure stays until a press or Reset.
+        setError((e) => (e === 'choice' ? e : null));
         const node = exportRef.current;
-        if (!node) return;
+        if (!node) {
+            log('save_failed', { reason: 'render_failed', error_code: 'no_node' });
+            setError('render');
+            return;
+        }
         setSaving(true);
-        setError(null);
         try {
             // Never capture an empty box: the export copy's picture is decoded first.
             const img = node.querySelector('img');
@@ -437,9 +505,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     return (
         <section aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
             <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h2>
-            <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1 lg:flex-row">
+            <div className="flex flex-col gap-6 md:min-h-0 md:flex-1 md:flex-row">
                 {/* The preview column: its content box (the padding holds the photo's wait line) sets the scale. */}
-                <div ref={previewBox} className="relative flex shrink-0 items-start justify-center pb-8 lg:min-h-0 lg:flex-1">
+                <div ref={previewBox} className="relative flex shrink-0 items-start justify-center pb-8 md:min-h-0 md:flex-1">
                     <figure aria-label={t('recap.poster.previewLabel')} className="relative">
                         <div
                             data-testid="poster-preview"
@@ -512,14 +580,15 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     </div>
 
                     <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-3">
+                        {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
+                        <label className="flex items-center justify-between gap-3">
                             <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
                             <Switch aria-label={t('recap.poster.blur')} checked={blur} onCheckedChange={setBlur} />
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
+                        </label>
+                        <label className="flex items-center justify-between gap-3">
                             <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
                             <Switch aria-label={t('recap.poster.showNickname')} checked={showNick} onCheckedChange={setShowNick} />
-                        </div>
+                        </label>
                     </div>
 
                     <div className="flex flex-col items-start gap-1">
@@ -533,9 +602,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
                             {t('recap.poster.save')}
                         </Button>
-                        {/* Why Save is held, on screen too (DESIGN_SYSTEM: a blocked action names its wait beside it);
-                            hidden from assistive tech, which reads it as Save's description. */}
-                        {saveHeld && <p data-testid="poster-save-held" aria-hidden="true" className="text-small text-secondary">{saveHeld}</p>}
+                        {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
+                            announced when it happens: a polite live region, always mounted, empty while Save is free. */}
+                        <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeld ?? ''}</p>
                         {chosen && <Button variant="ghost" onClick={reset}>{t('recap.poster.reset')}</Button>}
                     </div>
 

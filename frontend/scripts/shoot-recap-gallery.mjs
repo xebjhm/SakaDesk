@@ -93,6 +93,11 @@ export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'];
 /** The keys --keys may press, and what Playwright calls each. */
 const KEYS = { Tab: 'Tab', 'Shift+Tab': 'Shift+Tab', Enter: 'Enter', Space: ' ', Escape: 'Escape' };
 
+/** The name suffix for the emulated media: `.rm` (reduced motion), then `.fc` (forced colours). */
+function emulated(opts) {
+    return `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+}
+
 /** Command-line options; throws on an unknown or malformed one. */
 export function parseArgs(argv) {
     const opts = {
@@ -191,7 +196,7 @@ export function playerName(opts) {
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const focus = opts.focus === null ? '' : `-focus-${opts.focus}`;
-    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const rm = emulated(opts);
     return `player-${opts.case ?? PLAYER_CASE}-${opts.slide}${focus}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
@@ -234,7 +239,7 @@ export function entryName(opts) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const rm = emulated(opts);
     return `entry-${opts.entry}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
@@ -260,7 +265,7 @@ export function posterName(opts, variant) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const rm = emulated(opts);
     return `poster-${opts.poster}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
@@ -274,7 +279,7 @@ export function posterPageName(opts) {
     const { width, height } = opts.viewport;
     const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
-    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const rm = emulated(opts);
     const keys = opts.keys.length === 0 ? '' : `-${opts.keys.join('').replace(/\+/g, '')}`;
     return `poster-page-${opts.posterPage}${keys}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
@@ -352,7 +357,7 @@ export function shotName(opts, recapCase, key) {
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const at = opts.at === null ? '' : `-at${opts.at}`;
     const call = opts.call === null ? '' : `-call-${opts.call}`;
-    const rm = `${opts.reducedMotion ? '.rm' : ''}${opts.forcedColors ? '.fc' : ''}`;
+    const rm = emulated(opts);
     return `${recapCase}-${key}${at}${call}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
