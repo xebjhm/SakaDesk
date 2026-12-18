@@ -589,6 +589,11 @@ describe('PosterPage', () => {
         expect(previewSrc()).toBe(FROST);
     });
 
+    it('the Share version button is described by its hint', () => {
+        renderPage();
+        expect(screen.getByRole('button', { name: '共有用' })).toHaveAccessibleDescription('写真をぼかし、ニックネームを隠します。公開で共有するときに');
+    });
+
     it('clicking a switch row\'s text toggles its switch', async () => {
         renderPage();
         await userEvent.click(screen.getByText('写真をぼかす'));
@@ -1178,11 +1183,15 @@ describe('PosterPage (R4 fix round)', () => {
             await userEvent.click(screen.getByRole('button', { name: '共有用' }));
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
             const reason = '画像を保存しています…';
-            for (const name of [SENTENCE, '別の写真', '自分で選ぶ…', '共有用', RESET]) {
+            for (const name of [SENTENCE, '別の写真', '自分で選ぶ…', RESET]) {
                 const button = screen.getByRole('button', { name });
                 expect(button, name).toHaveAttribute('aria-disabled', 'true');
                 expect(button, name).toHaveAccessibleDescription(reason);
             }
+            // Share version keeps its own hint in front of the reason.
+            const share = screen.getByRole('button', { name: '共有用' });
+            expect(share).toHaveAttribute('aria-disabled', 'true');
+            expect(share).toHaveAccessibleDescription(`写真をぼかし、ニックネームを隠します。公開で共有するときに ${reason}`);
             // A sighted mouse user sees the reason too: as a held Button's title.
             expect(screen.getByRole('button', { name: SENTENCE })).toHaveAttribute('title', reason);
             for (const name of ['全面', '余白']) {

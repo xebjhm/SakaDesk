@@ -75,6 +75,16 @@ describe('IconButton', () => {
         expect(onClick).not.toHaveBeenCalled();
     });
 
+    it('keeps a caller\'s description in front of the reason', () => {
+        render(
+            <>
+                <IconButton aria-label="Close" aria-describedby="hint" disabledReason="Saving the image" icon={<X />} />
+                <p id="hint">Closes the page</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveAccessibleDescription('Closes the page Saving the image');
+    });
+
     it('requires aria-label at the type level', () => {
         // @ts-expect-error aria-label is required
         const el = <IconButton icon={<X />} />;
@@ -181,6 +191,22 @@ describe('Button v2', () => {
         expect(onClick).not.toHaveBeenCalled();
         expect(b.className).toContain('aria-disabled:opacity-40');
         expect(b.className).not.toContain('grayscale');
+    });
+    it('keeps a caller\'s description, alone and in front of the reason', () => {
+        const { rerender } = render(
+            <>
+                <Button aria-describedby="hint">Share</Button>
+                <p id="hint">Blurs the photo</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Share' })).toHaveAccessibleDescription('Blurs the photo');
+        rerender(
+            <>
+                <Button aria-describedby="hint" disabledReason="Saving the image">Share</Button>
+                <p id="hint">Blurs the photo</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Share' })).toHaveAccessibleDescription('Blurs the photo Saving the image');
     });
     it('loading shows a spinner, sets aria-busy and swallows clicks', () => {
         const onClick = vi.fn();
