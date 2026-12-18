@@ -15,7 +15,7 @@ import { yearGrid, type DaySlot, type HeatLevel } from '../../slides/kit/yearGri
 import { PosterFoot } from '../PosterFoot';
 import { GROUP_MARK, groupMark, withMarks } from '../posterMarks';
 import { mapFootnote, mapPins } from '../posterStyles';
-import { MAP } from './styleGeometry';
+import { MAP, mapNoteTop, mapPinsTop } from './styleGeometry';
 
 export interface YearMapPosterProps {
     data: YearMapData;
@@ -53,7 +53,6 @@ export const YearMapPoster = forwardRef<HTMLDivElement, YearMapPosterProps>(({
     const pins = mapPins(data.pins);
     const grid = yearGrid(data, year, period, pins.map((p, i) => ({ date: p.date, number: i + 1 })));
     const note = mapFootnote(counts).map((c) => t(c.key, c.params)).join(t('recap.yearMap.pin.join'));
-    const gridBottom = MAP.GRID_Y + grid.rows.length * MAP.ROW;
     return (
         <div
             ref={ref}
@@ -70,10 +69,10 @@ export const YearMapPoster = forwardRef<HTMLDivElement, YearMapPosterProps>(({
             <div aria-hidden data-poster-block="grid" className="absolute left-[26px]" style={{ top: MAP.GRID_Y }}>
                 {grid.rows.map((row) => (
                     <div key={row.month} data-testid="poster-map-row" className="flex items-center" style={{ height: MAP.ROW }}>
-                        <span className="w-[24px] font-sans text-stage-11 leading-none text-secondary">{yearMapMonth(row.month, year, t)}</span>
-                        <div className="ml-0.5 flex gap-0.5">
+                        <span className="shrink-0 font-sans text-stage-11 leading-none text-secondary" style={{ width: MAP.LABEL_W }}>{yearMapMonth(row.month, year, t)}</span>
+                        <div className="flex" style={{ marginLeft: MAP.GAP, gap: MAP.GAP }}>
                             {row.days.map((day) => (
-                                <span key={day.date} data-testid="poster-map-cell" data-state={day.state} className={cn('relative h-[10px] w-[10px] rounded-xs', cellLook(day))}>
+                                <span key={day.date} data-testid="poster-map-cell" data-state={day.state} className={cn('relative shrink-0 rounded-xs', cellLook(day))} style={{ width: MAP.CELL, height: MAP.CELL }}>
                                     {day.star && <Star aria-hidden="true" strokeWidth={0} className="absolute -right-0.5 -top-0.5 h-[6px] w-[6px] fill-current text-semantic-star" />}
                                 </span>
                             ))}
@@ -82,12 +81,12 @@ export const YearMapPoster = forwardRef<HTMLDivElement, YearMapPosterProps>(({
                 ))}
             </div>
             {note !== '' && (
-                <p data-testid="poster-map-note" data-poster-block="note" className="absolute left-[26px] right-[26px] font-sans text-stage-12 text-secondary" style={{ top: gridBottom + MAP.NOTE_GAP }}>{note}</p>
+                <p data-testid="poster-map-note" data-poster-block="note" className="absolute left-[26px] right-[26px] font-sans text-stage-12 text-secondary" style={{ top: mapNoteTop(grid.rows.length) }}>{note}</p>
             )}
-            <ol data-poster-block="pins" className="absolute left-[26px] flex gap-3" style={{ top: MAP.PINS_Y }}>
+            <ol data-poster-block="pins" className="absolute left-[26px] flex" style={{ top: mapPinsTop(grid.rows.length), gap: MAP.PIN_GAP }}>
                 {pins.map((p) => (
                     <li key={p.date} data-testid="poster-map-pin" className="flex flex-col gap-0.5" style={{ width: MAP.PIN_W }}>
-                        <span className="font-display text-stage-13 font-semibold">{monthDay(p.date, t)}</span>
+                        <span className="font-display text-stage-14 font-semibold">{monthDay(p.date, t)}</span>
                         <span className="font-sans text-stage-13 text-secondary">{p.labels.map((l) => t(l.key, l.params)).join(t('recap.yearMap.pin.join'))}</span>
                     </li>
                 ))}

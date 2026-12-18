@@ -993,6 +993,11 @@ describe('recap strings', () => {
 });
 
 describe('year poster strings', () => {
+    it('English keeps the stars fact as "kept as a favorite"', () => {
+        expect(lookup(locales.en, 'recap.poster.fact.stars')).toBe('You kept {{count, number}} as a favorite');
+        expect(lookup(locales.en, 'recap.poster.fact.stars_other')).toBe('You kept {{count, number}} as favorites');
+    });
+
     it('the facts and the footnote take every number as a parameter, and ja never ranks or says 彼女', () => {
         const keys = ['fact.nickname', 'fact.voice', 'fact.oyasumi', 'fact.letters', 'fact.stars', 'fact.photos', 'fact.messages', 'mapMessages', 'mapPhotos'];
         for (const [code, data] of Object.entries(locales)) {
@@ -1053,6 +1058,7 @@ describe('year poster strings', () => {
     it.each(Object.entries(locales))('%s: the tagline is the one Japanese line, the foot takes its values as parameters', (code, data) => {
         // Amendment 1: the tagline is part of the artwork, Japanese in every locale.
         expect(lookup(data, 'recap.poster.tagline'), code).toBe('同じ坂道を歩いた一年');
+        expect(lookup(data, 'recap.poster.taglineTogether'), code).toBe('一緒に歩いた一年');
         expect(String(lookup(data, 'recap.poster.withNickname')).match(/\{\{nickname\}\}/g), code).toHaveLength(1);
         // One separator glyph per locale, carried by the strings (the foot adds none): en "·", the others "・".
         const sep = code === 'en' ? '·' : '・';
