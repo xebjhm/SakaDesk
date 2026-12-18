@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
 import { POSTER } from './poster/fitPoster';
 import {
-    ENTRY_STAGES, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -148,6 +148,16 @@ describe('shoot-recap-gallery', () => {
         expect(footTopProblem(POSTER.FOOT - 0.5)).toBeNull();
         expect(footTopProblem(POSTER.FOOT - 0.6)).toMatch(/above POSTER\.FOOT \(430\)/);
         expect(footTopProblem(Number.NaN)).toMatch(/not found/);
+    });
+
+    it('checks that drawn rows end at FOOT − PAD − GAP, allowing a pixel', () => {
+        expect(POSTER_ROWS_BOTTOM).toBe(POSTER.FOOT - POSTER.PAD - POSTER.GAP);
+        expect(rowsBottomProblem(POSTER_ROWS_BOTTOM)).toBeNull();
+        expect(rowsBottomProblem(POSTER_ROWS_BOTTOM - 1)).toBeNull();
+        expect(rowsBottomProblem(POSTER_ROWS_BOTTOM + 1)).toBeNull();
+        // A row that wrapped in the measurer only: the block sits a row (about 30 px) too high.
+        expect(rowsBottomProblem(POSTER_ROWS_BOTTOM - 29.75)).toMatch(/not measured as drawn/);
+        expect(rowsBottomProblem(Number.NaN)).toMatch(/not found/);
     });
 
     it('refuses an unknown language and the removed --out', () => {

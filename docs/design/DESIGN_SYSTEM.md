@@ -1296,7 +1296,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   never writes an inline `font-size`. The DOM measurer (`poster/useMeasure.ts`) sets the same
   variable to `measureAt` on its hidden `lang="ja"` node and writes the drawn markup itself
   (`posterTextHtml` in `poster/posterTextStyle.ts`: the same classes, the nickname's marked span,
-  the upright-digit spans), so the measured block is the drawn one; it scales the result.
+  the upright-digit spans), and scales the result to the size asked. Columns never wrap, so one
+  measurement serves every size; rows are measured in a box as many ems wide as the drawn one
+  (`(W − 2M) × measureAt / size`), so they break where the drawn rows break.
 - **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
   app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
   lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines

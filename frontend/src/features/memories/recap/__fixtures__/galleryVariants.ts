@@ -890,6 +890,10 @@ const POSTER_TEXTS = {
     default: '%%%がいてくれたから、今日もがんばれたよ',
     long: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ、ほんとうにありがとう',
     phrase: 'おやすみなさい',
+    /** Packs into two rows of 20 and 21 em at 17 px: wider than the 396 px box holds at 20 px (18.86 em). */
+    rows17: 'ねえ%%%、きょうはほんとうにありがとう、あしたもいっしょにわらおうね、またあおうね',
+    /** Packs into two rows of 20 and 23 em at 15 px. */
+    rows15: '%%%へ、ことしいちばんうれしかったのは、あの日のおてがみをよんだときでした、ありがとう',
 } as const;
 
 /** 53 weeks: quiet ones, a few empty, a busy spring and one clear maximum (week 31). */
@@ -925,7 +929,8 @@ const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w
 
 /**
  * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
- * is (left, right, centre, filling the picture, none, too wide for a side: rows), the text's length, her phrase, a photo of
+ * is (left, right, centre, filling the picture, none, too wide for a side: rows, long rows at 17 and
+ * 15 px), the text's length, her phrase, a photo of
  * unknown size, the blurred share version and the hidden nickname. A fresh copy on every call.
  */
 export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
@@ -936,6 +941,10 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'face-none': () => posterVariant(posterPhoto(5, 2000, 1000, null)),
     // Not in decisions §4: no side has room beside a face this wide, so the rows go below her.
     'face-wide': () => posterVariant(posterPhoto(12, 1000, 1250, { x: 0.2, y: 0.05, w: 0.6, h: 0.35 })),
+    // Long rows below a wide face, low enough that 19 px covers her and 17 px (then 15 px) clears
+    // her: rows longer than the measuring box holds at 20 px, measured as they are drawn.
+    'rows-17': () => posterVariant(posterPhoto(13, 1000, 1250, { x: 0.2, y: 0.3, w: 0.6, h: 0.2 }), { text: POSTER_TEXTS.rows17 }),
+    'rows-15': () => posterVariant(posterPhoto(14, 1000, 1250, { x: 0.2, y: 0.36, w: 0.6, h: 0.2 }), { text: POSTER_TEXTS.rows15 }),
     'text-long': () => posterVariant(faceLeft(6), { text: POSTER_TEXTS.long }),
     'text-short': () => posterVariant(faceLeft(7), { text: POSTER_TEXTS.short }),
     phrase: () => posterVariant(faceLeft(8), { text: POSTER_TEXTS.phrase, date: null, phraseCount: 128 }),

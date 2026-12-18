@@ -14,6 +14,8 @@ import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v7';
+import { POSTER, estimateMeasure } from '../poster/fitPoster';
+import { posterFits, posterNickname } from '../poster/posterFits';
 
 /** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
 const slideOfName = (name: string): RecapSlideKey | undefined =>
@@ -516,16 +518,26 @@ describe('gallery variants', () => {
     });
 });
 
-/** The poster variants decisions §4 names, and `face-wide` (the rows below her). */
+/** The poster variants decisions §4 names, `face-wide` (the rows below her) and the long rows at 17 and 15 px. */
 const POSTER_NAMES = [
     'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
-    'nickname-hidden', 'face-wide',
+    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15',
 ];
 /** The keys of a served photo (`RecapPhoto`, as `contract.test.ts` checks it). */
 const PHOTO_KEYS = ['message_id', 'member_path', 'media_url', 'date', 'w', 'h', 'face', 'is_her', 'favorited'];
 
 describe('poster variants', () => {
-    it('names every variant decisions §4 lists, the rows case, and no other', () => {
+    it.each([['rows-17', 17], ['rows-15', 15]] as const)('%s draws rows longer than the 20 px measuring width at %i px, ending at FOOT − PAD − GAP', (name, size) => {
+        const v = POSTER_VARIANTS[name]();
+        const { fit } = posterFits(v, estimateMeasure(posterNickname(v)));
+        expect(fit).toMatchObject({ mode: 'horizontal', size, coversFace: false });
+        // At least one row is wider than the 396 px box holds at 20 px: measured there, it would wrap.
+        const room20 = (POSTER.W - 2 * POSTER.M) / (20 * POSTER.ROW_ADVANCE);
+        expect(Math.max(...fit.lines.map((l) => dlen(l, posterNickname(v))))).toBeGreaterThan(room20);
+        expect(fit.text.y + fit.text.h).toBeCloseTo(POSTER.FOOT - POSTER.PAD - POSTER.GAP, 6);
+    });
+
+    it('names every variant decisions §4 lists, the rows cases, and no other', () => {
         expect(Object.keys(POSTER_VARIANTS).sort()).toEqual([...POSTER_NAMES].sort());
     });
 
