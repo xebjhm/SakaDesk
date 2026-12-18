@@ -55,6 +55,7 @@ from backend.services.memories.recap import (
     build_picker_lists,
     recap_years,
 )
+from backend.services.memories.recap_personal import build_personal_poster
 from backend.services.memories.recap_slides_base import sentence_json
 from backend.services.service_utils import get_service_enum
 
@@ -172,6 +173,17 @@ async def recap_members(service: str, year: int) -> dict:
     service_data_dir = _service_dir(service)
     _check_year(year, now)
     return await build_members_overview(service, service_data_dir, year, now=now)
+
+
+@router.get("/{service}/recap/{year}/personal")
+async def recap_personal(service: str, year: int) -> dict:
+    """The personal year poster (``recap_personal.build_personal_poster``):
+    ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
+    ``footer``."""
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    return await build_personal_poster(service, service_data_dir, year, now=now)
 
 
 @router.get("/{service}/recap/{year}")

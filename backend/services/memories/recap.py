@@ -98,7 +98,7 @@ poster choice changes the choice token; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
-thirteen rule modules' sources. ``letters.json`` and ``transcriptions.json``
+fourteen rule modules' sources. ``letters.json`` and ``transcriptions.json``
 are not read by recap 2.0 and are not part of the hash. The in-process scan
 caches fold the same two versions.
 
@@ -190,9 +190,9 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 logger = structlog.get_logger(__name__)
 
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
-# Bump when a rule module changes (any of the thirteen recap modules; the
+# Bump when a rule module changes (any of the fourteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 32
+RULES_VERSION = 33
 
 TIER_FULL = 150
 TIER_STANDARD = 30

@@ -11,8 +11,9 @@ The rules run in four steps:
 - ``collect_events`` turns the inputs into events (§4.2).
 - ``merge_events`` joins the events of one kind, key, number and day (§4.3
   step 1). The entry keeps one, two, or three-or-more member ids, which the
-  frontend's line names as her, both, or "with n people". A merged anniversary whose members share one known
-  start date carries the note ``counted_from``.
+  frontend's line names as her, both, or "with n people". A merged
+  anniversary whose members share one known start date carries the note
+  ``counted_from``.
 - ``pick_events`` puts ``first_of_year`` first, then takes by weight while
   the caps hold (§4.3 step 2). Ties go to the earlier date, then the lower
   member id. The caps are nine entries in all, two per calendar month, three
@@ -22,8 +23,16 @@ The rules run in four steps:
 - ``build_personal`` makes the route's payload (§5). Fewer than four
   entries are not offered (§4.3 step 4).
 
-These functions are pure: no I/O and no clock. They take the inputs already
-gathered and return the payload.
+These functions are pure: no I/O and no clock. ``build_personal_poster`` is
+the loader. It takes the year's people from the members overview, evaluates
+each person's cards as of ``now``, and reads the fan's letters (their
+lengths, never their text). It builds in a worker thread and caches the
+payload in the recap's in-process scan cache. The cache key is the
+overview's, plus the oshi set, ``cards.CARDS_VERSION`` and a stat of every
+room's ``letters.json``. Each call logs one ``recap.personal`` line with the
+outcome (``hit``, ``miss`` or ``uncacheable``), year, people, entries,
+offered and elapsed_ms. This is a rule module: ``recap.RULES_VERSION``
+covers its source.
 
 Input invariants, which the loader guarantees and these functions do not
 check: every datetime is aware (a naive one would be read in the machine's
@@ -33,15 +42,31 @@ each member once (a duplicate would double the people count).
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import sys
+import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
+import structlog
+
+from backend.services.archive_urls import parse_iso
+from backend.services.letters_local import read_local_letters
+from backend.services.memories import binder, recap
+from backend.services.memories import cards as cards_mod
+from backend.services.memories import facts as mf
+from backend.services.memories import index as mi
+from backend.services.memories import oshi as oshi_mod
 from backend.services.memories.cards import Card
+from backend.services.memories.recap_slides_base import own_chars
 from backend.services.memories.selection import JST
+
+logger = structlog.get_logger(__name__)
 
 CAP_TOTAL = 9
 CAP_MONTH = 2
@@ -364,3 +389,161 @@ def build_personal(inp: PersonalInputs) -> dict[str, Any]:
             "oyasumi": inp.oyasumi,
         },
     }
+
+
+# --- the loader ---------------------------------------------------------------------
+
+
+def _letters_token(
+    service_data_dir: Path, summaries: Sequence[mi.MemberSummary]
+) -> str:
+    """A stat of every room's ``letters.json``: a new letter changes no index hash."""
+    return ";".join(
+        f"{room}={recap._stat(service_data_dir / room / 'letters.json')}"
+        for s in summaries
+        for room in s.member_dirs
+    )
+
+
+def _fan_letters(
+    service: str, service_data_dir: Path, summary: mi.MemberSummary, member_id: str
+) -> tuple[list[tuple[str, int, date]], list[FanLetter]]:
+    """The fan's letters to her: the cards' rows and the poster's lengths.
+
+    The rows are ``(room, letter_id, JST date)`` sorted by ``(created, room,
+    id)``, as :func:`people.letters_of` gives them. An ``invalid`` file gives
+    nothing for that room and the same ``memories_skip`` line. A letter whose
+    ``created_at`` is not an aware ISO-8601 time is left out
+    (:func:`archive_urls.parse_iso`), so every ``FanLetter.created`` is aware.
+    """
+    rows: list[tuple[datetime, str, int, int]] = []
+    invalid = 0
+    for room in summary.member_dirs:
+        outcome, letters, _, _ = read_local_letters(
+            service_data_dir.parent, service_data_dir / room, service, room.split("/")
+        )
+        if outcome == "invalid":
+            invalid += 1
+        for letter in letters:
+            created = parse_iso(letter.created_at)
+            if created is not None:
+                rows.append((created, room, letter.id, own_chars(letter.text)))
+    if invalid:
+        logger.warning(
+            "memories_skip",
+            view="letters",
+            reason="invalid",
+            count=invalid,
+            member_id=member_id,
+        )
+    rows.sort()
+    dated = [
+        (room, lid, created.astimezone(JST).date()) for created, room, lid, _ in rows
+    ]
+    fan = [FanLetter(member_id, created, chars) for created, _, _, chars in rows]
+    return dated, fan
+
+
+def _ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+async def build_personal_poster(
+    service: str, service_data_dir: Path, year: int, *, now: datetime
+) -> dict[str, Any]:
+    """The personal year poster of ``year`` (spec §5), cached in process.
+
+    ``people`` are the members of :func:`recap.build_members_overview`: every
+    member with at least one own message in the year. Each person's cards
+    are evaluated as of ``now`` with the binder's start date. Avatar changes
+    and keyword hits play no part here. One ``recap.personal`` line per
+    call: outcome, year, counts and milliseconds.
+
+    The rules' input invariants hold here: letter times come from
+    :func:`archive_urls.parse_iso` (aware or dropped), the opening's first
+    message time comes from the same parser, and each member id enters
+    ``members`` once (a repeated id in the overview is skipped).
+    """
+    started = time.perf_counter()
+    summaries = await mi.list_members(service_data_dir)
+    oshi = await oshi_mod.oshi_names(service)
+    token = await asyncio.to_thread(_letters_token, service_data_dir, summaries)
+    key = await recap._scan_key(
+        "personal",
+        service_data_dir,
+        summaries,
+        now,
+        year,
+        sorted(oshi),
+        cards_mod.CARDS_VERSION,
+        token,
+    )
+    hit = recap._scan_get(key)
+    if hit is not None:
+        logger.info(
+            "recap.personal",
+            outcome="hit",
+            year=year,
+            people=hit["people"],
+            entries=len(hit["entries"]),
+            offered=hit["offered"],
+            elapsed_ms=_ms(started),
+        )
+        return copy.deepcopy(hit)
+    overview = await recap.build_members_overview(
+        service, service_data_dir, year, now=now
+    )
+    by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}
+    today = now.astimezone(JST).date()
+    members: list[Member] = []
+    cards: dict[str, list[Card]] = {}
+    starts: dict[str, date | None] = {}
+    letters: list[FanLetter] = []
+    for row in overview["members"]:
+        mid = row["member_id"]
+        summary = by_id.get(mid)
+        if summary is None or mid in cards:
+            continue
+        members.append(Member(mid, row["name"], bool(row["oshi"])))
+        dated, fan = await asyncio.to_thread(
+            _fan_letters, service, service_data_dir, summary, mid
+        )
+        start = binder.subscription_start(summary)
+        inputs = cards_mod.CardInputs(
+            facts=await mf.get_person_facts(service_data_dir, summary),
+            today=today,
+            subscription_start=start,
+            birthday=summary.birthday,
+            graduated=summary.graduated,
+            letters=dated,
+            avatar_changes=(),
+        )
+        cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
+        starts[mid] = start
+        letters.extend(fan)
+    first = overview["opening"]["first_message"]
+    first_ts = parse_iso(first["ts"]) if first else None
+    personal_inputs = PersonalInputs(
+        year=year,
+        phase=overview["phase"],
+        members=members,
+        cards=cards,
+        starts=starts,
+        letters=letters,
+        first_message=FirstMessage(first["member_id"], first_ts)
+        if first and first_ts
+        else None,
+        oyasumi=overview["opening"]["oyasumi_total"] or 0,
+    )
+    payload = await asyncio.to_thread(build_personal, personal_inputs)
+    recap._scan_put(key, copy.deepcopy(payload))
+    logger.info(
+        "recap.personal",
+        outcome="miss" if key else "uncacheable",
+        year=year,
+        people=payload["people"],
+        entries=len(payload["entries"]),
+        offered=payload["offered"],
+        elapsed_ms=_ms(started),
+    )
+    return payload

@@ -2,12 +2,33 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
+import time_machine
+from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
+from backend.main import app
+from backend.services import app_state
+from backend.services.memories import cards as cards_mod
+from backend.services.memories import index as mi
+from backend.services.memories import oshi as oshi_mod
+from backend.services.memories import recap
 from backend.services.memories import recap_personal as rp
+from backend.tests.test_memories_recap import (
+    FINAL,
+    PARTIAL,
+    SERVICE,
+    SVC_NAME,
+    m,
+    write_room,
+    write_subs,
+)
+from backend.tests.test_memories_recap import HIKARI as HIKARI_ROOM
+from backend.tests.test_memories_recap import SHIZUKU as SHIZUKU_ROOM
 from backend.services.memories.cards import Card, CardYear, MessageKey
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -672,3 +693,289 @@ def test_a_merged_anniversary_whose_starts_are_all_unknown_has_no_note():
         starts={"58": None},
     )
     assert rp.merge_events(rp.collect_events(pair), pair)[0].note is None
+
+
+# --- the loader and the route (Task 2) -------------------------------------------------
+
+LONG_LETTER = "ゆき" * 105  # 210 own characters, invented
+HIKARI_ROWS = [
+    m(1, "2025-11-02 21:00", "こんばんは"),
+    m(2, "2026-01-01 00:30", "あけましておめでとう"),
+    m(3, "2026-08-01 21:00", "おやすみ"),
+]
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """Two people in 2026: ひかり (since 2024-07-24) and しずく (since 2026-03-01)."""
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / "out" / SVC_NAME
+    svc.mkdir(parents=True)
+    write_room(
+        svc,
+        HIKARI_ROOM,
+        HIKARI_ROWS,
+        letters=[{"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"}],
+    )
+    write_room(
+        svc,
+        SHIZUKU_ROOM,
+        [
+            m(11, "2026-03-02 20:00", "はじめまして"),
+            m(12, "2026-07-01 20:00", "またね"),
+        ],
+    )
+    write_subs(svc, {"34": "2024-07-24", "40": "2026-03-01"})
+    return svc
+
+
+async def personal(svc, when):
+    with time_machine.travel(when, tick=False):
+        return await rp.build_personal_poster(
+            SERVICE, svc, 2026, now=datetime.now(timezone.utc)
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_loader_builds_the_year_from_the_archive(two):
+    payload = await personal(two, FINAL)
+    d100 = cards_mod.subscription_day_date(date(2026, 3, 1), 100).isoformat()
+    y2 = cards_mod.anniversary_date(date(2024, 7, 24), 2).isoformat()
+    got = [
+        (e["date"], e["key"], [x["member_id"] for x in e["members"]])
+        for e in payload["entries"]
+    ]
+    assert sorted(got) == sorted(
+        [
+            ("2026-01-01", "first_of_year.newyear", ["58"]),
+            ("2026-03-02", "began", ["64"]),
+            ("2026-05-05", "letter_first", ["58"]),
+            ("2026-05-05", "letter_longest", ["58"]),
+            (d100, "anniv.days", ["64"]),
+            (y2, "anniv.years", ["58"]),
+        ]
+    )
+    assert [e["date"] for e in payload["entries"]] == sorted(
+        e["date"] for e in payload["entries"]
+    )
+    assert payload["people"] == 2 and payload["offered"] is True
+    assert payload["footer"]["letters"] == 1
+    assert payload["phase"] == "final"
+
+
+@pytest.mark.asyncio
+async def test_a_partial_year_holds_only_what_has_happened(two):
+    # しずく's first anniversary falls on 2026-12-20: after PARTIAL (12-10), before FINAL (2027-01-02).
+    write_subs(two, {"34": "2024-07-24", "40": "2025-12-20"})
+    later = (
+        cards_mod.anniversary_date(date(2025, 12, 20), 1).isoformat(),
+        "anniv.years",
+    )
+    partial = await personal(two, PARTIAL)
+    final = await personal(two, FINAL)
+    assert partial["phase"] == "partial"
+    assert all(e["date"] <= "2026-12-10" for e in partial["entries"])
+    assert later not in {(e["date"], e["key"]) for e in partial["entries"]}
+    assert later in {(e["date"], e["key"]) for e in final["entries"]}
+
+
+@pytest.mark.asyncio
+async def test_the_payload_carries_no_message_or_letter_text(two):
+    write_room(
+        two,
+        HIKARI_ROOM,
+        [*HIKARI_ROWS, m(4, "2026-09-01 21:00", "%%%ひみつ%%%")],
+        letters=[
+            {"id": 7, "text": LONG_LETTER + "%%%", "created_at": "2026-05-05T13:00:00Z"}
+        ],
+    )
+    blob = repr(await personal(two, FINAL))
+    assert "空野 ひかり" in blob
+    assert "%%%" not in blob and "ひみつ" not in blob and "ゆき" not in blob
+
+
+@pytest.mark.asyncio
+async def test_the_loader_caches_and_logs_counts_only(two):
+    with capture_logs() as logs:
+        first = await personal(two, FINAL)
+        again = await personal(two, FINAL)
+    lines = [e for e in logs if e["event"] == "recap.personal"]
+    assert [e["outcome"] for e in lines] == ["miss", "hit"]
+    assert again == first
+    for line in lines:
+        assert set(line) <= {
+            "event",
+            "log_level",
+            "outcome",
+            "year",
+            "people",
+            "entries",
+            "offered",
+            "elapsed_ms",
+        }
+        assert line["people"] == 2 and line["entries"] == len(first["entries"])
+
+
+@pytest.mark.asyncio
+async def test_a_new_letter_misses_the_cache(two):
+    await personal(two, FINAL)
+    write_room(
+        two,
+        HIKARI_ROOM,
+        HIKARI_ROWS,
+        letters=[
+            {"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"},
+            {"id": 8, "text": "ありがとう", "created_at": "2026-06-06T13:00:00Z"},
+        ],
+    )
+    with capture_logs() as logs:
+        payload = await personal(two, FINAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.personal"] == ["miss"]
+    assert payload["footer"]["letters"] == 2
+
+
+@pytest.mark.asyncio
+async def test_the_cached_payload_is_a_copy(two):
+    first = await personal(two, FINAL)
+    first["entries"].clear()
+    assert (await personal(two, FINAL))["entries"]
+
+
+def test_the_route_serves_the_payload_and_checks_the_year(two):
+    client = TestClient(app)
+    with patch("backend.api.memories.get_output_dir", return_value=two.parent):
+        with time_machine.travel(FINAL, tick=False):
+            ok = client.get(f"/api/memories/{SERVICE}/recap/2026/personal")
+            low = client.get(f"/api/memories/{SERVICE}/recap/2019/personal")
+            bad = client.get("/api/memories/nowhere/recap/2026/personal")
+    assert ok.status_code == 200 and ok.json()["offered"] is True
+    assert low.status_code == 400 and bad.status_code == 400
+
+
+def test_the_route_accepts_any_spelling_of_the_service(two):
+    client = TestClient(app)
+    with patch("backend.api.memories.get_output_dir", return_value=two.parent):
+        with time_machine.travel(FINAL, tick=False):
+            upper = client.get(f"/api/memories/{SERVICE.upper()}/recap/2026/personal")
+    assert upper.status_code == 200
+
+
+# --- the loader's guarantees: aware datetimes, each member once -----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_letter_without_an_aware_time_is_left_out(two):
+    write_room(
+        two,
+        HIKARI_ROOM,
+        HIKARI_ROWS,
+        letters=[
+            {"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"},
+            {"id": 8, "text": LONG_LETTER, "created_at": "2026-06-06T13:00:00"},
+            {"id": 9, "text": LONG_LETTER, "created_at": "not a time"},
+        ],
+    )
+    payload = await personal(two, FINAL)
+    assert payload["footer"]["letters"] == 1
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_letters_file_gives_nothing_and_one_skip_line(two):
+    (two / "messages" / HIKARI_ROOM[0] / HIKARI_ROOM[1] / "letters.json").write_text(
+        "{", encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        payload = await personal(two, FINAL)
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["view"], e["reason"], e["count"]) for e in skips] == [
+        ("letters", "invalid", 1)
+    ]
+    assert payload["footer"]["letters"] == 0
+
+
+def _overview_with(rows):
+    base = {"year": 2026, "phase": "final", "members": rows}
+    return {
+        **base,
+        "opening": {"star_order": [], "first_message": None, "oyasumi_total": None},
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_member_the_index_does_not_know_or_a_repeated_one_is_skipped(
+    two, monkeypatch
+):
+    def row(mid, name):
+        return {
+            "member_path": "x",
+            "member_id": mid,
+            "name": name,
+            "tier": "full",
+            "oshi": False,
+            "title_key": None,
+        }
+
+    async def fake(service, sdir, year, *, now):
+        return _overview_with(
+            [
+                row("58", "空野 ひかり"),
+                row("58", "空野 ひかり"),
+                row("999", "雲井 つばさ"),
+            ]
+        )
+
+    monkeypatch.setattr(recap, "build_members_overview", fake)
+    payload = await personal(two, FINAL)
+    assert payload["people"] == 1
+    assert payload["single"] == {"member_id": "58", "name": "空野 ひかり"}
+
+
+@pytest.mark.asyncio
+async def test_the_first_message_of_the_opening_reaches_the_rules(two):
+    payload = await personal(two, FINAL)
+    first = [e for e in payload["entries"] if e["kind"] == "first_of_year"]
+    assert [(e["key"], e["date"]) for e in first] == [
+        ("first_of_year.newyear", "2026-01-01")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_room_without_an_index_is_served_but_not_cached(two, monkeypatch):
+    async def no_key(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(recap, "_scan_key", no_key)
+    with capture_logs() as logs:
+        await personal(two, FINAL)
+        await personal(two, FINAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.personal"]
+    assert outcomes == ["uncacheable", "uncacheable"]
+
+
+@pytest.mark.asyncio
+async def test_the_loader_drops_a_letter_the_reader_let_through_without_an_aware_time(
+    two, monkeypatch
+):
+    # The reader already skips these; the loader still never hands the rules a naive time.
+    real = rp.read_local_letters
+
+    def lax(*args, **kwargs):
+        outcome, letters, a, b = real(*args, **kwargs)
+        naive = [
+            lt.model_copy(
+                update={"created_at": "2026-06-06T13:00:00", "id": lt.id + 100}
+            )
+            for lt in letters
+        ]
+        return outcome, [*letters, *naive], a, b
+
+    monkeypatch.setattr(rp, "read_local_letters", lax)
+    payload = await personal(two, FINAL)
+    assert payload["footer"]["letters"] == 1
