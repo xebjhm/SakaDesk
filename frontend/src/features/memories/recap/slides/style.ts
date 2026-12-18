@@ -1,11 +1,5 @@
-/** Type classes and the reveal motion of the recap slides (see `common.tsx` for the voices). */
+/** The reveal motion of the recap slides (see `common.tsx` for the voices). */
 import type React from 'react';
-
-/**
- * A slide's title (app copy): serif display (`font-display`, the UI language's Noto Serif), the
- * heading size, semibold. Never marked `lang="ja"`: it is the app speaking, not her.
- */
-export const TITLE_CLASS = 'font-display text-heading font-semibold';
 
 /** `animate-reveal` with an optional stagger, or nothing with reduced motion. */
 function reveal(reducedMotion: boolean, delayMs = 0): { className: string; style?: React.CSSProperties } {

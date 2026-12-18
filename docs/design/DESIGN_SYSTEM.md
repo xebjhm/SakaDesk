@@ -388,7 +388,7 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   her words (`HerText` / `HerVertical` in `kit/HerText.tsx`: the reading serif, always
   `lang="ja"`) and the app's narration (`Eyebrow` and `Stamp` in the sans, `SlideSub` in the
   display serif at 18 in `text-secondary`, all in the UI language and never marked Japanese, so
-  none reads as her words). The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) keeps the older roles of `recap/slides/common.tsx` (`Headline`: `font-display text-heading font-semibold`; `Narration` in `features/memories/shared/typeRoles.tsx`: `font-sans text-small`) and plays through the same story player: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
+  none reads as her words). The multi-member opening (`OpeningSlides.tsx`) uses the same frame and ladder: the `warm` ground, a centred 960 × 616 column, `SlideTitle` 46 and `SlideSub`; star captions are sized in container units capped at 16 stage px. It plays through the same story player (`recap/Opening.tsx`): member names as `lang="ja"` (sans under a star, serif 22 over a title), role titles as neutral `bg-expressive-soft` sans 16 chips (up to four in one column, more in two, an odd last one centred); the stars are drawn at most 56 stage px, and when one star carries the first-message label every star keeps that line, so a row's stars stay level; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 9rem a row and 10rem a column, so a few stars stay compact), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
   only; post bodies stay in the sans.
 - **Per UI language** (`design/fonts.ts`, `fontStacks`): the UI language picks
   the glyph set. Every face is self-hosted from the `@fontsource-variable/*`
@@ -1414,10 +1414,14 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   `&recap=<case>` draws that case's registered slides in play order, each labelled, photos drawn
   as generated pictures (a photo served with an empty URL keeps it, so a variant can show a failed
   load); `&recap=<case>&slide=<key>` shows one alone on the bare layer,
-  `&stage=fit` through `RecapStage` filling the window. `npm run shoot:recap`
+  `&stage=fit` through `RecapStage` filling the window.
+  `?view=design&recapOpening=<key>[&roster=<n>][&stage=fit]` draws one slide of the multi-member
+  opening still (`o1_stars`, `o2_titles`), on the fixture's overview or a generated roster of
+  `n` members (`recap/__fixtures__/openingRoster.ts`, 2 to 200). `npm run shoot:recap`
   (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
   `frontend/.recap-shots/` (`--lang`, zh-TW by default; `--reduced-motion` shoots with reduced
-  motion emulated, so a looping ambience gives the same picture every time). Named variants
+  motion emulated, so a looping ambience gives the same picture every time; `--opening <key>
+  [--roster <n>]` shoots an opening slide). Named variants
   (`recap/__fixtures__/galleryVariants.ts`, `v-…`) follow the fixture cases in the index: one per
   thin or boundary state a slide's reference section names, synthetic text only.
 

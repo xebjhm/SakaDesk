@@ -5,8 +5,8 @@ import { DEFAULT_SLIDE_MS, slideDurationMs } from './slideRegistry';
 import { Opening } from './Opening';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
 import { overviewFixture } from './__fixtures__/v7';
-import { STAR_LABEL_SHARE, STAR_LINE_HEIGHT, STAR_SHARE, starGrid } from './openingMembers';
-import type { RecapOverview } from './api';
+import { STAR_LABEL_MAX_PX, STAR_LABEL_SHARE, STAR_LINE_HEIGHT, STAR_MAX_PX, STAR_SHARE, TITLE_ROWS_ONE_COLUMN, starGrid } from './openingMembers';
+import type { RecapOverview, RecapTitleKey } from './api';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
@@ -74,6 +74,8 @@ describe('Opening', () => {
         expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         // The first message of the year is a label on her star, not a rank.
         expect(stars[2]).toHaveTextContent('今年最初の一通');
+        // Every star keeps that label's line, so the stars of a row stay on one line.
+        expect(new Set(stars.map((s) => s.children.length))).toEqual(new Set([3]));
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'show', count: 4 }]);
     });
 
@@ -97,6 +99,9 @@ describe('Opening', () => {
         expect(grid).toHaveClass('recap-star-grid');
         expect(grid.style.getPropertyValue('--star-rows')).toBe(String(rows));
         expect(grid.style.getPropertyValue('--star-size')).toContain(`${(STAR_SHARE * 100) / rows}cqh`);
+        expect(grid.style.getPropertyValue('--star-size')).toContain(`${STAR_MAX_PX}px`);
+        expect(grid.style.getPropertyValue('--star-label')).toContain(`${STAR_LABEL_MAX_PX}px`);
+        expect({ cols, rows }).toEqual({ cols: 10, rows: 6 });
         for (const star of stars) {
             expect(star.querySelector('svg')).toHaveClass('recap-star-size');
         }
@@ -119,16 +124,51 @@ describe('Opening', () => {
         expect(screen.getByTestId('slide-o2_titles').textContent).not.toMatch(/\d/);
     });
 
-    it('the slide title is serif display and the narration the smaller sans', () => {
+    it('a short-tier member with a title gets no chip', () => {
+        const overview = multi();
+        overview.members[3] = { ...overview.members[3], tier: 'short', title_key: 'recap.titles.night' };
+        render(<Opening overview={overview} serviceId="hinatazaka46" onDone={() => {}} />);
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(screen.getAllByTestId('opening-title')).toHaveLength(2);
+        expect(screen.getByTestId('slide-o2_titles')).not.toHaveTextContent('雲井 つばさ');
+    });
+
+    it('lists up to four titles in one column and more in two', () => {
+        const keys = ['morning', 'nickname', 'longest', 'voice', 'night', 'photos', 'first'].map((k) => `recap.titles.${k}` as RecapTitleKey);
+        const roster = (titled: number): RecapOverview => {
+            const members = Array.from({ length: 8 }, (_, i) => ({
+                member_path: P(String(100 + i), String(200 + i), `メンバー${i}`), member_id: String(200 + i),
+                name: `メンバー${i}`, tier: 'full' as const, oshi: false, title_key: i < titled ? keys[i] : null,
+            }));
+            return multi({ members, opening: { star_order: members.map((m) => m.member_id), first_message: null, oyasumi_total: null } });
+        };
+        const few = render(<Opening overview={roster(TITLE_ROWS_ONE_COLUMN)} serviceId="hinatazaka46" onDone={() => {}} />);
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(screen.getByTestId('opening-titles')).toHaveAttribute('data-columns', '1');
+        few.unmount();
+        render(<Opening overview={roster(7)} serviceId="hinatazaka46" onDone={() => {}} />);
+        fireEvent.keyDown(window, { key: 'ArrowRight' });
+        expect(screen.getAllByTestId('opening-title')).toHaveLength(7);
+        expect(screen.getByTestId('opening-titles')).toHaveAttribute('data-columns', '2');
+        expect(screen.getByTestId('opening-titles')).toHaveClass('grid-cols-2');
+    });
+
+    it('both slides sit on the warm stage ground in the stage\'s type: a 46 title and an 18 sub, both serif', () => {
         render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         for (const key of ['o1_stars', 'o2_titles']) {
             const slide = screen.getByTestId(`slide-${key}`);
+            const frame = slide.querySelector('[data-testid="slide-frame"]')!;
+            expect(frame).toHaveAttribute('data-variant', 'warm');
+            expect(frame).toHaveAttribute('data-slide-key', key);
             const title = slide.querySelector('[data-voice="title"]')!;
+            expect(title.tagName).toBe('H2');
             expect(title.className).toMatch(/\bfont-display\b/);
+            expect(title.className).toMatch(/\btext-stage-46\b/);
             expect(title.hasAttribute('lang')).toBe(false);
             const narration = slide.querySelector('[data-voice="narration"]')!;
-            expect(narration.className).toMatch(/\bfont-sans\b/);
-            expect(narration.className).toMatch(/\btext-small\b/);
+            expect(narration.className).toMatch(/\bfont-display\b/);
+            expect(narration.className).toMatch(/\btext-stage-18\b/);
+            expect(slide.querySelector('.text-heading, .text-small, .text-body')).toBeNull();
             if (key === 'o1_stars') fireEvent.keyDown(window, { key: 'ArrowRight' });
         }
     });
@@ -201,14 +241,18 @@ describe('Opening', () => {
 });
 
 describe('starGrid', () => {
-    it('always has a cell for every member and keeps three columns for small rosters', () => {
+    it('always has a cell for every member, no empty row, and is wider than tall for the 16:10 stage', () => {
         for (let n = 1; n <= 200; n += 1) {
             const { cols, rows } = starGrid(n);
             expect(cols * rows, String(n)).toBeGreaterThanOrEqual(n);
             expect(cols * (rows - 1), String(n)).toBeLessThan(n); // no empty row
+            expect(cols, String(n)).toBeGreaterThanOrEqual(rows);
         }
+        expect(starGrid(2)).toEqual({ cols: 2, rows: 1 });
+        expect(starGrid(4)).toEqual({ cols: 2, rows: 2 });
         expect(starGrid(9)).toEqual({ cols: 3, rows: 3 });
-        expect(starGrid(60).rows).toBeLessThanOrEqual(10);
+        expect(starGrid(18)).toEqual({ cols: 6, rows: 3 });
+        expect(starGrid(60)).toEqual({ cols: 10, rows: 6 });
     });
 
     it('a star and its two caption lines fit inside one cell', () => {
@@ -228,7 +272,8 @@ describe('opening star utilities (tailwind.config.js)', () => {
             containerType: 'size',
             gridTemplateColumns: 'repeat(var(--star-cols), minmax(0, 1fr))',
             gridTemplateRows: 'repeat(var(--star-rows), minmax(0, 1fr))',
-            maxHeight: 'calc(var(--star-rows) * 5.5rem)',
+            maxHeight: 'calc(var(--star-rows) * 9rem)',
+            maxWidth: 'calc(var(--star-cols) * 10rem)',
         });
         expect(utilities['.recap-star-size']).toEqual({ width: 'var(--star-size)', height: 'var(--star-size)' });
         expect(utilities['.recap-star-label']).toEqual({ fontSize: 'var(--star-label)', lineHeight: String(STAR_LINE_HEIGHT) });
