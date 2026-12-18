@@ -406,6 +406,8 @@ async def test_a_settled_wait_without_a_row_for_the_chosen_photo_is_ready(
     try:
         with capture_logs() as logs:
             p = await build(full, "空野ひかり", FINAL)
+        with capture_logs() as again_logs:
+            again = await build(full, "空野ひかり", FINAL)
     finally:
         await stop_faces()
     assert p["faces"] == "ready"
@@ -413,6 +415,10 @@ async def test_a_settled_wait_without_a_row_for_the_chosen_photo_is_ready(
     assert photo["message_id"] == EXTRA_ID and photo["face"] is None
     (built,) = [e for e in logs if e["event"] == "recap.build"]
     assert built["extra_missing"] == 1  # no row, but the wait settled
+    # cached, and the next request hits: no rebuild loop for a file without a row
+    assert not [e for e in logs if e["event"] == "recap.cache_skipped"]
+    assert [e["outcome"] for e in again_logs if e["event"] == "recap.cache"] == ["hit"]
+    assert again == p
 
 
 @pytest.mark.asyncio
@@ -962,7 +968,7 @@ def _pick_url(kind, year=2026):
     return f"/api/memories/{SERVICE}/recap/{year}/{kind}"
 
 
-def test_picker_photo_route_pages(api_full):
+def test_picker_photo_route_pages(api_full, monkeypatch):
     client, svc = api_full
     member = chat(svc)
     r = client.get(_pick_url("photos"), params={"member": member})
@@ -981,6 +987,14 @@ def test_picker_photo_route_pages(api_full):
         "is_her",
         "favorited",
     }
+    monkeypatch.setattr(recap_choice, "PHOTO_PAGE", 4)
+    first = client.get(_pick_url("photos"), params={"member": member}).json()
+    assert len(first["items"]) == 4 and first["next_offset"] == 4
+    second = client.get(
+        _pick_url("photos"), params={"member": member, "offset": first["next_offset"]}
+    ).json()
+    assert second["items"] == body["items"][4:8] and second["next_offset"] == 8
+    assert second["total"] == len(FULL_PICTURES)
     past = client.get(
         _pick_url("photos"), params={"member": member, "offset": 1000}
     ).json()
