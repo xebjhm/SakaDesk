@@ -1,7 +1,8 @@
 /**
  * The Twelve months style (posters spec §3.4): the month-best photos (the cover's film strip) in a
- * 4 × 3 grid, January first, each with its month label; a month without a photo is a paper tile
- * with its label only, a month outside the period is left blank (`monthTiles`). No sentence; the
+ * 4 × 3 grid, January first, each with its month label; every month without a photo (none that
+ * month, before the subscription, still to come: `monthTiles`) is one quiet tile, a tan paper
+ * (`bg-recap-letter`) with no outline and no shadow, its label kept. No sentence; the
  * shared foot with the weekly bars. `srcOf` gives a photo's soft bitmap when Soft focus is on.
  */
 import { forwardRef } from 'react';
@@ -56,28 +57,25 @@ export const TwelveMonths = forwardRef<HTMLDivElement, TwelveMonthsProps>(({
                 const src = tile.kind === 'photo' ? (srcOf?.(tile.photo) ?? (tile.photo.media_url || null)) : null;
                 return (
                     <div key={tile.month} data-testid="poster-month" data-kind={tile.kind} data-poster-block={`month-${tile.month}`} className="absolute" style={{ left, top, width: TWELVE.TILE_W }}>
-                        {tile.kind !== 'blank' && (
-                            <>
-                                <div
-                                    className={cn('relative overflow-hidden rounded-recap-poster-photo', tile.kind === 'photo' ? 'shadow-recap-print' : 'border border-recap-cell-line')}
-                                    style={{ height: TWELVE.TILE_H }}
-                                >
-                                    {tile.kind === 'photo' && src !== null && (
-                                        <img
-                                            data-testid="poster-photo"
-                                            alt=""
-                                            src={src}
-                                            className="absolute inset-0 h-full w-full object-cover"
-                                            style={{ objectPosition: crop(tile.photo, TWELVE.TILE_W, TWELVE.TILE_H, 0.5, POSTER.TARGET_Y.vertical).objectPosition }}
-                                            onError={onPhotoError}
-                                        />
-                                    )}
-                                </div>
-                                <p className="mt-0.5 font-sans text-stage-11 leading-none text-secondary">
-                                    {label.numeral}{label.suffix && <small className="text-stage-11">{label.suffix}</small>}
-                                </p>
-                            </>
-                        )}
+                        <div
+                            data-testid="poster-month-box"
+                            className={cn('relative overflow-hidden rounded-recap-poster-photo', tile.kind === 'photo' ? 'shadow-recap-print' : 'bg-recap-letter')}
+                            style={{ height: TWELVE.TILE_H }}
+                        >
+                            {tile.kind === 'photo' && src !== null && (
+                                <img
+                                    data-testid="poster-photo"
+                                    alt=""
+                                    src={src}
+                                    className="absolute inset-0 h-full w-full object-cover"
+                                    style={{ objectPosition: crop(tile.photo, TWELVE.TILE_W, TWELVE.TILE_H, 0.5, POSTER.TARGET_Y.vertical).objectPosition }}
+                                    onError={onPhotoError}
+                                />
+                            )}
+                        </div>
+                        <p className="mt-0.5 font-sans text-stage-11 leading-none text-secondary">
+                            {label.numeral}{label.suffix && <small className="text-stage-11">{label.suffix}</small>}
+                        </p>
                     </div>
                 );
             })}

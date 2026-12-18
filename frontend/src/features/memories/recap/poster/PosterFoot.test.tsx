@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import { PosterFoot } from './PosterFoot';
 
@@ -25,8 +25,24 @@ describe('PosterFoot', () => {
         unmount();
         render(<PosterFoot {...BASE} serviceId="yodel" tone="paper" weekly={null} />);
         const foot = screen.getByTestId('poster-foot');
-        expect(foot).toHaveTextContent('一起走過的一年');
+        expect(foot).toHaveTextContent('一緒に歩いた一年');
         expect(foot.textContent).not.toContain(i18n.t('recap.poster.tagline'));
+    });
+
+    it('draws each tagline as the same Japanese line in any locale: lang="ja", the same text and class', async () => {
+        await act(async () => { await i18n.changeLanguage('en'); });
+        try {
+            const { unmount } = render(<PosterFoot {...BASE} tone="paper" weekly={null} />);
+            const slope = screen.getByText('同じ坂道を歩いた一年');
+            expect(slope).toHaveAttribute('lang', 'ja');
+            unmount();
+            render(<PosterFoot {...BASE} serviceId="yodel" tone="paper" weekly={null} />);
+            const together = screen.getByText('一緒に歩いた一年');
+            expect(together).toHaveAttribute('lang', 'ja');
+            expect(together.className).toBe(slope.className);
+        } finally {
+            await act(async () => { await i18n.changeLanguage('zh-TW'); });
+        }
     });
 
     it('draws no bars and no detail when given none, and no "with" line for a hidden nickname or the fallback word', () => {

@@ -3,7 +3,9 @@ import { render, within } from '@testing-library/react';
 import i18n from '../../../../../i18n';
 import type { RecapPhoto } from '../../api';
 import { recapCase, slideOf } from '../../__fixtures__/v8';
+import { POSTER } from '../fitPoster';
 import { monthTiles } from '../posterStyles';
+import { MAP, mapNoteTop, mapPinsTop } from './styleGeometry';
 import { TitlePage } from './TitlePage';
 import { YearMapPoster } from './YearMapPoster';
 import { TwelveMonths } from './TwelveMonths';
@@ -82,6 +84,29 @@ describe('YearMapPoster', () => {
         expect(within(view).queryByTestId('poster-bars')).toBeNull();
     });
 
+    it('draws the grid on an 18 px row pitch with square 10 px cells, from the one geometry table', () => {
+        expect(MAP).toMatchObject({ ROW: 18, CELL: 10, GAP: 2, LABEL_W: 24 });
+        const { container } = render(<YearMapPoster {...FOOT} data={data} period={R.period} counts={{ messages: 812, photos: 64 }} />);
+        const view = root(container);
+        const rows = within(view).getAllByTestId('poster-map-row');
+        expect(rows[0]).toHaveStyle({ height: '18px' });
+        const cell = within(view).getAllByTestId('poster-map-cell')[0];
+        expect(cell).toHaveStyle({ width: '10px', height: '10px' });
+        expect(mapPinsTop(12) - mapNoteTop(12)).toBe(MAP.NOTE_H + MAP.PINS_GAP);
+        expect(mapNoteTop(12)).toBe(96 + 12 * 18 + MAP.NOTE_GAP);
+    });
+
+    it('three pins with two-row labels end above the foot\'s top (464 without the bars)', () => {
+        // Date line at stage-14 (about 21 px) + 2 px gap + two label rows at stage-13 (about 20 px each).
+        const bottom = mapPinsTop(12) + 21 + 2 + 2 * 20;
+        expect(bottom).toBeLessThan(POSTER.FOOT + 34);
+        expect(MAP.PIN_W * 3 + MAP.PIN_GAP * 2).toBe(396);
+        const { container } = render(<YearMapPoster {...FOOT} data={data} period={R.period} counts={{ messages: 812, photos: 64 }} />);
+        const pins = within(root(container)).getAllByTestId('poster-map-pin');
+        expect(pins[0].parentElement).toHaveStyle({ top: `${mapPinsTop(12)}px` });
+        expect(pins[0].firstElementChild!.className).toContain('text-stage-14');
+    });
+
     it('pins at most three days, date and label only', () => {
         const { container } = render(<YearMapPoster {...FOOT} data={data} period={R.period} counts={{ messages: 812, photos: 64 }} />);
         const cards = within(root(container)).queryAllByTestId('poster-map-pin');
@@ -106,8 +131,24 @@ describe('TwelveMonths', () => {
         expect(slots.map((s) => s.getAttribute('data-kind'))).toEqual(tiles.map((t) => t.kind));
         expect(within(slots[2]).getByTestId('poster-photo')).toHaveAttribute('src', PHOTO.media_url);
         expect(slots[1].textContent).toContain('2');
-        expect(slots[0].textContent).toBe('');
+        // A month outside the period is as quiet as a month without a photo: a filled tile and its label.
+        expect(slots[0].textContent).toContain('1');
         expect(within(view).getAllByTestId('poster-bar')).toHaveLength(53);
+    });
+
+    it('draws every month without a photo as one quiet tile: no image, no outline, no shadow, its label kept', () => {
+        const tiles = monthTiles([{ month: 3, photo: PHOTO }], { from: 2, to: 11 });
+        const { container } = render(<TwelveMonths {...FOOT} tiles={tiles} weekly={R.poster!.weekly} />);
+        const slots = within(root(container)).getAllByTestId('poster-month');
+        for (const slot of slots.filter((s) => s.getAttribute('data-kind') !== 'photo')) {
+            const box = within(slot).getByTestId('poster-month-box');
+            expect(slot.querySelector('img')).toBeNull();
+            expect(box.className).toContain('bg-recap-letter');
+            expect(box.className).not.toMatch(/\bborder/);
+            expect(box.className).not.toContain('shadow');
+            expect(slot.querySelector('p')!.className).toContain('text-secondary');
+        }
+        expect(slots.filter((s) => s.getAttribute('data-kind') === 'blank')).toHaveLength(2);
     });
 
     it('draws each photo from its soft bitmap when given', () => {
