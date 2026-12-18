@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with that whole day's messages, a photo album by month, your favorites on a
   cork board, and a memoir for each member. A memoir collects cards for her
   milestones, a month-by-month timeline and the times she called you by name,
-  and shows how long you have walked together. Every page lies on warm paper
+  and shows how long you have walked together. Its pages lie on warm paper
   touched with your group's colour.
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A poster of your own year.** The year recap now draws your year with
   every member as one rising line: the first message of the year,
   anniversaries, your letters and the milestones you reached, in date
-  order. In December and January, My year on the Memories home opens it
-  straight away; save it as an image, with or without your nickname.
+  order. In December and January, once your year is ready, My year on the
+  Memories home opens it straight away; save it as an image, with or
+  without your nickname.
 - **Four ways to keep her year.** The year poster comes as a single line
   of hers, a title page, a map of the year or twelve months of photos. Pick
   the one you like, and soften her photos if you wish.
