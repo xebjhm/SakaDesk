@@ -7,7 +7,10 @@
  * (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is never
  * tainted. Web fonts are embedded by this module rather than by the library: the Noto families
  * are self-hosted (design/fonts.ts) in about a hundred `unicode-range` slices each, and only
- * the slices that cover the node's text (at most {@link MAX_FONT_FACES}) are inlined. Each
+ * the slices the browser itself draws the node's text with are inlined (at most
+ * {@link MAX_FONT_FACES}): for each text node, each code point takes the first family of its
+ * element's stack that has a face covering it ({@link pickFontFaces}), so a zh-TW line takes
+ * the TC slices and a `lang="ja"` name the JP ones, never both for the same character. Each
  * slice is fetched again from the app (`/assets`; a slice Vite inlined is already a data URL),
  * and the browser may or may not answer it from its HTTP cache. Each request has a
  * {@link FONT_FETCH_TIMEOUT_MS} timeout and the whole embed a {@link FONT_BUDGET_MS} budget.
@@ -48,8 +51,8 @@ export const EXPORT_FIT_CSS =
     `[${NOWRAP_ATTR}], [${NOWRAP_ATTR}] * { white-space: nowrap !important; width: max-content !important; `
     + 'min-width: max-content !important; max-width: none !important; flex-shrink: 0 !important; }';
 
-/** Whether a CSS `unicode-range` value covers at least one of the code points. */
-export function unicodeRangeMatches(range: string, codePoints: Set<number>): boolean {
+/** The code point spans of a CSS `unicode-range` value. */
+function parseUnicodeRange(range: string): [number, number][] {
     const spans: [number, number][] = [];
     for (const raw of range.split(',')) {
         const token = raw.trim().replace(/^u\+/i, '');
@@ -68,6 +71,12 @@ export function unicodeRangeMatches(range: string, codePoints: Set<number>): boo
         }
         if (Number.isFinite(lo) && Number.isFinite(hi)) spans.push([lo, hi]);
     }
+    return spans;
+}
+
+/** Whether a CSS `unicode-range` value covers at least one of the code points. */
+export function unicodeRangeMatches(range: string, codePoints: Set<number>): boolean {
+    const spans = parseUnicodeRange(range);
     for (const cp of codePoints) {
         if (spans.some(([lo, hi]) => cp >= lo && cp <= hi)) return true;
     }
@@ -78,20 +87,97 @@ function normalizeFamily(family: string): string {
     return family.trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
 }
 
+/** A CSS weight keyword or number as a number (`normal` 400, `bold` 700). */
+function weightValue(token: string): number {
+    const t = token.trim().toLowerCase();
+    if (t === 'bold' || t === 'bolder') return 700;
+    const n = parseFloat(t);
+    return Number.isFinite(n) ? n : 400;
+}
+
+/** A style keyword reduced to what face matching tells apart: `italic` (italic or oblique) or `normal`. */
+function styleValue(token: string | undefined): 'italic' | 'normal' {
+    return /italic|oblique/i.test(token ?? '') ? 'italic' : 'normal';
+}
+
 /**
- * The `@font-face` blocks of a stylesheet text whose family is used and whose `unicode-range`
- * (when it has one) covers the text.
+ * One text node as the browser draws it: the family stack of its element (normalised, in
+ * order), the code points it shows, and the element's computed weight and style.
  */
-export function pickFontFaces(cssText: string, families: Set<string>, codePoints: Set<number>): string[] {
-    const out: string[] = [];
+export interface TextRun {
+    families: string[];
+    codePoints: Set<number>;
+    weight: number;
+    style: string;
+}
+
+/** One `@font-face` block, parsed. */
+interface ParsedFace {
+    block: string;
+    sheet: number;
+    index: number;
+    family: string;
+    /** `null`: no `unicode-range`, so the face covers every code point. */
+    spans: [number, number][] | null;
+    weight: [number, number];
+    style: 'italic' | 'normal';
+}
+
+function parseFaces(cssText: string, sheet: number): ParsedFace[] {
+    const out: ParsedFace[] = [];
     for (const block of cssText.match(/@font-face\s*\{[^}]*\}/gi) ?? []) {
         const family = /font-family\s*:\s*([^;}]+)/i.exec(block)?.[1];
-        if (!family || !families.has(normalizeFamily(family))) continue;
+        if (!family) continue;
         const range = /unicode-range\s*:\s*([^;}]+)/i.exec(block)?.[1];
-        if (range && !unicodeRangeMatches(range, codePoints)) continue;
-        out.push(block);
+        const weights = (/font-weight\s*:\s*([^;}]+)/i.exec(block)?.[1] ?? 'normal').trim().split(/\s+/).map(weightValue);
+        out.push({
+            block,
+            sheet,
+            index: out.length,
+            family: normalizeFamily(family),
+            spans: range ? parseUnicodeRange(range) : null,
+            weight: [Math.min(...weights), Math.max(...weights)],
+            style: styleValue(/font-style\s*:\s*([^;}]+)/i.exec(block)?.[1]),
+        });
     }
     return out;
+}
+
+function covers(face: ParsedFace, cp: number): boolean {
+    return face.spans === null || face.spans.some(([lo, hi]) => cp >= lo && cp <= hi);
+}
+
+/**
+ * The `@font-face` blocks the browser itself uses to draw the runs, per stylesheet in
+ * stylesheet order, each once. For each code point of a run the family stack is walked down to
+ * the first family that has a face covering it (a face without `unicode-range` covers every
+ * code point); only that family's covering faces are taken. A family with no face (a system or
+ * generic family) is passed over; a code point no face covers needs none. Among faces of the
+ * same family covering the same code point, those whose weight range holds the run's weight and
+ * whose style matches are kept; when none matches, all are kept.
+ */
+export function pickFontFaces(cssTexts: string[], runs: TextRun[]): string[][] {
+    const sheets = cssTexts.map((css, i) => parseFaces(css, i));
+    const byFamily = new Map<string, ParsedFace[]>();
+    for (const face of sheets.flat()) {
+        const list = byFamily.get(face.family);
+        if (list) list.push(face);
+        else byFamily.set(face.family, [face]);
+    }
+    const chosen = new Set<ParsedFace>();
+    for (const run of runs) {
+        const style = styleValue(run.style);
+        for (const cp of run.codePoints) {
+            for (const family of run.families) {
+                const covering = (byFamily.get(family) ?? []).filter((f) => covers(f, cp));
+                if (!covering.length) continue;
+                const matching = covering.filter((f) => f.weight[0] <= run.weight && run.weight <= f.weight[1] && f.style === style);
+                for (const f of matching.length ? matching : covering) chosen.add(f);
+                break;
+            }
+        }
+    }
+    return sheets.map((faces) => faces.filter((f) => chosen.has(f)).map((f) => f.block));
 }
 
 const FONT_MIME: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
@@ -197,18 +283,31 @@ export async function embedFontFaces(
     return { css: embedded.filter((f): f is string => f !== null).join('\n'), dropped: reasons.length, reasons };
 }
 
-/** The font families and the code points the node's text uses. */
-function usedText(node: HTMLElement): { families: Set<string>; codePoints: Set<number> } {
-    const families = new Set<string>();
-    for (const el of [node, ...Array.from(node.querySelectorAll('*'))]) {
-        for (const f of getComputedStyle(el).fontFamily.split(',')) {
-            const name = normalizeFamily(f);
-            if (name) families.add(name);
-        }
+/**
+ * The node's text, one run per text node: its parent element's computed family stack, weight
+ * and style, and its code points (with the upper- and lower-case forms when the element
+ * transforms its text, since the drawn form is the one that needs a face).
+ */
+function textRuns(node: HTMLElement): TextRun[] {
+    const runs: TextRun[] = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const value = text.nodeValue ?? '';
+        const el = text.parentElement;
+        if (!value || !el) continue;
+        const style = getComputedStyle(el);
+        const transform = style.textTransform;
+        const shown = transform && transform !== 'none' ? `${value}${value.toUpperCase()}${value.toLowerCase()}` : value;
+        const codePoints = new Set<number>();
+        for (const ch of shown) codePoints.add(ch.codePointAt(0) as number);
+        runs.push({
+            families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
+            codePoints,
+            weight: weightValue(style.fontWeight || 'normal'),
+            style: style.fontStyle || 'normal',
+        });
     }
-    const codePoints = new Set<number>();
-    for (const ch of node.textContent ?? '') codePoints.add(ch.codePointAt(0) as number);
-    return { families, codePoints };
+    return runs;
 }
 
 export interface FontEmbedResult {
@@ -228,7 +327,7 @@ export interface FontEmbedResult {
  * {@link FontTimeoutError} when a stylesheet request times out.
  */
 export async function buildFontEmbedCSS(node: HTMLElement, opts: FontFetchOptions = {}): Promise<FontEmbedResult> {
-    const { families, codePoints } = usedText(node);
+    const runs = textRuns(node);
     const sources: { css: string; base: string }[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
         const base = sheet.href ?? window.location.href;
@@ -242,7 +341,8 @@ export async function buildFontEmbedCSS(node: HTMLElement, opts: FontFetchOption
             if (res.ok) sources.push({ css: await res.text(), base });
         }
     }
-    const picked = sources.map((src) => ({ base: src.base, faces: pickFontFaces(src.css, families, codePoints) }));
+    const perSheet = pickFontFaces(sources.map((src) => src.css), runs);
+    const picked = sources.map((src, i) => ({ base: src.base, faces: perSheet[i] }));
     const needed = picked.reduce((n, p) => n + p.faces.length, 0);
     const parts: string[] = [];
     const reasons: FaceDropReason[] = [];

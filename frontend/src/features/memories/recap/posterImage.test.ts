@@ -8,6 +8,7 @@ import {
     buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
     unicodeRangeMatches,
 } from './posterImage';
+import type { TextRun } from './posterImage';
 
 const cps = (s: string) => new Set(Array.from(s).map((c) => c.codePointAt(0) as number));
 
@@ -28,12 +29,55 @@ const CSS = `
 @font-face { font-family: 'Unused'; src: url(https://fonts.example/d.woff2) format('woff2'); }
 `;
 
+/** A text run as the browser sees it: one family stack, normal weight and style. */
+const run = (families: string[], text: string, weight = 400, style = 'normal'): TextRun =>
+    ({ families, codePoints: cps(text), weight, style });
+
 describe('pickFontFaces', () => {
     it('keeps only used families whose range covers the poster text', () => {
-        const picked = pickFontFaces(CSS, new Set(['noto serif jp', 'noto sans']), cps('あA'));
+        const [picked] = pickFontFaces([CSS], [run(['noto serif jp'], 'あ'), run(['noto sans'], 'A')]);
         expect(picked).toHaveLength(2);
         expect(picked[0]).toContain('a.woff2');
         expect(picked[1]).toContain('c.woff2');
+    });
+
+    it('takes a code point from the first family of the stack that covers it, never from a later one', () => {
+        const css = `
+@font-face { font-family: 'TC'; src: url(/tc-han.woff2); unicode-range: U+4E00-4E0F; }
+@font-face { font-family: 'JP'; src: url(/jp-han.woff2); unicode-range: U+4E00-4E0F; }
+@font-face { font-family: 'JP'; src: url(/jp-kana.woff2); unicode-range: U+3040-309F; }
+`;
+        const [tc] = pickFontFaces([css], [run(['tc', 'jp'], '一あ')]);
+        expect(tc).toEqual([expect.stringContaining('tc-han'), expect.stringContaining('jp-kana')]);
+        const [jp] = pickFontFaces([css], [run(['jp'], '一あ')]);
+        expect(jp).toEqual([expect.stringContaining('jp-han'), expect.stringContaining('jp-kana')]);
+    });
+
+    it('skips a system family with no face and needs no face for a code point no web face covers', () => {
+        const [picked] = pickFontFaces([CSS], [run(['system-ui', 'noto serif jp'], 'あ🌸')]);
+        expect(picked).toEqual([expect.stringContaining('a.woff2')]);
+    });
+
+    it('lets a face without unicode-range cover every code point of its family', () => {
+        const [picked] = pickFontFaces([CSS], [run(['noto sans', 'noto serif jp'], 'あA')]);
+        expect(picked).toEqual([expect.stringContaining('c.woff2')]);
+    });
+
+    it('keeps the static face whose weight and style match, else every face of the range', () => {
+        const css = `
+@font-face { font-family: 'S'; font-weight: 400; font-style: normal; src: url(/s-400.woff2); unicode-range: U+0041; }
+@font-face { font-family: 'S'; font-weight: 700; font-style: normal; src: url(/s-700.woff2); unicode-range: U+0041; }
+@font-face { font-family: 'S'; font-weight: 100 900; font-style: italic; src: url(/s-italic.woff2); unicode-range: U+0041; }
+`;
+        expect(pickFontFaces([css], [run(['s'], 'A', 700)])[0]).toEqual([expect.stringContaining('s-700')]);
+        expect(pickFontFaces([css], [run(['s'], 'A', 400, 'italic')])[0]).toEqual([expect.stringContaining('s-italic')]);
+        expect(pickFontFaces([css], [run(['s'], 'A', 300)])[0]).toHaveLength(3);
+    });
+
+    it('looks across every stylesheet for the first covering family and keeps each sheet in order', () => {
+        const a = "@font-face { font-family: 'JP'; src: url(/jp.woff2); unicode-range: U+4E00; }";
+        const b = "@font-face { font-family: 'TC'; src: url(/tc.woff2); unicode-range: U+4E00; }";
+        expect(pickFontFaces([a, b], [run(['tc', 'jp'], '一')])).toEqual([[], [expect.stringContaining('tc.woff2')]]);
     });
 });
 
@@ -112,6 +156,41 @@ describe('buildFontEmbedCSS', () => {
         expect(out.needed).toBe(MAX_FONT_FACES + 3);
         expect(out.truncated).toBe(3);
         expect(fetchImpl).toHaveBeenCalledTimes(1 + MAX_FONT_FACES);
+    });
+
+    it('embeds only the faces the browser draws each element with, once each', async () => {
+        // jsdom does not inherit computed styles: each text's parent carries its stack inline.
+        const node = stage('', [{ href: 'https://fonts.example/css' }]);
+        const zh = document.createElement('p');
+        zh.style.fontFamily = '"TC", "JP", system-ui';
+        zh.textContent = '一あ';
+        const name = document.createElement('span');
+        name.lang = 'ja';
+        name.style.fontFamily = '"JP", system-ui';
+        name.textContent = '一あ';
+        const mark = document.createElement('span');
+        mark.style.fontFamily = '"Latin"';
+        mark.style.textTransform = 'uppercase';
+        mark.textContent = 'a';
+        node.append(zh, name, mark);
+        const sheet = [
+            "@font-face { font-family: 'TC'; src: url(https://fonts.example/tc-han.woff2); unicode-range: U+4E00-4E0F; }",
+            "@font-face { font-family: 'JP'; src: url(https://fonts.example/jp-han.woff2); unicode-range: U+4E00-4E0F; }",
+            "@font-face { font-family: 'JP'; src: url(https://fonts.example/jp-kana.woff2); unicode-range: U+3040-309F; }",
+            "@font-face { font-family: 'TC'; src: url(https://fonts.example/tc-unused.woff2); unicode-range: U+5000-50FF; }",
+            "@font-face { font-family: 'Latin'; src: url(https://fonts.example/upper.woff2); unicode-range: U+0041; }",
+            "@font-face { font-family: 'Latin'; src: url(https://fonts.example/lower.woff2); unicode-range: U+0061; }",
+        ].join('\n');
+        const fetched: string[] = [];
+        const fetchImpl = vi.fn(async (url: string) => {
+            fetched.push(url);
+            return new Response(url.endsWith('/css') ? sheet : 'x');
+        });
+        const out = await buildFontEmbedCSS(node, { fetchImpl: fetchImpl as unknown as typeof fetch });
+        expect(fetched.slice(1).map((u) => u.split('/').pop()).sort()).toEqual([
+            'jp-han.woff2', 'jp-kana.woff2', 'lower.woff2', 'tc-han.woff2', 'upper.woff2',
+        ]);
+        expect(out).toEqual(expect.objectContaining({ needed: 5, truncated: 0, dropped: 0 }));
     });
 
     it('rejects with a timeout when the stylesheet request stalls', async () => {
