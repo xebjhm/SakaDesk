@@ -969,7 +969,6 @@
       "tabBinder": "Photocard binder",
       "tabTimeline": "Timeline",
       "progress": "{{earned, number}} / {{total, number}} cards",
-      "chipDays": "Day {{days, number}} of membership",
       "chipNames": "Called your name {{count, number}} time",
       "chipNames_other": "Called your name {{count, number}} times",
       "chipVoice": "Voice total {{h}} h {{m}} min",
@@ -1307,7 +1306,14 @@
       "descFavorites": "Your keepsakes, pinned to the cork board",
       "descRadio": "A late-night station, with a sleep timer",
       "descCalendar": "Open any day",
-      "descGacha": "Draw three memories a day"
+      "descGacha": "Draw three memories a day",
+      "memoirViews": "Binder and timeline",
+      "memoirSubtitle": "{{count, number}} person · a binder and a timeline for each",
+      "memoirSubtitle_other": "{{count, number}} people · a binder and a timeline for each",
+      "togetherDays": "together for {{count, number}} day",
+      "togetherDays_other": "together for {{count, number}} days",
+      "daysToGo": "{{count, number}} day to go",
+      "daysToGo_other": "{{count, number}} days to go"
     }
   },
   "recap": {

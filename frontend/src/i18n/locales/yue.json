@@ -951,7 +951,6 @@
       "tabBinder": "卡冊",
       "tabTimeline": "時光軸",
       "progress": "{{earned, number}} / {{total, number}} 張",
-      "chipDays": "訂閱 {{days, number}} 日",
       "chipNames": "佢叫咗你 {{count, number}} 次",
       "chipVoice": "語音共 {{h}} 個鐘 {{m}} 分",
       "chipVoiceMinutes": "語音共 {{m}} 分",
@@ -1271,7 +1270,11 @@
       "descFavorites": "釘喺水松板上面嘅收藏",
       "descRadio": "深夜電台，有瞓覺定時",
       "descCalendar": "邊一日都打得開",
-      "descGacha": "每日抽三張回憶"
+      "descGacha": "每日抽三張回憶",
+      "memoirViews": "卡冊同時光軸",
+      "memoirSubtitle": "{{count, number}} 位 ・ 每個人一本卡冊同時光軸",
+      "togetherDays": "一齊行咗 {{count, number}} 日",
+      "daysToGo": "仲有 {{count, number}} 日"
     }
   },
   "recap": {

@@ -951,7 +951,6 @@
       "tabBinder": "卡册",
       "tabTimeline": "时光轴",
       "progress": "{{earned, number}} / {{total, number}} 张",
-      "chipDays": "订阅 {{days, number}} 天",
       "chipNames": "她叫了你 {{count, number}} 次",
       "chipVoice": "语音共 {{h}} 小时 {{m}} 分",
       "chipVoiceMinutes": "语音共 {{m}} 分",
@@ -1271,7 +1270,11 @@
       "descFavorites": "钉在软木板上的收藏",
       "descRadio": "深夜放送局，附睡眠定时",
       "descCalendar": "打开任何一天",
-      "descGacha": "每天抽三张回忆"
+      "descGacha": "每天抽三张回忆",
+      "memoirViews": "卡册与时光轴",
+      "memoirSubtitle": "{{count, number}} 位 ・ 每个人一本卡册与时光轴",
+      "togetherDays": "一起走了 {{count, number}} 天",
+      "daysToGo": "还有 {{count, number}} 天"
     }
   },
   "recap": {

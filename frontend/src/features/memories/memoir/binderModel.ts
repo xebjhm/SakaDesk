@@ -1,6 +1,6 @@
 /** Pure helpers of the memoir and its binder (kept out of the component files for fast refresh). */
 import { useTranslation } from '../../../i18n';
-import type { BinderShelfKey } from '../types';
+import type { BinderCard, BinderShelfKey } from '../types';
 import type { CopyRef } from './cardCopy';
 
 /** Shelf order (`cards.SHELVES`): the payload already follows it; this keeps it if it ever does not. */
@@ -33,4 +33,16 @@ export function voiceChip(seconds: number | null): CopyRef | null {
     if (!h) return { key: 'memories.memoir.chipVoiceMinutes', params: { m } };
     if (!m) return { key: 'memories.memoir.chipVoiceHours', params: { h } };
     return { key: 'memories.memoir.chipVoice', params: { h, m } };
+}
+
+/**
+ * Days left until a locked anniversary card is earned (spec 3.2 "days to go"): the card's own
+ * day progress (`backend/services/memories/cards.py` `_anniversary_cards`: `current` = today's
+ * day number, `target` = the anniversary's, both in days for `anniv.dN` and `anniv.yN`). Null for any other card, an earned one, or one already at its target. Only the
+ * anniversaries have a date known in advance.
+ */
+export function daysToGo(card: BinderCard): number | null {
+    if (card.earned || !card.progress || !card.key.startsWith('anniv.')) return null;
+    const left = card.progress.target - card.progress.current;
+    return left > 0 ? left : null;
 }
