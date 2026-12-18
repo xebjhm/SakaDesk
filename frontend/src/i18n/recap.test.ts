@@ -266,7 +266,7 @@ describe('recap strings', () => {
     });
     describe('her_day and year_map narration', () => {
         const SLIDE_KEYS = [...HER_DAY_KEYS, ...YEAR_MAP_KEYS];
-        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも(?!の一日)|一年中|一整年|成年/i;
+        const EVERY_DAY = /每天|每日|天天|日日|毎日|every ?day|each day|daily|all year|always|總是|总是|成日|いつも|一年中|一整年|成年/i;
         const RANK = /第一名|冠軍|冠军|一位|ランキング|順位|\brank|No\.|名次|排名|most|最多|最常|いちばん|一番/i;
         const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意/i;
         const ABSENCE = /まだ|只有|只是|僅|仅|淨係|\bonly\b|\bstill\b|not yet|還只|还只|仲係/i;
@@ -274,6 +274,8 @@ describe('recap strings', () => {
         const RANKED = new Set(['recap.herDay.title', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.latest']);
         // "Yet to come" names the days after a running period's end (a state on the map, not a thin field).
         const FUTURE = 'recap.yearMap.legendFuture';
+        // The chapter's name "the usual day" is an idiom, not a claim that she writes every day.
+        const USUAL_DAY = { key: 'recap.herDay.eyebrow', idiom: 'いつもの一日' } as const;
         // Her greetings are parameters inside a <ja> tag, never written (or translated) into the copy.
         const GREETING_KEYS = ['greetBoth', 'greetMorningOnly', 'greetNightOnly', 'mataAshita'].map((k) => `recap.herDay.${k}`);
 
@@ -287,7 +289,8 @@ describe('recap strings', () => {
         it.each(Object.entries(locales))('%s: no "every day", no rank but the served ones, no "only / still", nothing she noticed', (code, data) => {
             for (const dotted of SLIDE_KEYS) {
                 const text = String(lookup(data, dotted));
-                expect(text, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
+                const claimed = dotted === USUAL_DAY.key ? text.replace(USUAL_DAY.idiom, '') : text;
+                expect(claimed, `${code} ${dotted}`).not.toMatch(EVERY_DAY);
                 expect(text, `${code} ${dotted}`).not.toMatch(SEEN);
                 if (!RANKED.has(dotted)) expect(text, `${code} ${dotted}`).not.toMatch(RANK);
                 if (dotted !== FUTURE) expect(text, `${code} ${dotted}`).not.toMatch(ABSENCE);
@@ -539,7 +542,7 @@ describe('recap strings', () => {
             ...['hours', 'minutes', 'seconds'].flatMap((k) => [`recap.voice.duration.${k}`, `recap.voice.durationShort.${k}`]),
         ];
         // Her calls are facts the payload counts: no feeling, no motive, nothing she knows of the reader.
-        const CLAIM = /想你|想念|寂しい|miss(ed)? you|because|因為|因为|ために|為了你|为了你|為咗你|気持ち|心意|feel|特別|特别|special|最愛|最爱|(?<!your )favou?rite/i;
+        const CLAIM = /想你|想念|寂しい|miss(ed)? you|because|因為|因为|ために|為了你|为了你|為咗你|気持ち|心意|feel|特別|特别|special|最愛|最爱|(?<!from your )favou?rite/i;
         const SEEN = /she (saw|read|knows|noticed|remember)|看到你|看見你|看见你|見てくれ|知って|記得|记得|記住|记住|留意|覚えて/i;
         // The hint names the action, never a colour (high contrast and colour-blind readers).
         const COLOUR = /綠|绿|緑|\bgreen\b|紅|红|赤|\bred\b/i;
@@ -549,6 +552,12 @@ describe('recap strings', () => {
                 const text = String(lookup(data, dotted)).replace(/<\/?c>/g, '');
                 expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
             }
+        });
+
+        it('the claim guard lets only the list name through: "from your favorites"', () => {
+            expect('your favorite call').toMatch(CLAIM);
+            expect('her favourites').toMatch(CLAIM);
+            expect('A call from your favorites').not.toMatch(CLAIM);
         });
 
         it.each(Object.entries(locales))('%s: no feeling or motive, nothing she saw, and the hints name no colour', (code, data) => {

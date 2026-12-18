@@ -343,7 +343,7 @@ describe('YearMap', () => {
         expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('A few days of the year stood apart.');
         expect(within(rows()[0]).getByTestId('map-month').textContent).toBe('Jan');
         expect(screen.getByTestId('map-foot').textContent).toBe('Of 284 days, 57 brought a message from her\n59 messages in all');
-        expect(within(cards()[0]).getByTestId('map-pin-label').textContent).toBe('The day she wrote most (2 messages)');
+        expect(within(cards()[0]).getByTestId('map-pin-label').textContent).toBe('Her busiest day (2 messages)');
         expect(within(cards()[0]).getByTestId('map-pin-date').textContent).toBe('March 18');
         expect(within(cards()[0]).getByTestId('memory-text')).toHaveTextContent('街の灯りがあなたみたいに優しい');
     });

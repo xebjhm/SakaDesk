@@ -369,6 +369,14 @@ describe('PosterPage', () => {
             expect(phases('choice_decided')).toEqual([['recap_poster', { phase: 'choice_decided', outcome: 'unknown', member_id: '58' }]]);
         });
 
+        it('Save leaves the unconfirmed line on screen', async () => {
+            await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
+            await screen.findByRole('alert');
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(savePng).toHaveBeenCalled());
+            expect(screen.getByRole('alert')).toHaveTextContent('選択を保存できたか確認できませんでした');
+        });
+
         it('the unconfirmed line goes at the next press', async () => {
             await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
             await screen.findByRole('alert');
