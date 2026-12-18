@@ -1308,7 +1308,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   (`posterTextHtml` in `poster/posterTextStyle.ts`: the same classes, the nickname's marked span,
   the upright-digit spans), and scales the result to the size asked. Columns never wrap, so one
   measurement serves every size; rows are measured in a box as many ems wide as the drawn one
-  (`(W − 2M) × measureAt / size`), so they break where the drawn rows break.
+  (`(W − 2M) × measureAt / size`), so they break where the drawn rows break. A row longer than the
+  box wraps there, and a run with no break point is broken inside it (`break-words` on the rows'
+  block and on the measurer's node), never run past the poster's edge.
 - **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
   app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
   lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
@@ -1322,7 +1324,13 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   again waits for a press to be stored (Watch again shows `loading`), every control that changes
   the poster is held through its own `disabledReason` (`Button`, `Pill`, `Switch`): the reason is
   its `title` and its description. The Share version button and the layout pills keep their
-  caption as description too. A fan without a nickname gets no Show my nickname switch. The
+  caption as description too. A sentence the paper layout cannot hold whole is drawn full-bleed
+  whatever is selected (`shownLayout` in `poster/posterFits.ts`): the Paper `Pill` is then held
+  with its own reason (`recap.poster.paperTooLong`; a save's reason comes first), the Full-bleed
+  pill shows as selected, Use paper is not offered, and the fan's layout comes back with a
+  sentence that fits. When her face is covered as well, the note line under the counter shows
+  that same reason in place of the covers-face line, which recommends paper. A fan without a
+  nickname gets no Show my nickname switch. The
   heading and the two columns are one group, bounded (`max-w-5xl`) and centred; the preview
   grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Blur and nickname
   rows are `label`s, so clicking their text toggles the switch. The

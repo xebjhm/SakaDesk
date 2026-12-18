@@ -241,7 +241,10 @@ describe('PosterGalleryPage', () => {
         expect(links.map((a) => a.getAttribute('data-variant'))).toEqual(Object.keys(POSTER_VARIANTS));
         expect(links[0].getAttribute('href')).toBe(`?view=design&poster=paper&variant=${Object.keys(POSTER_VARIANTS)[0]}`);
         expect(screen.getAllByTestId('poster-view')).toHaveLength(Object.keys(POSTER_VARIANTS).length);
-        expect(screen.getAllByTestId('poster-view').every((v) => v.getAttribute('data-layout') === 'paper')).toBe(true);
+        // Each is drawn in the layout asked for, except the two whose sentence paper cannot hold (`shownLayout`).
+        const views = screen.getAllByTestId('poster-view');
+        expect(Object.keys(POSTER_VARIANTS).filter((_, i) => views[i].getAttribute('data-layout') !== 'paper')).toEqual(['text-run', 'text-prolonged']);
+        expect(views.every((v) => v.getAttribute('data-fits') === 'true')).toBe(true);
     });
 
     it('draws one variant alone, ready for the shot, and says so for an unknown one', () => {

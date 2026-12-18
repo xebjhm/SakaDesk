@@ -16,7 +16,10 @@ import type { PosterMode } from './fitPoster';
 /**
  * The poster text's classes in `mode`: the reading serif at the fitted size, then the column or
  * row pitch and spacing (last, so `cn` keeps them after the size class), light with a shadow on a
- * photo (`dark`) or ink on paper.
+ * photo (`dark`) or ink on paper. Columns never wrap. Rows wrap at their box, and a run with no
+ * break point (Latin letters) is broken inside it (`break-words`) instead of running past the
+ * poster's edge; the measurer's node carries the same classes, so it measures the lines that are
+ * drawn.
  */
 export function posterTextClass(mode: PosterMode, dark: boolean): string {
     return cn(
@@ -24,7 +27,7 @@ export function posterTextClass(mode: PosterMode, dark: boolean): string {
         dark ? 'text-recap-on-dark text-shadow-recap' : 'text-primary',
         mode === 'vertical'
             ? '[writing-mode:vertical-rl] whitespace-nowrap leading-recap-poster-column tracking-recap-poster-column'
-            : 'leading-recap-poster-row tracking-recap-poster-row',
+            : 'break-words leading-recap-poster-row tracking-recap-poster-row',
     );
 }
 

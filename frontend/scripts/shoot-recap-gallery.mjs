@@ -61,7 +61,10 @@
  * a row that wraps in the measurer but not on the poster leaves a band above the foot); the
  * rows' size and bottom are printed. Each shot also checks that her words lie inside the poster and
  * above the foot (`textInsideProblem`), so a text too long for its layout is reported, not only
- * cut. It takes no --player, --slide, --entry or --case. Saved as
+ * cut. A sentence the paper layout cannot hold is drawn full-bleed in the paper run too, as the
+ * page draws it: the shot keeps the name of the layout asked for, a line says which layout was
+ * drawn, and `shownLayoutProblem` checks that it is the expected one. It takes no --player,
+ * --slide, --entry or --case. Saved as
  * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
  *
  * --poster-page <case> shoots the year poster page (`&posterPage=<case>`, a case with a poster) as
@@ -118,6 +121,13 @@ const ROWS_SLACK_PX = 1;
 export const POSTER_W = 448;
 /** How far past an edge her words' measured box may reach (rounding). */
 const TEXT_SLACK_PX = 0.5;
+/**
+ * Variants whose sentence the paper layout cannot hold (`galleryVariants.ts`; the estimate agrees,
+ * `shootRecapGallery.test.ts`): drawn full-bleed whatever layout is asked for.
+ */
+export const PAPER_UNFIT_VARIANTS = ['text-run', 'text-prolonged'];
+/** Variants whose paper fit only the real fonts decide (a run of Latin letters): either layout passes. */
+export const PAPER_BY_MEASURE_VARIANTS = ['text-latin'];
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
@@ -480,8 +490,23 @@ export function textInsideProblem(box) {
 }
 
 /**
+ * Null when the poster asked for in `asked` was drawn in the layout the guard picks (`shown`, the
+ * view's `data-layout`) and that layout's fit says her words are whole (`fits`, the view's
+ * `data-fits`), else what is wrong.
+ */
+export function shownLayoutProblem(variant, asked, shown, fits) {
+    if (shown !== 'full' && shown !== 'paper') return 'the poster was not found';
+    if (!fits) return `the ${shown} fit says her words do not fit, and it was drawn`;
+    if (asked === 'full') return shown === 'full' ? null : 'full-bleed was asked for and paper was drawn';
+    if (PAPER_BY_MEASURE_VARIANTS.includes(variant)) return null;
+    if (PAPER_UNFIT_VARIANTS.includes(variant)) return shown === 'full' ? null : 'the paper layout was drawn for a sentence it cannot hold';
+    return shown === 'paper' ? null : 'paper was asked for and full-bleed was drawn: the paper fit refused a sentence it should hold';
+}
+
+/**
  * Shoot every poster variant the layout's index links, each from its own page; false when one
- * could not be drawn, its foot is too tall or its text leaves the poster.
+ * could not be drawn, its foot is too tall, its text leaves the poster or it was drawn in a layout
+ * the guard should not pick.
  */
 async function shootPosters(page, opts, outDir) {
     await page.goto(posterUrl(opts), { waitUntil: 'domcontentloaded' });
@@ -549,6 +574,19 @@ async function shootPosters(page, opts, outDir) {
         }
         if (textProblem) {
             console.error(`poster / ${opts.poster} / ${variant}: ${textProblem}`);
+            ok = false;
+        }
+        // The layout that was drawn, and its fit's own word.
+        const drawn = await page.evaluate(() => {
+            const view = document.querySelector('[data-testid="poster-view"]');
+            return view ? { layout: view.getAttribute('data-layout'), fits: view.getAttribute('data-fits') === 'true' } : null;
+        });
+        if (drawn && drawn.layout !== opts.poster) {
+            console.info(`${file} (${opts.poster} asked for, ${drawn.layout} drawn: the paper layout cannot hold this sentence)`);
+        }
+        const layoutProblem = shownLayoutProblem(variant, opts.poster, drawn ? drawn.layout : null, drawn ? drawn.fits : false);
+        if (layoutProblem) {
+            console.error(`poster / ${opts.poster} / ${variant}: ${layoutProblem}`);
             ok = false;
         }
     }

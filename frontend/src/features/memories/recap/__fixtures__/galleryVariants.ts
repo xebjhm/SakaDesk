@@ -908,14 +908,31 @@ const POSTER_LONGEST = LONGEST_PHRASES
     .join('');
 
 /**
+ * Sentences the backend lets through (120 characters at most, a key of 10 to 64) that the paper
+ * layout cannot draw whole, and one that has no break point. Invented.
+ * `POSTER_RUN`: the letters of `POSTER_LONGEST` with commas, then all 52 marks in one run: 120
+ * characters whose columns are 28, 28, 32 and 32 em.
+ * `POSTER_PROLONGED`: 46 characters, thirty of them one prolonged sound mark after another, which
+ * `vsplit` never cuts: columns of 12 and 34 em.
+ * `POSTER_LATIN`: a run of 48 Latin letters. It has no break point, and it is wider on the page
+ * than the estimate takes it for (0.55 em a letter).
+ */
+const POSTER_RUN = `${LONGEST_PHRASES.join('、')}${'\u{2728}'.repeat(52)}`;
+const POSTER_PROLONGED = `きょうもたのしかったよ、やった${'ー'.repeat(30)}！`;
+const POSTER_LATIN = `きょうはほんとうにたのしかった、${'w'.repeat(48)}`;
+
+/**
  * The poster's invented texts: short (with a two-digit number), the default, long, the longest the
- * poster takes, and her phrase.
+ * poster takes, three shapes the fit has to guard, and her phrase.
  */
 const POSTER_TEXTS = {
     short: 'あした24日、%%%に会えるね',
     default: '%%%がいてくれたから、今日もがんばれたよ',
     long: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ、ほんとうにありがとう',
     longest: POSTER_LONGEST,
+    run: POSTER_RUN,
+    prolonged: POSTER_PROLONGED,
+    latin: POSTER_LATIN,
     phrase: 'おやすみなさい',
     /** Packs into two rows of 20 and 21 em at 17 px: wider than the 396 px box holds at 20 px (18.86 em). */
     rows17: 'ねえ%%%、きょうはほんとうにありがとう、あしたもいっしょにわらおうね、またあおうね',
@@ -957,8 +974,9 @@ const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w
 /**
  * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
  * is (left, right, centre, filling the picture, none, too wide for a side: rows, long rows at 17 and
- * 15 px), the text's length (short, long, and the longest the poster takes), her phrase, a photo of
- * unknown size, the blurred share version and the hidden nickname. A fresh copy on every call.
+ * 15 px), the text's length (short, long, the longest the poster takes, two the paper layout
+ * cannot hold and one with no break point), her phrase, a photo of unknown size, the blurred share
+ * version and the hidden nickname. A fresh copy on every call.
  */
 export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'face-left': () => posterVariant(faceLeft(1)),
@@ -975,6 +993,12 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'text-long': () => posterVariant(faceLeft(6), { text: POSTER_TEXTS.long }),
     // The longest text the poster takes (120 characters): it must stay whole in both layouts.
     'text-longest': () => posterVariant(faceLeft(15), { text: POSTER_TEXTS.longest }),
+    // More than the paper layout holds (drawn full-bleed whatever is asked): 120 characters ending in one run of
+    // marks, on a photo whose face is high enough for the rows to clear it, and thirty prolonged sound marks in a row.
+    'text-run': () => posterVariant(posterPhoto(16, 2000, 1000, { x: 0.1, y: 0.05, w: 0.1, h: 0.15 }), { text: POSTER_TEXTS.run }),
+    'text-prolonged': () => posterVariant(faceLeft(17), { text: POSTER_TEXTS.prolonged }),
+    // A run with no break point: the rows' block has to break inside it.
+    'text-latin': () => posterVariant(faceLeft(18), { text: POSTER_TEXTS.latin }),
     'text-short': () => posterVariant(faceLeft(7), { text: POSTER_TEXTS.short }),
     phrase: () => posterVariant(faceLeft(8), { text: POSTER_TEXTS.phrase, date: null, phraseCount: 128 }),
     'no-size': () => posterVariant(posterPhoto(9, null, null, null)),

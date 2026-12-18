@@ -38,6 +38,8 @@ describe('useMeasure', () => {
         expect(node!.querySelector('[class*="text-combine-upright"]')?.textContent).toBe('24');
         expect(result.current('horizontal', ['ひとつめ', 'ふたつめ'], 10)).toEqual({ w: 36, h: 100 });
         expect(node!.className).toContain('leading-recap-poster-row');
+        // The measuring node breaks a run with no break point as the drawn block does.
+        expect(node!.className.split(' ')).toContain('break-words');
         // Rows wrap where the drawn block does: the 396 px inner width at 10 px is 792 px at 20 px.
         expect(node!.style.width).toBe('792px');
         expect(node!.querySelectorAll('span.block')).toHaveLength(2);

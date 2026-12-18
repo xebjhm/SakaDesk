@@ -342,7 +342,9 @@
     "render_failed",
     "encode_failed",
     "write_failed",
-    "photo_unreadable"
+    "photo_unreadable",
+    "paper_unfit",
+    "text_unfit"
   ],
   "recap_poster.outcome": [
     "handed_off",

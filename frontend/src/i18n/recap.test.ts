@@ -76,7 +76,7 @@ const POSTER_KEYS: readonly string[] = [
     'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
-    'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
+    'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
     'shareVersionHintBlurOnly', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur',
     'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
@@ -914,6 +914,20 @@ describe('recap strings', () => {
 });
 
 describe('year poster strings', () => {
+    it('the paper layout\'s length reason names the layout with the pill\'s own word, in five locales', () => {
+        expect(lookup(locales['zh-TW'], 'recap.poster.paperTooLong')).toBe('這句太長，留白版放不下');
+        for (const [code, data] of Object.entries(locales)) {
+            const reason = String(lookup(data, 'recap.poster.paperTooLong'));
+            const pill = String(lookup(data, 'recap.poster.layoutPaper'));
+            expect(reason.toLowerCase(), code).toContain(pill.toLowerCase());
+            expect(reason, code).not.toMatch(/[。.]$/);
+        }
+        const ja = String(lookup(locales.ja, 'recap.poster.paperTooLong'));
+        expect(ja).toMatch(/ません$/);
+        expect(ja).toContain('ひとこと');
+        expect(String(lookup(locales.yue, 'recap.poster.paperTooLong'))).toMatch(/[呢唔]/);
+    });
+
     it.each(Object.entries(locales))('%s: no poster string has an exclamation mark', (code, data) => {
         for (const dotted of [...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS]) {
             expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/[!！]/);

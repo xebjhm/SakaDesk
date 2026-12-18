@@ -356,12 +356,13 @@ export const RECAP_POSTER_SURFACES = ['end', 'cover'] as const;
 export type RecapPosterSurface = (typeof RECAP_POSTER_SURFACES)[number];
 /**
  * `recap_poster` reasons: a layout's placement (`vertical_right`, `vertical_left`, `horizontal`,
- * `covers_face`, or `paper`), what a swap or a pick changed (`sentence`, `photo`), and why a save
- * failed (`render_failed`, `encode_failed`, `write_failed`, `photo_unreadable`).
+ * `covers_face`, or `paper`), what a fit refused (`paper_unfit`, `text_unfit`), what a swap or a
+ * pick changed (`sentence`, `photo`), and why a save failed (`render_failed`, `encode_failed`,
+ * `write_failed`, `photo_unreadable`).
  */
 export const RECAP_POSTER_REASONS = [
     'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
-    'photo_unreadable',
+    'photo_unreadable', 'paper_unfit', 'text_unfit',
 ] as const;
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
 /**
@@ -376,7 +377,12 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface`
  * ({@link RECAP_POSTER_SURFACES}); `close` the page ended (Back, Esc, Watch again, or unmount by
  * the app's navigation or a year change; once per visit); `layout` the
- * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; `swap`
+ * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; or a fit
+ * refused: `paper_unfit` (no `size`) once each time the paper layout starts being refused because it
+ * cannot hold the sentence (full-bleed drawn in place of the paper layout the fan chose, or her face
+ * covered in full-bleed where paper would be the way out; on open too, when the page would have
+ * opened in paper), and `text_unfit` (with `size`) once each time not even the full-bleed rows hold
+ * it; `swap`
  * (Another sentence / photo) and `pick` a `reason` (`sentence`, `photo`); `reset` back to the app's
  * pick; `choice_failed` a write of the stored choice failed (`error_code`: the server's reason
  * code, the HTTP status, `timeout` (the refetched payload then decides) or `network`): every

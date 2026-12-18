@@ -2,6 +2,9 @@
  * The year poster itself (spec §8.2, R4 decisions §3–4): a 448 × 560 design-px node, purely
  * presentational, drawn from the fits computed outside (`posterFits`: `fitPoster` for full-bleed,
  * `fitPaper` for paper); it draws the lines each fit carries and never cuts the text itself.
+ * It draws the layout it is given; when paper cannot hold the sentence, giving it full-bleed is the
+ * caller's part (`shownLayout`). The root's `data-fits` is the word of the fit that is drawn
+ * (`fit.fits` or `paper.fits`), for the tests and the gallery's shooter.
  * Full-bleed: the photo fills the poster, a navy scrim on the text's side (or at the foot for
  * rows) and her words over it. Paper: the photo in a box with a print shadow, her words in ink
  * beside it. Both end in the same foot: the year and the group (and "with <nickname>" when shown;
@@ -132,6 +135,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             data-testid="poster-view"
             data-recap-poster=""
             data-layout={layout}
+            data-fits={(full ? fit.fits : paper.fits) ? 'true' : 'false'}
             data-mode={mode}
             data-side={side}
             data-blur={blur ? 'true' : 'false'}

@@ -35,7 +35,7 @@ import { openingPayload } from './openingSlides';
 import { PosterPage } from './poster/PosterPage';
 import { groupScopeStyle } from '../../../design/groupScope';
 import { serviceGroupId } from '../../../config/serviceGroup';
-import { posterFits, posterNickname, type PosterLayout } from './poster/posterFits';
+import { posterFits, posterNickname, shownLayout, type PosterLayout } from './poster/posterFits';
 import { PosterView } from './poster/PosterView';
 import { useFrosted } from './poster/useFrosted';
 import { useMeasure } from './poster/useMeasure';
@@ -338,9 +338,11 @@ const POSTER_YEAR = 2026;
 const POSTER_VARIANT_NAMES = Object.keys(POSTER_VARIANTS);
 
 /**
- * One poster variant in `layout`, its fits computed as the app computes them (`posterFits`,
- * measured in the real fonts by `useMeasure`, renewed when a web font loads) and its frosted
- * photo made once (`useFrosted`). With `single`, it sits alone in the shot frame
+ * One poster variant in `layout`, or full-bleed when the paper layout cannot hold its sentence
+ * (`shownLayout`, as the page draws it; the frame's `data-layout` is the layout asked for and the
+ * view's the one drawn), its fits computed as the app computes them (`posterFits`, measured in the
+ * real fonts by `useMeasure`, renewed when a web font loads) and its frosted photo made once
+ * (`useFrosted`). With `single`, it sits alone in the shot frame
  * (`recap-gallery-poster`), whose `data-ready` turns "true" only once the picture is settled
  * (blur off, or the frost ready or failed), so a blur shot never captures a frost still pending.
  */
@@ -349,10 +351,12 @@ const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; se
 }) => {
     const measure = useMeasure(posterNickname(variant));
     const { fit, paper } = useMemo(() => posterFits(variant, measure), [variant, measure]);
+    // The page's own rule: paper is drawn only while it holds the sentence whole.
+    const shown = shownLayout(layout, paper);
     const frost = useFrosted(variant.photo.media_url, variant.blur);
     const poster = (
         <PosterView
-            layout={layout}
+            layout={shown}
             photo={variant.photo}
             date={variant.date}
             phraseCount={variant.phraseCount ?? null}

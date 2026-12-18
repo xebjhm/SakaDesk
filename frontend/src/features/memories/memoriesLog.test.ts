@@ -117,8 +117,10 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
         expect([...RECAP_POSTER_REASONS]).toEqual([
             'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
-            'photo_unreadable',
+            'photo_unreadable', 'paper_unfit', 'text_unfit',
         ]);
+        logRecapPoster('layout', { reason: 'paper_unfit', member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' });
         logRecapPoster('layout', { reason: 'vertical_left', size: 24, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'vertical_left', size: 24, member_id: '58' });
         // @ts-expect-error a reason outside the vocabulary

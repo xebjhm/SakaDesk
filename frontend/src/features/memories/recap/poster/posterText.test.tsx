@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { PosterText } from './posterText';
-import { posterTextHtml } from './posterTextStyle';
+import { posterTextClass, posterTextHtml } from './posterTextStyle';
 import type { PosterMode } from './fitPoster';
 
 /** Lines with everything that changes a block's size: the nickname, 1–2 digit numbers, markup characters. */
@@ -27,5 +27,18 @@ describe('PosterText and the measurer draw the same markup', () => {
         expect(html).toContain(`class="${digits.className}"`);
         expect(nick.className).toContain('py-1');
         expect(digits.className).toContain('text-combine-upright');
+    });
+});
+
+describe('rows never run past their box', () => {
+    it('the rows\' block breaks inside a run that has no break point; columns never wrap', () => {
+        for (const dark of [true, false]) {
+            expect(posterTextClass('horizontal', dark).split(' ')).toContain('break-words');
+            expect(posterTextClass('horizontal', dark)).not.toContain('whitespace-nowrap');
+            expect(posterTextClass('vertical', dark).split(' ')).toContain('whitespace-nowrap');
+            expect(posterTextClass('vertical', dark).split(' ')).not.toContain('break-words');
+        }
+        render(<PosterText mode="horizontal" lines={['w'.repeat(48)]} nickname="" size={19} dark />);
+        expect(screen.getByTestId('poster-text').className.split(' ')).toContain('break-words');
     });
 });
