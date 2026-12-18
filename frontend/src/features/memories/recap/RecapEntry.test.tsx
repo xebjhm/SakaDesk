@@ -350,6 +350,55 @@ describe('RecapEntry', () => {
         expect(opens()).toHaveLength(2);
     });
 
+    describe('the year poster', () => {
+        /** `full_final` has a poster: its end opens the poster page. */
+        const POSTERED = () => recapCase('full_final');
+        const posterLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_poster');
+
+        it('opens the poster page after the last slide when there is a poster', async () => {
+            const recap = POSTERED();
+            serve({ recap });
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
+            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+            for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
+            const heading = await screen.findByRole('heading', { name: '年間ポスター' });
+            expect(heading).toHaveFocus();
+            expect(screen.queryByTestId('recap-stage')).toBeNull();
+            expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'end', member_id: A.member_id })]);
+            await userEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+            const row = await screen.findByRole('button', { name: NAME_A });
+            await waitFor(() => expect(document.activeElement).toBe(row));
+            expect(screen.queryByTestId('poster-export')).toBeNull();
+        });
+
+        it('Watch again restarts the player at the cover', async () => {
+            const recap = POSTERED();
+            serve({ recap });
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+            for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
+            await userEvent.click(await screen.findByRole('button', { name: 'もう一度見る' }));
+            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+            expect(screen.queryByRole('heading', { name: '年間ポスター' })).toBeNull();
+            expect(opens()).toHaveLength(2);
+        });
+
+        it('the cover offers Poster only with a poster', async () => {
+            serve({ recap: POSTERED() });
+            const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start poster');
+            await userEvent.click(screen.getByRole('button', { name: 'poster' }));
+            expect(await screen.findByRole('heading', { name: '年間ポスター' })).toHaveFocus();
+            expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]);
+            unmount();
+            serve();
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start');
+            expect(screen.queryByRole('button', { name: 'poster' })).toBeNull();
+        });
+    });
+
     describe('multi-member opening', () => {
         const TWO = () => overview({
             members: [{ ...A, title_key: 'recap.titles.first' }, OPEN_B, QUIET_C],

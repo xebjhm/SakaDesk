@@ -65,9 +65,19 @@ const LETTER_KEYS: readonly string[] = [
 const SENTENCE_KEYS: readonly string[] = [
     'date', 'times', 'timesPlain', 'starred',
 ].map((k) => `recap.sentence.${k}`);
-/** The year poster's foot (R4): the year and group, "with" the nickname, her phrase's count, the tagline. */
+/**
+ * The year poster (R4): its foot (the year and group, "with" the nickname, her phrase's count, the
+ * tagline) and the poster page around it (heading, layout switch, swaps, counter, notes, toggles,
+ * share version, Save and its failures, Reset, Watch again, Back, the waits for a photo and a blur).
+ */
 const POSTER_KEYS: readonly string[] = [
     'footYear', 'withNickname', 'saidTimes', 'tagline',
+    'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
+    'anotherSentence', 'anotherPhoto', 'noOtherSentence', 'noOtherPhoto',
+    'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
+    'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
+    'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur', 'blurUnavailable',
+    'saveFailedRender', 'saveFailedWrite', 'choiceFailed',
 ].map((k) => `recap.poster.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = [
@@ -93,7 +103,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
-    ...POSTER_KEYS,
+    ...POSTER_KEYS, 'recap.cover.poster',
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -797,6 +807,19 @@ describe('recap strings', () => {
 });
 
 describe('year poster strings', () => {
+    it.each(Object.entries(locales))('%s: no poster string has an exclamation mark', (code, data) => {
+        for (const dotted of [...POSTER_KEYS, 'recap.cover.poster']) {
+            expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/[!！]/);
+        }
+    });
+
+    it.each(Object.entries(locales))('%s: the counter joins its two parts, each part taking its numbers', (code, data) => {
+        expect(String(lookup(data, 'recap.poster.counter')), code).toMatch(/^\{\{photo\}\} . \{\{sentence\}\}$/);
+        for (const key of ['counterPhoto', 'counterSentence']) {
+            expect(String(lookup(data, `recap.poster.${key}`)), `${code} ${key}`).toMatch(/\{\{index\}\} \/ \{\{total\}\}/);
+        }
+    });
+
     it.each(Object.entries(locales))('%s: the tagline is the one Japanese line, the foot takes its values as parameters', (code, data) => {
         // Amendment 1: the tagline is part of the artwork, Japanese in every locale.
         expect(lookup(data, 'recap.poster.tagline'), code).toBe('同じ坂道を歩いた一年');

@@ -3,7 +3,8 @@
  *
  * One function per endpoint. Each takes the caller's `AbortSignal` (`useMemoriesQuery` aborts
  * on change and unmount), percent-encodes every query value and resolves the parsed payload
- * (`undefined` for a 204). Writes (`sendJson`: gacha pull, album cover, capsule notes) send a
+ * (`undefined` for a 204). Writes (`sendJson`: gacha pull, album cover, capsule notes, the recap
+ * poster choice) send a
  * JSON body and share the reads' timeout and error classes.
  * A non-2xx answer throws {@link MemoriesFetchError} (with the server's snake_case reason
  * `code` when it sent one, e.g. `store_unavailable`, `bad_note`); a request still unanswered after
@@ -236,6 +237,26 @@ export function putAlbumCover(service: string, body: AlbumCoverBody, signal: Abo
 /** Clear a month's album cover override (204 either way). */
 export function deleteAlbumCover(service: string, query: { month: string; member?: string }, signal: AbortSignal): Promise<void> {
     return sendJson('DELETE', url(service, '/album/cover', { month: query.month, member: query.member }), undefined, signal);
+}
+
+/**
+ * The fan's year-poster choice for one member-year (`PUT …/recap/{year}/choice`): each part null
+ * (the app's pick) or the message it names; the sentence also carries its text, one of the
+ * sentences the backend splits from that message.
+ */
+export interface RecapChoiceBody {
+    photo: { member_path: string; message_id: number } | null;
+    sentence: { member_path: string; message_id: number; text: string } | null;
+}
+
+/** Store the poster choice (204). 400 `bad_body`, 404 unknown member, 503 `store_unavailable`. */
+export function putRecapChoice(service: string, year: number, member: string, body: RecapChoiceBody, signal: AbortSignal): Promise<void> {
+    return sendJson('PUT', url(service, `/recap/${year}/choice`, { member }), body, signal);
+}
+
+/** Back to the app's pick (204 either way). */
+export function deleteRecapChoice(service: string, year: number, member: string, signal: AbortSignal): Promise<void> {
+    return sendJson('DELETE', url(service, `/recap/${year}/choice`, { member }), undefined, signal);
 }
 
 /** A day's notes (`date`) or one person's notes on a card (`member` + `card`). 503 `store_unavailable` when the store fails. */

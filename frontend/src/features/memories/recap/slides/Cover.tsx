@@ -2,7 +2,8 @@
  * The recap's opening gate (Ref §B.0): her photo in a 560 px column fading into the paper, the
  * year, the title, the period, and the ▶ that starts the show. The cover never advances on its
  * own: the player draws no bar, Pause or step zones over it, and its ▶ (or Space / →) calls
- * `onStart`. With `cover.video`, `CoverVideo` plays the ★ clip over the photo (see there).
+ * `onStart`. With `onPoster` (a recap with a poster), a quieter Poster button after ▶ opens the
+ * poster page. With `cover.video`, `CoverVideo` plays the ★ clip over the photo (see there).
  */
 import React, { useRef } from 'react';
 import { Play } from 'lucide-react';
@@ -39,7 +40,7 @@ const HerName: React.FC<{ name: string; children?: React.ReactNode }> = ({ name 
     <span data-testid="cover-name" lang="ja" className="font-display">{name}</span>
 );
 
-export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart, showMs }) => {
+export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId, reducedMotion, paused, still, onStart, onPoster, showMs }) => {
     const { t } = useTranslation();
     // The ▶ takes focus back when the clip's badge goes away under it (`CoverVideo` `onGone`).
     const startRef = useRef<HTMLButtonElement>(null);
@@ -109,6 +110,12 @@ export const Cover: React.FC<SlideProps<CoverData>> = ({ data, recap, serviceId,
                         {t('recap.cover.play')}
                     </Button>
                     <p data-testid="cover-hint" className="ml-4 font-sans text-stage-14 text-muted">{t(hint.key, hint.params)}</p>
+                    {/* The poster shortcut: after ▶ in the tab order, pushed right and quieter than it. */}
+                    {onPoster && (
+                        <Button variant="ghost" size="sm" onClick={onPoster} data-testid="cover-poster" className="pointer-events-auto ml-auto text-stage-14">
+                            {t('recap.cover.poster')}
+                        </Button>
+                    )}
                 </div>
             </div>
 

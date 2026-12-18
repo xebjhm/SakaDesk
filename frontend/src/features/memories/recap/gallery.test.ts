@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { POSTER_LAYOUTS, flatPicture, galleryEntryStage, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -113,6 +113,18 @@ describe('galleryEntryStage', () => {
         expect(galleryEntryStage('?view=design&recapEntry=failed')).toBe('failed');
         expect(galleryEntryStage('?view=design&recapEntry=nope')).toBeNull();
         expect(galleryEntryStage('?view=design')).toBeNull();
+    });
+});
+
+describe('galleryPosterPageCase', () => {
+    it('reads a case with a poster for the poster page, and nothing else', () => {
+        expect([...POSTER_PAGE_CASES]).toEqual(['full_final', 'phrase_fallback']);
+        for (const name of POSTER_PAGE_CASES) expect(recapCase(name).poster).not.toBeNull();
+        expect(galleryPosterPageCase('?view=design&posterPage=full_final')).toBe('full_final');
+        expect(galleryPosterPageCase('?view=design&posterPage=phrase_fallback')).toBe('phrase_fallback');
+        // `standard` has no poster.
+        expect(galleryPosterPageCase('?view=design&posterPage=standard')).toBeNull();
+        expect(galleryPosterPageCase('?view=design')).toBeNull();
     });
 });
 

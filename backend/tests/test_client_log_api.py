@@ -1048,15 +1048,19 @@ def test_recap_years_load_is_allowlisted():
 
 
 def test_recap_poster_events_are_allowlisted():
+    """The R4 poster page's vocabulary: ids, codes and counts only."""
     for fields in (
-        {"phase": "open", "count": 3, "member_id": "58", "surface": "list"},
-        {"phase": "skip", "reason": "no_poster", "member_id": "58"},
-        {"phase": "font_fallback", "fallback": "font_embed_timeout"},
+        {"phase": "open", "surface": "end", "member_id": "58"},
+        {"phase": "open", "surface": "cover", "member_id": "58"},
+        {"phase": "close", "member_id": "58"},
+        {"phase": "layout", "reason": "vertical_left", "size": 24, "member_id": "58"},
+        {"phase": "layout", "reason": "paper", "size": 18},
+        {"phase": "swap", "reason": "photo", "member_id": "58"},
+        {"phase": "pick", "reason": "sentence", "member_id": "58"},
+        {"phase": "reset", "member_id": "58"},
         {
-            "phase": "font_fallback",
-            "fallback": "font_truncated",
-            "count": 70,
-            "dropped": 6,
+            "phase": "choice_failed",
+            "error_code": "store_unavailable",
             "member_id": "58",
         },
         {"phase": "save", "outcome": "handed_off", "member_id": "58"},
@@ -1067,11 +1071,41 @@ def test_recap_poster_events_are_allowlisted():
             "error_code": "export_too_large",
             "member_id": "58",
         },
+        {"phase": "font_fallback", "fallback": "font_embed_timeout"},
+        {
+            "phase": "font_fallback",
+            "fallback": "font_truncated",
+            "count": 70,
+            "dropped": 6,
+            "member_id": "58",
+        },
+        {"phase": "blur_failed", "member_id": "58"},
     ):
         r = client.post(
             "/api/client-log", json={"event": "recap_poster", "fields": fields}
         )
-        assert r.status_code == 204
+        assert r.status_code == 204, fields
+
+
+def test_recap_poster_fixture_has_the_r4_vocabulary():
+    """The fixture the frontend keeps equal to ``memoriesLog.ts`` (no 1.0 phases)."""
+    fixture = Path(__file__).parent / "fixtures" / "memories_log_codes.json"
+    codes = json.loads(fixture.read_text(encoding="utf-8"))
+    assert codes["recap_poster.phase"] == [
+        "open",
+        "close",
+        "layout",
+        "swap",
+        "pick",
+        "reset",
+        "choice_failed",
+        "save",
+        "save_failed",
+        "font_fallback",
+        "blur_failed",
+    ]
+    assert codes["recap_poster.surface"] == ["end", "cover"]
+    assert "paper" in codes["recap_poster.reason"]
 
 
 def test_recap_poster_rejects_file_names():

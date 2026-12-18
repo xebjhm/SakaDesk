@@ -102,8 +102,10 @@ export interface RecapPlayerProps {
     /** The service the recap belongs to (handed to every slide; empty for the opening). */
     serviceId: string;
     onClose: () => void;
-    /** The last slide finished (called once); the entry returns to the member list. */
+    /** The last slide finished (called once); the entry opens the poster page, or returns to the member list. */
     onEnd?: () => void;
+    /** The cover's Poster: handed to the gate only (`SlideProps.onPoster`); the entry passes it when the recap has a poster. */
+    onPoster?: () => void;
     /** The slide renderers (default {@link SLIDE_REGISTRY}; the opening and tests pass their own). */
     registry?: SlideRegistry;
     /** Play these slides instead of `recap.slides` (the multi-member opening). */
@@ -126,12 +128,12 @@ export const STILL_CLASS = '[&_*:not([data-ambience])]:![animation-delay:-1000s]
  * for the next slide, ← / click left for the previous one, Space to pause, Esc to close. Each slide shows for its registry
  * duration (`slideDurationMs`). A gate slide (the cover) waits for its ▶, Space or → and has no
  * timer, progress bar or step zones; it is handed the show's time (`showMs`) for its length
- * hint. A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
+ * hint and, when given, `onPoster` (the cover's Poster). A slide that calls `onHoldForMedia` stops its timer and moves on at `onMediaEnd`. The pause reaches the slide (`paused`), so media holds too, and
  * playback that ends while paused advances only on resume. The player takes focus when it
  * opens. With prefers-reduced-motion nothing animates. The multi-member opening plays through
  * it too, with its own `slides` and `registry`.
  */
-export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
+export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, onPoster, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
     const { t } = useTranslation();
     const reducedMotion = useReducedMotion();
     const memberId = /^[a-z0-9_]{1,40}$/.test(recap.member.id) ? recap.member.id : undefined;
@@ -462,6 +464,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                             paused={paused}
                             still={isStill}
                             onStart={gate ? onStart : undefined}
+                            onPoster={gate ? onPoster : undefined}
                             showMs={gate ? showMs : undefined}
                             onHoldForMedia={gate ? undefined : onHoldForMedia}
                             onMediaEnd={gate ? undefined : onMediaEnd}

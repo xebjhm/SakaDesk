@@ -9,9 +9,9 @@ import type { SlideProps } from '../slides/common';
 import type { SlideEntry, SlideRegistry } from '../slideRegistry';
 
 /** The resolved nickname, with the pause, motion, still and service state and the callbacks handed as attributes. */
-const probe = <D,>(slideKey: string, { nickname, paused, reducedMotion, still, serviceId, onStart, onHoldForMedia, onMediaEnd }: SlideProps<D>) => (
+const probe = <D,>(slideKey: string, { nickname, paused, reducedMotion, still, serviceId, onStart, onPoster, onHoldForMedia, onMediaEnd }: SlideProps<D>) => (
     <p
-        data-callbacks={[onStart && 'start', onHoldForMedia && 'hold', onMediaEnd && 'end'].filter(Boolean).join(' ')}
+        data-callbacks={[onStart && 'start', onPoster && 'poster', onHoldForMedia && 'hold', onMediaEnd && 'end'].filter(Boolean).join(' ')}
         data-testid={`fake-${slideKey}`}
         data-paused={String(paused)}
         data-reduced-motion={String(reducedMotion)}
@@ -29,12 +29,13 @@ export function fakeSlide<D = unknown>(key: string): React.FC<SlideProps<D>> {
     return Fake;
 }
 
-/** A gate (the cover): its own ▶ button, named "start", calls `onStart`. */
+/** A gate (the cover): its own ▶ button, named "start", calls `onStart`; a "poster" button calls `onPoster` when given. */
 export function fakeGate<D = unknown>(key: string): React.FC<SlideProps<D>> {
     const Fake: React.FC<SlideProps<D>> = (props) => (
         <>
             {probe(key, props)}
             <button type="button" className="pointer-events-auto" onClick={props.onStart}>start</button>
+            {props.onPoster && <button type="button" className="pointer-events-auto" onClick={props.onPoster}>poster</button>}
         </>
     );
     Fake.displayName = `FakeGate(${key})`;

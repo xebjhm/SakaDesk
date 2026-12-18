@@ -309,12 +309,32 @@
   ],
   "recap_poster.phase": [
     "open",
-    "skip",
-    "replay",
     "close",
-    "font_fallback",
+    "layout",
+    "swap",
+    "pick",
+    "reset",
+    "choice_failed",
     "save",
-    "save_failed"
+    "save_failed",
+    "font_fallback",
+    "blur_failed"
+  ],
+  "recap_poster.surface": [
+    "end",
+    "cover"
+  ],
+  "recap_poster.reason": [
+    "vertical_right",
+    "vertical_left",
+    "horizontal",
+    "covers_face",
+    "paper",
+    "sentence",
+    "photo",
+    "render_failed",
+    "encode_failed",
+    "write_failed"
   ],
   "recap_opening.phase": [
     "show",

@@ -20,12 +20,19 @@ export interface ShootOptions {
     entry: string | null;
     /** The year poster gallery's layout (`--poster`: full, paper), or null. */
     poster: string | null;
+    /** The poster page's case (`--poster-page`: full_final, phrase_fallback), or null. */
+    posterPage: string | null;
+    /** Shoot with `forced-colors: active` emulated (`--forced-colors`; `.fc` in the name). */
+    forcedColors: boolean;
+    /** The keys pressed on the poster page before it is shot (`--keys`). */
+    keys: string[];
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
     viewport: { width: number; height: number };
     deviceScaleFactor: number;
     reducedMotion: 'reduce' | 'no-preference';
+    forcedColors?: 'active';
 }
 export const LANGS: string[];
 export const CALLS: string[];
@@ -33,6 +40,9 @@ export const ZONES: string[];
 export const ENTRY_STAGES: string[];
 export const POSTER_LAYOUTS: string[];
 export const POSTER_FOOT: number;
+export const POSTER_PAGE_CASES: string[];
+export function posterPageUrl(opts: ShootOptions): string;
+export function posterPageName(opts: ShootOptions): string;
 export function footTopProblem(top: number): string | null;
 export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;

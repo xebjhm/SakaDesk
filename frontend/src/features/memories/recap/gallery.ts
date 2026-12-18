@@ -68,6 +68,16 @@ export function galleryEntryStage(search: string): EntryShotStage | null {
     return (ENTRY_SHOT_STAGES as readonly string[]).includes(stage ?? '') ? (stage as EntryShotStage) : null;
 }
 
+/** The recap cases the poster page is shot with (`?posterPage=`): each has a poster. */
+export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'] as const;
+export type PosterPageCase = (typeof POSTER_PAGE_CASES)[number];
+
+/** The `posterPage` param, when it names one of {@link POSTER_PAGE_CASES}. */
+export function galleryPosterPageCase(search: string): PosterPageCase | null {
+    const name = new URLSearchParams(search).get('posterPage');
+    return (POSTER_PAGE_CASES as readonly string[]).includes(name ?? '') ? (name as PosterPageCase) : null;
+}
+
 /** The year poster's layouts (defined with `PosterLayout` in `poster/posterFits.ts`), in the order the shoot script takes them. */
 export { POSTER_LAYOUTS };
 

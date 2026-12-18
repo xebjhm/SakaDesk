@@ -1,13 +1,13 @@
 /**
- * Frosted photos for the share export (kept for the poster wave, spec §8).
+ * Frosted photos for the year poster's share version (spec §8.4), through `poster/useFrosted.ts`.
  *
- * **No raw member photo ever reaches a share renderer.** A photo is read once, drawn into a
+ * **No raw member photo ever reaches a blurred poster export.** A photo is read once, drawn into a
  * canvas at most {@link FROST_SOURCE_PX} pixels on a side with a blur filter, and only that tiny
  * copy is kept (a {@link FrostedImage}). Where the canvas `filter` is not supported
  * ({@link canvasFilterSupported}, probed once per canvas factory), nothing finer than 32 × 32
  * pixels survives either, and the copy is box-blurred by repeated downscale / upscale
- * ({@link boxBlurByRescale}) instead. A renderer accepts only images registered by this module
- * ({@link isFrosted}).
+ * ({@link boxBlurByRescale}) instead. The poster export draws only images registered by this
+ * module ({@link isFrosted}) under blur.
  */
 
 /** Longest side of the only copy of a photo the export keeps. */
@@ -37,7 +37,7 @@ export const browserCanvasEnv: CanvasEnv = {
 };
 
 declare const frostedBrand: unique symbol;
-/** A frosted (shrunken, blurred) photo: the only kind of photo the share renderer draws. */
+/** A frosted (shrunken, blurred) photo: the only kind of photo a blurred poster export draws. */
 export type FrostedImage = HTMLCanvasElement & { readonly [frostedBrand]: true };
 
 const frosted = new WeakSet<object>();
