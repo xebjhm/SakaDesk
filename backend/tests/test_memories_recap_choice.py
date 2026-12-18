@@ -1098,7 +1098,7 @@ def _picker_outcomes(logs):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_face_import_builds_the_lists_without_faces_uncached(
+async def test_a_failed_face_import_builds_the_lists_without_faces_and_caches_them(
     full, monkeypatch
 ):
     def boom():
@@ -1109,9 +1109,29 @@ async def test_a_failed_face_import_builds_the_lists_without_faces_uncached(
         first = await picker(full)
         again = await picker(full)
     assert again == first and set(_ids(first)) == FULL_PICTURES
-    assert _picker_outcomes(logs) == ["uncacheable", "uncacheable"]
+    assert all(p["face"] is None for p in first.photos)
+    assert _picker_outcomes(logs) == ["miss", "hit"]
     stages = [e["stage"] for e in logs if e["event"] == "recap.faces_failed"]
     assert stages == ["import", "import"]
+
+
+@pytest.mark.asyncio
+async def test_lists_cached_under_a_failed_face_import_miss_once_faces_work(
+    full, monkeypatch
+):
+    def boom():
+        raise ImportError("numpy")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(recap, "_face_worker", boom)
+        await picker(full)
+    start_faces(EngineFactory(faces_engine()))
+    try:
+        with capture_logs() as logs:
+            await picker(full)
+    finally:
+        await stop_faces()
+    assert _picker_outcomes(logs) == ["miss"]
 
 
 @pytest.mark.asyncio

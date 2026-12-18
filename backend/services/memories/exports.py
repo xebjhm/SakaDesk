@@ -39,7 +39,6 @@ logger = structlog.get_logger(__name__)
 
 ExportKind = Literal["png"]
 
-KINDS: tuple[ExportKind, ...] = ("png",)
 MEDIA_TYPES: dict[str, str] = {"png": "image/png"}
 MAX_BYTES = 60 * 1024 * 1024
 TTL_SECONDS = 10 * 60

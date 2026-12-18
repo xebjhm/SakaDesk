@@ -2759,12 +2759,37 @@ async def test_faces_that_cannot_be_imported_build_with_faces_off(full, monkeypa
     assert not any(e["event"] == "recap.faces_wait" for e in logs)
     with capture_logs() as logs:
         again = await build(full, "空野ひかり", PARTIAL)
-    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    # Cached like any faces-off build; the import is still tried, and logged, first.
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
     assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == [
         "import"
     ]
-    assert again["faces"] == "unavailable"
+    assert not any(e["event"] == "recap.cache_skipped" for e in logs)
+    assert again == p
     assert every_photo(again) == every_photo(plain)  # the quality-only picks
+
+
+@pytest.mark.asyncio
+async def test_a_build_cached_under_a_failed_face_import_misses_once_faces_work(
+    full, faces_on, monkeypatch
+):
+    """The cached faces-off build is never served to a start whose faces work."""
+
+    def boom():
+        raise ImportError("numpy")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(recap, "_face_worker", boom)
+        with capture_logs() as logs:
+            off = await build(full, "空野ひかり", PARTIAL)
+            again = await build(full, "空野ひかり", PARTIAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.cache"]
+    assert outcomes == ["miss", "hit"]
+    assert off["faces"] == "unavailable" and again == off
+    with capture_logs() as logs:
+        on = await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+    assert on["faces"] != "unavailable"
 
 
 @pytest.mark.asyncio
