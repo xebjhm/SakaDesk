@@ -1559,6 +1559,13 @@
       "times_other": "She wrote this line {{count, number}} times this year",
       "timesPlain": "A line she wrote again and again this year",
       "starred": "From a message you starred"
+    },
+    "poster": {
+      "footYear": "{{year}} · {{group}}",
+      "withNickname": "with {{nickname}}",
+      "saidTimes": "said {{count, number}} time",
+      "saidTimes_other": "said {{count, number}} times",
+      "tagline": "同じ坂道を歩いた一年"
     }
   },
   "a11y": {

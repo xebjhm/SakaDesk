@@ -1489,6 +1489,12 @@
       "times": "這一年，這句話她寫了 {{count, number}} 次",
       "timesPlain": "這一年，她一再寫下的一句話",
       "starred": "出自你收藏的訊息"
+    },
+    "poster": {
+      "footYear": "{{year}} ・ {{group}}",
+      "withNickname": "和 {{nickname}}",
+      "saidTimes": "說了 {{count, number}} 次",
+      "tagline": "同じ坂道を歩いた一年"
     }
   },
   "a11y": {

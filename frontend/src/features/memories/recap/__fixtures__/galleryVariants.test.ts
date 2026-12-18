@@ -12,7 +12,7 @@ import { sentenceBlock } from '../recapCopy';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v7';
 
 /** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
@@ -513,5 +513,59 @@ describe('gallery variants', () => {
         expect(next.period).toBeNull();
         expect(base.period).not.toBeNull();
         expect(next.slides).toEqual(base.slides);
+    });
+});
+
+/** The poster variants decisions §4 names, and `face-wide` (the rows below her). */
+const POSTER_NAMES = [
+    'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
+    'nickname-hidden', 'face-wide',
+];
+/** The keys of a served photo (`RecapPhoto`, as `contract.test.ts` checks it). */
+const PHOTO_KEYS = ['message_id', 'member_path', 'media_url', 'date', 'w', 'h', 'face', 'is_her', 'favorited'];
+
+describe('poster variants', () => {
+    it('names every variant decisions §4 lists, the rows case, and no other', () => {
+        expect(Object.keys(POSTER_VARIANTS).sort()).toEqual([...POSTER_NAMES].sort());
+    });
+
+    it.each(POSTER_NAMES)('%s builds a served photo, 53 weeks and invented text', (name) => {
+        const v = POSTER_VARIANTS[name]();
+        expect(Object.keys(v.photo).sort()).toEqual([...PHOTO_KEYS].sort());
+        expect(Number.isInteger(v.photo.message_id) && v.photo.message_id >= 9000).toBe(true);
+        expect(v.photo.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(v.photo.media_url).toMatch(/^data:image\/svg\+xml,/);
+        expect(v.photo.w === null || Number.isInteger(v.photo.w)).toBe(true);
+        if (v.photo.face) {
+            for (const k of ['x', 'y', 'w', 'h'] as const) expect(typeof v.photo.face[k]).toBe('number');
+        }
+        expect(v.weekly).toHaveLength(53);
+        expect(v.weekly.every((n) => Number.isInteger(n) && n >= 0)).toBe(true);
+        expect(v.nickname).toBe(NICK);
+        expect(v.text.length).toBeGreaterThan(0);
+        // A fresh copy each time.
+        expect(POSTER_VARIANTS[name]()).not.toBe(v);
+        expect(POSTER_VARIANTS[name]()).toEqual(v);
+    });
+
+    it('the weeks have empty weeks and one clear maximum', () => {
+        const { weekly } = POSTER_VARIANTS['face-left']();
+        const max = Math.max(...weekly);
+        expect(weekly.filter((n) => n === max)).toHaveLength(1);
+        expect(weekly).toContain(0);
+    });
+
+    it('the variants differ only where their names say', () => {
+        expect(POSTER_VARIANTS.blur().blur).toBe(true);
+        expect(POSTER_VARIANTS['nickname-hidden']().showNickname).toBe(false);
+        expect(POSTER_VARIANTS['face-none']().photo.face).toBeNull();
+        expect(POSTER_VARIANTS['no-size']().photo).toMatchObject({ w: null, h: null });
+        const phrase = POSTER_VARIANTS.phrase();
+        expect(phrase).toMatchObject({ date: null, phraseCount: 128 });
+        expect(POSTER_VARIANTS['text-short']().text).toContain('24');
+        expect(Array.from(POSTER_VARIANTS['text-long']().text).length).toBeGreaterThan(Array.from(POSTER_VARIANTS['face-left']().text).length);
+        for (const name of POSTER_NAMES.filter((n) => n !== 'blur' && n !== 'nickname-hidden')) {
+            expect(POSTER_VARIANTS[name](), name).toMatchObject({ blur: false, showNickname: true });
+        }
     });
 });

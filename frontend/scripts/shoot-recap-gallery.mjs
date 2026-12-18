@@ -11,6 +11,7 @@
  *                          [--reduced-motion]
  *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
  *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
+ *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
  * `frontend/.recap-shots/<case>-<key>.png` (the only place it writes): the bare 1280 × 800 layer. With --stage fit the slide is shown
@@ -40,6 +41,11 @@
  * that can follow the wait, over the recap's atmosphere in a window of --viewport. It takes no
  * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm].png` (the whole window).
  *
+ * --poster <layout> shoots the year poster gallery (`&poster=<layout>`): every variant its index
+ * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`), the poster in its
+ * frame only. It takes no --player, --slide, --entry or --case. Saved as
+ * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm].png`.
+ *
  * Headless Chromium from @playwright/test (browsers already installed; nothing is downloaded).
  */
 import { mkdir } from 'node:fs/promises';
@@ -59,6 +65,8 @@ export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 export const ZONES = ['prev', 'next'];
 /** The member wait's stages (`ENTRY_SHOT_STAGES` in `src/features/memories/recap/gallery.ts`). */
 export const ENTRY_STAGES = ['shown', 'slow', 'verySlow', 'failed'];
+/** The year poster's layouts (`POSTER_LAYOUTS` in `src/features/memories/recap/gallery.ts`). */
+export const POSTER_LAYOUTS = ['full', 'paper'];
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 
@@ -66,7 +74,7 @@ const PLAYER_CASE = 'full_final';
 export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
-        reducedMotion: false, player: false, focus: null, entry: null,
+        reducedMotion: false, player: false, focus: null, entry: null, poster: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -109,7 +117,14 @@ export function parseArgs(argv) {
             const v = value();
             if (!ENTRY_STAGES.includes(v)) throw new Error(`--entry is one of ${ENTRY_STAGES.join(', ')}`);
             opts.entry = v;
+        } else if (arg === '--poster') {
+            const v = value();
+            if (!POSTER_LAYOUTS.includes(v)) throw new Error(`--poster is one of ${POSTER_LAYOUTS.join(', ')}`);
+            opts.poster = v;
         } else throw new Error(`unknown option ${arg}`);
+    }
+    if (opts.poster !== null && (opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--poster takes no --player, --slide, --entry or --case');
     }
     if (opts.entry !== null && (opts.player || opts.slide !== null || opts.case !== null)) {
         throw new Error('--entry takes no --player, --slide or --case');
@@ -197,6 +212,46 @@ async function shootEntry(page, opts, outDir) {
     console.info(file);
 }
 
+/** The poster gallery in the shot's language: the layout's index, or one variant's page. */
+export function posterUrl(opts, variant) {
+    const q = new URLSearchParams({ view: 'design', lang: opts.lang, poster: opts.poster });
+    if (variant) q.set('variant', variant);
+    return `${opts.base}/?${q}`;
+}
+
+/** `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm].png`, by the same size, language and `.rm` rules as `entryName`. */
+export function posterName(opts, variant) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    const rm = opts.reducedMotion ? '.rm' : '';
+    return `poster-${opts.poster}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** Shoot every poster variant the layout's index links, each from its own page; false when one could not be drawn. */
+async function shootPosters(page, opts, outDir) {
+    await page.goto(posterUrl(opts), { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="recap-gallery-posters"]').waitFor({ state: 'attached' });
+    const variants = await page.$$eval('a[data-poster-shot]', (els) => els.map((el) => el.getAttribute('data-variant')));
+    let ok = variants.length > 0;
+    if (!ok) console.error(`poster / ${opts.poster}: the index lists no variant`);
+    for (const variant of variants) {
+        await page.goto(posterUrl(opts, variant), { waitUntil: 'domcontentloaded' });
+        const shown = page.locator('[data-testid="recap-gallery-poster"][data-ready="true"], [data-testid="recap-gallery-missing"]');
+        await shown.first().waitFor({ state: 'attached' });
+        if (await page.locator('[data-testid="recap-gallery-missing"]').count()) {
+            console.error(`poster / ${opts.poster} / ${variant}: the gallery could not render it`);
+            ok = false;
+            continue;
+        }
+        await settle(page);
+        const file = path.join(outDir, posterName(opts, variant));
+        await page.locator('[data-testid="recap-gallery-poster"]').screenshot({ path: file });
+        console.info(file);
+    }
+    return ok;
+}
+
 /** The design page holding the index, in the shot's language. */
 export function indexUrl(opts) {
     return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang })}`;
@@ -241,6 +296,10 @@ async function main() {
     try {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
+        if (opts.poster !== null) {
+            if (!(await shootPosters(page, opts, outDir))) process.exitCode = 1;
+            return;
+        }
         if (opts.entry !== null) {
             await shootEntry(page, opts, outDir);
             return;

@@ -1,10 +1,11 @@
 /**
  * Helpers of the dev-only slide gallery (`SlideGallery.tsx`, on the `?view=design` page): the
- * query that picks one slide, and stand-in pictures for the fixture's photos, whose `media_url`
- * points at no server in a dev or test run. Imported only by the gallery and its tests.
+ * query that picks one slide (or the member wait, or the year poster), and stand-in pictures for
+ * the fixture's photos, whose `media_url` points at no server in a dev or test run. Imported only by the gallery and its tests.
  */
 import { aurora, brandInk } from '../../../design/tokens';
 import type { RecapPayload, RecapPhoto } from './api';
+import type { PosterLayout } from './poster/PosterView';
 import { isCallShotState, type CallShotState } from './slides/kit/callShot';
 
 /**
@@ -65,6 +66,27 @@ export type EntryShotStage = (typeof ENTRY_SHOT_STAGES)[number];
 export function galleryEntryStage(search: string): EntryShotStage | null {
     const stage = new URLSearchParams(search).get('recapEntry');
     return (ENTRY_SHOT_STAGES as readonly string[]).includes(stage ?? '') ? (stage as EntryShotStage) : null;
+}
+
+/** The year poster's layouts the gallery draws (`PosterLayout`), in the order the shoot script takes them. */
+export const POSTER_LAYOUTS = ['full', 'paper'] as const satisfies readonly PosterLayout[];
+
+/**
+ * The poster gallery's page from `?view=design&poster=<layout>[&variant=<name>]`: every poster
+ * variant in that layout (variant null), or one alone; null when absent or not a layout.
+ */
+export function galleryPosterQuery(search: string): { layout: PosterLayout; variant: string | null } | null {
+    const params = new URLSearchParams(search);
+    const layout = params.get('poster');
+    if (!(POSTER_LAYOUTS as readonly string[]).includes(layout ?? '')) return null;
+    return { layout: layout as PosterLayout, variant: params.get('variant') || null };
+}
+
+/** The address of a poster gallery page (relative): the layout's index, or one variant. */
+export function galleryPosterHref(layout: PosterLayout, variant?: string): string {
+    const q = new URLSearchParams({ view: 'design', poster: layout });
+    if (variant) q.set('variant', variant);
+    return `?${q}`;
 }
 
 /** The address of a gallery page (relative, so it keeps the dev server's origin). */

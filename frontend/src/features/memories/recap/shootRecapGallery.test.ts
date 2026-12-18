@@ -1,7 +1,9 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { ENTRY_SHOT_STAGES } from './gallery';
-import { ENTRY_STAGES, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, shotName, shotUrl } from '../../../../scripts/shoot-recap-gallery.mjs';
+import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS } from './gallery';
+import {
+    ENTRY_STAGES, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+} from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
     it('shoots in zh-TW by default and passes the language to every page', () => {
@@ -78,6 +80,25 @@ describe('shoot-recap-gallery', () => {
         expect(ENTRY_STAGES).toEqual([...ENTRY_SHOT_STAGES]);
         expect(() => parseArgs(['--entry', 'later'])).toThrow('--entry is one of shown, slow, verySlow, failed');
         expect(() => parseArgs(['--entry', 'slow', '--player', '--slide', 'cover'])).toThrow('--entry takes no --player, --slide or --case');
+    });
+
+    it('shoots the poster gallery with --poster', () => {
+        const opts = parseArgs(['--poster', 'paper', '--lang', 'en']);
+        expect(posterUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&poster=paper');
+        expect(posterUrl(opts, 'blur')).toBe('http://localhost:5173/?view=design&lang=en&poster=paper&variant=blur');
+        expect(posterName(opts, 'blur')).toBe('poster-paper-blur.en.png');
+        expect(() => parseArgs(['--poster', 'wide'])).toThrow('--poster is one of full, paper');
+        expect(() => parseArgs(['--poster', 'full', '--player', '--slide', 'cover'])).toThrow('--poster takes no --player, --slide, --entry or --case');
+    });
+
+    it('names a poster shot by the size, language and .rm rules, and knows the gallery\'s layouts', () => {
+        expect(parseArgs([]).poster).toBeNull();
+        expect(posterName(parseArgs(['--poster', 'full']), 'face-left')).toBe('poster-full-face-left.png');
+        expect(posterName(parseArgs(['--poster', 'full', '--viewport', '960x640', '--lang', 'ja', '--reduced-motion']), 'blur'))
+            .toBe('poster-full-blur@960x640.ja.rm.png');
+        expect(SCRIPT_POSTER_LAYOUTS).toEqual([...POSTER_LAYOUTS]);
+        expect(() => parseArgs(['--poster', 'paper', '--entry', 'slow'])).toThrow('--poster takes no --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--poster', 'paper', '--case', 'standard'])).toThrow('--poster takes no --player, --slide, --entry or --case');
     });
 
     it('refuses an unknown language and the removed --out', () => {
