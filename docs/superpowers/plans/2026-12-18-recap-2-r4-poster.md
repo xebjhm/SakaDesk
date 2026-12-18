@@ -115,6 +115,12 @@ These override the task text below wherever the two differ.
    refetches again after `AWAIT_RETRY_MS = 1500`, at most `AWAIT_RETRIES = 4` times; after the last one
    it shows the photo as it is. A payload whose `faces` is `ready` or `unavailable` is final: the photo
    shows at once, with or without a face. Tasks 6 and 8 carry the details.
+10. **The picker offers only sentences the poster can set (after Task 4's review).** `yt.candidates`
+    has no length bound; only the app's own poster pick has one (`10 <= len(sig) <= 64`). Task 7 names
+    that upper bound once (`POSTER_SIG_MAX = 64` in `recap_text.py`, used by the app's pick and by
+    `recap_choice.picker_sentences`) and the picker drops every line whose `sig` is longer. There is no
+    lower bound for the picker. The choice route keeps its own 1–400 bound: it guards the API, and a
+    longer sentence stored by hand still draws (horizontal rows; the paper layout clamps its photo box).
 
 ## File structure
 
@@ -2643,7 +2649,8 @@ GET /api/memories/{service}/recap/{year}/sentences?member=&q=&offset=0
 
 Order rules (in `recap_choice`):
 - **Photos:** every picture item of the period with a media file, from the pool (`inp.photos`, sized and faced) and `inp.extra_photos` (rows only, no file opened). Sort key: group 0 for ★ (date descending, then `message_id` descending); group 1 for `is_her` (`base_score` descending, then date descending, then `message_id` descending); group 2 for the rest (date descending, then `message_id` descending).
-- **Sentences:** `year_text.candidates` plus `year_text.starred_low`, de-duplicated on `(key, text)`. Sort key `(not favorited, -score, -date.toordinal(), -key[1], text)`.
+- **Sentences:** `year_text.candidates` plus `year_text.starred_low`, without the lines whose `sig` is longer than `recap_text.POSTER_SIG_MAX` (amendment 10; the app's own pick in `recap_text` uses the same constant instead of its literal `64`), de-duplicated on `(key, text)`. Sort key `(not favorited, -score, -date.toordinal(), -key[1], text)`.
+  - Tests: a candidate whose `sig` has exactly `POSTER_SIG_MAX` characters is listed and one with one more is not (both for a scored candidate and for a ★ line of `starred_low`); the app's own sentence picks are unchanged by the rename (the existing tests of the pick still pass untouched).
 - **Filter:** `unicodedata.normalize("NFKC", q.strip()).casefold()` is a substring of the same normal form of the line's text. An empty `q` keeps everything.
 
 - [ ] **Step 1: Failing tests.**
