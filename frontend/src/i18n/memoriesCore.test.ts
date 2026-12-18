@@ -26,7 +26,7 @@ export const MEMORIES_CORE_KEYS: string[] = [
     'memories.favorites.all', 'memories.favorites.voice', 'memories.favorites.empty', 'memories.favorites.play',
     'memories.filmStrip.older', 'memories.filmStrip.newer', 'memories.filmStrip.title',
     // C11: the member memoir and the photocard binder
-    'memories.memoir.tabBinder', 'memories.memoir.tabTimeline', 'memories.memoir.progress', 'memories.memoir.chipDays',
+    'memories.memoir.tabBinder', 'memories.memoir.tabTimeline', 'memories.memoir.progress',
     'memories.memoir.chipNames', 'memories.memoir.chipVoice', 'memories.memoir.chipVoiceMinutes',
     'memories.memoir.chipVoiceHours', 'memories.shelves.first.title', 'memories.shelves.first.subtitle',
     'memories.shelves.anniversary.title', 'memories.shelves.anniversary.subtitle', 'memories.shelves.numbers.title',
@@ -190,7 +190,6 @@ describe('memories core strings', () => {
         expect(lookup(ja, 'memories.memoir.tabBinder')).toBe('生写真帳');
         expect(lookup(ja, 'memories.memoir.tabTimeline')).toBe('タイムライン');
         expect(lookup(ja, 'memories.memoir.progress')).toBe('{{earned, number}} / {{total, number}} 枚');
-        expect(lookup(ja, 'memories.memoir.chipDays')).toBe('購読 {{days, number}} 日');
         expect(lookup(ja, 'memories.memoir.chipNames')).toBe('名前を呼んでくれた {{count, number}} 回');
         expect(lookup(ja, 'memories.memoir.chipVoice')).toBe('ボイス合計 {{h}}時間{{m}}分');
         expect(lookup(ja, 'memories.memoir.chipVoiceMinutes')).toBe('ボイス合計 {{m}}分');

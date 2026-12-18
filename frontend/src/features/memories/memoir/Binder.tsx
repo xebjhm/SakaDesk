@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { useTranslation } from '../../../i18n';
 import { logMemoriesSkip } from '../memoriesLog';
+import { SectionHeading } from '../shared/SectionHeading';
 import type { BinderCard, BinderPayload, BinderShelfKey } from '../types';
 import { cardCopy } from './cardCopy';
 import { CardTile } from './CardTile';
@@ -28,8 +29,9 @@ interface BinderProps {
 }
 
 /**
- * The 卡冊 binder (spec 5.3): one shelf per payload shelf in {@link SHELVES} order, each with its
- * serif Japanese title (`lang="ja"`, Japanese in every language) and a subtitle, then a wrapping
+ * The 卡冊 binder (spec 5.3): one shelf per payload shelf in {@link SHELVES} order, each headed by
+ * a `SectionHeading` (an `h3` under her name: the serif Japanese title, `lang="ja"` in every
+ * language, its subtitle and a hairline rule; the section is named by the title), then a wrapping
  * row of {@link CardTile}s (the 特別な日 shelf's earned cards are postcard stacks). Cards whose key this build has no copy for are left out and counted
  * in one `memories_skip` `unknown_card` per binder.
  */
@@ -58,11 +60,15 @@ export const Binder: React.FC<BinderProps> = ({ binder, onOpen, sender }) => {
         <div data-testid="binder" className="flex flex-col gap-8 p-4">
             {shelves.map((shelf) => (
                 <section key={shelf.key} data-testid="binder-shelf" data-shelf={shelf.key} aria-labelledby={`binder-shelf-${shelf.key}`}>
-                    <div className="mb-3 flex items-baseline gap-3">
-                        <h3 id={`binder-shelf-${shelf.key}`} lang="ja" className="font-display text-title text-primary">
-                            {t(SHELF_COPY[shelf.key].title)}
-                        </h3>
-                        <p data-testid="binder-shelf-subtitle" className="text-small text-muted">{t(SHELF_COPY[shelf.key].subtitle)}</p>
+                    <div className="mb-3">
+                        <SectionHeading
+                            title={t(SHELF_COPY[shelf.key].title)}
+                            caption={t(SHELF_COPY[shelf.key].subtitle)}
+                            level={3}
+                            lang="ja"
+                            id={`binder-shelf-${shelf.key}`}
+                            captionTestId="binder-shelf-subtitle"
+                        />
                     </div>
                     <div className="flex flex-wrap gap-4">
                         {shelf.cards.map((card) => <CardTile key={card.key} card={card} onOpen={onOpen} sender={sender} />)}

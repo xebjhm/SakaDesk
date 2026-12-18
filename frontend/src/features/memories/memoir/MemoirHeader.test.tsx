@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
 import { MemoirHeader, MemoirHeaderPlaceholder } from './MemoirHeader';
@@ -8,32 +8,70 @@ import { headerPayload } from './__fixtures__';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
-beforeAll(async () => { await i18n.changeLanguage('ja'); });
+// Each test starts in ja; a test that reads the zh-TW reference copy switches itself.
+beforeEach(async () => { await i18n.changeLanguage('ja'); });
 
 describe('MemoirHeader', () => {
-    it('shows her avatar, serif name and each chip as its own moment', async () => {
-        const onNames = vi.fn();
-        const { container } = render(<MemoirHeader header={headerPayload()} onNames={onNames} />);
-        const name = screen.getByRole('heading', { name: '金村 美玖' });
-        expect(name).toHaveClass('font-display');
+    it('shows her avatar in a photo card, her name as an h2 and together-for as a figure', async () => {
+        await i18n.changeLanguage('zh-TW');
+        const { container } = render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 376, nickname_count: 1707, voice_seconds: 3180 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        const name = screen.getByRole('heading', { level: 2, name: '空野 ひかり' });
         expect(name).toHaveAttribute('lang', 'ja');
+        expect(name).toHaveClass('font-display');
+        const photo = screen.getByTestId('photo-card');
+        expect(photo).toHaveClass('hidden', 'md:inline-block');
         // her current avatar, decorative next to her visible name
-        expect(container.querySelector('img')).toHaveAttribute('src', expect.stringContaining('icon.jpg'));
-        const chips = screen.getAllByTestId('memoir-chip');
-        expect(chips.map((c) => c.textContent)).toEqual(['購読 842 日', '名前を呼んでくれた 57 回', 'ボイス合計 3時間25分']);
-        await userEvent.click(screen.getByRole('button', { name: '名前を呼んでくれた 57 回' }));
+        const img = container.querySelector('img');
+        expect(img).toHaveAttribute('src', expect.stringContaining('icon.jpg'));
+        expect(img).toHaveAttribute('alt', '');
+        const together = screen.getByTestId('memoir-together');
+        expect(together).toHaveTextContent('一起走了 376 天');
+        expect(together.querySelector('[data-figure-numeral]')).toHaveTextContent('376');
+        expect(together.querySelector('[data-figure-numeral]')).toHaveClass('text-memories-figure-sm');
+    });
+
+    it('lists the facts on one line: the names (a button), the voice and the 24 hours link', async () => {
+        await i18n.changeLanguage('zh-TW');
+        const onNames = vi.fn();
+        const onDay24 = vi.fn();
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 376, nickname_count: 1707, voice_seconds: 3180 }), name: '空野 ひかり' }} onNames={onNames} onDay24={onDay24} />);
+        const facts = screen.getByTestId('memoir-facts');
+        await userEvent.click(within(facts).getByRole('button', { name: '她叫了你 1,707 次' }));
         expect(onNames).toHaveBeenCalled();
+        expect(facts).toHaveTextContent('語音共 53 分');
+        await userEvent.click(within(facts).getByRole('button', { name: '她的24小時' }));
+        expect(onDay24).toHaveBeenCalled();
+        // the dots sit only between present items
+        expect(facts.querySelectorAll('[data-fact-dot]')).toHaveLength(2);
     });
 
     it('formats the numbers with the locale separators', () => {
-        render(<MemoirHeader header={headerPayload({ subscription_days: 1204, nickname_count: 1500 })} onNames={vi.fn()} />);
-        expect(screen.getAllByTestId('memoir-chip')[0]).toHaveTextContent('購読 1,204 日');
-        expect(screen.getAllByTestId('memoir-chip')[1]).toHaveTextContent('名前を呼んでくれた 1,500 回');
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 1204, nickname_count: 1500 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        expect(screen.getByTestId('memoir-together')).toHaveTextContent('一緒に歩いて 1,204 日');
+        expect(screen.getByTestId('memoir-together').querySelector('[data-figure-numeral]')).toHaveTextContent('1,204');
+        expect(screen.getByTestId('memoir-facts')).toHaveTextContent('名前を呼んでくれた 1,500 回');
     });
 
-    it('hides every chip whose value is null', () => {
-        render(<MemoirHeader header={headerPayload({ subscription_days: null, nickname_count: null, voice_seconds: null })} onNames={vi.fn()} />);
-        expect(screen.queryAllByTestId('memoir-chip')).toHaveLength(0);
+    it('shows the binder progress as a figure in a right block that drops below lg', async () => {
+        await i18n.changeLanguage('zh-TW');
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 35, total: 43 }} onNames={vi.fn()} />);
+        const block = screen.getByTestId('memoir-progress');
+        expect(block).toHaveClass('hidden', 'lg:flex');
+        expect(block.querySelector('[data-figure-numeral]')).toHaveTextContent('35');
+        expect(block.querySelector('[data-figure-numeral]')).toHaveClass('text-memories-figure-sm');
+        expect(within(block).getByText('卡冊')).toHaveClass('text-small', 'text-secondary');
+        expect(within(block).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35');
+    });
+
+    it('draws no progress block without a binder total', () => {
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 0, total: 0 }} onNames={vi.fn()} />);
+        expect(screen.queryByTestId('memoir-progress')).toBeNull();
+    });
+
+    it('hides each fact whose value is null and the together figure when the days are null', () => {
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: null, nickname_count: null, voice_seconds: null }), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        expect(screen.queryByTestId('memoir-together')).toBeNull();
+        expect(screen.getByTestId('memoir-facts')).toBeEmptyDOMElement();
         expect(screen.queryByRole('button')).toBeNull();
     });
 
@@ -46,29 +84,28 @@ describe('MemoirHeader', () => {
         expect(voiceChip(null)).toBeNull();
     });
 
-    it('offers とある一日 as a chip button when the host routes to it', async () => {
+    it('offers とある一日 as a text button in the facts line when the host routes to it', async () => {
         const onDay24 = vi.fn();
-        render(<MemoirHeader header={headerPayload()} onNames={vi.fn()} onDay24={onDay24} />);
-        await userEvent.click(screen.getByRole('button', { name: 'とある一日' }));
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} onNames={vi.fn()} onDay24={onDay24} />);
+        await userEvent.click(within(screen.getByTestId('memoir-facts')).getByRole('button', { name: 'とある一日' }));
         expect(onDay24).toHaveBeenCalled();
-        // not one of the counted moments
-        expect(screen.getAllByTestId('memoir-chip')).toHaveLength(3);
     });
 });
 
 describe('MemoirHeaderPlaceholder', () => {
-    it('draws paper skeletons (a circle and two lines) at the header height, labelled for screen readers', () => {
+    it('draws paper skeletons (a circle and three lines) at the header height, labelled for screen readers', () => {
         render(<MemoirHeaderPlaceholder />);
         const box = screen.getByTestId('memoir-header-loading');
         expect(box).toHaveAttribute('role', 'status');
-        expect(box).toHaveClass('flex', 'shrink-0', 'items-center', 'gap-4', 'px-4', 'py-3');
+        expect(box).toHaveClass('flex', 'shrink-0', 'items-center', 'gap-6', 'px-4', 'py-4');
         expect(screen.getByRole('status', { name: '読み込み中…' })).toBe(box);
         const label = box.querySelector('.sr-only');
         expect(label).toHaveTextContent('読み込み中…');
         const skeletons = [...box.querySelectorAll('[data-skeleton]')];
-        expect(skeletons).toHaveLength(3);
-        expect(skeletons[0]).toHaveClass('rounded-pill', 'h-14', 'w-14', 'bg-skeleton');
-        expect(skeletons.slice(1).every((s) => s.classList.contains('bg-skeleton') && s.classList.contains('h-6'))).toBe(true);
+        expect(skeletons).toHaveLength(4);
+        // the photo's place (112 px, as wide as the photo), dropped below md like the photo
+        expect(skeletons[0]).toHaveClass('rounded-pill', 'h-28', 'w-28', 'hidden', 'md:block', 'bg-skeleton');
+        expect(skeletons.slice(1).every((s) => s.classList.contains('bg-skeleton'))).toBe(true);
         expect(box.textContent).not.toContain('読み込み中...');
     });
 

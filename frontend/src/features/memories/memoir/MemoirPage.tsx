@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Flower2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { Pill } from '../../../design/primitives';
 import type { CorePageProps, MemoriesRoute } from '../MemoriesFeature';
 import { fetchMemoirCards, fetchMemoirHeader, fetchMemoirMembers } from '../api';
 import { MemoriesStatus } from '../shared/memoriesStatus';
@@ -9,6 +8,8 @@ import { cn } from '../../../utils/classnames';
 import { MEMBER_PANE_WIDTH, MemberPane, type MemberPaneItem } from '../shared/MemberPane';
 import { memberPaneStatus } from '../shared/memberPaneStatus';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
+import { TextTabs } from '../shared/TextTabs';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { logMemoriesSkip } from '../memoriesLog';
 import type { BinderCard, MemoirMember } from '../types';
@@ -27,11 +28,11 @@ interface MemoirPageProps extends Omit<CorePageProps, 'route'> {
     route: MemoirRoute;
 }
 
-/** A list row's trailing detail: 「earned / total 枚」 (never 「0 / N」) and the graduation marker. */
+/** A rail row's trailing detail: her own 「earned / total」 (no unit; never 「0 / N」) and the graduation marker. */
 const Trailing: React.FC<{ member: MemoirMember }> = ({ member }) => {
     const { t } = useTranslation();
     const { earned, total } = member.progress;
-    const progress = earned > 0 ? t('memories.memoir.progress', { earned, total }) : null;
+    const progress = earned > 0 ? t('memories.paper.railProgress', { earned, total }) : null;
     if (!progress && !member.graduated) return null;
     return (
         <span className="flex items-center gap-1">
@@ -98,16 +99,19 @@ const BinderPane: React.FC<{ service: string; memberPath: string; name: string; 
 };
 
 /**
- * The member memoir (spec 5). Left: every person, oshi first (`MemberPane`), each with her binder
- * progress and, for a graduated member, a small memorial marker in neutral ink (skeleton rows while
- * the list loads; with a routed person its error / timeout line and Retry too). Without a
- * `memberPath` the first person is shown. Right: her header (`MemoirHeader`) over the 生写真帳 /
- * タイムライン tabs (`route.tab`, default the binder): the `Binder` or the `Timeline` with its month
- * rail. The names chip routes to the `names` tab (`NameMoments`) and the 「とある一日」 chip to the
- * `day24` tab (`Day24View`), neither pill selected on either; the names tab's back link returns to
- * the binder. A person picked on the left keeps the timeline or day24 tab. The binder, the names
- * list and her 24 hours scroll inside the pane; the timeline keeps its rail fixed at the bottom and
- * scrolls the month above it.
+ * The member memoir (spec 5; paper, spec 3.2) on the Memories paper (`PaperGround`). Its header's
+ * subtitle counts the people once the list is loaded. Left: every person, oshi first, on the
+ * paper rail (`MemberPane variant="rail"`), each with her own binder count 「earned / total」
+ * (never a comparison between people) and, for a graduated member, a small memorial marker in
+ * neutral ink (skeleton rows while the list loads; with a routed person its error / timeout line
+ * and Retry too). Without a `memberPath` the first person is shown. Right: her hero
+ * (`MemoirHeader`, with her binder progress from the list) over the 生写真帳 / タイムライン text
+ * tabs (`TextTabs`, `route.tab`, default the binder): the `Binder` or the `Timeline` with its
+ * month rail. The hero's names fact routes to the `names` tab (`NameMoments`) and its 24 hours
+ * link to the `day24` tab (`Day24View`), neither tab pressed on either; the names tab's back link
+ * returns to the binder. A person picked on the left keeps the timeline or day24 tab. The binder,
+ * the names list and her 24 hours scroll inside the pane; the timeline keeps its rail fixed at the
+ * bottom and scrolls the month above it.
  */
 export const MemoirPage: React.FC<MemoirPageProps> = ({ service, route, go }) => {
     const { t } = useTranslation();
@@ -151,6 +155,7 @@ export const MemoirPage: React.FC<MemoirPageProps> = ({ service, route, go }) =>
                     ? (
                         <MemoirHeader
                             header={header.data}
+                            progress={selected?.progress ?? null}
                             onNames={() => go({ page: 'memoir', memberPath, tab: 'names' })}
                             onDay24={() => go({ page: 'memoir', memberPath, tab: 'day24' })}
                         />
@@ -158,9 +163,16 @@ export const MemoirPage: React.FC<MemoirPageProps> = ({ service, route, go }) =>
                     : header.status === 'error'
                         ? <MemoriesStatus query={header} view="memoir" />
                         : <MemoirHeaderPlaceholder />}
-                <div role="group" className="flex shrink-0 gap-2 px-4 pb-2">
-                    <Pill selected={tab === 'binder'} onClick={() => pickTab('binder')}>{t('memories.memoir.tabBinder')}</Pill>
-                    <Pill selected={tab === 'timeline'} onClick={() => pickTab('timeline')}>{t('memories.memoir.tabTimeline')}</Pill>
+                <div className="shrink-0 px-4 pb-2">
+                    <TextTabs
+                        label={t('memories.paper.memoirViews')}
+                        tabs={[
+                            { id: 'binder', label: t('memories.memoir.tabBinder') },
+                            { id: 'timeline', label: t('memories.memoir.tabTimeline') },
+                        ]}
+                        selected={tab === 'binder' || tab === 'timeline' ? tab : null}
+                        onSelect={(id) => pickTab(id as MemoirTab)}
+                    />
                 </div>
                 {tab === 'binder' && (
                     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
@@ -190,10 +202,16 @@ export const MemoirPage: React.FC<MemoirPageProps> = ({ service, route, go }) =>
     }
 
     return (
-        <div data-testid="memories-page-memoir" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader service={service} title={t('memories.memoir.title')} onBack={() => go({ page: 'home' })} />
+        <PaperGround data-testid="memories-page-memoir" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageHeader
+                service={service}
+                title={t('memories.memoir.title')}
+                subtitle={members ? t('memories.paper.memoirSubtitle', { count: members.length }) : undefined}
+                onBack={() => go({ page: 'home' })}
+            />
             <div className="flex min-h-0 flex-1">
                 <MemberPane
+                    variant="rail"
                     className={cn(MEMBER_PANE_WIDTH, 'shrink-0 border-r border-subtle')}
                     items={items}
                     selectedKey={memberPath ?? null}
@@ -204,6 +222,6 @@ export const MemoirPage: React.FC<MemoirPageProps> = ({ service, route, go }) =>
                 />
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">{pane}</div>
             </div>
-        </div>
+        </PaperGround>
     );
 };

@@ -71,7 +71,9 @@ describe('MemoirPage', () => {
         renderPage();
         expect(screen.getByRole('heading', { name: 'メンバーの思い出' })).toBeInTheDocument();
         const miku = await screen.findByRole('button', { name: /金村 美玖/ });
-        expect(miku).toHaveTextContent('18 / 30 枚');
+        expect(miku).toHaveTextContent('18 / 30');
+        // the rail's count has no unit (`memories.paper.railProgress`)
+        expect(miku).not.toHaveTextContent('枚');
         expect(within(miku).getByTestId('member-pane-oshi')).toBeInTheDocument();
         expect(miku).toHaveAttribute('aria-current', 'true');
         // N2: the same pane width as album, favorites and radio (no fixed w-64).
@@ -88,6 +90,20 @@ describe('MemoirPage', () => {
         expect(await screen.findByRole('heading', { name: '金村 美玖' })).toBeInTheDocument();
         expect(await screen.findAllByTestId('binder-shelf')).not.toHaveLength(0);
         expect(screen.getByRole('button', { name: '生写真帳' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('heads the page with the member count as the subtitle and uses the paper rail', async () => {
+        renderPage();
+        await screen.findByRole('heading', { level: 1 });
+        await screen.findByRole('button', { name: /金村 美玖/ });
+        expect(screen.getByTestId('memories-page-header')).toHaveTextContent(/\d+ 人 ・ ひとりずつの生写真帳とタイムライン/);
+        expect(screen.getByTestId('memories-page-memoir')).toHaveAttribute('data-memories-paper');
+        expect(screen.getByRole('group', { name: '生写真帳とタイムライン' })).toBeInTheDocument();
+        // one h1 on the page; her name is the h2 under it
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+        expect(await screen.findByRole('heading', { level: 2, name: '金村 美玖' })).toBeInTheDocument();
+        // the rail variant: the selected row carries the accent bar
+        expect(screen.getByRole('button', { name: /金村 美玖/ }).querySelector('[data-rail-bar]')).not.toBeNull();
     });
 
     it('routes to a picked member and loads her header and binder', async () => {

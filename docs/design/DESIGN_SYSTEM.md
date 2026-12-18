@@ -1285,8 +1285,10 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   buttons in a labelled group, the pressed one underlined in the accent; High Contrast marks
   `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with an
   accent bar, the count at the right edge of the name line; the oshi heart keeps its semantic pink).
-- **Group colour** is used only for state and identity here: the eyebrow, the `Figure` numeral, the
-  selected `TextTabs` underline and the selected rail bar. Tiles, headings and rules are neutral.
+- **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
+  numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
+  `TextTabs` underline, the selected rail bar and a progress fill (the memoir hero's binder bar).
+  Tiles, headings, rules and text links are neutral.
 - **Contrast** (pinned by `design/paperContrast.test.ts`): `text-primary`, `text-secondary` and
   `text-muted` are AA on the paper. On the wash only `text-primary` / `text-secondary` carry small
   text (`text-muted` measures about 4.1 : 1 on the full tint, so never at the upper right); small

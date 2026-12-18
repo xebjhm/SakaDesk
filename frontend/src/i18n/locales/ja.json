@@ -951,7 +951,6 @@
       "tabBinder": "生写真帳",
       "tabTimeline": "タイムライン",
       "progress": "{{earned, number}} / {{total, number}} 枚",
-      "chipDays": "購読 {{days, number}} 日",
       "chipNames": "名前を呼んでくれた {{count, number}} 回",
       "chipVoice": "ボイス合計 {{h}}時間{{m}}分",
       "chipVoiceMinutes": "ボイス合計 {{m}}分",
@@ -1271,7 +1270,11 @@
       "descFavorites": "コルクボードに留めた宝物",
       "descRadio": "深夜の放送局、おやすみタイマーつき",
       "descCalendar": "どの日でもひらけます",
-      "descGacha": "毎日三枚、思い出を引けます"
+      "descGacha": "毎日三枚、思い出を引けます",
+      "memoirViews": "生写真帳とタイムライン",
+      "memoirSubtitle": "{{count, number}} 人 ・ ひとりずつの生写真帳とタイムライン",
+      "togetherDays": "一緒に歩いて {{count, number}} 日",
+      "daysToGo": "あと {{count, number}} 日"
     }
   },
   "recap": {

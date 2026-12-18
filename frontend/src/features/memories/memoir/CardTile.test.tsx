@@ -72,6 +72,27 @@ describe('CardTile', () => {
         expect(bar).toHaveTextContent('');
     });
 
+    it('a locked anniversary tile says how many days are left, as a quiet line (no figure)', async () => {
+        await i18n.changeLanguage('zh-TW');
+        try {
+            renderTile(card({ key: 'anniv.d500', earned: false, date: null, progress: { current: 376, target: 500 } }));
+            const tile = screen.getByTestId('card-tile');
+            expect(screen.getByTestId('card-days-to-go')).toHaveTextContent('還有 124 天');
+            expect(screen.getByTestId('card-days-to-go')).toHaveClass('text-secondary');
+            expect(tile.querySelector('[data-figure-numeral]')).toBeNull();
+            expect(tile).toHaveClass('border-dashed');
+            // the bar still carries the card's name
+            expect(within(tile).getByRole('progressbar', { name: '第 500 天' })).toBeInTheDocument();
+        } finally {
+            await i18n.changeLanguage('ja');
+        }
+    });
+
+    it('draws no days-to-go line on a locked card that is not an anniversary', () => {
+        renderTile(cardOf('count.messages.1000'));
+        expect(screen.queryByTestId('card-days-to-go')).toBeNull();
+    });
+
     it('shows only the condition for an unearned card without progress', () => {
         renderTile(cardOf('first.picture'));
         const tile = screen.getByTestId('card-tile');
