@@ -5,7 +5,7 @@ import type { RecapOverview } from './api';
 import { OPENING_REGISTRY, openingPayload, openingSlides } from './openingSlides';
 import { RecapPlayer } from './RecapPlayer';
 import { starMembers } from './openingMembers';
-import { OpeningPersonalContext, type OpeningPersonalValue } from './personal/OpeningPersonal';
+import { OpeningPersonalContext, type OpeningPersonalValue } from './personal/openingPersonalContext';
 import type { Part } from './personal/personalCopy';
 
 export type OpeningDone = 'end' | 'close' | 'personal';

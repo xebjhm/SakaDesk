@@ -102,6 +102,15 @@ describe('PersonalPosterPage', () => {
         expect(phase('close')).toHaveLength(1);
     });
 
+    it('goes back with its Back button the same way: close once, then the list', async () => {
+        const { onBack, unmount } = page();
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(onBack).toHaveBeenCalledTimes(1);
+        unmount();
+        await act(async () => { await Promise.resolve(); });
+        expect(phase('close')).toHaveLength(1);
+    });
+
     it('logs a save that the page ended as cancelled', async () => {
         vi.mocked(savePng).mockReturnValue(new Promise(() => {}));
         const { unmount } = page();

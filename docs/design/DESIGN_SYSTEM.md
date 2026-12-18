@@ -1463,8 +1463,10 @@ poster, then lets a line wrap to two rows and drops its note; its step is logged
 together"). The foot ends with the wordmark alone: no tagline, for any group. The page
 (`PersonalPosterPage.tsx`) reuses the member poster page's pattern (focus, held Save, live status,
 Esc); its chrome keeps the group colour to the one primary action (Save), and the entry's "My
-{year}" card and the opening's last-slide button are `secondary`. Preview:
-`?view=design&personal=<variant>`; `npm run shoot:recap -- --personal <variant>` photographs it.
+{year}" card and the opening's last-slide button are `secondary`. The slide's button is sized
+for the stage as the cover's buttons are (`text-stage-16`, the step of the title above it, a pill,
+`min-h-0`). Preview: `?view=design&personal=<variant>`; `npm run shoot:recap -- --personal
+<variant>` photographs it.
 
 ### The group rail and the profile card
 

@@ -19,6 +19,12 @@ vi.mock('./api', async (importOriginal) => {
     return { ...real, fetchRecapMembers: vi.fn(real.fetchRecapMembers), fetchMemberRecap: vi.fn(real.fetchMemberRecap) };
 });
 import { fetchMemberRecap, fetchRecapMembers } from './api';
+// The real personal client, wrapped so a test can hand back a late answer that ignores its signal.
+vi.mock('./personal/api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./personal/api')>();
+    return { ...real, fetchPersonal: vi.fn(real.fetchPersonal) };
+});
+import { fetchPersonal, type RecapPersonal } from './personal/api';
 // The entry is tested apart from the slides: stand-ins for every key (`cover` the gate, as in the
 // real registry; `contract.test.ts` renders the real ones) let it play a recap.
 vi.mock('./slideRegistry', async (importOriginal) => {
@@ -890,6 +896,56 @@ describe('the personal poster', () => {
         await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'rejected', error_code: 503 })));
         expect(screen.queryByTestId('recap-personal-card')).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('renders the member list while the personal request is still pending', async () => {
+        let release!: () => void;
+        const held = new Promise<void>((r) => { release = r; });
+        server.use(http.get('/api/memories/:service/recap/:year/personal', async () => {
+            await held;
+            return HttpResponse.json({ ...PERSONAL_VARIANTS['two-four'](), year: 2026 });
+        }));
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+        expect(loadLogs().filter(([, f]) => (f as { target?: string }).target === 'personal')).toEqual([]);
+        release();
+        expect(await screen.findByTestId('recap-personal-card')).toBeInTheDocument();
+    });
+
+    it('a change of year aborts the personal request in flight; its late answer never shows the card', async () => {
+        // The old year's answer comes late and ignores its signal: only the entry's own guards keep it out.
+        let answer!: (r: PollResult<RecapPersonal>) => void;
+        let oldSignal: AbortSignal | undefined;
+        vi.mocked(fetchPersonal).mockImplementationOnce((_s, _y, signal) => {
+            oldSignal = signal;
+            return new Promise((r) => { answer = r; });
+        });
+        const seen = serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} onBack={() => {}} />);
+        await screen.findByRole('button', { name: NAME_A });
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.olderYear') }));
+        await waitFor(() => expect(seen.members).toContain(2025));
+        expect(oldSignal?.aborted).toBe(true);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'empty' })));
+        await act(async () => { answer({ status: 'ok', data: { ...PERSONAL_VARIANTS['two-four'](), year: 2026 } }); });
+        await screen.findByRole('button', { name: NAME_A });
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+    });
+
+    it('Back from a poster opened on the opening puts focus on the card\'s button', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve({ overview: (year) => overview({
+            year,
+            members: [{ ...A, title_key: null }, { ...OPEN_B, title_key: null }],
+            opening: { star_order: [A.member_id, B.member_id], first_message: null, oyasumi_total: 120 },
+        }) });
+        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+        await userEvent.click(await screen.findByTestId('opening-personal'));
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(await screen.findByTestId('recap-personal-open')).toHaveFocus();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
     });
 
     it('offers the poster on the last opening slide, with its title, by Enter', async () => {

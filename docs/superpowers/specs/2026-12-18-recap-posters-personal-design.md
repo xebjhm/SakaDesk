@@ -1,8 +1,9 @@
 # Year recap: poster styles and the personal year poster — design
 
 Status: draft for owner review (2026-12-18). Extends
-`2026-12-17-recap-2-design.md` (Recap 2.0, shipped in 0.5.0). Target: the next release (the owner decides the version),
-before the public launch at the end of December 2026.
+`2026-12-17-recap-2-design.md` (Recap 2.0, shipped in 0.5.0). Target: the
+next release (the owner decides the version), before the public launch at
+the end of December 2026.
 
 ## 1. Goal and principles
 
@@ -178,7 +179,8 @@ its last dot.
 - Title: "with {n} people, a year on the same slope" (n ≥ 2) or
   "with {name}, a year on the same slope" (n = 1), where n is the number of
   members the fan received a message from in the year.
-  For a group that is not a 坂 (`yodel`), the title is 'with {n} people, a year walked together' / 'with {name}, a year walked together'.
+  For a group that is not a 坂 (`yodel`), the title is "with {n} people, a
+  year walked together" / "with {name}, a year walked together".
 - Footnote (each part only when above zero; the people part only when n ≥ 2):
   people, letters the fan wrote, good-nights received.
 - Footer: "{year} ・ {group} ・ {nickname}" (nickname only when shown) and the
