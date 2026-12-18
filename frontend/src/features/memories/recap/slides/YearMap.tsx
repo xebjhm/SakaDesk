@@ -220,9 +220,14 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                                 </span>
                                             ))}
                                         </p>
-                                        <p data-testid="map-pin-label" className="mt-1.5 font-display text-stage-15 font-semibold text-primary">
-                                            {pin.labels.map((label) => t(label.key, label.params)).join(joiner)}
-                                        </p>
+                                        {/* One block per label, no joiner: a line breaks between labels, never inside a word of one. */}
+                                        <div className="mt-1.5">
+                                            {pin.labels.map((label, i) => (
+                                                <p key={i} data-testid="map-pin-label" className="font-display text-stage-15 font-semibold text-primary">
+                                                    {t(label.key, label.params)}
+                                                </p>
+                                            ))}
+                                        </div>
                                         {pin.quote !== null ? (
                                             <HerText
                                                 as="p"
