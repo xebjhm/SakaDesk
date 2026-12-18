@@ -558,8 +558,10 @@ describe('RecapEntry', () => {
             await screen.findByTestId('recap-stage');
             await userEvent.keyboard('{ArrowRight}');
             await userEvent.keyboard('{ArrowRight}');
-            const heading = await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            const heading = await screen.findByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
             await waitFor(() => expect(document.activeElement).toBe(heading));
+            expect(screen.getByTestId('memories-page-header')).toContainElement(heading);
+            expect(screen.getByTestId('recap-entry')).toHaveAttribute('data-memories-paper');
         });
 
         it('puts focus on the list heading when the opening is closed with Esc', async () => {
@@ -567,7 +569,7 @@ describe('RecapEntry', () => {
             render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
             await screen.findByTestId('recap-stage');
             await userEvent.keyboard('{Escape}');
-            const heading = await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            const heading = await screen.findByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
             await waitFor(() => expect(document.activeElement).toBe(heading));
         });
 
@@ -579,7 +581,7 @@ describe('RecapEntry', () => {
             elsewhere.focus();
             // Close through the player's button without moving focus (a click event, no pointer focus).
             fireEvent.click(screen.getByRole('button', { name: i18n.t('common.close') }));
-            await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            await screen.findByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
             await screen.findByRole('button', { name: NAME_A });
             expect(document.activeElement).toBe(elsewhere);
         });
@@ -588,7 +590,7 @@ describe('RecapEntry', () => {
             serve();
             render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
             await screen.findByRole('button', { name: NAME_A });
-            const heading = screen.getByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            const heading = screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
             expect(document.activeElement).not.toBe(heading);
             expect(document.activeElement).toBe(document.body);
         });
@@ -1010,7 +1012,7 @@ describe('the personal poster opened from the home', () => {
     it('not offered: the list shows, the opening never plays, and the dropped intent is logged once', async () => {
         serveTwo();
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
-        expect(await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') })).toBeInTheDocument();
         await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason: 'not_offered' }));
         expect(screen.queryByTestId('personal-page')).toBeNull();
         expect(screen.queryByTestId('opening-star')).toBeNull();

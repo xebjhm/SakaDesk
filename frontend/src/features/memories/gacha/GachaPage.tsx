@@ -10,6 +10,7 @@ import { logMemoriesGacha, logMemoriesLoad } from '../memoriesLog';
 import { formatJstDate } from '../shared/jst';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import { stopMemoriesVoices } from '../shared/voicePlayback';
@@ -35,8 +36,9 @@ interface Session {
 const messageKey = (p: GachaPull) => `${p.message.room}|${p.message.id}`;
 
 /**
- * 思い出ガチャ (spec 12): the capsule machine on the left, the revealed card on the right (stacked
- * under `md`), the pull history along the bottom. It opens on today's newest pull, if any.
+ * 思い出ガチャ (spec 12; parked), on the Memories paper (`PaperGround`): the capsule machine on
+ * the left, the revealed card on the right (stacked under `md`), the pull history along the
+ * bottom. It opens on today's newest pull, if any.
  *
  * - **Pull:** one request at a time (a ref guard, so double clicks make one request; the server
  *   is safe too). A pull logs `pull` (its index) and `reveal` (rarity, reason, index, id), drops
@@ -254,7 +256,7 @@ export const GachaPage: React.FC<GachaPageProps> = ({ service, go }) => {
     }
 
     return (
-        <div data-testid="memories-page-gacha" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PaperGround data-testid="memories-page-gacha" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <PageHeader service={service} title={t('memories.gacha.title')} onBack={() => go({ page: 'home' })} />
             <div className="flex min-h-0 flex-1 flex-col">{body}</div>
             {strip && (
@@ -267,6 +269,6 @@ export const GachaPage: React.FC<GachaPageProps> = ({ service, go }) => {
                     onClose={() => setStrip(null)}
                 />
             )}
-        </div>
+        </PaperGround>
     );
 };

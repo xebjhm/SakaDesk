@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
@@ -14,6 +14,8 @@ import { fetchPersonal, type RecapPersonal } from './personal/api';
 import { PersonalPosterPage, type PersonalSurface } from './personal/PersonalPosterPage';
 import { personalTitle, type Part } from './personal/personalCopy';
 import { safeMemberId } from './safeMemberId';
+import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -216,6 +218,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * skipped and the poster opens as soon as it is offered (the list's loading state meanwhile); Back
  * from it (the generic Back label) returns to the home. When it is not offered or fails, the list
  * shows and `recap_personal` `skip` (`surface` `home`, a reason code) records the dropped intent.
+ * The member list lies on the Memories paper (`PaperGround`) under the page header: its title (the
+ * page's `h1`, the heading that takes focus) with Back, the year chevrons at the right and the
+ * partial-year line under the title. The player and the poster pages keep their own grounds.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
@@ -398,7 +403,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         // The fan moved focus elsewhere meanwhile (the app's navigation, the year chevrons, another
         // row): leave it there and forget the row. Only `<body>` and the heading the effect focused
         // itself hold focus for her row.
-        const heading = list.querySelector<HTMLElement>('h2');
+        const heading = list.querySelector<HTMLElement>('h1');
         const active = document.activeElement;
         if (active && active !== document.body && active !== heading) {
             returnFocus.current = null;
@@ -424,7 +429,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         afterOpening.current = false;
         const active = document.activeElement;
         if (active && active !== document.body) return;
-        listRef.current?.querySelector<HTMLElement>('h2')?.focus();
+        listRef.current?.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen]);
 
     if (selected) {
@@ -520,56 +525,55 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             />
         );
     }
+
+    // The year chevrons sit in the page header's right slot.
+    const yearSteps = (
+        <>
+            <span className={olderYear !== undefined ? undefined : 'invisible'}>
+                <IconButton size="sm" aria-label={t('recap.entry.olderYear')} icon={<ChevronLeft />} onClick={() => { if (olderYear !== undefined) setYear(olderYear); }} />
+            </span>
+            <span className="min-w-20 text-title tabular-nums text-primary">{t('recap.entry.year', { year })}</span>
+            <span className={newerYear !== undefined ? undefined : 'invisible'}>
+                <IconButton size="sm" aria-label={t('recap.entry.newerYear')} icon={<ChevronRight />} onClick={() => { if (newerYear !== undefined) setYear(newerYear); }} />
+            </span>
+        </>
+    );
     return (
-        <div ref={listRef} data-testid="recap-entry" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
-            <div className="flex items-center gap-3">
-                <Button variant="ghost" size="sm" onClick={onBack}>
-                    <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                    {t('recap.entry.back')}
-                </Button>
-            </div>
-            <header className="flex flex-col items-center gap-3 text-center">
-                <h2 tabIndex={-1} className="font-display text-heading text-primary">{t('recap.entry.heading')}</h2>
-                <div className="flex items-center gap-2">
-                    <span className={olderYear !== undefined ? undefined : 'invisible'}>
-                        <IconButton size="sm" aria-label={t('recap.entry.olderYear')} icon={<ChevronLeft />} onClick={() => { if (olderYear !== undefined) setYear(olderYear); }} />
-                    </span>
-                    <span className="min-w-20 text-title tabular-nums text-primary">{t('recap.entry.year', { year })}</span>
-                    <span className={newerYear !== undefined ? undefined : 'invisible'}>
-                        <IconButton size="sm" aria-label={t('recap.entry.newerYear')} icon={<ChevronRight />} onClick={() => { if (newerYear !== undefined) setYear(newerYear); }} />
-                    </span>
-                </div>
+        <PaperGround ref={listRef} data-testid="recap-entry" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageHeader service={service} title={t('recap.entry.heading')} onBack={onBack} right={yearSteps}>
                 {overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 && (
                     <p className="text-small text-secondary">{t('recap.entry.partial', { year })}</p>
                 )}
-            </header>
-            {overview.status === 'loading' && <Status />}
-            {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
-            {offered && offeredTitle && (
-                <div className="mx-auto w-full max-w-md">
-                    <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
-                </div>
-            )}
-            {overview.status === 'ok' && members.length === 0 && <NotYet past={past} />}
-            {members.length > 0 && (
-                <section className="mx-auto flex w-full max-w-md flex-col gap-3">
-                    <p className="text-center text-small text-secondary">{t('recap.entry.choose')}</p>
-                    <ul className="flex flex-col gap-3">
-                        {members.map((m) => (
-                            <MemberRow
-                                key={m.member_path}
-                                member={m}
-                                onOpen={() => openMember(m.member_path)}
-                            />
-                        ))}
-                    </ul>
-                    {quiet.length > 0 && (
-                        <ul className="flex flex-col gap-2">
-                            {quiet.map((m) => <QuietMember key={m.member_path} member={m} past={past} />)}
+            </PageHeader>
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
+                {overview.status === 'loading' && <Status />}
+                {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
+                {offered && offeredTitle && (
+                    <div className="mx-auto w-full max-w-md">
+                        <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
+                    </div>
+                )}
+                {overview.status === 'ok' && members.length === 0 && <NotYet past={past} />}
+                {members.length > 0 && (
+                    <section className="mx-auto flex w-full max-w-md flex-col gap-3">
+                        <p className="text-center text-small text-secondary">{t('recap.entry.choose')}</p>
+                        <ul className="flex flex-col gap-3">
+                            {members.map((m) => (
+                                <MemberRow
+                                    key={m.member_path}
+                                    member={m}
+                                    onOpen={() => openMember(m.member_path)}
+                                />
+                            ))}
                         </ul>
-                    )}
-                </section>
-            )}
-        </div>
+                        {quiet.length > 0 && (
+                            <ul className="flex flex-col gap-2">
+                                {quiet.map((m) => <QuietMember key={m.member_path} member={m} past={past} />)}
+                            </ul>
+                        )}
+                    </section>
+                )}
+            </div>
+        </PaperGround>
     );
 };

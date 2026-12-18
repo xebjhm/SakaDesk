@@ -64,6 +64,13 @@ describe('GachaPage', () => {
         expect(go).toHaveBeenCalledWith({ page: 'home' });
     });
 
+    it('lies on the paper under the Memories page header', async () => {
+        renderPage();
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-gacha')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+
     it('a knob click pulls once, logs pull and reveal with the rarity, and opens the card', async () => {
         vi.mocked(postGachaPull).mockResolvedValue({
             status: 'ok',

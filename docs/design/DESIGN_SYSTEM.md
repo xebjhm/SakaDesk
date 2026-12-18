@@ -1134,7 +1134,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   card (earned only) has a still `bg-memories-foil` sheen under its face and one `animate-shimmer`
   sweep over it (`motion-reduce:hidden`: under reduced motion only the still sheen stays). The
   graduation card's memorial foil never sweeps. The あなた shelf shows an envelope and the fan's
-  date, never her words, and opens the fan's own letter.
+  date, never her words, and opens the fan's own letter. The 記念日 shelf's subtitle and its cards'
+  conditions speak of the days walked together ("Milestones along the way", "On day 500
+  together"), never of the subscription.
 - **特別な日 postcards** (`memoir/Postcard.tsx`, `postcardModel.ts`): an earned 特別な日 card is a
   `bg-memories-paper` postcard (`rounded-sm`, `shadow-memories-polaroid`) with a stamp (a
   `border-2 border-dotted border-memories-silhouette` box on `bg-memories-washi` holding the day's
@@ -1282,7 +1284,7 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   passes `rest="title"`, so 「月 2026」 reads as part of the month's title, not as a caption.
 - **Pieces**: `SectionHeading` (serif title, small caption, hairline rule; `h2`, or `h3` under a
   person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
-  heading's name, a rule; `as="span"` inside the calendar's title button), `PaperTile` (white,
+  heading's name, a rule; `as="span"` inside the calendar's title button, which sits inside the page's month `h2`), `PaperTile` (white,
   hairline, card radius, no shadow; `locked` is dashed and transparent), `PhotoCard` (paper border,
   `shadow-memories-polaroid`, a fixed tilt from `PHOTO_TILTS` by index), `TextTabs` (serif toggle
   buttons in a labelled group, the pressed one underlined in the accent; High Contrast marks
@@ -1307,6 +1309,22 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
   compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
   the timeline keeps room above its month rail; the rail's counts move under the names.
+- **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`:
+  - the home (`titleSize="home"`, no Back);
+  - the memoir and the album (with `MemberPane variant="rail"`);
+  - the calendar;
+  - the favorites (the board keeps its cork, `bg-memories-cork`, inside the paper);
+  - the radio: a paper page whose header takes `tone="night"`, over the station's own night
+    surface (the night ink is 7.25 : 1 at the night ground's lightest stop);
+  - On This Day (its date steps and date picker in the header's right slot);
+  - the day page;
+  - the parked gacha;
+  - the recap's member list (the year chevrons in the right slot, the partial-year line under the
+    title; the player and the poster pages keep their own grounds).
+
+  Her 24 hours, Then and now and the names list are memoir tabs, not pages: they have no header of
+  their own. The favorites and the radio keep the default member pane; only the memoir and the
+  album use the rail.
 
 ### Recap stage
 

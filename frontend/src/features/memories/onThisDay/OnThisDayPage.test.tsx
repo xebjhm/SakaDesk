@@ -119,6 +119,13 @@ describe('OnThisDayPage overview', () => {
         expect(screen.queryByTestId('otd-column')).toBeNull();
         expect(document.body.textContent).not.toMatch(/\b0\b/);
     });
+
+    it('lies on the paper under the Memories page header', async () => {
+        renderPage({ page: 'onThisDay', monthDay: '09-14' });
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-onThisDay')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
 });
 
 describe('OnThisDayPage overview, details', () => {

@@ -10,6 +10,7 @@ import { MemoriesStatus } from '../shared/memoriesStatus';
 import { cn } from '../../../utils/classnames';
 import { MEMBER_PANE_WIDTH, MemberPane, type MemberPaneItem } from '../shared/MemberPane';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { stopMemoriesVoices } from '../shared/voicePlayback';
 import type { FavoriteItem, FavoritesPayload } from '../types';
@@ -25,7 +26,7 @@ interface FavoritesPageProps extends Omit<CorePageProps, 'route'> {
 type ListPart = Pick<FavoritesPayload, 'total' | 'members'>;
 
 /**
- * The favorites overview (spec 10). Left: 「すべてのお気に入り」 with the ★ total and each person
+ * The favorites overview (spec 10) on the Memories paper (`PaperGround`; the board keeps its cork). Left: 「すべてのお気に入り」 with the ★ total and each person
  * with her ★ count (people without one are not listed; a zero total shows no number), oshi first
  * with the oshi heart as in the other panes, then by count. Picking a
  * person moves the route (`go`, logged `member_filter`), which refetches the board; the list
@@ -91,7 +92,7 @@ export const FavoritesPage: React.FC<FavoritesPageProps> = ({ service, route, go
     }
 
     return (
-        <div data-testid="memories-page-favorites" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PaperGround data-testid="memories-page-favorites" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <PageHeader service={service} title={t('memories.favorites.title')} onBack={() => go({ page: 'home' })} />
             <div className="flex min-h-0 flex-1">
                 <MemberPane
@@ -115,6 +116,6 @@ export const FavoritesPage: React.FC<FavoritesPageProps> = ({ service, route, go
                     onClose={closeItem}
                 />
             )}
-        </div>
+        </PaperGround>
     );
 };
