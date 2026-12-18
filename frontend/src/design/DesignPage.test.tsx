@@ -267,4 +267,12 @@ describe('DesignPage recap slide gallery (dev only)', () => {
         expect(one.container.querySelectorAll('[data-testid="slide-frame"]')).toHaveLength(1);
         expect(one.container.querySelector('[data-slide-key="cover"]')).not.toBeNull();
     });
+
+    it('shows one opening slide, without the design page, for ?recapOpening=', () => {
+        window.history.replaceState(null, '', '/?view=design&recapOpening=o1_stars&roster=3');
+        render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        expect(screen.getByTestId('recap-gallery-single')).toHaveAttribute('data-recap-shot', 'opening-o1_stars');
+        window.history.replaceState(null, '', '/');
+    });
 });

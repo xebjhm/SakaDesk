@@ -262,7 +262,7 @@ describe('Memories feature', () => {
             ['2026-12-01T00:00:00', [2025], true],
             ['2027-01-31T23:59:00', [2026], true],
             ['2027-02-01T00:00:00', [2026], false],
-        ] as const)('at %s JST the recap card leads the hub: %s', async (instant, years, wide) => {
+        ] as const)('at %s JST with the shelf %j the recap card leads the hub: %s', async (instant, years, wide) => {
             at(instant);
             shelf = [...years];
             render(<MemoriesFeature service="hinatazaka46" />);

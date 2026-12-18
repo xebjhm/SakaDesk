@@ -8,6 +8,7 @@ import { RecapEntry } from './RecapEntry';
 import { overviewFixture, recapCase } from './__fixtures__/v7';
 import type { RecapOverview, RecapOverviewMember, RecapPayload } from './api';
 import type { PollResult } from '../../../utils/pollJson';
+import { motion } from '../../../design/tokens';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
@@ -598,12 +599,16 @@ describe('RecapEntry', () => {
 
 describe('RecapEntry status (StatusBlock)', () => {
     it('loading: a status box, revealed after the delay with its label', async () => {
+        // The reveal's timer and clock are faked and advanced by hand, so a loaded worker cannot make it late.
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+        vi.setSystemTime(new Date('2026-12-10T12:00:00+09:00'));
         serve();
         vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise(() => {}));
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
         const status = screen.getByRole('status');
         expect(status).toHaveAttribute('data-stage', 'hidden');
-        await waitFor(() => expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'shown'));
+        await act(async () => { vi.advanceTimersByTime(motion.loading.reveal); });
+        expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'shown');
         expect(screen.getByRole('status', { name: '読み込み中…' })).toBeInTheDocument();
     });
 

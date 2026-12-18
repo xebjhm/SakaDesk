@@ -116,11 +116,13 @@ describe('YearMap', () => {
     });
 
     it('marks the legend samples of a quiet day and a day still to come the same way', () => {
-        map('final_open');
-        const sample = (item: string) => screen.queryAllByTestId('map-legend-item').find((el) => el.dataset.item === item);
+        const sample = (item: string) => screen.getAllByTestId('map-legend-item').find((el) => el.dataset.item === item);
+        // A running period has days still to come; a finished one with quiet days has the hollow sample.
+        const { unmount } = map('final_open');
         expect(sample('future')?.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'future');
-        const none = sample('none');
-        if (none) expect(none.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'none');
+        unmount();
+        map('full_final');
+        expect(sample('none')?.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'none');
     });
 
     it('draws the days still to come of a running period dotted', () => {
