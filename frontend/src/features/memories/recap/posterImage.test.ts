@@ -193,6 +193,37 @@ describe('buildFontEmbedCSS', () => {
         expect(out).toEqual(expect.objectContaining({ needed: 5, truncated: 0, dropped: 0 }));
     });
 
+    it.each([
+        ['a plain line', null, false],
+        ['a line cut with text-overflow: ellipsis on the clipping ancestor', ['text-overflow', 'ellipsis'], true],
+        ['a line clamped by -webkit-line-clamp', ['-webkit-line-clamp', '2'], true],
+    ] as const)('embeds the ellipsis face only for %s', async (_name, cut, wantsEllipsis) => {
+        // An ellipsis on an element outside the poster never counts.
+        const outside = document.createElement('div');
+        outside.style.textOverflow = 'ellipsis';
+        document.body.appendChild(outside);
+        const node = stage('', [{ href: 'https://fonts.example/css' }]);
+        outside.appendChild(node);
+        const box = document.createElement('p');
+        if (cut) box.style.setProperty(cut[0], cut[1]);
+        const text = document.createElement('span');
+        text.style.fontFamily = '"Latin"';
+        text.textContent = 'A';
+        box.appendChild(text);
+        node.appendChild(box);
+        const sheet = [
+            "@font-face { font-family: 'Latin'; src: url(https://fonts.example/latin.woff2); unicode-range: U+0041; }",
+            "@font-face { font-family: 'Latin'; src: url(https://fonts.example/punct.woff2); unicode-range: U+2026; }",
+        ].join('\n');
+        const fetched: string[] = [];
+        const fetchImpl = vi.fn(async (url: string) => {
+            fetched.push(url);
+            return new Response(url.endsWith('/css') ? sheet : 'x');
+        });
+        await buildFontEmbedCSS(node, { fetchImpl: fetchImpl as unknown as typeof fetch });
+        expect(fetched.slice(1).map((u) => u.split('/').pop())).toEqual(wantsEllipsis ? ['latin.woff2', 'punct.woff2'] : ['latin.woff2']);
+    });
+
     it('rejects with a timeout when the stylesheet request stalls', async () => {
         const node = stage('A', [{ href: 'https://fonts.example/css' }]);
         const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));

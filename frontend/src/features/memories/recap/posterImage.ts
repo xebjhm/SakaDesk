@@ -283,10 +283,29 @@ export async function embedFontFaces(
     return { css: embedded.filter((f): f is string => f !== null).join('\n'), dropped: reasons.length, reasons };
 }
 
+/** The ellipsis a cut line draws (not in its text). */
+const ELLIPSIS = 0x2026;
+
+/**
+ * Whether the browser may cut `el`'s text with an ellipsis: `el` or an ancestor up to `root`
+ * (inclusive) has computed `text-overflow: ellipsis` or a line clamp other than `none`.
+ */
+function cutWithEllipsis(el: Element, root: HTMLElement): boolean {
+    for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.textOverflow === 'ellipsis') return true;
+        const clamp = style.getPropertyValue('-webkit-line-clamp') || style.getPropertyValue('line-clamp');
+        if (clamp && clamp !== 'none') return true;
+    }
+    return false;
+}
+
 /**
  * The node's text, one run per text node: its parent element's computed family stack, weight
  * and style, and its code points (with the upper- and lower-case forms when the element
- * transforms its text, since the drawn form is the one that needs a face).
+ * transforms its text, since the drawn form is the one that needs a face; and with U+2026 when
+ * the line can be cut with an ellipsis, {@link cutWithEllipsis}, which the browser draws in the
+ * run's own stack).
  */
 function textRuns(node: HTMLElement): TextRun[] {
     const runs: TextRun[] = [];
@@ -300,6 +319,7 @@ function textRuns(node: HTMLElement): TextRun[] {
         const shown = transform && transform !== 'none' ? `${value}${value.toUpperCase()}${value.toLowerCase()}` : value;
         const codePoints = new Set<number>();
         for (const ch of shown) codePoints.add(ch.codePointAt(0) as number);
+        if (cutWithEllipsis(el, node)) codePoints.add(ELLIPSIS);
         runs.push({
             families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
             codePoints,
