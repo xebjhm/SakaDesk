@@ -1300,3 +1300,56 @@ async def test_no_skip_line_without_a_resolved_choice(
         p = await build(full, "空野ひかり", FINAL)
     assert p["poster"] is None
     assert not [e for e in logs if e["event"] == "recap.choice_skipped"]
+
+
+# --- the fix round: the canonical service id keys user data (B5) ------------------
+
+
+def test_another_spelling_of_the_service_reads_and_writes_the_same_row(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    loud = SERVICE.upper()
+    body = {
+        "photo": {"member_path": member, "message_id": PHOTO_IDS[3]},
+        "sentence": None,
+    }
+    url = f"/api/memories/{loud}/recap/2026/choice"
+    with capture_logs() as logs:
+        assert client.put(url, params={"member": member}, json=body).status_code == 204
+    (stored,) = [e for e in logs if e.get("op") == "choice_set"]
+    assert stored["service"] == SERVICE
+    got = client.get(
+        f"/api/memories/{SERVICE}/recap/2026", params={"member": member}
+    ).json()
+    assert got["poster"]["chosen"]["photo"] is True
+    # the other spelling's recap and picker share the canonical caches
+    with capture_logs() as logs:
+        again = client.get(
+            f"/api/memories/{loud}/recap/2026", params={"member": member}
+        ).json()
+        client.get(
+            f"/api/memories/{SERVICE}/recap/2026/photos", params={"member": member}
+        )
+        client.get(f"/api/memories/{loud}/recap/2026/photos", params={"member": member})
+    assert again == got
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
+    assert [e["outcome"] for e in logs if e["event"] == "recap.picker_cache"] == [
+        "miss",
+        "hit",
+    ]
+    assert (
+        client.delete(
+            f"/api/memories/{loud}/recap/2026/choice", params={"member": member}
+        ).status_code
+        == 204
+    )
+    assert (
+        user_store.recap_choice(
+            SERVICE,
+            people.person_key(
+                next(s for s in _members(svc) if s.name_norm == "空野ひかり")
+            ),
+            2026,
+        )
+        is None
+    )

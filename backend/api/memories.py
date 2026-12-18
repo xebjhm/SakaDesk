@@ -56,6 +56,7 @@ from backend.services.memories.recap import (
     recap_years,
 )
 from backend.services.memories.recap_slides_base import sentence_json
+from backend.services.service_utils import get_service_enum
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
 logger = structlog.get_logger(__name__)
@@ -71,6 +72,18 @@ def _service_dir(service: str) -> Path:
     except ValueError:
         logger.warning("memories.api.reject", reason="unknown_service")
         raise HTTPException(status_code=400, detail="Unknown service") from None
+
+
+def _canonical(service: str) -> tuple[str, Path]:
+    """The canonical service id and its data dir; 400 for an unknown service.
+
+    The path parameter is validated case-insensitively; the canonical id
+    (``get_service_enum(...).value``) is what keys the fan's choice row, the
+    recap cache and the picker cache, so every spelling reads and writes the
+    same entries.
+    """
+    service_data_dir = _service_dir(service)
+    return get_service_enum(service).value, service_data_dir
 
 
 def _check_year(year: int, now: datetime) -> None:
@@ -167,7 +180,7 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
     ``faces``, ``slides`` and ``poster``."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
     return await build_member_recap(service, service_data_dir, summary, year, now=now)
@@ -246,7 +259,7 @@ async def recap_choice_set_route(
     The recap applies it from the next build on (``recap_choice.apply``).
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
     chunks = await _read_capped(request, CHOICE_BODY_MAX)
@@ -272,7 +285,7 @@ async def recap_choice_clear_route(
 ) -> Response:
     """Back to the app's pick (idempotent: 204 either way)."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
     with _store_guard("choice_clear"):
@@ -312,7 +325,7 @@ async def recap_picker_photos_route(
     400 for a year or an ``offset`` out of range, 404 for an unknown member.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     _check_offset(offset)
     summary = await _person(service_data_dir, member, year=year)
@@ -357,7 +370,7 @@ async def recap_picker_sentences_route(
     logged, only its length.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     _check_offset(offset)
     query = _check_query(q)
