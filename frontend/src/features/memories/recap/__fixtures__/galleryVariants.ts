@@ -27,7 +27,7 @@ import type {
 } from '../api';
 import { color } from '../../../../design/tokens/color';
 import { recap as recapTokens } from '../../../../design/tokens/recap';
-import { flatPicture, pictureFor } from '../gallery';
+import { flatPicture, pictureFor, type PosterStyleShot } from '../gallery';
 import { fitLetter, type LetterFit } from '../slides/kit/fitLetter';
 import { recapCase, slideOf, withSlide } from './v8';
 
@@ -1020,4 +1020,75 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'no-size': () => posterVariant(posterPhoto(9, null, null, null)),
     soft: () => posterVariant(faceLeft(10), { soft: true }),
     'nickname-hidden': () => posterVariant(faceLeft(11), { showNickname: false }),
+};
+
+/** Variants drawn for another group than the page's: `other-group` is a group that is not a 坂 group (the foot's "walked together" tagline). */
+export const POSTER_STYLE_VARIANT_SERVICE: Readonly<Record<string, string>> = { 'other-group': 'yodel' };
+
+/**
+ * The style gallery's variants (`?view=design&posterStyle=<style>&variant=<name>`), each a payload
+ * built from a contract case (so it stays one the backend could serve): the Title page with three
+ * and two facts, with her phrase as the line and with no line; the Year map of a whole year, of a
+ * year still running, of a fan who subscribed late, with one pin, with no photo and of a group that
+ * is not a 坂 group (`other-group`, drawn for `yodel`); Twelve months
+ * with seven, twelve and six months of photos. A fresh copy on every call.
+ */
+export const POSTER_STYLE_VARIANTS: Record<PosterStyleShot, Record<string, () => RecapPayload>> = {
+    title_page: {
+        'three-facts': () => recapCase('full_final'),
+        'two-facts': () => {
+            const r = recapCase('full_final');
+            r.poster!.facts = [{ key: 'voice', n: 6, m: 7 }, { key: 'messages', n: r.period!.messages }];
+            return r;
+        },
+        'phrase-line': () => {
+            const r = recapCase('full_final');
+            const s = r.slides.find((x) => x.key === 'sentence');
+            if (s && s.key === 'sentence') s.data.sentence = { ...s.data.sentence, text: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ' };
+            r.poster!.phrase = 'おやすみなさい';
+            return r;
+        },
+        'no-line': () => {
+            const r = recapCase('full_final');
+            const s = r.slides.find((x) => x.key === 'sentence');
+            if (s && s.key === 'sentence') s.data.sentence = { ...s.data.sentence, text: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ' };
+            r.poster!.phrase = null;
+            return r;
+        },
+    },
+    year_map: {
+        'whole-year': () => recapCase('full_final'),
+        'year-so-far': () => recapCase('full_partial'),
+        'subscribed-late': () => recapCase('shift_resubscribed'),
+        'one-pin': () => {
+            const r = recapCase('full_final');
+            const m = r.slides.find((x) => x.key === 'year_map');
+            if (m && m.key === 'year_map') m.data.pins = m.data.pins.slice(0, 1);
+            return r;
+        },
+        'no-photos': () => {
+            const r = recapCase('standard');
+            r.poster!.counts = { ...r.poster!.counts, photos: 0 };
+            return r;
+        },
+        'other-group': () => recapCase('full_final'),
+    },
+    twelve_months: {
+        seven: () => recapCase('full_final'),
+        twelve: () => {
+            const r = recapCase('full_final');
+            const c = r.slides.find((x) => x.key === 'cover');
+            if (c && c.key === 'cover') {
+                const film = c.data.film;
+                c.data.film = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, photo: film[i % film.length].photo }));
+            }
+            return r;
+        },
+        'six-so-far': () => {
+            const r = recapCase('full_partial');
+            const c = r.slides.find((x) => x.key === 'cover');
+            if (c && c.key === 'cover') c.data.film = c.data.film.slice(0, 6);
+            return r;
+        },
+    },
 };

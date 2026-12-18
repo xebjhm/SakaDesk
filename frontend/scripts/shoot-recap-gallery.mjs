@@ -13,6 +13,7 @@
  *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --opening o1_stars|o2_titles [--roster <n>] [--stage fit] [--viewport <W>x<H>] [--lang <code>]
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
+ *   npm run shoot:recap -- --poster-style title_page|year_map|twelve_months [--viewport <W>x<H>] [--lang <code>] [--reduced-motion] [--forced-colors]
  *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
  *                          [--picker photos|sentences [--picker-answer ok|empty|error|slow]]
  *   npm run shoot:recap -- --personal <variant> [--lang <code>] [--forced-colors]
@@ -68,6 +69,15 @@
  * --slide, --entry or --case. Saved as
  * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
  *
+ * --poster-style <style> shoots the member poster styles beside the Sentence one
+ * (`&posterStyle=<style>`: the Title page, the Year map or Twelve months): every variant its index
+ * links (`a[data-poster-style-shot]`), each from its own page (`&variant=<name>`), the poster in
+ * its frame only. Each shot also checks, in the real fonts, that every block the style draws
+ * (`data-poster-block`) lies inside the poster and above the foot's top as drawn
+ * (`blocksProblem`); the foot's measured top is printed, and the run fails when a block leaves its
+ * place. It takes no --poster, --poster-page, --player, --slide, --entry or --case. Saved as
+ * `poster-style-<style>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
+ *
  * --poster-page <case> shoots the year poster page (`&posterPage=<case>`, a case with a poster) as
  * the end of the story opens it, in a window of --viewport. --keys presses those keys first (Tab,
  * Shift+Tab, Enter, Space, Escape, comma-separated), so a focus ring or a press's result shows; it
@@ -113,6 +123,8 @@ export const ENTRY_STAGES = ['shown', 'slow', 'verySlow', 'failed'];
 export const OPENING_KEYS = ['o1_stars', 'o2_titles'];
 /** The year poster's layouts (`POSTER_LAYOUTS` in `src/features/memories/recap/gallery.ts`). */
 export const POSTER_LAYOUTS = ['full', 'paper'];
+/** The member poster styles the style gallery draws (`POSTER_STYLE_SHOTS` in `src/features/memories/recap/gallery.ts`). */
+export const POSTER_STYLE_SHOTS = ['title_page', 'year_map', 'twelve_months'];
 /** `POSTER.FOOT` of `src/features/memories/recap/poster/fitPoster.ts`: the foot may not start above it. */
 export const POSTER_FOOT = 430;
 /** How far above `POSTER_FOOT` the foot's measured top may be (rounding). */
@@ -158,7 +170,7 @@ function emulated(opts) {
 export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
-        reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterPage: null, forcedColors: false, keys: [],
+        reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterStyle: null, posterPage: null, forcedColors: false, keys: [],
         picker: null, pickerAnswer: 'ok', opening: null, roster: null, personal: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
@@ -214,6 +226,10 @@ export function parseArgs(argv) {
             const v = value();
             if (!POSTER_LAYOUTS.includes(v)) throw new Error(`--poster is one of ${POSTER_LAYOUTS.join(', ')}`);
             opts.poster = v;
+        } else if (arg === '--poster-style') {
+            const v = value();
+            if (!POSTER_STYLE_SHOTS.includes(v)) throw new Error(`--poster-style is one of ${POSTER_STYLE_SHOTS.join(', ')}`);
+            opts.posterStyle = v;
         } else if (arg === '--poster-page') {
             const v = value();
             if (!POSTER_PAGE_CASES.includes(v)) throw new Error(`--poster-page is one of ${POSTER_PAGE_CASES.join(', ')}`);
@@ -249,6 +265,9 @@ export function parseArgs(argv) {
     if (opts.keys.length > 0 && opts.posterPage === null) throw new Error('--keys needs --poster-page');
     if (opts.personal !== null && (opts.poster !== null || opts.posterPage !== null || opts.opening !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--personal takes no --poster, --poster-page, --opening, --player, --slide, --entry or --case');
+    }
+    if (opts.posterStyle !== null && (opts.poster !== null || opts.posterPage !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--poster-style takes no --poster, --poster-page, --player, --slide, --entry or --case');
     }
     if (opts.poster !== null && (opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster takes no --player, --slide, --entry or --case');
@@ -383,6 +402,72 @@ export function posterName(opts, variant) {
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const rm = emulated(opts);
     return `poster-${opts.poster}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** The style gallery in the shot's language: the style's index, or one variant's page. */
+export function posterStyleUrl(opts, variant) {
+    const q = new URLSearchParams({ view: 'design', lang: opts.lang, posterStyle: opts.posterStyle });
+    if (variant) q.set('variant', variant);
+    return `${opts.base}/?${q}`;
+}
+
+/** `poster-style-<style>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`, by the rules of `posterName`. */
+export function posterStyleName(opts, variant) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    return `poster-style-${opts.posterStyle}-${variant}${sized ? `@${width}x${height}` : ''}${lang}${emulated(opts)}.png`;
+}
+
+/**
+ * Blocks (`data-poster-block`, measured from the poster's top-left) that reach past the poster or
+ * below the foot's top, allowing half a pixel; null when every block is inside.
+ */
+export function blocksProblem(blocks, footTop) {
+    const out = blocks.filter((b) => b.top < -FOOT_SLACK_PX || b.left < -FOOT_SLACK_PX || b.right > POSTER_W + FOOT_SLACK_PX || b.bottom > footTop + FOOT_SLACK_PX);
+    return out.length ? `${out.map((b) => b.name).join(', ')} past the poster or into the foot` : null;
+}
+
+/** Shoot every variant the style's index links; false when one could not be drawn or a block leaves its place. */
+async function shootPosterStyles(page, opts, outDir) {
+    await page.goto(posterStyleUrl(opts), { waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="recap-gallery-poster-styles"]').waitFor({ state: 'attached' });
+    const variants = await page.$$eval('a[data-poster-style-shot]', (els) => els.map((el) => el.getAttribute('data-variant')));
+    let ok = variants.length > 0;
+    if (!ok) console.error(`poster style / ${opts.posterStyle}: the index lists no variant`);
+    for (const variant of variants) {
+        await page.goto(posterStyleUrl(opts, variant), { waitUntil: 'domcontentloaded' });
+        const shown = page.locator('[data-testid="recap-gallery-poster-style"][data-ready="true"], [data-testid="recap-gallery-missing"]');
+        await shown.first().waitFor({ state: 'attached' });
+        if (await page.locator('[data-testid="recap-gallery-missing"]').count()) {
+            console.error(`poster style / ${opts.posterStyle} / ${variant}: the gallery could not render it`);
+            ok = false;
+            continue;
+        }
+        await settle(page);
+        const file = path.join(outDir, posterStyleName(opts, variant));
+        await page.locator('[data-testid="recap-gallery-poster-style"]').screenshot({ path: file });
+        const measured = await page.evaluate(() => {
+            const view = document.querySelector('[data-testid="poster-view"]');
+            const foot = view?.querySelector('[data-testid="poster-foot"]');
+            if (!view || !foot) return null;
+            const o = view.getBoundingClientRect();
+            return {
+                footTop: foot.getBoundingClientRect().top - o.top,
+                blocks: [...view.querySelectorAll('[data-poster-block]')].map((el) => {
+                    const r = el.getBoundingClientRect();
+                    return { name: el.getAttribute('data-poster-block'), top: r.top - o.top, left: r.left - o.left, right: r.right - o.left, bottom: r.bottom - o.top };
+                }),
+            };
+        });
+        const problem = measured ? blocksProblem(measured.blocks, measured.footTop) : 'no poster drawn';
+        console.info(`${file} (foot top ${measured ? measured.footTop.toFixed(2) : '?'} px)`);
+        if (problem) {
+            console.error(`poster style / ${opts.posterStyle} / ${variant}: ${problem}`);
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 /** The poster page on a case with a poster. */
@@ -679,6 +764,10 @@ async function main() {
         page.setDefaultTimeout(TIMEOUT_MS);
         if (opts.personal !== null) {
             await shootPersonal(page, opts, outDir);
+            return;
+        }
+        if (opts.posterStyle !== null) {
+            if (!(await shootPosterStyles(page, opts, outDir))) process.exitCode = 1;
             return;
         }
         if (opts.posterPage !== null) {

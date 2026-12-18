@@ -123,6 +123,25 @@ export function galleryPosterHref(layout: PosterLayout, variant?: string): strin
     return `?${q}`;
 }
 
+/** The member poster styles the style gallery draws (the Sentence style has its own pages: `poster=`). */
+export const POSTER_STYLE_SHOTS = ['title_page', 'year_map', 'twelve_months'] as const;
+export type PosterStyleShot = (typeof POSTER_STYLE_SHOTS)[number];
+
+/** `?view=design&posterStyle=<style>[&variant=<name>]`; null when absent or not a style. */
+export function galleryPosterStyleQuery(search: string): { style: PosterStyleShot; variant: string | null } | null {
+    const params = new URLSearchParams(search);
+    const style = params.get('posterStyle');
+    if (!(POSTER_STYLE_SHOTS as readonly string[]).includes(style ?? '')) return null;
+    return { style: style as PosterStyleShot, variant: params.get('variant') || null };
+}
+
+/** The address of a style gallery page (relative): the style's index, or one variant. */
+export function galleryPosterStyleHref(style: PosterStyleShot, variant?: string): string {
+    const q = new URLSearchParams({ view: 'design', posterStyle: style });
+    if (variant) q.set('variant', variant);
+    return `?${q}`;
+}
+
 /** The personal poster gallery's variant from `?view=design&personal=<variant>`; null when absent or unknown. */
 export function galleryPersonalQuery(search: string): { variant: PersonalVariant } | null {
     const name = new URLSearchParams(search).get('personal');

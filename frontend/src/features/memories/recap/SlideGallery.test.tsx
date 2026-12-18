@@ -6,9 +6,9 @@ import type { CoverData, MonthsData, VoiceData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v8';
-import { GALLERY_VARIANT_NAMES, POSTER_VARIANTS } from './__fixtures__/galleryVariants';
+import { GALLERY_VARIANT_NAMES, POSTER_STYLE_VARIANTS, POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
-import { OpeningShot, PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { OpeningShot, PosterGalleryPage, PosterStyleGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
 import { openingRoster } from './__fixtures__/openingRoster';
 import { useSlideClock } from './slides/kit/useSlideClock';
 import { useCallShot } from './slides/kit/callShot';
@@ -259,6 +259,29 @@ describe('PosterGalleryPage', () => {
         expect(screen.getByTestId('recap-gallery-poster')).toHaveAttribute('data-soft', 'pending');
         expect(screen.getByTestId('poster-photo')).toBeInTheDocument();
         rerender(<PosterGalleryPage layout="full" variant="nope" serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-missing')).toBeInTheDocument();
+    });
+});
+
+describe('PosterStyleGalleryPage', () => {
+    it('draws every style variant under its link, and one alone in the shot frame', () => {
+        const { unmount } = render(<PosterStyleGalleryPage style="year_map" variant={null} serviceId="hinatazaka46" />);
+        const links = screen.getAllByRole('link');
+        expect(links.map((a) => a.getAttribute('data-variant'))).toEqual(Object.keys(POSTER_STYLE_VARIANTS.year_map));
+        expect(screen.getAllByTestId('poster-view').every((v) => v.getAttribute('data-style') === 'year_map')).toBe(true);
+        unmount();
+        render(<PosterStyleGalleryPage style="twelve_months" variant="twelve" serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-poster-style')).toHaveAttribute('data-ready', 'true');
+        expect(screen.getAllByTestId('poster-month')).toHaveLength(12);
+    });
+
+    it('draws the other-group variant for a group that is not a 坂 group', () => {
+        render(<PosterStyleGalleryPage style="year_map" variant="other-group" serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('poster-foot')).toHaveTextContent(i18n.t('recap.poster.taglineTogether'));
+    });
+
+    it('says so for an unknown variant', () => {
+        render(<PosterStyleGalleryPage style="title_page" variant="nope" serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-missing')).toBeInTheDocument();
     });
 });

@@ -1,0 +1,38 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import i18n from '../../../../i18n';
+import { PosterFoot } from './PosterFoot';
+
+const BASE = { year: 2026, serviceId: 'hinatazaka46', memberName: '空野 ひかり', nickname: 'ゆき', showNickname: true, detail: null };
+
+beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
+
+describe('PosterFoot', () => {
+    it('draws the year line with the nickname, her name, the detail, the bars and the tagline', () => {
+        render(<PosterFoot {...BASE} tone="paper" detail="5月24日" weekly={Array.from({ length: 53 }, (_, i) => i)} />);
+        const foot = screen.getByTestId('poster-foot');
+        expect(foot).toHaveTextContent('2026');
+        expect(foot).toHaveTextContent('ゆき');
+        expect(foot).toHaveTextContent('空野 ひかり');
+        expect(screen.getByTestId('poster-date')).toHaveTextContent('5月24日');
+        expect(screen.getAllByTestId('poster-bar')).toHaveLength(53);
+        expect(foot).toHaveTextContent('SakaDesk');
+    });
+
+    it('says "the same slope" for a 坂 group and "walked together" for any other group', () => {
+        const { unmount } = render(<PosterFoot {...BASE} tone="paper" weekly={null} />);
+        expect(screen.getByTestId('poster-foot')).toHaveTextContent(i18n.t('recap.poster.tagline'));
+        unmount();
+        render(<PosterFoot {...BASE} serviceId="yodel" tone="paper" weekly={null} />);
+        const foot = screen.getByTestId('poster-foot');
+        expect(foot).toHaveTextContent('一起走過的一年');
+        expect(foot.textContent).not.toContain(i18n.t('recap.poster.tagline'));
+    });
+
+    it('draws no bars and no detail when given none, and no "with" line for a hidden nickname or the fallback word', () => {
+        render(<PosterFoot {...BASE} tone="dark" weekly={null} showNickname={false} />);
+        expect(screen.queryByTestId('poster-bars')).toBeNull();
+        expect(screen.queryByTestId('poster-date')).toBeNull();
+        expect(screen.getByTestId('poster-foot').textContent).not.toContain('ゆき');
+    });
+});

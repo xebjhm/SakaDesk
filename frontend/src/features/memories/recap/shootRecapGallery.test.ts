@@ -1,16 +1,34 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
+import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES, POSTER_STYLE_SHOTS } from './gallery';
 import { POSTER, estimateMeasure } from './poster/fitPoster';
 import { POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { posterFits, posterNickname } from './poster/posterFits';
 import { PERSONAL_VARIANT_NAMES } from './personal/personalVariants';
 import {
-    ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, POSTER_STYLE_SHOTS as SCRIPT_POSTER_STYLE_SHOTS, posterStyleUrl, posterStyleName, blocksProblem, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
     POSTER_W, textInsideProblem, personalName, personalUrl, PERSONAL_VARIANTS as SCRIPT_PERSONAL_VARIANTS, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
+    it('shoots the poster style gallery with --poster-style', () => {
+        const opts = parseArgs(['--poster-style', 'year_map', '--lang', 'ja', '--forced-colors']);
+        expect(posterStyleUrl(opts)).toBe('http://localhost:5173/?view=design&lang=ja&posterStyle=year_map');
+        expect(posterStyleUrl(opts, 'one-pin')).toBe('http://localhost:5173/?view=design&lang=ja&posterStyle=year_map&variant=one-pin');
+        expect(posterStyleName(opts, 'one-pin')).toBe('poster-style-year_map-one-pin.ja.fc.png');
+        expect(SCRIPT_POSTER_STYLE_SHOTS).toEqual([...POSTER_STYLE_SHOTS]);
+        expect(() => parseArgs(['--poster-style', 'sentence'])).toThrow('--poster-style is one of title_page, year_map, twelve_months');
+        expect(() => parseArgs(['--poster-style', 'year_map', '--poster', 'full'])).toThrow('--poster-style takes no --poster, --poster-page, --player, --slide, --entry or --case');
+    });
+
+    it('checks that every block stays inside the poster and above the foot, allowing half a pixel', () => {
+        const inside = { name: 'facts', top: 362, left: 168, right: 422, bottom: 413 };
+        expect(blocksProblem([inside], 464)).toBeNull();
+        expect(blocksProblem([{ ...inside, bottom: 464.5 }], 464)).toBeNull();
+        expect(blocksProblem([{ ...inside, bottom: 465 }], 464)).toBe('facts past the poster or into the foot');
+        expect(blocksProblem([{ ...inside, name: 'pins', right: 449 }], 464)).toBe('pins past the poster or into the foot');
+    });
+
     it('shoots in zh-TW by default and passes the language to every page', () => {
         const opts = parseArgs([]);
         expect(opts.lang).toBe('zh-TW');

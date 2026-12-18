@@ -72,7 +72,8 @@ const SENTENCE_KEYS: readonly string[] = [
  * the waits for a photo and a soft bitmap, and why the controls are held during a save or Watch again's wait).
  */
 const POSTER_KEYS: readonly string[] = [
-    'footYear', 'withNickname', 'saidTimes', 'tagline',
+    'footYear', 'withNickname', 'saidTimes', 'tagline', 'taglineTogether', 'titleEyebrow',
+    'fact.nickname', 'fact.voice', 'fact.oyasumi', 'fact.letters', 'fact.stars', 'fact.photos', 'fact.messages', 'mapMessages', 'mapPhotos',
     'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
@@ -86,6 +87,8 @@ const PICKER_KEYS: readonly string[] = [
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = [
     'recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub', 'recap.poster.saidTimes',
+    'recap.poster.fact.nickname', 'recap.poster.fact.voice', 'recap.poster.fact.oyasumi', 'recap.poster.fact.letters', 'recap.poster.fact.stars',
+    'recap.poster.fact.photos', 'recap.poster.fact.messages', 'recap.poster.mapMessages', 'recap.poster.mapPhotos',
 ];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
     'recap.herDay.greetMorningOnly', 'recap.herDay.greetNightOnly', 'recap.herDay.mataAshita', 'recap.herDay.phraseCount',
@@ -990,6 +993,22 @@ describe('recap strings', () => {
 });
 
 describe('year poster strings', () => {
+    it('the facts and the footnote take every number as a parameter, and ja never ranks or says 彼女', () => {
+        const keys = ['fact.nickname', 'fact.voice', 'fact.oyasumi', 'fact.letters', 'fact.stars', 'fact.photos', 'fact.messages', 'mapMessages', 'mapPhotos'];
+        for (const [code, data] of Object.entries(locales)) {
+            for (const k of keys) {
+                const text = String(lookup(data, `recap.poster.${k}`));
+                expect(text, `${code} ${k}`).toMatch(/\{\{count, number\}\}/);
+                expect(text.replace(/\{\{[^}]*\}\}/g, ''), `${code} ${k}`).not.toMatch(/[0-9!！]/);
+            }
+            expect(String(lookup(data, 'recap.poster.fact.voice')), code).toMatch(/\{\{minutes, number\}\}/);
+            expect(String(lookup(data, 'recap.poster.titleEyebrow')), code).toMatch(/\{\{group\}\}.*MEMORIES/);
+        }
+        const ja = JSON.stringify(lookup(locales.ja, 'recap.poster'));
+        expect(ja).not.toContain('彼女');
+        expect(ja).not.toMatch(/いちばん|最も|一番/);
+    });
+
     it('names no share version and no blur any more', () => {
         for (const [code, data] of Object.entries(locales)) {
             const poster = lookup(data, 'recap.poster') as Record<string, unknown>;

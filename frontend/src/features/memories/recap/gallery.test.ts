@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v8';
-import { OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryOpeningQuery, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES, flatPicture, galleryOpeningQuery, galleryEntryStage, galleryPosterPageCase, galleryHref, galleryPosterHref, galleryPosterQuery, galleryPosterStyleHref, galleryPosterStyleQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -141,6 +141,15 @@ describe('galleryPosterQuery', () => {
         expect(galleryPosterHref('full')).toBe('?view=design&poster=full');
         expect(galleryPosterHref('paper', 'face-left')).toBe('?view=design&poster=paper&variant=face-left');
         expect(galleryPosterQuery(galleryPosterHref('paper', 'soft'))).toEqual({ layout: 'paper', variant: 'soft' });
+    });
+});
+
+describe('galleryPosterStyleQuery', () => {
+    it('reads and writes the poster style gallery\'s address', () => {
+        expect(galleryPosterStyleQuery('?view=design&posterStyle=year_map')).toEqual({ style: 'year_map', variant: null });
+        expect(galleryPosterStyleQuery(galleryPosterStyleHref('title_page', 'two-facts'))).toEqual({ style: 'title_page', variant: 'two-facts' });
+        expect(galleryPosterStyleQuery('?view=design&posterStyle=sentence')).toBeNull();
+        expect(galleryPosterStyleQuery('?view=design')).toBeNull();
     });
 });
 

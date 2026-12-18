@@ -20,6 +20,8 @@ export interface ShootOptions {
     entry: string | null;
     /** The year poster gallery's layout (`--poster`: full, paper), or null. */
     poster: string | null;
+    /** The member poster style gallery's style (`--poster-style`: title_page, year_map, twelve_months), or null. */
+    posterStyle: string | null;
     /** The poster page's case (`--poster-page`: full_final, phrase_fallback), or null. */
     posterPage: string | null;
     /** Shoot with `forced-colors: active` emulated (`--forced-colors`; `.fc` in the name). */
@@ -50,6 +52,7 @@ export const ZONES: string[];
 export const ENTRY_STAGES: string[];
 export const OPENING_KEYS: string[];
 export const POSTER_LAYOUTS: string[];
+export const POSTER_STYLE_SHOTS: string[];
 export const POSTER_FOOT: number;
 export const POSTER_ROWS_BOTTOM: number;
 export const POSTER_PAGE_CASES: string[];
@@ -75,6 +78,9 @@ export function openingUrl(opts: ShootOptions): string;
 export function openingName(opts: ShootOptions): string;
 export function posterUrl(opts: ShootOptions, variant?: string): string;
 export function posterName(opts: ShootOptions, variant: string): string;
+export function posterStyleUrl(opts: ShootOptions, variant?: string): string;
+export function posterStyleName(opts: ShootOptions, variant: string): string;
+export function blocksProblem(blocks: { name: string | null; top: number; left: number; right: number; bottom: number }[], footTop: number): string | null;
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;
