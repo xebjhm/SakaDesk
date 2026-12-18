@@ -559,6 +559,28 @@ describe('RecapEntry', () => {
             const heading = await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
             await waitFor(() => expect(document.activeElement).toBe(heading));
         });
+
+        it('leaves focus where the fan put it when the opening ends, if not on <body>', async () => {
+            serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<><button type="button">elsewhere</button><RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} /></>);
+            await screen.findByTestId('recap-stage');
+            const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+            elsewhere.focus();
+            // Close through the player's button without moving focus (a click event, no pointer focus).
+            fireEvent.click(screen.getByRole('button', { name: i18n.t('common.close') }));
+            await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            await screen.findByRole('button', { name: NAME_A });
+            expect(document.activeElement).toBe(elsewhere);
+        });
+
+        it('leaves focus alone on the single-member path (no opening, nothing to hand focus back from)', async () => {
+            serve();
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await screen.findByRole('button', { name: NAME_A });
+            const heading = screen.getByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            expect(document.activeElement).not.toBe(heading);
+            expect(document.activeElement).toBe(document.body);
+        });
     });
 
     it('steps only between the offered years', async () => {

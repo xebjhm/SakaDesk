@@ -115,6 +115,7 @@ export const HerDay: React.FC<SlideProps<HerDayData>> = ({ data: served, nicknam
                         <div key={hour} className="flex min-w-0 flex-1 flex-col items-stretch">
                             <div
                                 data-testid="day-bar"
+                                data-day-bar=""
                                 data-hour={hour}
                                 data-marked={String(isMarked)}
                                 className={cn(

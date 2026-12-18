@@ -94,6 +94,7 @@ const CallButton: React.FC<CallButtonProps> = ({ testId, label, onPress, blocked
     <button
         type="button"
         data-testid={testId}
+        data-call-button=""
         data-ambience={ambience ? '' : undefined}
         aria-label={label}
         aria-disabled={blocked ? true : undefined}
@@ -385,6 +386,7 @@ export const Voice: React.FC<SlideProps<VoiceData>> = ({ data, recap, reducedMot
                 {/* A quiet bar while on the call; its room is kept, so the buttons never move. */}
                 <div
                     data-testid="voice-progress"
+                    data-voice-progress=""
                     aria-hidden="true"
                     className={cn('mt-3 h-1 w-[216px] overflow-hidden rounded-pill bg-recap-on-dark-soft', !onCall && 'invisible')}
                 >

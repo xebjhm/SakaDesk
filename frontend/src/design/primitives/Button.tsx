@@ -28,7 +28,10 @@ const GLOW = 'shadow-accent-glow hover:shadow-accent-glow-hover active:shadow-pi
 const VARIANT: Record<ButtonVariant, string> = {
     /** L1: logo → accent gradient + glow. At most ONE primary, warning or danger per screen and per dialog. */
     primary: cn('bg-accent-gradient text-inverse', GLOW, LIFT),
-    /** Secondary emphasis (e.g. "mark all read"): soft tonal gradient, dark accent text. */
+    /**
+     * Secondary emphasis (e.g. "mark all read"): soft tonal gradient, dark accent text. Its fill is
+     * its only edge, so it is marked (`data-tonal-button`) for the High Contrast hairline too.
+     */
     tonal: cn('bg-accent-tonal text-accent-tonal', LIFT),
     secondary: 'bg-pill text-primary border border-strong hover:bg-sunken disabled:hover:bg-pill aria-disabled:hover:bg-pill',
     /**
@@ -108,6 +111,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 aria-describedby={reason !== undefined ? reasonId : undefined}
                 data-loading={loading || undefined}
                 data-ghost-button={variant === 'ghost' || undefined}
+                data-tonal-button={variant === 'tonal' || undefined}
                 title={reason}
                 className={cn(BASE, VARIANT[variant], SIZE[size], className)}
                 onClick={blocked ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}

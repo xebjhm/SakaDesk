@@ -135,8 +135,9 @@
    background or a shadow ring disappears. These rules redraw it with system colours, keyed on the
    ARIA state the controls already carry. Normal mode is untouched. */
 @media (forced-colors: active) {
-  /* Surfaces whose edge is only a shadow, and the ghost button, which has no edge at all: an inset
-     hairline (no layout change). */
+  /* Surfaces whose edge is only a shadow, and the ghost button, which has no edge at all, and the
+     controls whose fill was their only edge (the tonal button, the voice slide's round call
+     buttons): an inset hairline (no layout change). */
   .shadow-sheet,
   .shadow-card,
   .shadow-pill,
@@ -144,10 +145,19 @@
   [role="dialog"]:not([data-surface="dark"] *),
   [role="menu"],
   [role="listbox"],
-  [data-ghost-button] {
+  [data-ghost-button],
+  [data-tonal-button],
+  [data-call-button] {
     /* Not the full-screen dark viewer (its backdrop is data-surface="dark"): no frame round the window. */
     outline: 1px solid CanvasText;
     outline-offset: -1px;
+  }
+  /* The recap's print shadow (paper cards, photos, the marked hour bar): the same hairline, on the
+     edge rather than inside it, since a blank month card's absolutely placed tile paints over an
+     inset line. Not inside the year poster, which is her picture and is never restyled. */
+  .shadow-recap-print:not([data-recap-poster] *) {
+    outline: 1px solid CanvasText;
+    outline-offset: 0;
   }
 
   /* Switch: on and off were two background colours. The track gets an inset outline (a border would
@@ -191,6 +201,58 @@
   }
   [data-recap-progress] > [data-state="current"] > * {
     background-color: Highlight;
+  }
+
+  /* Recap marks that carry data and were drawn by a fill alone. A mark that tells data or state must
+     survive forced colours (an edge or a system-colour fill); decoration may go.
+     Her day: the marked hours (her peak and her phrase hours) were the only filled bars; the others
+     keep their border. */
+  [data-day-bar][data-marked="true"] {
+    background-color: Highlight;
+  }
+  /* The year map: "the deeper, the more she wrote" in two system tones (heat levels 1-2 grey, 3-4
+     and an unlevelled day text-coloured; a quiet day keeps its ring), a day not subscribed (a hatch
+     image, dropped) dashed, the faint dot of a day outside the period grey, and the pinned days and
+     their card numbers ringed in the highlight on the canvas: not filled, as the UA draws a Canvas
+     backplate behind their number, which would hide it on a filled disk. The legend's samples carry
+     the same marks. Order matters: the levels follow the plain message day, the pins follow both. */
+  [data-year-map-day][data-state="heat"] {
+    background-color: CanvasText;
+  }
+  [data-year-map-day][data-level="1"],
+  [data-year-map-day][data-level="2"] {
+    background-color: GrayText;
+  }
+  [data-year-map-day][data-state="off"] {
+    outline: 2px dashed GrayText;
+    outline-offset: -2px;
+  }
+  [data-year-map-dot] {
+    background-color: GrayText;
+  }
+  [data-year-map-day][data-pin],
+  [data-year-map-pin-number] {
+    background-color: Canvas;
+    outline: 2px solid Highlight;
+    outline-offset: 0;
+  }
+  /* The voice slide's quiet call meter: track and the part played. */
+  [data-voice-progress] {
+    background-color: GrayText;
+  }
+  [data-voice-progress] > * {
+    background-color: CanvasText;
+  }
+  /* The months strip: the current month's frame keeps its ring (a box-shadow ring, dropped). */
+  [data-state="current"] > [data-months-frame] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  /* A big numeral's text gets a Canvas backplate over its whole line box, which reaches above the
+     glyphs and covered the eyebrow just over it (the stars slide). A positioned eyebrow paints
+     after it; no offset, so nothing moves. */
+  [data-voice="eyebrow"] {
+    position: relative;
   }
 
   /* Selection shown only by a tint or a shadow ring: pills, rail items, the group rail, conversations,

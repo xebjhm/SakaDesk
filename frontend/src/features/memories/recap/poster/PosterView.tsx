@@ -130,6 +130,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
         <div
             ref={ref}
             data-testid="poster-view"
+            data-recap-poster=""
             data-layout={layout}
             data-mode={mode}
             data-side={side}

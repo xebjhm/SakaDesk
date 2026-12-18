@@ -39,6 +39,13 @@ describe('Button', () => {
         expect(screen.getByRole('button', { name: 'save' })).not.toHaveAttribute('data-ghost-button');
     });
 
+    it('marks only the tonal variant for the High Contrast hairline (its fill is its only edge)', () => {
+        render(<><Button variant="tonal">mark read</Button><Button variant="ghost">cancel</Button><Button variant="primary">save</Button></>);
+        expect(screen.getByRole('button', { name: 'mark read' })).toHaveAttribute('data-tonal-button', 'true');
+        expect(screen.getByRole('button', { name: 'cancel' })).not.toHaveAttribute('data-tonal-button');
+        expect(screen.getByRole('button', { name: 'save' })).not.toHaveAttribute('data-tonal-button');
+    });
+
     it('does not fire when disabled', async () => {
         const onClick = vi.fn();
         render(<Button disabled onClick={onClick}>x</Button>);
