@@ -7,6 +7,7 @@ import { server } from '../../../../__tests__/mocks/server';
 import i18n from '../../../../i18n';
 import type { RecapFaces, RecapPayload, RecapPhoto, RecapSentence } from '../api';
 import { recapCase, slideOf } from '../__fixtures__/v7';
+import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 import type { Frosted } from './useFrosted';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -1696,5 +1697,153 @@ describe('PosterPage (R4 fix round)', () => {
             expect(preview().queryByText('この写真を準備しています…')).toBeNull();
             expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'cancelled', count: 0, member_id: '58' }]]);
         });
+    });
+});
+
+describe('PosterPage (the poster draws the whole sentence)', () => {
+    /** 120 invented characters ending in one run of 52 marks: more than the paper layout holds (the gallery's `text-run`). */
+    const RUN = POSTER_VARIANTS['text-run']().text;
+    const REASON = 'このひとことは長いため、余白レイアウトには収まりません';
+    const COVERS = 'この写真は全面だと顔に文字がかかります。余白レイアウトがおすすめです';
+    const USE_PAPER = '余白レイアウトにする';
+    const view = () => preview().getByTestId('poster-view');
+    const exportView = () => within(screen.getByTestId('poster-export')).getByTestId('poster-view');
+    const status = () => within(screen.getByTestId('poster-status-region'));
+    const layoutReasons = () => phases('layout').map(([, f]) => (f as { reason?: string }).reason);
+    const unfitLogs = () => phases('layout').filter(([, f]) => (f as { reason?: string }).reason === 'paper_unfit');
+    /** `recap` with the fan's stored choice: the long sentence. */
+    const chosenLong = (recap: RecapPayload) => withChosenSentence(recap, { ...(recap.poster!.sentences[1] as RecapSentence), text: RUN });
+    /** `full_final` with every photo of the poster's list filled by her face: any full-bleed text covers it. */
+    function faceFilled(): RecapPayload {
+        const recap = recapCase('full_final');
+        recap.poster!.photos = recap.poster!.photos.map((p) => ({ ...p, w: 40, h: 30, face: { x: 0, y: 0, w: 1, h: 1 } }));
+        return recap;
+    }
+
+    it('draws full-bleed while the sentence is too long for the paper layout, says why on the Paper pill, and brings paper back', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const recap = recapCase('full_final');
+        const sentences = recap.poster!.sentences as RecapSentence[];
+        sentences[1] = { ...sentences[1], text: RUN };
+        server.use(
+            http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+            http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(withChosenSentence(recap, sentences[2]))),
+        );
+        const onRecap = vi.fn();
+        renderPage({ recap, onRecap });
+        // The fan chooses the paper layout; the opening sentence fits it.
+        await user.click(screen.getByRole('button', { name: '余白' }));
+        expect(view()).toHaveAttribute('data-layout', 'paper');
+        expect(unfitLogs()).toEqual([]);
+
+        // Another sentence: the long one. Paper cannot hold it, so full-bleed is drawn, on both copies.
+        await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+        expect(preview().getByTestId('poster-text').textContent).toBe(RUN);
+        expect(view()).toHaveAttribute('data-layout', 'full');
+        expect(view()).toHaveAttribute('data-mode', 'horizontal');
+        expect(view()).toHaveAttribute('data-fits', 'true');
+        expect(exportView().outerHTML).toBe(view().outerHTML);
+        // The pills: Full-bleed shows as the layout drawn; Paper is held and says why.
+        expect(screen.getByRole('button', { name: '全面', pressed: true })).not.toHaveAttribute('aria-disabled');
+        const paperPill = screen.getByRole('button', { name: '余白', pressed: false });
+        expect(paperPill).toHaveAttribute('aria-disabled', 'true');
+        expect(paperPill).toHaveAttribute('title', REASON);
+        expect(paperPill).toHaveAccessibleDescription(expect.stringContaining(REASON));
+        // A press on the held pill changes nothing, and Use paper is not offered.
+        await user.click(paperPill);
+        expect(view()).toHaveAttribute('data-layout', 'full');
+        expect(screen.queryByRole('button', { name: USE_PAPER })).toBeNull();
+        // One breadcrumb for the refusal, beside the placement that is drawn.
+        expect(unfitLogs()).toEqual([['recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' }]]);
+        expect(layoutReasons().filter((r) => r !== 'paper_unfit').pop()).toMatch(/^(horizontal|covers_face)$/);
+
+        // Another sentence: a short one. The fan's layout comes back and the pill is free again.
+        await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+        expect(preview().getByTestId('poster-text').textContent).not.toBe(RUN);
+        expect(view()).toHaveAttribute('data-layout', 'paper');
+        expect(exportView().outerHTML).toBe(view().outerHTML);
+        expect(screen.getByRole('button', { name: '余白', pressed: true })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: '余白' })).not.toHaveAttribute('title');
+        expect(layoutReasons().pop()).toBe('paper');
+        expect(unfitLogs()).toHaveLength(1);
+        // The latest press is stored and its payload adopted: nothing moves.
+        await tick(CHOICE_DEBOUNCE_MS);
+        await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+        expect(view()).toHaveAttribute('data-layout', 'paper');
+    });
+
+    it('opens full-bleed when her face would be covered and paper cannot hold the sentence; a save then is an ordinary save', async () => {
+        renderPage({ recap: chosenLong(faceFilled()) });
+        expect(preview().getByTestId('poster-text').textContent).toBe(RUN);
+        expect(view()).toHaveAttribute('data-layout', 'full');
+        expect(view()).toHaveAttribute('data-mode', 'horizontal');
+        expect(view()).toHaveAttribute('data-fits', 'true');
+        expect(screen.getByRole('button', { name: '全面', pressed: true })).toBeInTheDocument();
+        const paperPill = screen.getByRole('button', { name: '余白', pressed: false });
+        expect(paperPill).toHaveAttribute('aria-disabled', 'true');
+        expect(paperPill).toHaveAttribute('title', REASON);
+        // Her face is covered, and paper cannot help: the page's note says why paper is not offered,
+        // in place of the line that recommends it; the way out it cannot give is not offered.
+        expect(status().getByText(REASON)).toBeInTheDocument();
+        expect(screen.queryByText(COVERS)).toBeNull();
+        expect(screen.queryByRole('button', { name: USE_PAPER })).toBeNull();
+        expect(layoutReasons()).toContain('covers_face');
+        expect(layoutReasons()).not.toContain('paper');
+        expect(unfitLogs()).toEqual([['recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' }]]);
+
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(savePng).toHaveBeenCalled());
+        const saved = vi.mocked(renderToCanvas).mock.calls[0][0] as HTMLElement;
+        expect(saved).toBe(exportView());
+        expect(saved).toHaveAttribute('data-layout', 'full');
+        await waitFor(() => expect(phases('save')).toEqual([
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: false, nickname_shown: true, member_id: '58' }],
+        ]));
+        expect(phases('save_failed')).toEqual([]);
+        expect(unfitLogs()).toHaveLength(1);
+    });
+
+    it('an opening that could not be paper stays full-bleed with a shorter sentence, and Use paper is offered again', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const recap = chosenLong(faceFilled());
+        const first = recap.poster!.sentences[0] as RecapSentence;
+        server.use(
+            http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+            http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(withChosenSentence(recap, first))),
+        );
+        const onRecap = vi.fn();
+        renderPage({ recap, onRecap });
+        expect(view()).toHaveAttribute('data-layout', 'full');
+        // From a pick outside the list, Another sentence shows the list's first: a short one.
+        await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+        expect(preview().getByTestId('poster-text').textContent).not.toBe(RUN);
+        // The page opened in full-bleed, and that is the fan's layout until they change it.
+        expect(view()).toHaveAttribute('data-layout', 'full');
+        expect(screen.getByRole('button', { name: '余白', pressed: false })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByText(COVERS)).toBeInTheDocument();
+        expect(status().queryByText(REASON)).toBeNull();
+        await user.click(screen.getByRole('button', { name: USE_PAPER }));
+        expect(view()).toHaveAttribute('data-layout', 'paper');
+        expect(screen.getByRole('button', { name: '余白', pressed: true })).toBeInTheDocument();
+        expect(unfitLogs()).toHaveLength(1);
+        await tick(CHOICE_DEBOUNCE_MS);
+        await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+    });
+
+    it('while a save runs the Paper pill names the save, and afterwards the length again', async () => {
+        let finish!: (v: Awaited<ReturnType<typeof renderToCanvas>>) => void;
+        vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+        renderPage({ recap: chosenLong(recapCase('full_final')) });
+        expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('title', REASON);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('title', '画像を保存しています…');
+        expect(screen.getByRole('button', { name: '全面' })).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => { finish({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null }); });
+        await waitFor(() => expect(phases('save')).toHaveLength(1));
+        expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('title', REASON);
+        expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: '全面' })).not.toHaveAttribute('aria-disabled');
     });
 });

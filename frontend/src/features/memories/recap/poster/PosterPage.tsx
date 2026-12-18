@@ -46,6 +46,16 @@
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
  * once however the page ends (app navigation and a year change included).
+ *
+ * The poster draws her sentence whole or not in that layout: when the paper layout cannot hold it
+ * (`paper.fits`), full-bleed is drawn whatever `layout` says (`shownLayout`; the preview, the export
+ * copy, the note and the log read the layout drawn), the Paper pill is held with its own reason,
+ * the Full-bleed pill shows as selected and Use paper is not offered. `layout` keeps the fan's
+ * choice, so a sentence that fits brings it back. The page opens in paper for a covered face only
+ * when paper holds the opening sentence. While her face is covered and paper cannot hold the
+ * sentence, the note says so (the Paper pill's reason) in place of the line that recommends paper.
+ * Each refusal leaves one `layout` line when it starts: `paper_unfit` (paper refused or not
+ * offered for the length, on open too), `text_unfit` (not even the full-bleed rows hold it).
  */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -59,7 +69,7 @@ import { ImageUnreadableError, POSTER_EXPORT_WIDTH, SaveError, canvasToPng, rend
 import { keyIsOurs } from '../recapKeys';
 import { safeMemberId } from '../safeMemberId';
 import { POSTER, fitReason } from './fitPoster';
-import { posterFits, posterNickname, type PosterLayout } from './posterFits';
+import { posterFits, posterNickname, shownLayout, type PosterLayout } from './posterFits';
 import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
 import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
@@ -147,7 +157,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         const fitsOf = (p: RecapPhoto) => posterFits({ photo: p, text: base.sentence.text, ...nick }, measure);
         const app = openingPhoto(appPick(recap), (p) => fitsOf(p).fit);
         const first = poster.chosen.photo ? base.photo : app;
-        return { app, layout: (fitsOf(first).fit.coversFace ? 'paper' : 'full') as PosterLayout };
+        // Paper when her words would cover her face, but only while paper holds the sentence whole.
+        const firstFits = fitsOf(first);
+        const wanted: PosterLayout = firstFits.fit.coversFace ? 'paper' : 'full';
+        return { app, layout: shownLayout(wanted, firstFits.paper) };
     });
     const choice = usePosterChoice({
         recap, service, memberPath, onRecap, appPhoto: opening.app,
@@ -161,6 +174,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         () => posterFits({ photo: shownPhoto, text, nickname, showNickname: showNick, nicknameFallback }, measure),
         [shownPhoto, text, nickname, showNick, nicknameFallback, measure],
     );
+    // The layout drawn: the fan's, but paper only while it holds the sentence whole. `layout` itself
+    // is never overwritten, so a shorter sentence brings the fan's layout back.
+    const shown = shownLayout(layout, paper);
     const frost = useFrosted(shownPhoto.media_url, blur);
     // The photo line is about the photo on screen: it goes when another one is shown.
     const shownPhotoKey = photoKey(shownPhoto);
@@ -206,8 +222,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     }, []);
 
     // `layout` whenever the placement shown changes (the first one included).
-    const layoutReason = layout === 'paper' ? 'paper' : fitReason(fit);
-    const layoutSize = layout === 'paper' ? paper.size : fit.size;
+    const layoutReason = shown === 'paper' ? 'paper' : fitReason(fit);
+    const layoutSize = shown === 'paper' ? paper.size : fit.size;
     const loggedLayout = useRef('');
     useEffect(() => {
         const key = `${layoutReason}:${layoutSize}`;
@@ -215,6 +231,22 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         loggedLayout.current = key;
         logRecapPoster('layout', { reason: layoutReason, size: layoutSize, member_id: live.current.memberId });
     }, [layoutReason, layoutSize]);
+
+    // What the fits refused, once each time it starts: the paper layout for a sentence it cannot hold
+    // (`paper_unfit`): full-bleed drawn in place of the paper layout the fan chose, or her face
+    // covered in full-bleed where paper would have been the way out (on open too, when the page
+    // would have opened in paper); and a sentence not even the full-bleed rows hold (`text_unfit`).
+    const paperRefused = layout !== shown || (shown === 'full' && fit.coversFace && !paper.fits);
+    const textUnfit = shown === 'full' && !fit.fits;
+    const loggedUnfit = useRef({ paper: false, text: false });
+    useEffect(() => {
+        const was = loggedUnfit.current;
+        loggedUnfit.current = { paper: paperRefused, text: textUnfit };
+        if (paperRefused && !was.paper) logRecapPoster('layout', { reason: 'paper_unfit', member_id: live.current.memberId });
+        if (textUnfit && !was.text) logRecapPoster('layout', { reason: 'text_unfit', size: fit.size, member_id: live.current.memberId });
+    // `fit.size` is read when the refusal starts, not followed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [paperRefused, textUnfit]);
 
     // A photo that cannot be frosted: once per photo.
     const blurFailed = useRef(new Set<string>());
@@ -380,9 +412,11 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             ? t('recap.poster.counterSentencePick')
             : t('recap.poster.counterSentence', { index: sentenceAt, total: poster.sentences.length }),
     });
-    const note = layout !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
+    const note = shown !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
     // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
+    // The Paper pill's own hold: the sentence is too long for that layout. A save's reason comes first.
+    const paperHeld = paper.fits ? undefined : t('recap.poster.paperTooLong');
     // Her phrase is on the poster and the payload does not hold its count yet (Reset in phrase
     // mode, or a press after it): the count line is part of the poster, so Save waits for the
     // payload. Released when it is adopted, when a failed write reverts, or when the refetch fails
@@ -402,7 +436,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
 
     const view = {
-        layout,
+        layout: shown,
         photo: shownPhoto,
         date: shownSentence.date,
         phraseCount: shownSentence.message_id === null ? base.phraseCount : null,
@@ -455,13 +489,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={layout === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
+                                    <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
                                         {t('recap.poster.layoutFull')}
                                     </Pill>
                                     <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
                                 </div>
                                 <div className="flex flex-col items-start gap-1">
-                                    <Pill selected={layout === 'paper'} aria-describedby={paperCaptionId} disabledReason={held} onClick={() => setLayout('paper')}>
+                                    <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} onClick={() => setLayout('paper')}>
                                         {t('recap.poster.layoutPaper')}
                                     </Pill>
                                     <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
@@ -496,9 +530,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             <div data-testid="poster-status-region" aria-live="polite" className="flex flex-col gap-1">
                                 <p data-testid="poster-status" className="text-small text-secondary">{counter}</p>
                                 {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
-                                {note === 'coversFace' && <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>}
+                                {/* Her face is covered: paper is recommended, or, when paper cannot hold the
+                                    sentence, the line says so in its place (the Paper pill's own reason). */}
+                                {note === 'coversFace' && (
+                                    <p className="text-small text-secondary">{t(paper.fits ? 'recap.poster.noteCoversFace' : 'recap.poster.paperTooLong')}</p>
+                                )}
                             </div>
-                            {note === 'coversFace' && (
+                            {note === 'coversFace' && paper.fits && (
                                 <div className="flex flex-col items-start">
                                     <Button variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
                                 </div>

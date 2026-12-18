@@ -22,6 +22,19 @@ function props(name: keyof typeof POSTER_VARIANTS, layout: 'full' | 'paper' = 'f
 }
 
 describe('PosterView', () => {
+    it('says on its root whether the fit of the layout drawn holds her words', () => {
+        const p = props('face-left');
+        const { rerender } = render(<PosterView {...p} />);
+        expect(screen.getByTestId('poster-view')).toHaveAttribute('data-fits', 'true');
+        rerender(<PosterView {...p} fit={{ ...p.fit, fits: false }} />);
+        expect(screen.getByTestId('poster-view')).toHaveAttribute('data-fits', 'false');
+        // The paper layout reads the paper fit's word, not the full-bleed one's.
+        rerender(<PosterView {...p} layout="paper" fit={{ ...p.fit, fits: false }} />);
+        expect(screen.getByTestId('poster-view')).toHaveAttribute('data-fits', 'true');
+        rerender(<PosterView {...p} layout="paper" paper={{ ...p.paper, fits: false }} />);
+        expect(screen.getByTestId('poster-view')).toHaveAttribute('data-fits', 'false');
+    });
+
     it('draws 448 × 560 with no radius or shadow of its own', () => {
         render(<PosterView {...props('face-left')} />);
         const root = screen.getByTestId('poster-view');

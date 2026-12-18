@@ -15,7 +15,7 @@ import { SLIDE_KEYS } from '../slideRegistry';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v7';
 import { POSTER, estimateMeasure } from '../poster/fitPoster';
-import { posterFits, posterNickname } from '../poster/posterFits';
+import { posterFits, posterNickname, shownLayout } from '../poster/posterFits';
 
 /** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
 const slideOfName = (name: string): RecapSlideKey | undefined =>
@@ -527,7 +527,7 @@ describe('gallery variants', () => {
 /** The poster variants decisions §4 names, `face-wide` (the rows below her) and the long rows at 17 and 15 px. */
 const POSTER_NAMES = [
     'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
-    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest',
+    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest', 'text-run', 'text-prolonged', 'text-latin',
 ];
 /** The keys of a served photo (`RecapPhoto`, as `contract.test.ts` checks it). */
 const PHOTO_KEYS = ['message_id', 'member_path', 'media_url', 'date', 'w', 'h', 'face', 'is_her', 'favorited'];
@@ -564,6 +564,49 @@ describe('poster variants', () => {
         // Full-bleed: no column size holds 24 em (410.9 px at 16 px, the bound is 392), so rows.
         expect(fit.mode).toBe('horizontal');
         expect(fit.text.y).toBeGreaterThanOrEqual(0);
+    });
+
+    it('the three long shapes are what their names say: 120 characters ending in 52 marks, thirty ー in a row, 48 Latin letters', () => {
+        // Each is a sentence the backend lets through: 120 characters at most, a key (`heart.sig_key`) of 10 to 64.
+        const run = POSTER_VARIANTS['text-run']().text;
+        expect(Array.from(run)).toHaveLength(120);
+        expect(run).toMatch(/\u{2728}{52}$/u);
+        expect(Array.from(run).filter((c) => /[\u3040-\u30ff]/.test(c))).toHaveLength(64);
+        const prolonged = POSTER_VARIANTS['text-prolonged']().text;
+        expect(Array.from(prolonged)).toHaveLength(46);
+        expect(prolonged).toMatch(/ー{30}！$/);
+        const latin = POSTER_VARIANTS['text-latin']().text;
+        expect(Array.from(latin)).toHaveLength(64);
+        expect(latin).toMatch(/、w{48}$/);
+    });
+
+    it.each([
+        ['text-run', [28, 28, 32, 32]],
+        ['text-prolonged', [12, 34]],
+    ] as const)('%s is more than the paper layout holds, and whole in full-bleed rows clear of her face', (name, widths) => {
+        const v = POSTER_VARIANTS[name]();
+        const nick = posterNickname(v);
+        const { fit, paper } = posterFits(v, estimateMeasure(nick));
+        expect(paper.lines.map((l) => dlen(l, nick))).toEqual(widths);
+        expect(paper).toMatchObject({ size: 13, fits: false });
+        expect(shownLayout('paper', paper)).toBe('full');
+        expect(fit).toMatchObject({ mode: 'horizontal', size: 19, fits: true, coversFace: false });
+        expect(fit.text.y).toBeGreaterThanOrEqual(POSTER.M);
+    });
+
+    it('text-latin is one run of 48 Latin letters: by the estimate it fits both layouts, in rows in full-bleed', () => {
+        const v = POSTER_VARIANTS['text-latin']();
+        const nick = posterNickname(v);
+        const { fit, paper } = posterFits(v, estimateMeasure(nick));
+        expect(paper).toMatchObject({ size: 13, fits: true });
+        expect(fit).toMatchObject({ mode: 'horizontal', size: 19, fits: true, coversFace: false });
+    });
+
+    it('every other variant fits the paper layout, text-longest included', () => {
+        for (const name of POSTER_NAMES.filter((n) => n !== 'text-run' && n !== 'text-prolonged')) {
+            const v = POSTER_VARIANTS[name]();
+            expect(posterFits(v, estimateMeasure(posterNickname(v))).paper.fits, name).toBe(true);
+        }
     });
 
     it('names every variant decisions §4 lists, the rows cases, and no other', () => {

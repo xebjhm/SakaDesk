@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { dlen } from '../slides/kit/text';
-import { POSTER, crop, estimateMeasure, fitPaper, fitPoster, fitReason, packRows, type Measure } from './fitPoster';
+import { POSTER, crop, estimateMeasure, fitPaper, fitPoster, fitReason, packRows, rowRoom, type Measure } from './fitPoster';
 import { vsplit } from '../slides/kit/vsplit';
 
 const NICK = 'ゆき';
@@ -121,6 +121,44 @@ describe('fitPoster: the table (decisions §3)', () => {
     });
 });
 
+describe('fitPoster: whether her words stay inside the poster', () => {
+    /** Five columns too tall for any vertical size; rows as tall as `rowsH` says for each size. */
+    const rowsOf = (rowsH: (size: number) => number): Measure => (mode, _lines, size) =>
+        mode === 'vertical'
+            ? { w: 5 * size * POSTER.COLUMN_PITCH, h: 40 * size * POSTER.GLYPH_ADVANCE }
+            : { w: POSTER.W - 2 * POSTER.M, h: rowsH(size) };
+    const rowsFoot = POSTER.FOOT - POSTER.PAD - POSTER.GAP;
+    /** 400 px at 19 px (the box would start at 10, above the margin), 300 px at 17, 200 px at 15. */
+    const stepped = rowsOf((size) => 200 + (size - 15) * 50);
+
+    it('a column fit always fits, and rows fit while their box starts at or below the top margin', () => {
+        expect(fitPoster({ ...landscape, face: face(0.1) }, cols(2), rows, box(2, 10))).toMatchObject({ mode: 'vertical', fits: true });
+        // Rows exactly as tall as the room above their foot: 410 − 26 = 384 px.
+        const full = fitPoster({ ...landscape, face: null }, cols(5), rows, rowsOf(() => rowsFoot - POSTER.M));
+        expect(full).toMatchObject({ mode: 'horizontal', size: 19, fits: true });
+        expect(full.text.y).toBe(POSTER.M);
+    });
+
+    it('passes over a rows size that does not fit, although nothing overlaps there', () => {
+        const fit = fitPoster({ ...landscape, face: null }, cols(5), rows, stepped);
+        expect(fit).toMatchObject({ mode: 'horizontal', size: 17, fits: true, coversFace: false });
+        expect(fit.text.y).toBe(rowsFoot - 300);
+    });
+
+    it('when every size overlaps her alike, the first that fits is taken, not one that does not', () => {
+        // Her face just below the rows, as in the table's last case: every rows box overlaps its growth by the
+        // same area, and the tie went to 19 px. Here 19 px does not fit.
+        const fit = fitPoster({ ...landscape, face: face(0.1, 0.786, 0.1, 0.2) }, cols(5), rows, stepped);
+        expect(fit).toMatchObject({ mode: 'horizontal', size: 17, fits: true, coversFace: true });
+    });
+
+    it('when no size fits, the placement is still returned, and says so', () => {
+        const fit = fitPoster({ ...landscape, face: null }, cols(5), rows, rowsOf(() => 500));
+        expect(fit).toMatchObject({ mode: 'horizontal', size: 19, fits: false, coversFace: false });
+        expect(fit.text.y).toBeLessThan(POSTER.M);
+    });
+});
+
 describe('crop', () => {
     it('puts the face centre at the target when the overflow allows, as objectPosition', () => {
         const c = crop({ w: 2000, h: 1000, face: face(0.7, 0.3, 0.1, 0.2) }, 448, 560, 0.5, 0.4);
@@ -171,12 +209,22 @@ describe('fitPaper', () => {
         expect(p.crop.objectPosition).not.toContain('NaN');
         expect(Number.isFinite(p.crop.scale) && Number.isFinite(p.crop.offX) && Number.isFinite(p.crop.offY)).toBe(true);
     });
+    it('says whether its block fits: at the size it takes, or not even at 13', () => {
+        expect(fitPaper({ ...landscape, face: null }, cols(2), box(2, 10))).toMatchObject({ size: 24, fits: true });
+        // 27 ems fit at 13 px (375.6 ≤ 388); 28 ems do not (389.5): 13 px is still returned, and it says so.
+        expect(fitPaper({ ...landscape, face: null }, cols(2), box(2, 27))).toMatchObject({ size: 13, fits: true });
+        const tall = fitPaper({ ...landscape, face: null }, cols(2), box(2, 28));
+        expect(tall).toMatchObject({ size: 13, fits: false });
+        expect(tall.text.h).toBeGreaterThan(POSTER.PAPER_PHOTO_H);
+        // Too wide at 13 px: eight columns are 187.2 px, over the 168 px column.
+        expect(fitPaper({ ...landscape, face: null }, cols(8), box(8, 10))).toMatchObject({ size: 13, fits: false });
+    });
 });
 
 describe('packRows', () => {
     const room = (size: number) => (POSTER.W - 2 * POSTER.M) / (size * POSTER.ROW_ADVANCE);
     it('joins consecutive columns while the row fits: 2 rows at 15, 3 at 19', () => {
-        // 10 ems a column: room 374 / (15 × 1.05) = 23.7 holds two; 374 / (19 × 1.05) = 18.75 holds one
+        // 10 ems a column: room 396 / (15 × 1.05) = 25.1 holds two; 396 / (19 × 1.05) = 19.9 holds one
         expect(packRows(cols(3), 15, NICK)).toEqual([cols(3)[0] + cols(3)[1], cols(3)[2]]);
         expect(packRows(cols(3), 19, NICK)).toEqual(cols(3));
     });
@@ -196,9 +244,14 @@ describe('packRows', () => {
             expect(i).toBe(columns.length);
         }
     });
-    it('puts a column wider than the box on a row of its own', () => {
+    it('leaves a column wider than the box whole, on a row of its own: the drawn block wraps it', () => {
         const wide = 'あ'.repeat(40);
         expect(packRows(['い', wide, 'う'], 19, NICK)).toEqual(['い', wide, 'う']);
+    });
+    it('rowRoom is the ems one row holds: the inner width over a glyph\'s advance along a row', () => {
+        expect(rowRoom(19)).toBeCloseTo(396 / (19 * 1.05), 10);
+        expect(rowRoom(15)).toBeCloseTo(25.142857, 5);
+        expect(rowRoom(17)).toBe(room(17));
     });
 });
 
@@ -207,5 +260,20 @@ describe('estimateMeasure', () => {
         const m = estimateMeasure(NICK);
         expect(m('vertical', ['あいう', 'あ'], 20)).toEqual({ w: 2 * 20 * 1.8, h: 3 * 20 * 1.07 });
         expect(m('horizontal', ['あ', 'い', 'う'], 20)).toEqual({ w: POSTER.W - 2 * POSTER.M, h: 3 * 20 * 1.75 });
+    });
+
+    it('counts a row longer than its room as the lines the block wraps it into', () => {
+        const m = estimateMeasure(NICK);
+        const lines = (n: number, size: number) => n * size * POSTER.ROW_PITCH;
+        // Room at 19 px: 396 / (19 × 1.05) = 19.85 em. 19 em are one line, 24 em two, 40 em three.
+        expect(m('horizontal', ['あ'.repeat(19)], 19).h).toBeCloseTo(lines(1, 19));
+        expect(m('horizontal', ['あ'.repeat(24)], 19).h).toBeCloseTo(lines(2, 19));
+        expect(m('horizontal', ['あ'.repeat(40), 'あ'], 19).h).toBeCloseTo(lines(4, 19));
+        // The same 24 em at 15 px (room 25.14 em) are one line.
+        expect(m('horizontal', ['あ'.repeat(24)], 15).h).toBeCloseTo(lines(1, 15));
+        // The nickname counts as drawn: 18 em and a name of two letters are 20 em, two lines at 19 px.
+        expect(m('horizontal', [`${'あ'.repeat(18)}%%%`], 19).h).toBeCloseTo(lines(2, 19));
+        // An empty row still takes its line, and the width is the box's.
+        expect(m('horizontal', [''], 19)).toEqual({ w: POSTER.W - 2 * POSTER.M, h: lines(1, 19) });
     });
 });

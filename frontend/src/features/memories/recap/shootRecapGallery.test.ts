@@ -1,10 +1,12 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
 import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
-import { POSTER } from './poster/fitPoster';
+import { POSTER, estimateMeasure } from './poster/fitPoster';
+import { POSTER_VARIANTS } from './__fixtures__/galleryVariants';
+import { posterFits, posterNickname } from './poster/posterFits';
 import {
     ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
-    POSTER_W, textInsideProblem,
+    POSTER_W, textInsideProblem, PAPER_BY_MEASURE_VARIANTS, PAPER_UNFIT_VARIANTS, shownLayoutProblem,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -186,6 +188,31 @@ describe('shoot-recap-gallery', () => {
         expect(textInsideProblem({ ...inside, left: -3, right: POSTER.W + 3 })).toMatch(/left edge at -3\.00 px, right edge at 451\.00 px \(poster 448\)/);
         expect(textInsideProblem(null)).toMatch(/not found/);
         expect(textInsideProblem({ ...inside, top: Number.NaN })).toMatch(/not found/);
+    });
+
+    it('knows which variants the paper layout cannot hold, and checks the layout that was drawn', () => {
+        // The list is the estimate's answer too (the shooter itself measures in the real fonts).
+        const unfit = Object.keys(POSTER_VARIANTS).filter((name) => {
+            const v = POSTER_VARIANTS[name]();
+            return !posterFits(v, estimateMeasure(posterNickname(v))).paper.fits;
+        });
+        expect([...PAPER_UNFIT_VARIANTS].sort()).toEqual([...unfit].sort());
+        expect(PAPER_BY_MEASURE_VARIANTS).toEqual(['text-latin']);
+        expect(Object.keys(POSTER_VARIANTS)).toContain('text-latin');
+        // Full-bleed asked for: full-bleed drawn.
+        expect(shownLayoutProblem('face-left', 'full', 'full', true)).toBeNull();
+        expect(shownLayoutProblem('text-run', 'full', 'full', true)).toBeNull();
+        expect(shownLayoutProblem('face-left', 'full', 'paper', true)).toMatch(/full-bleed was asked for/);
+        // Paper asked for: paper for a sentence it holds, full-bleed for one it cannot, either for the Latin run.
+        expect(shownLayoutProblem('text-longest', 'paper', 'paper', true)).toBeNull();
+        expect(shownLayoutProblem('text-longest', 'paper', 'full', true)).toMatch(/refused a sentence it should hold/);
+        expect(shownLayoutProblem('text-run', 'paper', 'full', true)).toBeNull();
+        expect(shownLayoutProblem('text-prolonged', 'paper', 'paper', true)).toMatch(/a sentence it cannot hold/);
+        expect(shownLayoutProblem('text-latin', 'paper', 'paper', true)).toBeNull();
+        expect(shownLayoutProblem('text-latin', 'paper', 'full', true)).toBeNull();
+        // Whatever was drawn, its own fit must say her words are whole.
+        expect(shownLayoutProblem('text-run', 'paper', 'full', false)).toMatch(/do not fit/);
+        expect(shownLayoutProblem('face-left', 'paper', null, false)).toMatch(/not found/);
     });
 
     it('refuses an unknown language and the removed --out', () => {

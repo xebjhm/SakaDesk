@@ -1,7 +1,9 @@
 /**
  * Where the year poster's sentence goes (spec §8.2, R4 decisions §3). Pure: a function of the
  * photo's size and her box, the text's lines and an injected measurer; never touches the DOM.
- * Poster units: 448 × 560 design px. The sizes are token data (`recap.poster`).
+ * Poster units: 448 × 560 design px. The sizes are token data (`recap.poster`). Both fits say
+ * whether her words stay inside the poster (`fits`); which layout is then drawn is `shownLayout`'s
+ * (`posterFits.ts`).
  */
 import { recap } from '../../../../design/tokens/recap';
 import type { RecapPhoto } from '../api';
@@ -35,6 +37,12 @@ export interface PosterFit {
     coversFace: boolean;
     /** Intersection of the grown face box and the grown text box, poster px². */
     overlap: number;
+    /**
+     * Her words lie inside the poster. Columns always do (their bounds keep them there); rows do
+     * while their box starts at or below the top margin `M`. The rows' width needs no test: the
+     * block is `W − 2·M` wide and wraps a longer row at its edge (`posterTextClass`).
+     */
+    fits: boolean;
 }
 
 export interface PaperFit {
@@ -44,6 +52,11 @@ export interface PaperFit {
     text: Box;
     photo: Box;
     crop: Crop;
+    /**
+     * The block at `size` is no higher than `PAPER_PHOTO_H` and no wider than `PAPER_TEXT_MAX_W`.
+     * False: this layout is not drawn (`shownLayout`).
+     */
+    fits: boolean;
 }
 
 const pct = (v: number) => `${Math.round(v * 100) / 100}%`;
@@ -98,9 +111,10 @@ function intersection(a: Box | null, b: Box): number {
 /**
  * The poster's layout: the largest vertical size whose block passes the height and width bounds
  * and clears her grown box (right side first, then left), else the largest horizontal size below
- * the photo that clears it (the rows' box ends at `FOOT − PAD − GAP`, so a gap is kept above the
- * foot); when nothing clears, the placement with the least overlap, marked
- * `coversFace`.
+ * the photo that clears it and whose box starts at or below the top margin (the rows' box ends at
+ * `FOOT − PAD − GAP`, so a gap is kept above the foot). When nothing is clear and whole: the
+ * placement with the least overlap among those that hold her words whole (`fits`), or among all
+ * of them when none does, marked `coversFace` when it overlaps her.
  */
 export function fitPoster(
     photo: PosterPhotoGeometry,
@@ -120,7 +134,7 @@ export function fitPoster(
             const tx = side === 'right' ? (W - M - b.w - GAP) / 2 / W : (M + b.w + GAP + W) / 2 / W;
             const c = crop(photo, W, POSTER.H, tx, TARGET_Y.vertical);
             const overlap = intersection(grownFace(photo, c), grow(text, PAD));
-            const fit: PosterFit = { mode: 'vertical', size, side, lines: columns, text, crop: c, coversFace: false, overlap };
+            const fit: PosterFit = { mode: 'vertical', size, side, lines: columns, text, crop: c, coversFace: false, overlap, fits: true };
             if (overlap === 0) return fit;
             tried.push(fit);
         }
@@ -131,12 +145,15 @@ export function fitPoster(
         const text = { x: M, y: FOOT - PAD - GAP - b.h, w: W - 2 * M, h: b.h };
         const c = crop(photo, W, POSTER.H, 0.5, TARGET_Y.horizontal);
         const overlap = intersection(grownFace(photo, c), grow(text, PAD));
-        const fit: PosterFit = { mode: 'horizontal', size, side: null, lines, text, crop: c, coversFace: false, overlap };
-        if (overlap === 0) return fit;
+        const fit: PosterFit = { mode: 'horizontal', size, side: null, lines, text, crop: c, coversFace: false, overlap, fits: text.y >= M };
+        if (overlap === 0 && fit.fits) return fit;
         tried.push(fit);
     }
-    const best = tried.reduce((a, b) => (b.overlap < a.overlap ? b : a));
-    return { ...best, coversFace: true };
+    // Nothing is clear and whole: the least overlap among the placements that hold her words whole,
+    // or among all of them when none does.
+    const whole = tried.filter((f) => f.fits);
+    const best = (whole.length > 0 ? whole : tried).reduce((a, b) => (b.overlap < a.overlap ? b : a));
+    return { ...best, coversFace: best.overlap > 0 };
 }
 
 /**
@@ -144,16 +161,18 @@ export function fitPoster(
  * `recap.poster.paper.max` down to `min` whose block fits `PAPER_PHOTO_H` high and
  * `PAPER_TEXT_MAX_W` wide, else `min`) and her photo in the box to its left. While the block fits,
  * the text and the photo box cannot overlap. When it does not fit even at `min`, `min` is still
- * used: the block may run past `PAPER_PHOTO_H`, and the photo box's width is clamped at 0 (a
+ * used and `fits` is false: the caller does not draw it (`shownLayout`). The geometry is returned
+ * all the same: the block may run past `PAPER_PHOTO_H`, the photo box's width is clamped at 0 (a
  * block wider than the page leaves no photo), and `crop` is still called, with a 0-wide box.
  */
 export function fitPaper(photo: PosterPhotoGeometry, columns: readonly string[], measure: Measure): PaperFit {
     const { W, M, PAPER_PHOTO_H, PAPER_TEXT_MAX_W, PAPER_GAP } = POSTER;
     const { max, min } = recap.poster.paper;
     let size: number = min;
+    let fits = false;
     for (let s = max; s >= min; s -= 1) {
         const b = measure('vertical', columns, s);
-        if (b.h <= PAPER_PHOTO_H && b.w <= PAPER_TEXT_MAX_W) { size = s; break; }
+        if (b.h <= PAPER_PHOTO_H && b.w <= PAPER_TEXT_MAX_W) { size = s; fits = true; break; }
     }
     const b = measure('vertical', columns, size);
     const photoBox = { x: M, y: M, w: Math.max(0, W - 2 * M - b.w - PAPER_GAP), h: PAPER_PHOTO_H };
@@ -163,12 +182,24 @@ export function fitPaper(photo: PosterPhotoGeometry, columns: readonly string[],
         text: { x: W - M - b.w, y: M, w: b.w, h: b.h },
         photo: photoBox,
         crop: crop(photo, photoBox.w, photoBox.h, 0.5, POSTER.TARGET_Y.vertical),
+        fits,
     };
 }
 
-/** Rows for horizontal text at `size`: whole columns joined while they fit the inner width. */
+/** The ems of text (`dlen`) one row holds at `size`: the inner width over a glyph's advance along a row. */
+export function rowRoom(size: number): number {
+    return (POSTER.W - 2 * POSTER.M) / (size * POSTER.ROW_ADVANCE);
+}
+
+/**
+ * Rows for horizontal text at `size`: whole columns joined while they fit the inner width. A column
+ * longer than the room (`rowRoom`) stays a row of its own and is not cut here: only the browser
+ * knows the real advances, so the drawn block wraps it at its box, inside a run with no break
+ * point when it must (`posterTextClass`). No row is drawn past the poster's margins; the measurer
+ * measures the wrapped block and the estimate counts its lines (`estimateMeasure`).
+ */
 export function packRows(columns: readonly string[], size: number, nickname: string): string[] {
-    const room = (POSTER.W - 2 * POSTER.M) / (size * POSTER.ROW_ADVANCE);
+    const room = rowRoom(size);
     const out: string[] = [];
     let row = '';
     for (const col of columns) {
@@ -182,11 +213,19 @@ export function packRows(columns: readonly string[], size: number, nickname: str
     return out;
 }
 
-/** The em estimate (jsdom, unit tests, and the app when the hidden node measures 0). */
+/**
+ * The em estimate (jsdom, unit tests, and the app when the hidden node measures 0). A row longer
+ * than the room of its size counts as the lines the block wraps it into.
+ */
 export function estimateMeasure(nickname: string): Measure {
-    return (mode, lines, size) => mode === 'vertical'
-        ? { w: lines.length * size * POSTER.COLUMN_PITCH, h: Math.max(0, ...lines.map((l) => dlen(l, nickname))) * size * POSTER.GLYPH_ADVANCE }
-        : { w: POSTER.W - 2 * POSTER.M, h: lines.length * size * POSTER.ROW_PITCH };
+    return (mode, lines, size) => {
+        if (mode === 'vertical') {
+            return { w: lines.length * size * POSTER.COLUMN_PITCH, h: Math.max(0, ...lines.map((l) => dlen(l, nickname))) * size * POSTER.GLYPH_ADVANCE };
+        }
+        const room = rowRoom(size);
+        const drawn = lines.reduce((n, l) => n + Math.max(1, Math.ceil(dlen(l, nickname) / room)), 0);
+        return { w: POSTER.W - 2 * POSTER.M, h: drawn * size * POSTER.ROW_PITCH };
+    };
 }
 
 /** `layout` log reason of a fit: `vertical_right`, `vertical_left`, `horizontal` or `covers_face`. */

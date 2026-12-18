@@ -6,7 +6,8 @@
  * the size asked. Columns never wrap (`whitespace-nowrap`), so one measurement serves every size.
  * Rows wrap where the drawn block does: they are measured in a box as many ems wide as the drawn
  * one (`(W − 2M) × measureAt / size`), so a row breaks in the measurer exactly where it breaks on
- * the poster, and the size is part of their cache key. The scaling is exact for the text; the
+ * the poster, inside a run with no break point too (`break-words`, from `posterTextClass`), and the
+ * size is part of their cache key. The scaling is exact for the text; the
  * nickname mark's fixed-px rule and padding scale with it (a few px at most, inside `GAP`). When the
  * node measures 0 (jsdom, a detached document) the em estimate (`estimateMeasure`) is used
  * instead. The node is created on first use and removed when the component unmounts. When a web

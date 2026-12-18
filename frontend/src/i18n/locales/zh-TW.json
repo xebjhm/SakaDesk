@@ -1518,6 +1518,7 @@
       "noteHorizontal": "旁邊放不下直書，改成橫書放在下方",
       "noteCoversFace": "這張照片放滿版會擋到臉，建議用留白版",
       "usePaper": "改用留白版",
+      "paperTooLong": "這句太長，留白版放不下",
       "blur": "模糊照片",
       "showNickname": "顯示暱稱",
       "shareVersion": "分享版",
