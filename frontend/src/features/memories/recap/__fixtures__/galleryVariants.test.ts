@@ -465,10 +465,15 @@ describe('gallery variants', () => {
                 expect(d.phrase_count, name).toBeGreaterThanOrEqual(5);
                 expect(d.sentence).toMatchObject({ date: null, message_id: null, member_path: null, favorited: false });
             }
-            // Nothing leaves the 650 px block.
+            // Nothing leaves the 650 px block, but the run of ー: its one column is taller, and the block
+            // wraps it (`break-words` breaks it there even with no break point).
             const { lines, size } = vsplit(text, nick(name));
-            expect(sentenceBlock(lines, size, nick(name)).tall, name).toBe(false);
+            expect(sentenceBlock(lines, size, nick(name)).tall, name).toBe(name === 'v-sentence-prolonged');
         }
+        // A sentence the backend serves: 120 code points at most (`poster_text_ok`), thirty ー in a row.
+        const prolonged = data('v-sentence-prolonged').sentence.text;
+        expect([...prolonged].length).toBeLessThanOrEqual(120);
+        expect(prolonged).toMatch(/ー{30}！$/);
         const width = (name: keyof typeof GALLERY_VARIANTS) => dlen(data(name).sentence.text, NICK);
         const cols = (name: keyof typeof GALLERY_VARIANTS) => vsplit(data(name).sentence.text, NICK).lines.length;
         expect([width('v-sentence-cols-1'), width('v-sentence-cols-2'), width('v-sentence-cols-3'), width('v-sentence-cols-4')]).toEqual([9, 20, 34, 50]);

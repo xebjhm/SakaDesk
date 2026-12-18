@@ -1102,8 +1102,10 @@ const SENTENCE_ADVANCE = 1.08;
 /**
  * How much room `lines` (from `vsplit`, set at `size`) take: the block's width (one pitch per
  * column) and its longest column, measured as drawn (`dlen` with the nickname). `tall` when the
- * longest column would pass the block's 650 px: `vsplit` floors its size at 25, so a sentence far
- * longer than the backend serves can (the block then wraps the column; `long_sentence`).
+ * longest column would pass the block's 650 px: `vsplit` floors its size at 25 and never cuts a
+ * long run (thirty ー, a row of letters), so a sentence the backend serves (up to 120 characters)
+ * can be tall. The block then wraps the column into one more, breaking a run with no break point
+ * at its edge (`break-words`), and the slide logs `long_sentence`.
  */
 export function sentenceBlock(lines: readonly string[], size: number, nickname: string): { width: number; height: number; tall: boolean } {
     const widest = Math.max(0, ...lines.map((line) => dlen(line, nickname)));
