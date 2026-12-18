@@ -18,14 +18,29 @@ export interface PosterFitsInput {
     photo: PosterPhotoGeometry;
     /** Her words, placeholder kept. */
     text: string;
-    /** The fan's nickname as entered; '' when none. */
+    /** The word drawn for the fan: their nickname, or the fallback word when they set none. */
     nickname: string;
     showNickname: boolean;
+    /**
+     * `nickname` is the story's fallback word (the fan set no nickname): there is nothing private
+     * to mask, so it is drawn whatever `showNickname` says, and the foot has no "with" line.
+     */
+    nicknameFallback?: boolean;
 }
 
-/** The nickname as the poster draws it, and as its measurer must measure it: '' (the mask) when hidden. */
-export function posterNickname(input: Pick<PosterFitsInput, 'nickname' | 'showNickname'>): string {
-    return input.showNickname ? input.nickname : '';
+type NicknameInput = Pick<PosterFitsInput, 'nickname' | 'showNickname' | 'nicknameFallback'>;
+
+/**
+ * The nickname as the poster draws it, and as its measurer must measure it: '' (the mask) when
+ * hidden; the fallback word is never hidden.
+ */
+export function posterNickname(input: NicknameInput): string {
+    return input.showNickname || input.nicknameFallback ? input.nickname : '';
+}
+
+/** The nickname the foot's "with" line names: the drawn one, but never the fallback word (''). */
+export function posterWithNickname(input: NicknameInput): string {
+    return input.nicknameFallback ? '' : posterNickname(input);
 }
 
 /** The full-bleed and paper fits of `input`, both from the same columns. */

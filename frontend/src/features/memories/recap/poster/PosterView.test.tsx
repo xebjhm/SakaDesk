@@ -131,6 +131,24 @@ describe('PosterView', () => {
         expect(screen.getByTestId('poster-text').getAttribute('style')).toBe(before);
     });
 
+    it('a fan with no nickname: the fallback word is drawn (hidden or not) and the foot has no "with" line', () => {
+        const base = { ...POSTER_VARIANTS['face-left'](), nickname: '你', nicknameFallback: true };
+        for (const showNickname of [true, false]) {
+            const v = { ...base, showNickname };
+            const { fit, paper } = posterFits(v, estimateMeasure(posterNickname(v)));
+            const { unmount } = render(
+                <PosterView
+                    {...props('face-left')} nickname="你" nicknameFallback showNickname={showNickname} fit={fit} paper={paper}
+                />,
+            );
+            expect(screen.getByTestId('poster-text')).toHaveTextContent('你');
+            expect(screen.getByTestId('poster-text')).not.toHaveTextContent('＊＊＊');
+            expect(screen.getByTestId('poster-foot')).not.toHaveTextContent('和');
+            expect(screen.getByTestId('poster-foot')).not.toHaveTextContent('你');
+            unmount();
+        }
+    });
+
     it('marks the group and the nickname as Japanese, with the locale\'s one separator', async () => {
         await i18n.changeLanguage('en');
         try {

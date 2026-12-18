@@ -4,7 +4,8 @@
  * `fitPaper` for paper); it draws the lines each fit carries and never cuts the text itself.
  * Full-bleed: the photo fills the poster, a navy scrim on the text's side (or at the foot for
  * rows) and her words over it. Paper: the photo in a box with a print shadow, her words in ink
- * beside it. Both end in the same foot: the year and the group (and "with <nickname>" when shown),
+ * beside it. Both end in the same foot: the year and the group (and "with <nickname>" when shown;
+ * never for the fallback word a fan without a nickname is drawn with),
  * her name with the date (or, for her phrase, how often she said it), the 53 weekly bars, and the
  * Japanese tagline with the product name.
  *
@@ -26,7 +27,7 @@ import { cn } from '../../../../utils/classnames';
 import type { RecapPhoto } from '../api';
 import { sentenceDate } from '../recapCopy';
 import type { PaperFit, PosterFit } from './fitPoster';
-import { posterNickname, type PosterLayout } from './posterFits';
+import { posterNickname, posterWithNickname, type PosterLayout } from './posterFits';
 import { PosterText } from './posterText';
 
 export type { PosterLayout } from './posterFits';
@@ -41,9 +42,11 @@ export interface PosterViewProps {
     /** The service id (group name in the footer). */
     serviceId: string;
     memberName: string;
-    /** The fan's nickname as entered; '' when none. */
+    /** The word drawn for the fan: their nickname as entered, or the fallback word (`nicknameFallback`). */
     nickname: string;
     showNickname: boolean;
+    /** `nickname` is the fallback word (no nickname set): always drawn, and no "with" line in the foot. */
+    nicknameFallback?: boolean;
     blur: boolean;
     /**
      * The frosted copy of `photo` (`useFrosted(...).url`): drawn under blur only when it is a
@@ -55,6 +58,8 @@ export interface PosterViewProps {
     /** The full-bleed placement and the paper one, from `posterFits`; each carries the lines it draws. */
     fit: PosterFit;
     paper: PaperFit;
+    /** The photo drawn could not be loaded (`<img>` `error`). */
+    onPhotoError?: () => void;
 }
 
 /** Weeks in the foot's bars, their height and the faint floor of an empty week (poster px). */
@@ -84,12 +89,14 @@ function frostedOnly(frosted: string | null, original: string): string | null {
 }
 
 export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
-    layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, blur, frosted, weekly, fit, paper,
+    layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, nicknameFallback = false, blur, frosted,
+    weekly, fit, paper, onPhotoError,
 }, ref) => {
     const { t } = useTranslation();
     const full = layout === 'full';
     // The one rule the fits and the measurer use for the nickname as drawn.
-    const drawnNickname = posterNickname({ nickname, showNickname });
+    const drawnNickname = posterNickname({ nickname, showNickname, nicknameFallback });
+    const footNickname = posterWithNickname({ nickname, showNickname, nicknameFallback });
     // Blurred: a frosted data URL or nothing; never the original (not even one handed back as its frost).
     const src = blur ? frostedOnly(frosted, photo.media_url) : photo.media_url || null;
     const side = full ? (fit.side ?? 'bottom') : 'right';
@@ -99,8 +106,8 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
     const yearLine = withMarks(t('recap.poster.footYear', { year, group: GROUP_MARK }), {
         [GROUP_MARK]: <span lang="ja">{getServiceDisplayName(serviceId)}</span>,
     });
-    const withNickname = drawnNickname.trim() !== ''
-        ? withMarks(t('recap.poster.withNickname', { nickname: NICK_MARK }), { [NICK_MARK]: <span lang="ja">{drawnNickname}</span> })
+    const withNickname = footNickname.trim() !== ''
+        ? withMarks(t('recap.poster.withNickname', { nickname: NICK_MARK }), { [NICK_MARK]: <span lang="ja">{footNickname}</span> })
         : null;
     const counted = typeof phraseCount === 'number';
     const dateLine = counted ? t('recap.poster.saidTimes', { count: phraseCount }) : date !== null ? sentenceDate(date, t) : null;
@@ -115,6 +122,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             src={src}
             className="absolute inset-0 h-full w-full object-cover"
             style={{ objectPosition: blur ? 'center' : objectPosition }}
+            onError={onPhotoError}
         />
     ));
 
