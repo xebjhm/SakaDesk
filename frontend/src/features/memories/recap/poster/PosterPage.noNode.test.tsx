@@ -12,7 +12,7 @@ vi.mock('../posterImage', async (importOriginal) => {
     return { ...real, renderToCanvas: vi.fn(), canvasToPng: vi.fn(), savePng: vi.fn() };
 });
 import { renderToCanvas } from '../posterImage';
-vi.mock('./useFrosted', () => ({ useFrosted: () => ({ url: null, status: 'off' }) }));
+vi.mock('./useSoftFocus', () => ({ useSoftFocus: () => ({ status: 'off', urlOf: () => null, failed: [] }) }));
 // A view that takes no ref: the export copy's node is never there, as when its portal failed to mount.
 // (It takes the ref, as the real one does, and never attaches it.)
 vi.mock('./PosterView', () => ({ PosterView: React.forwardRef<HTMLDivElement>(function PosterView(_props, _ref) { return <div data-testid="poster-view" />; }) }));

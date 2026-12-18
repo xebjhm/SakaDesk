@@ -901,7 +901,7 @@ export interface PosterVariant {
     phraseCount?: number;
     nickname: string;
     showNickname: boolean;
-    blur: boolean;
+    soft: boolean;
     weekly: number[];
 }
 
@@ -976,7 +976,7 @@ function posterPhoto(id: number, w: number | null, h: number | null, face: Recap
 
 function posterVariant(photo: RecapPhoto, patch: Partial<PosterVariant> = {}): PosterVariant {
     return {
-        photo, text: POSTER_TEXTS.default, date: '2026-05-24', nickname: 'ゆき', showNickname: true, blur: false,
+        photo, text: POSTER_TEXTS.default, date: '2026-05-24', nickname: 'ゆき', showNickname: true, soft: false,
         weekly: [...POSTER_WEEKLY], ...patch,
     };
 }
@@ -988,8 +988,8 @@ const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w
  * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
  * is (left, right, centre, filling the picture, none, too wide for a side: rows, long rows at 17 and
  * 15 px), the text's length (short, long, the longest the poster takes, alone and with a long
- * nickname, two the paper layout cannot hold and one with no break point), her phrase, a photo of unknown size, the blurred share
- * version and the hidden nickname. A fresh copy on every call.
+ * nickname, two the paper layout cannot hold and one with no break point), her phrase, a photo of unknown size, Soft focus
+ * and the hidden nickname. A fresh copy on every call.
  */
 export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'face-left': () => posterVariant(faceLeft(1)),
@@ -1018,6 +1018,6 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'text-short': () => posterVariant(faceLeft(7), { text: POSTER_TEXTS.short }),
     phrase: () => posterVariant(faceLeft(8), { text: POSTER_TEXTS.phrase, date: null, phraseCount: 128 }),
     'no-size': () => posterVariant(posterPhoto(9, null, null, null)),
-    blur: () => posterVariant(faceLeft(10), { blur: true }),
+    soft: () => posterVariant(faceLeft(10), { soft: true }),
     'nickname-hidden': () => posterVariant(faceLeft(11), { showNickname: false }),
 };

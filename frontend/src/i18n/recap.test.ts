@@ -69,16 +69,15 @@ const SENTENCE_KEYS: readonly string[] = [
  * The year poster (R4): its foot (the year and group, "with" the nickname, her phrase's count, the
  * tagline) and the poster page around it (heading, layout switch, swaps, counter, notes, toggles,
  * share version (and its hint without a nickname), Save and its failures, Reset, Watch again, Back,
- * the waits for a photo and a blur, and why the controls are held during a save or Watch again's wait).
+ * the waits for a photo and a soft bitmap, and why the controls are held during a save or Watch again's wait).
  */
 const POSTER_KEYS: readonly string[] = [
     'footYear', 'withNickname', 'saidTimes', 'tagline',
     'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
-    'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
-    'shareVersionHintBlurOnly', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur',
-    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
+    'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'soft', 'showNickname', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingSoft',
+    'softUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
@@ -991,6 +990,15 @@ describe('recap strings', () => {
 });
 
 describe('year poster strings', () => {
+    it('names no share version and no blur any more', () => {
+        for (const [code, data] of Object.entries(locales)) {
+            const poster = lookup(data, 'recap.poster') as Record<string, unknown>;
+            for (const gone of ['blur', 'shareVersion', 'shareVersionHint', 'shareVersionHintBlurOnly', 'preparingBlur', 'blurUnavailable']) {
+                expect(poster[gone], `${code} ${gone}`).toBeUndefined();
+            }
+        }
+    });
+
     it('the paper layout\'s length reason names the layout with the pill\'s own word, in five locales', () => {
         expect(lookup(locales['zh-TW'], 'recap.poster.paperTooLong')).toBe('這句話比較長，留白版放不下');
         for (const [code, data] of Object.entries(locales)) {

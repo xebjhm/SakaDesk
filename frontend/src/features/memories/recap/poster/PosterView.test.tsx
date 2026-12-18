@@ -6,8 +6,8 @@ import { estimateMeasure } from './fitPoster';
 import { posterFits, posterNickname } from './posterFits';
 import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 
-/** The frosted copy a page would hand the poster (`useFrosted(...).url`). */
-const FROST = 'data:image/png;base64,FROST';
+/** The soft copy a page would hand the poster (`useSoftFocus(...).urlOf`). */
+const SOFT = 'data:image/png;base64,soft';
 
 beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
 
@@ -17,7 +17,7 @@ function props(name: keyof typeof POSTER_VARIANTS, layout: 'full' | 'paper' = 'f
     return {
         layout, photo: v.photo, date: v.date, phraseCount: v.phraseCount ?? null,
         year: 2026, serviceId: 'hinatazaka46', memberName: '空野 ひかり', nickname: v.nickname,
-        showNickname: v.showNickname, blur: v.blur, frosted: FROST as string | null, weekly: v.weekly, fit, paper,
+        showNickname: v.showNickname, soft: false, weekly: v.weekly, fit, paper,
     };
 }
 
@@ -42,7 +42,7 @@ describe('PosterView', () => {
         expect(root.className).toMatch(/h-\[560px\]/);
         expect(root.className).not.toMatch(/rounded|shadow/);
         expect(root).toHaveAttribute('data-layout', 'full');
-        expect(root).toHaveAttribute('data-blur', 'false');
+        expect(root).toHaveAttribute('data-soft', 'false');
     });
 
     it('puts the text away from her face with the side scrim', () => {
@@ -89,60 +89,27 @@ describe('PosterView', () => {
         expect(screen.getByTestId('poster-foot')).not.toHaveTextContent('和');
     });
 
-    it('never puts the original photo in the node while blurred, and centres the frosted copy', () => {
-        const { rerender } = render(<PosterView {...props('blur')} />);
-        const img = screen.getByTestId('poster-photo');
-        expect(img.getAttribute('src')).toBe(FROST);
-        expect(img.style.objectPosition).toBe('center');
-        expect(screen.getByTestId('poster-view').innerHTML).not.toContain(POSTER_VARIANTS.blur().photo.media_url);
-        rerender(<PosterView {...props('blur', 'paper')} />);
-        expect(screen.getByTestId('poster-photo').getAttribute('src')).toBe(FROST);
-        expect(screen.getByTestId('poster-view').innerHTML).not.toContain(POSTER_VARIANTS.blur().photo.media_url);
-    });
-
-    it('draws no photo at all while the frosted copy is null (pending or failed), in either layout', () => {
-        const original = POSTER_VARIANTS.blur().photo.media_url;
-        const { rerender } = render(<PosterView {...props('blur')} frosted={null} />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-        expect(screen.getByTestId('poster-view').innerHTML).not.toContain(original);
-        expect(screen.getByTestId('poster-text')).toBeInTheDocument();
-        rerender(<PosterView {...props('blur', 'paper')} frosted={null} />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-        expect(screen.getByTestId('poster-view').innerHTML).not.toContain(original);
-    });
-
-    it('under blur, draws only a frosted data:image URL, never one that is not data:image/', () => {
-        const { rerender } = render(<PosterView {...props('blur')} frosted="/api/content/media/x.jpg" />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-        rerender(<PosterView {...props('blur', 'paper')} frosted="https://example.invalid/frost.png" />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-        rerender(<PosterView {...props('blur')} frosted={FROST} />);
-        expect(screen.getByTestId('poster-photo').getAttribute('src')).toBe(FROST);
-    });
-
-    it('under blur, draws no photo when the frosted URL is the original itself', () => {
-        // The gallery's originals are data:image URLs too: one handed back as its own frost is still the original.
-        const p = props('blur');
-        expect(p.photo.media_url.startsWith('data:image/')).toBe(true);
-        const { rerender } = render(<PosterView {...p} frosted={p.photo.media_url} />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-        rerender(<PosterView {...props('blur', 'paper')} frosted={p.photo.media_url} />);
-        expect(screen.queryByTestId('poster-photo')).toBeNull();
-    });
-
-    it('draws the original photo at its crop when not blurred, ignoring a frosted copy', () => {
+    it('draws the soft-focus copy in place of her photo when soft focus is on, with the same crop', () => {
         const p = props('face-left');
-        render(<PosterView {...p} />);
-        const img = screen.getByTestId('poster-photo');
-        expect(img.getAttribute('src')).toBe(POSTER_VARIANTS['face-left']().photo.media_url);
-        expect(img.style.objectPosition).toBe(p.fit.crop.objectPosition);
+        const { container } = render(<PosterView {...p} soft photoSrc={SOFT} />);
+        const img = within(container).getByTestId('poster-photo');
+        expect(img.getAttribute('src')).toBe(SOFT);
+        expect(container.querySelector('[data-soft="true"]')).not.toBeNull();
+        const plain = render(<PosterView {...p} />).container;
+        expect(within(plain).getByTestId('poster-photo').getAttribute('style')).toBe(img.getAttribute('style'));
     });
 
-    it('keeps the text where it is when blur toggles', () => {
+    it('falls back to her photo while the soft copy is not ready', () => {
+        const p = props('face-left');
+        const { container } = render(<PosterView {...p} soft photoSrc={null} />);
+        expect(within(container).getByTestId('poster-photo').getAttribute('src')).toBe(p.photo.media_url);
+    });
+
+    it('keeps the text where it is when soft focus toggles', () => {
         const p = props('face-left');
         const { rerender } = render(<PosterView {...p} />);
         const before = screen.getByTestId('poster-text').getAttribute('style');
-        rerender(<PosterView {...p} blur />);
+        rerender(<PosterView {...p} soft photoSrc={SOFT} />);
         expect(screen.getByTestId('poster-text').getAttribute('style')).toBe(before);
     });
 

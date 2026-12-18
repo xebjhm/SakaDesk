@@ -54,7 +54,7 @@
  *
  * --poster <layout> shoots the year poster gallery (`&poster=<layout>`): every variant its index
  * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`) once its picture is
- * settled (`data-ready`: the frost of a blurred poster ready or failed), the poster in its frame
+ * settled (`data-ready`: the soft bitmap ready or failed), the poster in its frame
  * only. Each shot also checks, in the real fonts, that the foot's top is not above `POSTER.FOOT`
  * (the line `fitPoster` keeps the text above): the measured top is printed, and the run fails when
  * it is more than half a pixel above. On a full-bleed poster whose text is in rows, it also checks
@@ -485,7 +485,7 @@ async function shootPosterPage(page, opts, outDir) {
         if (opts.pickerAnswer !== 'slow') await settle(page);
     }
     for (const key of opts.keys) await page.keyboard.press(KEYS[key]);
-    // A press's result (a swap, a frost) and its focus ring settle.
+    // A press's result (a swap, a soft bitmap) and its focus ring settle.
     if (opts.keys.length > 0) {
         await page.waitForTimeout(700);
         await settle(page);

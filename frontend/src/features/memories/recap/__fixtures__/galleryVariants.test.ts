@@ -537,7 +537,7 @@ describe('gallery variants', () => {
 
 /** The poster variants decisions §4 names, `face-wide` (the rows below her) and the long rows at 17 and 15 px. */
 const POSTER_NAMES = [
-    'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
+    'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'soft',
     'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest', 'text-longest-nickname', 'text-run', 'text-prolonged',
     'text-latin',
 ];
@@ -660,7 +660,7 @@ describe('poster variants', () => {
     });
 
     it('the variants differ only where their names say', () => {
-        expect(POSTER_VARIANTS.blur().blur).toBe(true);
+        expect(POSTER_VARIANTS.soft().soft).toBe(true);
         expect(POSTER_VARIANTS['nickname-hidden']().showNickname).toBe(false);
         expect(POSTER_VARIANTS['face-none']().photo.face).toBeNull();
         expect(POSTER_VARIANTS['no-size']().photo).toMatchObject({ w: null, h: null });
@@ -668,8 +668,8 @@ describe('poster variants', () => {
         expect(phrase).toMatchObject({ date: null, phraseCount: 128 });
         expect(POSTER_VARIANTS['text-short']().text).toContain('24');
         expect(Array.from(POSTER_VARIANTS['text-long']().text).length).toBeGreaterThan(Array.from(POSTER_VARIANTS['face-left']().text).length);
-        for (const name of POSTER_NAMES.filter((n) => n !== 'blur' && n !== 'nickname-hidden')) {
-            expect(POSTER_VARIANTS[name](), name).toMatchObject({ blur: false, showNickname: true });
+        for (const name of POSTER_NAMES.filter((n) => n !== 'soft' && n !== 'nickname-hidden')) {
+            expect(POSTER_VARIANTS[name](), name).toMatchObject({ soft: false, showNickname: true });
         }
     });
 });

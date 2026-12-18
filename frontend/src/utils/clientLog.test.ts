@@ -27,9 +27,9 @@ describe('clientLog', () => {
                 return new HttpResponse(null, { status: 204 });
             }),
         );
-        clientLog('recap_poster', { phase: 'save', blur: true, nickname_shown: false });
+        clientLog('recap_poster', { phase: 'save', soft: true, nickname_shown: false });
         await vi.waitFor(() => expect(received).not.toBeNull());
-        expect(received).toEqual({ event: 'recap_poster', fields: { phase: 'save', blur: true, nickname_shown: false } });
+        expect(received).toEqual({ event: 'recap_poster', fields: { phase: 'save', soft: true, nickname_shown: false } });
     });
 
     it('never throws when the server rejects', async () => {

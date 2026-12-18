@@ -131,7 +131,7 @@ describe('galleryPosterPageCase', () => {
 describe('galleryPosterQuery', () => {
     it('reads a poster layout and an optional variant, and only a layout the poster has', () => {
         expect(POSTER_LAYOUTS).toEqual(['full', 'paper']);
-        expect(galleryPosterQuery('?view=design&poster=paper&variant=blur')).toEqual({ layout: 'paper', variant: 'blur' });
+        expect(galleryPosterQuery('?view=design&poster=paper&variant=soft')).toEqual({ layout: 'paper', variant: 'soft' });
         expect(galleryPosterQuery('?view=design&poster=full')).toEqual({ layout: 'full', variant: null });
         expect(galleryPosterQuery('?view=design&poster=other')).toBeNull();
         expect(galleryPosterQuery('?view=design')).toBeNull();
@@ -140,7 +140,7 @@ describe('galleryPosterQuery', () => {
     it('addresses a layout\'s index or one variant, and reads back what it wrote', () => {
         expect(galleryPosterHref('full')).toBe('?view=design&poster=full');
         expect(galleryPosterHref('paper', 'face-left')).toBe('?view=design&poster=paper&variant=face-left');
-        expect(galleryPosterQuery(galleryPosterHref('paper', 'blur'))).toEqual({ layout: 'paper', variant: 'blur' });
+        expect(galleryPosterQuery(galleryPosterHref('paper', 'soft'))).toEqual({ layout: 'paper', variant: 'soft' });
     });
 });
 
