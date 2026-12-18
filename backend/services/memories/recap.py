@@ -36,8 +36,9 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
   scanned, so the worker runs during the scan. Then they are awaited for at
   most :data:`FACE_WAIT_S` counted from the request's start (the job list
   and the scan included); with none left nothing is queued and nothing
-  awaited. It is logged as ``recap.faces_wait`` (``pool``, ``jobs`` queued,
-  ``ready``, ``waited_ms``). The worker is read again after the wait, so
+  awaited. It is logged as ``recap.faces_wait`` (``pool``: the jobs listed,
+  the pool's and a chosen photo's outside it; ``jobs`` queued; ``ready``;
+  ``waited_ms``). The worker is read again after the wait, so
   one that could not load builds without faces. The fan's chosen photo,
   when it is outside the pool, is one more job of that list
   (:func:`recap_inputs.face_jobs_for`). ``faces`` is ``ready`` when
@@ -695,7 +696,11 @@ def _face_todo(
     model: str,
     choice: RecapChoice | None,
 ) -> tuple[int, list[FaceJob]] | None:
-    """Blocking: ``(pool size, jobs still to do)``; ``None`` when a step failed.
+    """Blocking: ``(jobs listed, jobs still to do)``; ``None`` when a step failed.
+
+    The jobs listed are the pool's jobs plus the fan's chosen photo outside
+    the pool, when there is one (``recap.faces_wait`` logs the count as
+    ``pool``).
 
     Listing the pool's jobs or reading the store may fail (any exception):
     that leaves one ``recap.faces_failed`` (``stage="jobs"``).

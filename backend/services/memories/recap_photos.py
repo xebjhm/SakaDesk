@@ -323,8 +323,9 @@ def poster_photos(
     """Poster candidates: the hero first, then by base and nearness, one per date.
 
     A given hero always comes first and takes its date, even when it is not in
-    the room's candidates (the fan may choose a photo outside them). The rest
-    are the photos other than the hero and its date, through ``_floor``.
+    ``photos``. The fan's chosen photo never reaches this function: it is
+    applied late (``recap_choice.apply``). The rest are the photos other than
+    the hero and its date, through ``_floor``.
     """
     out: list[Photo] = []
     taken: set[date] = set()
