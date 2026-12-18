@@ -38,12 +38,36 @@ describe('useMeasure', () => {
         expect(node!.querySelector('[class*="text-combine-upright"]')?.textContent).toBe('24');
         expect(result.current('horizontal', ['ひとつめ', 'ふたつめ'], 10)).toEqual({ w: 36, h: 100 });
         expect(node!.className).toContain('leading-recap-poster-row');
-        expect(node!.style.width).toBe('396px');
+        // Rows wrap where the drawn block does: the 396 px inner width at 10 px is 792 px at 20 px.
+        expect(node!.style.width).toBe('792px');
         expect(node!.querySelectorAll('span.block')).toHaveLength(2);
         // One node, however often it measures.
         expect(document.body.querySelectorAll('[data-poster-measure]')).toHaveLength(1);
         unmount();
         expect(hidden()).toBeNull();
+    });
+
+    it('measures rows in a box as many ems wide as the drawn 396 px box at each size', () => {
+        const widths: string[] = [];
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+            widths.push(this.style.width);
+            return 396;
+        });
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(70);
+        const { result, unmount } = renderHook(() => useMeasure('ゆき'));
+        const rows = ['ひとつめのながいぎょう', 'ふたつめ'];
+        // The same rows at three sizes are three measurements (the size is in the cache key).
+        expect(result.current('horizontal', rows, 19)).toEqual({ w: (396 * 19) / 20, h: (70 * 19) / 20 });
+        result.current('horizontal', rows, 17);
+        result.current('horizontal', rows, 15);
+        result.current('horizontal', rows, 17);
+        expect(widths).toEqual([`${(396 * 20) / 19}px`, `${(396 * 20) / 17}px`, '528px']);
+        // Columns never wrap (`whitespace-nowrap`): one measurement serves every size.
+        widths.length = 0;
+        result.current('vertical', rows, 30);
+        result.current('vertical', rows, 16);
+        expect(widths).toEqual(['']);
+        unmount();
     });
 
     it('measures a hidden nickname as the mask', () => {

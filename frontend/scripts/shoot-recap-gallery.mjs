@@ -49,7 +49,10 @@
  * settled (`data-ready`: the frost of a blurred poster ready or failed), the poster in its frame
  * only. Each shot also checks, in the real fonts, that the foot's top is not above `POSTER.FOOT`
  * (the line `fitPoster` keeps the text above): the measured top is printed, and the run fails when
- * it is more than half a pixel above. It takes no --player, --slide, --entry or --case. Saved as
+ * it is more than half a pixel above. On a full-bleed poster whose text is in rows, it also checks
+ * that the drawn rows end at `FOOT − PAD − GAP` within a pixel (rows measured as they are drawn:
+ * a row that wraps in the measurer but not on the poster leaves a band above the foot); the
+ * rows' size and bottom are printed. It takes no --player, --slide, --entry or --case. Saved as
  * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
  *
  * --poster-page <case> shoots the year poster page (`&posterPage=<case>`, a case with a poster) as
@@ -96,6 +99,10 @@ export const POSTER_LAYOUTS = ['full', 'paper'];
 export const POSTER_FOOT = 430;
 /** How far above `POSTER_FOOT` the foot's measured top may be (rounding). */
 const FOOT_SLACK_PX = 0.5;
+/** Where a full-bleed poster's rows end: `POSTER.FOOT − POSTER.PAD − POSTER.GAP` of `fitPoster.ts`. */
+export const POSTER_ROWS_BOTTOM = 410;
+/** How far the drawn rows' bottom may sit from `POSTER_ROWS_BOTTOM` (rounding). */
+const ROWS_SLACK_PX = 1;
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
@@ -391,6 +398,15 @@ export function footTopProblem(top) {
     return null;
 }
 
+/** Null when the drawn rows end (poster px, from the poster's top) at `POSTER_ROWS_BOTTOM` within a pixel, else what is wrong. */
+export function rowsBottomProblem(bottom) {
+    if (!Number.isFinite(bottom)) return 'the rows were not found';
+    if (Math.abs(bottom - POSTER_ROWS_BOTTOM) > ROWS_SLACK_PX) {
+        return `the rows end at ${bottom.toFixed(2)} px, not at FOOT − PAD − GAP (${POSTER_ROWS_BOTTOM}): they were not measured as drawn`;
+    }
+    return null;
+}
+
 /** Shoot every poster variant the layout's index links, each from its own page; false when one could not be drawn or its foot is too tall. */
 async function shootPosters(page, opts, outDir) {
     await page.goto(posterUrl(opts), { waitUntil: 'domcontentloaded' });
@@ -420,6 +436,23 @@ async function shootPosters(page, opts, outDir) {
         if (problem) {
             console.error(`poster / ${opts.poster} / ${variant}: ${problem}`);
             ok = false;
+        }
+        const rows = await page.evaluate(() => {
+            const view = document.querySelector('[data-testid="poster-view"]');
+            const text = view?.querySelector('[data-testid="poster-text"]');
+            if (!view || !text || view.getAttribute('data-layout') !== 'full' || view.getAttribute('data-mode') !== 'horizontal') return null;
+            return {
+                bottom: text.getBoundingClientRect().bottom - view.getBoundingClientRect().top,
+                size: text.style.getPropertyValue('--ds-recap-poster-fit-size'),
+            };
+        });
+        if (rows) {
+            const rowsProblem = rowsBottomProblem(rows.bottom);
+            console.info(`${file} (rows at ${rows.size}, bottom ${Number.isFinite(rows.bottom) ? rows.bottom.toFixed(2) : '?'} px)`);
+            if (rowsProblem) {
+                console.error(`poster / ${opts.poster} / ${variant}: ${rowsProblem}`);
+                ok = false;
+            }
         }
     }
     return ok;
