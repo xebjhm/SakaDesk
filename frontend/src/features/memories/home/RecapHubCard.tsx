@@ -1,9 +1,9 @@
 import React from 'react';
 import { Sparkles } from 'lucide-react';
-import { Button, Card, Spinner } from '../../../design/primitives';
+import { Button, Figure, Spinner } from '../../../design/primitives';
 import { useDelayedLoading } from '../../../design/loading';
 import { useTranslation } from '../../../i18n';
-import { cn } from '../../../utils/classnames';
+import { PaperTile } from '../shared/PaperTile';
 import { HUB_CARD_BUTTON, HUB_CARD_STILL, HubCardFace } from './HubEntryCard';
 
 /**
@@ -20,23 +20,28 @@ interface RecapHubCardProps {
     recap: RecapCardState;
     onOpenRecap: (year: number) => void;
     onRetry: () => void;
-    /** Span the whole row of the hub grid (the hub leads with the card in the recap season). */
-    wide?: boolean;
 }
 
+/** The recap card's face: the shared hub face with this state's line under the title. */
 const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
     const { t } = useTranslation();
-    return <HubCardFace icon={Sparkles} title={t('memories.home.recapCard')} sub={sub} />;
+    return (
+        <>
+            <HubCardFace icon={Sparkles} title={t('memories.home.recapCard')} />
+            {sub !== null && sub !== undefined && <span className="text-small text-secondary">{sub}</span>}
+        </>
+    );
 };
 
 /**
- * The hub's year-recap card (R1/R9). The card names the
- * year it opens ("{year}年の、ここまで" while that year is still running). While the
+ * The hub's year-recap card (R1/R9), in the grid out of the season (in the season the home's
+ * `RecapHero` replaces it). The card draws the year it opens as its figure, read as
+ * "{year}年の、ここまで" while that year is still running. While the
  * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal; if the shelf fails
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
  * saying when it opens.
  */
-export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, onRetry, wide = false }) => {
+export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, onRetry }) => {
     const { t } = useTranslation();
     const quiet = HUB_CARD_STILL;
     /** The loading face stays neutral (title only) for the 200 ms reveal, so a fast shelf never flashes. */
@@ -49,7 +54,16 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
                 onClick={() => onOpenRecap(recap.year)}
                 className={HUB_CARD_BUTTON}
             >
-                <CardFace sub={recap.partial ? t('recap.entry.partial', { year: recap.year }) : t('recap.entry.year', { year: recap.year })} />
+                <CardFace
+                    sub={(
+                        <Figure
+                            value={recap.year}
+                            phrase={t(recap.partial ? 'recap.entry.partial' : 'recap.entry.year', { year: recap.year })}
+                            size="sm"
+                            grouping={false}
+                        />
+                    )}
+                />
             </button>
         );
     } else if (recap.kind === 'loading') {
@@ -64,7 +78,7 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
             <div data-testid="memories-recap-failed" role="alert" className={quiet}>
                 <CardFace
                     sub={(
-                        <span className="flex flex-col items-center gap-2">
+                        <span className="flex flex-col items-start gap-2">
                             <span>{t('recap.entry.loadFailed')}</span>
                             <Button variant="secondary" size="sm" onClick={onRetry}>{t('common.retry')}</Button>
                         </span>
@@ -80,8 +94,8 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
         );
     }
     return (
-        <Card data-testid="memories-recap-card" data-wide={wide || undefined} className={cn('h-full p-0', wide && 'col-span-full')}>
+        <PaperTile data-testid="memories-recap-card" className="h-full">
             {body}
-        </Card>
+        </PaperTile>
     );
 };

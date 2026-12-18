@@ -1255,7 +1255,23 @@
       "eyebrow": "{{group}} ・ MEMORIES",
       "dot": "・",
       "railProgress": "{{earned, number}} / {{total, number}}",
-      "monthHeading": "{{month}} 月 {{year}}"
+      "monthHeading": "{{month}} 月 {{year}}",
+      "recapEyebrow": "年度回顧 ・ 到 1 月 31 號",
+      "recapPeople": "同 {{count, number}} 個人 ・ 到而家為止",
+      "recapPeopleAll": "同 {{count, number}} 個人",
+      "recapStart": "開始回顧",
+      "myYear": "我嘅年表",
+      "stampYearsAgo": "{{count, number}} 年前",
+      "openDay": "打開呢一日",
+      "countdownDays": "{{count, number}} 日",
+      "countdownBirthday": "{{name}} 嘅生日",
+      "countdownAnniversary": "同 {{name}} 嘅紀念日",
+      "descAlbum": "按月份睇佢哋嘅相",
+      "descMemoir": "每個人一本卡冊同時光軸",
+      "descFavorites": "釘喺水松板上面嘅收藏",
+      "descRadio": "深夜電台，有瞓覺定時",
+      "descCalendar": "邊一日都打得開",
+      "descGacha": "每日抽三張回憶"
     }
   },
   "recap": {

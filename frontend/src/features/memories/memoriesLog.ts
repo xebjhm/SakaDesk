@@ -1,4 +1,5 @@
 import { clientLog } from '../../utils/clientLog';
+import type { PollResult } from '../../utils/pollJson';
 import type { AlbumKind, CapsuleAnchorKind, GachaRarity, GachaReason, RadioProgram } from './types';
 import type { RecapFaces, RecapPosterStyle } from './recap/api';
 import type { SentenceFallback } from './recap/slides/kit/textSide';
@@ -278,6 +279,22 @@ export function logRecapLoad(
     clientLog('recap_load', { target, outcome, ...extra });
 }
 
+/**
+ * Outcome code of a finished request, or null when it was aborted by our own cleanup (no
+ * breadcrumb). A `skipped` poll (the same request already in flight) shows the retry state, so a
+ * load can never hang on the spinner.
+ */
+export function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'empty'> | 'ok' | null {
+    switch (res.status) {
+        case 'ok': return 'ok';
+        case 'timeout': return 'timeout';
+        case 'rejected': return 'rejected';
+        case 'failed': return 'failed';
+        case 'skipped': return 'skipped';
+        case 'aborted': return null;
+    }
+}
+
 export const RECAP_PLAY_PHASES = [
     'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
     'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video', 'layout', 'slide_error',
@@ -442,8 +459,11 @@ export function logRecapOpening(
 
 export const RECAP_PERSONAL_PHASES = ['open', 'close', 'layout', 'save', 'save_failed', 'font_fallback'] as const;
 export type RecapPersonalPhase = (typeof RECAP_PERSONAL_PHASES)[number];
-/** Where the personal poster was opened from: the card above the member list, or the opening's last slide. */
-export const RECAP_PERSONAL_SURFACES = ['list', 'opening'] as const;
+/**
+ * Where the personal poster was opened from: the card above the member list, or the opening's last slide.
+ * `home` means the poster was opened by the home's "My year".
+ */
+export const RECAP_PERSONAL_SURFACES = ['list', 'opening', 'home'] as const;
 export type RecapPersonalSurface = (typeof RECAP_PERSONAL_SURFACES)[number];
 /** Why a save failed (`render_failed`, `encode_failed`, `write_failed`), or that no fit step held every line (`text_unfit`). */
 export const RECAP_PERSONAL_REASONS = ['render_failed', 'encode_failed', 'write_failed', 'text_unfit'] as const;

@@ -55,4 +55,11 @@ describe('PageHeader', () => {
         expect(name.textContent).toBe('日向坂46');
         expect(screen.getByTestId('memories-eyebrow')).toHaveTextContent('日向坂46 ・ MEMORIES');
     });
+
+    it('the home title is the larger home size', () => {
+        render(<PageHeader service="hinatazaka46" title="回憶" titleSize="home" />);
+        const h1 = screen.getByRole('heading', { level: 1, name: '回憶' });
+        expect(h1).toHaveClass('text-memories-home-title');
+        expect(h1).not.toHaveClass('text-memories-page-title');
+    });
 });

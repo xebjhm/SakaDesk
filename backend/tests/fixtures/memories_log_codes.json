@@ -380,7 +380,8 @@
   ],
   "recap_personal.surface": [
     "list",
-    "opening"
+    "opening",
+    "home"
   ],
   "recap_personal.reason": [
     "render_failed",

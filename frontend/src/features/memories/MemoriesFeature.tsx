@@ -18,7 +18,8 @@ import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 /** Pages of the Memories router (the core pages, then the fun wave's). */
 export type MemoriesRoute =
     | { page: 'home' }
-    | { page: 'recap'; year: number; memberPath?: string }
+    /** `personal`: open the personal year poster directly (only the home's "My year" sets it). */
+    | { page: 'recap'; year: number; memberPath?: string; personal?: true }
     /** `monthDay` is `MM-DD`; `year` set = the detail (A) of that year. */
     | { page: 'onThisDay'; monthDay?: string; year?: number }
     | { page: 'album'; memberPath?: string }
@@ -181,6 +182,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 service={service}
                 year={route.year}
                 memberPath={route.memberPath}
+                openPersonal={route.personal === true}
                 nickname={nickname}
                 years={offered}
                 onBack={() => go(HOME)}

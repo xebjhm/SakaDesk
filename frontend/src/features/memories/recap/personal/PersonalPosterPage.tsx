@@ -70,7 +70,7 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
         }
         logRecapPersonal('close');
     };
-    // Back and Esc: `close` (once), then the entry's list.
+    // Back and Esc: `close` (once), then the entry's `onBack` (its list, or the home when opened from it).
     const goBack = () => {
         logClose();
         live.current.onBack();

@@ -10,6 +10,8 @@ vi.mock('./home/HubSlots', async (importOriginal) => {
     const real = await importOriginal<typeof import('./home/HubSlots')>();
     return { ...real, HubSlots: vi.fn(real.HubSlots) };
 });
+vi.mock('./home/SameTimeLine', () => ({ SameTimeLine: vi.fn(() => <p data-testid="memories-same-time-stub" />) }));
+vi.mock('./home/RecapHero', () => ({ RecapHero: () => <div data-testid="memories-recap-hero" /> }));
 vi.mock('./api', async (importOriginal) => {
     const real = await importOriginal<typeof import('./api')>();
     return { ...real, fetchHub: vi.fn() };
@@ -17,6 +19,7 @@ vi.mock('./api', async (importOriginal) => {
 import { clientLog } from '../../utils/clientLog';
 import { fetchHub, MemoriesFetchError, MemoriesTimeoutError } from './api';
 import { HubSlots } from './home/HubSlots';
+import { SameTimeLine } from './home/SameTimeLine';
 import { MemoriesHome } from './MemoriesHome';
 import type { RecapCardState } from './home/RecapHubCard';
 import type { MemoriesRoute } from './MemoriesFeature';
@@ -180,7 +183,7 @@ describe('MemoriesHome (hub board)', () => {
     it('shows the countdown, and hides it for null', async () => {
         vi.mocked(fetchHub).mockResolvedValue(hubPayload());
         const { unmount } = renderHome();
-        expect(await screen.findByTestId('memories-hub-countdown')).toHaveTextContent("12 days until 金村 美玖's birthday");
+        expect(await screen.findByTestId('memories-hub-countdown')).toHaveAccessibleName("12 days until 金村 美玖's birthday");
         unmount();
         vi.mocked(fetchHub).mockResolvedValue(hubPayload({ countdown: null }));
         renderHome();
@@ -253,37 +256,58 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         await screen.findByTestId('memories-hub-countdown');
         expect(vi.mocked(HubSlots)).toHaveBeenCalled();
-        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).toMatchObject({ sameTime: null, capsule: null });
+        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).toMatchObject({ capsule: null });
+        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).not.toHaveProperty('sameTime');
     });
 
-    describe('the recap season', () => {
-        const ids = () => Array.from(screen.getByTestId('memories-hub-board').querySelectorAll('[data-testid^="memories-hub-card-"]:not([data-testid$="-label"]), [data-testid="memories-recap-card"]'))
-            .map((el) => el.getAttribute('data-testid'));
+    it('draws the same-time line inside the page header, given the hub\'s moment', async () => {
+        vi.mocked(SameTimeLine).mockClear();
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ on_this_day: null }));
+        renderHome();
+        await screen.findByTestId('memories-hub-countdown');
+        expect(vi.mocked(SameTimeLine).mock.lastCall?.[0]).toMatchObject({ service: 'hinatazaka46', initial: null });
+        expect(screen.getByTestId('memories-page-header')).toContainElement(screen.getByTestId('memories-same-time-stub'));
+    });
 
-        it('puts the recap card first, a full row wide', async () => {
-            vi.mocked(fetchHub).mockResolvedValue(hubPayload());
-            render(<MemoriesHome service="hinatazaka46" recap={OPEN} recapFirst onOpenRecap={onOpenRecap} onRetry={vi.fn()} go={go} />);
-            await screen.findByText('310 voices');
-            expect(ids()[0]).toBe('memories-recap-card');
-            const card = screen.getByTestId('memories-recap-card');
-            expect(card).toHaveAttribute('data-wide', 'true');
-            expect(card).toHaveClass('col-span-full');
-            await userEvent.click(screen.getByRole('button', { name: /Year recap/ }));
-            expect(onOpenRecap).toHaveBeenCalledWith(2025);
-        });
+    it('heads the board with the PageHeader: eyebrow, one h1, no Back, the same-time line inside', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.getByRole('heading', { level: 1, name: 'Memories' })).toHaveClass('text-memories-home-title');
+        expect(screen.getByTestId('memories-eyebrow')).toHaveTextContent('MEMORIES');
+        expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+        expect(screen.getByTestId('memories-home')).toHaveAttribute('data-memories-paper');
+    });
 
-        it('keeps the board order and the card\'s size outside the season', async () => {
-            vi.mocked(fetchHub).mockResolvedValue(hubPayload());
-            renderHome();
-            await screen.findByText('310 voices');
-            expect(ids()).toEqual([
-                'memories-hub-card-album', 'memories-hub-card-memoir', 'memories-hub-card-favorites', 'memories-recap-card',
-                'memories-hub-card-radio', 'memories-hub-card-gacha', 'memories-hub-card-calendar',
-            ]);
-            const card = screen.getByTestId('memories-recap-card');
-            expect(card).not.toHaveAttribute('data-wide');
-            expect(card).not.toHaveClass('col-span-full');
-        });
+    it('in the season the hero replaces the recap card; the grid is two columns, three from lg, in the mock’s order', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        render(<MemoriesHome service="hinatazaka46" recap={{ kind: 'open', year: 2026, partial: false }} recapFirst onOpenRecap={vi.fn()} onRetry={vi.fn()} go={vi.fn()} />);
+        await screen.findByText('310 voices');
+        expect(screen.getByTestId('memories-recap-hero')).toBeInTheDocument();
+        expect(screen.queryByTestId('memories-recap-card')).toBeNull();
+        const grid = screen.getByTestId('memories-hub-grid');
+        expect(grid).toHaveClass('grid-cols-2', 'lg:grid-cols-3');
+        expect(grid).not.toHaveClass('md:grid-cols-3');
+        expect(Array.from(grid.querySelectorAll('[data-testid^="memories-hub-card-"]:not([data-testid$="-label"])'), (el) => el.getAttribute('data-testid')))
+            .toEqual(['album', 'memoir', 'favorites', 'radio', 'calendar', 'gacha'].map((id) => `memories-hub-card-${id}`));
+    });
+
+    it('out of season the recap card stays in the grid after the favourites, with no hero', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toBeInTheDocument();
+    });
+
+    it('puts the On This Day card and the countdown side by side in the today row, above the grid', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        const row = await screen.findByTestId('memories-hub-today');
+        expect(row).toHaveClass('lg:grid-cols-9');
+        expect(within(row).getByTestId('memories-hub-otd')).toBeInTheDocument();
+        expect(within(row).getByTestId('memories-hub-countdown')).toBeInTheDocument();
+        expect(within(screen.getByTestId('memories-hub-grid')).queryByTestId('memories-hub-countdown')).toBeNull();
     });
 });
 
@@ -365,8 +389,8 @@ describe('MemoriesHome loading (L4)', () => {
         expect(within(line).queryByRole('status')).toBeNull();
         expect(line.querySelector('[role="status"]')).toBeNull();
         expect(line).toHaveTextContent('思い出を集めています… 新しいカードが順に表示されます。');
-        // Directly under the title, above the board; the board stays on screen.
-        expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line);
+        // In the header, under the title, above the board; the board stays on screen.
+        expect(screen.getByTestId('memories-page-header')).toContainElement(line);
         expect(screen.getByTestId('memories-hub-otd')).toBeInTheDocument();
         await advanceAsync(REFRESH_WHILE_MS);
         expect(line).toBeEmptyDOMElement();

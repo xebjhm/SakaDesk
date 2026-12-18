@@ -20,7 +20,7 @@ describe('OnThisDayCard', () => {
         const words = screen.getByTestId('memory-text');
         expect(words).toHaveAttribute('lang', 'ja');
         expect(words).toHaveTextContent('みくちゃん、おはよう🌸');
-        expect(words).toHaveClass('line-clamp-3');
+        expect(words).toHaveClass('line-clamp-2');
         expect(within(card).getByTestId('memory-thumb')).toBeInTheDocument();
     });
 
@@ -79,5 +79,21 @@ describe('OnThisDayCard', () => {
         await waitFor(() => expect(screen.queryByTestId('memories-hub-otd-photo')).toBeNull());
         expect(screen.queryByTestId('memories-hub-otd-photo')).toBeNull();
         expect(screen.getByTestId('memory-text')).toBeInTheDocument();
+    });
+
+    it('stamps the moment at the top right: how long ago over the serif month.day; says Open this day', () => {
+        render(<OnThisDayCard moment={hubMoment({ rule: 'today', years_ago: 1, date: '2025-12-18', name: '空野 ひかり' })} go={vi.fn()} />);
+        const stamp = screen.getByTestId('memories-hub-otd-stamp');
+        expect(stamp).toHaveClass('border', 'rotate-2');
+        expect(stamp).toHaveTextContent('1 year ago');
+        expect(within(stamp).getByText('12.18')).toHaveClass('font-display');
+        expect(screen.getByTestId('memories-hub-otd')).toHaveTextContent('Open this day');
+        expect(screen.getByTestId('memories-hub-otd').closest('.bg-card')).not.toBeNull();
+    });
+
+    it('a first-message moment stamps its year instead', () => {
+        render(<OnThisDayCard moment={hubMoment({ rule: 'first', years_ago: 3, date: '2023-04-02', name: '空野 ひかり' })} go={vi.fn()} />);
+        expect(screen.getByTestId('memories-hub-otd-stamp')).toHaveTextContent('2023');
+        expect(screen.getByTestId('memories-hub-otd-stamp')).toHaveTextContent('4.2');
     });
 });

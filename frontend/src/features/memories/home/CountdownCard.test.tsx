@@ -11,12 +11,12 @@ beforeAll(async () => { await i18n.changeLanguage('en'); });
 describe('CountdownCard', () => {
     it('counts the days to her birthday', () => {
         render(<CountdownCard countdown={hubCountdown()} go={vi.fn()} />);
-        expect(screen.getByTestId('memories-hub-countdown')).toHaveTextContent("12 days until 金村 美玖's birthday");
+        expect(screen.getByTestId('memories-hub-countdown')).toHaveAccessibleName("12 days until 金村 美玖's birthday");
     });
 
     it('uses the singular for one day', () => {
         render(<CountdownCard countdown={hubCountdown({ days_left: 1 })} go={vi.fn()} />);
-        expect(screen.getByTestId('memories-hub-countdown')).toHaveTextContent("1 day until 金村 美玖's birthday");
+        expect(screen.getByTestId('memories-hub-countdown')).toHaveAccessibleName("1 day until 金村 美玖's birthday");
     });
 
     it('says "today" on her birthday, never 0', () => {
@@ -29,8 +29,10 @@ describe('CountdownCard', () => {
     it('shows only the days before a membership anniversary (one number)', () => {
         render(<CountdownCard countdown={hubCountdown({ kind: 'anniversary', days_left: 30, years: 3 })} go={vi.fn()} />);
         const card = screen.getByTestId('memories-hub-countdown');
-        expect(card).toHaveTextContent('30 days until your membership anniversary with 金村 美玖');
-        expect(card.textContent?.match(/\d+/g)).toEqual(['30']);
+        expect(card).toHaveAccessibleName('30 days until your membership anniversary with 金村 美玖');
+        // One number per line: the figure; the occasion line has none (the date line is a date).
+        expect(card.querySelector('[data-figure-numeral]')).toHaveTextContent(/^30$/);
+        expect(screen.getByTestId('memories-hub-countdown-occasion').textContent).not.toMatch(/\d/);
     });
 
     it('names the year only on the anniversary itself', () => {
@@ -62,5 +64,19 @@ describe('CountdownCard', () => {
         const names = screen.getAllByText('金村 美玖');
         expect(names).toHaveLength(1);
         expect(names[0]).toHaveAttribute('lang', 'ja');
+    });
+
+    it('draws the days left as a figure, her occasion and the date under it, the whole sentence as its name', () => {
+        render(<CountdownCard countdown={hubCountdown({ kind: 'birthday', days_left: 8, name: '月丘 みのり', date: '2026-12-26' })} go={vi.fn()} />);
+        const button = screen.getByTestId('memories-hub-countdown');
+        expect(button).toHaveAccessibleName("8 days until 月丘 みのり's birthday");
+        expect(button.querySelector('[data-figure-numeral]')).toHaveTextContent('8');
+        expect(button).toHaveTextContent("月丘 みのり's birthday");
+        expect(screen.getByTestId('memories-hub-countdown-date')).toHaveTextContent('December 26');
+    });
+
+    it('today keeps the sentence without a figure', () => {
+        render(<CountdownCard countdown={hubCountdown({ kind: 'birthday', days_left: 0, name: '月丘 みのり', date: '2026-12-18' })} go={vi.fn()} />);
+        expect(screen.getByTestId('memories-hub-countdown').querySelector('[data-figure-numeral]')).toBeNull();
     });
 });

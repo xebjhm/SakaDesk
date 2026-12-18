@@ -3,8 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-re
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
-import { logRecapLoad, logRecapOpening, type RecapLoadOutcome } from '../memoriesLog';
-import type { PollResult } from '../../../utils/pollJson';
+import { logRecapLoad, logRecapOpening, outcomeOf } from '../memoriesLog';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -30,6 +29,8 @@ interface RecapEntryProps {
      * to the newest open one (JST unlocks) is offered.
      */
     years?: readonly number[];
+    /** Open the personal poster as soon as it is offered (the home's "My year"); Back then returns to the home. */
+    openPersonal?: boolean;
     onBack: () => void;
 }
 
@@ -41,22 +42,6 @@ type MemberLoad = { path: string | null; load: Load<RecapPayload> };
 
 /** What an opened member shows: her story, or the year poster page (opened from its end or the cover). */
 type View = { kind: 'player' } | { kind: 'poster'; surface: PosterSurface };
-
-/**
- * Outcome code of a finished request, or null when it was aborted by our own cleanup (no
- * breadcrumb). A `skipped` poll (the same request already in flight) shows the retry state, so a
- * load can never hang on the spinner.
- */
-function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'empty'> | 'ok' | null {
-    switch (res.status) {
-        case 'ok': return 'ok';
-        case 'timeout': return 'timeout';
-        case 'rejected': return 'rejected';
-        case 'failed': return 'failed';
-        case 'skipped': return 'skipped';
-        case 'aborted': return null;
-    }
-}
 
 /** The payload's `faces` when it is one of `RECAP_FACES` (a log code), else undefined. */
 const safeFaces = (faces: unknown): RecapFaces | undefined =>
@@ -227,9 +212,11 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * opening ends, focus goes to the list's heading.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
- * failed load is logged and never shown.
+ * failed load is logged and never shown. With `openPersonal` (the home's "My year") the opening is
+ * skipped and the poster opens as soon as it is offered (the list's loading state meanwhile); Back
+ * from it returns to the home. When it is not offered or fails, the list shows.
  */
-export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
+export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
     const yearList = useMemo(() => {
         const list = new Set(years ?? offeredRecapYears(recapAvailability(), null));
@@ -239,8 +226,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
-    // Years whose opening has played (or was skipped by opening a member straight away) in this visit.
-    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath ? [initialYear] : []));
+    // Years whose opening has played (or was skipped by opening a member or the personal poster
+    // straight away) in this visit.
+    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath || openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
     const [overview, setOverview] = useState<Load<RecapOverview>>({ status: 'loading' });
     // The personal year poster of this year: never shown when it failed (logged only).
@@ -248,6 +236,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [personalOpen, setPersonalOpen] = useState<PersonalSurface | null>(null);
     // Back from the personal page: focus returns to the card's button.
     const personalBack = useRef(false);
+    // The home's "My year": open the poster once this year's answer offers it (cleared by any other answer).
+    const personalFromHome = useRef(openPersonal === true);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
@@ -295,6 +285,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         setPersonal({ status: 'loading' });
         setPersonalOpen(null);
         void fetchPersonal(service, year, controller.signal).then((res) => {
+            // An answer that ends after the page moved on (a year step, leaving) sets and logs nothing.
+            if (controller.signal.aborted) return;
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
@@ -313,6 +305,18 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         () => (offered ? personalTitle(t, service, offered.people, offered.single) : undefined),
         [offered, t, service],
     );
+
+    // Opened from the home: the poster as soon as it is offered; an answer that does not offer it
+    // (not offered, failed) leaves the list, and Plan A's `recap_load` `personal` line says why.
+    useEffect(() => {
+        if (!personalFromHome.current) return;
+        if (offered) {
+            personalFromHome.current = false;
+            setPersonalOpen('home');
+        } else if (personal.status !== 'loading') {
+            personalFromHome.current = false;
+        }
+    }, [offered, personal.status]);
 
     useEffect(() => {
         if (personalOpen !== null || !personalBack.current) return;
@@ -481,6 +485,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 nickname={fan.fallback ? null : fan.word}
                 surface={personalOpen}
                 onBack={() => {
+                    // Opened by the home's "My year": Back returns to the home.
+                    if (personalOpen === 'home') {
+                        onBack();
+                        return;
+                    }
                     personalBack.current = true;
                     setPersonalOpen(null);
                 }}

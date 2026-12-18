@@ -13,9 +13,16 @@ const params = (s: string) => Array.from(s.matchAll(/\{\{\s*(\w+)/g), (m) => m[1
 /** The paper uplift's strings (plan "Copy"). Tasks 2–4 append their keys here. */
 export const MEMORIES_PAPER_KEYS = [
     'memories.paper.eyebrow', 'memories.paper.dot', 'memories.paper.railProgress', 'memories.paper.monthHeading',
+    'memories.paper.recapEyebrow', 'memories.paper.recapPeople', 'memories.paper.recapPeopleAll', 'memories.paper.recapStart',
+    'memories.paper.myYear', 'memories.paper.stampYearsAgo', 'memories.paper.openDay', 'memories.paper.countdownDays',
+    'memories.paper.countdownBirthday', 'memories.paper.countdownAnniversary', 'memories.paper.descAlbum',
+    'memories.paper.descMemoir', 'memories.paper.descFavorites', 'memories.paper.descRadio', 'memories.paper.descCalendar',
+    'memories.paper.descGacha',
 ] as const;
 /** Keys with an English `_other` plural. */
-export const MEMORIES_PAPER_EN_PLURALS: readonly string[] = [];
+export const MEMORIES_PAPER_EN_PLURALS: readonly string[] = [
+    'memories.paper.recapPeople', 'memories.paper.recapPeopleAll', 'memories.paper.stampYearsAgo', 'memories.paper.countdownDays',
+];
 
 describe('memories paper copy', () => {
     it.each(Object.keys(LOCALES))('%s has every key as a non-empty string', (lang) => {
@@ -53,5 +60,8 @@ describe('memories paper copy', () => {
     it('pins the ja reference strings', () => {
         expect(lookup(ja, 'memories.paper.eyebrow')).toBe('{{group}} ・ MEMORIES');
         expect(lookup(ja, 'memories.paper.monthHeading')).toBe('{{month}}月 {{year}}');
+        expect(lookup(ja, 'memories.paper.recapStart')).toBe('振り返りをはじめる');
+        expect(lookup(ja, 'memories.paper.openDay')).toBe('この日をひらく');
+        expect(lookup(ja, 'memories.paper.recapPeople')).toBe('{{count, number}} 人と ・ いまのところ');
     });
 });

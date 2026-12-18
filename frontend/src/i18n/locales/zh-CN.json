@@ -1255,7 +1255,23 @@
       "eyebrow": "{{group}} ・ MEMORIES",
       "dot": "・",
       "railProgress": "{{earned, number}} / {{total, number}}",
-      "monthHeading": "{{month}} 月 {{year}}"
+      "monthHeading": "{{month}} 月 {{year}}",
+      "recapEyebrow": "年度回顾 ・ 到 1 月 31 日",
+      "recapPeople": "和 {{count, number}} 个人 ・ 到目前为止",
+      "recapPeopleAll": "和 {{count, number}} 个人",
+      "recapStart": "开始回顾",
+      "myYear": "我的年表",
+      "stampYearsAgo": "{{count, number}} 年前",
+      "openDay": "打开这一天",
+      "countdownDays": "{{count, number}} 天",
+      "countdownBirthday": "{{name}} 的生日",
+      "countdownAnniversary": "和 {{name}} 的纪念日",
+      "descAlbum": "按月份翻看她们的照片",
+      "descMemoir": "每个人一本卡册与时光轴",
+      "descFavorites": "钉在软木板上的收藏",
+      "descRadio": "深夜放送局，附睡眠定时",
+      "descCalendar": "打开任何一天",
+      "descGacha": "每天抽三张回忆"
     }
   },
   "recap": {
