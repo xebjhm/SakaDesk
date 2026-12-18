@@ -9,7 +9,7 @@ dependencies (extras followed, platform markers ignored), plus the build-group
 tools that end up inside the app (``SHIPPED_WITH_DEPS``, ``SHIPPED_ALONE``).
 Only those installed in the running environment are written: a package for
 another platform is not installed on the build machine and is not bundled;
-the run prints how many were left out this way.
+when any were left out this way, the run prints how many.
 Frontend side: every package of ``frontend/package-lock.json`` that is not
 marked ``dev``, its licence files read from ``frontend/node_modules`` (the run
 stops with exit code 1 when that folder is missing). A package with no
@@ -242,10 +242,15 @@ def main(argv: list[str] | None = None) -> int:
     with args.out.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(result.text)
     sys.stdout.write(f"wrote {args.out.name} ({args.out.stat().st_size} bytes)\n")
-    sys.stdout.write(
-        f"{len(result.skipped)} locked Python packages are not installed here "
-        "and were left out\n"
-    )
+    count = len(result.skipped)
+    if count == 1:
+        sys.stdout.write(
+            "1 locked Python package is not installed here and was left out\n"
+        )
+    elif count > 1:
+        sys.stdout.write(
+            f"{count} locked Python packages are not installed here and were left out\n"
+        )
     return 0
 
 
