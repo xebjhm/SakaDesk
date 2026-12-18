@@ -484,9 +484,12 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   control is `aria-disabled`, stays focusable and dims (`Pill` 40 %, `Switch`
   50 %, `cursor-not-allowed`), the press or the change is ignored inside the
   primitive, and the reason is its `title` and its `aria-describedby` text. On
-  all three a caller's own `aria-describedby` is kept in front of the reason. A
+  all three a caller's own `aria-describedby` is kept in front of the reason, a
+  reason wins over a caller's native `disabled` (the held control stays
+  focusable), and a caller's own `title` is kept when there is no reason. A
   caller that passes a bare `aria-disabled` without the prop gets the dimming
-  only. `?view=design` shows a held sample of each.
+  only: the press still goes through. `?view=design` shows a held sample of
+  each.
 - **Greying out is banned** (grey background, grey text): it looks broken.
 - **Forms never disable the submit button** (login, add service, setup). They validate
   on click and show what is missing. Setup logs a missing folder as `entry_validation` (`surface` `setup`, `reason` `missing_folder`).

@@ -61,6 +61,15 @@ describe('Pill', () => {
         expect(pill).toHaveFocus();
     });
 
+    it('a reason wins over a caller\'s native disabled: the held pill stays focusable', () => {
+        render(<Pill disabled disabledReason="Saving the image">Full</Pill>);
+        const pill = screen.getByRole('button', { name: 'Full' });
+        expect(pill).not.toBeDisabled();
+        expect(pill).toHaveAttribute('aria-disabled', 'true');
+        pill.focus();
+        expect(pill).toHaveFocus();
+    });
+
     it('without a reason a pill is live and passes the caller\'s own attributes through', async () => {
         const onClick = vi.fn();
         render(<Pill title="All messages" aria-describedby="cap" onClick={onClick}>All</Pill>);

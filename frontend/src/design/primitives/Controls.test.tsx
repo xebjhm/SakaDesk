@@ -242,6 +242,22 @@ describe('Button v2', () => {
         expect(b).toBeDisabled();
         expect(b).not.toHaveAttribute('aria-disabled');
     });
+    it('keeps a caller\'s own title when there is no reason, and the reason wins over it', () => {
+        const { rerender } = render(<Button title="Open the timeline">Timeline</Button>);
+        expect(screen.getByRole('button', { name: 'Timeline' })).toHaveAttribute('title', 'Open the timeline');
+        rerender(<Button title="Open the timeline" disabledReason="Not yet">Timeline</Button>);
+        expect(screen.getByRole('button', { name: 'Timeline' })).toHaveAttribute('title', 'Not yet');
+    });
+    it('keeps a caller\'s bare aria-disabled (the dimming only), as IconButton, Pill and Switch do', () => {
+        const onClick = vi.fn();
+        render(<Button aria-disabled onClick={onClick}>Later</Button>);
+        const b = screen.getByRole('button', { name: 'Later' });
+        expect(b).toHaveAttribute('aria-disabled', 'true');
+        expect(b).not.toHaveAttribute('title');
+        expect(b).not.toHaveAccessibleDescription();
+        fireEvent.click(b);
+        expect(onClick).toHaveBeenCalledTimes(1);
+    });
     it('native disabled renders the disabled attribute and mutes hover/press', () => {
         render(<Button disabled>x</Button>);
         const b = screen.getByRole('button', { name: 'x' });

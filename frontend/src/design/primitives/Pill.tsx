@@ -21,7 +21,7 @@ export interface PillProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
 
 /** Level 3 — a fully rounded tab or filter button. */
 export const Pill = React.forwardRef<HTMLButtonElement, PillProps>(
-    ({ selected = false, tone = 'accent', className, type = 'button', disabledReason, onClick, title, children, ...rest }, ref) => {
+    ({ selected = false, tone = 'accent', className, type = 'button', disabledReason, disabled, onClick, title, children, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         return (
@@ -45,6 +45,8 @@ export const Pill = React.forwardRef<HTMLButtonElement, PillProps>(
                     className,
                 )}
                 {...rest}
+                // A reason wins over a native `disabled`: the held pill stays focusable (as `Button`).
+                disabled={disabled && !reason}
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 title={reason ?? title}

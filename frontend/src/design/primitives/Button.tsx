@@ -99,7 +99,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, children, ...rest }, ref) => {
+    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, title, children, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         if (disabled && !reason) warnNoReason();
@@ -110,13 +110,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 ref={ref}
                 type={type}
                 disabled={disabled && !reason}
-                aria-disabled={reason !== undefined ? true : undefined}
+                aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-busy={loading || undefined}
                 aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 data-loading={loading || undefined}
                 data-ghost-button={variant === 'ghost' || undefined}
                 data-tonal-button={variant === 'tonal' || undefined}
-                title={reason}
+                title={reason ?? title}
                 className={cn(BASE, VARIANT[variant], SIZE[size], className)}
                 onClick={blocked ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
             >
