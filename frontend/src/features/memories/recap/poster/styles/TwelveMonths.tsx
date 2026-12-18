@@ -3,8 +3,10 @@
  * 4 × 3 grid, January first, each with its month label; every month without a photo (none that
  * month, before the subscription, still to come: `monthTiles`) is one quiet tile, a tan paper
  * (`bg-recap-letter`, its fill drawn at `opacity-60`) with no outline and no shadow, its label
- * kept. No sentence; the shared foot with the weekly bars. `srcOf` gives a photo's soft bitmap
- * when Soft focus is on.
+ * kept. A month whose photo has no file to draw (an empty URL), or that the caller has taken out
+ * because it cannot be loaded (`onPhotoError(photo)` names the photo; the page then hands the tile
+ * as `paper`), is that same quiet tile, so the preview shows what Save writes. No sentence; the
+ * shared foot with the weekly bars. `srcOf` gives a photo's soft bitmap when Soft focus is on.
  */
 import { forwardRef } from 'react';
 import { useTranslation } from '../../../../../i18n';
@@ -31,7 +33,8 @@ export interface TwelveMonthsProps {
     nickname: string;
     showNickname: boolean;
     nicknameFallback?: boolean;
-    onPhotoError?: () => void;
+    /** A tile's photo could not be loaded on screen: which one. */
+    onPhotoError?: (photo: RecapPhoto) => void;
 }
 
 export const TwelveMonths = forwardRef<HTMLDivElement, TwelveMonthsProps>(({
@@ -56,11 +59,13 @@ export const TwelveMonths = forwardRef<HTMLDivElement, TwelveMonthsProps>(({
                 const top = TWELVE.GRID_Y + Math.floor(i / TWELVE.COLS) * TWELVE.ROW;
                 const label = monthLabel(tile.month, year, t);
                 const src = tile.kind === 'photo' ? (srcOf?.(tile.photo) ?? (tile.photo.media_url || null)) : null;
+                // A photo with nothing to draw is the quiet tile, as a month without one.
+                const kind = tile.kind === 'photo' && src === null ? 'paper' : tile.kind;
                 return (
-                    <div key={tile.month} data-testid="poster-month" data-kind={tile.kind} data-poster-block={`month-${tile.month}`} className="absolute" style={{ left, top, width: TWELVE.TILE_W }}>
+                    <div key={tile.month} data-testid="poster-month" data-kind={kind} data-poster-block={`month-${tile.month}`} className="absolute" style={{ left, top, width: TWELVE.TILE_W }}>
                         <div
                             data-testid="poster-month-box"
-                            className={cn('relative overflow-hidden rounded-recap-poster-photo', tile.kind === 'photo' ? 'shadow-recap-print' : 'bg-recap-letter opacity-60')}
+                            className={cn('relative overflow-hidden rounded-recap-poster-photo', kind === 'photo' ? 'shadow-recap-print' : 'bg-recap-letter opacity-60')}
                             style={{ height: TWELVE.TILE_H }}
                         >
                             {tile.kind === 'photo' && src !== null && (
@@ -70,7 +75,7 @@ export const TwelveMonths = forwardRef<HTMLDivElement, TwelveMonthsProps>(({
                                     src={src}
                                     className="absolute inset-0 h-full w-full object-cover"
                                     style={{ objectPosition: crop(tile.photo, TWELVE.TILE_W, TWELVE.TILE_H, 0.5, POSTER.TARGET_Y.vertical).objectPosition }}
-                                    onError={onPhotoError}
+                                    onError={() => onPhotoError?.(tile.photo)}
                                 />
                             )}
                         </div>

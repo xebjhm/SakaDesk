@@ -1552,6 +1552,7 @@
       "saveFailedRender": "图片没能生成，请再试一次",
       "saveFailedWrite": "图片没能保存，请再试一次",
       "saveFailedPhoto": "这张照片现在用不了，换一张试试看",
+      "saveFailedPhotoFixed": "有照片现在用不了，换一个样式试试看",
       "choiceFailed": "没能记住这个选择，请再试一次",
       "choiceUnconfirmed": "没能确认这个选择有没有记住，请再试一次",
       "heldSaving": "正在保存图片…",

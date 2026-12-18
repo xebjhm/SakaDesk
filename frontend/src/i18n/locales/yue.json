@@ -1552,6 +1552,7 @@
       "saveFailedRender": "整唔到張圖，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
       "saveFailedPhoto": "呢張相而家用唔到，換過另一張試下",
+      "saveFailedPhotoFixed": "有相而家用唔到，換個樣式試下",
       "choiceFailed": "記唔低呢個選擇，請再試一次",
       "choiceUnconfirmed": "確認唔到呢個選擇有冇記低，請再試一次",
       "heldSaving": "儲存緊圖片…",

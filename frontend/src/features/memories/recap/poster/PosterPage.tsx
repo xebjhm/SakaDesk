@@ -47,8 +47,10 @@
  * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
  * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
  * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
- * its own line asks for another photo and goes when one is shown); the Year map draws none and is
- * saved without one. A save still running when the page ends (Back, Esc, the app's navigation) is
+ * its own line asks for another photo, or for another style where the style offers no photo swap,
+ * and goes when another photo or style is shown); the Year map draws none and is saved without
+ * one. A Twelve months photo that cannot be loaded on screen is drawn as the quiet tile in both
+ * copies for the rest of the visit, so the poster stays savable. A save still running when the page ends (Back, Esc, the app's navigation) is
  * cancelled: nothing is handed to the WebView afterwards, and its `save` line says `cancelled`.
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
@@ -84,7 +86,7 @@ import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSen
 import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
 import { StylePicker } from './StylePicker';
-import { availableStyles, drawsPhoto, initialStyle, rememberStyle, styleControls, styleData, styleMemoryKey } from './posterStyles';
+import { availableStyles, drawsPhoto, initialStyle, rememberStyle, styleControls, styleData, styleMemoryKey, type MonthTile } from './posterStyles';
 import { TitlePage } from './styles/TitlePage';
 import { TwelveMonths, TWELVE_TILE_BOX } from './styles/TwelveMonths';
 import { YearMapPoster } from './styles/YearMapPoster';
@@ -126,6 +128,9 @@ const ERROR_KEY: Record<PageError, string> = {
     choice: 'recap.poster.choiceFailed',
     choiceUnconfirmed: 'recap.poster.choiceUnconfirmed',
 };
+
+/** The photo line of a style that offers no photo swap: try another style, never another photo. */
+const PHOTO_FIXED_KEY = 'recap.poster.saveFailedPhotoFixed';
 
 /** The two lines a choice write leaves standing until the next press or Reset. */
 const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed';
@@ -213,12 +218,22 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         () => styleData(recap, { photo: canChoose ? shownPhoto : null, text: canChoose ? shownSentence.text : null }, drawn),
         [recap, canChoose, shownPhoto, shownSentence.text, drawn],
     );
+    // The Twelve months photos that cannot be loaded on screen, kept for the visit: each is drawn as
+    // the quiet tile (as is one with no file), in both copies, so the poster stays savable and the
+    // preview shows what Save writes.
+    const [unreadable, setUnreadable] = useState<ReadonlySet<string>>(() => new Set());
+    const tiles = useMemo(
+        () => data.tiles.map((tile): MonthTile => (tile.kind === 'photo' && (tile.photo.media_url === '' || unreadable.has(photoKey(tile.photo)))
+            ? { month: tile.month, kind: 'paper' }
+            : tile)),
+        [data.tiles, unreadable],
+    );
     // The soft bitmaps follow the style, each photo for its box as drawn (the Sentence style: the whole
     // poster full-bleed, the paper layout's photo box). One memo per style, keyed on what it names
     // (never on `data`'s identity), so a re-render that changes no photo or box of the shown style (a
     // toggle, a fit that moved) hands the hook the same request.
     const titleSrc = data.title.photo?.media_url ?? null;
-    const tileSrcs = data.tiles.flatMap((tile) => (tile.kind === 'photo' ? [tile.photo.media_url] : [])).join('\n');
+    const tileSrcs = tiles.flatMap((tile) => (tile.kind === 'photo' ? [tile.photo.media_url] : [])).join('\n');
     const sentenceSoft = useMemo<SoftRequest[]>(
         () => [{ src: shownPhoto.media_url, box: shown === 'full' ? { w: POSTER.W, h: POSTER.H } : { w: paper.photo.w, h: paper.photo.h } }],
         [shownPhoto.media_url, shown, paper.photo.w, paper.photo.h],
@@ -313,12 +328,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         }
     }, [failedKey]);
 
-    // A photo that cannot be loaded on screen: once per photo (both copies report it). The Twelve
-    // months tiles do not say which one failed: once for the grid.
+    // A photo that cannot be loaded on screen: once per photo (both copies report it). A Twelve months
+    // tile names its photo, which is then drawn as the quiet tile for the rest of the visit.
     const photoFailed = useRef(new Set<string>());
-    const onPhotoError = () => {
-        const key = style === 'twelve_months' ? 'twelve_months'
-            : photoKey(style === 'title_page' && data.title.photo ? data.title.photo : shownPhoto);
+    const onPhotoError = (photo: RecapPhoto) => {
+        const key = photoKey(photo);
+        if (style === 'twelve_months') setUnreadable((set) => (set.has(key) ? set : new Set(set).add(key)));
         if (photoFailed.current.has(key)) return;
         photoFailed.current.add(key);
         log('photo_error', { error_code: 'load_failed' });
@@ -516,7 +531,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         weekly: poster.weekly,
         fit,
         paper,
-        onPhotoError,
+        onPhotoError: () => onPhotoError(shownPhoto),
     };
     // The foot the other styles share, and the node the preview and the export copy both draw.
     const foot = { year: recap.year, serviceId: service, memberName: recap.member.name, nickname: view.nickname, showNickname: view.showNickname, nicknameFallback };
@@ -524,10 +539,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         switch (style) {
             case 'sentence': return <PosterView ref={ref} {...view} />;
             case 'title_page': return data.title.photo
-                ? <TitlePage ref={ref} {...foot} photo={data.title.photo} photoSrc={softened.urlOf(data.title.photo.media_url)} soft={soft} facts={data.title.facts} line={data.title.line} onPhotoError={onPhotoError} />
+                ? <TitlePage ref={ref} {...foot} photo={data.title.photo} photoSrc={softened.urlOf(data.title.photo.media_url)} soft={soft} facts={data.title.facts} line={data.title.line} onPhotoError={() => onPhotoError(data.title.photo!)} />
                 : null;
             case 'year_map': return data.map ? <YearMapPoster ref={ref} {...foot} data={data.map} period={recap.period} counts={poster.counts} /> : null;
-            case 'twelve_months': return <TwelveMonths ref={ref} {...foot} tiles={data.tiles} srcOf={(p) => softened.urlOf(p.media_url)} soft={soft} weekly={poster.weekly} onPhotoError={onPhotoError} />;
+            case 'twelve_months': return <TwelveMonths ref={ref} {...foot} tiles={tiles} srcOf={(p) => softened.urlOf(p.media_url)} soft={soft} weekly={poster.weekly} onPhotoError={onPhotoError} />;
         }
     };
     const softUnavailable = soft && controls.soft && softened.status === 'failed';
@@ -683,7 +698,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         </div>
 
                         {error && (
-                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(ERROR_KEY[error])}</p>
+                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(error === 'photo' && !controls.photoSwaps ? PHOTO_FIXED_KEY : ERROR_KEY[error])}</p>
                         )}
                     </div>
                 </div>
