@@ -63,9 +63,8 @@ class SlideInputs:
     # The period's other pictures with their stored faces (picker builds only,
     # recap_inputs.build_inputs ``more_photos``); never read by a slide.
     extra_photos: tuple[Photo, ...] = ()
-    letter_days: tuple[
-        date, ...
-    ] = ()  # JST dates of the fan's letters to her (posters §3.2)
+    # JST dates of the fan's letters to her (posters §3.2)
+    letter_days: tuple[date, ...] = ()
 
     @cached_property
     def photo_by_key(self) -> dict[Key, Photo]:

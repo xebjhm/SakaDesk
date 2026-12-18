@@ -833,6 +833,23 @@ LETTERS = [
 
 
 @pytest.mark.asyncio
+async def test_an_invalid_letters_file_still_gives_a_recap_without_the_fact(svc):
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    room = svc / "messages" / HIKARI[0] / HIKARI[1]
+    (room / "letters.json").write_text("{", encoding="utf-8")
+    with capture_logs() as logs:
+        p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "full" and p["poster"] is not None
+    assert "letters" not in [f["key"] for f in p["poster"]["facts"]]
+    skips = [
+        e for e in logs if e["event"] == "memories_skip" and e.get("view") == "letters"
+    ]
+    assert skips and all(e["reason"] == "invalid" for e in skips)
+
+
+@pytest.mark.asyncio
 async def test_the_letters_fact_counts_the_fans_letters_in_the_period(svc):
     rows = full_rows()
     write_room(svc, HIKARI, rows, letters=LETTERS)
