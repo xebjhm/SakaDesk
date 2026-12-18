@@ -8,10 +8,14 @@ Python side: the distributions ``uv.lock`` reaches from the project's runtime
 dependencies (extras followed, platform markers ignored), plus the build-group
 tools that end up inside the app (``SHIPPED_WITH_DEPS``, ``SHIPPED_ALONE``).
 Only those installed in the running environment are written: a package for
-another platform is not installed on the build machine and is not bundled.
+another platform is not installed on the build machine and is not bundled;
+the run prints how many were left out this way.
 Frontend side: every package of ``frontend/package-lock.json`` that is not
-marked ``dev``. A package with no licence file is written with the licence
-its own metadata declares; one with neither stops the run with exit code 1.
+marked ``dev``, its licence files read from ``frontend/node_modules`` (the run
+stops with exit code 1 when that folder is missing). A package with no
+licence file is written with the licence its own metadata declares; one with
+neither stops the run with exit code 1. The file is written as UTF-8 with LF
+line ends on every platform, and the size printed is the size on disk.
 """
 
 from __future__ import annotations
@@ -176,32 +180,72 @@ def render(python: list[Entry], npm: list[Entry]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(root: Path = ROOT) -> tuple[str, list[str]]:
-    """The file's text and the packages that stop the run (see :func:`undeclared`)."""
-    lock_text = (root / "uv.lock").read_text(encoding="utf-8")
-    python = python_entries(lock_text, md.distributions())
+class Build(NamedTuple):
+    """The file's text, the packages that stop the run and those left out."""
+
+    text: str
+    bad: list[str]
+    skipped: list[str]
+
+
+class MissingNodeModules(Exception):
+    """``frontend/node_modules`` is not installed: no interface licence texts."""
+
+
+def build(
+    root: Path | None = None, distributions: Iterable[md.Distribution] | None = None
+) -> Build:
+    """Build the file from the lockfiles and what is installed.
+
+    ``bad`` lists the packages that stop the run (see :func:`undeclared`);
+    ``skipped`` the shipped Python distributions ``uv.lock`` names that are
+    not installed here (another platform's, or a broken environment). Raises
+    :class:`MissingNodeModules` when ``frontend/node_modules`` is missing,
+    since every interface package would then ship without its licence text.
+    """
+    root = ROOT if root is None else root
     frontend = root / "frontend"
+    if not (frontend / "node_modules").is_dir():
+        raise MissingNodeModules(str(frontend / "node_modules"))
+    lock_text = (root / "uv.lock").read_text(encoding="utf-8")
+    python = python_entries(
+        lock_text, md.distributions() if distributions is None else distributions
+    )
+    skipped = sorted(shipped_distributions(lock_text) - {e.name for e in python})
     package_lock = json.loads(
         (frontend / "package-lock.json").read_text(encoding="utf-8")
     )
     npm = npm_entries(package_lock, frontend)
-    return render(python, npm), undeclared([*python, *npm])
+    return Build(render(python, npm), undeclared([*python, *npm]), skipped)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / OUTPUT)
     args = parser.parse_args(argv)
-    text, bad = build()
-    if bad:
+    try:
+        result = build()
+    except MissingNodeModules:
+        sys.stdout.write(
+            "ERROR: frontend/node_modules is missing: run npm ci in frontend first "
+            "(without it the list has no licence texts of the interface packages)\n"
+        )
+        return 1
+    if result.bad:
         sys.stdout.write(
             "ERROR: no licence file and no declared licence for: "
-            + ", ".join(sorted(bad))
+            + ", ".join(sorted(result.bad))
             + "\n"
         )
         return 1
-    args.out.write_text(text, encoding="utf-8")
-    sys.stdout.write(f"wrote {args.out.name} ({len(text.encode('utf-8'))} bytes)\n")
+    # LF on every platform, so the file is the same bytes wherever it is built.
+    with args.out.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(result.text)
+    sys.stdout.write(f"wrote {args.out.name} ({args.out.stat().st_size} bytes)\n")
+    sys.stdout.write(
+        f"{len(result.skipped)} locked Python packages are not installed here "
+        "and were left out\n"
+    )
     return 0
 
 
