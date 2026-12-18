@@ -975,7 +975,7 @@
       },
       "anniversary": {
         "title": "記念日",
-        "subtitle": "訂閱嘅里程碑"
+        "subtitle": "一齊行過嘅里程碑"
       },
       "numbers": {
         "title": "数字",
@@ -1018,9 +1018,9 @@
       "firstNickname": "第一次叫你個名嗰日",
       "firstNicknameCondition": "佢第一次叫你個名嗰陣",
       "annivDays": "第 {{days, number}} 日",
-      "annivDaysCondition": "訂閱第 {{days, number}} 日",
+      "annivDaysCondition": "一齊行到第 {{days, number}} 日",
       "annivYears": "{{years, number}} 週年紀念日",
-      "annivYearsCondition": "訂閱 {{years, number}} 週年",
+      "annivYearsCondition": "一齊行過 {{years, number}} 週年",
       "countMessages": "第 {{count, number}} 則",
       "countMessagesCondition": "收到第 {{count, number}} 則嗰陣",
       "countPictures": "第 {{count, number}} 張相",

@@ -1284,7 +1284,8 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   `shadow-memories-polaroid`, a fixed tilt from `PHOTO_TILTS` by index), `TextTabs` (serif toggle
   buttons in a labelled group, the pressed one underlined in the accent; High Contrast marks
   `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with an
-  accent bar, the count at the right edge of the name line; the oshi heart keeps its semantic pink).
+  accent bar; from `lg` the count at the right edge of the name line, below `lg` under the name as a
+  second quiet line, so a name is never cut for a number; the oshi heart keeps its semantic pink).
 - **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
   numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
   `TextTabs` underline, the selected rail bar and a progress fill (the memoir hero's binder bar).
@@ -1295,7 +1296,9 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   accent text stays at the left edge (Hinatazaka's `accent-strong` is 4.10 : 1 on its tint);
   accent-strong figures (large text) pass 3 : 1 on the full tint.
 - **Reflow**: at the 960 px window `lg:` is off. Grids drop to two columns, and decorative right
-  blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`.
+  blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
+  compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
+  the timeline keeps room above its month rail; the rail's counts move under the names.
 
 ### Recap stage
 

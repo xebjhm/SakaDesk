@@ -37,8 +37,9 @@ interface MemberPaneProps {
     onRetry?: () => void;
     /**
      * `rail`: the paper pages' rail (memoir, album): the selected row a white tile with an accent
-     * bar, the trailing count at the right edge on the name's line. `stack` (default) keeps the
-     * trailing detail under the name (N2).
+     * bar; from lg the trailing count sits at the right edge on the name's line, below lg it moves
+     * under the name as a second quiet line (a name is never cut for a number). `stack` (default)
+     * keeps the trailing detail under the name (N2).
      */
     variant?: 'stack' | 'rail';
     className?: string;
@@ -76,10 +77,12 @@ const NAME = 'min-w-0 truncate';
 const TRAILING = 'min-w-0 truncate text-small tabular-nums text-muted';
 // Group colour only on the selected row (identity / current state).
 const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-accent-subtle';
-// Rail variant: the selected row is a white tile with an accent bar (state); the count sits at the
-// right edge of the name's line.
+// Rail variant: the selected row is a white tile with an accent bar (state). From lg the count sits
+// at the right edge of the name's line; below lg (a narrow pane) it moves under the name as a second
+// quiet line, as in the stack, so a name is never cut to make room for a number.
 const RAIL_SELECTED = 'relative bg-card font-semibold text-primary hover:bg-card';
-const RAIL_TRAILING = 'ml-auto shrink-0 text-small tabular-nums text-secondary';
+const RAIL_TEXT = 'flex min-w-0 flex-1 flex-col lg:flex-row lg:items-center lg:gap-1';
+const RAIL_TRAILING = 'min-w-0 truncate text-small tabular-nums text-secondary lg:ml-auto lg:shrink-0';
 const RAIL_BAR = 'absolute inset-y-2 left-0 w-1 rounded-pill bg-accent';
 
 /** Skeleton rows drawn while the member list loads. */
@@ -133,7 +136,7 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                     <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill bg-sunken text-secondary">
                         <Users className="h-4 w-4" />
                     </span>
-                    <span className={rail ? 'flex min-w-0 flex-1 items-center gap-1' : TEXT}>
+                    <span className={rail ? RAIL_TEXT : TEXT}>
                         <span data-testid="member-pane-all-label" className={NAME}>{allLabel}</span>
                         {shown(allTrailing) && (
                             <span data-testid="member-pane-all-trailing" title={plain(allTrailing)} className={rail ? RAIL_TRAILING : TRAILING}>{allTrailing}</span>
@@ -178,7 +181,7 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                     >
                         {rail && selected && <span aria-hidden="true" data-rail-bar="" className={RAIL_BAR} />}
                         <Avatar src={resizedAvatarUrl(item.avatarUrl, width)} name={item.name} size="sm" decorative />
-                        <span className={rail ? 'flex min-w-0 flex-1 items-center gap-1' : TEXT}>
+                        <span className={rail ? RAIL_TEXT : TEXT}>
                             <span data-testid="member-pane-name-line" className={NAME_LINE}>
                                 <span lang="ja" title={item.name} data-testid="member-pane-name" className={NAME}>{item.name}</span>
                                 {item.oshi && (
