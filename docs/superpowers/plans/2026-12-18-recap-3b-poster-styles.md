@@ -98,6 +98,14 @@ Path shorthands: `R/` = `frontend/src/features/memories/recap/`, `D/` = `fronten
 - M5: Task 1 Step 1 greps `recap.py` for a letters read Plan A may have added, and stops with NEEDS_CONTEXT if it finds one.
 - M6: Global Constraints allow `.at()` in tests only.
 - Tagline: `PosterFoot` (so every style, Sentence included) draws `recap.poster.tagline` when `walksTheSlope(serviceId)` (Plan A's `R/slopeGroups.ts`), else the new `recap.poster.taglineTogether`; the id is the `serviceId` prop the page fills from its `service`; foot test for both, gallery variant `year_map/other-group` (yodel), key in the table, Task 3 Step 6 and `POSTER_KEYS`; Task 1 Step 1 checks `slopeGroups.ts` exists. Task 5's docs and CHANGELOG do not describe the tagline, so they are unchanged.
+- Rulings made while executing (2026-12-19), binding on Tasks 4–5:
+  - `taglineTogether` is one Japanese line, 一緒に歩いた一年, in all five locales and is drawn like `tagline` (`lang="ja"`): `tagline` is the same Japanese brand line everywhere, so its sibling is too.
+  - English `fact.stars` is "You kept {{count, number}} as a favorite" / "… as favorites" (the house test forbids "starred" in English).
+  - Year map: row pitch 18 px (grid 216 px), each pin's date one type step larger; geometry lives in `styleGeometry.ts` only.
+  - Twelve months: every month without a photo, whatever the reason, is one quiet tile (`bg-recap-letter` at `opacity-60`, no outline, no shadow, label muted); the spec's "left blank" is replaced.
+  - Soft focus: the soft-bitmap cache keeps at most four entries (least recently used dropped, never one the current request wants); a failed soften is not cached and is retried on the next request.
+  - `withMarks`, `GROUP_MARK`, `NICK_MARK` and `groupMark` live in `poster/posterMarks.tsx`.
+  - Test files cannot use `Array.prototype.at()` (the tests' lib is ES2020): M6 is void, use index access.
 
 ## File map
 
@@ -3631,7 +3639,7 @@ Every key Plan B adds, changes or removes, under `recap.poster` (English: the ba
 
 | Key | en | ja | zh-TW | zh-CN | yue |
 |---|---|---|---|---|---|
-| `taglineTogether` | A year walked together | 一緒に歩いた一年 | 一起走過的一年 | 一起走过的一年 | 一齊行過嘅一年 |
+| `taglineTogether` | 一緒に歩いた一年 | 一緒に歩いた一年 | 一緒に歩いた一年 | 一緒に歩いた一年 | 一緒に歩いた一年 |
 | `styleLabel` | Style | スタイル | 樣式 | 样式 | 款式 |
 | `style.sentence` | Sentence | ひとこと | 一句話 | 一句话 | 一句說話 |
 | `style.titlePage` | Title page | 扉ページ | 扉頁 | 扉页 | 扉頁 |
@@ -3642,7 +3650,7 @@ Every key Plan B adds, changes or removes, under `recap.poster` (English: the ba
 | `fact.voice` | key: Called {{count, number}} time, {{minutes, number}} minutes in all · _other: Called {{count, number}} times, {{minutes, number}} minutes in all | 電話 {{count, number}}回、あわせて{{minutes, number}}分 | 打來 {{count, number}} 通，共 {{minutes, number}} 分鐘 | 打来 {{count, number}} 通，共 {{minutes, number}} 分钟 | 打嚟 {{count, number}} 次，一共 {{minutes, number}} 分鐘 |
 | `fact.oyasumi` | key: Said good night on {{count, number}} night · _other: Said good night on {{count, number}} nights | おやすみが届いた夜 {{count, number}}晩 | {{count, number}} 個晚上說了晚安 | {{count, number}} 个晚上说了晚安 | {{count, number}} 晚同你講咗早唞 |
 | `fact.letters` | key: You wrote {{count, number}} letter · _other: You wrote {{count, number}} letters | あなたが書いた手紙 {{count, number}}通 | 你寫了 {{count, number}} 封信 | 你写了 {{count, number}} 封信 | 你寫咗 {{count, number}} 封信 |
-| `fact.stars` | key: You starred {{count, number}} message · _other: You starred {{count, number}} messages | お気に入り {{count, number}}件 | 你收藏了 {{count, number}} 則 | 你收藏了 {{count, number}} 条 | 你收藏咗 {{count, number}} 則 |
+| `fact.stars` | key: You kept {{count, number}} as a favorite · _other: You kept {{count, number}} as favorites | お気に入り {{count, number}}件 | 你收藏了 {{count, number}} 則 | 你收藏了 {{count, number}} 条 | 你收藏咗 {{count, number}} 則 |
 | `fact.photos` | key: Sent {{count, number}} photo · _other: Sent {{count, number}} photos | 届いた写真 {{count, number}}枚 | 傳來 {{count, number}} 張照片 | 发来 {{count, number}} 张照片 | 傳嚟 {{count, number}} 張相 |
 | `fact.messages` | key: Sent {{count, number}} message · _other: Sent {{count, number}} messages | 届いたメッセージ {{count, number}}通 | 傳來 {{count, number}} 則訊息 | 发来 {{count, number}} 条消息 | 傳嚟 {{count, number}} 則訊息 |
 | `mapMessages` | key: {{count, number}} message · _other: {{count, number}} messages | メッセージ {{count, number}}通 | {{count, number}} 則訊息 | {{count, number}} 条消息 | {{count, number}} 則訊息 |
