@@ -1,7 +1,7 @@
 
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import os
 
 block_cipher = None
@@ -103,6 +103,31 @@ for pkg in packages_to_collect:
     binaries += tmp_ret[1]
     hiddenimports += tmp_ret[2]
 
+# Parts of numpy and OpenCV the app never loads: OpenCV's cascade files (detection uses the
+# bundled YuNet model), numpy's own test suites, and f2py (numpy reaches it only on attribute
+# access). `numpy.testing` and `numpy._core._multiarray_tests` are not tests and stay.
+def _dest_parts(dest):
+    return PurePosixPath(str(dest).replace('\\', '/')).parts
+
+
+def _is_unused_data(dest):
+    """`dest`: a bundle folder or file path, with either kind of slash."""
+    parts = _dest_parts(dest)
+    if parts[:2] == ('cv2', 'data'):
+        return True
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] == ('f2py',))
+
+
+def _is_unused_module(name):
+    parts = tuple(name.split('.'))
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] == ('f2py',))
+
+
+unused_modules = sorted({'numpy.f2py', *(m for m in hiddenimports if _is_unused_module(m))})
+datas = [d for d in datas if not _is_unused_data(d[1])]
+binaries = [b for b in binaries if not _is_unused_data(b[1])]
+hiddenimports = [m for m in hiddenimports if not _is_unused_module(m)]
+
 # Ensure no duplicates in hiddenimports
 hiddenimports = list(set(hiddenimports))
 
@@ -115,12 +140,16 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['backend.tests'],
+    excludes=['backend.tests'] + unused_modules,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
     noarchive=False,
 )
+# A hook can add the same files again during the analysis: filter what it found too
+# (entries are (name in the bundle, source, type)).
+a.datas = [e for e in a.datas if not _is_unused_data(e[0])]
+a.binaries = [e for e in a.binaries if not _is_unused_data(e[0])]
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

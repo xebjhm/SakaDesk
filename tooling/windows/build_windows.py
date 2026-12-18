@@ -77,6 +77,27 @@ def verify_frontend_dist(dist: Path) -> None:
         sys.exit(1)
 
 
+# The recap's design gallery (frontend/src/design/DesignPage.tsx and what only it imports) is
+# loaded behind `import.meta.env.DEV`, so a production build drops it. This string is the
+# test id of the gallery's single page: finding it in the UI build means the guard broke.
+DEV_GALLERY_MARKER = "recap-gallery-single"
+
+
+def verify_no_dev_gallery(dist: Path) -> None:
+    """Stop the build when the UI build contains the dev-only recap gallery."""
+    hits = sorted(
+        script.name
+        for script in (dist / "assets").glob("*.js")
+        if DEV_GALLERY_MARKER in script.read_text(encoding="utf-8", errors="replace")
+    )
+    if hits:
+        sys.stdout.write(
+            "ERROR: the UI build contains the dev-only recap gallery "
+            f"({', '.join(hits)}); it must stay behind import.meta.env.DEV.\n"
+        )
+        sys.exit(1)
+
+
 # The in-app updater checks release signatures with cryptography, imported
 # lazily (backend/services/release_signing.py), so a build without it would
 # only fail when an update is offered. Stop the build instead.
@@ -184,6 +205,35 @@ def verify_notices_bundled(app_dir: Path) -> None:
         sys.exit(1)
 
 
+def verify_bundle_is_lean(app_dir: Path) -> None:
+    """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
+
+    OpenCV's cascade files (``cv2/data/*.xml``), numpy's test suites (a ``tests``
+    folder anywhere under ``numpy``) and ``numpy/f2py``: the PyInstaller spec
+    filters them out. A PyInstaller, hook or wheel change that brings one back
+    is named here, with exit code 1.
+    """
+    internal = app_dir / "_internal"
+    found: list[str] = []
+    if any((internal / "cv2" / "data").glob("*.xml")):
+        found.append("cv2/data/*.xml")
+    numpy_dir = internal / "numpy"
+    if numpy_dir.is_dir():
+        found += sorted(
+            folder.relative_to(internal).as_posix()
+            for folder in numpy_dir.rglob("tests")
+            if folder.is_dir()
+        )
+        if (numpy_dir / "f2py").is_dir():
+            found.append("numpy/f2py")
+    if found:
+        sys.stdout.write(
+            "ERROR: the bundle holds unused parts of numpy or OpenCV: "
+            f"{', '.join(found)}; check the filters in the PyInstaller spec.\n"
+        )
+        sys.exit(1)
+
+
 def run_faces_self_check(app_dir: Path) -> None:
     """Stop the build unless ``SakaDesk.exe --self-check-faces`` exits 0 in time.
 
@@ -219,6 +269,7 @@ def build_exe():
         print("WARNING: frontend/dist not found. The GUI will be empty.")
     else:
         verify_frontend_dist(frontend_dist)
+        verify_no_dev_gallery(frontend_dist)
 
     spec_file = PROJECT_ROOT / "tooling" / "build_windows.spec"
 
@@ -236,6 +287,7 @@ def build_exe():
     run_updater_self_check(DIST_DIR / "SakaDesk")
     verify_face_models_bundled(DIST_DIR / "SakaDesk")
     verify_notices_bundled(DIST_DIR / "SakaDesk")
+    verify_bundle_is_lean(DIST_DIR / "SakaDesk")
     run_faces_self_check(DIST_DIR / "SakaDesk")
 
 

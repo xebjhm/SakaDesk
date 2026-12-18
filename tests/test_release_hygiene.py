@@ -239,6 +239,9 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
     monkeypatch.setattr(
         build, "verify_notices_bundled", lambda app: events.append("notices-gate")
     )
+    monkeypatch.setattr(
+        build, "verify_bundle_is_lean", lambda app: events.append("lean-gate")
+    )
 
     def fake_run(cmd, **kwargs):
         events.append(("self-check", cmd, kwargs["timeout"]))
@@ -253,6 +256,7 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
         ("self-check", [expected, "--self-check-updater"], 120),
         "faces-gate",
         "notices-gate",
+        "lean-gate",
         ("self-check", [expected, "--self-check-faces"], 300),
     ]
 
@@ -302,14 +306,23 @@ def test_the_spec_bundles_the_face_stack():
     assert "model_files.py" in spec and "THIRD_PARTY_NOTICES.md" in spec
 
 
-def _spec_analysis(monkeypatch) -> dict:
-    """Run tooling/build_windows.spec with PyInstaller stubbed; return Analysis' kwargs."""
+def _spec_analysis(
+    monkeypatch, canned: dict | None = None, toc: dict | None = None
+) -> dict:
+    """Run tooling/build_windows.spec with PyInstaller stubbed; return Analysis' kwargs.
+
+    ``canned`` gives ``collect_all``'s answer per package (datas, binaries,
+    hiddenimports); ``toc`` the ``datas`` / ``binaries`` the stub Analysis
+    reports, as hooks would add them. The result also has ``collected`` (the
+    packages asked for) and ``collect`` (what COLLECT was handed).
+    """
     hooks = ModuleType("PyInstaller.utils.hooks")
     collected: list[str] = []
 
     def collect_all(pkg, **kwargs):
         collected.append(pkg)
-        return [], [], []
+        datas, binaries, hidden = (canned or {}).get(pkg, ([], [], []))
+        return list(datas), list(binaries), list(hidden)
 
     hooks.collect_all = collect_all  # type: ignore[attr-defined]
     for name in ("PyInstaller", "PyInstaller.utils"):
@@ -320,7 +333,12 @@ def _spec_analysis(monkeypatch) -> dict:
     def analysis(scripts, **kwargs):
         seen.update(kwargs)
         return SimpleNamespace(
-            pure=[], zipped_data=[], scripts=[], binaries=[], zipfiles=[], datas=[]
+            pure=[],
+            zipped_data=[],
+            scripts=[],
+            zipfiles=[],
+            binaries=list((toc or {}).get("binaries", [])),
+            datas=list((toc or {}).get("datas", [])),
         )
 
     namespace = {
@@ -328,7 +346,7 @@ def _spec_analysis(monkeypatch) -> dict:
         "Analysis": analysis,
         "PYZ": lambda *a, **k: None,
         "EXE": lambda *a, **k: None,
-        "COLLECT": lambda *a, **k: None,
+        "COLLECT": lambda *a, **k: seen.update(collect=a),
     }
     path = ROOT / "tooling" / "build_windows.spec"
     exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
@@ -532,3 +550,175 @@ def test_the_slow_marker_is_registered():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     markers = pyproject["tool"]["pytest"]["ini_options"]["markers"]
     assert [m.split(":")[0] for m in markers] == ["slow"]
+
+
+# --- R5 Task 8: a lean bundle, the dev gallery, the licence list -------------
+
+
+def _slashed(dest: str) -> str:
+    return dest.replace("\\", "/")
+
+
+def test_the_spec_leaves_out_the_parts_of_numpy_and_opencv_the_app_never_loads(
+    monkeypatch,
+):
+    canned = {
+        "cv2": (
+            [
+                ("/site/cv2/data/haarcascade_eye.xml", "cv2/data"),
+                ("/site/cv2/config.py", "cv2"),
+            ],
+            [("/site/cv2/opencv_videoio_ffmpeg.dll", "cv2")],
+            ["cv2.data", "cv2.typing"],
+        ),
+        "numpy": (
+            [
+                ("/site/numpy/_core/tests/data/x.csv", "numpy\\_core\\tests\\data"),
+                ("/site/numpy/f2py/src/fortranobject.c", "numpy/f2py/src"),
+                ("/site/numpy/_core/include/numpy/x.h", "numpy/_core/include/numpy"),
+            ],
+            [
+                ("/site/numpy/_core/_multiarray_tests.pyd", "numpy/_core"),
+                ("/site/numpy/linalg/tests/x.pyd", "numpy/linalg/tests"),
+            ],
+            [
+                "numpy._core._multiarray_tests",
+                "numpy.testing",
+                "numpy.testing._private.utils",
+                "numpy.linalg",
+                "numpy._core.tests.test_api",
+                "numpy.tests",
+                "numpy.f2py",
+                "numpy.f2py.crackfortran",
+            ],
+        ),
+    }
+    seen = _spec_analysis(monkeypatch, canned)
+    dests = {_slashed(d) for _, d in [*seen["datas"], *seen["binaries"]]}
+    assert {"cv2", "numpy/_core", "numpy/_core/include/numpy"} <= dests
+    assert "cv2/data" not in dests
+    assert not any(d.startswith("numpy/") and "tests" in d.split("/") for d in dests)
+    assert not any(d.startswith("numpy/f2py") for d in dests)
+    hidden = set(seen["hiddenimports"])
+    kept = {
+        "numpy._core._multiarray_tests",
+        "numpy.testing",
+        "numpy.testing._private.utils",
+        "numpy.linalg",
+        "cv2.data",
+        "cv2.typing",
+    }
+    dropped = {
+        "numpy._core.tests.test_api",
+        "numpy.tests",
+        "numpy.f2py",
+        "numpy.f2py.crackfortran",
+    }
+    assert kept <= hidden and not hidden & dropped
+    assert {"backend.tests", *dropped} <= set(seen["excludes"])
+    assert not set(seen["excludes"]) & kept
+
+
+def test_the_spec_excludes_f2py_even_when_nothing_collected_it(monkeypatch):
+    assert "numpy.f2py" in _spec_analysis(monkeypatch)["excludes"]
+
+
+def test_the_spec_filters_what_hooks_add_after_analysis(monkeypatch):
+    toc = {
+        "datas": [
+            ("cv2/data/haarcascade_eye.xml", "/site/a.xml", "DATA"),
+            ("cv2/config.py", "/site/config.py", "DATA"),
+            ("numpy/random/tests/data/x.csv", "/site/x.csv", "DATA"),
+        ],
+        "binaries": [
+            ("numpy\\_core\\_multiarray_tests.cp312-win_amd64.pyd", "/a", "EXTENSION"),
+            ("numpy\\f2py\\x.pyd", "/b", "EXTENSION"),
+        ],
+    }
+    seen = _spec_analysis(monkeypatch, toc=toc)
+    _exe, binaries, _zipfiles, datas = seen["collect"]
+    assert [e[0] for e in datas] == ["cv2/config.py"]
+    assert [e[0] for e in binaries] == [
+        "numpy\\_core\\_multiarray_tests.cp312-win_amd64.pyd"
+    ]
+
+
+def _lean_bundle(tmp_path: Path, *extra: str) -> Path:
+    app = tmp_path / "SakaDesk"
+    for rel in ("cv2", "numpy/_core", "numpy/testing", *extra):
+        (app / "_internal" / rel).mkdir(parents=True, exist_ok=True)
+    (app / "_internal" / "cv2" / "cv2.pyd").write_bytes(b"x")
+    return app
+
+
+def test_the_build_accepts_a_lean_bundle(tmp_path):
+    _build_windows().verify_bundle_is_lean(_lean_bundle(tmp_path))
+    # An empty cv2/data (a hook may put its __init__.py there) holds no cascade file.
+    _build_windows().verify_bundle_is_lean(_lean_bundle(tmp_path / "b", "cv2/data"))
+
+
+@pytest.mark.parametrize(
+    "extra, named",
+    [
+        ("cv2/data", "cv2/data/*.xml"),
+        ("numpy/_core/tests", "numpy/_core/tests"),
+        ("numpy/f2py", "numpy/f2py"),
+    ],
+)
+def test_the_build_stops_on_unused_parts_of_numpy_or_opencv(
+    tmp_path, capsys, extra, named
+):
+    app = _lean_bundle(tmp_path, extra)
+    if extra == "cv2/data":
+        (app / "_internal" / extra / "haarcascade_eye.xml").write_text(
+            "<x/>", encoding="utf-8"
+        )
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_bundle_is_lean(app)
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert out.startswith("ERROR: the bundle holds unused parts of numpy or OpenCV: ")
+    assert named in out
+
+
+def test_the_build_stops_when_the_ui_build_holds_the_dev_gallery(tmp_path, capsys):
+    dist = _ui_build(tmp_path / "dist")
+    (dist / "assets" / "DesignPage-abc123.js").write_text(
+        'x("data-testid","recap-gallery-single")', encoding="utf-8"
+    )
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_no_dev_gallery(dist)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the UI build contains the dev-only recap gallery "
+        "(DesignPage-abc123.js); it must stay behind import.meta.env.DEV.\n"
+    )
+
+
+def test_the_build_accepts_a_ui_build_without_the_dev_gallery(tmp_path):
+    _build_windows().verify_no_dev_gallery(_ui_build(tmp_path / "dist"))
+
+
+def test_the_dev_gallery_marker_is_in_the_page_it_guards():
+    """The gate greps the UI build for a string: it must exist in the gallery's source."""
+    gallery = ROOT / "frontend/src/features/memories/recap/SlideGallery.tsx"
+    marker = _build_windows().DEV_GALLERY_MARKER
+    assert marker in gallery.read_text(encoding="utf-8")
+    main = (ROOT / "frontend/src/shell/main.tsx").read_text(encoding="utf-8")
+    assert "import.meta.env.DEV && isDesignView" in main
+
+
+def test_build_exe_checks_the_ui_build_for_the_dev_gallery_before_bundling(
+    tmp_path, monkeypatch
+):
+    build = _build_windows()
+    dist = _ui_build(tmp_path / "frontend" / "dist")
+    (dist / "assets" / "index-abc123.js").write_text(
+        "recap-gallery-single", encoding="utf-8"
+    )
+    calls: list = []
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(build, "run_command", lambda *a, **k: calls.append(a))
+    with pytest.raises(SystemExit):
+        build.build_exe()
+    assert calls == []
