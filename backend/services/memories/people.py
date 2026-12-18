@@ -72,7 +72,7 @@ from backend.services.archive_urls import (
     parse_iso,
     resolve_within,
 )
-from backend.services.letters_local import read_local_letters
+from backend.services.letters_local import LocalLetter, read_local_letters
 from backend.services.log_throttle import LogThrottle
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
@@ -706,10 +706,19 @@ async def media_dir_mtimes(
 # --- letters -------------------------------------------------------------------------
 
 
-def _letters_sync(
+def read_fan_letters(
     service: str, sdir: Path, summary: mi.MemberSummary
-) -> list[tuple[datetime, str, int]]:
-    out: list[tuple[datetime, str, int]] = []
+) -> list[tuple[datetime, str, int, LocalLetter]]:
+    """The fan's letters to her, oldest first: ``(created, room, id, letter)``.
+
+    One synchronous reader for every caller. ``created`` is an aware
+    datetime (:func:`archive_urls.parse_iso`); rows sort by ``(created, room,
+    id)``. ``missing`` and ``empty`` files give nothing; an ``invalid`` file
+    gives nothing for that room, and one ``memories_skip`` line counts them
+    (``view=letters``, ``reason=invalid``). The caller owns the letter's text:
+    keep its length, never the text.
+    """
+    out: list[tuple[datetime, str, int, LocalLetter]] = []
     invalid = 0
     for room in summary.member_dirs:
         outcome, letters, _, _ = read_local_letters(
@@ -720,7 +729,7 @@ def _letters_sync(
         for letter in letters:
             created = parse_iso(letter.created_at)
             if created is not None:  # always parseable: the reader skips others
-                out.append((created, room, letter.id))
+                out.append((created, room, letter.id, letter))
     if invalid:
         logger.warning(
             "memories_skip",
@@ -729,7 +738,7 @@ def _letters_sync(
             count=invalid,
             member_id=member_id(summary),
         )
-    out.sort()
+    out.sort(key=lambda row: row[:3])
     return out
 
 
@@ -742,8 +751,8 @@ async def letters_of(
     nothing for that room plus ``memories_skip`` (``view=letters``,
     ``reason=invalid``).
     """
-    dated = await asyncio.to_thread(_letters_sync, service, sdir, summary)
-    return [(room, lid, ts.astimezone(JST).date()) for ts, room, lid in dated]
+    rows = await asyncio.to_thread(read_fan_letters, service, sdir, summary)
+    return [(room, lid, ts.astimezone(JST).date()) for ts, room, lid, _ in rows]
 
 
 __all__ = [
@@ -770,6 +779,7 @@ __all__ = [
     "oshi_rooms",
     "output_dir",
     "person_key",
+    "read_fan_letters",
     "resolve_person",
     "person_hashes",
     "room_hashes",
