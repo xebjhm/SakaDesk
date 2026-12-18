@@ -55,6 +55,14 @@ describe('PersonalPoster', () => {
         expect(screen.queryAllByTestId('personal-tail-dot')).toHaveLength(0);
     });
 
+    it('draws dates in secondary text; only the identity marks are group-coloured', () => {
+        render(<PersonalPoster {...props('nine')} />);
+        for (const d of screen.getAllByTestId('personal-date')) {
+            expect(d).toHaveClass('text-secondary');
+            expect(d).not.toHaveClass('text-accent-strong');
+        }
+    });
+
     it('signs with the nickname, or leaves it out', () => {
         const { rerender } = render(<PersonalPoster {...props('two-four')} />);
         expect(screen.getByTestId('personal-signature')).toHaveTextContent('2026 ・ 日向坂46 ・ ゆき');

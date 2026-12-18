@@ -119,18 +119,17 @@ describe('fill', () => {
 
 /** An untranslated key, an unfilled parameter or a name sentinel left in the text (built from char codes: a control character in a regex literal trips no-control-regex). */
 const unfilled = (text: string): boolean =>
-    /recap\.personal|\{\{/.test(text) || [1, 2].some((c) => text.includes(String.fromCharCode(c)));
+    /recap\.personal|\{\{|NaN/.test(text) || [1, 2].some((c) => text.includes(String.fromCharCode(c)));
 
 describe('every variant has copy in every locale', () => {
     it.each(['zh-TW', 'en', 'ja', 'zh-CN', 'yue'])('%s', async (lang) => {
         await i18n.changeLanguage(lang);
         for (const [name, make] of Object.entries(PERSONAL_VARIANTS)) {
             const copy = personalCopy(make(), i18n.t, PERSONAL_VARIANT_SERVICE[name as keyof typeof PERSONAL_VARIANTS] ?? 'hinatazaka46');
-            for (const row of copy.title) expect(unfilled(plain(row))).toBe(false);
-            for (const e of copy.entries) {
-                expect(unfilled(plain(e.line))).toBe(false);
-                expect(e.date).not.toMatch(/recap\.personal|\{\{/);
-            }
+            const drawn: string[] = [copy.eyebrow, ...copy.title.map(plain)];
+            if (copy.foot) drawn.push(copy.foot);
+            for (const e of copy.entries) drawn.push(e.date, plain(e.line), ...(e.note ? [plain(e.note)] : []));
+            for (const text of drawn) expect(unfilled(text), `${lang} ${name}: "${text}"`).toBe(false);
         }
     });
 });
