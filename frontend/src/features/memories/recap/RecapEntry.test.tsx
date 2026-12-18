@@ -396,18 +396,37 @@ describe('RecapEntry', () => {
             }
 
             it('writes the press first, then loads the payload again and plays it from the cover', async () => {
-                const seen = serve({ recap: POSTERED() });
+                const old = POSTERED();
+                // After the write the store answers a different payload: one slide fewer, so the
+                // story's progress bar tells which payload it plays.
+                const stored = POSTERED();
+                const dropAt = stored.slides.findIndex((s) => s.key !== 'cover' && s.key !== 'sentence');
+                stored.slides.splice(dropAt, 1);
                 const puts: unknown[] = [];
-                server.use(http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
-                    puts.push(await request.json());
-                    return new HttpResponse(null, { status: 204 });
-                }));
-                const before = await pressOnPoster(seen);
+                server.use(
+                    http.get('/api/memories/:service/recap/:year/members', ({ params }) => HttpResponse.json(overview({ year: Number(params.year) }))),
+                    http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(puts.length > 0 ? stored : old)),
+                    http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
+                        puts.push(await request.json());
+                        return new HttpResponse(null, { status: 204 });
+                    }),
+                );
+                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+                await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
+                await screen.findByRole('heading', { name: '年間ポスター' });
+                expect(screen.queryAllByTestId('recap-progress-segment')).toHaveLength(0);
+                await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
                 await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
                 expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
                 expect(puts).toHaveLength(1);
-                // The story is played from a payload asked for after the write.
-                expect(seen.member.length).toBeGreaterThan(before);
+                // The story plays the payload asked for after the write, not the one the page had
+                // (its progress bar shows once the cover's ▶ starts it).
+                await userEvent.click(screen.getByRole('button', { name: 'start' }));
+                // One segment per slide after the cover (the gate has none).
+                const segments = (r: typeof stored) => r.slides.filter((s) => s.key !== 'cover').length;
+                await waitFor(() => expect(screen.getAllByTestId('recap-progress-segment')).toHaveLength(segments(stored)));
+                expect(segments(old)).not.toBe(segments(stored));
+                expect(stored.slides.length).toBe(old.slides.length - 1);
                 expect(screen.queryByRole('heading', { name: '年間ポスター' })).toBeNull();
             });
 

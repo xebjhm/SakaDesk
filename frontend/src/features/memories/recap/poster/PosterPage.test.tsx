@@ -1166,13 +1166,18 @@ describe('PosterPage (R4 fix round)', () => {
                 expect(button, name).toHaveAttribute('aria-disabled', 'true');
                 expect(button, name).toHaveAccessibleDescription(reason);
             }
+            // A sighted mouse user sees the reason too: as a held Button's title.
+            expect(screen.getByRole('button', { name: SENTENCE })).toHaveAttribute('title', reason);
             for (const name of ['全面', '余白']) {
                 expect(screen.getByRole('button', { name }), name).toHaveAttribute('aria-disabled', 'true');
                 expect(screen.getByRole('button', { name }), name).toHaveAccessibleDescription(expect.stringContaining(reason));
+                expect(screen.getByRole('button', { name }), name).toHaveAttribute('title', reason);
             }
             const blurSwitch = screen.getByRole('switch', { name: '写真をぼかす' });
             expect(blurSwitch).toHaveAttribute('aria-disabled', 'true');
             expect(blurSwitch).toHaveAccessibleDescription(reason);
+            expect(blurSwitch).toHaveAttribute('title', reason);
+            expect(screen.getByRole('switch', { name: 'ニックネームを表示' })).toHaveAttribute('title', reason);
             // A press during the save changes nothing.
             await userEvent.click(blurSwitch);
             await userEvent.click(screen.getByRole('button', { name: '余白' }));

@@ -53,7 +53,8 @@ export type ClientLogFieldKey =
     | 'target' | 'index' | 'corrections' | 'outcome' | 'jump_ms' | 'path' | 'count' | 'history' | 'fallback' | 'dppx_pct'
     | 'ready_state' | 'network_state' | 'error_code' | 'aborted' | 'key' | 'timeout_ms' | 'caller' | 'written' | 'dropped'
     | 'kind' | 'wait_ms'
-    | 'grid' | 'first_tile_ms' | 'visible';
+    | 'grid' | 'first_tile_ms' | 'visible'
+    | 'blur' | 'nickname_shown';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
 

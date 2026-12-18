@@ -341,7 +341,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const note = layout !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
     // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
-    const holdProps = held === undefined ? {} : { 'aria-disabled': true as const };
+    // The pills and switches held: the reason as title too, as a held Button shows it.
+    const holdProps = held === undefined ? {} : { 'aria-disabled': true as const, title: held };
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
         : choice.awaiting
