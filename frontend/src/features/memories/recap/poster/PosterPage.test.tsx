@@ -274,6 +274,7 @@ describe('PosterPage', () => {
             expect(onRecap.mock.calls[0][0].poster.chosen.sentence).toBe(true);
             expect(preview().getByTestId('poster-text').textContent).toBe(shown);
             expect(screen.queryByRole('alert')).toBeNull();
+            expect(phases('choice_decided')).toEqual([['recap_poster', { phase: 'choice_decided', outcome: 'stored', member_id: '58' }]]);
         });
 
         it('not stored: the refetched payload lacks the press, so the screen reverts and says so', async () => {
@@ -281,6 +282,7 @@ describe('PosterPage', () => {
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
             expect(preview().getByTestId('poster-text').textContent).toBe(before);
             expect(onRecap).toHaveBeenCalledTimes(1);
+            expect(phases('choice_decided')).toEqual([['recap_poster', { phase: 'choice_decided', outcome: 'not_stored', member_id: '58' }]]);
         });
 
         it('a newer press while the timeout\'s refetch is awaited wins: that refetch\'s answer is dropped', async () => {
@@ -362,6 +364,30 @@ describe('PosterPage', () => {
             const { before } = await timedOut(() => HttpResponse.json({ detail: 'x' }, { status: 500 }));
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
             expect(preview().getByTestId('poster-text').textContent).toBe(before);
+            expect(phases('choice_decided')).toEqual([['recap_poster', { phase: 'choice_decided', outcome: 'unknown', member_id: '58' }]]);
+        });
+    });
+
+    describe('under React StrictMode (the dev server mounts, unmounts and mounts again)', () => {
+        it('a failed write still reverts, says so and releases Watch again', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+            const onWatchAgain = vi.fn();
+            render(<React.StrictMode><Harness initial={recapCase('full_final')} onWatchAgain={onWatchAgain} /></React.StrictMode>);
+            const before = preview().getByTestId('poster-text').textContent;
+            await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+            expect(preview().getByTestId('poster-text').textContent).not.toBe(before);
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(preview().getByTestId('poster-text').textContent).toBe(before);
+            await waitFor(() => expect(screen.getByRole('button', { name: 'もう一度見る' })).not.toHaveAttribute('aria-busy'));
+            expect(screen.getByRole('button', { name: '別のひとこと' })).not.toHaveAttribute('aria-disabled');
+            expect(onWatchAgain).not.toHaveBeenCalled();
+            expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'store_unavailable', member_id: '58' }]]);
+            // One open, and no close from StrictMode's simulated unmount.
+            expect(phases('open')).toHaveLength(1);
+            expect(phases('close')).toEqual([]);
         });
     });
 
