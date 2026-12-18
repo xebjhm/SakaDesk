@@ -317,6 +317,7 @@ async def recap_picker_photos_route(
     _check_offset(offset)
     summary = await _person(service_data_dir, member, year=year)
     lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    # the cached Photo dicts are only sliced here and serialised, never mutated
     items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
     logger.info(
         "memories.api.picker",
