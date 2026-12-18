@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { recapCase, slideOf } from '../../__fixtures__/v7';
+import { recapCase, slideOf } from '../../__fixtures__/v8';
 import { ELIDED, collapseBlankRuns, isBlankLine, letterLines, letterPieces, type LetterPiece } from './letterPieces';
 
 const text = (pieces: LetterPiece[]) => pieces.map((p) => p.text).join('');

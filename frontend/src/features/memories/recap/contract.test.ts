@@ -1,8 +1,8 @@
 /**
- * Cross-layer contract: real backend payloads (v7) against the TS types in `api.ts`.
+ * Cross-layer contract: real backend payloads (v8) against the TS types in `api.ts`.
  *
- * `__fixtures__/contract/recap_v7.json` is written by the backend test
- * `test_contract_fixture_v7` (`backend/tests/test_memories_recap.py`) from real
+ * `__fixtures__/contract/recap_v8.json` is written by the backend test
+ * `test_contract_fixture_for_the_frontend` (`backend/tests/test_memories_recap.py`) from real
  * `build_member_recap` / `build_members_overview` / `recap_years` output on synthetic archives,
  * so a payload change on either side fails here or there.
  *
@@ -15,18 +15,18 @@ import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { createElement } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import i18n from '../../../i18n';
-import fixture from './__fixtures__/contract/recap_v7.json';
+import fixture from './__fixtures__/contract/recap_v8.json';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
-    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapSentence, RecapSlideKey,
+    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapSentence, RecapSlideKey,
     RecapYears,
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
-import { hasRecap } from './api';
+import { RECAP_POSTER_STYLES, hasRecap } from './api';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs } from './slideRegistry';
 import { RecapStage } from './RecapStage';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
-import { RECAP_CASES, recapCase, slideOf } from './__fixtures__/v7';
+import { RECAP_CASES, recapCase, slideOf } from './__fixtures__/v8';
 
 // The slides leave breadcrumbs; none may reach the network from a test.
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -222,13 +222,23 @@ const slide: Check = (v, p, e) => {
     if (data) data(s.data, `${p}.data(${String(s.key)})`, e);
 };
 
+type CountFact = Exclude<RecapPosterFact, { key: 'voice' }>;
+type VoiceFact = Extract<RecapPosterFact, { key: 'voice' }>;
+const countFact = obj<CountFact>({ key: str, n: int } satisfies Shape<CountFact>);
+const fact = tagged('key', {
+    nickname: countFact, oyasumi: countFact, letters: countFact, stars: countFact, photos: countFact, messages: countFact,
+    voice: obj<VoiceFact>({ key: str, n: int, m: int } satisfies Shape<VoiceFact>),
+});
+
 const poster = obj<RecapPoster>({
     sentences: arrayOf(sentenceOrPhrase), photos: arrayOf(photo), weekly: arrayOf(int, 53),
     chosen: obj<RecapPosterChosen>({ sentence: bool, photo: bool } satisfies Shape<RecapPosterChosen>),
+    facts: arrayOf(fact), phrase: nullable(str), styles: arrayOf(oneOf(...RECAP_POSTER_STYLES)),
+    counts: obj<RecapPoster['counts']>({ messages: int, photos: int }),
 } satisfies Shape<RecapPoster>);
 
 const payload = obj<RecapPayload>({
-    year: int, phase: oneOf(...PHASES), tier: oneOf(...TIERS), version: oneOf(7), member,
+    year: int, phase: oneOf(...PHASES), tier: oneOf(...TIERS), version: oneOf(8), member,
     period: nullable(period), faces: oneOf('ready', 'partial', 'unavailable'),
     slides: arrayOf(slide), poster: nullable(poster),
 } satisfies Shape<RecapPayload>);
@@ -317,10 +327,31 @@ describe('backend recap payloads (v7) match the frontend types', () => {
         expect(slideOf(r, 'sentence').chosen_by_fan).toBe(true);
         for (const name of RECAP_CASES) {
             const c = recapCase(name);
-            if (c.poster) {
+            if (c.poster && c.poster.styles.includes('sentence')) {
                 expect(slideOf(c, 'sentence').chosen_by_fan, name).toBe(c.poster.chosen.sentence || c.poster.chosen.photo);
             }
         }
+    });
+
+    it('serves the styles in picker order, never empty, each by its rule', () => {
+        const seen = new Set<string>();
+        for (const [name, r] of typed) {
+            if (!r.poster) continue;
+            const { styles, facts, photos, phrase } = r.poster;
+            styles.forEach((s) => seen.add(s));
+            expect(styles.length, name).toBeGreaterThan(0);
+            expect(styles, name).toEqual(RECAP_POSTER_STYLES.filter((s) => styles.includes(s)));
+            expect(styles.includes('sentence'), name).toBe(r.slides.some((s) => s.key === 'sentence'));
+            expect(styles.includes('year_map'), name).toBe(r.slides.some((s) => s.key === 'year_map'));
+            if (styles.includes('title_page')) expect(photos.length > 0 && facts.length >= 2, name).toBe(true);
+            const film = r.slides.find((s) => s.key === 'cover');
+            if (styles.includes('twelve_months') && film?.key === 'cover') expect(film.data.film.length, name).toBeGreaterThanOrEqual(6);
+            expect(facts.length, name).toBeLessThanOrEqual(3);
+            expect(facts[facts.length - 1]?.key === 'messages' || facts.length === 3, name).toBe(true);
+            if (phrase !== null) expect(phrase.length, name).toBeGreaterThan(0);
+        }
+        expect([...seen].sort()).toEqual([...RECAP_POSTER_STYLES].sort());
+        expect(typed.some(([, r]) => r.poster?.styles.join() === 'year_map')).toBe(true);
     });
 });
 

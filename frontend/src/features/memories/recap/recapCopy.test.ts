@@ -17,7 +17,7 @@ import {
 import type {
     FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapPeriod, RemindersData, StarsData, VoiceData, YearMapData, YearMapPin, YouData,
 } from './api';
-import { recapCase, slideOf } from './__fixtures__/v7';
+import { recapCase, slideOf } from './__fixtures__/v8';
 
 const tOf = (lng: string) => i18n.getFixedT(lng);
 

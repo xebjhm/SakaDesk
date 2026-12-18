@@ -211,15 +211,11 @@ def apply(
     if poster is None:
         log_skipped(inp, "no_poster")
         return
-    # a poster implies the sentence slide (test pins it); guard all the same
+    # A poster may come without the sentence slide (the Year map, Title page or
+    # Twelve months styles alone): a resolved choice then has nowhere to go.
     slide = next((s for s in slides if s["key"] == "sentence"), None)
     if slide is None:
-        logger.info(
-            "recap.choice_skipped",
-            reason="no_sentence_slide",
-            member_id=inp.member_id,
-            year=inp.year,
-        )
+        log_skipped(inp, "no_sentence_slide")
         return
     data = slide["data"]
     photo, line = inp.chosen_photo, inp.chosen_line

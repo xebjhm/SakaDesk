@@ -22,6 +22,25 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 225,
+     "photos": 12
+    },
+    "facts": [
+     {
+      "key": "voice",
+      "m": 7,
+      "n": 6
+     },
+     {
+      "key": "stars",
+      "n": 9
+     },
+     {
+      "key": "photos",
+      "n": 12
+     }
+    ],
     "photos": [
      {
       "date": "2026-07-12",
@@ -168,6 +187,7 @@
       "w": 40
      }
     ],
+    "phrase": "今日はレッスンの日だったよ😊",
     "sentences": [
      {
       "date": "2026-08-25",
@@ -225,6 +245,12 @@
       "message_id": 3201,
       "text": "%%%も折りたたみ傘を忘れないでね☂️"
      }
+    ],
+    "styles": [
+     "sentence",
+     "title_page",
+     "year_map",
+     "twelve_months"
     ],
     "weekly": [
      5,
@@ -1277,7 +1303,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "final_open": {
@@ -1297,7 +1323,83 @@
     "start": "2026-01-01"
    },
    "phase": "final",
-   "poster": null,
+   "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
+    "counts": {
+     "messages": 61,
+     "photos": 0
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 61
+     }
+    ],
+    "photos": [],
+    "phrase": "今日はお散歩の日だったよ😊",
+    "sentences": [],
+    "styles": [
+     "year_map"
+    ],
+    "weekly": [
+     3,
+     2,
+     1,
+     1,
+     2,
+     2,
+     2,
+     1,
+     1,
+     3,
+     2,
+     2,
+     1,
+     2,
+     3,
+     1,
+     2,
+     2,
+     2,
+     2,
+     1,
+     3,
+     2,
+     2,
+     2,
+     1,
+     2,
+     1,
+     0,
+     0,
+     1,
+     0,
+     1,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     1,
+     0,
+     1,
+     0,
+     0
+    ]
+   },
    "slides": [
     {
      "data": {
@@ -1656,7 +1758,7 @@
     }
    ],
    "tier": "standard",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "full_chosen": {
@@ -1681,6 +1783,25 @@
      "photo": true,
      "sentence": true
     },
+    "counts": {
+     "messages": 224,
+     "photos": 12
+    },
+    "facts": [
+     {
+      "key": "voice",
+      "m": 7,
+      "n": 6
+     },
+     {
+      "key": "letters",
+      "n": 2
+     },
+     {
+      "key": "stars",
+      "n": 8
+     }
+    ],
     "photos": [
      {
       "date": "2026-07-12",
@@ -1815,6 +1936,7 @@
       "w": 40
      }
     ],
+    "phrase": "今日はレッスンの日だったよ😊",
     "sentences": [
      {
       "date": "2026-08-25",
@@ -1872,6 +1994,12 @@
       "message_id": 3201,
       "text": "%%%も折りたたみ傘を忘れないでね☂️"
      }
+    ],
+    "styles": [
+     "sentence",
+     "title_page",
+     "year_map",
+     "twelve_months"
     ],
     "weekly": [
      5,
@@ -2813,7 +2941,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "full_final": {
@@ -2838,6 +2966,25 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 224,
+     "photos": 12
+    },
+    "facts": [
+     {
+      "key": "voice",
+      "m": 7,
+      "n": 6
+     },
+     {
+      "key": "letters",
+      "n": 2
+     },
+     {
+      "key": "stars",
+      "n": 8
+     }
+    ],
     "photos": [
      {
       "date": "2026-07-12",
@@ -2972,6 +3119,7 @@
       "w": 40
      }
     ],
+    "phrase": "今日はレッスンの日だったよ😊",
     "sentences": [
      {
       "date": "2026-08-25",
@@ -3029,6 +3177,12 @@
       "message_id": 3201,
       "text": "%%%も折りたたみ傘を忘れないでね☂️"
      }
+    ],
+    "styles": [
+     "sentence",
+     "title_page",
+     "year_map",
+     "twelve_months"
     ],
     "weekly": [
      5,
@@ -3970,7 +4124,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "full_partial": {
@@ -3995,6 +4149,25 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 224,
+     "photos": 12
+    },
+    "facts": [
+     {
+      "key": "voice",
+      "m": 7,
+      "n": 6
+     },
+     {
+      "key": "letters",
+      "n": 2
+     },
+     {
+      "key": "stars",
+      "n": 8
+     }
+    ],
     "photos": [
      {
       "date": "2026-07-12",
@@ -4129,6 +4302,7 @@
       "w": 40
      }
     ],
+    "phrase": "今日はレッスンの日だったよ😊",
     "sentences": [
      {
       "date": "2026-08-25",
@@ -4186,6 +4360,12 @@
       "message_id": 3201,
       "text": "%%%も折りたたみ傘を忘れないでね☂️"
      }
+    ],
+    "styles": [
+     "sentence",
+     "title_page",
+     "year_map",
+     "twelve_months"
     ],
     "weekly": [
      5,
@@ -5127,7 +5307,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "notes_mode": {
@@ -5152,6 +5332,16 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 185,
+     "photos": 5
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 185
+     }
+    ],
     "photos": [
      {
       "date": "2026-10-16",
@@ -5209,6 +5399,7 @@
       "w": null
      }
     ],
+    "phrase": "今日はレッスンの日だったよ😊",
     "sentences": [
      {
       "date": "2026-01-16",
@@ -5266,6 +5457,10 @@
       "message_id": 3010,
       "text": "%%%に届けたい歌がまだまだあるよ🎶"
      }
+    ],
+    "styles": [
+     "sentence",
+     "year_map"
     ],
     "weekly": [
      4,
@@ -5779,7 +5974,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "phrase_fallback": {
@@ -5804,6 +5999,16 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 41,
+     "photos": 4
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 41
+     }
+    ],
     "photos": [
      {
       "date": "2026-05-09",
@@ -5850,6 +6055,7 @@
       "w": null
      }
     ],
+    "phrase": "今日もおつかれさまでした🌙",
     "sentences": [
      {
       "date": null,
@@ -5858,6 +6064,10 @@
       "message_id": null,
       "text": "今日もおつかれさまでした🌙"
      }
+    ],
+    "styles": [
+     "sentence",
+     "year_map"
     ],
     "weekly": [
      2,
@@ -6138,7 +6348,7 @@
     }
    ],
    "tier": "standard",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "pronoun_notes": {
@@ -6163,6 +6373,16 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 44,
+     "photos": 5
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 44
+     }
+    ],
     "photos": [
      {
       "date": "2026-10-11",
@@ -6220,6 +6440,7 @@
       "w": 40
      }
     ],
+    "phrase": null,
     "sentences": [
      {
       "date": "2026-03-15",
@@ -6277,6 +6498,10 @@
       "message_id": 24,
       "text": "旅行の写真をきみに見せたい"
      }
+    ],
+    "styles": [
+     "sentence",
+     "year_map"
     ],
     "weekly": [
      2,
@@ -6636,7 +6861,7 @@
     }
    ],
    "tier": "standard",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "shift_resubscribed": {
@@ -6661,6 +6886,25 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 1215,
+     "photos": 8
+    },
+    "facts": [
+     {
+      "key": "voice",
+      "m": 6,
+      "n": 5
+     },
+     {
+      "key": "oyasumi",
+      "n": 289
+     },
+     {
+      "key": "stars",
+      "n": 6
+     }
+    ],
     "photos": [
      {
       "date": "2026-07-12",
@@ -6751,6 +6995,7 @@
       "w": 30
      }
     ],
+    "phrase": "おやすみ🌙またあした",
     "sentences": [
      {
       "date": "2026-10-20",
@@ -6808,6 +7053,12 @@
       "message_id": 9502,
       "text": "季節がめぐるたびに、あなたと過ごした日々を思い出して胸が温かくなるの。"
      }
+    ],
+    "styles": [
+     "sentence",
+     "title_page",
+     "year_map",
+     "twelve_months"
     ],
     "weekly": [
      0,
@@ -7803,7 +8054,7 @@
     }
    ],
    "tier": "full",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "standard": {
@@ -7823,7 +8074,83 @@
     "start": "2026-01-01"
    },
    "phase": "final",
-   "poster": null,
+   "poster": {
+    "chosen": {
+     "photo": false,
+     "sentence": false
+    },
+    "counts": {
+     "messages": 60,
+     "photos": 0
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 60
+     }
+    ],
+    "photos": [],
+    "phrase": "今日はレッスンの日だったよ😊",
+    "sentences": [],
+    "styles": [
+     "year_map"
+    ],
+    "weekly": [
+     3,
+     2,
+     1,
+     1,
+     2,
+     2,
+     2,
+     1,
+     1,
+     3,
+     2,
+     2,
+     1,
+     2,
+     3,
+     1,
+     2,
+     2,
+     2,
+     2,
+     1,
+     3,
+     2,
+     2,
+     2,
+     1,
+     2,
+     1,
+     0,
+     0,
+     1,
+     0,
+     1,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     0,
+     1,
+     1,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
    "slides": [
     {
      "data": {
@@ -8181,7 +8508,7 @@
     }
    ],
    "tier": "standard",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "tier_none": {
@@ -8204,7 +8531,7 @@
    "poster": null,
    "slides": [],
    "tier": "none",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "tier_short": {
@@ -8227,7 +8554,7 @@
    "poster": null,
    "slides": [],
    "tier": "short",
-   "version": 7,
+   "version": 8,
    "year": 2026
   },
   "two_forms": {
@@ -8252,6 +8579,16 @@
      "photo": false,
      "sentence": false
     },
+    "counts": {
+     "messages": 59,
+     "photos": 5
+    },
+    "facts": [
+     {
+      "key": "messages",
+      "n": 59
+     }
+    ],
     "photos": [
      {
       "date": "2026-06-11",
@@ -8309,6 +8646,7 @@
       "w": 40
      }
     ],
+    "phrase": null,
     "sentences": [
      {
       "date": "2026-06-06",
@@ -8366,6 +8704,10 @@
       "message_id": 22,
       "text": "きみの好きな本を読み始めたよ📚"
      }
+    ],
+    "styles": [
+     "sentence",
+     "year_map"
     ],
     "weekly": [
      3,
@@ -8879,7 +9221,7 @@
     }
    ],
    "tier": "standard",
-   "version": 7,
+   "version": 8,
    "year": 2026
   }
  },

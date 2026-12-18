@@ -6,7 +6,7 @@ vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import i18n from '../../../../i18n';
 import { clientLog } from '../../../../utils/clientLog';
 import type { HerDayData, RecapPayload } from '../api';
-import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v8';
 import { DAY_NIGHT_FROM, recap } from '../../../../design/tokens/recap';
 import { SLIDE_KEYS, SLIDE_REGISTRY } from '../slideRegistry';
 import { HerDay } from './HerDay';

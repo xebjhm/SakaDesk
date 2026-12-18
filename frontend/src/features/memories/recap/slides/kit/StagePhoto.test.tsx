@@ -6,7 +6,7 @@ vi.mock('../../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../../utils/clientLog';
 import { SlideFrame } from './SlideFrame';
 import type { RecapPhoto } from '../../api';
-import { recapCase, slideOf } from '../../__fixtures__/v7';
+import { recapCase, slideOf } from '../../__fixtures__/v8';
 import { StagePhoto } from './StagePhoto';
 
 const coverPhoto = (): RecapPhoto => {

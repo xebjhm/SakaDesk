@@ -147,7 +147,7 @@ export const PICKER_TABS = ['photos', 'sentences'];
 /** How the routed picker lists answer (`--picker-answer`). */
 export const PICKER_ANSWERS = ['ok', 'empty', 'error', 'slow'];
 /** The contract fixture the picker's lists are answered from. */
-const FIXTURE = new URL('../src/features/memories/recap/__fixtures__/contract/recap_v7.json', import.meta.url);
+const FIXTURE = new URL('../src/features/memories/recap/__fixtures__/contract/recap_v8.json', import.meta.url);
 
 /** The name suffix for the emulated media: `.rm` (reduced motion), then `.fc` (forced colours). */
 function emulated(opts) {

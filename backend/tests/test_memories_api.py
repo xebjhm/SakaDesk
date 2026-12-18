@@ -56,7 +56,7 @@ def test_member_recap_happy_path(out):
     body = r.json()
     assert body["year"] == 2026
     assert body["member"]["id"] == "58"
-    assert body["version"] == 7 and body["tier"] == "full"
+    assert body["version"] == 8 and body["tier"] == "full"
     assert [s["key"] for s in body["slides"]][0] == "cover"
     assert body["poster"] is not None
 

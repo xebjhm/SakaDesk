@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { render, screen } from '@testing-library/react';
 import i18n from '../../../../i18n';
 import type { RecapPayload } from '../api';
-import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v7';
+import { recapCase, slideOf, withSlide, type RecapCaseName } from '../__fixtures__/v8';
 import { SLIDE_REGISTRY } from '../slideRegistry';
 import { FirstWords } from './FirstWords';
 

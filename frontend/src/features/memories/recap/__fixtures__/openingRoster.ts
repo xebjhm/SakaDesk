@@ -1,6 +1,6 @@
 /** A multi-member overview of any size for the gallery's opening pages. Invented names only. */
 import type { RecapOverview, RecapOverviewMember } from '../api';
-import { overviewFixture } from './v7';
+import { overviewFixture } from './v8';
 
 /** The role titles in the backend's order (`TITLE_ORDER` in `recap.py`): at most one member each. */
 const TITLE_KEYS = [

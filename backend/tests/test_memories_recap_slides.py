@@ -1450,6 +1450,14 @@ def test_sentence_phrase_mode_below_six() -> None:
 # --- poster ---------------------------------------------------------------------------------
 
 
+POSTER_BUILT = {
+    "sentence": {"mode": "sentence"},
+    "voice": None,
+    "her_day": None,
+    "year_map": {"month_from": 1, "month_to": 12, "pins": []},
+}
+
+
 def test_poster_weekly_sentences_and_photos_hero_first() -> None:
     facts = [
         fact(1, date(2026, 1, 1)),
@@ -1461,33 +1469,55 @@ def test_poster_weekly_sentences_and_photos_hero_first() -> None:
     hero = pic(1, date(2026, 5, 5), score=10)
     pool = [pic(2, date(2026, 5, 6), score=400), hero, pic(3, date(2026, 5, 6))]
     inp = inputs(facts, yt=YearText(sentences=[THE_LINE, alt]), photos=pool)
-    out = rs.poster_block(inp, rs.the_sentence(inp, rs.Reserved()), hero, THE_LINE.date)
+    out = rs.poster_block(
+        inp,
+        rs.the_sentence(inp, rs.Reserved()),
+        hero,
+        THE_LINE.date,
+        built=POSTER_BUILT,
+        months={5: hero},
+    )
     assert out is not None
     assert out["sentences"] == [sent_json(THE_LINE), sent_json(alt)]
     assert out["photos"] == [pic_json(hero), pic_json(pool[0])]  # one per date
     assert len(out["weekly"]) == 53
     assert out["weekly"][0] == 2 and out["weekly"][1] == 1 and out["weekly"][52] == 1
     assert sum(out["weekly"]) == len(facts)
+    assert out["styles"] == ["sentence", "year_map"]
 
 
-def test_poster_phrase_first_and_none_without_sentence_or_photo() -> None:
+def test_poster_phrase_first_and_the_styles_without_sentence_or_photo() -> None:
     weak = replace(THE_LINE, score=5.5)
     hero = pic(1, date(2026, 5, 5))
     inp = inputs(
         yt=YearText(sentences=[weak], top_phrase=PHRASE, phrase_ranking=[PHRASE]),
         photos=[hero],
     )
-    out = rs.poster_block(inp, rs.the_sentence(inp, rs.Reserved()), hero, None)
+    out = rs.poster_block(
+        inp,
+        rs.the_sentence(inp, rs.Reserved()),
+        hero,
+        None,
+        built=POSTER_BUILT,
+        months={5: hero},
+    )
     assert out is not None
     assert [s["text"] for s in out["sentences"]] == [PHRASE.text, weak.text]
-    assert rs.poster_block(inputs(photos=[hero]), None, hero, None) is None
-    no_photo = inputs(yt=YearText(sentences=[THE_LINE]))
-    assert (
-        rs.poster_block(
-            no_photo, rs.the_sentence(no_photo, rs.Reserved()), None, THE_LINE.date
-        )
-        is None
+    no_pick = rs.poster_block(
+        inputs(photos=[hero]), None, hero, None, built=POSTER_BUILT, months={}
     )
+    assert no_pick is not None and no_pick["styles"] == ["year_map"]
+    no_photo = inputs(yt=YearText(sentences=[THE_LINE]))
+    pick = rs.the_sentence(no_photo, rs.Reserved())
+    shown = rs.poster_block(
+        no_photo,
+        pick,
+        None,
+        THE_LINE.date,
+        built={**POSTER_BUILT, "sentence": None},
+        months={},
+    )
+    assert shown is not None and shown["photos"] == [] and shown["sentences"] == []
 
 
 # --- build_slides: composition and one line, one place -----------------------------------

@@ -29,7 +29,7 @@ import { color } from '../../../../design/tokens/color';
 import { recap as recapTokens } from '../../../../design/tokens/recap';
 import { flatPicture, pictureFor } from '../gallery';
 import { fitLetter, type LetterFit } from '../slides/kit/fitLetter';
-import { recapCase, slideOf, withSlide } from './v7';
+import { recapCase, slideOf, withSlide } from './v8';
 
 /** A copy of `recap` with top-level fields (outside the slides) replaced. */
 export function withRecap(recap: RecapPayload, patch: Partial<Omit<RecapPayload, 'slides'>>): RecapPayload {

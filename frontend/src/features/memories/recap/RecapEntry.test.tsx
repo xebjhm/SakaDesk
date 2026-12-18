@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import i18n from '../../../i18n';
 import { RecapEntry } from './RecapEntry';
-import { overviewFixture, recapCase } from './__fixtures__/v7';
+import { overviewFixture, recapCase } from './__fixtures__/v8';
 import type { RecapOverview, RecapOverviewMember, RecapPayload } from './api';
 import type { PollResult } from '../../../utils/pollJson';
 import { motion } from '../../../design/tokens';
@@ -344,7 +344,7 @@ describe('RecapEntry', () => {
     });
 
     it('returns to the member list after the last slide, with no poster, and logs the end', async () => {
-        serve();
+        serve({ recap: { ...recapCase('standard'), poster: null } });
         render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
         await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
         expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
@@ -489,7 +489,7 @@ describe('RecapEntry', () => {
             expect(await screen.findByRole('heading', { name: '一年のポスター' })).toHaveFocus();
             expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]);
             unmount();
-            serve();
+            serve({ recap: { ...recapCase('standard'), poster: null } });
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
             expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start');
             expect(screen.queryByRole('button', { name: 'poster' })).toBeNull();

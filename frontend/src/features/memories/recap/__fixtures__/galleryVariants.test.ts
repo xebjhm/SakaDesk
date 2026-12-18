@@ -13,7 +13,7 @@ import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
-import { RECAP_CASES, recapCase, slideOf } from './v7';
+import { RECAP_CASES, recapCase, slideOf } from './v8';
 import { POSTER, estimateMeasure } from '../poster/fitPoster';
 import { posterFits, posterNickname, shownLayout } from '../poster/posterFits';
 

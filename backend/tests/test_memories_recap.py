@@ -1,4 +1,4 @@
-"""Year recap: tiers, titles, overview, years, cache and the v7 composition.
+"""Year recap: tiers, titles, overview, years, cache and the v8 composition.
 
 ``backend/services/memories/recap.py`` (window, tiers, phase, cache, overview,
 years) and ``recap_inputs.py`` (the archive half of the composition). Every
@@ -407,7 +407,7 @@ def test_titles_properties_on_random_rosters():
         _check_titles(metrics, list(metrics))
 
 
-# --- composition (payload v7) ---------------------------------------------------
+# --- composition (payload v8) ---------------------------------------------------
 
 PAYLOAD_KEYS = {
     "year",
@@ -437,10 +437,10 @@ FULL_SLIDES = [
 
 
 @pytest.mark.asyncio
-async def test_full_member_payload_v7(full):
+async def test_full_member_payload_v8(full):
     p = await build(full, "空野ひかり", PARTIAL)
     assert set(p) == PAYLOAD_KEYS
-    assert p["version"] == recap.PAYLOAD_VERSION == 7
+    assert p["version"] == recap.PAYLOAD_VERSION == 8
     assert not hasattr(recap, "RECAP_VERSION")
     assert (p["year"], p["phase"], p["tier"]) == (2026, "partial", "full")
     assert p["faces"] == "unavailable"
@@ -464,7 +464,32 @@ async def test_full_member_payload_v7(full):
     keys = [s["key"] for s in p["slides"]]
     assert keys == [k for k in recap_slides.SLIDE_KEYS if k in keys]
     assert keys == FULL_SLIDES
-    assert set(p["poster"]) == {"sentences", "photos", "weekly", "chosen"}
+    assert set(p["poster"]) == {
+        "sentences",
+        "photos",
+        "weekly",
+        "chosen",
+        "facts",
+        "phrase",
+        "styles",
+        "counts",
+    }
+    assert p["poster"]["styles"] == [
+        "sentence",
+        "title_page",
+        "year_map",
+        "twelve_months",
+    ]
+    assert 2 <= len(p["poster"]["facts"]) <= 3
+    assert p["poster"]["facts"][-1]["key"] in {
+        "messages",
+        "photos",
+        "stars",
+        "letters",
+        "oyasumi",
+        "voice",
+    }
+    assert p["poster"]["counts"]["messages"] == p["period"]["messages"]
     s = slides_of(p)
     assert s["first_words"]["text"] == NEW_YEAR and s["first_words"]["new_year"]
     assert s["sentence"]["mode"] == "sentence"
@@ -787,14 +812,37 @@ async def test_both_versions_are_part_of_the_cache_key(full, monkeypatch, name):
 
 
 @pytest.mark.asyncio
-async def test_letters_and_transcriptions_do_not_touch_the_cache(full):
+async def test_letters_change_the_cache_key_and_transcriptions_do_not(full):
     await build(full, "空野ひかり", PARTIAL)
     room = full / "messages" / HIKARI[0] / HIKARI[1]
-    (room / "letters.json").write_text('{"letters": []}', encoding="utf-8")
     (room / "transcriptions.json").write_text("{}", encoding="utf-8")
     with capture_logs() as logs:
         await build(full, "空野ひかり", PARTIAL)
     assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
+    (room / "letters.json").write_text('{"letters": []}', encoding="utf-8")
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+LETTERS = [
+    {"id": 1, "text": "いつもありがとう", "created_at": "2026-03-14T03:00:00Z"},
+    {"id": 2, "text": "おつかれさまでした", "created_at": "2026-11-02T03:00:00Z"},
+    {"id": 3, "text": "あけましておめでとう", "created_at": "2025-12-31T14:59:00Z"},
+]
+
+
+@pytest.mark.asyncio
+async def test_the_letters_fact_counts_the_fans_letters_in_the_period(svc):
+    rows = full_rows()
+    write_room(svc, HIKARI, rows, letters=LETTERS)
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    p = await build(svc, "空野ひかり", PARTIAL)
+    facts = {f["key"]: f for f in p["poster"]["facts"]}
+    keys = [f["key"] for f in p["poster"]["facts"]]
+    # letters comes before stars, photos and messages; 2025-12-31 14:59 UTC is 2025-12-31 23:59 JST
+    assert "letters" in keys and facts["letters"]["n"] == 2
 
 
 @pytest.mark.asyncio
@@ -1262,7 +1310,7 @@ def test_letter_sentence_constant_is_a_sentence_of_letter():
 
 CONTRACT = (
     Path(__file__).resolve().parents[2]
-    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v7.json"
+    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v8.json"
 )
 PHRASE = "今日もおつかれさまでした🌙"
 
@@ -1535,7 +1583,9 @@ CONTRACT_VARIANTS = {
     "hero:portrait",
     "cover:photo_null",
     "cover:final_open",
-    "poster:null_with_slides",
+    "poster:year_map_only",
+    "poster:every_style",
+    "poster:facts_with_letters",
     "tier:short",
     "tier:none",
 }
@@ -1549,8 +1599,18 @@ def contract_variants(recaps: dict) -> set[str]:
         if not rec["slides"] and rec["tier"] in ("short", "none"):
             out.add("tier:" + rec["tier"])
         sl = slides_of(rec)
-        if sl and rec["poster"] is None:
-            out.add("poster:null_with_slides")
+        po = rec["poster"]
+        if sl and po is not None and po["styles"] == ["year_map"]:
+            out.add("poster:year_map_only")
+        if po is not None and po["styles"] == [
+            "sentence",
+            "title_page",
+            "year_map",
+            "twelve_months",
+        ]:
+            out.add("poster:every_style")
+        if po is not None and any(f["key"] == "letters" for f in po["facts"]):
+            out.add("poster:facts_with_letters")
         if sl and rec["phase"] == "final" and not rec["period"]["ended"]:
             out.add("cover:final_open")
         if "cover" in sl and sl["cover"]["photo"] is None:
@@ -1602,7 +1662,7 @@ def contract_variants(recaps: dict) -> set[str]:
 
 @pytest.mark.asyncio
 async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
-    """Real v7 payloads for the frontend's next wave (``recap_v7.json``).
+    """Real v8 payloads for the frontend's next wave (``recap_v8.json``).
 
     The JSON is committed. When the payload changes, this test rewrites it and
     fails once so the change is reviewed before commit.
@@ -1622,7 +1682,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         return d
 
     full_svc = service("full")
-    write_room(full_svc, HIKARI, full_rows())
+    write_room(full_svc, HIKARI, full_rows(), letters=LETTERS)
     write_images(full_svc, HIKARI, IMAGE_SIZES)
     write_subs(full_svc, {"34": "2024-07-24"})
     write_room(
@@ -1738,7 +1798,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         CONTRACT.parent.mkdir(parents=True, exist_ok=True)
         CONTRACT.write_text(text, encoding="utf-8")
         pytest.fail(
-            "recap v7 contract fixture regenerated: review the diff and commit it"
+            "recap v8 contract fixture regenerated: review the diff and commit it"
         )
 
 

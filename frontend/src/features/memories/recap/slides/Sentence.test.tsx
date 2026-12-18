@@ -9,7 +9,7 @@ import { clientLog } from '../../../../utils/clientLog';
 import i18n from '../../../../i18n';
 import { SENTENCE_SCRIM, sentenceColumnScrim } from '../../../../design/tokens/recap';
 import type { RecapFaceBox, RecapPayload, SentenceData } from '../api';
-import { RECAP_CASES, type RecapCaseName, recapCase, slideOf, withSlide } from '../__fixtures__/v7';
+import { RECAP_CASES, type RecapCaseName, recapCase, slideOf, withSlide } from '../__fixtures__/v8';
 import { GALLERY_VARIANTS, galleryNickname } from '../__fixtures__/galleryVariants';
 import { DEFAULT_SLIDE_MS, SLIDE_REGISTRY, slideDurationMs, slideIsDark } from '../slideRegistry';
 import { sentenceBlock, sentenceMeta } from '../recapCopy';
