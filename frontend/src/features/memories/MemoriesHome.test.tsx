@@ -133,12 +133,27 @@ describe('MemoriesHome (hub board)', () => {
         expect(card.tagName).toBe('DIV');
         expect(card).toHaveTextContent('Memory gacha');
         expect(card).toHaveTextContent('Coming soon');
+        expect(within(card).getAllByText('Coming soon')).toHaveLength(1);
+        const label = screen.getByTestId('memories-hub-card-gacha-label');
+        expect(card.contains(label)).toBe(true);
+        expect(label).toHaveTextContent('Coming soon');
+        expect(label.tagName).toBe('SPAN');
+        expect(label).not.toHaveAttribute('tabindex');
+        expect(label.closest('button')).toBeNull();
         expect(card.textContent).not.toMatch(/\d/);
         expect(card).not.toHaveTextContent('See you tomorrow');
         expect(card.querySelector('button, a, [tabindex]')).toBeNull();
         expect(screen.queryByRole('button', { name: /Memory gacha/ })).toBeNull();
         await userEvent.click(card);
         expect(go).not.toHaveBeenCalled();
+    });
+
+    it('a live card has no corner label', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.queryByTestId('memories-hub-card-album-label')).toBeNull();
+        expect(screen.getAllByTestId(/^memories-hub-card-.*-label$/)).toHaveLength(1);
     });
 
     it('Tab never stops on the parked card', async () => {
@@ -242,7 +257,7 @@ describe('MemoriesHome (hub board)', () => {
     });
 
     describe('the recap season', () => {
-        const ids = () => Array.from(screen.getByTestId('memories-hub-board').querySelectorAll('[data-testid^="memories-hub-card-"], [data-testid="memories-recap-card"]'))
+        const ids = () => Array.from(screen.getByTestId('memories-hub-board').querySelectorAll('[data-testid^="memories-hub-card-"]:not([data-testid$="-label"]), [data-testid="memories-recap-card"]'))
             .map((el) => el.getAttribute('data-testid'));
 
         it('puts the recap card first, a full row wide', async () => {
