@@ -57,6 +57,8 @@ export function posterPageUrl(opts: ShootOptions): string;
 export function posterPageName(opts: ShootOptions): string;
 export function footTopProblem(top: number): string | null;
 export function rowsBottomProblem(bottom: number): string | null;
+export const POSTER_W: number;
+export function textInsideProblem(box: { left: number; top: number; right: number; bottom: number } | null): string | null;
 export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;
 export function entryUrl(opts: ShootOptions): string;

@@ -383,6 +383,24 @@ describe('PosterPage', () => {
             fireEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
             await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
         });
+
+        it('an unconfirmed write may have been stored: Watch again reloads the payload', async () => {
+            const onWatchAgain = vi.fn();
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json({ detail: 'x' }, { status: 500 })),
+            );
+            renderPage({ onWatchAgain });
+            await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await tick(MEMORIES_TIMEOUT_MS);
+            await screen.findByRole('alert');
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            await waitFor(() => expect(onWatchAgain).toHaveBeenCalledTimes(1));
+            expect(onWatchAgain).toHaveBeenCalledWith(true);
+        });
     });
 
     describe('under React StrictMode (the dev server mounts, unmounts and mounts again)', () => {
@@ -617,7 +635,7 @@ describe('PosterPage', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(savePng).toHaveBeenCalled());
         expect(renderToCanvas).toHaveBeenCalledWith(screen.getByTestId('poster-export').firstElementChild, { width: 1080, requireImages: true });
-        expect(savePng).toHaveBeenCalledWith(expect.any(Blob), 'SakaDesk 2026 空野 ひかり.png');
+        expect(savePng).toHaveBeenCalledWith(expect.any(Blob), 'SakaDesk 2026 空野 ひかり.png', undefined, expect.any(AbortSignal));
         // The variant saved, as booleans.
         await waitFor(() => expect(phases('save')).toEqual([
             ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: false, nickname_shown: true, member_id: '58' }],
@@ -1102,6 +1120,58 @@ describe('PosterPage (R4 fix round)', () => {
             expect(screen.getByRole('button', { name: SENTENCE })).not.toHaveAttribute('aria-disabled');
             expect(phases('close')).toEqual([]);
         });
+
+        it('a stored press the payload never showed is reloaded, also after a later press failed', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            let puts = 0;
+            let gets = 0;
+            server.use(
+                // The first write is stored; the second is refused.
+                http.put('/api/memories/:service/recap/:year/choice', () => {
+                    puts += 1;
+                    return puts === 1 ? new HttpResponse(null, { status: 204 }) : HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 });
+                }),
+                // The payload cannot be fetched after the stored write.
+                http.get('/api/memories/:service/recap/:year', () => { gets += 1; return HttpResponse.json({ detail: 'x' }, { status: 500 }); }),
+            );
+            const onWatchAgain = vi.fn();
+            const onRecap = vi.fn();
+            renderPage({ onWatchAgain, onRecap });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(gets).toBe(1));
+            await tick(50);
+            expect(onRecap).not.toHaveBeenCalled();
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+            expect(puts).toBe(2);
+            // The store holds the first press; the payload on screen does not.
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            await waitFor(() => expect(onWatchAgain).toHaveBeenCalledTimes(1));
+            expect(onWatchAgain).toHaveBeenCalledWith(true);
+        });
+
+        it('once the payload carries the press, Watch again replays without a reload', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+            const recap = recapCase('full_final');
+            const pressed = recap.poster!.sentences[1] as RecapSentence;
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(withChosenSentence(recap, pressed))),
+            );
+            const onWatchAgain = vi.fn();
+            const onRecap = vi.fn();
+            renderPage({ recap, onWatchAgain, onRecap });
+            await user.click(screen.getByRole('button', { name: SENTENCE }));
+            await tick(CHOICE_DEBOUNCE_MS);
+            await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
+            await waitFor(() => expect(onWatchAgain).toHaveBeenCalledTimes(1));
+            expect(onWatchAgain).toHaveBeenCalledWith(false);
+        });
     });
 
     describe('failure breadcrumbs', () => {
@@ -1123,11 +1193,11 @@ describe('PosterPage (R4 fix round)', () => {
             expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'store_unavailable', member_id: '58' }]]);
         });
 
-        it('a photo that cannot be read at Save refuses the save: the render line, a code, no PNG', async () => {
+        it('a photo that cannot be read at Save refuses the save: the photo line, a code, no PNG', async () => {
             vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
             renderPage();
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした');
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません。別の写真を選んでください');
             expect(phases('save_failed')).toEqual([
                 ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', blur: false, nickname_shown: true, member_id: '58' }],
             ]);
@@ -1141,11 +1211,24 @@ describe('PosterPage (R4 fix round)', () => {
             (slide.data as { photo: RecapPhoto }).photo = { ...(slide.data as { photo: RecapPhoto }).photo, media_url: '' };
             renderPage({ recap });
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした');
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません。別の写真を選んでください');
             expect(phases('save_failed')).toEqual([
                 ['recap_poster', expect.objectContaining({ phase: 'save_failed', reason: 'photo_unreadable' })],
             ]);
             expect(renderToCanvas).not.toHaveBeenCalled();
+        });
+
+        it('the photo line goes when another photo is shown; a failed render still says "try again"', async () => {
+            vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            renderPage();
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真のファイルが見つからないか、読み込めません');
+            await userEvent.click(screen.getByRole('button', { name: '別の写真' }));
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+            vi.mocked(renderToCanvas).mockRejectedValueOnce(new Error('render'));
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした。もう一度お試しください');
         });
 
         it('a broken photo on screen is logged once per photo, with a code', () => {
@@ -1237,6 +1320,79 @@ describe('PosterPage (R4 fix round)', () => {
         });
     });
 
+    describe('a save still running when the page ends', () => {
+        const drawn = () => ({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null });
+
+        it('Back during the render: nothing is handed over, and the save is logged cancelled before close', async () => {
+            let finish!: (v: Awaited<ReturnType<typeof renderToCanvas>>) => void;
+            vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+            const onBack = vi.fn();
+            renderPage({ onBack });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(renderToCanvas).toHaveBeenCalled());
+            await userEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+            expect(onBack).toHaveBeenCalledTimes(1);
+            await act(async () => { finish(drawn()); });
+            expect(canvasToPng).not.toHaveBeenCalled();
+            expect(savePng).not.toHaveBeenCalled();
+            expect(phases('save')).toEqual([
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', blur: false, nickname_shown: true, member_id: '58' }],
+            ]);
+            expect(phases('save_failed')).toEqual([]);
+            const order = posterLogs().map(([, f]) => (f as { phase: string }).phase);
+            expect(order.indexOf('save')).toBeLessThan(order.indexOf('close'));
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+        });
+
+        it('Esc during the upload: the upload is aborted, and nothing is said or logged as a failure', async () => {
+            let signal: AbortSignal | undefined;
+            vi.mocked(savePng).mockImplementationOnce((_blob, _name, _fetch, s) => {
+                signal = s;
+                return new Promise<{ outcome: 'handed_off' }>((_resolve, reject) => {
+                    s?.addEventListener('abort', () => reject(new SaveError('export_cancelled')));
+                });
+            });
+            const onBack = vi.fn();
+            renderPage({ onBack });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(savePng).toHaveBeenCalled());
+            expect(signal?.aborted).toBe(false);
+            await userEvent.keyboard('{Escape}');
+            expect(onBack).toHaveBeenCalledTimes(1);
+            expect(signal?.aborted).toBe(true);
+            await act(async () => {});
+            expect(phases('save')).toEqual([
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', blur: false, nickname_shown: true, member_id: '58' }],
+            ]);
+            expect(phases('save_failed')).toEqual([]);
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+        });
+
+        it('unmount during the render (the app\'s navigation): nothing is handed over afterwards', async () => {
+            let finish!: (v: Awaited<ReturnType<typeof renderToCanvas>>) => void;
+            vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+            const view = renderPage();
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(renderToCanvas).toHaveBeenCalled());
+            view.unmount();
+            // The unmount's microtask ends the visit: the save is cancelled, then `close`.
+            await act(async () => {});
+            await act(async () => { finish(drawn()); });
+            expect(savePng).not.toHaveBeenCalled();
+            expect(phases('save').map(([, f]) => (f as { outcome?: string }).outcome)).toEqual(['cancelled']);
+            expect(phases('close')).toHaveLength(1);
+        });
+
+        it('a save that ends on its own is not touched by leaving afterwards', async () => {
+            const onBack = vi.fn();
+            renderPage({ onBack });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(phases('save')).toHaveLength(1));
+            await userEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
+            expect(phases('save').map(([, f]) => (f as { outcome?: string }).outcome)).toEqual(['handed_off']);
+        });
+    });
+
     describe('Reset', () => {
         it('shows the app\'s pick at once, and its button does not come back once the payload answers', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1300,6 +1456,132 @@ describe('PosterPage (R4 fix round)', () => {
             expect(screen.queryByRole('button', { name: RESET })).toBeNull();
             expect(document.activeElement).not.toBe(document.body);
             expect(screen.getByRole('button', { name: SENTENCE })).toHaveFocus();
+        });
+
+        it('focus moves to the first action of the row when "Use paper" removes itself, never to the body', async () => {
+            const recap = recapCase('full_final');
+            const fill = { x: 0, y: 0, w: 1, h: 1 };
+            recap.poster!.photos = recap.poster!.photos.map((p) => ({ ...p, w: 40, h: 30, face: fill }));
+            renderPage({ recap });
+            await userEvent.click(screen.getByRole('button', { name: '全面' }));
+            screen.getByRole('button', { name: '余白レイアウトにする' }).focus();
+            await userEvent.keyboard('{Enter}');
+            expect(screen.queryByRole('button', { name: '余白レイアウトにする' })).toBeNull();
+            expect(screen.getByRole('button', { name: '余白', pressed: true })).toBeInTheDocument();
+            expect(document.activeElement).not.toBe(document.body);
+            expect(screen.getByRole('button', { name: SENTENCE })).toHaveFocus();
+        });
+
+        describe('in phrase mode Save waits for her phrase\'s count', () => {
+            const HELD = '選択を保存しています…';
+            const save = () => screen.getByRole('button', { name: '画像を保存' });
+            /** A recap in phrase mode whose stored choice is a sentence: Reset puts her phrase back. */
+            function chosenInPhraseMode() {
+                const phrase = recapCase('phrase_fallback');
+                const other = recapCase('full_final').poster!.sentences[1] as RecapSentence;
+                const data = slideOf(phrase, 'sentence');
+                return { phrase, chosen: withChosenSentence(phrase, other), count: data.mode === 'phrase' ? data.phrase_count : 0 };
+            }
+            const words = (r: RecapPayload) => r.poster!.sentences[0].text.replace(/\s/g, '');
+
+            it('held from Reset until the payload is back, then released with the count drawn', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+                const { phrase, chosen, count } = chosenInPhraseMode();
+                const del = deferred();
+                const back = deferred();
+                let gets = 0;
+                server.use(
+                    http.delete('/api/memories/:service/recap/:year/choice', async () => { await del.promise; return new HttpResponse(null, { status: 204 }); }),
+                    http.get('/api/memories/:service/recap/:year', async () => { gets += 1; await back.promise; return HttpResponse.json(phrase); }),
+                );
+                const onRecap = vi.fn();
+                renderPage({ recap: chosen, onRecap });
+                expect(save()).not.toHaveAttribute('aria-disabled');
+                await user.click(screen.getByRole('button', { name: RESET }));
+                // Her phrase is on the poster and its count is not known: no count line, and Save is held at once.
+                expect(preview().queryByTestId('poster-date')).toBeNull();
+                expect(save()).toHaveAttribute('aria-disabled', 'true');
+                expect(save()).toHaveAccessibleDescription(HELD);
+                expect(screen.getByTestId('poster-save-held')).toHaveTextContent(HELD);
+                await user.click(save());
+                expect(renderToCanvas).not.toHaveBeenCalled();
+                // Stored, the payload not back yet: still held.
+                await tick(CHOICE_DEBOUNCE_MS);
+                del.release();
+                await waitFor(() => expect(gets).toBe(1));
+                expect(save()).toHaveAttribute('aria-disabled', 'true');
+                back.release();
+                await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+                expect(count).toBeGreaterThan(0);
+                // The payload is the page's again: the count is drawn, and Save is live.
+                await waitFor(() => expect(preview().getByTestId('poster-date')).toHaveTextContent(`${count}回書かれたことば`));
+                await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled'));
+                expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
+            });
+
+            it('released when the refetch fails: the page and the image both show her phrase without a count', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+                const { phrase, chosen } = chosenInPhraseMode();
+                server.use(
+                    http.delete('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                    http.get('/api/memories/:service/recap/:year', () => HttpResponse.json({ detail: 'x' }, { status: 500 })),
+                );
+                const onRecap = vi.fn();
+                renderPage({ recap: chosen, onRecap });
+                await user.click(screen.getByRole('button', { name: RESET }));
+                expect(save()).toHaveAttribute('aria-disabled', 'true');
+                await tick(CHOICE_DEBOUNCE_MS);
+                await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled'));
+                expect(onRecap).not.toHaveBeenCalled();
+                // The choice is stored; no line says the payload could not be read again (left out on purpose).
+                expect(screen.queryByRole('alert')).toBeNull();
+                // What the page shows is what Save draws: her phrase, no count, in the preview and in the export copy.
+                expect(preview().getByTestId('poster-text').textContent?.replace(/\s/g, '')).toBe(words(phrase));
+                expect(preview().queryByTestId('poster-date')).toBeNull();
+                const exported = within(screen.getByTestId('poster-export'));
+                expect(exported.getByTestId('poster-text').textContent?.replace(/\s/g, '')).toBe(words(phrase));
+                expect(exported.queryByTestId('poster-date')).toBeNull();
+            });
+
+            it('a failed write releases Save on the sentence that is still stored, with its line', async () => {
+                vi.useFakeTimers({ shouldAdvanceTime: true });
+                const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+                const { chosen } = chosenInPhraseMode();
+                server.use(http.delete('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+                renderPage({ recap: chosen });
+                const stored = preview().getByTestId('poster-text').textContent;
+                await user.click(screen.getByRole('button', { name: RESET }));
+                expect(save()).toHaveAttribute('aria-disabled', 'true');
+                await tick(CHOICE_DEBOUNCE_MS);
+                expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+                expect(preview().getByTestId('poster-text').textContent).toBe(stored);
+                expect(preview().getByTestId('poster-date')).toBeInTheDocument();
+                expect(save()).not.toHaveAttribute('aria-disabled');
+            });
+
+            it('a press that leaves her phrase on the poster keeps Save held', async () => {
+                const { phrase, chosen } = chosenInPhraseMode();
+                server.use(
+                    http.delete('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})),
+                    http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})),
+                );
+                renderPage({ recap: chosen });
+                await userEvent.click(screen.getByRole('button', { name: RESET }));
+                await userEvent.click(screen.getByRole('button', { name: '別の写真' }));
+                expect(preview().getByTestId('poster-text').textContent?.replace(/\s/g, '')).toBe(words(phrase));
+                expect(save()).toHaveAttribute('aria-disabled', 'true');
+                expect(save()).toHaveAccessibleDescription(HELD);
+            });
+
+            it('sentence mode is unchanged: Reset does not hold Save', async () => {
+                server.use(http.delete('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+                renderPage({ recap: recapCase('full_chosen') });
+                await userEvent.click(screen.getByRole('button', { name: RESET }));
+                expect(save()).not.toHaveAttribute('aria-disabled');
+                expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
+            });
         });
     });
 

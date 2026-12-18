@@ -452,7 +452,7 @@ export async function saveBlob(
     return { outcome: 'handed_off' };
 }
 
-/** {@link saveBlob} for a PNG. */
-export function savePng(blob: Blob, filename: string, fetchImpl?: typeof fetch): Promise<{ outcome: SaveOutcome }> {
-    return saveBlob(blob, 'png', filename, fetchImpl);
+/** {@link saveBlob} for a PNG; `signal` cancels it as there. */
+export function savePng(blob: Blob, filename: string, fetchImpl?: typeof fetch, signal?: AbortSignal): Promise<{ outcome: SaveOutcome }> {
+    return saveBlob(blob, 'png', filename, fetchImpl, signal);
 }

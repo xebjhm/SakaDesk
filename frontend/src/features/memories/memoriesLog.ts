@@ -365,9 +365,9 @@ export const RECAP_POSTER_REASONS = [
 ] as const;
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
 /**
- * `recap_poster` outcomes: Save's (`handed_off`), how a photo wait ended (`settled`, `gave_up`,
- * `cancelled`) and how the refetched payload decided a timed-out write (`stored`, `not_stored`,
- * `unknown`).
+ * `recap_poster` outcomes: Save's (`handed_off`; `cancelled` when the page ended while it ran), how
+ * a photo wait ended (`settled`, `gave_up`, `cancelled`) and how the refetched payload decided a
+ * timed-out write (`stored`, `not_stored`, `unknown`).
  */
 export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown'] as const;
 export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
@@ -387,7 +387,8 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * (`reason` `photo` or `sentence`); `font_fallback` one `fallback` code per event
  * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
  * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
- * was asked to open) with the variant saved as booleans (`blur`, `nickname_shown`); `save_failed` a
+ * was asked to open; `cancelled`: the page ended while the save ran, so nothing was handed over)
+ * with the variant saved as booleans (`blur`, `nickname_shown`); `save_failed` a
  * `reason` (`render_failed`, `encode_failed`, `write_failed`, or `photo_unreadable`: her photo could
  * not be decoded or read, or none was drawn, so nothing was saved), the same booleans and, for a
  * refused handoff, `error_code` (`export_rejected`, `export_too_large`, `export_timeout`,

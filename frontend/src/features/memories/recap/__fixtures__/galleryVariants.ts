@@ -895,11 +895,27 @@ export interface PosterVariant {
     weekly: number[];
 }
 
-/** The poster's invented texts: short (with a two-digit number), the default, long, and her phrase. */
+/**
+ * The longest text the poster is ever given: `POSTER_TEXT_MAX` (120) characters with a key of
+ * `POSTER_SIG_MAX` (64) letters (`backend/services/memories/recap_text.py`). Invented: five
+ * phrases of 13, 13, 13, 13 and 12 letters, each filled to 24 characters with one mark, which the
+ * key drops (`heart.sig_key`). No nickname placeholder: its length is the same for every fan.
+ */
+const LONGEST_PHRASES = ['ことしもたくさんわらったね', 'あめのひもはれのひもそばに', 'てがみをよんでげんきがでた', 'らいねんもおなじばしょでね', 'ゆっくりあるいていこうね'] as const;
+const LONGEST_MARKS = ['\u{1F338}', '\u{2728}', '\u{1F340}', '\u{1F319}', '\u{1F31F}'] as const;
+const POSTER_LONGEST = LONGEST_PHRASES
+    .map((phrase, i) => phrase + LONGEST_MARKS[i].repeat(24 - Array.from(phrase).length))
+    .join('');
+
+/**
+ * The poster's invented texts: short (with a two-digit number), the default, long, the longest the
+ * poster takes, and her phrase.
+ */
 const POSTER_TEXTS = {
     short: 'あした24日、%%%に会えるね',
     default: '%%%がいてくれたから、今日もがんばれたよ',
     long: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ、ほんとうにありがとう',
+    longest: POSTER_LONGEST,
     phrase: 'おやすみなさい',
     /** Packs into two rows of 20 and 21 em at 17 px: wider than the 396 px box holds at 20 px (18.86 em). */
     rows17: 'ねえ%%%、きょうはほんとうにありがとう、あしたもいっしょにわらおうね、またあおうね',
@@ -941,7 +957,7 @@ const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w
 /**
  * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
  * is (left, right, centre, filling the picture, none, too wide for a side: rows, long rows at 17 and
- * 15 px), the text's length, her phrase, a photo of
+ * 15 px), the text's length (short, long, and the longest the poster takes), her phrase, a photo of
  * unknown size, the blurred share version and the hidden nickname. A fresh copy on every call.
  */
 export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
@@ -957,6 +973,8 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'rows-17': () => posterVariant(posterPhoto(13, 1000, 1250, { x: 0.2, y: 0.3, w: 0.6, h: 0.2 }), { text: POSTER_TEXTS.rows17 }),
     'rows-15': () => posterVariant(posterPhoto(14, 1000, 1250, { x: 0.2, y: 0.36, w: 0.6, h: 0.2 }), { text: POSTER_TEXTS.rows15 }),
     'text-long': () => posterVariant(faceLeft(6), { text: POSTER_TEXTS.long }),
+    // The longest text the poster takes (120 characters): it must stay whole in both layouts.
+    'text-longest': () => posterVariant(faceLeft(15), { text: POSTER_TEXTS.longest }),
     'text-short': () => posterVariant(faceLeft(7), { text: POSTER_TEXTS.short }),
     phrase: () => posterVariant(faceLeft(8), { text: POSTER_TEXTS.phrase, date: null, phraseCount: 128 }),
     'no-size': () => posterVariant(posterPhoto(9, null, null, null)),

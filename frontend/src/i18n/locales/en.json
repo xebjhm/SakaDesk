@@ -1604,6 +1604,7 @@
       "blurUnavailable": "This photo cannot be blurred. Turn blur off or choose another photo",
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
+      "saveFailedPhoto": "This photo's file is missing or cannot be read. Choose another photo",
       "choiceFailed": "Your choice could not be saved. Try again",
       "choiceUnconfirmed": "Could not confirm your choice was saved. Try again",
       "heldSaving": "Saving the image…",
