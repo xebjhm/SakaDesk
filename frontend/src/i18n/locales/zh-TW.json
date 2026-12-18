@@ -1534,7 +1534,7 @@
       "blurUnavailable": "這張照片無法模糊，請關閉模糊或換一張",
       "saveFailedRender": "圖片沒能做出來，請再試一次",
       "saveFailedWrite": "圖片沒能存下來，請再試一次",
-      "saveFailedPhoto": "找不到或讀不了這張照片的檔案，請換一張照片",
+      "saveFailedPhoto": "這張照片現在用不了，換一張試試看",
       "choiceFailed": "沒能記住這個選擇，請再試一次",
       "choiceUnconfirmed": "沒能確認這個選擇有沒有記住，請再試一次",
       "heldSaving": "正在儲存圖片…",
