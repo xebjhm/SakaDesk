@@ -15,6 +15,10 @@ describe('hub card registry', () => {
         expect(HUB_CARDS.map((c) => c.id)).toEqual(['album', 'memoir', 'favorites', 'recap', 'radio', 'gacha', 'calendar']);
     });
 
+    it('parks the gacha card and no other', () => {
+        expect(HUB_CARDS.filter((c) => c.parked).map((c) => c.id)).toEqual(['gacha']);
+    });
+
     it('routes the page cards and leaves the recap to its action', () => {
         expect(byId.album).toMatchObject({ route: { page: 'album' }, countKey: 'album' });
         expect(byId.memoir).toMatchObject({ route: { page: 'memoir' }, countKey: 'members' });

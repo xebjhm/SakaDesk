@@ -36,7 +36,7 @@ interface HubEntryCardProps {
     onOpen: () => void;
 }
 
-/** One routed entry card of the hub (album, memoir, favorites, radio, gacha, calendar). */
+/** One routed entry card of the hub (album, memoir, favorites, radio, calendar). */
 export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }) => {
     const { t } = useTranslation();
     let sub: string | null = null;
@@ -46,6 +46,22 @@ export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }
             <button type="button" data-testid={`memories-hub-card-${card.id}`} onClick={onOpen} className={HUB_CARD_BUTTON}>
                 <HubCardFace icon={card.icon} title={t(card.titleKey)} sub={sub} />
             </button>
+        </Card>
+    );
+};
+
+/**
+ * A parked entry card (`HubCardDef.parked`): the same still face with "Coming soon" under the
+ * title. Not a button and not focusable, so neither a click nor Tab reaches a page that is not
+ * offered yet. Not dimmed: the line says why it does not open.
+ */
+export const HubParkedCard: React.FC<{ card: HubCardDef }> = ({ card }) => {
+    const { t } = useTranslation();
+    return (
+        <Card className="h-full p-0">
+            <div data-testid={`memories-hub-card-${card.id}`} data-parked="true" className={HUB_CARD_STILL}>
+                <HubCardFace icon={card.icon} title={t(card.titleKey)} sub={t('memories.home.comingSoon')} />
+            </div>
         </Card>
     );
 };

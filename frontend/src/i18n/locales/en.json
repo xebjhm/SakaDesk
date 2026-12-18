@@ -903,6 +903,7 @@
       "countDays": "{{count, number}} day",
       "countDays_other": "{{count, number}} days",
       "gachaTomorrow": "See you tomorrow",
+      "comingSoon": "Coming soon",
       "gathering": "Gathering your memories… New cards will appear as they're ready.",
       "firstVerySlow": "The first time, building the memories index takes a little while. The cards below already open."
     },

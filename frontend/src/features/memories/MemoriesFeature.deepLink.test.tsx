@@ -62,6 +62,15 @@ describe('MemoriesFeature deep link', () => {
         expect(clientLog).toHaveBeenCalledWith('memories_page', { target: 'memoir' });
     });
 
+    it('opens the hub for a link to the parked gacha page, clears the link and logs the skip', () => {
+        link('hinatazaka46', { page: 'gacha' });
+        render(<MemoriesFeature service="hinatazaka46" />);
+        expect(screen.getByTestId('memories-home')).toBeInTheDocument();
+        expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('memories_skip', expect.objectContaining({ target: 'gacha', reason: 'page_parked' }));
+        expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page')).toEqual([]);
+    });
+
     it('moves an open Memories to the linked page and logs the page change', () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
         expect(screen.getByTestId('memories-page-album')).toBeInTheDocument();

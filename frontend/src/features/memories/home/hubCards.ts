@@ -17,6 +17,11 @@ interface HubCardBase {
     icon: LucideIcon;
     /** The card title (`memories.home.*`). */
     titleKey: string;
+    /**
+     * The card is shown but does not open yet (`HubParkedCard`: its title and "Coming soon", not
+     * a button). Its route opens the hub (`openRoute` in `MemoriesFeature.tsx`).
+     */
+    parked?: true;
 }
 
 /** A card shows a count only with its line: both fields or neither. */
@@ -42,7 +47,7 @@ export type HubCardDef = HubCardBase & HubCardCount & (
 
 /**
  * The hub's entry cards, in board order. The recap card is drawn by `RecapHubCard` (its shelf
- * states); the others by `HubEntryCard`.
+ * states), a parked card by `HubParkedCard`, the others by `HubEntryCard`.
  */
 export const HUB_CARDS: readonly HubCardDef[] = [
     { id: 'album', icon: ImageIcon, titleKey: 'memories.home.album', route: { page: 'album' }, countKey: 'album', countLabelKey: 'memories.home.countAlbum' },
@@ -51,7 +56,7 @@ export const HUB_CARDS: readonly HubCardDef[] = [
     { id: 'recap', icon: Sparkles, titleKey: 'memories.home.recapCard', action: 'recap' },
     { id: 'radio', icon: Radio, titleKey: 'memories.home.radio', route: { page: 'radio' }, countKey: 'voices', countLabelKey: 'memories.home.countVoices' },
     {
-        id: 'gacha', icon: Gift, titleKey: 'memories.home.gacha', route: { page: 'gacha' },
+        id: 'gacha', icon: Gift, titleKey: 'memories.home.gacha', route: { page: 'gacha' }, parked: true,
         countKey: 'gacha_left', countLabelKey: 'memories.home.countGacha', zeroLabelKey: 'memories.home.gachaTomorrow',
     },
     { id: 'calendar', icon: CalendarDays, titleKey: 'memories.home.calendar', route: { page: 'calendar' }, countKey: 'days', countLabelKey: 'memories.home.countDays' },

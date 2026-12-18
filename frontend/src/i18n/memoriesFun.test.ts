@@ -12,6 +12,7 @@ export const MEMORIES_FUN_KEYS: string[] = [
     // F7: the hub cards and the gacha card's spent line (F13 replaced the memoir's 24h pill with a chip)
     'memories.home.radio', 'memories.home.gacha', 'memories.home.calendar',
     'memories.home.countVoices', 'memories.home.countGacha', 'memories.home.countDays', 'memories.home.gachaTomorrow',
+    'memories.home.comingSoon',
     // F9: the voice radio
     'memories.radio.title', 'memories.radio.all', 'memories.radio.station', 'memories.radio.stationAll',
     'memories.radio.onAir', 'memories.radio.offAir', 'memories.radio.programsLabel',
@@ -126,6 +127,7 @@ describe('memories fun strings', () => {
             'memories.home.countGacha': '今日はあと {{count, number}} 回',
             'memories.home.countDays': '{{count, number}} 日分',
             'memories.home.gachaTomorrow': 'また明日',
+            'memories.home.comingSoon': '近日公開',
             'memories.thenNow.title': '初見と今',
             'memories.thenNow.elapsedYears': '{{count}}年',
             'memories.thenNow.elapsedDays': '{{count}}日',
