@@ -161,6 +161,9 @@ ALLOWED_FIELDS = frozenset(
         "grid",
         "first_tile_ms",
         "visible",
+        # recap_poster `save` / `save_failed`: the variant saved, as booleans
+        "blur",
+        "nickname_shown",
     }
 )
 WARNING_EVENTS = frozenset(

@@ -1128,15 +1128,40 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "blur_failed",
         "photo_wait",
         "picker_failed",
+        "photo_error",
+        "choice_decided",
+        "choice_unapplied",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert "paper" in codes["recap_poster.reason"]
+    assert "photo_unreadable" in codes["recap_poster.reason"]
     assert codes["recap_poster.outcome"] == [
         "handed_off",
         "settled",
         "gave_up",
         "cancelled",
+        "stored",
+        "not_stored",
+        "unknown",
     ]
+
+
+def test_recap_poster_save_carries_the_variant_as_booleans():
+    """``save`` names what was saved (blur, nickname shown) as booleans only."""
+    r = client.post(
+        "/api/client-log",
+        json={
+            "event": "recap_poster",
+            "fields": {
+                "phase": "save",
+                "outcome": "handed_off",
+                "blur": True,
+                "nickname_shown": False,
+                "member_id": "58",
+            },
+        },
+    )
+    assert r.status_code == 204
 
 
 def test_recap_poster_rejects_file_names():

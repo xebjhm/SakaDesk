@@ -345,7 +345,7 @@ export function logRecapPlay(
 
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
-    'photo_wait', 'picker_failed',
+    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -354,37 +354,51 @@ export type RecapPosterSurface = (typeof RECAP_POSTER_SURFACES)[number];
 /**
  * `recap_poster` reasons: a layout's placement (`vertical_right`, `vertical_left`, `horizontal`,
  * `covers_face`, or `paper`), what a swap or a pick changed (`sentence`, `photo`), and why a save
- * failed (`render_failed`, `encode_failed`, `write_failed`).
+ * failed (`render_failed`, `encode_failed`, `write_failed`, `photo_unreadable`).
  */
 export const RECAP_POSTER_REASONS = [
     'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
+    'photo_unreadable',
 ] as const;
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
-/** `recap_poster` outcomes: Save's (`handed_off`) and how a photo wait ended (`settled`, `gave_up`, `cancelled`). */
-export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled'] as const;
+/**
+ * `recap_poster` outcomes: Save's (`handed_off`), how a photo wait ended (`settled`, `gave_up`,
+ * `cancelled`) and how the refetched payload decided a timed-out write (`stored`, `not_stored`,
+ * `unknown`).
+ */
+export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown'] as const;
 export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
  * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface`
- * ({@link RECAP_POSTER_SURFACES}); `close` the fan left (Back, Esc, Watch again); `layout` the
+ * ({@link RECAP_POSTER_SURFACES}); `close` the page ended (Back, Esc, Watch again, or unmount by
+ * the app's navigation or a year change; once per visit); `layout` the
  * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; `swap`
  * (Another sentence / photo) and `pick` a `reason` (`sentence`, `photo`); `reset` back to the app's
- * pick; `choice_failed` the stored choice could not be written (`error_code`: the server's reason
- * code, the HTTP status, `timeout` (the refetched payload then decides) or `network`; also from
- * the write sent on unmount); `font_fallback` one `fallback` code per event
+ * pick; `choice_failed` a write of the stored choice failed (`error_code`: the server's reason
+ * code, the HTTP status, `timeout` (the refetched payload then decides) or `network`): every
+ * failed write of the fan's latest press logs it, the one sent on unmount and one still in flight
+ * at unmount included; a write superseded by a newer press does not; `choice_decided` how the
+ * refetched payload decided a timed-out write (`outcome` `stored`, `not_stored`, or `unknown` when
+ * it could not be fetched); `choice_unapplied` a stored part the rebuilt payload does not carry
+ * (`reason` `photo` or `sentence`); `font_fallback` one `fallback` code per event
  * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
  * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
- * was asked to open); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`)
- * and, for a refused handoff, `error_code` (`export_rejected`, `export_too_large`,
- * `export_timeout`, `export_network`), or `no_node` when the export copy was not mounted;
- * `blur_failed` the photo could not be frosted (once per photo; Save is held); `photo_wait` a
+ * was asked to open) with the variant saved as booleans (`blur`, `nickname_shown`); `save_failed` a
+ * `reason` (`render_failed`, `encode_failed`, `write_failed`, or `photo_unreadable`: her photo could
+ * not be decoded or read, or none was drawn, so nothing was saved), the same booleans and, for a
+ * refused handoff, `error_code` (`export_rejected`, `export_too_large`, `export_timeout`,
+ * `export_network`), or `no_node` when the export copy was not mounted;
+ * `blur_failed` the photo could not be frosted (once per photo; Save is held); `photo_error` the
+ * poster's photo could not be loaded on screen (once per photo; `error_code` `load_failed`);
+ * `photo_wait` a
  * picked photo's wait for its face ended (exactly one line per wait): `outcome` `settled` (shown
  * with its analysis), `gave_up` (shown as it is: out of retries, or a refetch failed) or
- * `cancelled` (a newer press or pick, Reset, a failed write or unmount ended it), `count` the
+ * `cancelled` (a newer photo swap or pick, Reset, a failed write or unmount ended it), `count` the
  * retries it used; `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which
  * (`photo`, `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or
  * `network`), `count` the filter's length for a sentence page (never the filter itself). Every
- * line may carry `member_id`. Ids, codes and counts only: never a
+ * line may carry `member_id`. Ids, codes, counts and booleans only: never a
  * text, a name, a nickname or a file name.
  */
 export function logRecapPoster(
@@ -392,6 +406,7 @@ export function logRecapPoster(
     extra: {
         count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: RecapPosterOutcome; fallback?: string;
         member_id?: string; surface?: RecapPosterSurface; error_code?: string; size?: number;
+        blur?: boolean; nickname_shown?: boolean;
     } = {},
 ): void {
     clientLog('recap_poster', { phase, ...extra });
