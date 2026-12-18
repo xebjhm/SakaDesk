@@ -18,6 +18,7 @@ export default {
             // The recap stage's four letter-spacing steps (design px layer; tokens/recap.ts).
             letterSpacing: {
                 'stage-eyebrow': 'var(--ds-recap-tracking-eyebrow)',
+                'memories-eyebrow': 'var(--ds-mem-tracking-eyebrow)',
                 'stage-meta': 'var(--ds-recap-tracking-meta)',
                 'stage-tight': 'var(--ds-recap-tracking-tight)',
                 'stage-vertical': 'var(--ds-recap-tracking-vertical)',
@@ -72,6 +73,7 @@ export default {
                 // alpha) centred on the zoom; TimelineRail sets --ds-rail-lens-y.
                 // Memories keepsake surfaces (tokens/memories.ts): the cork board and the special-card foil.
                 'memories-cork': 'var(--ds-mem-cork)',
+                'memories-wash': 'var(--ds-mem-wash)',
                 'memories-foil': 'var(--ds-mem-foil)',
                 // The ruled lines of a 特別な日 postcard's back (20 px, the text-small line height).
                 'memories-ruled': 'var(--ds-mem-ruled)',
@@ -360,6 +362,14 @@ export default {
                 title: ['var(--ds-font-title-size)', { lineHeight: 'var(--ds-font-title-leading)' }],
                 heading: ['var(--ds-font-heading-size)', { lineHeight: 'var(--ds-font-heading-leading)' }],
                 display: ['var(--ds-font-display-size)', { lineHeight: 'var(--ds-font-display-leading)' }],
+                // Memories paper pages (tokens/memories.ts `type`): fixed px, the interface zoom scales them.
+                'memories-page-title': ['var(--ds-mem-font-page-title-size)', { lineHeight: 'var(--ds-mem-font-page-title-leading)' }],
+                'memories-home-title': ['var(--ds-mem-font-home-title-size)', { lineHeight: 'var(--ds-mem-font-home-title-leading)' }],
+                'memories-figure-xl': ['var(--ds-mem-font-figure-xl-size)', { lineHeight: 'var(--ds-mem-font-figure-xl-leading)' }],
+                'memories-figure-lg': ['var(--ds-mem-font-figure-lg-size)', { lineHeight: 'var(--ds-mem-font-figure-lg-leading)' }],
+                'memories-figure-md': ['var(--ds-mem-font-figure-md-size)', { lineHeight: 'var(--ds-mem-font-figure-md-leading)' }],
+                'memories-figure-sm': ['var(--ds-mem-font-figure-sm-size)', { lineHeight: 'var(--ds-mem-font-figure-sm-leading)' }],
+                'memories-eyebrow': ['var(--ds-mem-font-eyebrow-size)', { lineHeight: 'var(--ds-mem-font-eyebrow-leading)' }],
                 reading: ['var(--ds-font-reading-size)', { lineHeight: 'var(--ds-font-reading-leading)' }],
                 // Blog feed tile caption (e4e4118 sizes; size only, the line height is inherited).
                 'tile-date': 'var(--ds-blog-font-tile-date)',

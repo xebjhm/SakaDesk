@@ -20,6 +20,7 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
+import { PaperPreview } from '../features/memories/shared/PaperPreview';
 import { OpeningShot, PosterGalleryPage, PosterPageShot, PosterStyleGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
 import { PersonalGallery } from '../features/memories/recap/personal/PersonalGallery';
 import { galleryEntryStage, galleryOpeningQuery, galleryPersonalQuery, galleryPosterPageCase, galleryPosterQuery, galleryPosterStyleQuery, galleryQuery } from '../features/memories/recap/gallery';
@@ -539,6 +540,10 @@ export const DesignPage: React.FC = () => {
 
                 <Section title={t('designPage.postcards')}>
                     <PostcardPreview />
+                </Section>
+
+                <Section title={t('designPage.memoriesPaper')}>
+                    <PaperPreview />
                 </Section>
 
                 <RecapStageSection />

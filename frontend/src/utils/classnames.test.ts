@@ -212,4 +212,9 @@ describe('cn with v2 token utilities', () => {
     expect(cn('border-2', 'border-accent')).toBe('border-2 border-accent')
     expect(cn('ring-2', 'ring-accent')).toBe('ring-2 ring-accent')
   })
+
+  it('keeps a token colour beside a Memories paper size', () => {
+    expect(cn('text-accent-strong', 'text-memories-figure-lg')).toBe('text-accent-strong text-memories-figure-lg')
+    expect(cn('text-memories-page-title', 'text-primary')).toBe('text-memories-page-title text-primary')
+  })
 })

@@ -1,0 +1,50 @@
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import i18n from '../../../i18n';
+import { PageHeader } from './PageHeader';
+
+beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
+
+describe('PageHeader', () => {
+    it('is the page’s one h1 (focusable for route changes) under the group eyebrow, which is not a heading', () => {
+        render(<PageHeader service="hinatazaka46" title="相簿" onBack={vi.fn()} />);
+        const h1 = screen.getByRole('heading', { level: 1, name: '相簿' });
+        expect(h1).toHaveAttribute('tabindex', '-1');
+        expect(h1).toHaveClass('font-display', 'text-memories-page-title');
+        expect(screen.getAllByRole('heading')).toHaveLength(1);
+        const eyebrow = screen.getByTestId('memories-eyebrow');
+        expect(eyebrow.tagName).toBe('P');
+        expect(eyebrow).toHaveTextContent('日向坂46 ・ MEMORIES');
+        expect(eyebrow).toHaveClass('tracking-memories-eyebrow', 'text-accent-strong');
+    });
+
+    it('has a round Back button that calls onBack, and none when onBack is left out', async () => {
+        const onBack = vi.fn();
+        const { rerender } = render(<PageHeader service="hinatazaka46" title="相簿" onBack={onBack} />);
+        const back = screen.getByRole('button', { name: '返回' });
+        expect(back).toHaveClass('rounded-full');
+        await userEvent.click(back);
+        expect(onBack).toHaveBeenCalledOnce();
+        rerender(<PageHeader service="hinatazaka46" title="回憶" />);
+        expect(screen.queryByRole('button', { name: '返回' })).toBeNull();
+    });
+
+    it('puts the subtitle beside the title, the right slot at the end and children under the title row', () => {
+        render(
+            <PageHeader service="hinatazaka46" title="月曆" subtitle="打開任何一天" right={<button type="button">全員</button>}>
+                <p data-testid="extra">line</p>
+            </PageHeader>,
+        );
+        expect(screen.getByText('打開任何一天')).toHaveClass('text-secondary');
+        expect(screen.getByRole('button', { name: '全員' })).toBeInTheDocument();
+        expect(screen.getByTestId('extra')).toBeInTheDocument();
+    });
+
+    it('the night tone draws on the radio night with its ink', () => {
+        render(<PageHeader service="hinatazaka46" title="語音電台" tone="night" onBack={vi.fn()} />);
+        expect(screen.getByTestId('memories-page-header')).toHaveClass('bg-memories-night', 'text-memories-night-ink');
+        expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-memories-night-ink');
+        expect(screen.getByTestId('memories-eyebrow')).toHaveClass('text-memories-night-ink');
+    });
+});

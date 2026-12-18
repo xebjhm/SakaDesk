@@ -1216,6 +1216,63 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `text-caption text-muted` (both metadata) and her words, still or voice. 🎲 is a secondary
   `IconButton`. A thin day is an `EmptyState` with no number. No animation.
 
+#### Memories paper
+
+The Memories pages sit on warm paper with the group's wash at the upper right (the home redesign
+the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` in
+`design/primitives/`) and are previewed on `?view=design` under "Memories paper".
+
+- **Ground**: `PaperGround` is `bg-memories-paper` plus an `aria-hidden` layer
+  (`[data-memories-wash]`, `bg-memories-wash`, `--ds-mem-wash`) under the content. The wash is the
+  group's step-100 tint (`--ds-recap-tint`) at the upper right, written with the group variables
+  (`memoriesGroupVars`), so it follows the group scope. The radio's night tone
+  (`tone="night"`: `bg-memories-night`, `text-memories-night-ink`) has no wash.
+- **Header**: `PageHeader` is about 96 px tall: a round hairline Back (`IconButton` secondary,
+  circle, left out on the home), the letter-spaced eyebrow "{group} ・ MEMORIES"
+  (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
+  `p`, not a heading), the serif title (`font-display text-memories-page-title`) which is the
+  page's only `h1` and carries `tabIndex={-1}` so a route change can focus it, a quiet subtitle
+  beside it, a right slot and children under the title row. The eyebrow stays at the left edge,
+  where the wash is transparent.
+- **Type** (fixed px; the interface zoom scales them; `tokens/memories.ts` `type`):
+
+  | Utility | Size / leading | Use |
+  |---|---|---|
+  | `text-memories-page-title` | 40 / 1.1 | every page's `h1` |
+  | `text-memories-home-title` | 54 / 1.05 | the home's title |
+  | `text-memories-figure-xl` | 112 / 0.9 | the recap hero's year |
+  | `text-memories-figure-lg` | 84 / 0.9 | the calendar's month |
+  | `text-memories-figure-md` | 64 / 0.95 | album month headings, the countdown |
+  | `text-memories-figure-sm` | 40 / 1 | a card's count, the memoir's figures |
+  | `text-memories-eyebrow` | 12 / 1.4 | the eyebrow |
+  | `tracking-memories-eyebrow` | `--ds-mem-tracking-eyebrow`, .32em | the eyebrow's spacing |
+  | `bg-memories-wash` | `--ds-mem-wash` (group) | the wash layer |
+
+  The utilities are registered in `TW_MERGE_CLASS_GROUPS` (`font-size`, `tracking`, `bg-image`), so
+  `cn()` keeps a token colour beside a token size.
+- **`Figure`**: a key number as a serif numeral in the accent (`tone` `accent`, `night` or `ink`)
+  and the rest of the localised phrase small beside it. It reads as one phrase (an `sr-only` copy;
+  the drawn parts are `aria-hidden`). The number is matched as the language formats it and never
+  inside a longer number; when it is not in the phrase (an English month name) the phrase is drawn
+  once, in the figure face, with no split.
+- **Pieces**: `SectionHeading` (serif title, small caption, hairline rule; `h2`, or `h3` under a
+  person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
+  heading's name, a rule; `as="span"` inside the calendar's title button), `PaperTile` (white,
+  hairline, card radius, no shadow; `locked` is dashed and transparent), `PhotoCard` (paper border,
+  `shadow-memories-polaroid`, a fixed tilt from `PHOTO_TILTS` by index), `TextTabs` (serif toggle
+  buttons in a labelled group, the pressed one underlined in the accent; High Contrast marks
+  `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with an
+  accent bar, the count at the right edge of the name line; the oshi heart keeps its semantic pink).
+- **Group colour** is used only for state and identity here: the eyebrow, the `Figure` numeral, the
+  selected `TextTabs` underline and the selected rail bar. Tiles, headings and rules are neutral.
+- **Contrast** (pinned by `design/paperContrast.test.ts`): `text-primary`, `text-secondary` and
+  `text-muted` are AA on the paper. On the wash only `text-primary` / `text-secondary` carry small
+  text (`text-muted` measures about 4.1 : 1 on the full tint, so never at the upper right); small
+  accent text stays at the left edge (Hinatazaka's `accent-strong` is 4.10 : 1 on its tint);
+  accent-strong figures (large text) pass 3 : 1 on the full tint.
+- **Reflow**: at the 960 px window `lg:` is off. Grids drop to two columns, and decorative right
+  blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`.
+
 ### Recap stage
 
 The year recap 2.0 plays on a fixed **1280 × 800** landscape layer that one `transform: scale()`
@@ -1279,6 +1336,8 @@ spacing scale (at most 2 px drift). Everything else on the layer uses the tokens
 | `animate-recap-push` | — | sentence: the hero photo's slow push-in (scale 1.04 → 1), once, 8 s (the slide's length) on `var(--ds-ease-standard)`, `both`. |
 | `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
 | `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
+
+The stage's eyebrow spacing is the Memories one: `recap.tracking.eyebrow` reads `memories.tracking.eyebrow` (see "Memories paper"), and `--ds-recap-warm` starts with `var(--ds-mem-wash)` (the same upper-right group wash), then the peach corner and the paper.
 
 **Poster (R4, R6).** The year poster is a 448 × 560 design-px card (exported at 1080 px wide, 1350 tall)
 laid out by `features/memories/recap/poster/fitPoster.ts` from `recap.poster` (token data, no
@@ -1591,6 +1650,10 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   its ring as a 2 px `Highlight` outline.
 - Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never
   paints over them.
+- Memories wash (`[data-memories-wash]`, the paper pages' group wash layer): `display: none`, so
+  the system background shows. Tile borders (`border-memories-paper`, `border-memories-silhouette`)
+  are kept: borders are system colours already. `TextTabs` and the rail's selected row carry
+  `aria-pressed` / `aria-current`, which the ARIA rule above marks.
 
 ### Adding or changing a token
 

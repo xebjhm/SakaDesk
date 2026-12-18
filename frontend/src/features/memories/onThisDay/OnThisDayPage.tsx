@@ -141,6 +141,7 @@ export const OnThisDayPage: React.FC<OnThisDayPageProps> = ({ service, route, go
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
             <PageHeader
+                service={service}
                 title={t('memories.onThisDay.title')}
                 onBack={() => go(detail ? { page: 'onThisDay', monthDay } : { page: 'home' })}
                 right={right}

@@ -174,7 +174,8 @@ export const recap = {
     ) as Record<StageStep, { size: string; leading: string }>,
     /** Eyebrows, meta, large numerals, and the vertical sentence's glyph spacing (Ref §B.11). */
     tracking: {
-        eyebrow: '0.32em', meta: '0.14em', tight: '-0.02em', vertical: '0.08em',
+        // The Memories eyebrow owns the value (tokens/memories.ts `tracking`).
+        eyebrow: memories.tracking.eyebrow, meta: '0.14em', tight: '-0.02em', vertical: '0.08em',
         /** The year poster (R4): its vertical column, its horizontal row, the foot line and the mark. */
         posterColumn: '0.07em', posterRow: '0.05em', posterFoot: '0.28em', posterMark: '0.22em',
     },
@@ -285,7 +286,7 @@ export function recapGroupVars(scale: GroupTokens['scale']): Record<string, stri
         '--ds-recap-heat-2': scale[300],
         '--ds-recap-heat-3': scale[500],
         '--ds-recap-heat-4': scale[700],
-        '--ds-recap-warm': `radial-gradient(900px 600px at 100% 0%, ${tint}, transparent 60%), `
+        '--ds-recap-warm': 'var(--ds-mem-wash), '
             + `radial-gradient(700px 500px at 0% 100%, ${recap.peach}, transparent 60%), ${flat(PAPER)}`,
         '--ds-recap-you': `radial-gradient(800px 520px at 0% 0%, ${recap.blush}, transparent 60%), `
             + `radial-gradient(900px 600px at 100% 100%, ${tint}, transparent 62%), ${flat(PAPER)}`,

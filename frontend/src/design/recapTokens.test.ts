@@ -144,7 +144,7 @@ describe('recap stage group-scoped variables', () => {
 
     it('pins the group composites in full (hinatazaka)', () => {
         const v = groupTokenVars('hinatazaka');
-        expect(v['--ds-recap-warm']).toBe('radial-gradient(900px 600px at 100% 0%, var(--ds-recap-tint), transparent 60%), radial-gradient(700px 500px at 0% 100%, #fff0dc, transparent 60%), linear-gradient(#fffdf8, #fffdf8)');
+        expect(v['--ds-recap-warm']).toBe('var(--ds-mem-wash), radial-gradient(700px 500px at 0% 100%, #fff0dc, transparent 60%), linear-gradient(#fffdf8, #fffdf8)');
         expect(v['--ds-recap-you']).toBe('radial-gradient(800px 520px at 0% 0%, #ffeef4, transparent 60%), radial-gradient(900px 600px at 100% 100%, var(--ds-recap-tint), transparent 62%), linear-gradient(#fffdf8, #fffdf8)');
         expect(v['--ds-recap-night']).toBe('radial-gradient(620px 520px at 74% 46%, color-mix(in srgb, var(--ds-recap-heat-3) 60%, transparent), transparent 70%), linear-gradient(160deg, #18203c, #0b1022)');
         expect(v['--ds-recap-shadow-ask']).toBe('0 12px 26px -14px color-mix(in srgb, var(--ds-accent-strong) 45%, transparent)');
@@ -154,7 +154,9 @@ describe('recap stage group-scoped variables', () => {
         // A custom property's var() resolves where it is declared: a composite declared on :root
         // would keep the root group's colour inside a groupScopeStyle() subtree.
         const v = groupTokenVars('nogizaka');
-        expect(v['--ds-recap-warm']).toContain('var(--ds-recap-tint)');
+        // The warm ground reaches the tint through the Memories wash, declared in this same scope.
+        expect(v['--ds-recap-warm']).toContain('var(--ds-mem-wash)');
+        expect(v['--ds-mem-wash']).toContain('var(--ds-recap-tint)');
         expect(v['--ds-recap-you']).toContain('var(--ds-recap-tint)');
         // The preview's glow is step 500 (heat-3), not the accent (step 600).
         expect(v['--ds-recap-night']).toContain('var(--ds-recap-heat-3)');

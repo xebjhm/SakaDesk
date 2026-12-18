@@ -35,6 +35,12 @@ interface MemberPaneProps {
     status?: MemberPaneStatus;
     /** Retry of the member list (shown with `status` `error` / `timeout`). */
     onRetry?: () => void;
+    /**
+     * `rail`: the paper pages' rail (memoir, album): the selected row a white tile with an accent
+     * bar, the trailing count at the right edge on the name's line. `stack` (default) keeps the
+     * trailing detail under the name (N2).
+     */
+    variant?: 'stack' | 'rail';
     className?: string;
 }
 
@@ -70,6 +76,11 @@ const NAME = 'min-w-0 truncate';
 const TRAILING = 'min-w-0 truncate text-small tabular-nums text-muted';
 // Group colour only on the selected row (identity / current state).
 const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-accent-subtle';
+// Rail variant: the selected row is a white tile with an accent bar (state); the count sits at the
+// right edge of the name's line.
+const RAIL_SELECTED = 'relative bg-card font-semibold text-primary';
+const RAIL_TRAILING = 'ml-auto shrink-0 text-small tabular-nums text-secondary';
+const RAIL_BAR = 'absolute inset-y-2 left-0 w-1 rounded-pill bg-accent';
 
 /** Skeleton rows drawn while the member list loads. */
 const SKELETON_ROWS = 6;
@@ -104,8 +115,10 @@ const LoadingRows: React.FC = () => {
  * `StatusBlock` below the all row: `memories.common.membersError` (error) or the Memories
  * timeout copy (timeout), each with Retry (`onRetry`; without one the line shows no button).
  */
-export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSelect, allLabel, allTrailing, status = 'ready', onRetry, className }) => {
+export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSelect, allLabel, allTrailing, status = 'ready', onRetry, variant = 'stack', className }) => {
     const { t } = useTranslation();
+    const rail = variant === 'rail';
+    const selectedClass = rail ? RAIL_SELECTED : SELECTED;
     const width = useAvatarWidth(AVATAR_PX);
     return (
         <nav className={cn('flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain p-2', className)}>
@@ -114,15 +127,16 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                     type="button"
                     onClick={() => onSelect(null)}
                     aria-current={selectedKey === null ? 'true' : undefined}
-                    className={cn(ROW, selectedKey === null && SELECTED)}
+                    className={cn(ROW, selectedKey === null && selectedClass)}
                 >
+                    {rail && selectedKey === null && <span aria-hidden="true" data-rail-bar="" className={RAIL_BAR} />}
                     <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill bg-sunken text-secondary">
                         <Users className="h-4 w-4" />
                     </span>
-                    <span className={TEXT}>
+                    <span className={rail ? 'flex min-w-0 flex-1 items-center gap-1' : TEXT}>
                         <span data-testid="member-pane-all-label" className={NAME}>{allLabel}</span>
                         {shown(allTrailing) && (
-                            <span data-testid="member-pane-all-trailing" title={plain(allTrailing)} className={TRAILING}>{allTrailing}</span>
+                            <span data-testid="member-pane-all-trailing" title={plain(allTrailing)} className={rail ? RAIL_TRAILING : TRAILING}>{allTrailing}</span>
                         )}
                     </span>
                 </button>
@@ -160,10 +174,11 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                         type="button"
                         onClick={() => onSelect(item.key)}
                         aria-current={selected ? 'true' : undefined}
-                        className={cn(ROW, selected && SELECTED)}
+                        className={cn(ROW, selected && selectedClass)}
                     >
+                        {rail && selected && <span aria-hidden="true" data-rail-bar="" className={RAIL_BAR} />}
                         <Avatar src={resizedAvatarUrl(item.avatarUrl, width)} name={item.name} size="sm" decorative />
-                        <span className={TEXT}>
+                        <span className={rail ? 'flex min-w-0 flex-1 items-center gap-1' : TEXT}>
                             <span data-testid="member-pane-name-line" className={NAME_LINE}>
                                 <span lang="ja" title={item.name} data-testid="member-pane-name" className={NAME}>{item.name}</span>
                                 {item.oshi && (
@@ -175,7 +190,7 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                                 )}
                             </span>
                             {shown(item.trailing) && (
-                                <span data-testid="member-pane-trailing" title={plain(item.trailing)} className={TRAILING}>{item.trailing}</span>
+                                <span data-testid="member-pane-trailing" title={plain(item.trailing)} className={rail ? RAIL_TRAILING : TRAILING}>{item.trailing}</span>
                             )}
                         </span>
                     </button>

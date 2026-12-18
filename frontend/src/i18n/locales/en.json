@@ -836,7 +836,8 @@
     "recapGalleryCase_other": "{{count}} slides",
     "recapGalleryMissingCase": "This fixture case has no registered slide: {{recapCase}}",
     "recapGalleryVariant": "variant",
-    "recapGalleryMissing": "This fixture case or slide is not in the gallery: {{recapCase}} / {{slide}}"
+    "recapGalleryMissing": "This fixture case or slide is not in the gallery: {{recapCase}} / {{slide}}",
+    "memoriesPaper": "Memories paper"
   },
   "letters": {
     "openImage": "Open letter",
@@ -1281,6 +1282,12 @@
       "stack": "{{count, number}} postcards",
       "year": "The {{year}} postcard",
       "rack": "Her postcards, one for each year"
+    },
+    "paper": {
+      "eyebrow": "{{group}} · MEMORIES",
+      "dot": "·",
+      "railProgress": "{{earned, number}} / {{total, number}}",
+      "monthHeading": "{{monthName}} {{year}}"
     }
   },
   "recap": {
