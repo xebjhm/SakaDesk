@@ -89,6 +89,8 @@ describe('Opening', () => {
         render(<Opening overview={big} serviceId="hinatazaka46" onDone={() => {}} />);
         const stars = screen.getAllByTestId('opening-star');
         expect(stars).toHaveLength(60);
+        // No first message in this roster: no star reserves the label line (only the star and its name).
+        expect(stars[0].children).toHaveLength(2);
         const grid = screen.getByRole('list', { name: '今年の星々' });
         const cols = Number(grid.getAttribute('data-cols'));
         const rows = Number(grid.getAttribute('data-rows'));

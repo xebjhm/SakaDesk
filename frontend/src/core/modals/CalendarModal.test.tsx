@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, delay } from 'msw'
 import { server } from '../../__tests__/mocks/server'
 import { CalendarModal } from './CalendarModal'
+import { motion } from '../../design/tokens'
 import type { Message } from '../../types'
 
 // Frozen clock: the calendar opens on June 2026 in every test, so the visible month and the
@@ -185,6 +186,11 @@ describe('CalendarModal component', () => {
         })
       )
 
+      // The indicator is delayed by the reveal (no flash on fast loads). The reveal's timer and its
+      // clock are faked here and advanced explicitly, so a loaded worker cannot make it late.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+      vi.setSystemTime(new Date(YEAR, 5, 10, 12, 0, 0))
+
       render(
         <CalendarModal
           isOpen={true}
@@ -194,9 +200,11 @@ describe('CalendarModal component', () => {
         />
       )
 
-      // The indicator is delayed by the 200 ms reveal (no flash on fast loads).
-      // A cold, loaded worker can take longer than the default 1 s to render and arm the reveal.
-      await waitFor(() => expect(document.querySelector('.animate-spin')).toBeInTheDocument(), { timeout: 3000 })
+      expect(document.querySelector('.animate-spin')).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(motion.loading.reveal)
+      })
+      expect(document.querySelector('.animate-spin')).toBeInTheDocument()
     })
 
     it('should show error state on API failure', async () => {
