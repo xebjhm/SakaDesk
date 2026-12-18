@@ -889,6 +889,7 @@
       "countGacha": "今日はあと {{count, number}} 回",
       "countDays": "{{count, number}} 日分",
       "gachaTomorrow": "また明日",
+      "comingSoon": "近日公開",
       "gathering": "思い出を集めています… 新しいカードが順に表示されます。",
       "firstVerySlow": "初回は思い出の索引を作るため、少し時間がかかります。下のカードは今すぐ開けます。"
     },

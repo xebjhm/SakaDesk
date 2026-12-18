@@ -41,8 +41,6 @@ beforeEach(() => {
         // The radio page (F9) loads its member list and the first program.
         http.get('/api/memories/:service/radio/members', () => HttpResponse.json({ total_seconds: null, members: [] })),
         http.get('/api/memories/:service/radio/program', () => HttpResponse.json({ program: 'oyasumi', programs: [], years: [], tracks: [] })),
-        // The gacha page (F10) loads its state.
-        http.get('/api/memories/:service/gacha', () => HttpResponse.json({ available: false, pulls_left: 3, max_pulls: 3, today: [], history: [] })),
         // The calendar album (F11) loads its months, the month and the member filter; the day page its day.
         http.get('/api/memories/:service/calendar/months', () => HttpResponse.json({ months: ['2024-09'] })),
         http.get('/api/memories/:service/calendar/:month', ({ params }) => HttpResponse.json({
@@ -124,7 +122,6 @@ describe('Memories feature', () => {
             { route: { page: 'memoir', tab: 'binder' }, testId: 'memories-page-memoir', title: 'Member memories' },
             { route: { page: 'favorites' }, testId: 'memories-page-favorites', title: 'Favorites' },
             { route: { page: 'radio' }, testId: 'memories-page-radio', title: 'Voice radio' },
-            { route: { page: 'gacha' }, testId: 'memories-page-gacha', title: 'Memory gacha' },
         ] as const;
 
         it.each(PAGES)('opens the $route.page page with its header and returns home', async ({ route, testId, title }) => {
@@ -143,6 +140,15 @@ describe('Memories feature', () => {
             vi.mocked(clientLog).mockClear();
             render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
             expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_page', { target: 'album' });
+        });
+
+        it('opens the hub for the parked gacha route and logs the skip, never the page', async () => {
+            vi.mocked(clientLog).mockClear();
+            render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'gacha' }} />);
+            expect(await screen.findByTestId('memories-home')).toBeInTheDocument();
+            expect(screen.queryByTestId('memories-page-gacha')).toBeNull();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_skip', expect.objectContaining({ target: 'gacha', reason: 'page_parked' }));
+            expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('memories_page', { target: 'gacha' });
         });
 
         it('stays home after switching service and back', () => {

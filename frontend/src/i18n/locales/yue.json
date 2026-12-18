@@ -889,6 +889,7 @@
       "countGacha": "今日仲有 {{count, number}} 次",
       "countDays": "{{count, number}} 日",
       "gachaTomorrow": "聽日見",
+      "comingSoon": "就快推出",
       "gathering": "收集緊回憶…新卡會陸續出現。",
       "firstVerySlow": "第一次要整回憶索引，要少少時間。下面啲卡而家已經開得。"
     },

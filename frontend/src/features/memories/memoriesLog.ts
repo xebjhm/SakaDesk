@@ -143,11 +143,12 @@ export function logMemoriesToggle(
  * (the months list named another newest month, or the page left before its band took it);
  * `prefetch_reveal_held` the top band held its skeleton past the normal reveal delay while the
  * prefetch it will take was still in flight (a warm open, up to `PREFETCH_REVEAL_MS`).
+ * `page_parked` a parked page's route was asked for and the hub opened instead (`target`: the page).
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',
     'transcript_missing', 'pull_missing', 'day24_thin', 'note_empty', 'same_time_none',
-    'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held',
+    'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held', 'page_parked',
 ] as const;
 export type MemoriesSkipReason = (typeof MEMORIES_SKIP_REASONS)[number];
 

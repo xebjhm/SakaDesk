@@ -110,12 +110,9 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         await screen.findByText('310 voices');
         expect(screen.getByRole('button', { name: /Voice radio/ })).toHaveTextContent('310 voices');
-        expect(screen.getByRole('button', { name: /Memory gacha/ })).toHaveTextContent('2 left today');
         expect(screen.getByRole('button', { name: /Calendar/ })).toHaveTextContent('845 days');
         await userEvent.click(screen.getByRole('button', { name: /Voice radio/ }));
         expect(go).toHaveBeenCalledWith({ page: 'radio' });
-        await userEvent.click(screen.getByRole('button', { name: /Memory gacha/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'gacha' });
         await userEvent.click(screen.getByRole('button', { name: /Calendar/ }));
         expect(go).toHaveBeenCalledWith({ page: 'calendar' });
     });
@@ -127,21 +124,33 @@ describe('MemoriesHome (hub board)', () => {
         expect(screen.getByRole('button', { name: /Calendar/ })).toHaveTextContent('2,048 days');
     });
 
-    it('says "see you tomorrow" on the gacha card when today\'s pulls are used, never 0', async () => {
-        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: 0 }));
-        renderHome();
-        const gacha = await screen.findByText('See you tomorrow');
-        expect(screen.getByRole('button', { name: /Memory gacha/ })).toContainElement(gacha);
-        expect(screen.getByRole('button', { name: /Memory gacha/ }).textContent).not.toMatch(/\d/);
-    });
-
-    it('shows the gacha card without a count when the store failed (null)', async () => {
-        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: null }));
+    it.each([2, 0, null])('parks the gacha card whatever is left today (%s): "Coming soon", nothing to press', async (left) => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: left }));
         renderHome();
         await screen.findByText('310 voices');
-        const gacha = screen.getByRole('button', { name: /Memory gacha/ });
-        expect(gacha.textContent).not.toMatch(/\d/);
-        expect(gacha).not.toHaveTextContent('See you tomorrow');
+        const card = screen.getByTestId('memories-hub-card-gacha');
+        expect(card).toHaveAttribute('data-parked', 'true');
+        expect(card.tagName).toBe('DIV');
+        expect(card).toHaveTextContent('Memory gacha');
+        expect(card).toHaveTextContent('Coming soon');
+        expect(card.textContent).not.toMatch(/\d/);
+        expect(card).not.toHaveTextContent('See you tomorrow');
+        expect(card.querySelector('button, a, [tabindex]')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Memory gacha/ })).toBeNull();
+        await userEvent.click(card);
+        expect(go).not.toHaveBeenCalled();
+    });
+
+    it('Tab never stops on the parked card', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        const parked = screen.getByTestId('memories-hub-card-gacha');
+        const stops = screen.getAllByRole('button').length + screen.queryAllByRole('link').length;
+        for (let i = 0; i < stops + 1; i += 1) {
+            await userEvent.tab();
+            expect(parked.contains(document.activeElement)).toBe(false);
+        }
     });
 
     it('still opens the recap from its card', async () => {

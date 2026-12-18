@@ -5,7 +5,7 @@ import { useTranslation } from '../../i18n';
 import type { MemoriesRoute } from './MemoriesFeature';
 import { fetchHub } from './api';
 import { CountdownCard } from './home/CountdownCard';
-import { HubEntryCard } from './home/HubEntryCard';
+import { HubEntryCard, HubParkedCard } from './home/HubEntryCard';
 import { HubGatheringLine } from './home/HubGatheringLine';
 import { HubSlots } from './home/HubSlots';
 import { HUB_CARDS, hubCardCounts, hubCardLine } from './home/hubCards';
@@ -34,8 +34,8 @@ interface MemoriesHomeProps {
  * cards stay usable), or its error / timeout with Retry. While the board on screen is `refreshing`
  * and still re-polled, one "still gathering" line sits under the title (`HubGatheringLine`, its
  * empty status region always mounted). A
- * zero count shows no number (the gacha card says 「また明日」 instead; a `null` `gacha_left`
- * shows no line); a `null` moment or countdown leaves its card out. The recap
+ * zero count shows no number; a parked card (the gacha) shows "Coming soon" and is not a button;
+ * a `null` moment or countdown leaves its card out. The recap
  * card keeps its own shelf states (`RecapHubCard`).
  */
 export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOpenRecap, onRetry, go }) => {
@@ -88,13 +88,13 @@ export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOp
                     )}
                 </HubSlots>
                 <div className="grid auto-rows-min grid-cols-2 gap-3 md:grid-cols-3">
-                    {HUB_CARDS.map((card) => (
-                        card.action === 'recap' ? (
-                            <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={onRetry} />
-                        ) : (
-                            <HubEntryCard key={card.id} card={card} line={hubCardLine(card, counts)} onOpen={() => go(card.route)} />
-                        )
-                    ))}
+                    {HUB_CARDS.map((card) => {
+                        if (card.action === 'recap') {
+                            return <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={onRetry} />;
+                        }
+                        if (card.parked) return <HubParkedCard key={card.id} card={card} />;
+                        return <HubEntryCard key={card.id} card={card} line={hubCardLine(card, counts)} onOpen={() => go(card.route)} />;
+                    })}
                     <CountdownCard countdown={data?.countdown ?? null} go={go} className="col-span-2" />
                 </div>
             </div>

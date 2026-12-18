@@ -889,6 +889,7 @@
       "countGacha": "今天还有 {{count, number}} 次",
       "countDays": "{{count, number}} 天",
       "gachaTomorrow": "明天见",
+      "comingSoon": "即将推出",
       "gathering": "正在收集回忆…新的卡片会陆续出现。",
       "firstVerySlow": "第一次需要建立回忆索引，会花一点时间。下方的卡片现在就能打开。"
     },
