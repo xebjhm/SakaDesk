@@ -99,7 +99,8 @@ poster choice changes the choice token; a changed contract bumps
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
 fourteen rule modules' sources. ``letters.json`` and ``transcriptions.json``
-are not read by recap 2.0 and are not part of the hash. The in-process scan
+are not read by the member recap and are not part of its hash; the personal
+poster's scan key adds a stat of each room's ``letters.json`` (``recap_personal``). The in-process scan
 caches fold the same two versions.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and

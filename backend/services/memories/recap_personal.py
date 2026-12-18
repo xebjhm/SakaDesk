@@ -56,13 +56,13 @@ from typing import Any
 import structlog
 
 from backend.services.archive_urls import parse_iso
-from backend.services.letters_local import read_local_letters
 from backend.services.memories import binder, recap
 from backend.services.memories import cards as cards_mod
 from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories.cards import Card
+from backend.services.memories.people import read_fan_letters
 from backend.services.memories.recap_slides_base import own_chars
 from backend.services.memories.selection import JST
 
@@ -410,41 +410,25 @@ def _fan_letters(
 ) -> tuple[list[tuple[str, int, date]], list[FanLetter]]:
     """The fan's letters to her: the cards' rows and the poster's lengths.
 
-    The rows are ``(room, letter_id, JST date)`` sorted by ``(created, room,
-    id)``, as :func:`people.letters_of` gives them. An ``invalid`` file gives
-    nothing for that room and the same ``memories_skip`` line. A letter whose
-    ``created_at`` is not an aware ISO-8601 time is left out
+    Both come from :func:`people.read_fan_letters`, the reader behind
+    :func:`people.letters_of`, so the cards' rows and its skip line are the
+    binder's own. Every ``created`` there is aware
     (:func:`archive_urls.parse_iso`), so every ``FanLetter.created`` is aware.
+    The letter's text is measured (``own_chars``) and dropped.
     """
-    rows: list[tuple[datetime, str, int, int]] = []
-    invalid = 0
-    for room in summary.member_dirs:
-        outcome, letters, _, _ = read_local_letters(
-            service_data_dir.parent, service_data_dir / room, service, room.split("/")
-        )
-        if outcome == "invalid":
-            invalid += 1
-        for letter in letters:
-            created = parse_iso(letter.created_at)
-            if created is not None:
-                rows.append((created, room, letter.id, own_chars(letter.text)))
-    if invalid:
-        logger.warning(
-            "memories_skip",
-            view="letters",
-            reason="invalid",
-            count=invalid,
-            member_id=member_id,
-        )
-    rows.sort()
+    rows = read_fan_letters(service, service_data_dir, summary)
     dated = [
         (room, lid, created.astimezone(JST).date()) for created, room, lid, _ in rows
     ]
-    fan = [FanLetter(member_id, created, chars) for created, _, _, chars in rows]
+    fan = [
+        FanLetter(member_id, created, own_chars(letter.text))
+        for created, _, _, letter in rows
+    ]
     return dated, fan
 
 
 def _ms(started: float) -> int:
+    """Milliseconds since ``started`` (a ``time.perf_counter`` value)."""
     return round((time.perf_counter() - started) * 1000)
 
 
@@ -499,10 +483,15 @@ async def build_personal_poster(
     cards: dict[str, list[Card]] = {}
     starts: dict[str, date | None] = {}
     letters: list[FanLetter] = []
+    skipped: Counter[str] = Counter()
     for row in overview["members"]:
         mid = row["member_id"]
         summary = by_id.get(mid)
-        if summary is None or mid in cards:
+        if summary is None:
+            skipped["unknown_member"] += 1
+            continue
+        if mid in cards:
+            skipped["repeated_member"] += 1
             continue
         members.append(Member(mid, row["name"], bool(row["oshi"])))
         dated, fan = await asyncio.to_thread(
@@ -521,6 +510,8 @@ async def build_personal_poster(
         cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
         starts[mid] = start
         letters.extend(fan)
+    for reason, count in sorted(skipped.items()):
+        logger.warning("memories_skip", view="personal", reason=reason, count=count)
     first = overview["opening"]["first_message"]
     first_ts = parse_iso(first["ts"]) if first else None
     personal_inputs = PersonalInputs(

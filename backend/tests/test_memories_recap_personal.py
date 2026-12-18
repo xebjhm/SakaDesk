@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -16,8 +17,9 @@ from backend.services import app_state
 from backend.services.memories import cards as cards_mod
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
-from backend.services.memories import recap
+from backend.services.memories import people, recap
 from backend.services.memories import recap_personal as rp
+from backend.services.memories.cards import Card, CardYear, MessageKey
 from backend.tests.test_memories_recap import (
     FINAL,
     PARTIAL,
@@ -29,7 +31,6 @@ from backend.tests.test_memories_recap import (
 )
 from backend.tests.test_memories_recap import HIKARI as HIKARI_ROOM
 from backend.tests.test_memories_recap import SHIZUKU as SHIZUKU_ROOM
-from backend.services.memories.cards import Card, CardYear, MessageKey
 
 JST = ZoneInfo("Asia/Tokyo")
 HIKARI = rp.Member("58", "空野 ひかり", False)
@@ -826,14 +827,25 @@ async def test_the_loader_caches_and_logs_counts_only(two):
 @pytest.mark.asyncio
 async def test_a_new_letter_misses_the_cache(two):
     await personal(two, FINAL)
-    write_room(
-        two,
-        HIKARI_ROOM,
-        HIKARI_ROWS,
-        letters=[
-            {"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"},
-            {"id": 8, "text": "ありがとう", "created_at": "2026-06-06T13:00:00Z"},
-        ],
+    # Only letters.json changes: no index hash moves, so the letters token must.
+    (two / "messages" / HIKARI_ROOM[0] / HIKARI_ROOM[1] / "letters.json").write_text(
+        json.dumps(
+            {
+                "letters": [
+                    {
+                        "id": 7,
+                        "text": LONG_LETTER,
+                        "created_at": "2026-05-05T13:00:00Z",
+                    },
+                    {
+                        "id": 8,
+                        "text": "ありがとう",
+                        "created_at": "2026-06-06T13:00:00Z",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
     )
     with capture_logs() as logs:
         payload = await personal(two, FINAL)
@@ -964,7 +976,7 @@ async def test_the_loader_drops_a_letter_the_reader_let_through_without_an_aware
     two, monkeypatch
 ):
     # The reader already skips these; the loader still never hands the rules a naive time.
-    real = rp.read_local_letters
+    real = people.read_local_letters
 
     def lax(*args, **kwargs):
         outcome, letters, a, b = real(*args, **kwargs)
@@ -976,6 +988,44 @@ async def test_the_loader_drops_a_letter_the_reader_let_through_without_an_aware
         ]
         return outcome, [*letters, *naive], a, b
 
-    monkeypatch.setattr(rp, "read_local_letters", lax)
+    monkeypatch.setattr(people, "read_local_letters", lax)
     payload = await personal(two, FINAL)
     assert payload["footer"]["letters"] == 1
+
+
+@pytest.mark.asyncio
+async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
+    two, monkeypatch
+):
+    def row(mid, name):
+        return {
+            "member_path": "x",
+            "member_id": mid,
+            "name": name,
+            "tier": "full",
+            "oshi": False,
+            "title_key": None,
+        }
+
+    async def fake(service, sdir, year, *, now):
+        return _overview_with(
+            [
+                row("58", "空野 ひかり"),
+                row("58", "空野 ひかり"),
+                row("58", "空野 ひかり"),
+                row("998", "雲井 つばさ"),
+                row("999", "森川 つむぎ"),
+            ]
+        )
+
+    monkeypatch.setattr(recap, "build_members_overview", fake)
+    with capture_logs() as logs:
+        await personal(two, FINAL)
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["view"], e["reason"], e["count"]) for e in skips] == [
+        ("personal", "repeated_member", 2),
+        ("personal", "unknown_member", 2),
+    ]
+    assert all(
+        set(e) <= {"event", "log_level", "view", "reason", "count"} for e in skips
+    )
