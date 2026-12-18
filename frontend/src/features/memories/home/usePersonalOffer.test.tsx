@@ -85,6 +85,20 @@ describe('usePersonalOffer', () => {
         await act(async () => { await i18n.changeLanguage('en'); });
     });
 
+    it('a service switch never shows the old group\'s offer, not even for one render', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce(ok()).mockReturnValue(new Promise(() => {}) as never);
+        const seen: { service: string; offered: boolean }[] = [];
+        const { rerender } = renderHook(({ s }) => {
+            const offer = usePersonalOffer(s, 2026, go);
+            seen.push({ service: s, offered: offer.offered });
+            return offer;
+        }, { initialProps: { s: 'hinatazaka46' } });
+        await waitFor(() => expect(seen[seen.length - 1].offered).toBe(true));
+        rerender({ s: 'sakurazaka46' });
+        expect(fetchPersonal).toHaveBeenLastCalledWith('sakurazaka46', 2026, expect.any(AbortSignal));
+        expect(seen.filter((r) => r.service === 'sakurazaka46' && r.offered)).toEqual([]);
+    });
+
     it('asks nothing without a year, and does not ask again when only go changes', async () => {
         const { rerender } = renderHook(({ y, g }) => usePersonalOffer('hinatazaka46', y, g), { initialProps: { y: null as number | null, g: go } });
         expect(fetchPersonal).not.toHaveBeenCalled();

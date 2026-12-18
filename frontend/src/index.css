@@ -236,6 +236,13 @@
     outline: 2px solid Highlight;
     outline-offset: 0;
   }
+  /* The memoir hero's binder progress: track and the part earned (two backgrounds). */
+  [data-memoir-progress] {
+    background-color: GrayText;
+  }
+  [data-memoir-progress] > * {
+    background-color: CanvasText;
+  }
   /* The voice slide's quiet call meter: track and the part played. */
   [data-voice-progress] {
     background-color: GrayText;

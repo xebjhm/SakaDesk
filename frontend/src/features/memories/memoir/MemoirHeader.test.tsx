@@ -44,6 +44,10 @@ describe('MemoirHeader', () => {
         expect(onDay24).toHaveBeenCalled();
         // the dots sit only between present items
         expect(facts.querySelectorAll('[data-fact-dot]')).toHaveLength(2);
+        // both facts that open something carry the same chevron
+        for (const name of ['她叫了你 1,707 次', '她的24小時']) {
+            expect(within(facts).getByRole('button', { name }).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+        }
     });
 
     it('formats the numbers with the locale separators', () => {
@@ -80,6 +84,11 @@ describe('MemoirHeader', () => {
         render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 50, total: 43 }} onNames={vi.fn()} />);
         const fill = screen.getByTestId('memoir-progress-fill');
         expect(fill).toHaveStyle({ width: '100%' });
+        // the value said to assistive technology never passes the maximum either
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '43');
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '43');
+        // forced colours redraw the track and the fill with system colours (they key on these marks)
+        expect(screen.getByRole('progressbar')).toHaveAttribute('data-memoir-progress');
     });
 
     it('is compact below lg: no photo and tighter padding, the full hero from lg on', () => {
@@ -101,7 +110,9 @@ describe('MemoirHeader', () => {
     it('hides each fact whose value is null and the together figure when the days are null', () => {
         render(<MemoirHeader header={{ ...headerPayload({ subscription_days: null, nickname_count: null, voice_seconds: null }), name: '空野 ひかり' }} onNames={vi.fn()} />);
         expect(screen.queryByTestId('memoir-together')).toBeNull();
-        expect(screen.getByTestId('memoir-facts')).toBeEmptyDOMElement();
+        // no facts: no empty line at all
+        expect(screen.queryByTestId('memoir-facts')).toBeNull();
+        expect(screen.getByTestId('memoir-hero').querySelectorAll('p:empty')).toHaveLength(0);
         expect(screen.queryByRole('button')).toBeNull();
     });
 

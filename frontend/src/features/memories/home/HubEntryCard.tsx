@@ -84,7 +84,8 @@ interface HubEntryCardProps {
 /**
  * One routed entry card of the hub (album, memoir, favorites, radio, calendar) on a `PaperTile`.
  * The favourites card is cork with the board's washi strip at the top right; the radio card is the
- * night with its ON AIR tag (the lamp is a non-text dot).
+ * night with its ON AIR tag (the lamp is a non-text dot); the tag is the card's mood, hidden from
+ * assistive technology, so nothing is read outside the button that names the card.
  */
 export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }) => {
     const { t } = useTranslation();
@@ -101,8 +102,8 @@ export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }
                 />
             )}
             {card.surface === 'night' && (
-                <span className="pointer-events-none absolute right-4 top-4 flex items-center gap-1 text-caption text-memories-night-ink">
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-pill bg-memories-onair" />
+                <span aria-hidden="true" className="pointer-events-none absolute right-4 top-4 flex items-center gap-1 text-caption text-memories-night-ink">
+                    <span className="h-1.5 w-1.5 rounded-pill bg-memories-onair" />
                     {t('memories.radio.onAir')}
                 </span>
             )}

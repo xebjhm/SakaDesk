@@ -11,6 +11,8 @@ interface MonthHeadingProps {
     size?: 'lg' | 'md';
     /** `span` inside another control (the calendar's title button); `h2` by default. */
     as?: 'h2' | 'span';
+    /** The heading's id, for a region named by it (`aria-labelledby`, the album's month band). */
+    id?: string;
 }
 
 /**
@@ -19,14 +21,14 @@ interface MonthHeadingProps {
  * (DESIGN_SYSTEM "Memories paper"). The heading's name is the plain month phrase; the count sits
  * beside it, outside the heading.
  */
-export const MonthHeading: React.FC<MonthHeadingProps> = ({ month, count, size = 'lg', as = 'h2' }) => {
+export const MonthHeading: React.FC<MonthHeadingProps> = ({ month, count, size = 'lg', as = 'h2', id }) => {
     const { t, i18n } = useTranslation();
     const { phrase, monthName } = monthHeadingParts(t, month, i18n.language);
     const figure = <Figure value={Number(month.slice(5))} phrase={phrase} mark={monthName} size={size} rest="title" grouping={false} />;
     if (as === 'span') return figure;
     return (
         <div className="flex items-baseline gap-3">
-            <h2 className="shrink-0">{figure}</h2>
+            <h2 id={id} className="shrink-0">{figure}</h2>
             {count ? (
                 <span data-testid="month-heading-count" className="shrink-0 text-small tabular-nums text-secondary">
                     {t('memories.home.countAlbum', { count })}

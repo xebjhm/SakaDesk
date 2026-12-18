@@ -17,12 +17,13 @@ export function pickFanMonths(months: readonly AlbumMonthSummary[], year: number
 /**
  * The home hero's photo fan (spec 3.1): the album's cached, pre-warmed months list (`kind=all`,
  * warmed after each sync by `warm_album`), read only while the hero is shown (the recap season).
- * Logged as the album's own `album` view. No read when `year` is null.
+ * Logged as the album's own `album` view with `surface` `home`. No read when `year` is null.
  */
 export function useRecapFan(service: string, year: number | null): AlbumMonthSummary[] {
     const months = useMemoriesQuery('album', (signal) => fetchAlbumMonths(service, { kind: 'all' }, signal), [service, year], {
         enabled: year !== null,
         count: (d) => d.months.length,
+        surface: 'home',
     });
     return year !== null && months.data ? pickFanMonths(months.data.months, year) : [];
 }

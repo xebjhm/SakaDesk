@@ -26,7 +26,10 @@ interface MemoriesHomeProps {
     onOpenRecap: (year: number) => void;
     onRetry: () => void;
     go: (next: MemoriesRoute) => void;
-    /** The recap season (Dec 1 to Jan 31 JST): an open recap is the hero above the board, not a card in the grid. */
+    /**
+     * The recap season (Dec 1 to Jan 31 JST) with the season's own year open: that recap is the hero
+     * above the board, not a card in the grid. An older shelf year stays a card.
+     */
     recapFirst?: boolean;
 }
 

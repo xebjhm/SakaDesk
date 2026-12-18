@@ -62,16 +62,21 @@ export const MEMORIES_VIEWS = [
 ] as const;
 export type MemoriesView = (typeof MEMORIES_VIEWS)[number];
 
+/** Who loaded a view, when not its own page: `home`, the home hero (its photo fan reads the album's months). */
+export const MEMORIES_LOAD_SURFACES = ['home'] as const;
+export type MemoriesLoadSurface = (typeof MEMORIES_LOAD_SURFACES)[number];
+
 /**
  * `memories_load`: a core view's request finished. `outcome` `ok` carries `count` (the view's
  * main list length, when it has one); `timeout` means no answer within the API timeout; `error`
- * carries `error_code` (the HTTP status) when the backend answered. An aborted request (change
- * or unmount) logs nothing.
+ * carries `error_code` (the HTTP status) when the backend answered. `surface` names another
+ * page that loaded the view (`MEMORIES_LOAD_SURFACES`). An aborted request (change or unmount)
+ * logs nothing.
  */
 export function logMemoriesLoad(
     target: MemoriesView,
     outcome: 'ok' | 'error' | 'timeout',
-    extra: { count?: number; error_code?: number } = {},
+    extra: { count?: number; error_code?: number; surface?: MemoriesLoadSurface } = {},
 ): void {
     clientLog('memories_load', { target, outcome, ...extra });
 }

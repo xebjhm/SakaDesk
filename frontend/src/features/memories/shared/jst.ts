@@ -30,6 +30,13 @@ export function jstNow(now: Date = new Date()): JstParts {
     };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Milliseconds from `now` (epoch ms) to the next 00:00 in Tokyo (a whole day at midnight itself). */
+export function msUntilNextJstDay(now: number = Date.now()): number {
+    return DAY_MS - ((now + JST_OFFSET_MS) % DAY_MS);
+}
+
 /**
  * A timestamp's Tokyo wall-clock time as `HH:MM` (leading zeros), whatever the machine's zone:
  * Memories shows JST everywhere, like its JST dates. '' for an invalid timestamp.

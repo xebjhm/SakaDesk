@@ -7,6 +7,7 @@ vi.mock('../api', async (importOriginal) => {
     const real = await importOriginal<typeof import('../api')>();
     return { ...real, fetchAlbumMonths: vi.fn() };
 });
+import { clientLog } from '../../../utils/clientLog';
 import { fetchAlbumMonths } from '../api';
 import { pickFanMonths, useRecapFan } from './useRecapFan';
 
@@ -57,6 +58,8 @@ describe('useRecapFan', () => {
         expect(new Set(picked).size).toBe(5);
         expect(picked[0]).toBe('2026-01');
         expect(picked[picked.length - 1]).toBe('2026-12');
+        // Logged as the album's view, told apart from the album page's own load by its surface.
+        expect(clientLog).toHaveBeenCalledWith('memories_load', expect.objectContaining({ target: 'album', outcome: 'ok', surface: 'home' }));
         // Deterministic: the same months give the same fan.
         const again = renderHook(() => useRecapFan('hinatazaka46', 2026));
         await waitFor(() => expect(again.result.current.map((m) => m.month)).toEqual(picked));

@@ -283,6 +283,16 @@ describe('AlbumPage', () => {
         expect(vi.mocked(fetchAlbumMonth).mock.calls.map((c) => c[1])).toEqual(['2026-10', '2022-05']);
     });
 
+    it('names each month band by its own heading (aria-labelledby), not a second label', async () => {
+        renderAlbum();
+        const recent = await screen.findByTestId('album-month-2026-10');
+        const heading = within(recent).getByRole('heading', { level: 2 });
+        expect(recent).not.toHaveAttribute('aria-label');
+        expect(heading.id).not.toBe('');
+        expect(recent).toHaveAttribute('aria-labelledby', heading.id);
+        expect(recent).toHaveAccessibleName('October 2026');
+    });
+
     it('draws the polaroid cover with her words through MemoryText, the tint and sepia', async () => {
         renderAlbum();
         const recent = await screen.findByTestId('album-month-2026-10');

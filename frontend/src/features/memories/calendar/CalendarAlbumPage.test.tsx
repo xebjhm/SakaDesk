@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
 
@@ -229,6 +229,28 @@ describe('CalendarAlbumPage', () => {
         expect(cell('2024-09-20')).toHaveAttribute('aria-current', 'date');
         expect(cell('2024-09-19')).not.toHaveAttribute('aria-current');
         expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('today 9.20');
+    });
+
+    it('draws no empty month heading while the month is still unknown', async () => {
+        vi.mocked(fetchCalendarMonths).mockReset().mockReturnValue(new Promise(() => {}));
+        render(<CalendarAlbumPage service="hinatazaka46" route={{ page: 'calendar' }} go={vi.fn()} />);
+        expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+
+    it('moves today when the window comes back after Japan\'s midnight', async () => {
+        vi.setSystemTime(new Date('2024-09-20T14:30:00Z')); // 23:30 on the 20th in Japan
+        renderPage();
+        await waitFor(() => expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument());
+        expect(cell('2024-09-20')).toHaveAttribute('aria-current', 'date');
+        vi.setSystemTime(new Date('2024-09-20T15:30:00Z')); // 00:30 on the 21st
+        act(() => {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        expect(cell('2024-09-21')).toHaveAttribute('aria-current', 'date');
+        expect(cell('2024-09-20')).not.toHaveAttribute('aria-current');
+        expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('today 9.21');
     });
 
     it('says how many days of the month kept a photo, and today’s date in this month', async () => {

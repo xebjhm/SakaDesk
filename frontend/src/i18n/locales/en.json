@@ -1324,6 +1324,7 @@
   "recap": {
     "entry": {
       "heading": "A year on the same slope",
+      "headingTogether": "A year walked together",
       "year": "{{year}}",
       "olderYear": "Previous year",
       "newerYear": "Next year",

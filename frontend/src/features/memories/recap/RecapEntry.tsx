@@ -13,6 +13,7 @@ import { PosterPage, type PosterSurface } from './poster/PosterPage';
 import { fetchPersonal, type RecapPersonal } from './personal/api';
 import { PersonalPosterPage, type PersonalSurface } from './personal/PersonalPosterPage';
 import { personalTitle, type Part } from './personal/personalCopy';
+import { yearHeadingKey } from './slopeGroups';
 import { safeMemberId } from './safeMemberId';
 import { PageHeader } from '../shared/PageHeader';
 import { PaperGround } from '../shared/PaperGround';
@@ -119,7 +120,7 @@ export const EntryPage = React.forwardRef<HTMLDivElement, {
     const { t } = useTranslation();
     return (
         <PaperGround ref={ref} data-testid="recap-entry" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader service={service} title={t('recap.entry.heading')} onBack={onBack} backLabel={backLabel} subtitle={subtitle} wrapSubtitle right={right} />
+            <PageHeader service={service} title={t(yearHeadingKey(service))} onBack={onBack} backLabel={backLabel} subtitle={subtitle} wrapSubtitle right={right} />
             <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">{children}</div>
         </PaperGround>
     );
@@ -132,11 +133,22 @@ EntryPage.displayName = 'EntryPage';
  */
 const emptyTitleKey = (past: boolean) => (past ? 'recap.entry.emptyTitlePast' : 'recap.entry.emptyTitle');
 
-/** Nothing (or too little) to look back on: a gentle card, never a "0". */
-const NotYet: React.FC<{ past: boolean }> = ({ past }) => {
+/**
+ * Nothing (or too little) to look back on: a gentle card, never a "0". With `takeFocus` (a
+ * member's load, whose card replaces the wait) the page's `h1` takes focus when focus had fallen
+ * to `<body>`, as {@link Failed} hands it to Retry (the card has no control of its own).
+ */
+const NotYet: React.FC<{ past: boolean; takeFocus?: boolean }> = ({ past, takeFocus = false }) => {
     const { t } = useTranslation();
+    const boxRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!takeFocus || document.activeElement !== document.body) return;
+        boxRef.current?.closest('[data-testid="recap-entry"]')?.querySelector<HTMLElement>('h1')?.focus();
+    // On mount only: the card that replaced the wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     return (
-        <div className="flex flex-1 items-center justify-center">
+        <div ref={boxRef} className="flex flex-1 items-center justify-center">
             <EmptyState
                 icon={<Sparkles />}
                 title={t(emptyTitleKey(past))}
@@ -466,7 +478,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             return memberPage(<Failed failure={recap.failure} onRetry={() => setMemberAttempt((n) => n + 1)} takeFocus />);
         }
         const data = recap.data;
-        if (data.slides.length === 0) return memberPage(<NotYet past={past} />);
+        if (data.slides.length === 0) return memberPage(<NotYet past={past} takeFocus />);
         if (view.kind === 'poster' && data.poster) {
             return (
                 <PosterPage

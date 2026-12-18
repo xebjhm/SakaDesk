@@ -38,6 +38,9 @@ describe('hub entry cards', () => {
         const tile = screen.getByTestId('memories-hub-card-radio').parentElement!;
         expect(tile).toHaveClass('bg-memories-night', 'text-memories-night-ink');
         expect(tile).toHaveTextContent('ON AIR');
+        // the tag is the card's mood, not a stray line outside the button: hidden from assistive technology
+        expect(screen.getByText('ON AIR').closest('[aria-hidden="true"]')).not.toBeNull();
+        expect(screen.getByRole('button')).not.toHaveAccessibleName(/ON AIR/);
         expect(tile.querySelector('[data-figure-numeral]')).toHaveClass('text-memories-night-ink');
     });
 

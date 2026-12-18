@@ -29,6 +29,20 @@ describe('Figure', () => {
         expect(figure.firstElementChild).toHaveClass('font-display', 'text-memories-figure-md');
     });
 
+    it('finds a number followed by a comma or a full stop, never one inside a longer number', async () => {
+        await act(async () => { await i18n.changeLanguage('en'); });
+        try {
+            render(<><Figure value={2026} phrase="2026, so far" size="xl" grouping={false} /><Figure value={376} phrase="Day 376." size="sm" /><Figure value={5} phrase="1.5 hours" size="sm" /><Figure value={707} phrase="1,707 times" size="sm" /></>);
+            const [year, day, half, part] = screen.getAllByTestId('figure').map((f) => f.querySelector('[data-figure-numeral]'));
+            expect(year).toHaveTextContent(/^2026$/);
+            expect(day).toHaveTextContent(/^376$/);
+            expect(half).toBeNull();
+            expect(part).toBeNull();
+        } finally {
+            await act(async () => { await i18n.changeLanguage('zh-TW'); });
+        }
+    });
+
     it('drops the grouping for a year', () => {
         render(<Figure value={2026} phrase="2026" size="xl" grouping={false} />);
         expect(screen.getByTestId('figure').querySelector('[data-figure-numeral]')).toHaveTextContent('2026');

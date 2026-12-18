@@ -1058,7 +1058,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   photo). A `null` colour falls back to the neutral `bg-sunken` segment in the ribbon and, for a
   band, to no fill: a hairline paper band (`border-memories-paper`) on the page's paper.
 - **The album** (`features/memories/album/`): month bands each open with the month's
-  `MonthHeading` (the band's `h2`: the month as a serif `Figure` and its count) and hold a polaroid
+  `MonthHeading` (the band's `h2`: the month as a serif `Figure` and its count; the band's
+  `section` is named by it through `aria-labelledby`) and hold a polaroid
   cover (`bg-memories-paper`, `shadow-memories-polaroid`, her nearby words in `font-display
   text-small` on one line, no caption without words) and a square grid; photos are aged with
   `sepiaClass` by year. A ★ photo wears the yellow `text-semantic-star` and, except under the
@@ -1080,9 +1081,11 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
 - **The calendar album** (`features/memories/calendar/`), on the Memories paper: the page header
   says 「打開任何一天」 and holds the member filter (a `Select`) at its right. Above the grid the
   month row: the month title is a button (`aria-expanded`, the shared `MonthTitleButton` with a
-  `MonthHeading` inside) within the month's `h2`, ‹ / › beside it step to the older / newer month
+  `MonthHeading` inside) within the month's `h2` (drawn only once the month is known: never an
+  empty heading), ‹ / › beside it step to the older / newer month
   (the month on screen stays, dimmed and `aria-busy`, while the next one loads), and at its right a
-  quiet line counts the days with photos this month (with today's date when today is in it). Then the date-search calendar's grid
+  quiet line counts the days with photos this month (with today's date when today is in it;
+  today follows Japan's midnight and a window that comes back, `shared/useJstToday.ts`). Then the date-search calendar's grid
   (`core/calendar/monthGrid.ts`, `MonthYearPicker`, shared with `CalendarModal`) fills the pane: a
   weekday header in the calendar tones, then 6 × 7 `rounded-md` cells in `grid-rows-6` (no page
   scroll at the smallest window). Every day of the month shows its numeral in the serif (holidays,
@@ -1180,9 +1183,11 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `home.html`): a fixed viewport on a `PaperGround`, the `PageHeader` (`titleSize="home"`, no Back)
   with the same-time line under the title, over one board that scrolls inside the pane when it is
   short, so every card stays reachable at the smallest window. In the recap season (December 1 to
-  January 31, JST) an open recap is the **hero** (`RecapHero`): a `PaperTile` with the eyebrow
+  January 31, JST) an open recap of the season's own year is the **hero** (an older shelf year
+  stays a card in the grid) (`RecapHero`): a `PaperTile` with the eyebrow
   "until January 31", the year as an `xl` `Figure`, the personal title's last row (else the
-  recap's slope line) in the semibold display serif (`text-display`), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
+  year's heading: "a year on the same slope" for a 坂 group, "a year walked together" for any
+  other, as the recap list's `h1` says) in the semibold display serif (`text-display`), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
   person), the page's one primary `Button` "Start the recap" and a quiet "My year ›" text link
   (`text-secondary`; it opens the personal poster directly, whose Back then reads the generic
   Back and returns home), and at the right
@@ -1202,7 +1207,8 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `text-primary` 11.3 : 1 and `text-secondary` 5.8 : 1 at its darkest stop, pinned in
   `paperContrast.test.ts`) with the board's `bg-memories-washi` strip; the radio card
   is `bg-memories-night` in `text-memories-night-ink` with its ON AIR tag (the `bg-memories-onair`
-  lamp is a non-text dot). A card can be parked (`parked`): a dashed `PaperTile locked` with a
+  lamp is a non-text dot; the tag is the card's mood, `aria-hidden`, so nothing is read outside
+  the card's button). A card can be parked (`parked`): a dashed `PaperTile locked` with a
   quiet title, its description and "Coming soon", not a button (the gacha, since R5). Out of the
   season the recap card stays in the grid after the favourites, its ink figure the year. The grid
   is two columns below `lg` and three from `lg`. The group colour appears only on the eyebrows,
@@ -1297,7 +1303,8 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **`Figure`**: a key number as a serif numeral in the accent (`tone` `accent`, `night` or `ink`)
   and the rest of the localised phrase small beside it. It reads as one phrase (an `sr-only` copy;
   the drawn parts are `aria-hidden`). The number is matched as the language formats it and never
-  inside a longer number. When it is not in the phrase (an English month name), the optional `mark`
+  inside a longer number (no digit beside it, and no separator joining it to one, as in "1,707"
+  or "1.5"; a comma or full stop that ends a clause, as in "2026, so far" or "Day 376.", is fine). When it is not in the phrase (an English month name), the optional `mark`
   prop (the part to draw as the figure: "November" in "November 2026") is split out the same way,
   the year small and quiet beside it, as with "11" and "月 2026"; the number wins when both are
   found. When neither is found the phrase is drawn once, in the figure face, with no split. The
@@ -1354,7 +1361,8 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
     stop);
   - On This Day (its date steps and date picker in the header's right slot);
   - the day page: the date is said once, the header's title, with the weekday, the holiday and
-    the count of messages shown as its subtitle; the day view under it draws no date line of its
+    the count of messages shown as its subtitle (in 歷年同一天 the title is the month and day
+    alone, with no subtitle, as the lanes span several years); the day view under it draws no date line of its
     own there (elsewhere it keeps it);
   - the parked gacha;
   - the recap's member list (the year chevrons in the right slot, the space of a hidden chevron
@@ -1748,6 +1756,7 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   a 2 px dashed `GrayText` ring, the faint dot (`[data-year-map-dot]`) `GrayText`; pinned days and
   the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
 - Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
 - Months strip: the current month's frame (`[data-state="current"] > [data-months-frame]`) keeps
   its ring as a 2 px `Highlight` outline.
 - Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never
