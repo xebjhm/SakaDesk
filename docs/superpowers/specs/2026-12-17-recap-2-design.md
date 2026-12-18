@@ -246,7 +246,7 @@ Total ★ in the period by type; up to six tiles: ★ photos (one per day first,
 
 - **Full-bleed** — the photo fills the poster; the sentence is placed where it does not touch her face.
 - **Paper** — the photo is inset on paper and the sentence stands in the margin; nothing can overlap. A sentence the margin cannot hold whole is not drawn in this layout (§8.2, "Whole or not drawn").
-- Footer, both layouts: "{year} ・ {group}" and, when the nickname is shown, "with {nickname}"; her name; the sentence's date; 53 bars for the weekly message count; the tagline and "SakaDesk". No statistics tiles, no emoji.
+- Footer, both layouts: "{year} ・ {group}" and, when the nickname is shown, "with {nickname}", on one line that ends in an ellipsis when it is too long (so the footer's height never grows); her name; the sentence's date; 53 bars for the weekly message count; the tagline and "SakaDesk". No statistics tiles, no emoji.
 
 ### 8.2 Text placement (full-bleed)
 

@@ -538,7 +538,8 @@ describe('gallery variants', () => {
 /** The poster variants decisions §4 names, `face-wide` (the rows below her) and the long rows at 17 and 15 px. */
 const POSTER_NAMES = [
     'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
-    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest', 'text-run', 'text-prolonged', 'text-latin',
+    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest', 'text-longest-nickname', 'text-run', 'text-prolonged',
+    'text-latin',
 ];
 /** The keys of a served photo (`RecapPhoto`, as `contract.test.ts` checks it). */
 const PHOTO_KEYS = ['message_id', 'member_path', 'media_url', 'date', 'w', 'h', 'face', 'is_her', 'favorited'];
@@ -576,6 +577,13 @@ describe('poster variants', () => {
         expect(fit.mode).toBe('horizontal');
         expect(fit.fits).toBe(true);
         expect(fit.text.y).toBeGreaterThanOrEqual(POSTER.M);
+    });
+
+    it('text-longest-nickname is text-longest with a nickname of 20 full-width characters', () => {
+        const v = POSTER_VARIANTS['text-longest-nickname']();
+        expect(v.text).toBe(POSTER_VARIANTS['text-longest']().text);
+        expect(Array.from(v.nickname)).toHaveLength(20);
+        expect(v.showNickname).toBe(true);
     });
 
     it('the three long shapes are what their names say: 120 characters ending in 52 marks, thirty ー in a row, 48 Latin letters', () => {
@@ -637,7 +645,7 @@ describe('poster variants', () => {
         }
         expect(v.weekly).toHaveLength(53);
         expect(v.weekly.every((n) => Number.isInteger(n) && n >= 0)).toBe(true);
-        expect(v.nickname).toBe(NICK);
+        expect(v.nickname).toBe(name === 'text-longest-nickname' ? NICK.repeat(10) : NICK);
         expect(v.text.length).toBeGreaterThan(0);
         // A fresh copy each time.
         expect(POSTER_VARIANTS[name]()).not.toBe(v);
