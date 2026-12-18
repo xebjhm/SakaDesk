@@ -73,6 +73,7 @@ const SENTENCE_KEYS: readonly string[] = [
  */
 const POSTER_KEYS: readonly string[] = [
     'footYear', 'withNickname', 'saidTimes', 'tagline', 'taglineTogether', 'titleEyebrow',
+    'styleLabel', 'style.sentence', 'style.titlePage', 'style.yearMap', 'style.twelveMonths',
     'fact.nickname', 'fact.voice', 'fact.oyasumi', 'fact.letters', 'fact.stars', 'fact.photos', 'fact.messages', 'mapMessages', 'mapPhotos',
     'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',

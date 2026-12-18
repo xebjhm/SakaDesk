@@ -165,6 +165,8 @@ ALLOWED_FIELDS = frozenset(
         # recap_poster `save` / `save_failed`: the variant saved, as booleans
         "soft",
         "nickname_shown",
+        # recap_poster: the member poster style shown or chosen
+        "style",
     }
 )
 WARNING_EVENTS = frozenset(

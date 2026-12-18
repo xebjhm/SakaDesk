@@ -1,6 +1,6 @@
 import { clientLog } from '../../utils/clientLog';
 import type { AlbumKind, CapsuleAnchorKind, GachaRarity, GachaReason, RadioProgram } from './types';
-import type { RecapFaces } from './recap/api';
+import type { RecapFaces, RecapPosterStyle } from './recap/api';
 import type { SentenceFallback } from './recap/slides/kit/textSide';
 
 /** The Memories router's pages (route names, camelCase). */
@@ -349,7 +349,7 @@ export function logRecapPlay(
 
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
-    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
+    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -376,7 +376,8 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
  * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface`
- * ({@link RECAP_POSTER_SURFACES}); `close` the page ended (Back, Esc, Watch again, or unmount by
+ * ({@link RECAP_POSTER_SURFACES}); `style` the fan chose another poster style (`style`, one of
+ * `RECAP_POSTER_STYLES`); `open`, `save` and `save_failed` carry the style shown; `close` the page ended (Back, Esc, Watch again, or unmount by
  * the app's navigation or a year change; once per visit); `layout` the
  * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; or a fit
  * refused: `paper_unfit` (no `size`) once each time the paper layout starts being refused because it
@@ -395,9 +396,9 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
  * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
  * was asked to open; `cancelled`: the page ended while the save ran, so nothing was handed over)
- * with the variant saved as booleans (`soft`, `nickname_shown`); `save_failed` a
+ * with the style saved and the variant as booleans (`style`, `soft`, `nickname_shown`); `save_failed` a
  * `reason` (`render_failed`, `encode_failed`, `write_failed`, or `photo_unreadable`: her photo could
- * not be decoded or read, or none was drawn, so nothing was saved), the same booleans and, for a
+ * not be decoded or read, or none was drawn, so nothing was saved), the same style and booleans and, for a
  * refused handoff, `error_code` (`export_rejected`, `export_too_large`, `export_timeout`,
  * `export_network`), or `no_node` when the export copy was not mounted;
  * `soft_failed` a photo could not be softened (once per photo; it is drawn and saved as it is); `photo_error` the
@@ -417,7 +418,7 @@ export function logRecapPoster(
     extra: {
         count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: RecapPosterOutcome; fallback?: string;
         member_id?: string; surface?: RecapPosterSurface; error_code?: string; size?: number;
-        soft?: boolean; nickname_shown?: boolean;
+        soft?: boolean; nickname_shown?: boolean; style?: RecapPosterStyle;
     } = {},
 ): void {
     clientLog('recap_poster', { phase, ...extra });

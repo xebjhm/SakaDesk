@@ -1499,6 +1499,13 @@
       "saidTimes": "說了 {{count, number}} 次",
       "tagline": "同じ坂道を歩いた一年",
       "taglineTogether": "一緒に歩いた一年",
+      "styleLabel": "樣式",
+      "style": {
+        "sentence": "一句話",
+        "titlePage": "扉頁",
+        "yearMap": "一年的地圖",
+        "twelveMonths": "十二個月"
+      },
       "titleEyebrow": "{{group}} ・ MEMORIES",
       "fact": {
         "nickname": "叫了你的名字 {{count, number}} 次",

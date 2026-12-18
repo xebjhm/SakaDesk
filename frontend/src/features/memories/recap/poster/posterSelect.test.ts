@@ -5,7 +5,7 @@ import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
 import { estimateMeasure } from './fitPoster';
 import { posterFits } from './posterFits';
 import {
-    choiceBody, counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence,
+    NO_PHOTO, NO_SENTENCE, choiceBody, counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence,
 } from './posterSelect';
 
 const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
@@ -115,5 +115,17 @@ describe('posterSelect', () => {
         });
         expect(choiceBody(null, sentence(7, 'ことば')).photo).toBeNull();
         expect(choiceBody(photo(5), null).sentence).toBeNull();
+    });
+});
+
+describe('a poster without the sentence style', () => {
+    it('selects nothing and never throws', () => {
+        const r = recapCase('full_final');
+        r.slides = r.slides.filter((x) => x.key !== 'sentence');
+        r.poster = { ...r.poster!, sentences: [], photos: [], styles: ['year_map'], chosen: { sentence: false, photo: false } };
+        expect(slideSentence(r).sentence).toEqual(NO_SENTENCE);
+        expect(slideSentence(r).photo).toEqual(NO_PHOTO);
+        expect(openingPhoto(r, fitOf)).toBe(NO_PHOTO);
+        expect(nextPhoto([], NO_PHOTO)).toBe(NO_PHOTO);
     });
 });

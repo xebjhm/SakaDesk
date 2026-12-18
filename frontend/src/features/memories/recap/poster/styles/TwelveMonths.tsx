@@ -2,8 +2,9 @@
  * The Twelve months style (posters spec §3.4): the month-best photos (the cover's film strip) in a
  * 4 × 3 grid, January first, each with its month label; every month without a photo (none that
  * month, before the subscription, still to come: `monthTiles`) is one quiet tile, a tan paper
- * (`bg-recap-letter`) with no outline and no shadow, its label kept. No sentence; the
- * shared foot with the weekly bars. `srcOf` gives a photo's soft bitmap when Soft focus is on.
+ * (`bg-recap-letter`, its fill drawn at `opacity-60`) with no outline and no shadow, its label
+ * kept. No sentence; the shared foot with the weekly bars. `srcOf` gives a photo's soft bitmap
+ * when Soft focus is on.
  */
 import { forwardRef } from 'react';
 import { useTranslation } from '../../../../../i18n';

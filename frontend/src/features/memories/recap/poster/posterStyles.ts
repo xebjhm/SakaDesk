@@ -1,9 +1,11 @@
 /**
- * The member poster styles' pure rules (posters spec §3): the Title page's line of hers and its
- * facts' copy and size, the Year map's pins and footnote, the Twelve months tiles, and where each
- * reads its data in the payload. No DOM; every rule is a function of the payload.
+ * The member poster styles' pure rules (posters spec §3): the styles offered and the controls each
+ * shows, the style remembered per member and year for the session, the Title page's line of hers
+ * and its facts' copy and size, the Year map's pins and footnote, the Twelve months tiles, and
+ * where each reads its data in the payload. No DOM; every rule is a function of the payload (the
+ * session memory aside).
  */
-import type { RecapPayload, RecapPhoto, RecapPoster, RecapPosterFact, YearMapData, YearMapPin } from '../api';
+import type { RecapPayload, RecapPhoto, RecapPoster, RecapPosterFact, RecapPosterStyle, YearMapData, YearMapPin } from '../api';
 import type { CopyLine } from '../recapCopy';
 import { yearMapPinCards } from '../recapCopy';
 import { dlen } from '../slides/kit/text';
@@ -124,4 +126,52 @@ export function styleData(recap: RecapPayload, shown: { photo: RecapPhoto | null
         map: yearMapOf(recap),
         tiles: monthTiles(filmOf(recap), monthRange(recap)),
     };
+}
+
+/** The member poster styles served for this poster, in the fixed order (the backend omits what it cannot draw). */
+export function availableStyles(poster: RecapPoster): RecapPosterStyle[] {
+    return [...poster.styles];
+}
+
+export interface StyleControls {
+    layout: boolean;
+    sentenceSwaps: boolean;
+    photoSwaps: boolean;
+    /** Pick…: both tabs, the photos tab alone, or none. */
+    pick: 'both' | 'photos' | null;
+    soft: boolean;
+    nickname: boolean;
+}
+
+/**
+ * The controls each style shows (spec §3.5). `canChoose`: the poster serves the Sentence style, so
+ * its choice (photo and sentence, remembered by `usePosterChoice`) exists; the Title page swaps and
+ * picks its photo through that same choice, and has no photo controls without it.
+ */
+export function styleControls(style: RecapPosterStyle, canChoose: boolean): StyleControls {
+    switch (style) {
+        case 'sentence': return { layout: true, sentenceSwaps: true, photoSwaps: true, pick: 'both', soft: true, nickname: true };
+        case 'title_page': return { layout: false, sentenceSwaps: false, photoSwaps: canChoose, pick: canChoose ? 'photos' : null, soft: true, nickname: true };
+        case 'year_map': return { layout: false, sentenceSwaps: false, photoSwaps: false, pick: null, soft: false, nickname: true };
+        case 'twelve_months': return { layout: false, sentenceSwaps: false, photoSwaps: false, pick: null, soft: true, nickname: true };
+    }
+}
+
+/** Whether a style draws one of her photos (the original-photo line, Soft focus, the image check). */
+export const drawsPhoto = (style: RecapPosterStyle): boolean => style !== 'year_map';
+
+/** The style last chosen per member and year, for the app's life (never stored). */
+const chosen = new Map<string, RecapPosterStyle>();
+export const styleMemoryKey = (service: string, memberPath: string, year: number): string => `${service}|${memberPath}|${year}`;
+export function rememberStyle(key: string, style: RecapPosterStyle): void {
+    chosen.set(key, style);
+}
+/** The remembered style when still served, else the first served. */
+export function initialStyle(key: string, styles: readonly RecapPosterStyle[]): RecapPosterStyle {
+    const last = chosen.get(key);
+    return last !== undefined && styles.includes(last) ? last : styles[0];
+}
+/** Forget every remembered style (tests). */
+export function forgetStyles(): void {
+    chosen.clear();
 }

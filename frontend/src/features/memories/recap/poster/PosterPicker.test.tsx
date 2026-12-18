@@ -64,6 +64,15 @@ afterEach(() => {
 });
 
 describe('PosterPicker', () => {
+    it('draws the Photos tab alone for the title page', async () => {
+        serveFixture();
+        renderPicker({ photosOnly: true });
+        expect(await within(dialog()).findAllByRole('tab')).toHaveLength(1);
+        expect(within(dialog()).getByRole('tab', { selected: true })).toHaveTextContent('写真');
+        expect(within(dialog()).queryByRole('tab', { name: 'ひとこと' })).toBeNull();
+        expect(await photoButtons()).not.toHaveLength(0);
+    });
+
     it('opens on the Photos tab: a tab list without pressed states, the panel named by its tab', async () => {
         serveFixture();
         renderPicker();

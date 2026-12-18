@@ -142,6 +142,23 @@ describe('useSoftFocus', () => {
         expect(FakeImage.made[5].src).toBe('/2.jpg');
     });
 
+    it('keeps every wanted bitmap of a request larger than the cap (twelve tiles), and nothing reloads', () => {
+        softImage.mockReturnValue(jpeg);
+        const names = Array.from({ length: 12 }, (_, i) => `/m${i + 1}.jpg`);
+        const { result, rerender } = renderHook(({ list, on }) => useSoftFocus(list, on), { initialProps: { list: names.map(req), on: true } });
+        expect(FakeImage.made).toHaveLength(12);
+        act(() => { for (const image of FakeImage.made) image.onload?.(); });
+        expect(result.current.status).toBe('ready');
+        expect(names.every((n) => result.current.urlOf(n) !== null)).toBe(true);
+        // The same request again (a new array, as a re-render may hand it), then off and on: all served from the cache.
+        rerender({ list: names.map(req), on: true });
+        rerender({ list: names.map(req), on: false });
+        rerender({ list: names.map(req), on: true });
+        expect(FakeImage.made).toHaveLength(12);
+        expect(result.current.status).toBe('ready');
+        expect(names.every((n) => result.current.urlOf(n) !== null)).toBe(true);
+    });
+
     it('a failure is not remembered: switching off and on tries once more, and nothing retries in a loop', () => {
         softImage.mockReturnValue(jpeg);
         const requests = [req('/a.jpg')];

@@ -11,6 +11,11 @@ import type { PosterFit } from './fitPoster';
 /** A poster sentence: one of her lines, or her phrase (phrase mode; it belongs to no message). */
 export type PosterSentence = RecapSentence | RecapPhrase;
 
+/** Stands in for the sentence on a page whose poster has no sentence style (never drawn, never offered by a swap). */
+export const NO_SENTENCE: RecapPhrase = { text: '', date: null, message_id: null, member_path: null, favorited: false };
+/** Stands in for her photo on a page whose poster has no photos. */
+export const NO_PHOTO: RecapPhoto = { message_id: 0, member_path: '', media_url: '', date: '', w: null, h: null, face: null, is_her: null, favorited: false };
+
 /** The same sentence: the same message and the same text (a message can give several sentences). */
 export function sameSentence(a: PosterSentence, b: PosterSentence): boolean {
     return a.message_id === b.message_id && a.text === b.text;
@@ -23,8 +28,9 @@ export function samePhoto(a: RecapPhoto, b: RecapPhoto): boolean {
 
 /**
  * The `sentence` slide's sentence and photo (the fan's choice is applied there), and her phrase's
- * count in phrase mode (else null). A payload without the slide (hand-built) falls back to the
- * poster's first sentence and photo.
+ * count in phrase mode (else null). A payload without the slide (no sentence style, or hand-built)
+ * falls back to the poster's first sentence and photo, or {@link NO_SENTENCE} / {@link NO_PHOTO}
+ * when its lists are empty.
  */
 export function slideSentence(recap: RecapPayload): { sentence: PosterSentence; photo: RecapPhoto; phraseCount: number | null } {
     const slide = recap.slides.find((s) => s.key === 'sentence');
@@ -32,7 +38,7 @@ export function slideSentence(recap: RecapPayload): { sentence: PosterSentence; 
         const data = slide.data;
         return { sentence: data.sentence, photo: data.photo, phraseCount: data.mode === 'phrase' ? data.phrase_count : null };
     }
-    return { sentence: recap.poster!.sentences[0], photo: recap.poster!.photos[0], phraseCount: null };
+    return { sentence: recap.poster!.sentences[0] ?? NO_SENTENCE, photo: recap.poster!.photos[0] ?? NO_PHOTO, phraseCount: null };
 }
 
 const isSentence = (s: PosterSentence): s is RecapSentence => s.message_id !== null;
@@ -51,8 +57,9 @@ export function nextSentence(list: readonly PosterSentence[], shown: PosterSente
     return null;
 }
 
-/** The photo after `shown` in `list`, wrapping around; the first when `shown` is not in the list. */
+/** The photo after `shown` in `list`, wrapping around; the first when `shown` is not in the list; `shown` for an empty list. */
 export function nextPhoto(list: readonly RecapPhoto[], shown: RecapPhoto): RecapPhoto {
+    if (list.length === 0) return shown;
     const at = list.findIndex((p) => samePhoto(p, shown));
     return list[(at + 1) % list.length];
 }
@@ -60,9 +67,10 @@ export function nextPhoto(list: readonly RecapPhoto[], shown: RecapPhoto): Recap
 /**
  * The photo the poster opens on (spec §8.2): the slide's photo when the fan chose it; else the
  * first of the poster's photos whose full-bleed fit is vertical and clear of her face, else the
- * first that is clear, else the first.
+ * first that is clear, else the first; {@link NO_PHOTO} when the poster has no photos.
  */
 export function openingPhoto(recap: RecapPayload, fitOf: (p: RecapPhoto) => PosterFit): RecapPhoto {
+    if (recap.poster!.photos.length === 0) return NO_PHOTO;
     if (recap.poster!.chosen.photo) return slideSentence(recap).photo;
     const photos = recap.poster!.photos;
     const fits = photos.map((p) => ({ p, fit: fitOf(p) }));

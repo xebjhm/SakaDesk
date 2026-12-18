@@ -14,7 +14,7 @@
  *   npm run shoot:recap -- --opening o1_stars|o2_titles [--roster <n>] [--stage fit] [--viewport <W>x<H>] [--lang <code>]
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster-style title_page|year_map|twelve_months [--viewport <W>x<H>] [--lang <code>] [--reduced-motion] [--forced-colors]
- *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
+ *   npm run shoot:recap -- --poster-page full_final|phrase_fallback|standard [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
  *                          [--picker photos|sentences [--picker-answer ok|empty|error|slow]]
  *   npm run shoot:recap -- --personal <variant> [--lang <code>] [--forced-colors]
  *   (every form also takes --forced-colors)
@@ -147,7 +147,7 @@ export const PAPER_BY_MEASURE_VARIANTS = ['text-latin'];
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
-export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'];
+export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback', 'standard'];
 /** The personal poster's gallery variants (`PERSONAL_VARIANT_NAMES` in `src/features/memories/recap/personal/personalVariants.ts`). */
 export const PERSONAL_VARIANTS = ['two-four', 'nine', 'single', 'long-names', 'long-merged', 'widest', 'single-long', 'together'];
 /** The keys --keys may press, and what Playwright calls each. */
