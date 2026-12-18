@@ -13,7 +13,7 @@ const COVER_PX = 144;
 
 interface PolaroidCoverProps {
     cover: MemoryMessage;
-    /** The month label, shown when there are no words to caption the cover with. */
+    /** The month label: the cover menu button's and the menu's name (the band's `h2` is `MonthHeading`). */
     label: string;
     /** `sepiaClass` of the month's year, applied to the photo only. */
     sepia: string;
@@ -24,8 +24,8 @@ interface PolaroidCoverProps {
 /**
  * A month's polaroid cover (spec 8): warm paper frame with the polaroid shadow, the cover photo
  * (aged with `sepia`; the shared media tile, allowed the album covers' 640 px thumbnail) and one caption line with her nearby words (`caption`, else her own
- * `text`) in the display serif through `MemoryText`; without words, the month label as the
- * band's heading (`h2`; the band shows no heading of its own then).
+ * `text`) in the display serif through `MemoryText`; without words it has no caption. It never
+ * holds a heading: the band's `h2` is its `MonthHeading`.
  * With `onResetCover` the polaroid sits in a menu button (`role="button"`, `aria-haspopup="menu"`,
  * named by the month): a click, Enter / Space, a right-click, the context-menu key or Shift+F10
  * opens the menu with 「表紙を自動にもどす」. The `figure` itself never carries ARIA it cannot have.
@@ -44,16 +44,17 @@ export const PolaroidCover: React.FC<PolaroidCoverProps> = ({ cover, label, sepi
             <div className="aspect-square w-full overflow-hidden bg-sunken">
                 <MemoryThumb message={cover} px={COVER_PX} large className={cn('h-full w-full', sepia)} />
             </div>
-            <figcaption className="mt-2 font-display text-small text-primary">
-                {words
-                    ? <MemoryText as="span" text={words} className="block truncate whitespace-nowrap" />
-                    : <h2 className="block truncate">{label}</h2>}
-            </figcaption>
+            {words && (
+                <figcaption className="mt-2 font-display text-small text-primary">
+                    <MemoryText as="span" text={words} className="block truncate whitespace-nowrap" />
+                </figcaption>
+            )}
         </figure>
     );
     if (!resettable) return figure;
 
-    // A div, not a <button>: the polaroid can hold the band's h2, which a button may not contain.
+    // A div with role="button" around the figure: Enter / Space open the menu here, the menu keys
+    // (Shift+F10, the context-menu key) go to the menu's own handler.
     const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

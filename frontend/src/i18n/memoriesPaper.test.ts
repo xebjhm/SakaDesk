@@ -18,12 +18,13 @@ export const MEMORIES_PAPER_KEYS = [
     'memories.paper.countdownBirthday', 'memories.paper.countdownAnniversary', 'memories.paper.descAlbum',
     'memories.paper.descMemoir', 'memories.paper.descFavorites', 'memories.paper.descRadio', 'memories.paper.descCalendar',
     'memories.paper.descGacha', 'memories.paper.memoirSubtitle', 'memories.paper.memoirViews', 'memories.paper.togetherDays',
-    'memories.paper.daysToGo',
+    'memories.paper.daysToGo', 'memories.paper.calendarLine', 'memories.paper.calendarToday', 'memories.paper.albumSubtitle',
 ] as const;
 /** Keys with an English `_other` plural. */
 export const MEMORIES_PAPER_EN_PLURALS: readonly string[] = [
     'memories.paper.recapPeople', 'memories.paper.recapPeopleAll', 'memories.paper.stampYearsAgo', 'memories.paper.countdownDays',
     'memories.paper.memoirSubtitle', 'memories.paper.togetherDays', 'memories.paper.daysToGo',
+    'memories.paper.calendarLine', 'memories.paper.albumSubtitle',
 ];
 
 describe('memories paper copy', () => {
@@ -68,5 +69,8 @@ describe('memories paper copy', () => {
         expect(lookup(ja, 'memories.paper.togetherDays')).toBe('一緒に歩いて {{count, number}} 日');
         expect(lookup(ja, 'memories.paper.daysToGo')).toBe('あと {{count, number}} 日');
         expect(lookup(ja, 'memories.paper.memoirViews')).toBe('生写真帳とタイムライン');
+        expect(lookup(ja, 'memories.paper.calendarLine')).toBe('今月は {{count, number}} 日、写真が残っています');
+        expect(lookup(ja, 'memories.paper.calendarToday')).toBe('今日 {{date}}');
+        expect(lookup(ja, 'memories.paper.albumSubtitle')).toBe('{{count, number}} 枚 ・ 月ごとにめくれます');
     });
 });

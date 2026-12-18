@@ -155,6 +155,8 @@ describe('CalendarAlbumPage', () => {
         expect(screen.queryByText('Loading...')).toBeNull();
         expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument();
         expect(screen.getByRole('group', { name: /September 2024|August 2024/ })).toHaveAttribute('aria-busy', 'true');
+        // A stale count never shows: the quiet line waits for the new month.
+        expect(screen.queryByTestId('calendar-quiet-line')).toBeNull();
         finish(monthPayload('2024-08'));
         await waitFor(() => expect(within(cell('2024-08-14')).getByRole('button')).toBeInTheDocument());
         expect(screen.getByRole('group', { name: 'August 2024' })).not.toHaveAttribute('aria-busy', 'true');
@@ -186,5 +188,24 @@ describe('CalendarAlbumPage', () => {
         renderPage();
         expect(await screen.findByText('No memories from this month yet.')).toBeInTheDocument();
         expect(screen.queryByText('0')).toBeNull();
+        expect(screen.queryByTestId('calendar-quiet-line')).toBeNull();
+    });
+
+    it('heads the calendar with "Open any day", the member picker at the right and the month as a figure', async () => {
+        renderPage();
+        await waitFor(() => expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument());
+        const header = screen.getByTestId('memories-page-header');
+        expect(header).toHaveTextContent('Open any day');
+        expect(within(header).getByRole('combobox')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /September 2024/ })).toBeInTheDocument();
+    });
+
+    it('says how many days of the month kept a photo, and today’s date in this month', async () => {
+        renderPage();
+        await waitFor(() => expect(within(cell('2024-09-14')).getByRole('button')).toBeInTheDocument());
+        expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('1 day with photos this month');
+        expect(screen.getByTestId('calendar-quiet-line')).toHaveTextContent('today 9.20');
+        expect(screen.getByTestId('memories-page-header')).not.toContainElement(screen.getByTestId('calendar-quiet-line'));
+        expect(cell('2024-09-20')).toHaveAttribute('aria-current', 'date');
     });
 });
