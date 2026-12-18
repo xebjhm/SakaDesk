@@ -17,7 +17,7 @@ export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
 
 /** On / off control. On is the group action colour (DESIGN_SYSTEM.md: form control on state). */
 export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
-    ({ checked, onCheckedChange, className, type = 'button', disabledReason, title, ...rest }, ref) => {
+    ({ checked, onCheckedChange, className, type = 'button', disabledReason, disabled, title, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         return (
@@ -26,6 +26,8 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
                 ref={ref}
                 type={type}
                 role="switch"
+                // A reason wins over a native `disabled`: the held switch stays focusable (as `Button`).
+                disabled={disabled && !reason}
                 aria-checked={checked}
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}

@@ -80,6 +80,15 @@ describe('Switch behaviour', () => {
         expect(sw).toHaveAccessibleDescription('Turn notifications on first');
         expect(sw).not.toHaveAttribute('title');
     });
+
+    it('a reason wins over a caller\'s native disabled: the held switch stays focusable', () => {
+        render(<Switch checked onCheckedChange={vi.fn()} aria-label="Blur" disabled disabledReason="Saving the image" />);
+        const sw = screen.getByRole('switch', { name: 'Blur' });
+        expect(sw).not.toBeDisabled();
+        expect(sw).toHaveAttribute('aria-disabled', 'true');
+        sw.focus();
+        expect(sw).toHaveFocus();
+    });
 });
 
 describe('Input and Select', () => {
