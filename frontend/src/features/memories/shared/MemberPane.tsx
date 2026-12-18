@@ -37,8 +37,9 @@ interface MemberPaneProps {
     onRetry?: () => void;
     /**
      * `rail`: the paper pages' rail (memoir, album): the selected row a white tile with an accent
-     * bar; from lg the trailing count sits at the right edge on the name's line, below lg it moves
-     * under the name as a second quiet line (a name is never cut for a number). `stack` (default)
+     * bar; from lg the trailing count sits at the right edge on the name's line and drops under the
+     * name when both do not fit, below lg it is always under the name as a second quiet line (a name
+     * is never cut for a number). `stack` (default)
      * keeps the trailing detail under the name (N2).
      */
     variant?: 'stack' | 'rail';
@@ -80,10 +81,16 @@ const TRAILING = 'min-w-0 break-keep break-words text-small tabular-nums text-mu
 // Group colour only on the selected row (identity / current state).
 const SELECTED = 'bg-accent-subtle font-semibold text-accent-strong hover:bg-accent-subtle';
 // Rail variant: the selected row is a white tile with an accent bar (state). From lg the count sits
-// at the right edge of the name's line; below lg (a narrow pane) it moves under the name as a second
-// quiet line, as in the stack, so a name is never cut to make room for a number.
+// at the right edge of the name's line while both fit and drops under the name when they do not;
+// below lg (a narrow pane) it is always under the name as a second quiet line, as in the stack, so
+// a name is never cut to make room for a number.
 const RAIL_SELECTED = 'relative bg-card font-semibold text-primary hover:bg-card';
-const RAIL_TEXT = 'flex min-w-0 flex-1 flex-col lg:flex-row lg:items-center lg:gap-1';
+const RAIL_TEXT = 'flex min-w-0 flex-1 flex-col lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-1';
+// From lg the name line keeps its whole width (up to the row's), so when the name and the count do
+// not fit on one row the count wraps under the name; the name truncates only when it alone is wider.
+const RAIL_NAME_LINE = cn(NAME_LINE, 'lg:max-w-full lg:shrink-0');
+// The all row's label is words, not a name: it wraps instead of being cut.
+const ALL_LABEL = 'min-w-0 break-words';
 const RAIL_TRAILING = 'min-w-0 break-keep break-words text-small tabular-nums text-secondary lg:ml-auto lg:shrink-0';
 const RAIL_BAR = 'absolute inset-y-2 left-0 w-1 rounded-pill bg-accent';
 
@@ -140,7 +147,7 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                         <Users className="h-4 w-4" />
                     </span>
                     <span className={rail ? RAIL_TEXT : TEXT}>
-                        <span data-testid="member-pane-all-label" className={NAME}>{allLabel}</span>
+                        <span data-testid="member-pane-all-label" className={ALL_LABEL}>{allLabel}</span>
                         {shown(allTrailing) && (
                             <span data-testid="member-pane-all-trailing" title={plain(allTrailing)} className={rail ? RAIL_TRAILING : TRAILING}>{allTrailing}</span>
                         )}
@@ -185,7 +192,7 @@ export const MemberPane: React.FC<MemberPaneProps> = ({ items, selectedKey, onSe
                         {rail && selected && <span aria-hidden="true" data-rail-bar="" className={RAIL_BAR} />}
                         <Avatar src={resizedAvatarUrl(item.avatarUrl, width)} name={item.name} size="sm" decorative />
                         <span className={rail ? RAIL_TEXT : TEXT}>
-                            <span data-testid="member-pane-name-line" className={NAME_LINE}>
+                            <span data-testid="member-pane-name-line" className={rail ? RAIL_NAME_LINE : NAME_LINE}>
                                 <span lang="ja" title={item.name} data-testid="member-pane-name" className={NAME}>{item.name}</span>
                                 {item.oshi && (
                                     <Heart

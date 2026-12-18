@@ -38,9 +38,10 @@ interface PageHeaderProps {
 
 /**
  * A Memories page header (DESIGN_SYSTEM "Memories paper"): a round hairline Back, the
- * letter-spaced "{group} ・ MEMORIES" eyebrow (a paragraph, not a heading), the serif page title
- * (the page's only `h1`, `tabIndex=-1` so a route change can focus it; the home's is larger), an optional subtitle beside
- * it and a right slot. About 96 px tall. The eyebrow stays at the left edge, where the wash is
+ * letter-spaced "{group} ・ MEMORIES" eyebrow (a paragraph, not a heading), the semibold serif page
+ * title (the page's only `h1`, `tabIndex=-1` so a route change can focus it; the home's is larger;
+ * it never shrinks for the subtitle), an optional subtitle beside it (it takes the shrink: cut to
+ * one line, or wrapped under the title) and a right slot. About 96 px tall. The eyebrow stays at the left edge, where the wash is
  * transparent (small accent text never sits on the wash's tint). Back and the right slot sit in
  * boxes as tall as the eyebrow and the title (`h-16`, at the top), so a line under the title or a
  * wrapped subtitle never moves them off the title row.
@@ -80,10 +81,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ service, title, titleSiz
                     {eyebrow[1]}
                 </p>
                 <div className={cn('flex min-w-0 items-baseline', wrapSubtitle ? 'flex-wrap gap-x-4' : 'gap-4')}>
+                    {/* The title keeps its width (cut only when it alone is wider than the row); the subtitle beside it absorbs the shrink. */}
                     <h1
                         tabIndex={-1}
                         className={cn(
-                            'min-w-0 truncate font-display focus:outline-none',
+                            'max-w-full shrink-0 truncate font-display font-semibold focus:outline-none',
                             titleSize === 'home' ? 'text-memories-home-title' : 'text-memories-page-title',
                             night ? 'text-memories-night-ink' : 'text-primary',
                         )}

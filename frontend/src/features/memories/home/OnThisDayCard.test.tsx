@@ -13,14 +13,16 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('OnThisDayCard', () => {
     it('labels a today moment by its years ago, with her name, words and photo', () => {
-        render(<NicknameProvider nickname="みくちゃん"><OnThisDayCard moment={hubMoment()} go={vi.fn()} /></NicknameProvider>);
+        render(<NicknameProvider nickname="ゆき"><OnThisDayCard moment={hubMoment()} go={vi.fn()} /></NicknameProvider>);
         const card = screen.getByTestId('memories-hub-otd');
         expect(card).toHaveTextContent('2 years ago today');
+        // the card's heading is semibold serif; her words are drawn in the Japanese serif
+        expect(within(card).getByText('2 years ago today')).toHaveClass('font-display', 'font-semibold');
         expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         const words = screen.getByTestId('memory-text');
         expect(words).toHaveAttribute('lang', 'ja');
-        expect(words).toHaveTextContent('みくちゃん、おはよう🌸');
-        expect(words).toHaveClass('line-clamp-2');
+        expect(words).toHaveTextContent('ゆき、おはよう🌸');
+        expect(words).toHaveClass('line-clamp-2', 'font-reading');
         expect(within(card).getByTestId('memory-thumb')).toBeInTheDocument();
     });
 

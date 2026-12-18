@@ -1266,10 +1266,12 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   circle, left out on the home; named by `backLabel` when it leads to a list rather than out of the
   page), the letter-spaced eyebrow "{group} ・ MEMORIES"
   (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
-  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the serif title (`font-display text-memories-page-title`; `titleSize="home"` draws the home's `text-memories-home-title`) which is the
-  page's only `h1` and carries `tabIndex={-1}` so a route change can focus it, a quiet subtitle
-  beside it (cut to one line, or with `wrapSubtitle` moved under the title when the row is too
-  narrow), a right slot and children under the title row. Back and the right slot sit in boxes as
+  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the semibold serif title (`font-display font-semibold text-memories-page-title`;
+  `titleSize="home"` draws the home's `text-memories-home-title`) which is the page's only `h1`,
+  carries `tabIndex={-1}` so a route change can focus it and never shrinks for the subtitle
+  (`shrink-0 max-w-full`: cut only when it alone is wider than the row), a quiet subtitle beside it
+  that takes the shrink (cut to one line, or with `wrapSubtitle` moved under the title when the row
+  is too narrow), a right slot and children under the title row. Back and the right slot sit in boxes as
   tall as the eyebrow and the title (`h-16`, at the top), so a wrapped subtitle or a line under the
   title never moves them off the title row. The eyebrow stays at the left edge, where the wash is
   transparent. On the night tone the band is `bg-memories-night-top` and Back is a night control:
@@ -1304,15 +1306,22 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   (default) small and muted beside it; `title` as part of a title, in the display serif at
   `text-heading` (`xl`, `lg`) or `text-title` (`md`, `sm`), in the same colour. `MonthHeading`
   passes `rest="title"`, so 「月 2026」 reads as part of the month's title, not as a caption.
-- **Pieces**: `SectionHeading` (serif title, small caption, hairline rule; `h2`, or `h3` under a
+- **Titles on the paper are semibold** (`font-semibold`, the mocks' 600): every page's `h1`, the
+  `SectionHeading`, the pressed `TextTabs` tab, the memoir's name, the hub card titles, the home's
+  On This Day heading and the countdown's occasion (both forms). Her words on the home's today card
+  are drawn in the Japanese serif (`font-reading`, `lang="ja"`).
+- **Pieces**: `SectionHeading` (semibold serif title, small caption, hairline rule; `h2`, or `h3` under a
   person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
   heading's name, a rule; `as="span"` inside the calendar's title button, which sits inside the page's month `h2`), `PaperTile` (white,
   hairline, card radius, no shadow; `locked` is dashed and transparent), `PhotoCard` (paper border,
   `shadow-memories-polaroid`, a fixed tilt from `PHOTO_TILTS` by index), `TextTabs` (serif toggle
-  buttons in a labelled group, the pressed one underlined in the accent; High Contrast marks
-  `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with an
-  accent bar; from `lg` the count at the right edge of the name line, below `lg` under the name as a
-  second quiet line, so a name is never cut for a number; the oshi heart keeps its semantic pink).
+  buttons in a labelled group, the pressed one semibold and underlined in the accent; High Contrast
+  marks `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with
+  an accent bar; from `lg` the count at the right edge of the name line while both fit, and the row
+  wraps so the count drops under the name when they do not; below `lg` always under the name as a
+  second quiet line; so a name is never cut for a number, and truncates only when it alone is wider
+  than the row; the oshi heart keeps its semantic pink). The all row's label ("all favourites") is
+  words, not a name: it wraps instead of being cut.
   In both the rail and the default stacked pane the detail under a name wraps onto another line
   when it is too long, never cut with an ellipsis, and only at its spaces (`break-keep`), so
   「ボイス合計 / 2時間30分」 keeps its figure whole.

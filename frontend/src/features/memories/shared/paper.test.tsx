@@ -40,7 +40,7 @@ describe('SectionHeading', () => {
     it('is a serif heading at the given level with a small caption and a hairline rule', () => {
         render(<SectionHeading title="初めて" caption="第一次收到的" level={3} lang="ja" />);
         const h = screen.getByRole('heading', { level: 3, name: '初めて' });
-        expect(h).toHaveClass('font-display');
+        expect(h).toHaveClass('font-display', 'font-semibold');
         expect(h).toHaveAttribute('lang', 'ja');
         expect(screen.getByText('第一次收到的')).toHaveClass('text-small', 'text-secondary');
         expect(screen.getByTestId('section-rule')).toHaveClass('border-memories-paper');
@@ -120,8 +120,9 @@ describe('TextTabs', () => {
         expect(screen.getByRole('group', { name: '切換' })).toBeInTheDocument();
         const binder = screen.getByRole('button', { name: '卡冊' });
         expect(binder).toHaveAttribute('aria-pressed', 'true');
-        expect(binder).toHaveClass('font-display', 'border-accent');
+        expect(binder).toHaveClass('font-display', 'border-accent', 'font-semibold');
         expect(screen.getByRole('button', { name: '時光軸' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: '時光軸' })).not.toHaveClass('font-semibold');
         await userEvent.click(screen.getByRole('button', { name: '時光軸' }));
         expect(onSelect).toHaveBeenCalledWith('timeline');
     });

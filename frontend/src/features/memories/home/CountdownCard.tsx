@@ -49,7 +49,7 @@ export const CountdownCard: React.FC<CountdownCardProps> = ({ countdown, go, cla
         return (
             <PaperTile className={cn('h-full', className)}>
                 <button type="button" data-testid="memories-hub-countdown" onClick={open} className={cn(buttonClass, 'flex-col justify-center gap-1')}>
-                    <span className="font-display text-title tabular-nums">{withName(text, name)}</span>
+                    <span data-testid="memories-hub-countdown-occasion" className="font-display text-title font-semibold tabular-nums">{withName(text, name)}</span>
                     {kind === 'anniversary' && <span lang="ja" className="truncate text-small text-secondary">{name}</span>}
                 </button>
             </PaperTile>
@@ -68,7 +68,7 @@ export const CountdownCard: React.FC<CountdownCardProps> = ({ countdown, go, cla
             <button type="button" data-testid="memories-hub-countdown" aria-label={sentence} onClick={open} className={buttonClass}>
                 <span aria-hidden="true" className="flex min-w-0 flex-col justify-center gap-2">
                     <Figure value={daysLeft} phrase={t('memories.paper.countdownDays', { count: daysLeft })} size="md" />
-                    <span data-testid="memories-hub-countdown-occasion" className="font-display text-title">{withName(occasion, name)}</span>
+                    <span data-testid="memories-hub-countdown-occasion" className="font-display text-title font-semibold">{withName(occasion, name)}</span>
                     <span data-testid="memories-hub-countdown-date" className="text-small text-secondary">{date}</span>
                 </span>
             </button>
