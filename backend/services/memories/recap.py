@@ -77,7 +77,8 @@ the JST date of ``now`` (a partial recap can change daily) and the faces
 token (:func:`_faces_token`: ``faces-off``, or the worker's model id and the
 face store's generation), and the fan's choice row
 (``recap_choice.token``: ``-`` without one; a row that cannot be read
-builds without it, uncached, and logs ``recap.choice_unreadable``). The
+(a store error or a damaged row) builds without it, uncached, and logs
+``recap.choice_unreadable``). The
 choice row is read once per request (:func:`_read_choice`) and passed to
 the job list and the build. The faces token is read again once the face wait is
 over and before the build reads the store, and the payload is stored under
@@ -730,10 +731,14 @@ def _enqueue(fw: FaceWorker, todo: list[FaceJob]) -> FaceWorker | None:
 async def _read_choice(
     service: str, person: str, year: int, member_id: str | None
 ) -> tuple[RecapChoice | None, bool]:
-    """The fan's choice row, and whether it could be read (else built without it, uncached)."""
+    """The fan's choice row, and whether it could be read (else built without it, uncached).
+
+    A store error (``sqlite3.Error``) and a damaged row (``ValueError``: a
+    ``set_at`` that does not parse) are both "could not be read".
+    """
     try:
         return await user_store.arecap_choice(service, person, year), True
-    except sqlite3.Error as e:
+    except (sqlite3.Error, ValueError) as e:
         logger.warning(
             "recap.choice_unreadable",
             member_id=member_id,
@@ -757,7 +762,7 @@ async def build_member_recap(
     Facts come only from :func:`facts.get_person_facts`; the composition runs
     in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
     the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial`` or a face step failed.
+    ``partial``, a face step failed or the choice row could not be read.
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
