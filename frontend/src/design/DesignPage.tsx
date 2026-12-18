@@ -20,9 +20,9 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
-import { OpeningShot, PosterGalleryPage, PosterPageShot, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
+import { OpeningShot, PosterGalleryPage, PosterPageShot, PosterStyleGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
 import { PersonalGallery } from '../features/memories/recap/personal/PersonalGallery';
-import { galleryEntryStage, galleryOpeningQuery, galleryPersonalQuery, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
+import { galleryEntryStage, galleryOpeningQuery, galleryPersonalQuery, galleryPosterPageCase, galleryPosterQuery, galleryPosterStyleQuery, galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
 
@@ -319,6 +319,9 @@ export const DesignPage: React.FC = () => {
     // `&posterPage=<case>`: the year poster page on a fixture case, no page chrome.
     const posterPage = galleryPosterPageCase(window.location.search);
     if (posterPage) return <PosterPageShot recapCase={posterPage} serviceId={serviceId} />;
+    // `&posterStyle=<style>[&variant=<name>]`: the Title page, Year map or Twelve months gallery, no page chrome.
+    const posterStyle = galleryPosterStyleQuery(window.location.search);
+    if (posterStyle) return <PosterStyleGalleryPage {...posterStyle} serviceId={serviceId} />;
     // `&poster=<layout>[&variant=<name>]`: the year poster gallery (every variant, or one alone), no page chrome.
     const posterQuery = galleryPosterQuery(window.location.search);
     if (posterQuery) return <PosterGalleryPage {...posterQuery} serviceId={serviceId} />;

@@ -19,6 +19,7 @@
  * `?view=design&poster=<layout>` draws every year poster variant (`POSTER_VARIANTS`) in that layout,
  * unscaled, each under a link to its own page; `&variant=<name>` draws that one alone
  * (`PosterGalleryPage`), which `scripts/shoot-recap-gallery.mjs --poster <layout>` photographs.
+ * `?view=design&posterStyle=<style>[&variant=<name>]` draws the Title page, Year map or Twelve months style of every style variant (`POSTER_STYLE_VARIANTS`), each under a link to its own page (`PosterStyleGalleryPage`), which `--poster-style <style>` photographs.
  * `?view=design&recapOpening=<key>[&roster=<n>][&stage=fit]`: one slide of the multi-member
  * opening, still (`OpeningShot`), which `--opening <key>` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
@@ -28,8 +29,8 @@ import { useTranslation } from '../../../i18n';
 import { Atmosphere } from '../../../design/primitives';
 import type { RecapOverview, RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v8';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type OpeningQuery, type OpeningShotKey, type PosterPageCase } from './gallery';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_STYLE_VARIANTS, POSTER_STYLE_VARIANT_SERVICE, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
+import { galleryHref, galleryPosterHref, galleryPosterStyleHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type OpeningQuery, type OpeningShotKey, type PosterPageCase, type PosterStyleShot } from './gallery';
 import { openingRoster } from './__fixtures__/openingRoster';
 import { openingPayload } from './openingSlides';
 import { PosterPage } from './poster/PosterPage';
@@ -37,6 +38,11 @@ import { groupScopeStyle } from '../../../design/groupScope';
 import { serviceGroupId } from '../../../config/serviceGroup';
 import { posterFits, posterNickname, shownLayout, type PosterLayout } from './poster/posterFits';
 import { PosterView } from './poster/PosterView';
+import { slideSentence } from './poster/posterSelect';
+import { styleData } from './poster/posterStyles';
+import { TitlePage } from './poster/styles/TitlePage';
+import { TwelveMonths } from './poster/styles/TwelveMonths';
+import { YearMapPoster } from './poster/styles/YearMapPoster';
 import { POSTER } from './poster/fitPoster';
 import { useSoftFocus } from './poster/useSoftFocus';
 import { useMeasure } from './poster/useMeasure';
@@ -423,6 +429,54 @@ export const PosterGalleryPage: React.FC<{ layout: PosterLayout; variant: string
                         {`${layout} · ${name}`}
                     </a>
                     <GalleryPoster layout={layout} variant={v} serviceId={serviceId} />
+                </figure>
+            ))}
+        </div>
+    );
+};
+
+/** One style of a payload, as the page draws it with Soft focus off and the nickname shown. */
+const PosterStyleShotView: React.FC<{ style: PosterStyleShot; recap: RecapPayload; serviceId: string }> = ({ style, recap, serviceId }) => {
+    const nickname = GALLERY_NICKNAME;
+    const base = recap.poster!.styles.includes('sentence') ? slideSentence(recap) : null;
+    const data = styleData(recap, { photo: base?.photo ?? null, text: base?.sentence.text ?? null }, posterNickname({ nickname, showNickname: true }));
+    const foot = { year: recap.year, serviceId, memberName: recap.member.name, nickname, showNickname: true };
+    if (style === 'title_page' && data.title.photo) return <TitlePage {...foot} photo={data.title.photo} facts={data.title.facts} line={data.title.line} />;
+    if (style === 'year_map' && data.map) return <YearMapPoster {...foot} data={data.map} period={recap.period} counts={recap.poster!.counts} />;
+    if (style === 'twelve_months') return <TwelveMonths {...foot} tiles={data.tiles} weekly={recap.poster!.weekly} />;
+    return null;
+};
+
+/**
+ * The poster style gallery (`?view=design&posterStyle=<style>[&variant=<name>]`): every variant of
+ * the style, each under a link `a[data-poster-style-shot][data-variant]` to its own page, or one
+ * alone in the shot frame (`recap-gallery-poster-style`, `data-ready="true"`: these styles wait for
+ * nothing but their pictures), which `scripts/shoot-recap-gallery.mjs --poster-style <style>`
+ * photographs.
+ */
+export const PosterStyleGalleryPage: React.FC<{ style: PosterStyleShot; variant: string | null; serviceId: string }> = ({ style, variant, serviceId }) => {
+    const { t } = useTranslation();
+    const variants = POSTER_STYLE_VARIANTS[style];
+    const built = useMemo(
+        () => Object.keys(variants).filter((name) => variant === null || name === variant).map((name) => ({ name, recap: galleryRecap(variants[name]()) })),
+        [variants, variant],
+    );
+    if (variant !== null) {
+        if (built.length === 0) {
+            return <p data-testid="recap-gallery-missing" className="p-6 text-body text-secondary">{t('designPage.recapGalleryMissingCase', { recapCase: variant })}</p>;
+        }
+        return (
+            <div data-testid="recap-gallery-poster-style" data-ready="true" data-style={style} data-variant={variant} className="inline-block bg-sunken p-6" style={groupScopeStyle(serviceGroupId(serviceId))}>
+                <PosterStyleShotView style={style} recap={built[0].recap} serviceId={POSTER_STYLE_VARIANT_SERVICE[built[0].name] ?? serviceId} />
+            </div>
+        );
+    }
+    return (
+        <div data-testid="recap-gallery-poster-styles" data-style={style} className="flex flex-wrap gap-8 bg-sunken p-6" style={groupScopeStyle(serviceGroupId(serviceId))}>
+            {built.map(({ name, recap }) => (
+                <figure key={name} className="flex flex-col gap-2">
+                    <a href={galleryPosterStyleHref(style, name)} data-poster-style-shot={`${style}-${name}`} data-variant={name} className="text-small text-accent underline">{`${style} · ${name}`}</a>
+                    <PosterStyleShotView style={style} recap={recap} serviceId={POSTER_STYLE_VARIANT_SERVICE[name] ?? serviceId} />
                 </figure>
             ))}
         </div>

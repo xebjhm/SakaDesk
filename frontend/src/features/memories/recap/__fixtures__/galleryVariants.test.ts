@@ -12,10 +12,11 @@ import { sentenceBlock } from '../recapCopy';
 import { dlen } from '../slides/kit/text';
 import { variantSlideKey } from '../gallery';
 import { SLIDE_KEYS } from '../slideRegistry';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_STYLE_VARIANTS, POSTER_VARIANTS, galleryNickname, isGalleryVariant, withRecap } from './galleryVariants';
 import { RECAP_CASES, recapCase, slideOf } from './v8';
 import { POSTER, estimateMeasure } from '../poster/fitPoster';
 import { posterFits, posterNickname, shownLayout } from '../poster/posterFits';
+import { filmOf } from '../poster/posterStyles';
 
 /** The slide a variant is about, as the gallery reads it (`v-first-words-…` → first_words). */
 const slideOfName = (name: string): RecapSlideKey | undefined =>
@@ -670,6 +671,18 @@ describe('poster variants', () => {
         expect(Array.from(POSTER_VARIANTS['text-long']().text).length).toBeGreaterThan(Array.from(POSTER_VARIANTS['face-left']().text).length);
         for (const name of POSTER_NAMES.filter((n) => n !== 'soft' && n !== 'nickname-hidden')) {
             expect(POSTER_VARIANTS[name](), name).toMatchObject({ soft: false, showNickname: true });
+        }
+    });
+
+    it('every poster style variant is drawable in its style', () => {
+        for (const [style, variants] of Object.entries(POSTER_STYLE_VARIANTS)) {
+            for (const [name, build] of Object.entries(variants)) {
+                const r = build();
+                expect(r.poster, `${style} ${name}`).not.toBeNull();
+                if (style === 'year_map') expect(r.slides.some((s) => s.key === 'year_map'), name).toBe(true);
+                if (style === 'title_page') expect(r.poster!.photos.length > 0 && r.poster!.facts.length >= 2, name).toBe(true);
+                if (style === 'twelve_months') expect(filmOf(r).length, name).toBeGreaterThanOrEqual(6);
+            }
         }
     });
 });
