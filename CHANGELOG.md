@@ -18,12 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   milestones, a month-by-month timeline and the times she called you by name.
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
-  a poster you can save, and a share image or video that blurs her photos.
+  a poster you can save, with a choice of photo and sentence, a blur for her
+  photo and a switch that hides your nickname.
   It opens on December 1 with the year so far, and past years stay on the
   shelf; with several members it starts with all of them together.
-- **Listen, draw and leave notes in Memories.** A late-night voice radio with
-  a sleep timer, a memory gacha with three draws a day, and a photo calendar
-  that opens any day. Set an old day beside this year, see her day pieced
+- **Listen and leave notes in Memories.** A late-night voice radio with
+  a sleep timer and a photo calendar that opens any day. Set an old day beside this year, see her day pieced
   together from different years, or pick a month's album cover; notes you
   leave on a day or a card come back a year later and stay on this PC.
 - **Memories can now remind you.** SakaDesk can send a Windows notification
@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the time of day they arrive (Japan time).
 
 ### Changed
+- **The year recap leads Memories in December and January.** Its card moves
+  to the top of the Memories page while the recap is in season.
+- **Open-source licences are included.** The installed app carries the
+  licence text of every bundled component.
 - **Long messages are easier to read on a wide screen.** A message no longer
   stretches across the whole chat; its lines wrap at about 45 Japanese
   characters.
@@ -144,6 +148,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Switches, the selected group, conversation, tab or filter, the current sync
   step and the edges of dialogs and cards stay visible with every contrast
   theme.
+- **High Contrast shows plain buttons and the recap's charts.** Borderless
+  buttons get an outline, the recap's progress bar shows which part is
+  playing, and the recap's charts and marks stay visible.
+- **A recap keeps playing if one page cannot be shown.** The page is skipped
+  instead of leaving a blank screen.
 - **Translations look like the language they are in.** Chinese and Cantonese
   translations now use Chinese characters' own shapes instead of Japanese ones,
   are no longer slanted, and their controls are easier to read.

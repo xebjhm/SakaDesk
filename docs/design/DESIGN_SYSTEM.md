@@ -1160,7 +1160,10 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   on `bg-memories-paper`, aged with `sepiaClass` (a photo that cannot load hides its frame). The entry cards (`hubCards.ts` registry, the
   recap card included) share one neutral face: a `bg-expressive-soft` icon disc in `text-muted`,
   a serif title and one count line, hidden when the count is zero. The 誕生日・記念日 card
-  carries one number per line (the days, or the anniversary year on the day itself). The
+  carries one number per line (the days, or the anniversary year on the day itself). A card
+  can be parked (`parked`): it keeps its face, says "Coming soon" and is not a button (the gacha,
+  since R5). In the recap season (December 1 to January 31, JST) the recap card is drawn first and
+  spans the row; it does not lead while it has nothing to open. The
   group colour appears only as the hover glow and focus ring.
 - **The time capsule** (`features/memories/capsule/`): the fan's own notes are `bg-memories-note`
   sticky notes under a `bg-memories-washi` strip, leaning by the cork board's id tilt (static; flat

@@ -118,7 +118,7 @@ export const SLIDE_KEYS: RecapSlideKey[] = [
 
 /**
  * The recap slides' renderers. A slide with no entry is skipped (and logged) by the player.
- * The recap 2.0 slides are added one task each.
+ * It holds every slide key of the payload, with its component, its duration and whether it is the gate.
  */
 export const SLIDE_REGISTRY: SlideRegistry = {
     cover: { component: Cover, gate: true },

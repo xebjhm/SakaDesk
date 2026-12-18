@@ -111,7 +111,7 @@ const STAGE_COLORS = [
 ] as const;
 const STAGE_BACKGROUNDS = [
     'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
-    'bg-recap-scrim-side', 'bg-recap-scrim-bottom', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+    'bg-recap-scrim-corner', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
 ] as const;
 const STAGE_RADII = ['rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card'] as const;
 const STAGE_SHADOWS = ['shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring'] as const;
