@@ -10,8 +10,9 @@
  * off), the line about her original photo while blur is off, Save (the page's one primary), Reset
  * to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
  * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
- * key). When Reset or Use paper removes itself while focused, focus moves to the first enabled action of the
- * swaps' row.
+ * key). When Reset or Use paper removes itself while focused, or Use paper leaves while focused
+ * without its own press (a reverted write), focus moves to the first enabled action of the swaps'
+ * row.
  *
  * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word, on the
  * share version too (nothing private to mask), without the foot's "with" line; the Show my
@@ -52,12 +53,13 @@
  * copy, the note and the log read the layout drawn), the Paper pill is held with its own reason,
  * the Full-bleed pill shows as selected and Use paper is not offered. `layout` keeps the fan's
  * choice, so a sentence that fits brings it back. The page opens in paper for a covered face only
- * when paper holds the opening sentence. While her face is covered and paper cannot hold the
- * sentence, the note says so (the Paper pill's reason) in place of the line that recommends paper.
+ * when paper holds the opening sentence. The Paper pill's reason is also a line of the status
+ * region, shown once, while paper cannot hold the sentence and the fan has Paper selected (after
+ * the rows' note, if any) or her face is covered (in place of the line that recommends paper).
  * Each refusal leaves one `layout` line when it starts: `paper_unfit` (paper refused or not
  * offered for the length, on open too), `text_unfit` (not even the full-bleed rows hold it).
  */
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../../../i18n';
 import { Button, Pill, StatusBlock, Switch } from '../../../../design/primitives';
@@ -290,6 +292,14 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         keepFocus();
         setLayout('paper');
     };
+    // "Use paper" can also leave while it holds focus without its own press (a failed write reverts to
+    // a sentence paper cannot hold, or to a photo her text no longer covers): the same rule then.
+    const usePaperNode = useRef<HTMLButtonElement | null>(null);
+    const usePaperRef = useCallback((el: HTMLButtonElement | null) => {
+        // Detached while still in the document: focus on it now is focus about to be lost.
+        if (el === null && usePaperNode.current !== null && document.activeElement === usePaperNode.current) refocus.current = true;
+        usePaperNode.current = el;
+    }, []);
     useEffect(() => {
         if (!refocus.current) return;
         refocus.current = false;
@@ -417,6 +427,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
     // The Paper pill's own hold: the sentence is too long for that layout. A save's reason comes first.
     const paperHeld = paper.fits ? undefined : t('recap.poster.paperTooLong');
+    // Why paper is not drawn, as a line of the status region (once): when the fan selected Paper and it
+    // is refused, and when her face is covered and paper cannot be offered (in place of the line that
+    // recommends it).
+    const paperReasonLine = !paper.fits && (layout !== shown || note === 'coversFace');
     // Her phrase is on the poster and the payload does not hold its count yet (Reset in phrase
     // mode, or a press after it): the count line is part of the poster, so Save waits for the
     // payload. Released when it is adopted, when a failed write reverts, or when the refetch fails
@@ -530,15 +544,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             <div data-testid="poster-status-region" aria-live="polite" className="flex flex-col gap-1">
                                 <p data-testid="poster-status" className="text-small text-secondary">{counter}</p>
                                 {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
-                                {/* Her face is covered: paper is recommended, or, when paper cannot hold the
-                                    sentence, the line says so in its place (the Paper pill's own reason). */}
-                                {note === 'coversFace' && (
-                                    <p className="text-small text-secondary">{t(paper.fits ? 'recap.poster.noteCoversFace' : 'recap.poster.paperTooLong')}</p>
-                                )}
+                                {note === 'coversFace' && paper.fits && <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>}
+                                {/* The Paper pill's own reason, shown: in place of the covers-face line, or after the note. */}
+                                {paperReasonLine && <p className="text-small text-secondary">{t('recap.poster.paperTooLong')}</p>}
                             </div>
                             {note === 'coversFace' && paper.fits && (
                                 <div className="flex flex-col items-start">
-                                    <Button variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
+                                    <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
                                 </div>
                             )}
                         </div>
