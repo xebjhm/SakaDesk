@@ -9,7 +9,7 @@ import type { Message } from '../../types'
 
 // Frozen clock: the calendar opens on June 2026 in every test, so the visible month and the
 // snapshots do not depend on the day the suite runs. Only Date is faked (msw and userEvent
-// keep real timers).
+// keep real timers); one loading test also fakes the reveal timer and its clock.
 const YEAR = 2026
 const MONTH = '06'
 const DAY_15 = `${YEAR}-${MONTH}-15`

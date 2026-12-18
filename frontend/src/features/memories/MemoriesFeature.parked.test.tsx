@@ -27,6 +27,9 @@ beforeEach(() => {
     );
 });
 
+// This pins the behaviour only: it would pass without the mapping in `go` too, because the stored
+// route is always read through `openRoute`. The real guard is the stored route's `OpenRoute` type,
+// which makes `tsc` refuse any write of the parked page.
 describe('Memories router: a parked page asked for by go', () => {
     it('opens the hub, logs the skip and never the page', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'radio' }} />);
