@@ -19,15 +19,19 @@
  * `?view=design&poster=<layout>` draws every year poster variant (`POSTER_VARIANTS`) in that layout,
  * unscaled, each under a link to its own page; `&variant=<name>` draws that one alone
  * (`PosterGalleryPage`), which `scripts/shoot-recap-gallery.mjs --poster <layout>` photographs.
+ * `?view=design&recapOpening=<key>[&roster=<n>][&stage=fit]`: one slide of the multi-member
+ * opening, still (`OpeningShot`), which `--opening <key>` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { Atmosphere } from '../../../design/primitives';
-import type { RecapPayload, RecapSlide } from './api';
+import type { RecapOverview, RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
 import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type PosterPageCase } from './gallery';
+import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery, type OpeningQuery, type OpeningShotKey, type PosterPageCase } from './gallery';
+import { openingRoster } from './__fixtures__/openingRoster';
+import { openingPayload } from './openingSlides';
 import { PosterPage } from './poster/PosterPage';
 import { groupScopeStyle } from '../../../design/groupScope';
 import { serviceGroupId } from '../../../config/serviceGroup';
@@ -40,6 +44,8 @@ import { Failed } from './RecapEntry';
 import { RecapPreparing } from './RecapPreparing';
 import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
+import type { SlideProps } from './slides/common';
+import { OpeningStars, OpeningTitles } from './slides/OpeningSlides';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
 import { SlideClockAt } from './slides/kit/useSlideClock';
 
@@ -221,6 +227,36 @@ export const RecapEntryShot: React.FC<{ stage: EntryShotStage }> = ({ stage }) =
         </div>
     </Atmosphere>
 );
+
+const OPENING_SHOT: Record<OpeningShotKey, React.FC<SlideProps<RecapOverview>>> = {
+    o1_stars: OpeningStars,
+    o2_titles: OpeningTitles,
+};
+
+/**
+ * One slide of the multi-member opening, drawn still (`?view=design&recapOpening=<key>`), for the
+ * shoot script: on the bare 1280 × 800 layer, or through `RecapStage` with `&stage=fit`.
+ * `&roster=<n>` swaps the fixture's overview for a generated roster of that size.
+ */
+export const OpeningShot: React.FC<{ shot: OpeningShotKey; roster: OpeningQuery['roster']; fit: boolean }> = ({ shot, roster, fit }) => {
+    const overview = useMemo(() => openingRoster(roster), [roster]);
+    const Slide = OPENING_SHOT[shot];
+    const slide = (
+        <Slide data={overview} recap={openingPayload(overview)} nickname={GALLERY_NICKNAME} serviceId="" reducedMotion={false} paused={false} still />
+    );
+    if (fit) {
+        return (
+            <div data-testid="recap-gallery-single" data-recap-shot={`opening-${shot}`} className="h-screen w-screen overflow-hidden bg-memories-paper">
+                <RecapStage slideKey={shot} paused={false} reducedMotion={false} dark={false}>{slide}</RecapStage>
+            </div>
+        );
+    }
+    return (
+        <div data-testid="recap-gallery-single" data-recap-shot={`opening-${shot}`} className="relative h-[800px] w-[1280px] overflow-hidden bg-memories-paper">
+            {slide}
+        </div>
+    );
+};
 
 /**
  * The year poster page on a fixture case (`?view=design&posterPage=<case>`), opened from the end of

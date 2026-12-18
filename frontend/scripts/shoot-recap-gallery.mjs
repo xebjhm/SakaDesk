@@ -11,6 +11,7 @@
  *                          [--reduced-motion]
  *   npm run shoot:recap -- --player --slide <key> [--case <case>] [--focus prev|next] [--lang <code>]
  *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
+ *   npm run shoot:recap -- --opening o1_stars|o2_titles [--roster <n>] [--stage fit] [--viewport <W>x<H>] [--lang <code>]
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
  *                          [--picker photos|sentences [--picker-answer ok|empty|error|slow]]
@@ -43,6 +44,12 @@
  * stage (`&recapEntry=<stage>`), or `failed`: the member load's timeout card with Retry and Back
  * that can follow the wait, over the recap's atmosphere in a window of --viewport. It takes no
  * --player, --slide or --case. Saved as `entry-<stage>[@<W>x<H>][.<lang>][.rm][.fc].png` (the whole window).
+ *
+ * --opening <key> shoots one slide of the multi-member opening, drawn still: the fixture's own
+ * overview, or a generated roster of --roster <n> members (2 to 200). It takes no --poster,
+ * --poster-page, --player, --slide, --entry or --case. Saved as
+ * `opening-<key>[-r<n>][@<W>x<H>][.<lang>][.rm][.fc].png` (the 1280 × 800 layer, or the whole
+ * window with --stage fit).
  *
  * --poster <layout> shoots the year poster gallery (`&poster=<layout>`): every variant its index
  * links (`a[data-poster-shot]`), each from its own page (`&variant=<name>`) once its picture is
@@ -93,6 +100,8 @@ export const CALLS = ['playing', 'paused', 'ended', 'failed'];
 export const ZONES = ['prev', 'next'];
 /** The member wait's stages (`ENTRY_SHOT_STAGES` in `src/features/memories/recap/gallery.ts`). */
 export const ENTRY_STAGES = ['shown', 'slow', 'verySlow', 'failed'];
+/** The opening slides `--opening` can shoot (`OPENING_SHOT_KEYS` in `gallery.ts`). */
+export const OPENING_KEYS = ['o1_stars', 'o2_titles'];
 /** The year poster's layouts (`POSTER_LAYOUTS` in `src/features/memories/recap/gallery.ts`). */
 export const POSTER_LAYOUTS = ['full', 'paper'];
 /** `POSTER.FOOT` of `src/features/memories/recap/poster/fitPoster.ts`: the foot may not start above it. */
@@ -128,7 +137,7 @@ export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
         reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterPage: null, forcedColors: false, keys: [],
-        picker: null, pickerAnswer: 'ok',
+        picker: null, pickerAnswer: 'ok', opening: null, roster: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -171,6 +180,14 @@ export function parseArgs(argv) {
             const v = value();
             if (!ENTRY_STAGES.includes(v)) throw new Error(`--entry is one of ${ENTRY_STAGES.join(', ')}`);
             opts.entry = v;
+        } else if (arg === '--opening') {
+            const v = value();
+            if (!OPENING_KEYS.includes(v)) throw new Error(`--opening is one of ${OPENING_KEYS.join(', ')}`);
+            opts.opening = v;
+        } else if (arg === '--roster') {
+            const v = value();
+            if (!/^\d+$/.test(v) || Number(v) < 2 || Number(v) > 200) throw new Error('--roster is a whole number from 2 to 200');
+            opts.roster = Number(v);
         } else if (arg === '--poster') {
             const v = value();
             if (!POSTER_LAYOUTS.includes(v)) throw new Error(`--poster is one of ${POSTER_LAYOUTS.join(', ')}`);
@@ -196,6 +213,10 @@ export function parseArgs(argv) {
     }
     if (opts.picker !== null && opts.posterPage === null) throw new Error('--picker needs --poster-page');
     if (opts.pickerAnswer !== 'ok' && opts.picker === null) throw new Error('--picker-answer needs --picker');
+    if (opts.roster !== null && opts.opening === null) throw new Error('--roster needs --opening');
+    if (opts.opening !== null && (opts.poster !== null || opts.posterPage !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
+    }
     if (opts.posterPage !== null && (opts.poster !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster-page takes no --poster, --player, --slide, --entry or --case');
     }
@@ -286,6 +307,36 @@ async function shootEntry(page, opts, outDir) {
     await settle(page);
     const file = path.join(outDir, entryName(opts));
     await page.screenshot({ path: file });
+    console.info(file);
+}
+
+/** An opening slide's page: the fixture's overview, or a generated roster of --roster members. */
+export function openingUrl(opts) {
+    const params = new URLSearchParams({ view: 'design', lang: opts.lang, recapOpening: opts.opening });
+    if (opts.roster !== null) params.set('roster', String(opts.roster));
+    if (opts.fit) params.set('stage', 'fit');
+    return `${opts.base}/?${params}`;
+}
+
+/** `opening-<key>[-r<n>][@<W>x<H>][.<lang>][.rm][.fc].png`, by the same size, language and `.rm` rules as `entryName`. */
+export function openingName(opts) {
+    const { width, height } = opts.viewport;
+    // Like `shotName`: a fit shot always carries its size.
+    const sized = opts.fit || width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    const roster = opts.roster === null ? '' : `-r${opts.roster}`;
+    return `opening-${opts.opening}${roster}${sized ? `@${width}x${height}` : ''}${lang}${emulated(opts)}.png`;
+}
+
+/** Shoot one opening slide: the 1280 × 800 layer, or the whole window with --stage fit. */
+async function shootOpening(page, opts, outDir) {
+    await page.goto(openingUrl(opts), { waitUntil: 'domcontentloaded' });
+    const single = page.locator('[data-testid="recap-gallery-single"]');
+    await single.waitFor({ state: 'attached' });
+    await settle(page);
+    const file = path.join(outDir, openingName(opts));
+    if (opts.fit) await page.screenshot({ path: file });
+    else await single.screenshot({ path: file });
     console.info(file);
 }
 
@@ -515,6 +566,10 @@ async function main() {
         }
         if (opts.entry !== null) {
             await shootEntry(page, opts, outDir);
+            return;
+        }
+        if (opts.opening !== null) {
+            await shootOpening(page, opts, outDir);
             return;
         }
         if (opts.player) {

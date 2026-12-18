@@ -20,8 +20,8 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
-import { PosterGalleryPage, PosterPageShot, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
-import { galleryEntryStage, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
+import { OpeningShot, PosterGalleryPage, PosterPageShot, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
+import { galleryEntryStage, galleryOpeningQuery, galleryPosterPageCase, galleryPosterQuery, galleryQuery } from '../features/memories/recap/gallery';
 import { SERVICES } from '../data/services';
 import { serviceGroupId } from '../config/serviceGroup';
 
@@ -321,6 +321,9 @@ export const DesignPage: React.FC = () => {
     // `&poster=<layout>[&variant=<name>]`: the year poster gallery (every variant, or one alone), no page chrome.
     const posterQuery = galleryPosterQuery(window.location.search);
     if (posterQuery) return <PosterGalleryPage {...posterQuery} serviceId={serviceId} />;
+    // `&recapOpening=<key>[&roster=<n>][&stage=fit]`: one slide of the multi-member opening, no page chrome.
+    const opening = galleryOpeningQuery(window.location.search);
+    if (opening) return <OpeningShot shot={opening.key} roster={opening.roster} fit={opening.fit} />;
     // `&recap=<case>[&slide=<key>]`: a gallery page (one case, or one slide alone), no page chrome.
     const gallery = galleryQuery(window.location.search);
     if (gallery) return <SlideGalleryPage query={gallery} serviceId={serviceId} />;

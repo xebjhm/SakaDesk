@@ -1,9 +1,9 @@
 /** The screenshot script's pure helpers (`scripts/shoot-recap-gallery.mjs`, dev tooling). */
 import { describe, it, expect } from 'vitest';
-import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
+import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
 import { POSTER } from './poster/fitPoster';
 import {
-    ENTRY_STAGES, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -81,6 +81,21 @@ describe('shoot-recap-gallery', () => {
         expect(ENTRY_STAGES).toEqual([...ENTRY_SHOT_STAGES]);
         expect(() => parseArgs(['--entry', 'later'])).toThrow('--entry is one of shown, slow, verySlow, failed');
         expect(() => parseArgs(['--entry', 'slow', '--player', '--slide', 'cover'])).toThrow('--entry takes no --player, --slide or --case');
+    });
+
+    it('shoots an opening slide, alone or with a roster size', () => {
+        expect(OPENING_KEYS).toEqual([...OPENING_SHOT_KEYS]);
+        const opts = parseArgs(['--opening', 'o1_stars']);
+        expect(openingUrl(opts)).toBe('http://localhost:5173/?view=design&lang=zh-TW&recapOpening=o1_stars');
+        expect(openingName(opts)).toBe('opening-o1_stars.png');
+        const big = parseArgs(['--opening', 'o1_stars', '--roster', '60', '--stage', 'fit', '--viewport', '960x640', '--lang', 'ja', '--forced-colors']);
+        expect(openingUrl(big)).toBe('http://localhost:5173/?view=design&lang=ja&recapOpening=o1_stars&roster=60&stage=fit');
+        expect(openingName(big)).toBe('opening-o1_stars-r60@960x640.ja.fc.png');
+        expect(() => parseArgs(['--opening', 'cover'])).toThrow('--opening is one of o1_stars, o2_titles');
+        expect(() => parseArgs(['--roster', '18'])).toThrow('--roster needs --opening');
+        expect(() => parseArgs(['--opening', 'o1_stars', '--roster', '1'])).toThrow('--roster is a whole number from 2 to 200');
+        expect(() => parseArgs(['--opening', 'o1_stars', '--slide', 'cover'])).toThrow('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
+        expect(() => parseArgs(['--opening', 'o2_titles', '--entry', 'slow'])).toThrow('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
     });
 
     it('shoots the poster gallery with --poster', () => {

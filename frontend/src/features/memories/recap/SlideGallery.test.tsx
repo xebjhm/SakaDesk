@@ -8,7 +8,8 @@ import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
 import { GALLERY_VARIANT_NAMES, POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
-import { PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { OpeningShot, PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { openingRoster } from './__fixtures__/openingRoster';
 import { useSlideClock } from './slides/kit/useSlideClock';
 import { useCallShot } from './slides/kit/callShot';
 
@@ -256,5 +257,39 @@ describe('PosterGalleryPage', () => {
         expect(screen.queryByTestId('poster-photo')).toBeNull();
         rerender(<PosterGalleryPage layout="full" variant="nope" serviceId="hinatazaka46" />);
         expect(screen.getByTestId('recap-gallery-missing')).toBeInTheDocument();
+    });
+});
+
+describe('OpeningShot', () => {
+    it('draws the stars slide still on the bare layer, one star per member of the roster', () => {
+        render(<OpeningShot shot="o1_stars" roster={18} fit={false} />);
+        const page = screen.getByTestId('recap-gallery-single');
+        expect(page).toHaveAttribute('data-recap-shot', 'opening-o1_stars');
+        expect(screen.getAllByTestId('opening-star')).toHaveLength(18);
+        for (const star of screen.getAllByTestId('opening-star')) expect(star.className).not.toMatch(/animate-/);
+    });
+
+    it('draws the titles slide through the stage with stage=fit', () => {
+        render(<OpeningShot shot="o2_titles" roster={null} fit />);
+        expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o2_titles');
+        expect(screen.getAllByTestId('opening-title').length).toBeGreaterThan(0);
+    });
+});
+
+describe('openingRoster', () => {
+    it('builds a roster of the asked size with seven titles on members that have a recap', () => {
+        const big = openingRoster(60);
+        expect(big.members).toHaveLength(60);
+        expect(big.opening.star_order).toEqual(big.members.map((m) => m.member_id));
+        const titled = big.members.filter((m) => m.title_key);
+        expect(titled).toHaveLength(7);
+        expect(titled.every((m) => m.tier === 'full')).toBe(true);
+        expect(new Set(titled.map((m) => m.title_key)).size).toBe(7);
+        expect(big.members.filter((m) => m.oshi)).toHaveLength(1);
+        expect(big.opening.first_message?.member_id).toBe(big.members[2].member_id);
+    });
+
+    it('with no size is the contract fixture\'s overview', () => {
+        expect(openingRoster(null).members.length).toBeGreaterThanOrEqual(2);
     });
 });
