@@ -86,13 +86,17 @@ export interface PosterPageProps {
     onBack: () => void;
 }
 
-type PageError = 'render' | 'write' | 'choice';
+type PageError = 'render' | 'write' | 'choice' | 'choiceUnconfirmed';
 
 const ERROR_KEY: Record<PageError, string> = {
     render: 'recap.poster.saveFailedRender',
     write: 'recap.poster.saveFailedWrite',
     choice: 'recap.poster.choiceFailed',
+    choiceUnconfirmed: 'recap.poster.choiceUnconfirmed',
 };
+
+/** The two lines a choice write leaves standing until the next press or Reset. */
+const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed';
 
 /** `r` as if no photo were chosen: the app's own opening photo is read from it. */
 const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poster!, chosen: { ...r.poster!.chosen, photo: false } } });
@@ -142,7 +146,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     });
     const choice = usePosterChoice({
         recap, service, memberPath, onRecap, appPhoto: opening.app,
-        onChoiceError: (failed) => setError((e) => (failed ? 'choice' : e === 'choice' ? null : e)),
+        onChoiceError: (error) => setError((e) => (error ? (error === 'unconfirmed' ? 'choiceUnconfirmed' : 'choice') : isChoiceError(e) ? null : e)),
     });
     const { shownSentence, shownPhoto } = choice;
     const base = slideSentence(recap);
@@ -275,7 +279,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const fontLogged = useRef(new Set<string>());
     async function save() {
         // Save clears only its own lines: a standing choice failure stays until a press or Reset.
-        setError((e) => (e === 'choice' ? e : null));
+        setError((e) => (isChoiceError(e) ? e : null));
         const node = exportRef.current;
         if (!node) {
             log('save_failed', { reason: 'render_failed', error_code: 'no_node' });

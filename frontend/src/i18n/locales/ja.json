@@ -1267,7 +1267,7 @@
       "emptyBody": "これから届く一通を、ここで待っています。",
       "preparing": "振り返りに使う写真を選んでいます…",
       "preparingSlow": "写真選びに少し時間がかかることがあります。",
-      "preparingVerySlow": "まだ写真を選んでいます。このまま待つか、いったん戻ってあとで開いてください。"
+      "preparingVerySlow": "まだ写真を選んでいます。このままお待ちいただくか、いったん戻ってあとで開いてください。"
     },
     "titles": {
       "morning": "いちばん“おはよう”をくれた朝の光",
@@ -1327,16 +1327,16 @@
     "firstWords": {
       "eyebrow": "序 ・ はじめのひとこと",
       "date": "{{month}}月{{day}}日",
-      "titleNewYear": "{{year}}年、\n彼女がくれた最初のひとこと。",
+      "titleNewYear": "{{year}}年、\n最初に届いたひとこと。",
       "title": "この一年、\n最初に届いたひとこと。",
       "sub": "このひとことから{{end}}まで、\n届いたメッセージは{{count, number}}件。",
       "stamp": "{{date}}　{{time}}"
     },
     "herDay": {
-      "eyebrow": "第一章 ・ 彼女の一日",
-      "title": "{{hour}}、\nいちばんよく現れる時間。",
-      "range": "彼女の一日は、たいてい{{first}}ごろに始まり、{{last}}ごろに終わります。",
-      "around": "彼女はたいてい{{first}}ごろに現れます。",
+      "eyebrow": "第一章 ・ いつもの一日",
+      "title": "{{hour}}、\nいちばんよく届く時間。",
+      "range": "一日のメッセージは、たいてい{{first}}ごろに始まり、{{last}}ごろに終わります。",
+      "around": "メッセージは、たいてい{{first}}ごろに届きます。",
       "greetBoth": "この一年、「<ja>{{ohayo}}</ja>」は{{morning}}日、「<ja>{{oyasumi}}</ja>」は{{night}}日。",
       "greetMorningOnly": "この一年、「<ja>{{ohayo}}</ja>」は{{count}}日。",
       "greetNightOnly": "この一年、「<ja>{{oyasumi}}</ja>」は{{count}}日。",
@@ -1357,10 +1357,10 @@
       "legendFuture": "これからの日",
       "legendOutside": "この振り返りの期間外",
       "pin": {
-        "topDay": "いちばんたくさん届いた日（{{count, number}}件）",
-        "birthday": "彼女の誕生日",
+        "topDay": "いちばん多く届いた日（{{count, number}}件）",
+        "birthday": "お誕生日",
         "letter": "{{count, number}}文字の手紙",
-        "latest": "いちばん遅い時間のメッセージ（{{time}}）",
+        "latest": "いちばん遅い時間の一通（{{time}}）",
         "quiet": "静かな一日",
         "quietNote": "＊メッセージのない一日でした。大きな災害や出来事の際は、更新を<term>自粛</term>する慣習があります。",
         "thousandth": "{{n, number}}件目のメッセージ",
@@ -1396,10 +1396,10 @@
       "subSentences": "この一年、あなたに向けた言葉は{{count, number}}文でした。",
       "onlyName": "名前だけのメッセージも、<b>{{count, number}}回</b>ありました。",
       "topic": {
-        "eat": "何を食べたか",
-        "doing": "何をしているか",
+        "eat": "何食べた？",
+        "doing": "何してる？",
         "sleep": "寝た？起きた？",
-        "like": "どれが好きか",
+        "like": "どれが好き？",
         "watch": "見た？聴いた？",
         "day": "今日はどうだった？"
       },
@@ -1524,7 +1524,7 @@
       "shareVersionHintBlurOnly": "写真をぼかします。公開で共有するときに",
       "originalNotice": "この画像には元の写真が含まれています。ご自身で大切に保管してください",
       "save": "画像を保存",
-      "reset": "アプリの選択に戻す",
+      "reset": "元の選択に戻す",
       "watchAgain": "もう一度見る",
       "backToList": "一覧に戻る",
       "preparingPhoto": "この写真を準備しています…",
@@ -1533,6 +1533,7 @@
       "saveFailedRender": "画像を作れませんでした。もう一度お試しください",
       "saveFailedWrite": "画像を保存できませんでした。もう一度お試しください",
       "choiceFailed": "選択を保存できませんでした。もう一度お試しください",
+      "choiceUnconfirmed": "選択を保存できたか確認できませんでした。もう一度お試しください",
       "heldSaving": "画像を保存しています…",
       "heldStoring": "選択を保存しています…"
     },

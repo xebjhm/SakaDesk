@@ -1353,7 +1353,7 @@
       "hint": "About {{count}} minute · pause any time",
       "hint_other": "About {{count}} minutes · pause any time",
       "filmMonth": "{{date, datetime}}",
-      "live": "A video you starred",
+      "live": "A video from your favorites",
       "videoPause": "Pause video",
       "videoPlay": "Play video",
       "videoUnavailable": "This video can't be played.",
@@ -1363,7 +1363,7 @@
       "eyebrow": "PROLOGUE · THE FIRST LINE",
       "date": "{{date, datetime}}",
       "titleNewYear": "In {{year}},\nher first words to you.",
-      "title": "This year,\nher first words to you.",
+      "title": "This year,\nher first words to reach you.",
       "sub": "From this one to {{end}},\nshe sent {{count, number}} message.",
       "sub_other": "From this one to {{end}},\nshe sent {{count, number}} messages.",
       "stamp": "{{date}} · {{time}}"
@@ -1395,7 +1395,7 @@
       "legend": "One cell, one day · the deeper the colour, the more she wrote that day",
       "legendNone": "No message",
       "legendOff": "Not subscribed",
-      "legendStar": "Days you starred",
+      "legendStar": "Days with a favorite",
       "legendFuture": "Yet to come",
       "legendOutside": "Outside this recap's period",
       "pin": {
@@ -1404,7 +1404,7 @@
         "birthday": "Her birthday",
         "letter": "She wrote a letter of {{count, number}} character",
         "letter_other": "She wrote a letter of {{count, number}} characters",
-        "latest": "Her latest message ({{time}})",
+        "latest": "The latest hour she wrote ({{time}})",
         "quiet": "A quiet day",
         "quietNote": "* No messages that day. Artists in Japan pause updates after a major disaster or incident.",
         "thousandth": "Her {{n, number}}th message",
@@ -1496,7 +1496,7 @@
       "statusNoTime": "Call · {{date}} · {{duration}}",
       "statusNoDuration": "Call · {{date}}, {{time}}",
       "statusDateOnly": "Call · {{date}}",
-      "hintStar": "The call you starred. Press answer to hear it again.",
+      "hintStar": "A call from your favorites. Press answer to hear it again.",
       "hintLongest": "The longest call. Press answer to hear it again.",
       "hintPlain": "Press answer to hear this call again.",
       "hintPlaying": "On the call",
@@ -1560,7 +1560,7 @@
       "times": "She wrote this line {{count, number}} time this year",
       "times_other": "She wrote this line {{count, number}} times this year",
       "timesPlain": "A line she wrote again and again this year",
-      "starred": "From a message you starred"
+      "starred": "From a message in your favorites"
     },
     "poster": {
       "footYear": "{{year}} · {{group}}",
@@ -1595,7 +1595,7 @@
       "shareVersionHintBlurOnly": "Blurs the photo, for sharing in public",
       "originalNotice": "This image contains her original photo. Keep it for yourself",
       "save": "Save image",
-      "reset": "Reset to the app's pick",
+      "reset": "Restore the original pick",
       "watchAgain": "Watch again",
       "backToList": "Back to the list",
       "preparingPhoto": "Preparing this photo…",
@@ -1604,6 +1604,7 @@
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
       "choiceFailed": "Your choice could not be saved. Try again",
+      "choiceUnconfirmed": "Could not confirm your choice was saved. Try again",
       "heldSaving": "Saving the image…",
       "heldStoring": "Saving your choice…"
     },
@@ -1616,7 +1617,7 @@
       "empty": "No sentence matches",
       "emptySentences": "No sentences to choose from yet",
       "emptyPhotos": "No photos",
-      "starred": "Starred",
+      "starred": "In your favorites",
       "photoLabel": "Photo from {{date}}",
       "loadFailed": "The list could not be loaded"
     }

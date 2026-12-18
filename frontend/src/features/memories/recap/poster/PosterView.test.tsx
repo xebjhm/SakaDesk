@@ -67,7 +67,7 @@ describe('PosterView', () => {
     it('marks the nickname, and draws the mask without a mark when it is hidden', () => {
         const { rerender } = render(<PosterView {...props('face-left')} />);
         expect(screen.getByTestId('poster-nickname')).toHaveTextContent('ゆき');
-        expect(screen.getByTestId('poster-foot')).toHaveTextContent('和 ゆき');
+        expect(screen.getByTestId('poster-foot')).toHaveTextContent('和 ゆき 一起');
         rerender(<PosterView {...props('nickname-hidden')} />);
         expect(screen.queryByTestId('poster-nickname')).toBeNull();
         expect(screen.getByTestId('poster-text')).toHaveTextContent('『＊＊＊』');
