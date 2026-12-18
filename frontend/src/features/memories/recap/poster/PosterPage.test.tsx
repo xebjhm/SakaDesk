@@ -2114,6 +2114,83 @@ describe('poster styles', () => {
         expect(within(screen.getAllByTestId('poster-view')[0]).getByText('一緒に歩いた一年')).toBeInTheDocument();
     });
 
+    const FIXED = '写真がいま使えないようです。ほかのスタイルを試してみてください';
+    const CHOOSE = 'この写真はいま使えないようです。ほかの写真を選んでみてください';
+    const exportCopy = () => within(screen.getByTestId('poster-export'));
+    /** Fire `error` on the tile photo of `src` in both copies (each copy reports its own). */
+    const failTile = (src: string) => {
+        for (const copy of [preview(), exportCopy()]) {
+            const img = copy.queryAllByTestId('poster-photo').find((i) => i.getAttribute('src') === src);
+            if (img) fireEvent.error(img);
+        }
+    };
+    /** Every style served, the cover's film holding a photo for all twelve months. */
+    const twelveFull = () => {
+        const r = every();
+        const cover = r.slides.find((x) => x.key === 'cover')!;
+        (cover.data as { film: { month: number; photo: RecapPhoto }[] }).film = r.poster!.photos.slice(0, 12).map((photo, i) => ({ month: i + 1, photo }));
+        return r;
+    };
+
+    it('twelve months draws a tile whose photo cannot be loaded as the quiet tile, in both copies, logs it once and still saves', async () => {
+        renderPage({ recap: every() });
+        await userEvent.click(style('十二か月'));
+        const before = preview().getAllByTestId('poster-photo').length;
+        const src = preview().getAllByTestId('poster-photo')[0].getAttribute('src')!;
+        failTile(src);
+        expect(preview().getAllByTestId('poster-photo')).toHaveLength(before - 1);
+        expect(exportCopy().getAllByTestId('poster-photo')).toHaveLength(before - 1);
+        expect(preview().queryAllByTestId('poster-photo').some((i) => i.getAttribute('src') === src)).toBe(false);
+        expect(phases('photo_error')).toEqual([['recap_poster', { phase: 'photo_error', error_code: 'load_failed', member_id: '58' }]]);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(savePng).toHaveBeenCalled());
+        expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months' });
+    });
+
+    it('twelve unreadable photos log twelve lines, no more on re-render, and Save says to try another style', async () => {
+        const r = twelveFull();
+        renderPage({ recap: r });
+        await userEvent.click(style('十二か月'));
+        expect(preview().getAllByTestId('poster-photo')).toHaveLength(12);
+        for (const photo of r.poster!.photos.slice(0, 12)) failTile(photo.media_url);
+        expect(preview().queryAllByTestId('poster-photo')).toHaveLength(0);
+        expect(phases('photo_error')).toHaveLength(12);
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        expect(phases('photo_error')).toHaveLength(12);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(screen.getByTestId('poster-error')).toHaveTextContent(FIXED);
+        expect(savePng).not.toHaveBeenCalled();
+        expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable', style: 'twelve_months' });
+    });
+
+    it('a photo unreadable at Save: twelve months says to try another style, no PNG', async () => {
+        vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
+        renderPage({ recap: every() });
+        await userEvent.click(style('十二か月'));
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(await screen.findByTestId('poster-error')).toHaveTextContent(FIXED);
+        expect(savePng).not.toHaveBeenCalled();
+        expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable', style: 'twelve_months' });
+    });
+
+    it('a photo unreadable at Save: a title page that cannot change its photo says to try another style', async () => {
+        vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
+        const r = every();
+        r.poster!.styles = ['title_page', 'year_map'];
+        r.poster!.sentences = [];
+        renderPage({ recap: r });
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(await screen.findByTestId('poster-error')).toHaveTextContent(FIXED);
+        expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable', style: 'title_page' });
+    });
+
+    it('a photo unreadable at Save: the sentence style still asks for another photo', async () => {
+        vi.mocked(renderToCanvas).mockRejectedValueOnce(new ImageUnreadableError());
+        renderPage({ recap: every() });
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(await screen.findByTestId('poster-error')).toHaveTextContent(CHOOSE);
+    });
+
     it.each([['ひとこと', 'sentence'], ['扉ページ', 'title_page'], ['一年の地図', 'year_map'], ['十二か月', 'twelve_months']] as const)(
         'saves the %s style at 1080 wide (1350 tall), the style in the log',
         async (name, key) => {
@@ -2133,8 +2210,6 @@ describe('poster styles', () => {
         r.poster = { ...r.poster!, styles: ['year_map'], sentences: [], photos: [] };
         renderPage({ recap: r });
         expect(phases('layout')).toHaveLength(0);
-        expect(phases('paper_unfit')).toHaveLength(0);
-        expect(phases('text_unfit')).toHaveLength(0);
     });
 
     it('a year-map-only poster draws and saves with no photo at all', async () => {

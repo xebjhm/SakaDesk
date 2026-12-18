@@ -1632,6 +1632,7 @@
       "saveFailedRender": "The image could not be made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
       "saveFailedPhoto": "This photo can't be used right now. Please choose another one",
+      "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",
       "choiceFailed": "Your choice could not be saved. Try again",
       "choiceUnconfirmed": "Could not confirm your choice was saved. Try again",
       "heldSaving": "Saving the image…",

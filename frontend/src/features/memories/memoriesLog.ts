@@ -375,43 +375,42 @@ export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cance
 export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
- * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface`
- * ({@link RECAP_POSTER_SURFACES}); `style` the fan chose another poster style (`style`, one of
- * `RECAP_POSTER_STYLES`); `open`, `save` and `save_failed` carry the style shown; `close` the page ended (Back, Esc, Watch again, or unmount by
- * the app's navigation or a year change; once per visit); `layout` the
- * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; or a fit
- * refused: `paper_unfit` (no `size`) once each time the paper layout starts being refused because it
- * cannot hold the sentence (full-bleed drawn in place of the paper layout the fan chose, or her face
- * covered in full-bleed where paper would be the way out; on open too, when the page would have
- * opened in paper), and `text_unfit` (with `size`) once each time not even the full-bleed rows hold
- * it; `swap`
- * (Another sentence / photo) and `pick` a `reason` (`sentence`, `photo`); `reset` back to the app's
- * pick; `choice_failed` a write of the stored choice failed (`error_code`: the server's reason
- * code, the HTTP status, `timeout` (the refetched payload then decides) or `network`): every
- * failed write of the fan's latest press logs it, the one sent on unmount and one still in flight
- * at unmount included; a write superseded by a newer press does not; `choice_decided` how the
- * refetched payload decided a timed-out write (`outcome` `stored`, `not_stored`, or `unknown` when
- * it could not be fetched); `choice_unapplied` a stored part the rebuilt payload does not carry
- * (`reason` `photo` or `sentence`); `font_fallback` one `fallback` code per event
- * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
- * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
- * was asked to open; `cancelled`: the page ended while the save ran, so nothing was handed over)
- * with the style saved and the variant as booleans (`style`, `soft`, `nickname_shown`); `save_failed` a
- * `reason` (`render_failed`, `encode_failed`, `write_failed`, or `photo_unreadable`: her photo could
- * not be decoded or read, or none was drawn, so nothing was saved), the same style and booleans and, for a
- * refused handoff, `error_code` (`export_rejected`, `export_too_large`, `export_timeout`,
- * `export_network`), or `no_node` when the export copy was not mounted;
- * `soft_failed` a photo could not be softened (once per photo; it is drawn and saved as it is); `photo_error` the
- * poster's photo could not be loaded on screen (once per photo; `error_code` `load_failed`);
- * `photo_wait` a
- * picked photo's wait for its face ended (exactly one line per wait): `outcome` `settled` (shown
- * with its analysis), `gave_up` (shown as it is: out of retries, or a refetch failed) or
- * `cancelled` (a newer photo swap or pick, Reset, a failed write or unmount ended it), `count` the
- * retries it used; `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which
- * (`photo`, `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or
- * `network`), `count` the filter's length for a sentence page (never the filter itself). Every
- * line may carry `member_id`. Ids, codes, counts and booleans only: never a
- * text, a name, a nickname or a file name.
+ * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface` ({@link
+ * RECAP_POSTER_SURFACES}); `style` the fan chose another poster style (`style`, one of
+ * `RECAP_POSTER_STYLES`); `open`, `save` and `save_failed` carry the style shown; `close` the page
+ * ended (Back, Esc, Watch again, or unmount by the app's navigation or a year change; once per
+ * visit); `layout` the shown placement changed: `reason` the fit's placement or `paper`, `size` its
+ * text size; or a fit refused: `paper_unfit` (no `size`) once each time the paper layout starts
+ * being refused because it cannot hold the sentence (full-bleed drawn in place of the paper layout
+ * the fan chose, or her face covered in full-bleed where paper would be the way out; on open too,
+ * when the page would have opened in paper), and `text_unfit` (with `size`) once each time not even
+ * the full-bleed rows hold it; `swap` (Another sentence / photo) and `pick` a `reason` (`sentence`,
+ * `photo`); `reset` back to the app's pick; `choice_failed` a write of the stored choice failed
+ * (`error_code`: the server's reason code, the HTTP status, `timeout` (the refetched payload then
+ * decides) or `network`): every failed write of the fan's latest press logs it, the one sent on
+ * unmount and one still in flight at unmount included; a write superseded by a newer press does
+ * not; `choice_decided` how the refetched payload decided a timed-out write (`outcome` `stored`,
+ * `not_stored`, or `unknown` when it could not be fetched); `choice_unapplied` a stored part the
+ * rebuilt payload does not carry (`reason` `photo` or `sentence`); `font_fallback` one `fallback`
+ * code per event (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the
+ * last also carries `count` faces needed and `dropped` faces cut); `save` an `outcome`
+ * (`handed_off`: the save dialog was asked to open; `cancelled`: the page ended while the save ran,
+ * so nothing was handed over) with the style saved and the variant as booleans (`style`, `soft`,
+ * `nickname_shown`); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`, or
+ * `photo_unreadable`: her photo could not be decoded or read, or none was drawn, so nothing was
+ * saved), the same style and booleans and, for a refused handoff, `error_code` (`export_rejected`,
+ * `export_too_large`, `export_timeout`, `export_network`), or `no_node` when the export copy was
+ * not mounted; `soft_failed` a photo could not be softened (once per photo; it is drawn and saved
+ * as it is); `photo_error` the poster's photo could not be loaded on screen (once per photo, a
+ * Twelve months tile's included; `error_code` `load_failed`); `photo_wait` a picked photo's wait
+ * for its face ended (exactly one line per wait): `outcome` `settled` (shown with its analysis),
+ * `gave_up` (shown as it is: out of retries, or a refetch failed) or `cancelled` (a newer photo
+ * swap or pick, Reset, a failed write or unmount ended it), `count` the retries it used;
+ * `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which (`photo`,
+ * `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or `network`),
+ * `count` the filter's length for a sentence page (never the filter itself). Every line may carry
+ * `member_id`. Ids, codes, counts and booleans only: never a text, a name, a nickname or a file
+ * name.
  */
 export function logRecapPoster(
     phase: RecapPosterPhase,

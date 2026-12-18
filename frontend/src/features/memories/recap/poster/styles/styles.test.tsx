@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { render, within } from '@testing-library/react';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { fireEvent, render, within } from '@testing-library/react';
 import i18n from '../../../../../i18n';
 import type { RecapPhoto } from '../../api';
 import { recapCase, slideOf } from '../../__fixtures__/v8';
@@ -151,6 +151,19 @@ describe('TwelveMonths', () => {
             expect(slot.querySelector('p')!.className).toContain('text-secondary');
         }
         expect(slots.filter((s) => s.getAttribute('data-kind') === 'blank')).toHaveLength(2);
+    });
+
+    it('draws a photo with no file as the quiet tile, and names the photo that fails to load', () => {
+        const other: RecapPhoto = { ...R.poster!.photos[1], media_url: '' };
+        const tiles = monthTiles([{ month: 3, photo: PHOTO }, { month: 4, photo: other }], { from: 1, to: 12 });
+        const onPhotoError = vi.fn();
+        const { container } = render(<TwelveMonths {...FOOT} tiles={tiles} weekly={R.poster!.weekly} onPhotoError={onPhotoError} />);
+        const slots = within(root(container)).getAllByTestId('poster-month');
+        expect(slots[3].getAttribute('data-kind')).toBe('paper');
+        expect(slots[3].querySelector('img')).toBeNull();
+        expect(within(slots[3]).getByTestId('poster-month-box').className).toContain('bg-recap-letter');
+        fireEvent.error(within(slots[2]).getByTestId('poster-photo'));
+        expect(onPhotoError).toHaveBeenCalledWith(PHOTO);
     });
 
     it('draws each photo from its soft bitmap when given', () => {
