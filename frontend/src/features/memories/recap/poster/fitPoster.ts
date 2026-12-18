@@ -45,7 +45,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /**
  * Cover-crop `photo` into `boxW` × `boxH` with her face centre aimed at (`tx`, `ty`) of the box,
  * the offset clamped to the picture (as `objpos.ts`). Without a face the centre column at 25 %
- * from the top; without a size `50% 25%` and scale 1.
+ * from the top; without a size `50% 25%` and scale 1. An axis that overflows by under 1 px is
+ * centred (`50%`, offset half the overflow), so `objectPosition` and the offsets that place her
+ * face box agree; `objpos.ts` writes `0%` below 0.01 px instead, which draws the same picture.
  */
 export function crop(photo: PosterPhotoGeometry, boxW: number, boxH: number, tx: number, ty: number): Crop {
     const { w, h, face } = photo;
@@ -59,6 +61,8 @@ export function crop(photo: PosterPhotoGeometry, boxW: number, boxH: number, tx:
         offX = clamp((face.x + face.w / 2) * w * scale - tx * boxW, 0, ox);
         offY = clamp((face.y + face.h / 2) * h * scale - ty * boxH, 0, oy);
     }
+    if (ox < 1) offX = ox / 2;
+    if (oy < 1) offY = oy / 2;
     const objectPosition = `${pct(ox < 1 ? 50 : (offX / ox) * 100)} ${pct(oy < 1 ? 50 : (offY / oy) * 100)}`;
     return { objectPosition, scale, offX, offY };
 }
@@ -84,8 +88,6 @@ function intersection(a: Box | null, b: Box): number {
     return w > 0 && h > 0 ? w * h : 0;
 }
 
-const hasFace = (p: PosterPhotoGeometry) => !!(p.face && p.w && p.h);
-
 /**
  * The poster's layout: the largest vertical size whose block passes the height and width bounds
  * and clears her grown box (right side first, then left), else the largest horizontal size below
@@ -100,17 +102,15 @@ export function fitPoster(
 ): PosterFit {
     const { W, M, FOOT, PAD, GAP, MAX_TEXT_SHARE, TARGET_Y } = POSTER;
     const tried: PosterFit[] = [];
-    const sized = recap.poster.vertical.filter((size) => {
-        const b = measure('vertical', columns, size);
-        return b.h <= FOOT - M - GAP && b.w <= W * MAX_TEXT_SHARE;
-    });
-    for (const size of sized) {
-        const b = measure('vertical', columns, size);
+    const sized = recap.poster.vertical
+        .map((size) => ({ size, b: measure('vertical', columns, size) }))
+        .filter(({ b }) => b.h <= FOOT - M - GAP && b.w <= W * MAX_TEXT_SHARE);
+    for (const { size, b } of sized) {
         for (const side of ['right', 'left'] as const) {
             const x0 = side === 'right' ? W - M - b.w : M;
             const text = { x: x0, y: M, w: b.w, h: b.h };
             const tx = side === 'right' ? (W - M - b.w - GAP) / 2 / W : (M + b.w + GAP + W) / 2 / W;
-            const c = crop(photo, W, POSTER.H, tx, hasFace(photo) ? TARGET_Y.vertical : TARGET_Y.noFace);
+            const c = crop(photo, W, POSTER.H, tx, TARGET_Y.vertical);
             const overlap = intersection(grownFace(photo, c), grow(text, PAD));
             const fit: PosterFit = { mode: 'vertical', size, side, lines: columns, text, crop: c, coversFace: false, overlap };
             if (overlap === 0) return fit;
@@ -121,7 +121,7 @@ export function fitPoster(
         const lines = rowsAt(size);
         const b = measure('horizontal', lines, size);
         const text = { x: M, y: FOOT - PAD - b.h, w: W - 2 * M, h: b.h };
-        const c = crop(photo, W, POSTER.H, 0.5, hasFace(photo) ? TARGET_Y.horizontal : TARGET_Y.noFace);
+        const c = crop(photo, W, POSTER.H, 0.5, TARGET_Y.horizontal);
         const overlap = intersection(grownFace(photo, c), grow(text, PAD));
         const fit: PosterFit = { mode: 'horizontal', size, side: null, lines, text, crop: c, coversFace: false, overlap };
         if (overlap === 0) return fit;
@@ -134,7 +134,10 @@ export function fitPoster(
 /**
  * The paper layout: her sentence in a vertical block on the right (the largest size from
  * `recap.poster.paper.max` down to `min` whose block fits `PAPER_PHOTO_H` high and
- * `PAPER_TEXT_MAX_W` wide, else `min`) and her photo in the box to its left.
+ * `PAPER_TEXT_MAX_W` wide, else `min`) and her photo in the box to its left. While the block fits,
+ * the text and the photo box cannot overlap. When it does not fit even at `min`, `min` is still
+ * used: the block may run past `PAPER_PHOTO_H`, and the photo box's width is clamped at 0 (a
+ * block wider than the page leaves no photo), and `crop` is still called, with a 0-wide box.
  */
 export function fitPaper(photo: PosterPhotoGeometry, columns: readonly string[], measure: Measure): PaperFit {
     const { W, M, PAPER_PHOTO_H, PAPER_TEXT_MAX_W, PAPER_GAP } = POSTER;
@@ -145,7 +148,7 @@ export function fitPaper(photo: PosterPhotoGeometry, columns: readonly string[],
         if (b.h <= PAPER_PHOTO_H && b.w <= PAPER_TEXT_MAX_W) { size = s; break; }
     }
     const b = measure('vertical', columns, size);
-    const photoBox = { x: M, y: M, w: W - 2 * M - b.w - PAPER_GAP, h: PAPER_PHOTO_H };
+    const photoBox = { x: M, y: M, w: Math.max(0, W - 2 * M - b.w - PAPER_GAP), h: PAPER_PHOTO_H };
     return {
         size,
         text: { x: W - M - b.w, y: M, w: b.w, h: b.h },
