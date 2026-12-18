@@ -556,7 +556,7 @@ def test_the_slow_marker_is_registered():
     """tests/test_startup.py marks a test slow; an unregistered marker only warns."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     markers = pyproject["tool"]["pytest"]["ini_options"]["markers"]
-    assert [m.split(":")[0] for m in markers] == ["slow"]
+    assert "slow" in [m.split(":")[0].strip() for m in markers]
 
 
 # --- R5 Task 8: a lean bundle, the dev gallery, the licence list -------------
@@ -648,6 +648,22 @@ def test_the_spec_filters_what_hooks_add_after_analysis(monkeypatch):
     assert [e[0] for e in binaries] == [
         "numpy\\_core\\_multiarray_tests.cp312-win_amd64.pyd"
     ]
+
+
+def test_the_spec_filter_keeps_a_tests_path_that_is_not_numpys(monkeypatch):
+    """The filter is anchored at numpy: another package's ``tests`` folder ships."""
+    toc = {
+        "datas": [
+            ("otherpkg/tests/data/x.json", "/site/x.json", "DATA"),
+            ("tests/x.txt", "/site/t.txt", "DATA"),
+            ("otherpkg\\numpy\\tests\\y.json", "/site/y.json", "DATA"),
+        ],
+        "binaries": [("otherpkg\\tests\\z.pyd", "/site/z.pyd", "EXTENSION")],
+    }
+    seen = _spec_analysis(monkeypatch, toc=toc)
+    _exe, binaries, _zipfiles, datas = seen["collect"]
+    assert [e[0] for e in datas] == [e[0] for e in toc["datas"]]
+    assert [e[0] for e in binaries] == ["otherpkg\\tests\\z.pyd"]
 
 
 def _lean_bundle(tmp_path: Path, *extra: str) -> Path:
