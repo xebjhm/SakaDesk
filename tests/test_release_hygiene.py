@@ -240,6 +240,9 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
         build, "verify_notices_bundled", lambda app: events.append("notices-gate")
     )
     monkeypatch.setattr(
+        build, "verify_licenses_bundled", lambda app: events.append("licenses-gate")
+    )
+    monkeypatch.setattr(
         build, "verify_bundle_is_lean", lambda app: events.append("lean-gate")
     )
 
@@ -256,6 +259,7 @@ def test_build_exe_self_checks_after_pyinstaller_and_the_bundle_gate(
         ("self-check", [expected, "--self-check-updater"], 120),
         "faces-gate",
         "notices-gate",
+        "licenses-gate",
         "lean-gate",
         ("self-check", [expected, "--self-check-faces"], 300),
     ]
@@ -385,11 +389,14 @@ def test_main_fetches_then_builds_then_packs(monkeypatch):
     build = _build_windows()
     events: list[str] = []
     monkeypatch.setattr(build, "fetch_face_models", lambda: events.append("fetch"))
+    monkeypatch.setattr(
+        build, "generate_third_party_licenses", lambda: events.append("licences")
+    )
     monkeypatch.setattr(build, "build_exe", lambda: events.append("exe"))
     monkeypatch.setattr(build, "build_installer", lambda: events.append("installer"))
     monkeypatch.setattr(build, "get_version", lambda: "1.2.3")
     build.main()
-    assert events == ["fetch", "exe", "installer"]
+    assert events == ["fetch", "licences", "exe", "installer"]
 
 
 def test_the_model_files_module_is_loaded_by_path():
@@ -722,3 +729,112 @@ def test_build_exe_checks_the_ui_build_for_the_dev_gallery_before_bundling(
     with pytest.raises(SystemExit):
         build.build_exe()
     assert calls == []
+
+
+def _licenses_bundle(tmp_path: Path, text: str | None) -> Path:
+    app = tmp_path / "SakaDesk"
+    (app / "_internal").mkdir(parents=True)
+    if text is not None:
+        (app / "_internal" / "THIRD_PARTY_LICENSES.txt").write_text(
+            text, encoding="utf-8"
+        )
+    return app
+
+
+@pytest.mark.parametrize("text", [None, "an older list"])
+def test_the_build_stops_without_the_generated_licences(
+    tmp_path, monkeypatch, capsys, text
+):
+    build = _build_windows()
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "THIRD_PARTY_LICENSES.txt").write_text("the list", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        build.verify_licenses_bundled(_licenses_bundle(tmp_path / "dist", text))
+    assert exc.value.code == 1
+    assert capsys.readouterr().out.startswith(
+        "ERROR: THIRD_PARTY_LICENSES.txt is missing or out of date"
+    )
+
+
+def test_the_build_stops_when_the_licences_were_never_generated(
+    tmp_path, monkeypatch, capsys
+):
+    build = _build_windows()
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    with pytest.raises(SystemExit):
+        build.verify_licenses_bundled(_licenses_bundle(tmp_path / "dist", "x"))
+    assert capsys.readouterr().out.startswith(
+        "ERROR: THIRD_PARTY_LICENSES.txt is missing or out of date"
+    )
+
+
+def test_the_build_accepts_the_bundled_licences(tmp_path, monkeypatch):
+    build = _build_windows()
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "THIRD_PARTY_LICENSES.txt").write_text("the list", encoding="utf-8")
+    build.verify_licenses_bundled(_licenses_bundle(tmp_path / "dist", "the list"))
+
+
+def test_the_build_writes_the_licences_with_the_build_interpreter(
+    tmp_path, monkeypatch
+):
+    build = _build_windows()
+    calls = []
+    monkeypatch.setattr(build, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(build, "run_command", lambda cmd, **k: calls.append(cmd))
+    build.generate_third_party_licenses()
+    assert calls == [
+        [
+            sys.executable,
+            str(tmp_path / "tooling" / "third_party.py"),
+            "--out",
+            str(tmp_path / "THIRD_PARTY_LICENSES.txt"),
+        ]
+    ]
+
+
+def test_a_failed_licence_run_ends_the_build_with_one_line(monkeypatch, capsys):
+    build = _build_windows()
+
+    def fail(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(build, "run_command", fail)
+    with pytest.raises(SystemExit) as exc:
+        build.generate_third_party_licenses()
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the third-party licence list could not be written; "
+        "see the line above.\n"
+    )
+
+
+def test_the_spec_bundles_the_generated_licences(monkeypatch):
+    seen = _spec_analysis(monkeypatch)
+    assert (str(ROOT / "THIRD_PARTY_LICENSES.txt"), ".") in seen["datas"]
+
+
+def test_the_installer_puts_the_licences_next_to_the_exe():
+    iss = (ROOT / "tooling" / "windows" / "setup.iss").read_text(encoding="utf-8")
+    assert (
+        'Source: "..\\..\\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; '
+        "Flags: ignoreversion" in iss.splitlines()
+    )
+
+
+def test_the_generated_licences_are_not_tracked():
+    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "/THIRD_PARTY_LICENSES.txt" in ignore
+    listed = subprocess.run(
+        ["git", "ls-files", "THIRD_PARTY_LICENSES.txt"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert listed.stdout == ""
+
+
+def test_the_notices_point_at_the_full_licence_list():
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "THIRD_PARTY_LICENSES.txt" in notices.split("## ")[0]

@@ -148,6 +148,7 @@ def run_updater_self_check(app_dir: Path) -> None:
 # Each slip would only show when a user opens a recap, so stop the build.
 FACES_SELF_CHECK_TIMEOUT_S = 300
 NOTICES = "THIRD_PARTY_NOTICES.md"
+LICENSES = "THIRD_PARTY_LICENSES.txt"
 
 
 def _model_files():
@@ -182,6 +183,32 @@ def fetch_face_models():
         sys.exit(1)
 
 
+def generate_third_party_licenses():
+    """Write THIRD_PARTY_LICENSES.txt before PyInstaller bundles it.
+
+    ``tooling/third_party.py`` runs with the build's own interpreter, where
+    everything that gets bundled is installed. It prints one line naming any
+    package with no licence and exits non-zero; that ends the build with
+    code 1 and one more line, no traceback.
+    """
+    try:
+        run_command(
+            [
+                sys.executable,
+                str(PROJECT_ROOT / "tooling" / "third_party.py"),
+                "--out",
+                str(PROJECT_ROOT / LICENSES),
+            ],
+            cwd=PROJECT_ROOT,
+        )
+    except subprocess.CalledProcessError:
+        sys.stdout.write(
+            "ERROR: the third-party licence list could not be written; "
+            "see the line above.\n"
+        )
+        sys.exit(1)
+
+
 def verify_face_models_bundled(app_dir: Path) -> None:
     """Stop the build when the frozen app lacks the pinned face models."""
     mf = _model_files()
@@ -201,6 +228,22 @@ def verify_notices_bundled(app_dir: Path) -> None:
         sys.stdout.write(
             f"ERROR: {NOTICES} is missing or out of date in {app_dir.name}; "
             "check the PyInstaller spec.\n"
+        )
+        sys.exit(1)
+
+
+def verify_licenses_bundled(app_dir: Path) -> None:
+    """Stop the build unless the frozen app holds the licence list written for this build."""
+    bundled = app_dir / "_internal" / LICENSES
+    source = PROJECT_ROOT / LICENSES
+    if (
+        not source.is_file()
+        or not bundled.is_file()
+        or bundled.read_bytes() != source.read_bytes()
+    ):
+        sys.stdout.write(
+            f"ERROR: {LICENSES} is missing or out of date in {app_dir.name}; "
+            "build through main() and check the PyInstaller spec.\n"
         )
         sys.exit(1)
 
@@ -287,6 +330,7 @@ def build_exe():
     run_updater_self_check(DIST_DIR / "SakaDesk")
     verify_face_models_bundled(DIST_DIR / "SakaDesk")
     verify_notices_bundled(DIST_DIR / "SakaDesk")
+    verify_licenses_bundled(DIST_DIR / "SakaDesk")
     verify_bundle_is_lean(DIST_DIR / "SakaDesk")
     run_faces_self_check(DIST_DIR / "SakaDesk")
 
@@ -315,6 +359,7 @@ def build_installer():
 
 def main():
     fetch_face_models()
+    generate_third_party_licenses()
     build_exe()
     build_installer()
     version = get_version()

@@ -30,6 +30,9 @@ for _name in (model_files.YUNET_FILE, model_files.SFACE_FILE):
 # Licence texts of the bundled third-party components (the installer also puts
 # a copy next to the exe; build_windows.py checks this one).
 datas.append((str(project_root / 'THIRD_PARTY_NOTICES.md'), '.'))
+# Every bundled package's licence text, written by tooling/third_party.py just before this
+# spec runs (tooling/windows/build_windows.py main()); not tracked in git.
+datas.append((str(project_root / 'THIRD_PARTY_LICENSES.txt'), '.'))
 
 binaries = []
 hiddenimports = [
