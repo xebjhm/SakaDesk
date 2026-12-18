@@ -287,6 +287,16 @@ describe('Sentence: the vertical text fits', () => {
         expect(screen.getByTestId('her-vertical')).toHaveClass('absolute', 'right-[84px]', 'top-[84px]', 'max-h-[650px]');
     });
 
+    it('breaks a run with no break point at the block\'s edge, as the poster does, and still logs a tall column', () => {
+        // Thirty ー in a row (invented, a sentence the backend serves): one column taller than the 650 px block.
+        const recap = GALLERY_VARIANTS['v-sentence-prolonged']();
+        const text = (slideOf(recap, 'sentence') as SentenceMode).sentence.text;
+        renderSentence(recap);
+        expect(screen.getByTestId('her-vertical').className.split(' ')).toContain('break-words');
+        expect(columns().map((c) => c.textContent).join('')).toBe(text.replace(/%%%/g, 'ゆき'));
+        expect(fallbackReasons()).toEqual(['long_sentence']);
+    });
+
     it('a sentence longer than the backend serves is drawn whole and logged long_sentence', () => {
         const long = 'あいうえおかきくけこさしすせそたちつてと'.repeat(7);
         renderSentence(withSentence({ text: long }));

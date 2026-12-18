@@ -143,8 +143,11 @@ export const Sentence: React.FC<SlideProps<SentenceData>> = ({ data, recap, nick
                 lines={lines}
                 nickname={nickname}
                 size={size}
-                // At most 650 tall: a column longer than the backend serves wraps instead of leaving the stage.
-                className={cn('absolute top-[84px] max-h-[650px] font-semibold text-recap-on-dark text-shadow-recap', left ? 'left-[84px]' : 'right-[84px]')}
+                // At most 650 tall: a column taller than that (a long run `vsplit` never cuts, such as
+                // thirty ー) wraps into one more column instead of leaving the stage, and a run with no
+                // break point is broken at the block's edge (`break-words`, as the poster's rows). The
+                // extra column can stand outside the column scrim (a known limit).
+                className={cn('absolute top-[84px] max-h-[650px] break-words font-semibold text-recap-on-dark text-shadow-recap', left ? 'left-[84px]' : 'right-[84px]')}
                 line={(i) => animate(COLUMNS_AFTER_MS + i * COLUMN_STEP_MS, 'animate-reveal')}
             />
 

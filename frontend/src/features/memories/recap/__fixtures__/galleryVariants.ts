@@ -495,6 +495,9 @@ const SENTENCES = {
     // A presentation selector (☺️), a joined family, a flag and a keycap, written as escapes.
     emoji: '%%%と見た花火\u263A\uFE0F、家族みんな\u{1F468}\u200D\u{1F469}\u200D\u{1F467}で\u{1F1EF}\u{1F1F5}の夏を楽しんだよ#\uFE0F\u20E3',
     marks: '%%%、きょうも来てくれてありがとう♡ また明日ね。',
+    // Thirty prolonged sound marks in a row (`vsplit` never cuts the run): one column taller than the
+    // 650 px block at any size, which the block wraps (`break-words`). 55 characters, a key of 22.
+    prolonged: '%%%、きょうはほんとうにたのしかったよ、やった' + 'ー'.repeat(30) + '！',
     // Five balanced columns short enough for 46 px by height: the text-side zone alone sets the size (38).
     fiveWide: '春の桜も夏の花火も、秋の紅葉も冬の雪も、全部の季節に%%%がいた、楽しい一年をありがとう、来年もよろしくね',
 } as const;
@@ -828,6 +831,7 @@ export const GALLERY_VARIANTS = {
     'v-sentence-ascii': () => sentenceSlide({ text: SENTENCES.ascii }),
     'v-sentence-emoji': () => sentenceSlide({ text: SENTENCES.emoji }),
     'v-sentence-marks': () => sentenceSlide({ text: SENTENCES.marks }),
+    'v-sentence-prolonged': () => sentenceSlide({ text: SENTENCES.prolonged }),
     'v-sentence-portrait': () => sentenceSlide({ text: SENTENCES.cols4 }, { w: 30, h: 40 }),
     'v-sentence-portrait-tall': () => sentenceSlide({ text: SENTENCES.longest }, { w: 600, h: 1800 }),
     'v-sentence-panorama': () => sentenceSlide({}, { w: 3000, h: 1000 }),
