@@ -137,4 +137,11 @@ describe('FavoritesPage', () => {
         expect(rows.map((r) => r.textContent)).toEqual(['松尾', '上村', '金村']);
         expect(within(rows[0] as HTMLElement).getByTestId('member-pane-oshi')).toBeInTheDocument();
     });
+
+    it('lies on the paper under the Memories page header', async () => {
+        renderPage();
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-favorites')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
 });

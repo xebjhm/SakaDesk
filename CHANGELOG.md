@@ -98,6 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tidier text.** Message times and unread counts line up, headings and
   Japanese blog titles break at more natural places, and Settings no longer
   shifts sideways when you switch tabs.
+- **Memories pages feel like paper now.** Each page sits on warm paper with a
+  soft wash of your group's colour, a calm header and the key numbers drawn
+  large, while the radio keeps its night sky. In December and January the
+  home opens with your year in review. Member pages show how long you have
+  walked together, and the calendar and the album show what each month kept.
 
 ### Fixed
 - **SakaDesk reopens at the size and place you left it.** With Windows display

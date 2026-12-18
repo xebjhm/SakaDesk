@@ -88,4 +88,10 @@ describe('RadioPage', () => {
         expect(await screen.findByRole('button', { name: 'あと 30 分' })).toBeInTheDocument();
         expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('memories_toggle', { target: 'sleep_timer', outcome: 'off' });
     });
+
+    it('wears the night header over its own page', async () => {
+        renderPage();
+        expect(await screen.findByTestId('memories-page-header')).toHaveClass('bg-memories-night');
+        expect(screen.getByTestId('memories-page-radio')).toHaveAttribute('data-memories-paper');
+    });
 });

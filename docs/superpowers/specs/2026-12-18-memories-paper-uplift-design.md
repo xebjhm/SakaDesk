@@ -176,3 +176,33 @@ New strings (five locales, zh-TW reference): the page subtitles; "together for
   calendar, album); the owner may still ask for changes to them.
 - Out of scope: new features or data rules, the gacha, the chat and blog
   screens, the settings.
+
+## 9. As built (R7)
+
+- **Shared pieces.** `PageHeader`, `PaperGround`, `SectionHeading`, `MonthHeading`, `PaperTile`,
+  `PhotoCard`, `TextTabs` and `MemberPane variant="rail"` (the `MemberRail` of section 2) live in
+  `frontend/src/features/memories/shared/`; `Figure` lives in
+  `frontend/src/design/primitives/`. `Figure` has `tone` (`accent`, `night`, `ink`), `mark` (in
+  English the month name is the figure) and `rest` (`quiet`, `title`). A page's key figure is its
+  only accent figure; the others are ink. Links on the paper are neutral ink. They are described in
+  `docs/design/DESIGN_SYSTEM.md` ("Memories paper") and previewed on the design page.
+- **The hero's photo fan** reads the album's cached months list (the one `warm_album` warms after
+  a sync), and only in the recap season, while the hero is shown. It adds no new rule.
+- **"My year".** The home asks for the personal poster through the seam hook `usePersonalOffer`.
+  "My year" opens the personal poster directly (route `personal: true`, surface `home`), and its
+  Back reads the generic Back and returns to the home.
+- **Two names, kept on purpose.** The home's link says 我的年表 / わたしの一年 (from the approved
+  mock), while Plan A's card on the recap's member list says 我的{{year}}.
+- **The countdown's date line** leaves out the mock's 「到時候會提醒你」: nothing in this wave
+  promises a reminder.
+- **The calendar** draws member dots on a day, never a count of photos or people in a cell; the
+  month's quiet line counts the days with photos. The month title is a button inside the month
+  `h2`. Today's ring is the accent's strong step, and `aria-current="date"` is set once. On a day
+  with messages but no photo the dots are neutral ink.
+- **The album** keeps each month band's tint from its cover photo.
+- **The radio** is a paper page whose header wears the night palette, over the station's own
+  night surface.
+- **Her 24 hours, Then and now and the names list** are memoir tabs, not pages, so they have no
+  header of their own. Favourites, the radio, On This Day, the day page, the parked gacha and the
+  recap's member list each have the `PageHeader` on the `PaperGround`; the recap's member list
+  puts its year chevrons in the header's right slot.

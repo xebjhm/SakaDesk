@@ -3,6 +3,7 @@ import { useTranslation } from '../../../i18n';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { DayView } from '../day/DayView';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { formatJstIsoDate, jstDateFormat } from '../shared/jst';
 
 export type DayRoute = Extract<MemoriesRoute, { page: 'day' }>;
@@ -21,7 +22,7 @@ function backRoute(route: DayRoute): MemoriesRoute {
 }
 
 /**
- * 那一天 as its own page (`{page: 'day'}`): the page header titled with the JST date (localized)
+ * 那一天 as its own page (`{page: 'day'}`) on the Memories paper (`PaperGround`): the page header titled with the JST date (localized)
  * over the core `DayView` of that date, filtered to `memberPath` when the route has one. Back
  * returns to the calendar month the day belongs to (with the same member filter) when the day
  * was opened from the calendar, to her memoir 24h tab when opened from a 24h slot, else home.
@@ -32,9 +33,9 @@ export const DayPage: React.FC<DayPageProps> = ({ service, route, go }) => {
     const title = formatJstIsoDate(dateFormat, route.date);
     const back = () => go(backRoute(route));
     return (
-        <div data-testid="memories-page-day" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PaperGround data-testid="memories-page-day" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <PageHeader service={service} title={title} onBack={back} />
             <DayView service={service} date={route.date} memberPath={route.memberPath} />
-        </div>
+        </PaperGround>
     );
 };

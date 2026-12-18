@@ -61,4 +61,11 @@ describe('DayPage', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Back' }));
         expect(go).toHaveBeenCalledWith({ page: 'home' });
     });
+
+    it('lies on the paper under the Memories page header', async () => {
+        render(<DayPage service="hinatazaka46" route={{ page: 'day', date: '2024-09-14' }} go={vi.fn()} />);
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-day')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
 });
