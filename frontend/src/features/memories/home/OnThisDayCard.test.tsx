@@ -84,7 +84,7 @@ describe('OnThisDayCard', () => {
     it('stamps the moment at the top right: how long ago over the serif month.day; says Open this day', () => {
         render(<OnThisDayCard moment={hubMoment({ rule: 'today', years_ago: 1, date: '2025-12-18', name: '空野 ひかり' })} go={vi.fn()} />);
         const stamp = screen.getByTestId('memories-hub-otd-stamp');
-        expect(stamp).toHaveClass('border', 'rotate-2');
+        expect(stamp).toHaveClass('border', 'rotate-3', 'text-secondary');
         expect(stamp).toHaveTextContent('1 year ago');
         expect(within(stamp).getByText('12.18')).toHaveClass('font-display');
         expect(screen.getByTestId('memories-hub-otd')).toHaveTextContent('Open this day');

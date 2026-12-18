@@ -4,7 +4,6 @@ import { CapsuleResurface } from '../capsule/CapsuleResurface';
 import type { HubPayload } from '../types';
 
 interface HubSlotsProps {
-    service: string;
     /** 時光膠囊 (spec 14.4), drawn below the wrapped content; null hides it. */
     capsule: HubPayload['capsule'];
     go: (next: MemoriesRoute) => void;

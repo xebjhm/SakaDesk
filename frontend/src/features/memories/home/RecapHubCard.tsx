@@ -35,7 +35,7 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
 
 /**
  * The hub's year-recap card (R1/R9), in the grid out of the season (in the season the home's
- * `RecapHero` replaces it). The card draws the year it opens as its figure, read as
+ * `RecapHero` replaces it). The card draws the year it opens as its ink figure, read as
  * "{year}年の、ここまで" while that year is still running. While the
  * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal; if the shelf fails
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
@@ -61,6 +61,7 @@ export const RecapHubCard: React.FC<RecapHubCardProps> = ({ recap, onOpenRecap, 
                             phrase={t(recap.partial ? 'recap.entry.partial' : 'recap.entry.year', { year: recap.year })}
                             size="sm"
                             grouping={false}
+                            tone="ink"
                         />
                     )}
                 />

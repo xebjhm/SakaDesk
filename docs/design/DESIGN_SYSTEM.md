@@ -1165,27 +1165,31 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   short, so every card stays reachable at the smallest window. In the recap season (December 1 to
   January 31, JST) an open recap is the **hero** (`RecapHero`): a `PaperTile` with the eyebrow
   "until January 31", the year as an `xl` `Figure`, the personal title's last row (else the
-  recap's slope line), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
+  recap's slope line) in the semibold display serif (`text-display`), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
   person), the page's one primary `Button` "Start the recap" and a quiet "My year ›" text link
-  (`text-secondary`; it opens the personal poster directly, Back returns home), and at the right
+  (`text-secondary`; it opens the personal poster directly, whose Back then reads the generic
+  Back and returns home), and at the right
   a decorative fan of up to five `PhotoCard`s (`aria-hidden`, `hidden lg:flex`). The **today
   row** puts On This Day (5/9) beside the countdown (4/9) from `lg`, one column below. On This Day
   is a `PaperTile`: her name, the rule's serif label (never "today" for a nearby or first
-  moment), her words (two lines), "Open this day", a bordered stamp turned `rotate-2` in neutral
+  moment), her words (two lines), "Open this day", a bordered stamp turned `rotate-3` in neutral
   ink (`border-strong text-secondary`, the serif month.day in `text-primary`) and that day's photo
   in a `PhotoCard`, aged with `sepiaClass` (a photo that cannot load hides its frame). The
   誕生日・記念日 card draws the days left as an `md` `Figure`, the occasion in serif and the date
   under it (the button is named by the whole sentence; on the day itself no figure, the "today"
   sentence). The entry cards (`hubCards.ts` registry, in the mock's order) are left-aligned
-  `PaperTile`s: the icon (`text-muted`) and serif title on one row, the count as an `sm` `Figure`
-  (hidden when the count is zero) and a one-line description. The favourites card is
-  `bg-memories-cork` with the board's `bg-memories-washi` strip and an ink figure; the radio card
+  `PaperTile`s: the icon (`text-muted`) and the semibold serif title (`text-heading`) on one row,
+  the count as an `sm` ink `Figure` (hidden when the count is zero; the hero's year and the
+  countdown are the home's only accent figures) and a one-line description. The favourites card
+  is light cork (an `aria-hidden` `bg-memories-cork` layer at `opacity-30` over the white tile:
+  `text-primary` 11.3 : 1 and `text-secondary` 5.8 : 1 at its darkest stop, pinned in
+  `paperContrast.test.ts`) with the board's `bg-memories-washi` strip; the radio card
   is `bg-memories-night` in `text-memories-night-ink` with its ON AIR tag (the `bg-memories-onair`
   lamp is a non-text dot). A card can be parked (`parked`): a dashed `PaperTile locked` with a
   quiet title, its description and "Coming soon", not a button (the gacha, since R5). Out of the
-  season the recap card stays in the grid after the favourites, its figure the year. The grid is
-  two columns below `lg` and three from `lg`. The group colour appears only on the eyebrows, the
-  figures, the one primary button, the hover glow and the focus ring.
+  season the recap card stays in the grid after the favourites, its ink figure the year. The grid
+  is two columns below `lg` and three from `lg`. The group colour appears only on the eyebrows,
+  the hero's year, the countdown's days, the one primary button, the hover glow and the focus ring.
 - **The time capsule** (`features/memories/capsule/`): the fan's own notes are `bg-memories-note`
   sticky notes under a `bg-memories-washi` strip, leaning by the cork board's id tilt (static; flat
   under reduced motion), body in `text-primary` with the written date in `text-secondary`. The

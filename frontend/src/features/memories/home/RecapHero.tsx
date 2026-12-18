@@ -56,7 +56,7 @@ export const RecapHero: React.FC<RecapHeroProps> = ({ service, recap, onOpenReca
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
                     <p className="text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong">{t('memories.paper.recapEyebrow')}</p>
                     <h2 id="memories-recap-hero-year"><Figure value={recap.year} phrase={String(recap.year)} size="xl" grouping={false} /></h2>
-                    <p data-testid="memories-recap-hero-line" className="font-display text-heading text-primary">
+                    <p data-testid="memories-recap-hero-line" className="font-display text-display font-semibold text-primary">
                         {rows ? <PartsLine parts={rows[rows.length - 1]} /> : t('recap.entry.heading')}
                     </p>
                     {people && <p data-testid="memories-recap-hero-people" className="text-small text-secondary">{people}</p>}

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { logRecapLoad, outcomeOf } from '../memoriesLog';
-import { fetchPersonal } from '../recap/personal/api';
+import { fetchPersonal, type RecapPersonal } from '../recap/personal/api';
 import { personalTitle, type Part } from '../recap/personal/personalCopy';
 
 export interface PersonalOffer {
@@ -17,20 +17,25 @@ export interface PersonalOffer {
 
 const NONE: PersonalOffer = { offered: false, title: null, people: null, open: null };
 
+/** What an offered answer keeps: the year it was for and the people the title is drawn from. */
+type Offered = { year: number; people: number; single: RecapPersonal['single'] };
+
 /**
  * The home hero's seam to the personal poster (Plan A's `GET …/recap/{year}/personal`). It offers
- * only an `ok` payload of this year that is `offered`; every other outcome logs `recap_load`
- * `personal` as `RecapEntry` does (an aborted request, or one that ends after the hero moved on,
- * logs nothing) and offers nothing, so the hero
- * keeps the recap's own line. `go` is read through a ref: a new `go` never refetches.
+ * only an `ok` payload of this year that is `offered`. Every answer logs `recap_load` `personal`
+ * with `surface` `home` (so it is told apart from the recap page's own load): `ok` / `empty`, an
+ * `ok` answer for another year as `year_mismatch`, or the failure's outcome. An aborted request,
+ * or one that ends after the hero moved on, logs nothing. Without an offer the hero keeps the
+ * recap's own line. The title is drawn at render from the kept `people` / `single`, so a language
+ * switch redraws it without asking again; `go` is read through a ref, so a new `go` never refetches.
  */
 export function usePersonalOffer(service: string, year: number | null, go: (r: MemoriesRoute) => void): PersonalOffer {
     const { t } = useTranslation();
     const goRef = useRef(go);
     goRef.current = go;
-    const [offer, setOffer] = useState<PersonalOffer>(NONE);
+    const [offered, setOffered] = useState<Offered | null>(null);
     useEffect(() => {
-        setOffer(NONE);
+        setOffered(null);
         if (year === null) return undefined;
         const controller = new AbortController();
         void fetchPersonal(service, year, controller.signal).then((res) => {
@@ -39,19 +44,26 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status !== 'ok') {
-                logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
+                logRecapLoad('personal', outcome, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), surface: 'home' });
                 return;
             }
-            logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
-            if (res.data.year !== year || !res.data.offered) return;
-            setOffer({
-                offered: true,
-                title: personalTitle(t, service, res.data.people, res.data.single),
-                people: res.data.people,
-                open: () => goRef.current({ page: 'recap', year, personal: true }),
-            });
+            if (res.data.year !== year) {
+                logRecapLoad('personal', 'year_mismatch', { surface: 'home' });
+                return;
+            }
+            logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length, surface: 'home' });
+            if (res.data.offered) setOffered({ year, people: res.data.people, single: res.data.single });
         });
         return () => controller.abort();
-    }, [service, year, t]);
-    return offer;
+    }, [service, year]);
+    return useMemo<PersonalOffer>(() => {
+        if (!offered || offered.year !== year) return NONE;
+        const at = offered.year;
+        return {
+            offered: true,
+            title: personalTitle(t, service, offered.people, offered.single),
+            people: offered.people,
+            open: () => goRef.current({ page: 'recap', year: at, personal: true }),
+        };
+    }, [offered, year, t, service]);
 }

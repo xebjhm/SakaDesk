@@ -264,7 +264,11 @@
     "rejected",
     "failed",
     "skipped",
-    "aborted"
+    "aborted",
+    "year_mismatch"
+  ],
+  "recap_load.surface": [
+    "home"
   ],
   "recap_load.kind": [
     "ready",
@@ -376,7 +380,8 @@
     "layout",
     "save",
     "save_failed",
-    "font_fallback"
+    "font_fallback",
+    "skip"
   ],
   "recap_personal.surface": [
     "list",
@@ -387,7 +392,12 @@
     "render_failed",
     "encode_failed",
     "write_failed",
-    "text_unfit"
+    "text_unfit",
+    "not_offered",
+    "timeout",
+    "rejected",
+    "failed",
+    "skipped"
   ],
   "recap_personal.outcome": [
     "handed_off",

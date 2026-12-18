@@ -110,7 +110,7 @@ export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOp
                     </div>
                 )}
                 {/* The capsule slot is mounted with or without a moment (the note stands alone). */}
-                <HubSlots service={service} go={go} capsule={data?.capsule ?? null} />
+                <HubSlots go={go} capsule={data?.capsule ?? null} />
                 <div data-testid="memories-hub-grid" className="grid auto-rows-min grid-cols-2 gap-3 lg:grid-cols-3">
                     {HUB_CARDS.map((card) => {
                         if (card.action === 'recap') {

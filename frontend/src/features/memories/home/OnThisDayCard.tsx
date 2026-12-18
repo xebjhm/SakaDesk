@@ -34,7 +34,7 @@ const isStill = (m: MemoryMessage) => (m.type === 'picture' || m.type === 'video
 /**
  * The hub's On This Day card in the today row (spec 4, `home.html`): a `PaperTile` with her name,
  * the rule's label, her words (two lines) and "Open this day"; at the top right a bordered,
- * slightly turned stamp in neutral ink (how long ago, or the year of a `first` moment, over the
+ * slightly turned stamp (`rotate-3`) in neutral ink (how long ago, or the year of a `first` moment, over the
  * serif month.day), then a photo of that day in a `PhotoCard`. A photo-only moment shows the photo
  * as its message; a photo that cannot load at all hides its frame. A `today` moment opens today's
  * On This Day, a `week` moment the day it belongs to (today's month-day would be empty), a `first`
@@ -69,7 +69,7 @@ export const OnThisDayCard: React.FC<OnThisDayCardProps> = ({ moment, go }) => {
                         <ChevronRight aria-hidden="true" className="h-4 w-4" />
                     </span>
                 </span>
-                <span data-testid="memories-hub-otd-stamp" className="flex shrink-0 rotate-2 flex-col items-center rounded-md border border-strong px-3 py-1 text-caption text-secondary">
+                <span data-testid="memories-hub-otd-stamp" className="flex shrink-0 rotate-3 flex-col items-center rounded-md border border-strong px-3 py-1 text-caption text-secondary">
                     <span>{moment.rule === 'first' ? year : t('memories.paper.stampYearsAgo', { count: moment.years_ago })}</span>
                     <span className="font-display text-title text-primary">{`${month}.${day}`}</span>
                 </span>

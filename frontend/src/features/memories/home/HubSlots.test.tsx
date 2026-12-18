@@ -10,20 +10,20 @@ beforeAll(async () => { await i18n.changeLanguage('ja'); });
 
 describe('HubSlots', () => {
     it('renders nothing for a null capsule slot', () => {
-        const { container } = render(<HubSlots service="hinatazaka46" go={vi.fn()} capsule={null} />);
+        const { container } = render(<HubSlots go={vi.fn()} capsule={null} />);
         expect(container).toBeEmptyDOMElement();
     });
 
     it('keeps the card it wraps in place', () => {
         const { getByText } = render(
-            <HubSlots service="hinatazaka46" go={vi.fn()} capsule={null}><p>card</p></HubSlots>,
+            <HubSlots go={vi.fn()} capsule={null}><p>card</p></HubSlots>,
         );
         expect(getByText('card')).toBeInTheDocument();
     });
 
     it('draws the resurfaced note below the card; the same-time line is the page header\'s now', () => {
         render(
-            <HubSlots service="hinatazaka46" go={vi.fn()} capsule={resurfaceItem()}>
+            <HubSlots go={vi.fn()} capsule={resurfaceItem()}>
                 <p data-testid="otd-card">card</p>
             </HubSlots>,
         );

@@ -255,8 +255,12 @@ export function logMemoriesCapsule(
 
 export const RECAP_LOAD_TARGETS = ['members', 'member', 'years', 'personal'] as const;
 export type RecapLoadTarget = (typeof RECAP_LOAD_TARGETS)[number];
-export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted'] as const;
+/** `year_mismatch`: an `ok` answer for another year than the one asked (offered nothing; never logged as `ok`). */
+export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted', 'year_mismatch'] as const;
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
+/** Who loaded: `home`, the home hero's offer (`usePersonalOffer`); without it, the recap page itself. */
+export const RECAP_LOAD_SURFACES = ['home'] as const;
+export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
 
 /**
  * `recap_load`: a recap request finished. `outcome` `skipped`: the poll was refused because the
@@ -270,11 +274,12 @@ export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
  * the recap came, `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come;
  * omitted when the value is not one of them).
  * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
+ * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number } = {},
+    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }
@@ -284,7 +289,7 @@ export function logRecapLoad(
  * breadcrumb). A `skipped` poll (the same request already in flight) shows the retry state, so a
  * load can never hang on the spinner.
  */
-export function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'empty'> | 'ok' | null {
+export function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'empty' | 'year_mismatch'> | 'ok' | null {
     switch (res.status) {
         case 'ok': return 'ok';
         case 'timeout': return 'timeout';
@@ -457,7 +462,7 @@ export function logRecapOpening(
     clientLog('recap_opening', { phase, ...extra });
 }
 
-export const RECAP_PERSONAL_PHASES = ['open', 'close', 'layout', 'save', 'save_failed', 'font_fallback'] as const;
+export const RECAP_PERSONAL_PHASES = ['open', 'close', 'layout', 'save', 'save_failed', 'font_fallback', 'skip'] as const;
 export type RecapPersonalPhase = (typeof RECAP_PERSONAL_PHASES)[number];
 /**
  * Where the personal poster was opened from: the card above the member list, or the opening's last slide.
@@ -468,6 +473,12 @@ export type RecapPersonalSurface = (typeof RECAP_PERSONAL_SURFACES)[number];
 /** Why a save failed (`render_failed`, `encode_failed`, `write_failed`), or that no fit step held every line (`text_unfit`). */
 export const RECAP_PERSONAL_REASONS = ['render_failed', 'encode_failed', 'write_failed', 'text_unfit'] as const;
 export type RecapPersonalReason = (typeof RECAP_PERSONAL_REASONS)[number];
+/**
+ * Why the home's "My year" intent was dropped on arrival (`skip`, `surface` `home`): the poster is
+ * not offered for the year, or its load timed out, was rejected, failed or was skipped.
+ */
+export const RECAP_PERSONAL_SKIP_REASONS = ['not_offered', 'timeout', 'rejected', 'failed', 'skipped'] as const;
+export type RecapPersonalSkipReason = (typeof RECAP_PERSONAL_SKIP_REASONS)[number];
 /** Save's outcome: `handed_off`, or `cancelled` when the page ended while it ran. */
 export const RECAP_PERSONAL_OUTCOMES = ['handed_off', 'cancelled'] as const;
 export type RecapPersonalOutcome = (typeof RECAP_PERSONAL_OUTCOMES)[number];
@@ -477,12 +488,14 @@ export type RecapPersonalOutcome = (typeof RECAP_PERSONAL_OUTCOMES)[number];
  * drawn); `close` once per visit; `layout` `index` (the fit step, 0-15), `count`, `dropped` (entries
  * with no known line) and `reason` `text_unfit` when no step held every line; `save` `outcome` and
  * `nickname_shown`; `save_failed` `reason`, `error_code` and `nickname_shown`; `font_fallback`
- * `fallback`, once per code per visit. Counts and codes only.
+ * `fallback`, once per code per visit; `skip` `surface` `home` and a `reason`
+ * (`RECAP_PERSONAL_SKIP_REASONS`) when the home's "My year" could not open the poster and the list
+ * showed instead. Counts and codes only.
  */
 export function logRecapPersonal(
     phase: RecapPersonalPhase,
     extra: {
-        count?: number; dropped?: number; index?: number; reason?: RecapPersonalReason; outcome?: RecapPersonalOutcome;
+        count?: number; dropped?: number; index?: number; reason?: RecapPersonalReason | RecapPersonalSkipReason; outcome?: RecapPersonalOutcome;
         surface?: RecapPersonalSurface; error_code?: string; fallback?: string; nickname_shown?: boolean;
     } = {},
 ): void {

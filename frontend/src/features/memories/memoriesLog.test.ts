@@ -6,9 +6,9 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_LOAD_SURFACES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
     RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
-    RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_OUTCOMES,
+    RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_OUTCOMES,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
@@ -49,6 +49,7 @@ function emitted(): Record<string, string[]> {
         'memories_capsule.error_code': [...MEMORIES_CAPSULE_ERROR_CODES],
         'recap_load.target': [...RECAP_LOAD_TARGETS],
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
+        'recap_load.surface': [...RECAP_LOAD_SURFACES],
         'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
         // The reasons kept as `as const` lists (the hold, the cover clip, the sentence's side); other recap_play reasons are free codes.
@@ -64,7 +65,7 @@ function emitted(): Record<string, string[]> {
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'recap_personal.phase': [...RECAP_PERSONAL_PHASES],
         'recap_personal.surface': [...RECAP_PERSONAL_SURFACES],
-        'recap_personal.reason': [...RECAP_PERSONAL_REASONS],
+        'recap_personal.reason': [...RECAP_PERSONAL_REASONS, ...RECAP_PERSONAL_SKIP_REASONS],
         'recap_personal.outcome': [...RECAP_PERSONAL_OUTCOMES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],
