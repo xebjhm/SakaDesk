@@ -10,7 +10,7 @@
  * off), the line about her original photo while blur is off, Save (the page's one primary), Reset
  * to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
  * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
- * key). When Reset removes itself while focused, focus moves to the first enabled action of the
+ * key). When Reset or Use paper removes itself while focused, focus moves to the first enabled action of the
  * swaps' row.
  *
  * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word, on the
@@ -26,7 +26,8 @@
  * machine's `pickPhoto` / `pickSentence`; the dialog shows her sentences with the nickname the
  * poster draws (`posterNickname`), so the share version masks them there too.
  *
- * Watch again with a press not yet in the payload waits for its write (`flush`; the button shows
+ * Watch again with a press not yet in the payload (the latest one, or an earlier stored one the
+ * payload never showed) waits for the latest write (`flush`; the button shows
  * its spinner): stored, the page asks `RecapEntry` to reload the member payload before the story
  * plays (`onWatchAgain(true)`); failed, the page stays with its error line.
  *
@@ -34,9 +35,13 @@
  * frosted copy (`useFrosted`) goes to both posters: the scaled preview and the unscaled export
  * copy, mounted in a portal on `document.body` (`aria-hidden`, outside any transformed ancestor,
  * with the group's colours). Save renders that copy to a 1080 × 1350 PNG named
- * `SakaDesk {year} {name}.png`; it is held while a frost is pending or a picked photo is still
- * being prepared, refused when the photo cannot be frosted (the original is never saved in its
- * place) and refused when the photo cannot be decoded or read (never a poster without her photo).
+ * `SakaDesk {year} {name}.png`; it is held while a frost is pending, a picked photo is still
+ * being prepared, or her phrase is shown before the payload holds its count (Reset in phrase
+ * mode), refused when the photo cannot be frosted (the original is never saved in its place) and
+ * refused when the photo cannot be decoded or read (never a poster without her photo; its own
+ * line asks for another photo and goes when one is shown). A save
+ * still running when the page ends (Back, Esc, the app's navigation) is cancelled: nothing is
+ * handed to the WebView afterwards, and its `save` line says `cancelled`.
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -86,11 +91,12 @@ export interface PosterPageProps {
     onBack: () => void;
 }
 
-type PageError = 'render' | 'write' | 'choice' | 'choiceUnconfirmed';
+type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed';
 
 const ERROR_KEY: Record<PageError, string> = {
     render: 'recap.poster.saveFailedRender',
     write: 'recap.poster.saveFailedWrite',
+    photo: 'recap.poster.saveFailedPhoto',
     choice: 'recap.poster.choiceFailed',
     choiceUnconfirmed: 'recap.poster.choiceUnconfirmed',
 };
@@ -156,6 +162,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         [shownPhoto, text, nickname, showNick, nicknameFallback, measure],
     );
     const frost = useFrosted(shownPhoto.media_url, blur);
+    // The photo line is about the photo on screen: it goes when another one is shown.
+    const shownPhotoKey = photoKey(shownPhoto);
+    useEffect(() => { setError((e) => (e === 'photo' ? null : e)); }, [shownPhotoKey]);
 
     const log = (phase: Parameters<typeof logRecapPoster>[0], extra: Parameters<typeof logRecapPoster>[1] = {}) =>
         logRecapPoster(phase, { ...extra, member_id: memberId });
@@ -165,9 +174,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // cancel it, so that simulated unmount logs nothing.
     const closed = useRef(false);
     const unmounting = useRef(false);
+    // The save in flight (its abort handle and the variant being saved), or null. A save ends with
+    // the page: `logClose` aborts it and logs it `cancelled`, and nothing reaches the WebView after.
+    const saveRun = useRef<{ controller: AbortController; variant: { blur: boolean; nickname_shown: boolean } } | null>(null);
     const logClose = () => {
         if (closed.current) return;
         closed.current = true;
+        const run = saveRun.current;
+        if (run) {
+            run.controller.abort();
+            logRecapPoster('save', { outcome: 'cancelled', ...run.variant, member_id: live.current.memberId });
+        }
         logRecapPoster('close', { member_id: live.current.memberId });
     };
 
@@ -225,11 +242,21 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const anotherPhoto = () => { if (canSwapPhoto) choice.swapPhoto(otherPhoto); };
     const { pickPhoto, pickSentence } = choice;
 
-    // Reset removes its own button: focus then moves to the first enabled action of the swaps' row.
+    // Reset and "Use paper" remove their own button: focus then moves to the first enabled action
+    // of the swaps' row (one rule for both).
     const refocus = useRef(false);
+    /** Before a press that removes the pressed button: remember whether focus was on it. */
+    const keepFocus = () => {
+        const active = document.activeElement;
+        refocus.current = active !== null && active.closest('[data-poster-reset], [data-poster-use-paper]') !== null;
+    };
     const reset = () => {
-        refocus.current = document.activeElement !== null && document.activeElement.closest('[data-poster-reset]') !== null;
+        keepFocus();
         choice.reset();
+    };
+    const toPaper = () => {
+        keepFocus();
+        setLayout('paper');
     };
     useEffect(() => {
         if (!refocus.current) return;
@@ -287,17 +314,23 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         }
         // The variant saved, as booleans (never the nickname itself).
         const variant = { blur, nickname_shown: !nicknameFallback && showNick };
-        // Never a poster without her photo: none drawn (no file) is refused like an unreadable one.
+        // Never a poster without her photo: none drawn (no file) is refused like an unreadable one,
+        // with the line that says so (trying again cannot help; another photo can).
         if (!node.querySelector('img')) {
             log('save_failed', { reason: 'photo_unreadable', ...variant });
-            setError('render');
+            setError('photo');
             return;
         }
+        const run = { controller: new AbortController(), variant };
+        saveRun.current = run;
+        // The page ended (Back, Esc, the app's navigation): already logged, nothing more to do or say.
+        const ended = () => run.controller.signal.aborted;
         setSaving(true);
         try {
             let canvas: HTMLCanvasElement;
             try {
                 const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: true });
+                if (ended()) return;
                 for (const f of r.fontFallbacks) {
                     if (fontLogged.current.has(f)) continue;
                     fontLogged.current.add(f);
@@ -308,27 +341,33 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                 }
                 canvas = r.canvas;
             } catch (e) {
-                log('save_failed', { reason: e instanceof ImageUnreadableError ? 'photo_unreadable' : 'render_failed', ...variant });
-                setError('render');
+                if (ended()) return;
+                const unreadable = e instanceof ImageUnreadableError;
+                log('save_failed', { reason: unreadable ? 'photo_unreadable' : 'render_failed', ...variant });
+                setError(unreadable ? 'photo' : 'render');
                 return;
             }
             let blob: Blob;
             try {
                 blob = await canvasToPng(canvas);
             } catch {
+                if (ended()) return;
                 log('save_failed', { reason: 'encode_failed', ...variant });
                 setError('render');
                 return;
             }
+            if (ended()) return;
             try {
-                const { outcome } = await savePng(blob, `SakaDesk ${recap.year} ${recap.member.name}.png`);
+                const { outcome } = await savePng(blob, `SakaDesk ${recap.year} ${recap.member.name}.png`, undefined, run.controller.signal);
                 log('save', { outcome, ...variant });
             } catch (e) {
+                if (ended()) return;
                 const code = e instanceof SaveError ? e.code : 'export_network';
                 log('save_failed', { reason: 'write_failed', error_code: code, ...variant });
                 setError('write');
             }
         } finally {
+            if (saveRun.current === run) saveRun.current = null;
             setSaving(false);
         }
     }
@@ -344,13 +383,20 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const note = layout !== 'full' ? null : fit.coversFace ? 'coversFace' : fit.mode === 'horizontal' ? 'horizontal' : null;
     // From Save's press (or Watch again's wait) until it ends, nothing may change what the poster shows.
     const held = saving ? t('recap.poster.heldSaving') : leaving ? t('recap.poster.heldStoring') : undefined;
+    // Her phrase is on the poster and the payload does not hold its count yet (Reset in phrase
+    // mode, or a press after it): the count line is part of the poster, so Save waits for the
+    // payload. Released when it is adopted, when a failed write reverts, or when the refetch fails
+    // (the page then shows her phrase without a count, and that is what Save draws).
+    const countPending = choice.settling && shownSentence.message_id === null && base.phraseCount === null;
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
         : choice.awaiting
             ? t('recap.poster.preparingPhoto')
-            : blur && frost.status === 'pending'
-                ? t('recap.poster.preparingBlur')
-                : blur && frost.status === 'failed' ? t('recap.poster.blurUnavailable') : undefined;
+            : countPending
+                ? t('recap.poster.heldStoring')
+                : blur && frost.status === 'pending'
+                    ? t('recap.poster.preparingBlur')
+                    : blur && frost.status === 'failed' ? t('recap.poster.blurUnavailable') : undefined;
     // The live region beside Save repeats its reason, except a photo's wait: the preview's own
     // "Preparing this photo…" line already shows and announces that one.
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
@@ -454,7 +500,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             </div>
                             {note === 'coversFace' && (
                                 <div className="flex flex-col items-start">
-                                    <Button variant="ghost" size="sm" disabledReason={held} onClick={() => setLayout('paper')}>{t('recap.poster.usePaper')}</Button>
+                                    <Button variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
                                 </div>
                             )}
                         </div>

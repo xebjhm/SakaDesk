@@ -12,6 +12,10 @@
  *   refetched and handed to `onRecap`. Every press (and unmount) bumps a sequence number: a write
  *   answer, a write failure or a refetch that belongs to an older press is dropped, and a newer
  *   write aborts the older one.
+ * - **A press on its way** (`settling`): true from a press until the payload that answers it is
+ *   adopted, the screen reverts, or the refetch after a stored write fails. The page holds Save on
+ *   it while her phrase is shown and the payload does not hold its count yet (the count line is
+ *   part of the poster).
  * - **A failed write reverts** the screen to the payload and calls `onChoiceError('failed')` (a
  *   press calls `onChoiceError(null)`). A write that **timed out** may still have been stored
  *   (`features/memories/api.ts`): the recap is refetched and decides; when it lacks the press the
@@ -27,9 +31,11 @@
  *   not carry the photo (with `choice_unapplied` when the write was stored), or unmount).
  * - **Flush** (Watch again): a press still waiting for its debounce is sent now, and the answer
  *   of the latest press's write is awaited (bounded by the write's own timeout, and after a
- *   timed-out write also by the deciding refetch's): `clean` (nothing
- *   was pressed since the payload), `stored` (the store holds what the page shows; the payload
- *   may still lack it, so the caller reloads it) or `failed` (the screen reverted and says so).
+ *   timed-out write also by the deciding refetch's): `clean` (nothing was pressed since the
+ *   payload, and the store holds nothing the payload lacks), `stored` (the store holds, or may
+ *   hold, what the payload lacks: the latest press, or an earlier one whose refetch failed, whose
+ *   write a newer press aborted, or whose timed-out write no refetch decided; the caller reloads
+ *   the payload) or `failed` (the screen reverted and says so).
  * - **Unmount** aborts an older write still in flight and writes a press still waiting for its
  *   debounce (fire and forget); otherwise it lets a write in flight finish. It never refetches: a
  *   late refetch would take over the `recap_member` poll that `RecapEntry` uses for the next
@@ -118,7 +124,7 @@ export interface PosterChoiceInput {
     onChoiceError: (error: ChoiceError | null) => void;
 }
 
-/** How a flush ended: nothing to store, the store holds the press, or the write failed. */
+/** How a flush ended: the payload is current, the store holds (or may hold) a press the payload lacks, or the latest write failed. */
 export type FlushResult = 'clean' | 'stored' | 'failed';
 
 export interface PosterChoice {
@@ -127,6 +133,11 @@ export interface PosterChoice {
     shownPhoto: RecapPhoto;
     /** A picked photo is waiting for its face (its "preparing" line shows). */
     awaiting: boolean;
+    /**
+     * A press is on its way to the payload: from the press until the payload that answers it is
+     * adopted, the screen reverts, or the refetch after a stored write gives up.
+     */
+    settling: boolean;
     /** The choice the page holds has a part of the fan's (Reset is offered): the latest press, else the payload. */
     hasChoice: boolean;
     /** Send a press still waiting for its debounce and await the latest write's answer (Watch again). */
@@ -147,6 +158,9 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     const [draft, setDraft] = useState<Draft>(() => fromPayload(recap));
     const [override, setOverride] = useState<Shown | null>(null);
     const [awaiting, setAwaiting] = useState<Awaiting | null>(null);
+    // A press is on its way to the payload (`PosterChoice.settling`). State, not a ref: the page
+    // holds Save on it while her phrase is shown without its count.
+    const [settling, setSettling] = useState(false);
     // Latest press wins: every press (and unmount) bumps it; an answer for an older one is dropped.
     const seq = useRef(0);
     const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -163,6 +177,10 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     // The latest press not yet adopted, and its write's answer (`flush` awaits it): null when the
     // payload holds what the page shows.
     const unsettled = useRef<{ mine: number; done: Promise<boolean>; settle: (stored: boolean) => void } | null>(null);
+    // The store may hold a press the payload lacks: a write was stored, or may have been (one a
+    // newer press aborted in flight, a timed-out one no refetch has decided), and no payload
+    // fetched since has been adopted. `flush` then answers `stored`, so Watch again reloads.
+    const ahead = useRef(false);
     // What the timers and the unmount cleanup read (the props of the latest render).
     const live = useRef({ service, year: recap.year, memberPath, onRecap, onChoiceError, memberId });
     useEffect(() => { live.current = { service, year: recap.year, memberPath, onRecap, onChoiceError, memberId }; });
@@ -224,6 +242,8 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
      * is only handed up (`RecapEntry` leaves the page); nothing here can read it.
      */
     function adopt(next: RecapPayload) {
+        ahead.current = false;
+        setSettling(false);
         live.current.onRecap(next);
         if (!next.poster) return;
         unsettled.current = null;
@@ -249,9 +269,12 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     async function refetch(mine: number, stored?: Draft) {
         const got = await fetchLatest(mine);
         if (got === 'stale') return;
-        // A failed refetch: the choice is stored and the next open shows it; a picked photo stops waiting.
-        if (got === 'failed') endWait('gave_up');
-        else {
+        // A failed refetch: the choice is stored and the next open shows it; a picked photo stops
+        // waiting, and so does Save (the page shows what it has).
+        if (got === 'failed') {
+            endWait('gave_up');
+            setSettling(false);
+        } else {
             if (stored) logUnapplied(got, stored);
             adopt(got);
         }
@@ -261,6 +284,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     function revert(to: RecapPayload, error: ChoiceError = 'failed') {
         live.current.onChoiceError(error);
         setOverride(null);
+        setSettling(false);
         endWait('cancelled');
         setDraft(fromPayload(to));
     }
@@ -273,6 +297,8 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         try {
             await writeChoice(svc, year, path, next, ctl.signal);
         } catch (e) {
+            // Aborted in flight or timed out, the write may still have reached the store.
+            if (ctl.signal.aborted || e instanceof MemoriesTimeoutError) ahead.current = true;
             // Superseded (a newer press aborted it, or owns the screen): its failure is not the fan's.
             if (ctl.signal.aborted) return;
             if (!alive.current) {
@@ -292,18 +318,23 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
             if (got === 'stale') return;
             const decided = got === 'failed' ? 'unknown' : carries(got, next) ? 'stored' : 'not_stored';
             logRecapPoster('choice_decided', { outcome: decided, member_id: live.current.memberId });
+            // Undecided: `ahead` stays set, the store may hold it.
             if (got === 'failed') revert(recapRef.current, 'unconfirmed');
             else if (decided === 'stored') {
                 settle(mine, true);
                 adopt(got);
                 return;
             } else {
+                // Not stored, and `got` is the store's own answer: nothing is ahead of it.
+                ahead.current = false;
                 live.current.onRecap(got);
                 revert(got);
             }
             settle(mine, false);
             return;
         }
+        // Stored, whoever owns the screen now: the payload lacks it until one fetched after it is adopted.
+        ahead.current = true;
         // Unmounted or superseded: never refetch.
         if (mine !== seq.current) return;
         settle(mine, true);
@@ -313,6 +344,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     function commit(next: Draft, show: Shown) {
         setDraft(next);
         setOverride((o) => ({ ...o, ...show }));
+        setSettling(true);
         live.current.onChoiceError(null);
         const mine = ++seq.current;
         // The older press's answer no longer matters to a flush (this one supersedes it).
@@ -399,7 +431,8 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     /** See {@link PosterChoice.flush}. */
     const flush = async (): Promise<FlushResult> => {
         const u = unsettled.current;
-        if (!u) return 'clean';
+        // Nothing pressed since the payload; `stored` all the same while the store may be ahead of it.
+        if (!u) return ahead.current ? 'stored' : 'clean';
         const pending = pendingRef.current;
         if (pending) {
             pendingRef.current = null;
@@ -422,6 +455,6 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
 
     const hasChoice = draft.photo !== null || draft.sentence !== null;
     return {
-        shownSentence, shownPhoto, awaiting: awaiting !== null, hasChoice, flush, swapSentence, swapPhoto, reset, pickPhoto, pickSentence,
+        shownSentence, shownPhoto, awaiting: awaiting !== null, settling, hasChoice, flush, swapSentence, swapPhoto, reset, pickPhoto, pickSentence,
     };
 }

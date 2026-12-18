@@ -78,7 +78,7 @@ const POSTER_KEYS: readonly string[] = [
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
     'shareVersionHintBlurOnly', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur',
-    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
+    'blurUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
@@ -815,6 +815,15 @@ describe('recap strings', () => {
                 const text = String(lookup(data, 'recap.poster.choiceUnconfirmed'));
                 expect(text, code).not.toBe('undefined');
                 expect(text, code).not.toMatch(DENIES);
+            }
+        });
+
+        it('a photo whose file cannot be read is not answered with "try again"', () => {
+            const RETRY = /再試一次|再试一次|もう一度お試し|try again/i;
+            for (const [code, data] of [['zh-TW', zhTW], ['ja', ja], ['zh-CN', zhCN], ['yue', yue], ['en', en]] as const) {
+                const text = String(lookup(data, 'recap.poster.saveFailedPhoto'));
+                expect(text, code).not.toBe('undefined');
+                expect(text, code).not.toMatch(RETRY);
             }
         });
 

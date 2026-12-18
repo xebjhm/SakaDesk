@@ -4,6 +4,7 @@ import { ENTRY_SHOT_STAGES, OPENING_SHOT_KEYS, POSTER_LAYOUTS, POSTER_PAGE_CASES
 import { POSTER } from './poster/fitPoster';
 import {
     ENTRY_STAGES, OPENING_KEYS, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_ROWS_BOTTOM, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, openingName, openingUrl, rowsBottomProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    POSTER_W, textInsideProblem,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -173,6 +174,18 @@ describe('shoot-recap-gallery', () => {
         // A row that wrapped in the measurer only: the block sits a row (about 30 px) too high.
         expect(rowsBottomProblem(POSTER_ROWS_BOTTOM - 29.75)).toMatch(/not measured as drawn/);
         expect(rowsBottomProblem(Number.NaN)).toMatch(/not found/);
+    });
+
+    it('checks that her words stay inside the poster and above the foot, allowing half a pixel', () => {
+        expect(POSTER_W).toBe(POSTER.W);
+        const inside = { left: POSTER.M, top: POSTER.M, right: POSTER.W - POSTER.M, bottom: POSTER.FOOT - POSTER.PAD - POSTER.GAP };
+        expect(textInsideProblem(inside)).toBeNull();
+        expect(textInsideProblem({ ...inside, top: -0.5, bottom: POSTER.FOOT + 0.5 })).toBeNull();
+        expect(textInsideProblem({ ...inside, top: -115 })).toMatch(/top edge at -115\.00 px/);
+        expect(textInsideProblem({ ...inside, bottom: 1139 })).toMatch(/bottom edge at 1139\.00 px \(foot 430\)/);
+        expect(textInsideProblem({ ...inside, left: -3, right: POSTER.W + 3 })).toMatch(/left edge at -3\.00 px, right edge at 451\.00 px \(poster 448\)/);
+        expect(textInsideProblem(null)).toMatch(/not found/);
+        expect(textInsideProblem({ ...inside, top: Number.NaN })).toMatch(/not found/);
     });
 
     it('refuses an unknown language and the removed --out', () => {

@@ -527,7 +527,7 @@ describe('gallery variants', () => {
 /** The poster variants decisions §4 names, `face-wide` (the rows below her) and the long rows at 17 and 15 px. */
 const POSTER_NAMES = [
     'face-left', 'face-right', 'face-centre', 'face-large', 'face-none', 'text-long', 'text-short', 'phrase', 'no-size', 'blur',
-    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15',
+    'nickname-hidden', 'face-wide', 'rows-17', 'rows-15', 'text-longest',
 ];
 /** The keys of a served photo (`RecapPhoto`, as `contract.test.ts` checks it). */
 const PHOTO_KEYS = ['message_id', 'member_path', 'media_url', 'date', 'w', 'h', 'face', 'is_her', 'favorited'];
@@ -541,6 +541,29 @@ describe('poster variants', () => {
         const room20 = (POSTER.W - 2 * POSTER.M) / (20 * POSTER.ROW_ADVANCE);
         expect(Math.max(...fit.lines.map((l) => dlen(l, posterNickname(v))))).toBeGreaterThan(room20);
         expect(fit.text.y + fit.text.h).toBeCloseTo(POSTER.FOOT - POSTER.PAD - POSTER.GAP, 6);
+    });
+
+    it('text-longest is the longest text the poster takes: 120 characters, a key of 64', () => {
+        const { text } = POSTER_VARIANTS['text-longest']();
+        // `POSTER_TEXT_MAX` (120) and `POSTER_SIG_MAX` (64) of backend/services/memories/recap_text.py.
+        // The key (`heart.sig_key`) keeps kana, kanji, ASCII letters and digits and `%`, nothing else.
+        expect(Array.from(text)).toHaveLength(120);
+        const key = Array.from(text.normalize('NFKC')).filter((c) => /[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9%]/.test(c));
+        expect(key).toHaveLength(64);
+    });
+
+    it('text-longest fits by the estimate: five columns of 24 em, whole in the paper column, rows in the full-bleed layout', () => {
+        const v = POSTER_VARIANTS['text-longest']();
+        const nick = posterNickname(v);
+        expect(vsplit(v.text, nick).lines.map((l) => dlen(l, nick))).toEqual([24, 24, 24, 24, 24]);
+        const { fit, paper } = posterFits(v, estimateMeasure(nick));
+        // Paper: 24 em are 385.2 px at 15 px, inside the 388 px box; one size up they are not.
+        expect(paper.size).toBe(15);
+        expect(paper.text.h).toBeLessThanOrEqual(POSTER.PAPER_PHOTO_H);
+        expect(paper.text.w).toBeLessThanOrEqual(POSTER.PAPER_TEXT_MAX_W);
+        // Full-bleed: no column size holds 24 em (410.9 px at 16 px, the bound is 392), so rows.
+        expect(fit.mode).toBe('horizontal');
+        expect(fit.text.y).toBeGreaterThanOrEqual(0);
     });
 
     it('names every variant decisions §4 lists, the rows cases, and no other', () => {

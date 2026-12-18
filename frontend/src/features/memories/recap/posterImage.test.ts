@@ -303,4 +303,40 @@ describe('saveBlob', () => {
         const fetchImpl = vi.fn(async () => { throw new DOMException('aborted', 'AbortError'); });
         await expect(saveBlob(blob, 'png', 'a.png', fetchImpl as unknown as typeof fetch)).rejects.toMatchObject({ code: 'export_timeout' });
     });
+
+    it('a save cancelled before it starts sends nothing and opens nothing', async () => {
+        const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ token: TOKEN })));
+        const ctl = new AbortController();
+        ctl.abort();
+        const err = await savePng(blob, 'a.png', fetchImpl as unknown as typeof fetch, ctl.signal).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(SaveError);
+        expect((err as SaveError).code).toBe('export_cancelled');
+        expect(fetchImpl).not.toHaveBeenCalled();
+        expect(openDownloadUrl).not.toHaveBeenCalled();
+    });
+
+    it('a save cancelled during the upload rejects as cancelled and opens nothing', async () => {
+        const ctl = new AbortController();
+        const fetchImpl = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }));
+        const pending = savePng(blob, 'a.png', fetchImpl as unknown as typeof fetch, ctl.signal).catch((e: unknown) => e);
+        ctl.abort();
+        const err = await pending;
+        expect(err).toBeInstanceOf(SaveError);
+        expect((err as SaveError).code).toBe('export_cancelled');
+        expect(openDownloadUrl).not.toHaveBeenCalled();
+    });
+
+    it('a save cancelled after the upload answered still opens nothing', async () => {
+        const ctl = new AbortController();
+        const fetchImpl = vi.fn(async () => {
+            ctl.abort();
+            return new Response(JSON.stringify({ token: TOKEN }));
+        });
+        const err = await savePng(blob, 'a.png', fetchImpl as unknown as typeof fetch, ctl.signal).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(SaveError);
+        expect((err as SaveError).code).toBe('export_cancelled');
+        expect(openDownloadUrl).not.toHaveBeenCalled();
+    });
 });

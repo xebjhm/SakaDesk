@@ -59,7 +59,9 @@
  * it is more than half a pixel above. On a full-bleed poster whose text is in rows, it also checks
  * that the drawn rows end at `FOOT − PAD − GAP` within a pixel (rows measured as they are drawn:
  * a row that wraps in the measurer but not on the poster leaves a band above the foot); the
- * rows' size and bottom are printed. It takes no --player, --slide, --entry or --case. Saved as
+ * rows' size and bottom are printed. Each shot also checks that her words lie inside the poster and
+ * above the foot (`textInsideProblem`), so a text too long for its layout is reported, not only
+ * cut. It takes no --player, --slide, --entry or --case. Saved as
  * `poster-<layout>-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`.
  *
  * --poster-page <case> shoots the year poster page (`&posterPage=<case>`, a case with a poster) as
@@ -112,6 +114,10 @@ const FOOT_SLACK_PX = 0.5;
 export const POSTER_ROWS_BOTTOM = 410;
 /** How far the drawn rows' bottom may sit from `POSTER_ROWS_BOTTOM` (rounding). */
 const ROWS_SLACK_PX = 1;
+/** `POSTER.W` of `fitPoster.ts`: the poster's width in its own px. */
+export const POSTER_W = 448;
+/** How far past an edge her words' measured box may reach (rounding). */
+const TEXT_SLACK_PX = 0.5;
 /** The case the player is shot on when --case is not given. */
 const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
@@ -458,7 +464,25 @@ export function rowsBottomProblem(bottom) {
     return null;
 }
 
-/** Shoot every poster variant the layout's index links, each from its own page; false when one could not be drawn or its foot is too tall. */
+/**
+ * Null when her words lie inside the poster and above the foot (`box`: the drawn text's edges in
+ * poster px, from the poster's top left), else what is wrong. A text too long for its layout runs
+ * off an edge or under the foot, where the poster's `overflow-hidden` cuts it.
+ */
+export function textInsideProblem(box) {
+    if (!box || ![box.left, box.top, box.right, box.bottom].every(Number.isFinite)) return 'the text was not found';
+    const out = [];
+    if (box.left < -TEXT_SLACK_PX) out.push(`left edge at ${box.left.toFixed(2)} px`);
+    if (box.top < -TEXT_SLACK_PX) out.push(`top edge at ${box.top.toFixed(2)} px`);
+    if (box.right > POSTER_W + TEXT_SLACK_PX) out.push(`right edge at ${box.right.toFixed(2)} px (poster ${POSTER_W})`);
+    if (box.bottom > POSTER_FOOT + TEXT_SLACK_PX) out.push(`bottom edge at ${box.bottom.toFixed(2)} px (foot ${POSTER_FOOT})`);
+    return out.length ? `the text leaves the poster: ${out.join(', ')}` : null;
+}
+
+/**
+ * Shoot every poster variant the layout's index links, each from its own page; false when one
+ * could not be drawn, its foot is too tall or its text leaves the poster.
+ */
 async function shootPosters(page, opts, outDir) {
     await page.goto(posterUrl(opts), { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="recap-gallery-posters"]').waitFor({ state: 'attached' });
@@ -504,6 +528,28 @@ async function shootPosters(page, opts, outDir) {
                 console.error(`poster / ${opts.poster} / ${variant}: ${rowsProblem}`);
                 ok = false;
             }
+        }
+        // Her words as drawn (a range over the text, so what overflows its block counts too).
+        const words = await page.evaluate(() => {
+            const view = document.querySelector('[data-testid="poster-view"]');
+            const text = view?.querySelector('[data-testid="poster-text"]');
+            if (!view || !text) return null;
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const r = range.getBoundingClientRect();
+            const v = view.getBoundingClientRect();
+            return {
+                left: r.left - v.left, top: r.top - v.top, right: r.right - v.left, bottom: r.bottom - v.top,
+                size: text.style.getPropertyValue('--ds-recap-poster-fit-size'),
+            };
+        });
+        const textProblem = textInsideProblem(words);
+        if (words) {
+            console.info(`${file} (text at ${words.size}: ${words.left.toFixed(2)} to ${words.right.toFixed(2)} px across, ${words.top.toFixed(2)} to ${words.bottom.toFixed(2)} px down)`);
+        }
+        if (textProblem) {
+            console.error(`poster / ${opts.poster} / ${variant}: ${textProblem}`);
+            ok = false;
         }
     }
     return ok;
