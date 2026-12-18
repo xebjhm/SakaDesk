@@ -1357,10 +1357,11 @@
       "legendFuture": "これからの日",
       "legendOutside": "この振り返りの期間外",
       "pin": {
-        "topDay": "いちばん多く届いた日（{{count, number}}件）",
+        "topDay": "いちばん多く届いた日",
+        "topDayCount": "{{count, number}}通",
         "birthday": "お誕生日",
         "letter": "{{count, number}}文字の手紙",
-        "latest": "いちばん遅い時間の一通（{{time}}）",
+        "latest": "いちばん遅い時間の一通",
         "quiet": "静かな一日",
         "quietNote": "※この日は、そっと言葉を控えていました。",
         "thousandth": "{{n, number}}通目のメッセージ",

@@ -1357,10 +1357,11 @@
       "legendFuture": "还没到",
       "legendOutside": "不在回顾期间",
       "pin": {
-        "topDay": "话最多的一天（{{count, number}} 条）",
+        "topDay": "话最多的一天",
+        "topDayCount": "{{count, number}} 条",
         "birthday": "她的生日",
         "letter": "她写了一封 {{count, number}} 字的信",
-        "latest": "最晚的一条（{{time}}）",
+        "latest": "最晚的一条",
         "quiet": "安静的一天",
         "quietNote": "＊这一天的安静，是一种默契。",
         "thousandth": "第 {{n, number}} 条消息",

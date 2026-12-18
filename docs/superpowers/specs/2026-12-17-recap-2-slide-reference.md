@@ -416,10 +416,10 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.legendStar` | `你收藏的日子` (★ glyph drawn as icon) | star_days non-empty |
    | `recap.yearMap.legendFuture` | `還沒到` | not ended and end < Dec 31 |
    | `recap.yearMap.legendOutside` | `不在回顧期間` | a day before the start or after an ended period is drawn |
-   | `recap.yearMap.pin.topDay` | `話最多的一天（{{count}} 則）` | kind `top_day` |
+   | `recap.yearMap.pin.topDay` | `話最多的一天`; its count is `recap.yearMap.pin.topDayCount` (`{{count, number}} 則`), drawn on the date line (revised 2026-12-18) | kind `top_day` |
    | `recap.yearMap.pin.birthday` | `她的生日` | `birthday` |
    | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
-   | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
+   | `recap.yearMap.pin.latest` | `最晚的一則`; its time is drawn on the date line as is (revised 2026-12-18) | `latest` |
    | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
    | `recap.yearMap.pin.quietNote` | `＊這一天的安靜，是一種默契。` (revised 2026-12-18) | `quiet` quote (narration, not `lang="ja"`); a note that names no cause and no one |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
@@ -463,7 +463,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      so its state does not count. Order: none, off, ★, future, outside. Samples match the cells.
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
-     as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
+     as `{{n, number}}` and `pin.letter` / `pin.topDayCount` count with `{{count, number}}`. A number is a detail, not the headline: the busiest day's count and the latest message's time are drawn in a `map-pin-detail` span on the date line (the date, then `pin.join` and each detail in label order, `whitespace-nowrap`), so a label is a phrase and never breaks inside a parenthesis; `thousandth` and `letter` keep their number in the phrase. A `quiet` card
      shows `quietNote` (narration, plain `t()`: the note has no tag and no parameter since 2026-12-18); a card
      without a quote shows its label only. The card row has
      `max(n, 3)` columns. With up to three pins it is exactly as wide as the calendar card (`w-0

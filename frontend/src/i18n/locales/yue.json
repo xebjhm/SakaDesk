@@ -1357,10 +1357,11 @@
       "legendFuture": "未到",
       "legendOutside": "唔喺回顧期間",
       "pin": {
-        "topDay": "講得最多嘅一日（{{count, number}} 則）",
+        "topDay": "講得最多嘅一日",
+        "topDayCount": "{{count, number}} 則",
         "birthday": "佢嘅生日",
         "letter": "佢寫咗一封 {{count, number}} 字嘅信",
-        "latest": "最夜嘅一則（{{time}}）",
+        "latest": "最夜嘅一則",
         "quiet": "靜靜嘅一日",
         "quietNote": "＊呢一日嘅安靜，係一種默契。",
         "thousandth": "第 {{n, number}} 則訊息",
