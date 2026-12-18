@@ -38,6 +38,21 @@ export interface PersonalCopy {
 }
 
 const SENT = ['\u0001', '\u0002'] as const;
+/** Where the people count goes ("3 個人"): set after translation, see {@link spliceMany}. */
+const MANY = '\u0003';
+/** A CJK character or full-width form (the text the count runs straight into, with no space). */
+const CJK_AFTER = /^[\u3000-\u9fff\uff00-\uffef]/;
+
+/**
+ * The count phrase in place of {@link MANY}. A line's space beside `{{who}}` keeps a Japanese name
+ * apart from the Chinese words around it ("空野 ひかり 的"); after the count ("3 個人的") it would
+ * be a stray gap, so a space between the count and a CJK character is dropped. The English word
+ * space ("3 people called") stays.
+ */
+function spliceMany(text: string, count: string): string {
+    return text.replace(new RegExp(`${MANY}(\\s*)`, 'g'), (_m, space: string, at: number, all: string) =>
+        count + (space && CJK_AFTER.test(all.slice(at + 1 + space.length)) ? '' : space));
+}
 
 const LINE: Record<string, string> = {
     'first_of_year.newyear': 'firstNewyear',
@@ -91,13 +106,16 @@ export function personalTitle(t: Tr, serviceId: string, people: number, single: 
     return text.split('\n').map((row) => fill(row, names));
 }
 
-/** "Who" of an entry: the sentinel(s) and the names they stand for. */
-function who(entry: PersonalEntry, t: Tr): { text: string; names: string[] } {
+/**
+ * "Who" of an entry: the sentinel(s) and the names they stand for, or (three or more) the
+ * {@link MANY} mark and the count phrase it stands for.
+ */
+function who(entry: PersonalEntry, t: Tr): { text: string; names: string[]; many: string | null } {
     const names = entry.members.map((m) => m.name);
-    if (names.length === 0) return { text: '', names };
-    if (names.length === 1) return { text: SENT[0], names };
-    if (names.length === 2) return { text: t('recap.personal.who2', { a: SENT[0], b: SENT[1] }), names };
-    return { text: t('recap.personal.whoMany', { n: names.length }), names: [] };
+    if (names.length === 0) return { text: '', names, many: null };
+    if (names.length === 1) return { text: SENT[0], names, many: null };
+    if (names.length === 2) return { text: t('recap.personal.who2', { a: SENT[0], b: SENT[1] }), names, many: null };
+    return { text: MANY, names: [], many: t('recap.personal.whoMany', { n: names.length }) };
 }
 
 function day(iso: string) {
@@ -122,6 +140,10 @@ function entryCopy(entry: PersonalEntry, t: Tr): EntryCopy | null {
     const line = LINE[entry.key];
     if (!line) return null;
     const w = who(entry, t);
+    const tw = (key: string, options: Record<string, unknown>) => {
+        const text = t(key, options);
+        return w.many === null ? text : spliceMany(text, w.many);
+    };
     const params = entry.key === 'anniv.years' ? { who: w.text, count: entry.n ?? 0 } : { who: w.text, n: entry.n ?? 0 };
     let note: Part[] | null = null;
     switch (entry.note?.key) {
@@ -129,7 +151,7 @@ function entryCopy(entry: PersonalEntry, t: Tr): EntryCopy | null {
             note = entry.note.date ? fill(t('recap.personal.note.countedFrom', { date: countedDate(entry.note.date, t) }), []) : null;
             break;
         case 'letter_longest':
-            note = fill(t('recap.personal.note.letterLongest', { n: entry.n ?? 0, who: w.text }), w.names);
+            note = fill(tw('recap.personal.note.letterLongest', { n: entry.n ?? 0, who: w.text }), w.names);
             break;
         case 'letter_month':
             note = fill(t('recap.personal.note.letterMonth'), []);
@@ -140,7 +162,7 @@ function entryCopy(entry: PersonalEntry, t: Tr): EntryCopy | null {
         default:
             note = null;
     }
-    return { date: dateLabel(entry, t), line: fill(t(`recap.personal.line.${line}`, params), w.names), note };
+    return { date: dateLabel(entry, t), line: fill(tw(`recap.personal.line.${line}`, params), w.names), note };
 }
 
 /** Every word of the poster but the signature (which follows the nickname switch). */

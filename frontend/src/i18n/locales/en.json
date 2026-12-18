@@ -1705,7 +1705,7 @@
         "letterMonth": "{{n, number}} letters this month",
         "voiceHour": "An hour of {{who}}'s voice, all told",
         "countMessages": "Message {{n, number}} from {{who}}",
-        "countNicknames": "{{who}} called you by name {{n, number}} times",
+        "countNicknames": "{{who}} called me by name {{n, number}} times",
         "countPictures": "Photo {{n, number}} from {{who}}",
         "birthday": "{{who}}'s birthday",
         "oyasumi": "Good night from {{who}}, {{n, number}} times",
