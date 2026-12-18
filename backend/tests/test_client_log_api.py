@@ -1079,7 +1079,7 @@ def test_recap_poster_events_are_allowlisted():
             "dropped": 6,
             "member_id": "58",
         },
-        {"phase": "blur_failed", "member_id": "58"},
+        {"phase": "soft_failed", "member_id": "58"},
         {"phase": "choice_failed", "error_code": "timeout", "member_id": "58"},
         {
             "phase": "save_failed",
@@ -1125,7 +1125,7 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "save",
         "save_failed",
         "font_fallback",
-        "blur_failed",
+        "soft_failed",
         "photo_wait",
         "picker_failed",
         "photo_error",
@@ -1147,7 +1147,7 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
 
 
 def test_recap_poster_save_carries_the_variant_as_booleans():
-    """``save`` names what was saved (blur, nickname shown) as booleans only."""
+    """``save`` names what was saved (soft focus, nickname shown) as booleans only."""
     r = client.post(
         "/api/client-log",
         json={
@@ -1155,13 +1155,21 @@ def test_recap_poster_save_carries_the_variant_as_booleans():
             "fields": {
                 "phase": "save",
                 "outcome": "handed_off",
-                "blur": True,
+                "soft": True,
                 "nickname_shown": False,
                 "member_id": "58",
             },
         },
     )
     assert r.status_code == 204
+
+
+def test_recap_poster_no_longer_takes_blur():
+    r = client.post(
+        "/api/client-log",
+        json={"event": "recap_poster", "fields": {"phase": "save", "blur": True}},
+    )
+    assert r.status_code == 422
 
 
 def test_recap_poster_rejects_file_names():

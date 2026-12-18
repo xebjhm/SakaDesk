@@ -163,7 +163,7 @@ ALLOWED_FIELDS = frozenset(
         "first_tile_ms",
         "visible",
         # recap_poster `save` / `save_failed`: the variant saved, as booleans
-        "blur",
+        "soft",
         "nickname_shown",
     }
 )

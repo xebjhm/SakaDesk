@@ -37,7 +37,8 @@ import { groupScopeStyle } from '../../../design/groupScope';
 import { serviceGroupId } from '../../../config/serviceGroup';
 import { posterFits, posterNickname, shownLayout, type PosterLayout } from './poster/posterFits';
 import { PosterView } from './poster/PosterView';
-import { useFrosted } from './poster/useFrosted';
+import { POSTER } from './poster/fitPoster';
+import { useSoftFocus } from './poster/useSoftFocus';
 import { useMeasure } from './poster/useMeasure';
 import { RecapPlayer } from './RecapPlayer';
 import { Failed } from './RecapEntry';
@@ -341,10 +342,10 @@ const POSTER_VARIANT_NAMES = Object.keys(POSTER_VARIANTS);
  * One poster variant in `layout`, or full-bleed when the paper layout cannot hold its sentence
  * (`shownLayout`, as the page draws it; the frame's `data-layout` is the layout asked for and the
  * view's the one drawn), its fits computed as the app computes them (`posterFits`, measured in the
- * real fonts by `useMeasure`, renewed when a web font loads) and its frosted photo made once
- * (`useFrosted`). With `single`, it sits alone in the shot frame
+ * real fonts by `useMeasure`, renewed when a web font loads) and its soft bitmap made once
+ * (`useSoftFocus`). With `single`, it sits alone in the shot frame
  * (`recap-gallery-poster`), whose `data-ready` turns "true" only once the picture is settled
- * (blur off, or the frost ready or failed), so a blur shot never captures a frost still pending.
+ * (Soft focus off, or its bitmap ready or failed), so a soft shot never captures a bitmap still being made.
  */
 const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; serviceId: string; single?: boolean; name?: string }> = ({
     layout, variant, serviceId, single = false, name,
@@ -353,7 +354,10 @@ const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; se
     const { fit, paper } = useMemo(() => posterFits(variant, measure), [variant, measure]);
     // The page's own rule: paper is drawn only while it holds the sentence whole.
     const shown = shownLayout(layout, paper);
-    const frost = useFrosted(variant.photo.media_url, variant.blur);
+    const boxW = shown === 'full' ? POSTER.W : paper.photo.w;
+    const boxH = shown === 'full' ? POSTER.H : paper.photo.h;
+    const requests = useMemo(() => [{ src: variant.photo.media_url, box: { w: boxW, h: boxH } }], [variant.photo.media_url, boxW, boxH]);
+    const softened = useSoftFocus(requests, variant.soft);
     const poster = (
         <PosterView
             layout={shown}
@@ -365,20 +369,20 @@ const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; se
             memberName={POSTER_MEMBER}
             nickname={variant.nickname}
             showNickname={variant.showNickname}
-            blur={variant.blur}
-            frosted={frost.url}
+            soft={variant.soft}
+            photoSrc={softened.urlOf(variant.photo.media_url)}
             weekly={variant.weekly}
             fit={fit}
             paper={paper}
         />
     );
     if (!single) return poster;
-    const settled = frost.status === 'off' || frost.status === 'ready' || frost.status === 'failed';
+    const settled = softened.status !== 'pending';
     return (
         <div
             data-testid="recap-gallery-poster"
             data-ready={settled ? 'true' : 'false'}
-            data-frost={frost.status}
+            data-soft={softened.status}
             data-layout={layout}
             data-variant={name}
             className="inline-block bg-sunken p-6"

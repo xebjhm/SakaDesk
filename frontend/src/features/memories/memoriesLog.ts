@@ -348,7 +348,7 @@ export function logRecapPlay(
 }
 
 export const RECAP_POSTER_PHASES = [
-    'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
+    'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
     'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
@@ -395,12 +395,12 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
  * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
  * was asked to open; `cancelled`: the page ended while the save ran, so nothing was handed over)
- * with the variant saved as booleans (`blur`, `nickname_shown`); `save_failed` a
+ * with the variant saved as booleans (`soft`, `nickname_shown`); `save_failed` a
  * `reason` (`render_failed`, `encode_failed`, `write_failed`, or `photo_unreadable`: her photo could
  * not be decoded or read, or none was drawn, so nothing was saved), the same booleans and, for a
  * refused handoff, `error_code` (`export_rejected`, `export_too_large`, `export_timeout`,
  * `export_network`), or `no_node` when the export copy was not mounted;
- * `blur_failed` the photo could not be frosted (once per photo; Save is held); `photo_error` the
+ * `soft_failed` a photo could not be softened (once per photo; it is drawn and saved as it is); `photo_error` the
  * poster's photo could not be loaded on screen (once per photo; `error_code` `load_failed`);
  * `photo_wait` a
  * picked photo's wait for its face ended (exactly one line per wait): `outcome` `settled` (shown
@@ -417,7 +417,7 @@ export function logRecapPoster(
     extra: {
         count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: RecapPosterOutcome; fallback?: string;
         member_id?: string; surface?: RecapPosterSurface; error_code?: string; size?: number;
-        blur?: boolean; nickname_shown?: boolean;
+        soft?: boolean; nickname_shown?: boolean;
     } = {},
 ): void {
     clientLog('recap_poster', { phase, ...extra });

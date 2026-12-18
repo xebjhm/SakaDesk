@@ -13,11 +13,9 @@
  * her name with the date (or, for her phrase, how often she said it), the 53 weekly bars, and the
  * Japanese tagline with the product name.
  *
- * Blur: the photo drawn is `frosted`, the frosted copy the caller made once (`useFrosted`) for
- * every copy of the poster it mounts; it is centred (a blurred centre square has no crop to keep).
- * The original never enters this node (no `src`, no background): while `frosted` is null (pending,
- * or frosting failed), or is not a `data:image/` URL, or is the original's own URL, no photo is
- * drawn. The text never moves when blur toggles. The
+ * Soft focus: the photo drawn is `photoSrc` when given (the soft bitmap the caller made once,
+ * `useSoftFocus`, for every copy it mounts), else the original; the bitmap keeps the photo's frame,
+ * so the crop is the same. The text never moves when Soft focus toggles. The
  * root has no radius and no shadow: those are the preview wrapper's.
  *
  * Forced colours (Windows High Contrast) never restyle it: the poster is artwork, like an image,
@@ -51,13 +49,13 @@ export interface PosterViewProps {
     showNickname: boolean;
     /** `nickname` is the fallback word (no nickname set): always drawn, and no "with" line in the foot. */
     nicknameFallback?: boolean;
-    blur: boolean;
+    /** Soft focus is on (the root's `data-soft`); the bitmap itself comes as `photoSrc`. */
+    soft?: boolean;
     /**
-     * The frosted copy of `photo` (`useFrosted(...).url`): drawn under blur only when it is a
-     * `data:image/` URL other than `photo.media_url`; anything else (null included) draws no
-     * photo. Ignored without blur.
+     * The bitmap drawn in place of `photo.media_url` (the soft copy, `useSoftFocus(...).urlOf`): it
+     * keeps the photo's frame, so the same crop applies. `undefined` or null draws the original.
      */
-    frosted: string | null;
+    photoSrc?: string | null;
     weekly: readonly number[];
     /** The full-bleed placement and the paper one, from `posterFits`; each carries the lines it draws. */
     fit: PosterFit;
@@ -87,13 +85,8 @@ function withMarks(text: string, marks: Record<string, React.ReactNode>): React.
         .map((part, i) => <React.Fragment key={i}>{part in marks ? marks[part] : part}</React.Fragment>);
 }
 
-/** The frosted copy when it can only be one (a `data:image/` URL that is not the original), else null. */
-function frostedOnly(frosted: string | null, original: string): string | null {
-    return frosted !== null && frosted.startsWith('data:image/') && frosted !== original ? frosted : null;
-}
-
 export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
-    layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, nicknameFallback = false, blur, frosted,
+    layout, photo, date, phraseCount = null, year, serviceId, memberName, nickname, showNickname, nicknameFallback = false, soft = false, photoSrc = null,
     weekly, fit, paper, onPhotoError,
 }, ref) => {
     const { t } = useTranslation();
@@ -101,8 +94,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
     // The one rule the fits and the measurer use for the nickname as drawn.
     const drawnNickname = posterNickname({ nickname, showNickname, nicknameFallback });
     const footNickname = posterWithNickname({ nickname, showNickname, nicknameFallback });
-    // Blurred: a frosted data URL or nothing; never the original (not even one handed back as its frost).
-    const src = blur ? frostedOnly(frosted, photo.media_url) : photo.media_url || null;
+    const src = photoSrc ?? (photo.media_url || null);
     const side = full ? (fit.side ?? 'bottom') : 'right';
     const mode = full ? fit.mode : 'vertical';
 
@@ -125,7 +117,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             alt=""
             src={src}
             className="absolute inset-0 h-full w-full object-cover"
-            style={{ objectPosition: blur ? 'center' : objectPosition }}
+            style={{ objectPosition }}
             onError={onPhotoError}
         />
     ));
@@ -139,7 +131,7 @@ export const PosterView = forwardRef<HTMLDivElement, PosterViewProps>(({
             data-fits={(full ? fit.fits : paper.fits) ? 'true' : 'false'}
             data-mode={mode}
             data-side={side}
-            data-blur={blur ? 'true' : 'false'}
+            data-soft={soft ? 'true' : 'false'}
             className={cn('relative h-[560px] w-[448px] overflow-hidden [forced-color-adjust:none]', full ? 'bg-recap-black' : 'bg-memories-paper')}
         >
             {full ? (

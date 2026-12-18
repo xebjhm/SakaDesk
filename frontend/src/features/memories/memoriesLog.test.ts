@@ -100,7 +100,7 @@ describe('memoriesLog codes', () => {
 
     it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
-            'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
+            'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
             'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
         ]);
         logRecapPoster('picker_failed', { reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58' });
@@ -109,9 +109,9 @@ describe('memoriesLog codes', () => {
         });
         expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown']);
         // The saved variant rides on `save` as booleans.
-        logRecapPoster('save', { outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58' });
+        logRecapPoster('save', { outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
-            phase: 'save', outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58',
+            phase: 'save', outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58',
         });
         // @ts-expect-error the variant is a boolean, never a value
         logRecapPoster('save', { nickname_shown: 'ゆき' });

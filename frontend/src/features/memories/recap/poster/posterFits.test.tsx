@@ -42,7 +42,7 @@ describe('posterFits', () => {
                 const { unmount } = render(
                     <PosterView
                         layout={layout} photo={photo} date="2026-05-24" year={2026} serviceId="hinatazaka46"
-                        memberName="空野 ひかり" nickname="ゆき" showNickname={showNickname} blur={false} frosted={null}
+                        memberName="空野 ひかり" nickname="ゆき" showNickname={showNickname}
                         weekly={[]} fit={fit} paper={paper}
                     />,
                 );
@@ -52,12 +52,12 @@ describe('posterFits', () => {
         }
     });
 
-    it('does not take blur: a blurred poster is fitted exactly as a sharp one', () => {
+    it('does not take soft focus: a soft poster is fitted exactly as a sharp one', () => {
         const sharp = POSTER_VARIANTS['face-left']();
-        const blurred = POSTER_VARIANTS.blur();
-        expect(blurred.blur).toBe(true);
+        const soft = POSTER_VARIANTS.soft();
+        expect(soft.soft).toBe(true);
         const m = estimateMeasure('ゆき');
-        expect(posterFits(blurred, m)).toEqual(posterFits(sharp, m));
+        expect(posterFits(soft, m)).toEqual(posterFits(sharp, m));
     });
 
     it('draws the nickname only when shown', () => {

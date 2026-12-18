@@ -321,7 +321,7 @@
     "save",
     "save_failed",
     "font_fallback",
-    "blur_failed",
+    "soft_failed",
     "photo_wait",
     "picker_failed",
     "photo_error",

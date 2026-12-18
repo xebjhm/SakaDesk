@@ -8,7 +8,6 @@ import i18n from '../../../../i18n';
 import type { RecapFaces, RecapPayload, RecapPhoto, RecapSentence } from '../api';
 import { recapCase, slideOf } from '../__fixtures__/v8';
 import { POSTER_VARIANTS } from '../__fixtures__/galleryVariants';
-import type { Frosted } from './useFrosted';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
@@ -17,8 +16,8 @@ vi.mock('../posterImage', async (importOriginal) => {
     return { ...real, renderToCanvas: vi.fn(), canvasToPng: vi.fn(), savePng: vi.fn() };
 });
 import { ImageUnreadableError, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
-vi.mock('./useFrosted', () => ({ useFrosted: vi.fn() }));
-import { useFrosted } from './useFrosted';
+vi.mock('./useSoftFocus', () => ({ useSoftFocus: vi.fn() }));
+import { useSoftFocus, type SoftFocus, type SoftRequest } from './useSoftFocus';
 // The real measurer (the estimate in jsdom) unless a case stubs it.
 vi.mock('./useMeasure', async (importOriginal) => {
     const real = await importOriginal<typeof import('./useMeasure')>();
@@ -30,10 +29,11 @@ import { MEMORIES_TIMEOUT_MS } from '../../api';
 import { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS, PosterPage, type PosterPageProps } from './PosterPage';
 
 const SERVICE = 'hinatazaka46';
-const FROST = 'data:image/png;base64,FROST';
+const SOFT = 'data:image/jpeg;base64,SOFT';
 
-/** What the mocked `useFrosted` answers while blur is on (`off` while it is off). */
-let frostOn: Frosted = { url: FROST, status: 'ready' };
+/** What the mocked `useSoftFocus` answers while Soft focus is on (`off` while it is off). */
+let softOn: (requests: readonly SoftRequest[]) => SoftFocus = () => ({ status: 'ready', urlOf: () => SOFT, failed: [] });
+const OFF: SoftFocus = { status: 'off', urlOf: () => null, failed: [] };
 
 const posterLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_poster');
 const phases = (phase: string) => posterLogs().filter(([, f]) => (f as { phase?: string }).phase === phase);
@@ -133,9 +133,9 @@ beforeAll(async () => { await i18n.changeLanguage('ja'); });
 beforeEach(() => {
     vi.mocked(clientLog).mockClear();
     vi.mocked(useMeasure).mockReset();
-    frostOn = { url: FROST, status: 'ready' };
-    vi.mocked(useFrosted).mockReset();
-    vi.mocked(useFrosted).mockImplementation((_src: string, on: boolean) => (on ? frostOn : { url: null, status: 'off' }));
+    softOn = () => ({ status: 'ready', urlOf: () => SOFT, failed: [] });
+    vi.mocked(useSoftFocus).mockReset();
+    vi.mocked(useSoftFocus).mockImplementation((requests, on) => (on ? softOn(requests) : OFF));
     vi.mocked(renderToCanvas).mockReset();
     vi.mocked(renderToCanvas).mockResolvedValue({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null });
     vi.mocked(canvasToPng).mockReset();
@@ -598,33 +598,17 @@ describe('PosterPage', () => {
         expect(screen.getByRole('group', { name: 'レイアウト' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '全面', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '余白', pressed: false })).toBeInTheDocument();
-        expect(screen.getByRole('switch', { name: '写真をぼかす', checked: false })).toBeInTheDocument();
+        expect(screen.getByRole('switch', { name: 'ソフトフォーカス', checked: false })).toBeInTheDocument();
         expect(screen.getByRole('switch', { name: 'ニックネームを表示', checked: true })).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: '余白' }));
         expect(screen.getByRole('button', { name: '余白', pressed: true })).toBeInTheDocument();
         expect(preview().getByTestId('poster-view')).toHaveAttribute('data-layout', 'paper');
     });
 
-    it('the share version sets blur on and the nickname off, and hides the original-photo line', async () => {
-        renderPage();
-        expect(screen.getByTestId('poster-original-notice')).toHaveTextContent('この画像には元の写真が含まれています');
-        await userEvent.click(screen.getByRole('button', { name: '共有用' }));
-        expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
-        expect(screen.getByRole('switch', { name: 'ニックネームを表示', checked: false })).toBeInTheDocument();
-        expect(screen.queryByTestId('poster-original-notice')).toBeNull();
-        expect(preview().getByTestId('poster-text')).toHaveTextContent('『＊＊＊』');
-        expect(previewSrc()).toBe(FROST);
-    });
-
-    it('the Share version button is described by its hint', () => {
-        renderPage();
-        expect(screen.getByRole('button', { name: '共有用' })).toHaveAccessibleDescription('写真をぼかし、ニックネームを隠します。公開で共有するときに');
-    });
-
     it('clicking a switch row\'s text toggles its switch', async () => {
         renderPage();
-        await userEvent.click(screen.getByText('写真をぼかす'));
-        expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
+        await userEvent.click(screen.getByText('ソフトフォーカス'));
+        expect(screen.getByRole('switch', { name: 'ソフトフォーカス', checked: true })).toBeInTheDocument();
         await userEvent.click(screen.getByText('ニックネームを表示'));
         expect(screen.getByRole('switch', { name: 'ニックネームを表示', checked: false })).toBeInTheDocument();
     });
@@ -647,7 +631,7 @@ describe('PosterPage', () => {
         expect(savePng).toHaveBeenCalledWith(expect.any(Blob), 'SakaDesk 2026 空野 ひかり.png', undefined, expect.any(AbortSignal));
         // The variant saved, as booleans.
         await waitFor(() => expect(phases('save')).toEqual([
-            ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: false, nickname_shown: true, member_id: '58' }],
         ]));
         expect(JSON.stringify(posterLogs())).not.toContain('空野'); // never a name or a file name
     });
@@ -659,7 +643,7 @@ describe('PosterPage', () => {
         expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした。もう一度お試しください');
         expect(screen.getByRole('heading', { name: '一年のポスター' })).toBeInTheDocument();
         expect(phases('save_failed')).toEqual([
-            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', blur: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save_failed', reason: 'render_failed', soft: false, nickname_shown: true, member_id: '58' }],
         ]);
         expect(savePng).not.toHaveBeenCalled();
 
@@ -683,7 +667,7 @@ describe('PosterPage', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(screen.getByTestId('poster-error')).toHaveTextContent('画像を保存できませんでした'));
         expect(phases('save_failed')).toContainEqual([
-            'recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', blur: false, nickname_shown: true, member_id: '58' },
+            'recap_poster', { phase: 'save_failed', reason: 'write_failed', error_code: 'export_too_large', soft: false, nickname_shown: true, member_id: '58' },
         ]);
         expect(phases('save_failed')).toHaveLength(2);
     });
@@ -699,52 +683,62 @@ describe('PosterPage', () => {
         expect(preview().getByTestId('poster-view')).not.toBe(within(exp).getByTestId('poster-view'));
     });
 
-    it('holds Save while the frost is pending, and lets it go once ready', () => {
-        frostOn = { url: null, status: 'pending' };
+    it('the original-photo line shows with Soft focus off and on, and there is no Share version', async () => {
+        renderPage();
+        expect(screen.getByTestId('poster-original-notice')).toHaveTextContent('この画像には元の写真が含まれています');
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        expect(screen.getByTestId('poster-original-notice')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '共有用' })).toBeNull();
+        expect(screen.queryByText(/共有するときに/)).toBeNull();
+    });
+
+    it('holds Save while the soft copy is being made, and lets it go once ready', () => {
+        softOn = () => ({ status: 'pending', urlOf: () => null, failed: [] });
         const { rerender } = renderPage({ recap: recapCase('full_final') });
-        // Turn blur on through the share version.
-        act(() => { screen.getByRole('button', { name: '共有用' }).click(); });
+        act(() => { screen.getByRole('switch', { name: 'ソフトフォーカス' }).click(); });
         const save = () => screen.getByRole('button', { name: '画像を保存' });
         expect(save()).toHaveAttribute('aria-disabled', 'true');
-        expect(save()).toHaveAccessibleDescription('写真をぼかしています…');
-        // The same words on screen beside Save, in a polite live region that stays mounted.
+        expect(save()).toHaveAccessibleDescription('写真をやわらかくしています…');
         const held = screen.getByTestId('poster-save-held');
-        expect(held).toHaveTextContent('写真をぼかしています…');
+        expect(held).toHaveTextContent('写真をやわらかくしています…');
         expect(held).toHaveAttribute('role', 'status');
         expect(held).toHaveAttribute('aria-live', 'polite');
-        frostOn = { url: FROST, status: 'ready' };
+        // the original is drawn meanwhile
+        expect(previewSrc()).toBe(recapCase('full_final').poster!.photos[0].media_url);
+        softOn = () => ({ status: 'ready', urlOf: () => SOFT, failed: [] });
         rerender(<Harness initial={recapCase('full_final')} />);
         expect(save()).not.toHaveAttribute('aria-disabled');
         expect(screen.getByTestId('poster-save-held')).toBe(held);
         expect(held).toHaveTextContent('');
+        expect(previewSrc()).toBe(SOFT);
     });
 
-    it('a failed frost disables Save, logs blur_failed once, and never shows the original', async () => {
-        frostOn = { url: null, status: 'failed' };
-        renderPage();
-        // The live region is there, empty, before blur: the failure lands in it and is announced.
-        const held = screen.getByTestId('poster-save-held');
-        expect(held).toHaveAttribute('role', 'status');
-        expect(held).toHaveTextContent('');
+    it('a photo that cannot be softened is drawn and saved as it is, with a line and one soft_failed', async () => {
         const original = recapCase('full_final').poster!.photos[0].media_url;
-        await userEvent.click(screen.getByRole('switch', { name: '写真をぼかす' }));
-        const save = screen.getByRole('button', { name: '画像を保存' });
-        expect(save).toHaveAttribute('aria-disabled', 'true');
-        expect(save).toHaveAccessibleDescription('この写真はぼかせません。ぼかしをオフにするか、別の写真を選んでください');
-        expect(screen.getByTestId('poster-save-held')).toHaveTextContent('この写真はぼかせません');
+        softOn = (requests) => ({ status: 'failed', urlOf: () => null, failed: requests.map((r) => r.src) });
+        renderPage();
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        expect(screen.getByTestId('poster-soft-unavailable')).toHaveTextContent('この写真はやわらかくできないため、そのまま表示しています');
+        expect(previewSrc()).toBe(original);
         await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
-        expect(phases('blur_failed')).toEqual([['recap_poster', { phase: 'blur_failed', member_id: '58' }]]);
-        for (const img of document.querySelectorAll('img')) expect(img.getAttribute('src')).not.toBe(original);
+        expect(phases('soft_failed')).toEqual([['recap_poster', { phase: 'soft_failed', member_id: '58' }]]);
+        const save = screen.getByRole('button', { name: '画像を保存' });
+        expect(save).not.toHaveAttribute('aria-disabled');
         await userEvent.click(save);
-        expect(renderToCanvas).not.toHaveBeenCalled();
+        await waitFor(() => expect(savePng).toHaveBeenCalled());
+        expect(phases('save')[0][1]).toMatchObject({ outcome: 'handed_off', soft: true, nickname_shown: false });
     });
 
-    it('hands both copies the same frosted photo', async () => {
+    it('hands both copies the same soft photo, made for the box the layout draws', async () => {
         renderPage();
-        await userEvent.click(screen.getByRole('switch', { name: '写真をぼかす' }));
-        const srcs = screen.getAllByTestId('poster-photo').map((img) => img.getAttribute('src'));
-        expect(srcs).toEqual([FROST, FROST]);
-        expect(vi.mocked(useFrosted).mock.calls.every(([src]) => src === recapCase('full_final').poster!.photos[0].media_url)).toBe(true);
+        await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+        expect(screen.getAllByTestId('poster-photo').map((img) => img.getAttribute('src'))).toEqual([SOFT, SOFT]);
+        const calls = vi.mocked(useSoftFocus).mock.calls;
+        expect(calls[calls.length - 1][0]).toEqual([{ src: recapCase('full_final').poster!.photos[0].media_url, box: { w: 448, h: 560 } }]);
+        await userEvent.click(screen.getByRole('button', { name: '余白' }));
+        const after = vi.mocked(useSoftFocus).mock.calls;
+        const paper = after[after.length - 1][0][0].box;
+        expect(paper.w).toBeLessThan(448);
     });
 
     it('Watch again and Back to the list log close and call their handlers', async () => {
@@ -1038,10 +1032,10 @@ describe('PosterPage', () => {
             await tick(CHOICE_DEBOUNCE_MS);
         });
 
-        it('shows her sentences with the nickname the poster draws: the mask once the share version hides it', async () => {
+        it('shows her sentences with the nickname the poster draws: the mask once the nickname is hidden', async () => {
             servePicker(recapCase('full_final'));
             renderPage();
-            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
+            await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
             await userEvent.click(screen.getByRole('button', { name: '自分で選ぶ…' }));
             await userEvent.click(within(pickDialog()).getByRole('tab', { name: 'ひとこと' }));
             const list = await within(pickDialog()).findByRole('list');
@@ -1078,7 +1072,7 @@ describe('PosterPage (R4 fix round)', () => {
             const watch = screen.getByRole('button', { name: 'もう一度見る' });
             expect(watch).toHaveAttribute('aria-busy', 'true');
             expect(screen.getByRole('button', { name: SENTENCE })).toHaveAccessibleDescription('選択を保存しています…');
-            expect(screen.getByRole('switch', { name: '写真をぼかす' })).toHaveAttribute('aria-disabled', 'true');
+            expect(screen.getByRole('switch', { name: 'ソフトフォーカス' })).toHaveAttribute('aria-disabled', 'true');
             expect(screen.getByTestId('poster-save-held')).toHaveTextContent('選択を保存しています…');
             expect(onWatchAgain).not.toHaveBeenCalled();
             put.release();
@@ -1208,7 +1202,7 @@ describe('PosterPage (R4 fix round)', () => {
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
             expect(await screen.findByTestId('poster-error')).toHaveTextContent('この写真はいま使えないようです。ほかの写真を選んでみてください');
             expect(phases('save_failed')).toEqual([
-                ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', blur: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save_failed', reason: 'photo_unreadable', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(savePng).not.toHaveBeenCalled();
         });
@@ -1272,7 +1266,8 @@ describe('PosterPage (R4 fix round)', () => {
             let finish!: (v: Awaited<ReturnType<typeof renderToCanvas>>) => void;
             vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
             renderPage({ recap: recapCase('full_chosen') });
-            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
+            await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
+            await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
             const reason = '画像を保存しています…';
             for (const name of [SENTENCE, '別の写真', '自分で選ぶ…', RESET]) {
@@ -1280,10 +1275,6 @@ describe('PosterPage (R4 fix round)', () => {
                 expect(button, name).toHaveAttribute('aria-disabled', 'true');
                 expect(button, name).toHaveAccessibleDescription(reason);
             }
-            // Share version keeps its own hint in front of the reason.
-            const share = screen.getByRole('button', { name: '共有用' });
-            expect(share).toHaveAttribute('aria-disabled', 'true');
-            expect(share).toHaveAccessibleDescription(`写真をぼかし、ニックネームを隠します。公開で共有するときに ${reason}`);
             // A sighted mouse user sees the reason too: as a held Button's title.
             expect(screen.getByRole('button', { name: SENTENCE })).toHaveAttribute('title', reason);
             for (const name of ['全面', '余白']) {
@@ -1291,23 +1282,23 @@ describe('PosterPage (R4 fix round)', () => {
                 expect(screen.getByRole('button', { name }), name).toHaveAccessibleDescription(expect.stringContaining(reason));
                 expect(screen.getByRole('button', { name }), name).toHaveAttribute('title', reason);
             }
-            const blurSwitch = screen.getByRole('switch', { name: '写真をぼかす' });
-            expect(blurSwitch).toHaveAttribute('aria-disabled', 'true');
-            expect(blurSwitch).toHaveAccessibleDescription(reason);
-            expect(blurSwitch).toHaveAttribute('title', reason);
+            const softSwitch = screen.getByRole('switch', { name: 'ソフトフォーカス' });
+            expect(softSwitch).toHaveAttribute('aria-disabled', 'true');
+            expect(softSwitch).toHaveAccessibleDescription(reason);
+            expect(softSwitch).toHaveAttribute('title', reason);
             expect(screen.getByRole('switch', { name: 'ニックネームを表示' })).toHaveAttribute('title', reason);
             // A press during the save changes nothing.
-            await userEvent.click(blurSwitch);
+            await userEvent.click(softSwitch);
             await userEvent.click(screen.getByRole('button', { name: '余白' }));
             await userEvent.click(screen.getByRole('button', { name: SENTENCE }));
-            expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
+            expect(screen.getByRole('switch', { name: 'ソフトフォーカス', checked: true })).toBeInTheDocument();
             expect(screen.getByRole('button', { name: '全面', pressed: true })).toBeInTheDocument();
             expect(phases('swap')).toEqual([]);
             await act(async () => { finish({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null }); });
             await waitFor(() => expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58' }],
             ]));
-            expect(screen.getByRole('switch', { name: '写真をぼかす' })).not.toHaveAttribute('aria-disabled');
+            expect(screen.getByRole('switch', { name: 'ソフトフォーカス' })).not.toHaveAttribute('aria-disabled');
             expect(screen.getByRole('button', { name: SENTENCE })).not.toHaveAttribute('aria-disabled');
         });
 
@@ -1345,7 +1336,7 @@ describe('PosterPage (R4 fix round)', () => {
             expect(canvasToPng).not.toHaveBeenCalled();
             expect(savePng).not.toHaveBeenCalled();
             expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'cancelled', blur: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(phases('save_failed')).toEqual([]);
             const order = posterLogs().map(([, f]) => (f as { phase: string }).phase);
@@ -1371,7 +1362,7 @@ describe('PosterPage (R4 fix round)', () => {
             expect(signal?.aborted).toBe(true);
             await act(async () => {});
             expect(phases('save')).toEqual([
-                ['recap_poster', { phase: 'save', outcome: 'cancelled', blur: false, nickname_shown: true, member_id: '58' }],
+                ['recap_poster', { phase: 'save', outcome: 'cancelled', soft: false, nickname_shown: true, member_id: '58' }],
             ]);
             expect(phases('save_failed')).toEqual([]);
             expect(screen.queryByTestId('poster-error')).toBeNull();
@@ -1595,18 +1586,13 @@ describe('PosterPage (R4 fix round)', () => {
     });
 
     describe('a fan with no nickname', () => {
-        it('draws the story\'s fallback word, on the share version too, without the switch or the nickname hint', async () => {
+        it('draws the story\'s fallback word without the switch', async () => {
             renderPage({ nickname: 'あなた', nicknameFallback: true });
             expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
-            expect(screen.getByText('写真をぼかします。公開で共有するときに')).toBeInTheDocument();
             const text = () => preview().getByTestId('poster-text').textContent ?? '';
             expect(text()).toContain('あなた');
             expect(text()).not.toContain('＊＊＊');
             expect(preview().getByTestId('poster-foot').textContent).not.toContain('あなた');
-            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
-            expect(screen.getByRole('switch', { name: '写真をぼかす', checked: true })).toBeInTheDocument();
-            expect(text()).toContain('あなた');
-            expect(text()).not.toContain('＊＊＊');
         });
     });
 
@@ -1807,7 +1793,7 @@ describe('PosterPage (the poster draws the whole sentence)', () => {
         expect(saved).toBe(exportView());
         expect(saved).toHaveAttribute('data-layout', 'full');
         await waitFor(() => expect(phases('save')).toEqual([
-            ['recap_poster', { phase: 'save', outcome: 'handed_off', blur: false, nickname_shown: true, member_id: '58' }],
+            ['recap_poster', { phase: 'save', outcome: 'handed_off', soft: false, nickname_shown: true, member_id: '58' }],
         ]));
         expect(phases('save_failed')).toEqual([]);
         expect(unfitLogs()).toHaveLength(1);

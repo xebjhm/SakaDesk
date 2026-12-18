@@ -105,8 +105,8 @@ describe('shoot-recap-gallery', () => {
     it('shoots the poster gallery with --poster', () => {
         const opts = parseArgs(['--poster', 'paper', '--lang', 'en']);
         expect(posterUrl(opts)).toBe('http://localhost:5173/?view=design&lang=en&poster=paper');
-        expect(posterUrl(opts, 'blur')).toBe('http://localhost:5173/?view=design&lang=en&poster=paper&variant=blur');
-        expect(posterName(opts, 'blur')).toBe('poster-paper-blur.en.png');
+        expect(posterUrl(opts, 'soft')).toBe('http://localhost:5173/?view=design&lang=en&poster=paper&variant=soft');
+        expect(posterName(opts, 'soft')).toBe('poster-paper-soft.en.png');
         expect(() => parseArgs(['--poster', 'wide'])).toThrow('--poster is one of full, paper');
         expect(() => parseArgs(['--poster', 'full', '--player', '--slide', 'cover'])).toThrow('--poster takes no --player, --slide, --entry or --case');
     });
@@ -114,8 +114,8 @@ describe('shoot-recap-gallery', () => {
     it('names a poster shot by the size, language and .rm rules, and knows the gallery\'s layouts', () => {
         expect(parseArgs([]).poster).toBeNull();
         expect(posterName(parseArgs(['--poster', 'full']), 'face-left')).toBe('poster-full-face-left.png');
-        expect(posterName(parseArgs(['--poster', 'full', '--viewport', '960x640', '--lang', 'ja', '--reduced-motion']), 'blur'))
-            .toBe('poster-full-blur@960x640.ja.rm.png');
+        expect(posterName(parseArgs(['--poster', 'full', '--viewport', '960x640', '--lang', 'ja', '--reduced-motion']), 'soft'))
+            .toBe('poster-full-soft@960x640.ja.rm.png');
         expect(SCRIPT_POSTER_LAYOUTS).toEqual([...POSTER_LAYOUTS]);
         expect(() => parseArgs(['--poster', 'paper', '--entry', 'slow'])).toThrow('--poster takes no --player, --slide, --entry or --case');
         expect(() => parseArgs(['--poster', 'paper', '--case', 'standard'])).toThrow('--poster takes no --player, --slide, --entry or --case');
@@ -157,7 +157,7 @@ describe('shoot-recap-gallery', () => {
         expect(shotName(parseArgs(['--forced-colors', '--reduced-motion']), 'full_final', 'cover')).toBe('full_final-cover.rm.fc.png');
         expect(playerName(parseArgs(['--player', '--slide', 'cover', '--forced-colors']))).toBe('player-full_final-cover.fc.png');
         expect(entryName(parseArgs(['--entry', 'shown', '--forced-colors', '--lang', 'en']))).toBe('entry-shown.en.fc.png');
-        expect(posterName(parseArgs(['--poster', 'full', '--forced-colors', '--reduced-motion']), 'blur')).toBe('poster-full-blur.rm.fc.png');
+        expect(posterName(parseArgs(['--poster', 'full', '--forced-colors', '--reduced-motion']), 'soft')).toBe('poster-full-soft.rm.fc.png');
     });
 
     it('checks the poster foot against the fit\'s FOOT line, allowing half a pixel', () => {

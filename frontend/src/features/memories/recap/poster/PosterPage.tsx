@@ -6,8 +6,7 @@
  * box allows (`usePosterScale`): the layout switch (Full-bleed / Paper, each with its caption),
  * Another sentence / Another photo / Pick…, a counter of where the shown sentence and photo sit in
  * the payload's lists ("your pick" outside them) with the placement note (both in one polite live
- * region), the Blur and Show my nickname switches, the Share version preset (blur on, nickname
- * off), the line about her original photo while blur is off, Save (the page's one primary), Reset
+ * region), the Soft focus and Show my nickname switches, the line about her original photo, Save (the page's one primary), Reset
  * to the app's pick (only with a choice), Watch again and Back to the list. Esc goes back unless
  * something else owns it (the player's key guard, `keyIsOurs`: a dialog, a menu, a field, a held
  * key). When Reset or Use paper removes itself while focused, or Use paper leaves while focused
@@ -15,30 +14,30 @@
  * row.
  *
  * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word, on the
- * share version too (nothing private to mask), without the foot's "with" line; the Show my
- * nickname switch and the nickname part of the Share version hint are not shown.
+ * draws the story's fallback word, without the foot's "with" line; the Show my nickname switch is
+ * not shown.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
  * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
  * payload, a picked photo waiting for its face, flush, the unmount rule), is the choice machine's:
  * `usePosterChoice.ts`, whose doc states its rules. The page holds the photo the fan has not
- * chosen (decided once, on open), the layout, the toggles, the frost, saving and the markup.
+ * chosen (decided once, on open), the layout, the toggles, the soft focus, saving and the markup.
  * "Pick…" (in the row of the two swaps) opens `PosterPicker`, whose choices go straight to the
  * machine's `pickPhoto` / `pickSentence`; the dialog shows her sentences with the nickname the
- * poster draws (`posterNickname`), so the share version masks them there too.
+ * poster draws (`posterNickname`).
  *
  * Watch again with a press not yet in the payload (the latest one, or an earlier stored one the
  * payload never showed) waits for the latest write (`flush`; the button shows
  * its spinner): stored, the page asks `RecapEntry` to reload the member payload before the story
  * plays (`onWatchAgain(true)`); failed, the page stays with its error line.
  *
- * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and one
- * frosted copy (`useFrosted`) goes to both posters: the scaled preview and the unscaled export
+ * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and the
+ * soft bitmaps (`useSoftFocus`) go to both posters: the scaled preview and the unscaled export
  * copy, mounted in a portal on `document.body` (`aria-hidden`, outside any transformed ancestor,
  * with the group's colours). Save renders that copy to a 1080 × 1350 PNG named
- * `SakaDesk {year} {name}.png`; it is held while a frost is pending, a picked photo is still
+ * `SakaDesk {year} {name}.png`; it is held while a soft bitmap is being made, a picked photo is still
  * being prepared, or her phrase is shown before the payload holds its count (Reset in phrase
- * mode), refused when the photo cannot be frosted (the original is never saved in its place) and
+ * mode), a photo that cannot be softened is drawn and saved as it is, with a line that says so, and
  * refused when the photo cannot be decoded or read (never a poster without her photo; its own
  * line asks for another photo and goes when one is shown). A save
  * still running when the page ends (Back, Esc, the app's navigation) is cancelled: nothing is
@@ -75,7 +74,7 @@ import { posterFits, posterNickname, shownLayout, type PosterLayout } from './po
 import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
 import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
-import { useFrosted } from './useFrosted';
+import { useSoftFocus, type SoftRequest } from './useSoftFocus';
 import { useMeasure } from './useMeasure';
 import { usePosterChoice } from './usePosterChoice';
 import { usePosterScale } from './usePosterScale';
@@ -129,7 +128,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const layoutLabelId = useId();
     const fullCaptionId = useId();
     const paperCaptionId = useId();
-    const shareHintId = useId();
     const sectionRef = useRef<HTMLElement>(null);
     const headingRef = useRef<HTMLHeadingElement>(null);
     const actionsRef = useRef<HTMLDivElement>(null);
@@ -139,7 +137,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const poster = recap.poster!;
     const memberId = safeMemberId(recap.member.id);
 
-    const [blur, setBlur] = useState(false);
+    const [soft, setSoft] = useState(false);
     const [showNick, setShowNick] = useState(true);
     const [saving, setSaving] = useState(false);
     // Watch again is waiting for the latest press's write.
@@ -179,7 +177,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // The layout drawn: the fan's, but paper only while it holds the sentence whole. `layout` itself
     // is never overwritten, so a shorter sentence brings the fan's layout back.
     const shown = shownLayout(layout, paper);
-    const frost = useFrosted(shownPhoto.media_url, blur);
+    // The photo's box as drawn: the whole poster full-bleed, the paper layout's photo box.
+    const softRequests = useMemo<SoftRequest[]>(
+        () => [{ src: shownPhoto.media_url, box: shown === 'full' ? { w: POSTER.W, h: POSTER.H } : { w: paper.photo.w, h: paper.photo.h } }],
+        [shownPhoto.media_url, shown, paper.photo.w, paper.photo.h],
+    );
+    const softened = useSoftFocus(softRequests, soft);
     // The photo line is about the photo on screen: it goes when another one is shown.
     const shownPhotoKey = photoKey(shownPhoto);
     useEffect(() => { setError((e) => (e === 'photo' ? null : e)); }, [shownPhotoKey]);
@@ -194,7 +197,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const unmounting = useRef(false);
     // The save in flight (its abort handle and the variant being saved), or null. A save ends with
     // the page: `logClose` aborts it and logs it `cancelled`, and nothing reaches the WebView after.
-    const saveRun = useRef<{ controller: AbortController; variant: { blur: boolean; nickname_shown: boolean } } | null>(null);
+    const saveRun = useRef<{ controller: AbortController; variant: { soft: boolean; nickname_shown: boolean } } | null>(null);
     const logClose = () => {
         if (closed.current) return;
         closed.current = true;
@@ -250,15 +253,15 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [paperRefused, textUnfit]);
 
-    // A photo that cannot be frosted: once per photo.
-    const blurFailed = useRef(new Set<string>());
+    // A photo that cannot be softened is drawn as it is: one line per photo for the visit.
+    const softFailed = useRef(new Set<string>());
     useEffect(() => {
-        if (!blur || frost.status !== 'failed') return;
-        const key = photoKey(shownPhoto);
-        if (blurFailed.current.has(key)) return;
-        blurFailed.current.add(key);
-        logRecapPoster('blur_failed', { member_id: live.current.memberId });
-    }, [blur, frost.status, shownPhoto]);
+        for (const src of softened.failed) {
+            if (softFailed.current.has(src)) continue;
+            softFailed.current.add(src);
+            logRecapPoster('soft_failed', { member_id: live.current.memberId });
+        }
+    }, [softened.failed]);
 
     // A photo that cannot be loaded on screen: once per photo (both copies report it).
     const photoFailed = useRef(new Set<string>());
@@ -338,11 +341,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         leave(() => onWatchAgain(result === 'stored'));
     };
 
-    const shareVersion = () => {
-        setBlur(true);
-        setShowNick(false);
-    };
-
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
     async function save() {
@@ -355,7 +353,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             return;
         }
         // The variant saved, as booleans (never the nickname itself).
-        const variant = { blur, nickname_shown: !nicknameFallback && showNick };
+        const variant = { soft, nickname_shown: !nicknameFallback && showNick };
         // Never a poster without her photo: none drawn (no file) is refused like an unreadable one,
         // with the line that says so (trying again cannot help; another photo can).
         if (!node.querySelector('img')) {
@@ -442,9 +440,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             ? t('recap.poster.preparingPhoto')
             : countPending
                 ? t('recap.poster.heldStoring')
-                : blur && frost.status === 'pending'
-                    ? t('recap.poster.preparingBlur')
-                    : blur && frost.status === 'failed' ? t('recap.poster.blurUnavailable') : undefined;
+                : soft && softened.status === 'pending' ? t('recap.poster.preparingSoft') : undefined;
     // The live region beside Save repeats its reason, except a photo's wait: the preview's own
     // "Preparing this photo…" line already shows and announces that one.
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
@@ -460,8 +456,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         nickname,
         showNickname: showNick,
         nicknameFallback,
-        blur,
-        frosted: frost.url,
+        soft,
+        photoSrc: softened.urlOf(shownPhoto.media_url),
         weekly: poster.weekly,
         fit,
         paper,
@@ -558,9 +554,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         <div className="flex flex-col gap-3">
                             {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
                             <label className="flex items-center justify-between gap-3">
-                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
-                                <Switch aria-label={t('recap.poster.blur')} disabledReason={held} checked={blur} onCheckedChange={setBlur} />
+                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.soft')}</span>
+                                <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
                             </label>
+                            {soft && softened.status === 'failed' && (
+                                <p data-testid="poster-soft-unavailable" className="text-small text-secondary">{t('recap.poster.softUnavailable')}</p>
+                            )}
                             {!nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
@@ -569,16 +568,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             )}
                         </div>
 
-                        <div className="flex flex-col items-start gap-1">
-                            <Button variant="secondary" size="sm" aria-describedby={shareHintId} disabledReason={held} onClick={shareVersion}>
-                                {t('recap.poster.shareVersion')}
-                            </Button>
-                            <p id={shareHintId} className="text-caption text-secondary">
-                                {t(nicknameFallback ? 'recap.poster.shareVersionHintBlurOnly' : 'recap.poster.shareVersionHint')}
-                            </p>
-                        </div>
-
-                        {!blur && <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>}
+                        <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>
 
                         <div className="flex flex-col items-start gap-2">
                             <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
