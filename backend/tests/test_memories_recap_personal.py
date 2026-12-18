@@ -587,3 +587,88 @@ def test_the_same_year_in_another_order_gives_the_same_poster():
         oyasumi=forward.oyasumi,
     )
     assert rp.build_personal(backward) == rp.build_personal(forward)
+
+
+# --- fix round 1: gates and branches the first tests left open ----------------------
+
+
+def test_letter_month_needs_ten_in_the_month_even_with_twenty_in_the_year():
+    letters = _letters_in(3, 9) + _letters_in(4, 9) + _letters_in(5, 9)
+    assert rp.collect_events(inputs(letters=letters)) == []
+
+
+def test_a_birthday_stack_without_the_year_gives_nothing():
+    stack = Card(
+        "special.birthday",
+        "special",
+        True,
+        date=date(2027, 3, 3),
+        years=(
+            CardYear(2025, date(2025, 3, 3), KEY),
+            CardYear(2027, date(2027, 3, 3), KEY),
+        ),
+    )
+    assert rp.collect_events(inputs(cards={"58": [stack]})) == []
+
+
+def test_a_first_message_of_another_year_gives_nothing():
+    first = rp.FirstMessage("58", at("2025-12-31", 23, 30))
+    assert rp.collect_events(inputs(first=first)) == []
+
+
+def test_a_first_message_from_someone_outside_the_year_gives_nothing():
+    first = rp.FirstMessage("99", at("2026-01-01", 0, 30))
+    assert rp.collect_events(inputs(first=first)) == []
+
+
+def test_a_non_numeric_member_id_sorts_after_every_number():
+    assert sorted(["x1", "64", "9", "\u00b2"], key=rp._id_key) == [
+        "9",
+        "64",
+        "x1",
+        "\u00b2",
+    ]
+
+
+def test_the_oshi_bonus_decides_which_entry_a_month_keeps():
+    oshi = rp.Member("64", "海辺 しずく", True)
+    cards = {
+        "58": [
+            card("first.message", "2026-05-02"),
+            card("count.nicknames.100", "2026-05-03"),
+        ],
+        "64": [card("count.pictures.1000", "2026-05-04")],
+    }
+    plain = inputs(members=(HIKARI, SHIZUKU), cards=cards)
+    fond = inputs(members=(HIKARI, oshi), cards=cards)
+
+    def drawn(inp):
+        picked = rp.pick_events(rp.merge_events(rp.collect_events(inp), inp), people=2)
+        return [e.key for e in picked]
+
+    assert drawn(plain) == ["began", "count.nicknames"]
+    assert drawn(fond) == ["began", "count.pictures"]
+
+
+def test_a_merged_anniversary_with_different_starts_has_no_note():
+    pair = inputs(
+        members=(HIKARI, SHIZUKU),
+        cards={
+            "58": [card("anniv.d100", "2026-06-08")],
+            "64": [card("anniv.d100", "2026-06-08")],
+        },
+        starts={"58": date(2026, 2, 28), "64": date(2026, 3, 1)},
+    )
+    assert rp.merge_events(rp.collect_events(pair), pair)[0].note is None
+
+
+def test_a_merged_anniversary_whose_starts_are_all_unknown_has_no_note():
+    pair = inputs(
+        members=(HIKARI, SHIZUKU),
+        cards={
+            "58": [card("anniv.d100", "2026-06-08")],
+            "64": [card("anniv.d100", "2026-06-08")],
+        },
+        starts={"58": None},
+    )
+    assert rp.merge_events(rp.collect_events(pair), pair)[0].note is None
