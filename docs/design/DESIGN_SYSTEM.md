@@ -1332,8 +1332,10 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   In both the rail and the default stacked pane the detail under a name wraps onto another line
   when it is too long, never cut with an ellipsis, and only at its spaces (`break-keep`), so
   「ボイス合計 / 2時間30分」 keeps its figure whole.
-- **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
-  numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
+- **Group colour** is used only for state and identity here: the eyebrow, a page's key `Figure`
+  numerals (the home's hero year and countdown figure, the month numerals of the calendar and the
+  album, the memoir's together-days figure; every other figure is `tone="ink"`, e.g. the memoir
+  hero's binder count and the recap card's year), the selected
   `TextTabs` underline, the selected rail bar, a progress fill (the memoir hero's binder bar) and the
   calendar's today ring (`ring-accent-strong`, 3 : 1 or more on the paper cell and on the card in
   every group, pinned in `paperContrast.test.ts`; `aria-current="date"` once, on the day's button or,
@@ -1371,8 +1373,8 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
     list in the header) and the wait for the home's "My year" (the loading state, never a flash of
     the list).
 
-  Her 24 hours, Then and now and the names list are memoir tabs, not pages: they have no header of
-  their own. The favorites and the radio keep the default member pane; only the memoir and the
+  Her 24 hours and the names list are memoir tabs, not pages, and Then and now is a toggle (a pill)
+  in the timeline's month header: none has a header of its own. The favorites and the radio keep the default member pane; only the memoir and the
   album use the rail.
 
 ### Recap stage
@@ -1511,7 +1513,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   scaled with a transform. The poster is artwork, like an image: `PosterView`'s root sets
   `[forced-color-adjust:none]`, so High Contrast never puts backplates under its text or drops its
   scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
-  `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled `PosterView` in a portal on
+  `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled copy of the style shown in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
 - **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
   Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with

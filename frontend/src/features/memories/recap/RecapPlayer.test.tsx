@@ -15,7 +15,7 @@ import { clientLog } from '../../../utils/clientLog';
 /** Stand-in renderers for every slide key (`cover` is the gate): the player is tested apart from the real slides. */
 const FAKE = fakeRegistry(SLIDE_KEYS);
 
-/** A real v7 recap (the contract fixture) cut to the slides `keys`, in that order. */
+/** A real v8 recap (the contract fixture) cut to the slides `keys`, in that order. */
 function recapOf(keys: readonly RecapSlideKey[]): RecapPayload {
     const r = recapCase('full_final');
     r.slides = keys.map((k) => {

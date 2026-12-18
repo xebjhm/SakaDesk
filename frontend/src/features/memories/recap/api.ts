@@ -1,5 +1,5 @@
 /**
- * Year recap API client and payload types (payload version 7, spec §9).
+ * Year recap API client and payload types (payload version 8, spec §9).
  *
  * The types follow what `backend/services/memories/recap.py` and the `recap_slides*` modules
  * really return; `contract.test.ts` checks them against real backend output. Mode- and
