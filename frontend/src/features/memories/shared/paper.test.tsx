@@ -75,7 +75,10 @@ describe('MonthHeading', () => {
         const h = screen.getByRole('heading', { level: 2 });
         expect(h.querySelector('[data-figure-numeral]')).toHaveTextContent('October');
         expect(h.querySelector('[aria-hidden="true"]')!.textContent).toBe('October 2026');
-        expect(h.querySelector('.text-small')).toHaveTextContent('2026');
+        const rest = h.querySelector('[data-figure-rest]')!;
+        expect(rest).toHaveTextContent('2026');
+        // The words are part of the title (display serif), not a small caption.
+        expect(rest).toHaveClass('font-display', 'text-heading');
         expect(screen.queryByTestId('month-heading-count')).toBeNull();
         await act(async () => { await i18n.changeLanguage('zh-TW'); });
     });

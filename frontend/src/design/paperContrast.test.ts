@@ -26,6 +26,15 @@ describe('memories paper contrast', () => {
         expect(contrastRatio(groupAccent(id).strong, groupTokens[id].scale[100])!).toBeGreaterThanOrEqual(3);
     });
 
+    it.each(GROUP_IDS)('%s: the calendar today ring (accent-strong) is at least 3:1 on the paper cell and on the card', (id) => {
+        expect(contrastRatio(groupAccent(id).strong, memories.paper)!).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(groupAccent(id).strong, color.surface.card)!).toBeGreaterThanOrEqual(3);
+    });
+
+    it('the calendar member dots on a paper cell (text-muted ink) are at least 3:1', () => {
+        expect(contrastRatio(color.text.muted, memories.paper)!).toBeGreaterThanOrEqual(3);
+    });
+
     it.each(GROUP_IDS)('%s: text-primary on the full wash tint is at least 4.5:1', (id) => {
         expect(contrastRatio(color.text.primary, groupTokens[id].scale[100])!).toBeGreaterThanOrEqual(4.5);
     });

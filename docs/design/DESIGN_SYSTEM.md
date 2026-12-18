@@ -1276,7 +1276,10 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   the year small and quiet beside it, as with "11" and "月 2026"; the number wins when both are
   found. When neither is found the phrase is drawn once, in the figure face, with no split. The
   numeral or mark never breaks across rows (`whitespace-nowrap`). `MonthHeading` always passes the
-  month name it used as `mark`.
+  month name it used as `mark`. `rest` sets how the words around the figure are drawn: `quiet`
+  (default) small and muted beside it; `title` as part of a title, in the display serif at
+  `text-heading` (`xl`, `lg`) or `text-title` (`md`, `sm`), in the same colour. `MonthHeading`
+  passes `rest="title"`, so 「月 2026」 reads as part of the month's title, not as a caption.
 - **Pieces**: `SectionHeading` (serif title, small caption, hairline rule; `h2`, or `h3` under a
   person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
   heading's name, a rule; `as="span"` inside the calendar's title button), `PaperTile` (white,
@@ -1289,8 +1292,12 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **Group colour** is used only for state and identity here: the eyebrow, the page's key `Figure`
   numeral (other figures are `tone="ink"`, e.g. the memoir hero's binder count), the selected
   `TextTabs` underline, the selected rail bar, a progress fill (the memoir hero's binder bar) and the
-  calendar's today ring (`aria-current="date"`, outlined in High Contrast). Tiles, headings, rules
-  and text links are neutral.
+  calendar's today ring (`ring-accent-strong`, 3 : 1 or more on the paper cell and on the card in
+  every group, pinned in `paperContrast.test.ts`; `aria-current="date"` once, on the day's button or,
+  for a day that does not open, on the cell, which High Contrast outlines in Highlight). Tiles,
+  headings, rules and text links are neutral. The calendar's member dots on a paper cell are ink
+  (`text-muted` as a filled `currentColor` border, at least 3 : 1 on paper and kept in forced
+  colours); on a photo they stay white with a hairline ring.
 - **Contrast** (pinned by `design/paperContrast.test.ts`): `text-primary`, `text-secondary` and
   `text-muted` are AA on the paper. On the wash only `text-primary` / `text-secondary` carry small
   text (`text-muted` measures about 4.1 : 1 on the full tint, so never at the upper right); small

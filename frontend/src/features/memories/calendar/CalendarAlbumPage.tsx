@@ -16,6 +16,7 @@ import { jstNow } from '../shared/jst';
 import { nameFromRoom } from '../shared/nameFromRoom';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import type { CalendarDay, CalendarMonthPayload } from '../types';
+import { calendarPhotoDays } from './calendarPhotoDays';
 import { cellThumbPx, DEFAULT_CELL_PX } from './cellSize';
 import { DayCell } from './DayCell';
 
@@ -28,11 +29,6 @@ interface CalendarAlbumPageProps {
 }
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
-
-/** Days of the month that kept a photo (the quiet line's count; module-local so the file exports only components). */
-function calendarPhotoDays(days: readonly CalendarDay[]): number {
-    return days.filter((d) => d.photo !== null).length;
-}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const parseMonth = (ym: string | undefined) => {
@@ -158,7 +154,7 @@ const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, on
  * her row; logs `memories_toggle` `calendar_member`). The month row steps months with ‹ (older) /
  * › (newer) around the month drawn as a serif figure (`MonthHeading` inside the title button,
  * which opens the shared year / month picker: months without data dimmed; the host side is
- * `useMonthPickerView`, shared with `CalendarModal`); at its right a quiet line says how many days
+ * `useMonthPickerView`, shared with `CalendarModal`; the button sits in the page's month `h2`); at its right a quiet line says how many days
  * of the shown month kept a photo (from `MonthGrid`, absent for 0) and, in this month, today's
  * date. The route keeps the month and the member; a day opens 那一天 with both
  * (`{page: 'day', from: 'calendar'}`). Months are JST.
@@ -286,17 +282,22 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
                     onClick={() => step(-1)}
                     onBack={() => pickerView.closePicker('button')}
                 />
-                <MonthTitleButton
-                    ref={titleRef}
-                    title={monthTitle}
-                    pickLabel={t('memories.calendar.pickMonth')}
-                    expanded={picking}
-                    disabled={!parsed}
-                    onClick={() => (picking ? pickerView.closePicker('button') : pickerView.openPicker(pickerYears.length))}
-                    className="font-display font-normal"
-                >
-                    {shown && parsed ? <MonthHeading month={shown} as="span" size="lg" /> : null}
-                </MonthTitleButton>
+                {/* A real heading around the title button (the accordion-header pattern): its name is
+                    the button's, the month phrase once (the figure is aria-hidden). The chevron sits
+                    on the words' baseline (items-baseline), not centred on the big numeral. */}
+                <h2 className="flex min-w-0">
+                    <MonthTitleButton
+                        ref={titleRef}
+                        title={monthTitle}
+                        pickLabel={t('memories.calendar.pickMonth')}
+                        expanded={picking}
+                        disabled={!parsed}
+                        onClick={() => (picking ? pickerView.closePicker('button') : pickerView.openPicker(pickerYears.length))}
+                        className="items-baseline font-display font-normal"
+                    >
+                        {shown && parsed ? <MonthHeading month={shown} as="span" size="lg" /> : null}
+                    </MonthTitleButton>
+                </h2>
                 <NewerMonthButton picking={picking} label={t('memories.calendar.nextMonth')} disabled={!parsed} onClick={() => step(1)} />
                 {photoDays !== null && photoDays > 0 && (
                     <p data-testid="calendar-quiet-line" className="ml-auto text-small text-secondary">
