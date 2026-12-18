@@ -1539,6 +1539,7 @@
       "loadMore": "さらに読み込む",
       "filter": "ひとことを絞り込む",
       "empty": "当てはまるひとことはありません",
+      "emptySentences": "選べるひとことはまだありません",
       "emptyPhotos": "写真はありません",
       "starred": "お気に入り",
       "photoLabel": "{{date}}の写真",

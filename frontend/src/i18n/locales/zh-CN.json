@@ -1539,6 +1539,7 @@
       "loadMore": "加载更多",
       "filter": "筛选句子",
       "empty": "没有符合的句子",
+      "emptySentences": "还没有可以选的句子",
       "emptyPhotos": "没有照片",
       "starred": "你收藏的",
       "photoLabel": "{{date}} 的照片",

@@ -81,7 +81,7 @@ const POSTER_KEYS: readonly string[] = [
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
-    'title', 'tabPhotos', 'tabSentences', 'loadMore', 'filter', 'empty', 'emptyPhotos', 'starred', 'photoLabel', 'loadFailed',
+    'title', 'tabPhotos', 'tabSentences', 'loadMore', 'filter', 'empty', 'emptySentences', 'emptyPhotos', 'starred', 'photoLabel', 'loadFailed',
 ].map((k) => `recap.picker.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = [

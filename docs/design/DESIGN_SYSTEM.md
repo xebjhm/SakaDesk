@@ -1323,7 +1323,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   screen reader. Her sentences are `HerText` inside `lang="ja"` with the date in `text-caption
   text-secondary`. ★ is `text-semantic-star` with an sr-only name. The filter is an `Input type="search"`
   with a `forced-colors:border` (the pill's fill is dropped in High Contrast). Loading, empty and error
-  states use `StatusBlock`, and Load more is a `secondary` Button.
+  states use `StatusBlock` (the loading block only when nothing is shown yet: a new filter keeps the
+  rows, `aria-busy="true"` and `opacity-60`, until its answer), and Load more is a `secondary` Button.
+  Each tab's `aria-controls` names the one panel.
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data

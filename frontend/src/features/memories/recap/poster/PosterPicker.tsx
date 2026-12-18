@@ -6,8 +6,9 @@
  *
  * - **Photos**: a four-column grid of square thumbnails, drawn only through `MemoryThumb` with
  *   `px` (the thumbnail route, never the original file), ★ marked, 48 a page with Load more.
- * - **Sentences**: a filter field (sent {@link FILTER_DEBOUNCE_MS} after the last key, trimmed,
- *   at most 40 characters as the route accepts) over a list of her lines in Japanese with the
+ * - **Sentences**: a filter field (sent {@link FILTER_DEBOUNCE_MS} after the last committed key,
+ *   nothing during an IME composition, trimmed, at most 40 characters as the route accepts; while
+ *   a new filter loads, the shown rows stay, busy and quiet, until its answer replaces them) over a list of her lines in Japanese with the
  *   nickname the poster draws (`nickname` is `posterNickname(...)`: a hidden one shows the mask,
  *   so a capture of the dialog gives nothing away), each with its date and ★; 50 a page.
  *
@@ -69,7 +70,10 @@ function loadErrorCode(e: unknown): string {
 interface ListState<T> {
     items: T[];
     next: number | null;
-    /** The first page's state: its own loading / error block replaces the list. */
+    /**
+     * The first page's state. While it loads, the items of the last answer (a previous filter's)
+     * stay on screen, busy; with none, the loading block shows. An error replaces the list.
+     */
     status: 'loading' | 'ready' | 'error';
     /** Load more's state. */
     more: 'idle' | 'loading' | 'error';
@@ -79,9 +83,10 @@ interface ListState<T> {
 const loading = <T,>(): ListState<T> => ({ items: [], next: null, status: 'loading', more: 'idle' });
 
 /**
- * One paged list: loads from the top while `active` and whenever `query` changes, appends the next
- * page on `loadMore`, de-duplicated by `same`. One request at a time: a new one aborts the last,
- * and an aborted request's answer (or failure) is ignored. Unmount aborts.
+ * One paged list: loads from the top while `active` and whenever `query` changes (keeping the
+ * shown items until the answer replaces them), appends the next page on `loadMore`, de-duplicated
+ * by `same`. One request at a time: a new one aborts the last, and an aborted request's answer
+ * (or failure) is ignored. Unmount aborts.
  */
 function usePagedList<T>(
     active: boolean,
@@ -101,8 +106,11 @@ function usePagedList<T>(
         const mine = new AbortController();
         ctl.current = mine;
         const first = offset === 0;
-        setState((s) => (first ? loading<T>() : { ...s, more: 'loading' }));
+        setState((s) => (first ? { ...s, status: 'loading', more: 'idle' } : { ...s, more: 'loading' }));
         live.current.fetchPage(offset, mine.signal).then((page) => {
+            // Unreachable with the real fetch (`api.ts` links the abort to the body read, so an
+            // aborted request rejects), kept so an answer that resolves anyway after its abort (a
+            // future cache, a different client) can never land on a newer query's list.
             if (mine.signal.aborted) return;
             setState((s) => {
                 const kept = first ? [] : s.items;
@@ -153,9 +161,13 @@ const More: React.FC<{ more: ListState<unknown>['more']; hasNext: boolean; onMor
     );
 };
 
-/** The first page's loading or error block; null once the list is there. */
-function firstPageBlock(status: ListState<unknown>['status'], onRetry: () => void, loadFailed: string): React.ReactNode {
-    if (status === 'loading') return <StatusBlock kind="loading" variant="dialog" surface="recap_picker" />;
+/**
+ * The first page's loading or error block; null once the list is there, or while a new query
+ * loads over the items still shown (the list is then marked busy instead).
+ */
+function firstPageBlock(state: ListState<unknown>, onRetry: () => void, loadFailed: string): React.ReactNode {
+    const { status } = state;
+    if (status === 'loading' && state.items.length === 0) return <StatusBlock kind="loading" variant="dialog" surface="recap_picker" />;
     if (status === 'error') return <StatusBlock kind="error" variant="dialog" surface="recap_picker" title={loadFailed} onRetry={onRetry} />;
     return null;
 }
@@ -164,6 +176,8 @@ function firstPageBlock(status: ListState<unknown>['status'], onRetry: () => voi
 const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, memberId, nickname, onClose, onPickPhoto, onPickSentence }) => {
     const { t } = useTranslation();
     const tabsId = useId();
+    // One panel, shown for the selected tab: both tabs control it.
+    const panelId = `${tabsId}-panel`;
     const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ photos: null, sentences: null });
     const bodyRef = useRef<HTMLDivElement>(null);
     const [tab, setTab] = useState<Tab>('photos');
@@ -171,13 +185,16 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
     const [sentencesSeen, setSentencesSeen] = useState(false);
     const [filter, setFilter] = useState('');
     const [query, setQuery] = useState('');
+    // An IME composition in progress (as `SearchModal`): nothing is sent until it is committed.
+    const [composing, setComposing] = useState(false);
 
+    // The debounce runs from the last committed change (a composition's end included).
     useEffect(() => {
         const next = filter.trim();
-        if (next === query) return undefined;
+        if (composing || next === query) return undefined;
         const timer = setTimeout(() => setQuery(next), FILTER_DEBOUNCE_MS);
         return () => clearTimeout(timer);
-    }, [filter, query]);
+    }, [filter, query, composing]);
 
     const fail = (reason: 'photo' | 'sentence', count?: number) => (e: unknown) => {
         logRecapPoster('picker_failed', { reason, error_code: loadErrorCode(e), ...(count ? { count } : {}), member_id: memberId });
@@ -227,6 +244,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
                         role="tab"
                         aria-selected={selected}
                         tabIndex={selected ? 0 : -1}
+                        aria-controls={panelId}
                         onClick={() => selectTab(id)}
                         className={cn(
                             'relative flex-1 py-3 text-body font-semibold transition-colors duration-fast ease-standard',
@@ -245,7 +263,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
 
     const photoPanel = () => {
         const { state } = photos;
-        const block = firstPageBlock(state.status, photos.reload, loadFailed);
+        const block = firstPageBlock(state, photos.reload, loadFailed);
         if (block) return block;
         if (state.items.length === 0) return <StatusBlock kind="empty" variant="dialog" surface="recap_picker" title={t('recap.picker.emptyPhotos')} />;
         return (
@@ -276,12 +294,20 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
 
     const sentenceList = () => {
         const { state } = sentences;
-        const block = firstPageBlock(state.status, sentences.reload, loadFailed);
+        const block = firstPageBlock(state, sentences.reload, loadFailed);
         if (block) return block;
-        if (state.items.length === 0) return <StatusBlock kind="empty" variant="dialog" surface="recap_picker" title={t('recap.picker.empty')} />;
+        if (state.items.length === 0) {
+            // No filter: she has no sentence to offer (a phrase year); with one: nothing matches.
+            const title = t(query === '' ? 'recap.picker.emptySentences' : 'recap.picker.empty');
+            return <StatusBlock kind="empty" variant="dialog" surface="recap_picker" title={title} />;
+        }
+        const busy = state.status === 'loading';
         return (
             <>
-                <ul className="flex flex-col gap-1">
+                <ul
+                    aria-busy={busy || undefined}
+                    className={cn('flex flex-col gap-1 transition-opacity duration-fast ease-standard', busy && 'opacity-60')}
+                >
                     {state.items.map((sentence) => (
                         <li key={`${sentence.member_path}\u0000${sentence.message_id}\u0000${sentence.text}`}>
                             <button
@@ -300,7 +326,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
                         </li>
                     ))}
                 </ul>
-                <More more={state.more} hasNext={state.next !== null} onMore={sentences.loadMore} />
+                {!busy && <More more={state.more} hasNext={state.next !== null} onMore={sentences.loadMore} />}
             </>
         );
     };
@@ -316,7 +342,7 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
             bodyRef={bodyRef}
             className="h-full max-h-[40rem]"
         >
-            <div role="tabpanel" id={`${tabsId}-${tab}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
+            <div role="tabpanel" id={panelId} aria-labelledby={`${tabsId}-${tab}`}>
                 {tab === 'photos' ? photoPanel() : (
                     <div className="flex flex-col gap-4">
                         <Input
@@ -328,6 +354,8 @@ const OpenPicker: React.FC<PosterPickerProps> = ({ service, year, memberPath, me
                             className="forced-colors:border"
                             value={filter}
                             onChange={(e) => setFilter(e.target.value)}
+                            onCompositionStart={() => setComposing(true)}
+                            onCompositionEnd={(e) => { setComposing(false); setFilter(e.currentTarget.value); }}
                         />
                         {sentenceList()}
                     </div>
