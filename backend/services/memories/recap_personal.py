@@ -10,8 +10,8 @@ The rules run in four steps:
 
 - ``collect_events`` turns the inputs into events (§4.2).
 - ``merge_events`` joins the events of one kind, key, number and day (§4.3
-  step 1). One member keeps her name, two keep both names, and three or more
-  become "with n people". A merged anniversary whose members share one known
+  step 1). The entry keeps one, two, or three-or-more member ids, which the
+  frontend's line names as her, both, or "with n people". A merged anniversary whose members share one known
   start date carries the note ``counted_from``.
 - ``pick_events`` puts ``first_of_year`` first, then takes by weight while
   the caps hold (§4.3 step 2). Ties go to the earlier date, then the lower
@@ -24,6 +24,11 @@ The rules run in four steps:
 
 These functions are pure: no I/O and no clock. They take the inputs already
 gathered and return the payload.
+
+Input invariants, which the loader guarantees and these functions do not
+check: every datetime is aware (a naive one would be read in the machine's
+zone and the output would no longer be deterministic), and ``members`` holds
+each member once (a duplicate would double the people count).
 """
 
 from __future__ import annotations
@@ -48,9 +53,8 @@ OSHI_BONUS = 10
 LONGEST_MIN_CHARS = 200
 MONTH_MIN_LETTERS = 10
 MONTH_MIN_YEAR = 20
-NEWYEAR_BEFORE_HOUR = (
-    1  # JST: a first message before 01:00 on Jan 1 is "as the year began"
-)
+# JST: a first message before 01:00 on Jan 1 is "as the year began"
+NEWYEAR_BEFORE_HOUR = 1
 
 # card key -> (kind, event key, n, weight); ``anniv.y{k}`` and the birthday
 # stack are read by :func:`_card_event` itself.
@@ -90,7 +94,10 @@ class Member:
 
 @dataclass(frozen=True)
 class FanLetter:
-    """A letter the fan wrote: to whom, when (aware) and how long (own chars)."""
+    """A letter the fan wrote: to whom, when (aware) and how long (own chars).
+
+    ``created`` is an aware datetime only; the loader guarantees it.
+    """
 
     member_id: str
     created: datetime
@@ -99,7 +106,10 @@ class FanLetter:
 
 @dataclass(frozen=True)
 class FirstMessage:
-    """The year's first own message across the group (the opening's)."""
+    """The year's first own message across the group (the opening's).
+
+    ``ts`` is an aware datetime only; the loader guarantees it.
+    """
 
     member_id: str
     ts: datetime
@@ -107,6 +117,9 @@ class FirstMessage:
 
 @dataclass(frozen=True)
 class PersonalInputs:
+    """Everything the rules read. Datetimes are aware only and ``members``
+    lists each member once; the loader guarantees both."""
+
     year: int
     phase: str
     members: Sequence[Member]
@@ -142,7 +155,9 @@ class Entry:
 def _id_key(member_id: str) -> tuple[int, str]:
     """Member ids sort as numbers; a non-numeric id sorts after every number."""
     return (
-        (int(member_id), member_id) if member_id.isdigit() else (sys.maxsize, member_id)
+        (int(member_id), member_id)
+        if member_id.isascii() and member_id.isdecimal()
+        else (sys.maxsize, member_id)
     )
 
 
