@@ -15,6 +15,7 @@
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
  *                          [--picker photos|sentences [--picker-answer ok|empty|error|slow]]
+ *   npm run shoot:recap -- --personal <variant> [--lang <code>] [--forced-colors]
  *   (every form also takes --forced-colors)
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
@@ -83,6 +84,9 @@
  * states instead: `empty` (no items), `error` (a 503) or `slow` (no answer, the loading state).
  * The name gains `-picker-<tab>[-<answer>]` after the case.
  *
+ * --personal <variant> shoots the personal year poster (`&personal=<variant>`) alone; it takes no
+ * other page option; saved as personal-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png.
+ *
  * --forced-colors shoots with `forced-colors: active` emulated (Windows High Contrast), in every
  * mode; the name gains `.fc` after `.rm`.
  *
@@ -132,6 +136,8 @@ export const PAPER_BY_MEASURE_VARIANTS = ['text-latin'];
 const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
 export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'];
+/** The personal poster's gallery variants (`PERSONAL_VARIANT_NAMES` in `src/features/memories/recap/personal/personalVariants.ts`). */
+export const PERSONAL_VARIANTS = ['two-four', 'nine', 'single', 'long-names', 'long-merged', 'widest', 'single-long', 'together'];
 /** The keys --keys may press, and what Playwright calls each. */
 const KEYS = {
     Tab: 'Tab', 'Shift+Tab': 'Shift+Tab', Enter: 'Enter', Space: ' ', Escape: 'Escape', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
@@ -153,7 +159,7 @@ export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
         reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterPage: null, forcedColors: false, keys: [],
-        picker: null, pickerAnswer: 'ok', opening: null, roster: null,
+        picker: null, pickerAnswer: 'ok', opening: null, roster: null, personal: null,
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -212,6 +218,10 @@ export function parseArgs(argv) {
             const v = value();
             if (!POSTER_PAGE_CASES.includes(v)) throw new Error(`--poster-page is one of ${POSTER_PAGE_CASES.join(', ')}`);
             opts.posterPage = v;
+        } else if (arg === '--personal') {
+            const v = value();
+            if (!PERSONAL_VARIANTS.includes(v)) throw new Error(`--personal is one of ${PERSONAL_VARIANTS.join(', ')}`);
+            opts.personal = v;
         } else if (arg === '--keys') {
             const keys = value().split(',');
             if (keys.some((k) => !(k in KEYS))) throw new Error(`--keys takes ${Object.keys(KEYS).join(', ')}`);
@@ -237,6 +247,9 @@ export function parseArgs(argv) {
         throw new Error('--poster-page takes no --poster, --player, --slide, --entry or --case');
     }
     if (opts.keys.length > 0 && opts.posterPage === null) throw new Error('--keys needs --poster-page');
+    if (opts.personal !== null && (opts.poster !== null || opts.posterPage !== null || opts.opening !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--personal takes no --poster, --poster-page, --opening, --player, --slide, --entry or --case');
+    }
     if (opts.poster !== null && (opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster takes no --player, --slide, --entry or --case');
     }
@@ -386,6 +399,30 @@ export function posterPageName(opts) {
     const keys = opts.keys.length === 0 ? '' : `-${opts.keys.join('').replace(/\+/g, '')}`;
     const picker = opts.picker === null ? '' : `-picker-${opts.picker}${opts.pickerAnswer === 'ok' ? '' : `-${opts.pickerAnswer}`}`;
     return `poster-page-${opts.posterPage}${picker}${keys}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+}
+
+/** The personal poster gallery on one invented variant. */
+export function personalUrl(opts) {
+    return `${opts.base}/?${new URLSearchParams({ view: 'design', lang: opts.lang, personal: opts.personal })}`;
+}
+
+/** `personal-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png`, by the same rules as `posterName`. */
+export function personalName(opts) {
+    const { width, height } = opts.viewport;
+    const sized = width !== DEFAULT_VIEWPORT.width || height !== DEFAULT_VIEWPORT.height;
+    const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
+    return `personal-${opts.personal}${sized ? `@${width}x${height}` : ''}${lang}${emulated(opts)}.png`;
+}
+
+/** Shoot the poster alone (its 448 × 560 node). */
+async function shootPersonal(page, opts, outDir) {
+    await page.goto(personalUrl(opts), { waitUntil: 'domcontentloaded' });
+    const poster = page.locator('[data-testid="personal-poster"]');
+    await poster.waitFor({ state: 'attached' });
+    await settle(page);
+    const file = path.join(outDir, personalName(opts));
+    await poster.screenshot({ path: file });
+    console.info(file);
 }
 
 /** A stand-in thumbnail: sky, sun and a hill (as the gallery's placeholder picture), 4:3. */
@@ -640,6 +677,10 @@ async function main() {
     try {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
+        if (opts.personal !== null) {
+            await shootPersonal(page, opts, outDir);
+            return;
+        }
         if (opts.posterPage !== null) {
             await shootPosterPage(page, opts, outDir);
             return;

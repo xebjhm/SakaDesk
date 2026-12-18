@@ -11,6 +11,9 @@ import { Opening } from './Opening';
 import { RecapPlayer } from './RecapPlayer';
 import { RecapPreparing } from './RecapPreparing';
 import { PosterPage, type PosterSurface } from './poster/PosterPage';
+import { fetchPersonal, type RecapPersonal } from './personal/api';
+import { PersonalPosterPage, type PersonalSurface } from './personal/PersonalPosterPage';
+import { personalTitle, type Part } from './personal/personalCopy';
 import { safeMemberId } from './safeMemberId';
 
 export { RECAP_MIN_YEAR } from './availability';
@@ -171,6 +174,24 @@ const MemberRow: React.FC<MemberRowProps> = ({ member, onOpen }) => {
     );
 };
 
+/** The quiet card above the member list: "My {year}", the poster's title (`personalTitle`) and one button. */
+const PersonalCard: React.FC<{ title: Part[][]; year: number; onOpen: () => void }> = ({ title, year, onOpen }) => {
+    const { t } = useTranslation();
+    return (
+        <Card data-testid="recap-personal-card" className="flex flex-col items-center gap-2 px-4 py-4 text-center">
+            <p className="text-small text-secondary">{t('recap.personal.cardTitle', { year })}</p>
+            <p className="font-display text-title text-primary">
+                {title.map((row, i) => (
+                    <span key={i} className="block">
+                        {row.map((p, j) => (p.name ? <span key={j} lang="ja">{p.text}</span> : <React.Fragment key={j}>{p.text}</React.Fragment>))}
+                    </span>
+                ))}
+            </p>
+            <Button variant="secondary" size="sm" data-testid="recap-personal-open" onClick={onOpen}>{t('recap.personal.open')}</Button>
+        </Card>
+    );
+};
+
 /** A member without a recap this year: a quiet, forward-looking card (never a count). */
 const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({ member, past }) => {
     const { t } = useTranslation();
@@ -204,6 +225,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * Back, the failed card's Back) returns focus to
  * that member's row; a member's failed load offers Back beside Retry. When the multi-member
  * opening ends, focus goes to the list's heading.
+ * When the year's personal poster is offered, a quiet card above the list and the opening's last
+ * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
+ * failed load is logged and never shown.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -219,6 +243,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
     const [overview, setOverview] = useState<Load<RecapOverview>>({ status: 'loading' });
+    // The personal year poster of this year: never shown when it failed (logged only).
+    const [personal, setPersonal] = useState<Load<RecapPersonal>>({ status: 'loading' });
+    const [personalOpen, setPersonalOpen] = useState<PersonalSurface | null>(null);
+    // Back from the personal page: focus returns to the card's button.
+    const personalBack = useRef(false);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
@@ -260,6 +289,36 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         });
         return () => controller.abort();
     }, [service, year, attempt]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setPersonal({ status: 'loading' });
+        setPersonalOpen(null);
+        void fetchPersonal(service, year, controller.signal).then((res) => {
+            const outcome = outcomeOf(res);
+            if (outcome === null) return;
+            if (res.status === 'ok') {
+                logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
+                setPersonal({ status: 'ok', data: res.data });
+            } else {
+                logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
+                setPersonal({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+            }
+        });
+        return () => controller.abort();
+    }, [service, year, attempt]);
+
+    const offered = personal.status === 'ok' && personal.data.year === year && personal.data.offered ? personal.data : null;
+    const offeredTitle = useMemo(
+        () => (offered ? personalTitle(t, service, offered.people, offered.single) : undefined),
+        [offered, t, service],
+    );
+
+    useEffect(() => {
+        if (personalOpen !== null || !personalBack.current) return;
+        personalBack.current = false;
+        listRef.current?.querySelector<HTMLElement>('[data-testid="recap-personal-open"]')?.focus();
+    }, [personalOpen]);
 
     useEffect(() => {
         if (!selected) return;
@@ -413,6 +472,22 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
 
+    if (personalOpen !== null && offered) {
+        return (
+            <PersonalPosterPage
+                key={year}
+                data={offered}
+                service={service}
+                nickname={fan.fallback ? null : fan.word}
+                surface={personalOpen}
+                onBack={() => {
+                    personalBack.current = true;
+                    setPersonalOpen(null);
+                }}
+            />
+        );
+    }
+
     const members = overview.status === 'ok' ? overview.data.members.filter(hasRecap) : [];
     const quiet = overview.status === 'ok' && members.length > 0 ? overview.data.members.filter((m) => !hasRecap(m)) : [];
     if (overview.status === 'ok' && overview.data.year === year && members.length >= 2 && !openingSeen.has(year)) {
@@ -422,6 +497,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 key={seenYear}
                 overview={overview.data}
                 serviceId={service}
+                onPersonal={offered ? () => setPersonalOpen('opening') : undefined}
+                personalTitle={offeredTitle}
                 onDone={() => {
                     afterOpening.current = true;
                     setOpeningSeen((prev) => new Set(prev).add(seenYear));
@@ -454,6 +531,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             </header>
             {overview.status === 'loading' && <Status />}
             {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
+            {offered && offeredTitle && (
+                <div className="mx-auto w-full max-w-md">
+                    <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
+                </div>
+            )}
             {overview.status === 'ok' && members.length === 0 && <NotYet past={past} />}
             {members.length > 0 && (
                 <section className="mx-auto flex w-full max-w-md flex-col gap-3">

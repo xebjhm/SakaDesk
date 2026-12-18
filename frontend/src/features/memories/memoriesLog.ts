@@ -252,7 +252,7 @@ export function logMemoriesCapsule(
     clientLog('memories_capsule', { phase, ...extra });
 }
 
-export const RECAP_LOAD_TARGETS = ['members', 'member', 'years'] as const;
+export const RECAP_LOAD_TARGETS = ['members', 'member', 'years', 'personal'] as const;
 export type RecapLoadTarget = (typeof RECAP_LOAD_TARGETS)[number];
 export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted'] as const;
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
@@ -268,6 +268,7 @@ export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
  * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
  * the recap came, `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come;
  * omitted when the value is not one of them).
+ * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
@@ -422,7 +423,7 @@ export function logRecapPoster(
     clientLog('recap_poster', { phase, ...extra });
 }
 
-export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close'] as const;
+export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close', 'personal'] as const;
 export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
 
 /**
@@ -430,10 +431,40 @@ export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
  * `reason` (`single_member`: fewer than two members have a recap) and `count` (members with a
  * recap); `end` `count` (slides played through); `close` (Esc or ✕; the player's own `recap_play` close
  * carries the slide index). Counts only.
+ * `personal`: the last slide's button opened the personal poster (`count`: slides).
  */
 export function logRecapOpening(
     phase: RecapOpeningPhase,
     extra: { count?: number; reason?: string } = {},
 ): void {
     clientLog('recap_opening', { phase, ...extra });
+}
+
+export const RECAP_PERSONAL_PHASES = ['open', 'close', 'layout', 'save', 'save_failed', 'font_fallback'] as const;
+export type RecapPersonalPhase = (typeof RECAP_PERSONAL_PHASES)[number];
+/** Where the personal poster was opened from: the card above the member list, or the opening's last slide. */
+export const RECAP_PERSONAL_SURFACES = ['list', 'opening'] as const;
+export type RecapPersonalSurface = (typeof RECAP_PERSONAL_SURFACES)[number];
+/** Why a save failed (`render_failed`, `encode_failed`, `write_failed`), or that no fit step held every line (`text_unfit`). */
+export const RECAP_PERSONAL_REASONS = ['render_failed', 'encode_failed', 'write_failed', 'text_unfit'] as const;
+export type RecapPersonalReason = (typeof RECAP_PERSONAL_REASONS)[number];
+/** Save's outcome: `handed_off`, or `cancelled` when the page ended while it ran. */
+export const RECAP_PERSONAL_OUTCOMES = ['handed_off', 'cancelled'] as const;
+export type RecapPersonalOutcome = (typeof RECAP_PERSONAL_OUTCOMES)[number];
+
+/**
+ * `recap_personal`: the personal year poster page. `open` carries `surface` and `count` (entries
+ * drawn); `close` once per visit; `layout` `index` (the fit step, 0-15), `count`, `dropped` (entries
+ * with no known line) and `reason` `text_unfit` when no step held every line; `save` `outcome` and
+ * `nickname_shown`; `save_failed` `reason`, `error_code` and `nickname_shown`; `font_fallback`
+ * `fallback`, once per code per visit. Counts and codes only.
+ */
+export function logRecapPersonal(
+    phase: RecapPersonalPhase,
+    extra: {
+        count?: number; dropped?: number; index?: number; reason?: RecapPersonalReason; outcome?: RecapPersonalOutcome;
+        surface?: RecapPersonalSurface; error_code?: string; fallback?: string; nickname_shown?: boolean;
+    } = {},
+): void {
+    clientLog('recap_personal', { phase, ...extra });
 }

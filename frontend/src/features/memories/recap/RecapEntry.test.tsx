@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -9,6 +9,7 @@ import { overviewFixture, recapCase } from './__fixtures__/v7';
 import type { RecapOverview, RecapOverviewMember, RecapPayload } from './api';
 import type { PollResult } from '../../../utils/pollJson';
 import { motion } from '../../../design/tokens';
+import { PERSONAL_VARIANTS } from './personal/personalVariants';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
@@ -65,6 +66,9 @@ function serve(opts: { overview?: (year: number) => RecapOverview | null; recap?
     );
     return seen;
 }
+
+const personalHandler = (body: object) =>
+    http.get('/api/memories/:service/recap/:year/personal', ({ params }) => HttpResponse.json({ ...body, year: Number(params.year) }));
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 beforeEach(() => {
@@ -834,5 +838,75 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
         fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
         await act(async () => {});
         expect(document.activeElement).toBe(screen.getByRole('button', { name: NAME_A }));
+    });
+});
+
+describe('the personal poster', () => {
+    // The poster's copy is asserted in the reference locale (zh-TW); the rest of the file reads ja.
+    beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
+    afterAll(async () => { await i18n.changeLanguage('ja'); });
+
+    it('draws the card above the members when offered, with the title, and opens the page', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        const open = await screen.findByTestId('recap-personal-open');
+        expect(screen.getByTestId('recap-personal-card')).toHaveTextContent('我的2026');
+        expect(screen.getByTestId('recap-personal-card')).toHaveTextContent('走在同一條坡道上的一年');
+        await userEvent.click(open);
+        expect(await screen.findByRole('heading', { name: '我的這一年' })).toHaveFocus();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'open', surface: 'list', count: 4 });
+    });
+
+    it('returns to the list with focus on the card\'s button', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await userEvent.click(await screen.findByTestId('recap-personal-open'));
+        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(await screen.findByTestId('recap-personal-open')).toHaveFocus();
+    });
+
+    it('draws the card above the empty state when no member has a recap', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve({ overview: (year) => overview({ year, members: [B, QUIET_C] }) });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        const card = await screen.findByTestId('recap-personal-card');
+        const notYet = await screen.findByText(i18n.t('recap.entry.emptyBody'));
+        expect(card.compareDocumentPosition(notYet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('draws no card when not offered, and logs empty', async () => {
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'empty', count: 0 })));
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+    });
+
+    it('draws no card and says nothing when the request fails; the failure is logged', async () => {
+        server.use(http.get('/api/memories/:service/recap/:year/personal', () => new HttpResponse(null, { status: 503 })));
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'rejected', error_code: 503 })));
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('offers the poster on the last opening slide, with its title, by Enter', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        // Two members with a recap, none titled: o1_stars is the opening's last slide.
+        serve({ overview: (year) => overview({
+            year,
+            members: [{ ...A, title_key: null }, { ...OPEN_B, title_key: null }],
+            opening: { star_order: [A.member_id, B.member_id], first_message: null, oyasumi_total: 120 },
+        }) });
+        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+        const button = await screen.findByTestId('opening-personal');
+        expect(screen.getByTestId('opening-personal-title')).toHaveTextContent('走在同一條坡道上的一年');
+        button.focus();
+        await userEvent.keyboard('{Enter}');
+        expect(await screen.findByRole('heading', { name: '我的這一年' })).toBeInTheDocument();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_opening', expect.objectContaining({ phase: 'personal' }));
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'opening' }));
     });
 });
