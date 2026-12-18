@@ -18,7 +18,7 @@ import i18n from '../../../i18n';
 import fixture from './__fixtures__/contract/recap_v8.json';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
-    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapSentence, RecapSlideKey,
+    RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapPosterFactKey, RecapSentence, RecapSlideKey,
     RecapYears,
     RemindersData, SentenceData, StarsData, VoiceData, YearMapData, YearMapPin, YouBubble, YouData,
 } from './api';
@@ -228,7 +228,7 @@ const countFact = obj<CountFact>({ key: str, n: int } satisfies Shape<CountFact>
 const fact = tagged('key', {
     nickname: countFact, oyasumi: countFact, letters: countFact, stars: countFact, photos: countFact, messages: countFact,
     voice: obj<VoiceFact>({ key: str, n: int, m: int } satisfies Shape<VoiceFact>),
-});
+} satisfies Record<RecapPosterFactKey, Check>);
 
 const poster = obj<RecapPoster>({
     sentences: arrayOf(sentenceOrPhrase), photos: arrayOf(photo), weekly: arrayOf(int, 53),
