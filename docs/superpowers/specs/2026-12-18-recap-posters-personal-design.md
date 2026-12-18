@@ -273,6 +273,21 @@ letters (`letters_local`), and the opening's first message of the year.
 A member the fan marked as oshi adds 10 to the weight of an event about her
 alone.
 
+An `anniv` event enters only when, on its date, the fan was still receiving
+that member's messages (the owner's ruling of the final review):
+
+- the date lies in her recap period of the year (`recap_period.build_period`,
+  the recap's own rule) and is not one of its not-subscribed days; while the
+  period has not ended it runs on to the year's last day so far;
+- for a graduated member, the date is not after her last own message.
+
+So a quiet but subscribed stretch keeps the line; a lapse, the gap of a fan
+who left and joined again, and the days after a graduation drop it. Each
+dropped anniversary is counted in one `memories_skip` line per reason
+(`view` `personal`; `anniv_unsubscribed`, `anniv_after_graduation` or
+`anniv_no_period`), counts only. The binder's anniversary cards keep their own
+rule.
+
 ### 4.3 Choosing and merging (deterministic)
 
 1. **Merge.** Events of the same kind and key on the same day become one

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,7 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
 from backend.services.memories import recap_personal as rp
 from backend.services.memories.cards import Card, CardYear, MessageKey
+from backend.services.memories.recap_period import Streak, build_period
 from backend.tests.test_memories_recap import (
     FINAL,
     PARTIAL,
@@ -48,6 +50,44 @@ def card(key: str, day: str, earned: bool = True) -> Card:
     return Card(key, "numbers", earned, date=date.fromisoformat(day), message=KEY)
 
 
+def reach(
+    days,
+    *,
+    year=2026,
+    today=date(2027, 1, 2),
+    start=None,
+    streaks=(),
+    graduated=False,
+    last_own=None,
+) -> rp.Reach:
+    """Her reach from the recap's own period rule over her message ``days``."""
+    counts = {date.fromisoformat(d) if isinstance(d, str) else d: 1 for d in days}
+    period = build_period(
+        year,
+        today,
+        counts,
+        subscription_start=start,
+        streaks=streaks,
+        known_starts=[s.start for s in streaks],
+    )
+    return rp.Reach(
+        period,
+        min(today, date(year, 12, 31)),
+        graduated,
+        last_own if last_own is not None else max(counts, default=None),
+    )
+
+
+def all_year(year=2026) -> rp.Reach:
+    """Subscribed every day of the year, still receiving (a message every day)."""
+    first = date(year, 1, 1)
+    return reach(
+        [first + timedelta(days=i) for i in range(365)],
+        year=year,
+        today=date(year + 1, 1, 2),
+    )
+
+
 def inputs(
     members=(HIKARI,),
     cards=None,
@@ -57,16 +97,21 @@ def inputs(
     oyasumi=0,
     year=2026,
     phase="final",
+    reaches=None,
 ) -> rp.PersonalInputs:
+    members = tuple(members)
     return rp.PersonalInputs(
         year=year,
         phase=phase,
-        members=tuple(members),
+        members=members,
         cards=cards or {},
         starts=starts or {},
         letters=tuple(letters),
         first_message=first,
         oyasumi=oyasumi,
+        reach=reaches
+        if reaches is not None
+        else {mm.member_id: all_year(year) for mm in members},
     )
 
 
@@ -108,6 +153,80 @@ KIND_CASES = [
 def test_each_card_becomes_its_event_with_its_weight(card_key, kind, key, n, weight):
     events = rp.collect_events(inputs(cards={"58": [card(card_key, "2026-05-10")]}))
     assert events == [rp.Event(kind, key, n, date(2026, 5, 10), "58", weight)]
+
+
+# --- an anniversary needs the fan still receiving her messages (§4.2) -----------------
+
+
+def every(first: str, last: str, step: int = 2) -> list[date]:
+    """A message every ``step`` days from ``first`` to ``last`` (JST dates)."""
+    a, b = date.fromisoformat(first), date.fromisoformat(last)
+    return [a + timedelta(days=i) for i in range(0, (b - a).days + 1, step)]
+
+
+def anniv_on(day: str, member_reach: rp.Reach) -> rp.PersonalInputs:
+    return inputs(
+        cards={"58": [card("anniv.y2", day), card("anniv.d500", day)]},
+        reaches={"58": member_reach},
+    )
+
+
+def test_an_anniversary_after_the_subscription_lapsed_is_dropped():
+    # she wrote every other day until March, then nothing: the period ended in March
+    lapsed = reach(every("2026-01-01", "2026-03-31"))
+    inp = anniv_on("2026-07-24", lapsed)
+    assert rp.collect_events(inp) == []
+    assert rp.unreached_anniversaries(inp) == {"anniv_unsubscribed": 2}
+
+
+def test_an_anniversary_after_a_graduation_is_dropped():
+    # the period is still open (her last message is ten days before the year's end),
+    # so only her graduation bounds the date: after her last own message
+    days = every("2026-01-01", "2026-12-21")
+    late = "2026-12-25"
+    graduated = anniv_on(late, reach(days, graduated=True))
+    staying = anniv_on(late, reach(days))
+    assert rp.collect_events(graduated) == []
+    assert rp.unreached_anniversaries(graduated) == {"anniv_after_graduation": 2}
+    assert [e.kind for e in rp.collect_events(staying)] == ["anniv", "anniv"]
+    assert rp.unreached_anniversaries(staying) == {}
+
+
+def test_a_quiet_but_subscribed_stretch_keeps_the_anniversary():
+    # a month without a message around the date, proven subscribed by a recorded streak
+    days = [d for d in every("2026-01-01", "2026-12-31") if d.month != 7]
+    proven = Streak(date(2025, 1, 1), date(2025, 1, 1), date(2026, 12, 31))
+    inp = anniv_on("2026-07-24", reach(days, start=date(2025, 1, 1), streaks=[proven]))
+    assert [e.day for e in rp.collect_events(inp)] == [date(2026, 7, 24)] * 2
+    assert rp.unreached_anniversaries(inp) == {}
+
+
+def test_left_and_joined_again_keeps_the_stretches_and_drops_the_gap():
+    days = every("2026-01-01", "2026-04-30") + every("2026-09-01", "2026-12-31")
+    streaks = [
+        Streak(date(2025, 1, 1), date(2025, 1, 1), date(2026, 4, 30)),
+        Streak(date(2026, 9, 1), date(2026, 9, 1), date(2026, 12, 31)),
+    ]
+    back = reach(days, start=date(2025, 1, 1), streaks=streaks)
+    in_gap = anniv_on("2026-06-15", back)
+    after = anniv_on("2026-10-10", back)
+    assert rp.collect_events(in_gap) == []
+    assert rp.unreached_anniversaries(in_gap) == {"anniv_unsubscribed": 2}
+    assert [e.day for e in rp.collect_events(after)] == [date(2026, 10, 10)] * 2
+
+
+def test_the_bound_applies_to_anniversaries_only():
+    lapsed = reach(every("2026-01-01", "2026-03-31"))
+    inp = inputs(
+        cards={"58": [card("count.voice_hour", "2026-07-24")]}, reaches={"58": lapsed}
+    )
+    assert [e.kind for e in rp.collect_events(inp)] == ["voice_hour"]
+
+
+def test_a_member_without_a_reach_has_no_anniversary():
+    inp = inputs(cards={"58": [card("anniv.y2", "2026-07-24")]}, reaches={})
+    assert rp.collect_events(inp) == []
+    assert rp.unreached_anniversaries(inp) == {"anniv_no_period": 1}
 
 
 @pytest.mark.parametrize(
@@ -607,6 +726,7 @@ def test_the_same_year_in_another_order_gives_the_same_poster():
         letters=tuple(reversed(forward.letters)),
         first_message=forward.first_message,
         oyasumi=forward.oyasumi,
+        reach=dict(reversed(list(forward.reach.items()))),
     )
     assert rp.build_personal(backward) == rp.build_personal(forward)
 
@@ -699,10 +819,17 @@ def test_a_merged_anniversary_whose_starts_are_all_unknown_has_no_note():
 # --- the loader and the route (Task 2) -------------------------------------------------
 
 LONG_LETTER = "ゆき" * 105  # 210 own characters, invented
-HIKARI_ROWS = [
+HIKARI_SPARSE = [
     m(1, "2025-11-02 21:00", "こんばんは"),
     m(2, "2026-01-01 00:30", "あけましておめでとう"),
     m(3, "2026-08-01 21:00", "おやすみ"),
+]
+# a message on each anniversary's day: the fan was receiving her messages then
+HIKARI_ROWS = [*HIKARI_SPARSE, m(4, "2026-07-24 21:00", "おつかれさま")]
+SHIZUKU_ROWS = [
+    m(11, "2026-03-02 20:00", "はじめまして"),
+    m(13, "2026-06-08 20:00", "ありがとう"),
+    m(12, "2026-07-01 20:00", "またね"),
 ]
 
 
@@ -725,14 +852,7 @@ def two(tmp_path, monkeypatch):
         HIKARI_ROWS,
         letters=[{"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"}],
     )
-    write_room(
-        svc,
-        SHIZUKU_ROOM,
-        [
-            m(11, "2026-03-02 20:00", "はじめまして"),
-            m(12, "2026-07-01 20:00", "またね"),
-        ],
-    )
+    write_room(svc, SHIZUKU_ROOM, SHIZUKU_ROWS)
     write_subs(svc, {"34": "2024-07-24", "40": "2026-03-01"})
     return svc
 
@@ -775,6 +895,9 @@ async def test_the_loader_builds_the_year_from_the_archive(two):
 async def test_a_partial_year_holds_only_what_has_happened(two):
     # しずく's first anniversary falls on 2026-12-20: after PARTIAL (12-10), before FINAL (2027-01-02).
     write_subs(two, {"34": "2024-07-24", "40": "2025-12-20"})
+    write_room(
+        two, SHIZUKU_ROOM, [*SHIZUKU_ROWS, m(14, "2026-12-20 20:00", "おめでとう")]
+    )
     later = (
         cards_mod.anniversary_date(date(2025, 12, 20), 1).isoformat(),
         "anniv.years",
@@ -792,7 +915,7 @@ async def test_the_payload_carries_no_message_or_letter_text(two):
     write_room(
         two,
         HIKARI_ROOM,
-        [*HIKARI_ROWS, m(4, "2026-09-01 21:00", "%%%ひみつ%%%")],
+        [*HIKARI_ROWS, m(6, "2026-09-01 21:00", "%%%ひみつ%%%")],
         letters=[
             {"id": 7, "text": LONG_LETTER + "%%%", "created_at": "2026-05-05T13:00:00Z"}
         ],
@@ -910,6 +1033,55 @@ async def test_an_invalid_letters_file_gives_nothing_and_one_skip_line(two):
         ("letters", "invalid", 1)
     ]
     assert payload["footer"]["letters"] == 0
+
+
+@pytest.mark.asyncio
+async def test_an_anniversary_after_her_messages_stopped_is_left_out_and_logged(two):
+    # without the July message her year reads as lapsed from January to August
+    write_room(
+        two,
+        HIKARI_ROOM,
+        HIKARI_SPARSE,
+        letters=[{"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"}],
+    )
+    with capture_logs() as logs:
+        payload = await personal(two, FINAL)
+    assert "anniv.years" not in {e["key"] for e in payload["entries"]}
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["view"], e["reason"], e["count"]) for e in skips] == [
+        ("personal", "anniv_unsubscribed", 1)
+    ]
+    assert all(
+        set(e) <= {"event", "log_level", "view", "reason", "count"} for e in skips
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_graduated_members_anniversary_after_her_last_message_is_left_out(
+    two, monkeypatch
+):
+    real = mi.list_members
+
+    async def graduated(sdir):
+        return [
+            dataclasses.replace(s, graduated=True) if s.member_ids[0] == "58" else s
+            for s in await real(sdir)
+        ]
+
+    monkeypatch.setattr(mi, "list_members", graduated)
+    write_room(
+        two,
+        HIKARI_ROOM,
+        [*HIKARI_SPARSE[:2], m(5, "2026-07-20 21:00", "ありがとう")],
+    )
+    with capture_logs() as logs:
+        payload = await personal(two, FINAL)
+    assert "anniv.years" not in {e["key"] for e in payload["entries"]}
+    assert ("personal", "anniv_after_graduation", 1) in [
+        (e["view"], e["reason"], e["count"])
+        for e in logs
+        if e["event"] == "memories_skip"
+    ]
 
 
 def _overview_with(rows):
