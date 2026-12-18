@@ -267,7 +267,13 @@ describe('YearMap', () => {
         details.forEach((d) => expect(d).toHaveClass('whitespace-nowrap'));
         expect(within(card).getAllByTestId('map-pin-joiner').map((j) => j.textContent)).toEqual(['・', '・']);
         expect(within(card).getByTestId('map-pin-date').parentElement).toHaveClass('flex-wrap');
-        expect(within(card).getByTestId('map-pin-label').textContent).toBe('話最多的一天・最晚的一則');
+        // Each label is a block of its own, no joiner between them: a line breaks between labels,
+        // never inside a word of one (ja broke 「いちばん遅い」 across two lines when they shared one).
+        const labels = within(card).getAllByTestId('map-pin-label');
+        expect(labels.map((l) => l.textContent)).toEqual(['話最多的一天', '最晚的一則']);
+        labels.forEach((l) => expect(l.tagName).toBe('P'));
+        expect(labels[0].parentElement).toBe(labels[1].parentElement);
+        expect(labels[0].parentElement!.textContent).toBe('話最多的一天最晚的一則');
     });
 
     it.each(['zh-TW', 'ja', 'zh-CN', 'yue', 'en'])('%s: the top-day and latest labels are phrases, without digits or parentheses', async (lng) => {
@@ -313,7 +319,7 @@ describe('YearMap', () => {
             ],
         });
         expect(cards()).toHaveLength(2);
-        expect(within(cards()[1]).getByTestId('map-pin-label').textContent).toBe('話最多的一天・她的生日');
+        expect(within(cards()[1]).getAllByTestId('map-pin-label').map((l) => l.textContent)).toEqual(['話最多的一天', '她的生日']);
         expect(within(cards()[1]).getByTestId('map-pin-detail').textContent).toBe('3 則');
         expect(within(cards()[1]).getByTestId('memory-text')).toHaveTextContent('おめでとう🎂');
         expect(cell('2026-05-05')).toHaveAttribute('data-pin', '2');

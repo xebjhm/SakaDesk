@@ -424,10 +424,10 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.pin.quietNote` | `＊這一天的安靜，是一種默契。` (revised 2026-12-18) | `quiet` quote (narration, not `lang="ja"`); a note that names no cause and no one |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
    | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
-   | `recap.yearMap.pin.join` | `・` | several kinds on one date |
+   | `recap.yearMap.pin.join` | `・` | before each detail on the date line |
 4. **Data.** `month_from`, `month_to`, `counts{date: n}`, `quartiles[3]`, `off[date]`,
    `star_days[date]`, `pins[{date, kind, quote|null, n?, chars?, time?}]` (several pins may share a
-   date → merge into one card, labels joined, first non-null quote); `period.*`.
+   date → merge into one card, one line per label, first non-null quote); `period.*`.
    **Gaps.** Quiet quote is UI copy (key above). `present` = `period.days_with_messages`;
    `days` = `period.days_subscribed`; count = `period.messages`. Pin `chars` is the backend count of
    the raw text (`%%%` = 3) — the 1.0 code shows `letterCharCount` after substitution; recommend
@@ -461,8 +461,10 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Legend** lists only what the reader can see: an item shows when an unpinned day is drawn in
      that state (`none`, `off`, `future`, `outside`), or a ★ is drawn. A pinned day is drawn in ink,
      so its state does not count. Order: none, off, ★, future, outside. Samples match the cells.
-   - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
-     `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
+   - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: the labels in served
+     order, the first served quote, numbered in served order). Each label is a block of its own
+     (one `map-pin-label` paragraph per label, no joiner), so a line breaks between labels and never
+     inside a word of one. `pin.thousandth` takes the number
      as `{{n, number}}` and `pin.letter` / `pin.topDayCount` count with `{{count, number}}`. A number is a detail, not the headline: the busiest day's count and the latest message's time are drawn on the date line (a wrapping flex row with one gap: the date, then for each detail in label order a `whitespace-nowrap` unit of the trimmed `pin.join` glyph, `aria-hidden` and `map-pin-joiner`, and the detail itself, `map-pin-detail`; the line may wrap between units, never inside one), so a label is a phrase and never breaks inside a parenthesis; `thousandth` and `letter` keep their number in the phrase. A `quiet` card
      shows `quietNote` (narration, plain `t()`: the note has no tag and no parameter since 2026-12-18); a card
      without a quote shows its label only. The card row has
@@ -470,7 +472,8 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      min-w-full`: the cards' text never widens the map); with four or five it spans the slide's
      content width (72 … 72, 1136 px), centred under the calendar, whose card keeps its own width
      (`self-center`). At five cards a text column is then about 184 px (13 characters) instead of
-     142; the row ends at y ≤ 776 in zh-TW, en and ja (`v-year-map-five-quiet`, `v-year-map-four`).
+     142; the row ends at y ≤ 776 in zh-TW, en and ja (`v-year-map-five-quiet`, `v-year-map-four`,
+     `v-year-map-five-both`).
    - **Surfaces.** The grid card and the pin cards are paper (`bg-memories-paper`, hairline
      `border-memories-paper`); radius 18 → `rounded-recap-card`, 14 → `rounded-md`. Foot 13.5 →
      `text-stage-13 leading-relaxed`; pin label 15.5 → 15; quote 14.5 → 14 `leading-relaxed`.
