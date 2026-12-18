@@ -68,13 +68,13 @@ export const PersonalPoster = forwardRef<HTMLDivElement, PersonalPosterProps>(({
             >
                 {data.year}
             </p>
-            <h3
+            <h2
                 data-testid="personal-title"
                 className="absolute font-display text-recap-poster-fit font-semibold"
                 style={{ left: u(SLOPE.TITLE.x), top: u(SLOPE.TITLE.y), width: u(SLOPE.TITLE.w), lineHeight: LH.title, ...size(SIZE.title * s) }}
             >
                 {copy.title.map((row, i) => <span key={i} className="block"><Parts parts={row} /></span>)}
-            </h3>
+            </h2>
 
             {/* The rising line, then a partial year's dotted stretch. */}
             <span
@@ -122,7 +122,7 @@ export const PersonalPoster = forwardRef<HTMLDivElement, PersonalPosterProps>(({
                             <span className="absolute flex flex-col" style={{ left: u(p.x + SLOPE.LINE_GAP), width: u(SLOPE.W - SLOPE.RIGHT - SLOPE.LINE_GAP - p.x) }}>
                                 <span
                                     data-testid="personal-line"
-                                    className={cn('font-sans text-recap-poster-fit font-semibold', !wrapped && 'whitespace-nowrap')}
+                                    className={cn('font-sans text-recap-poster-fit font-semibold', wrapped ? 'phrase-break text-balance' : 'whitespace-nowrap')}
                                     style={{ lineHeight: `${u(rowH)}px`, ...size(SIZE.line * s) }}
                                 >
                                     <Parts parts={entry.line} />
@@ -144,7 +144,7 @@ export const PersonalPoster = forwardRef<HTMLDivElement, PersonalPosterProps>(({
 
             <div data-testid="personal-foot" className="absolute flex flex-col" style={{ left: u(SLOPE.FOOT.side), right: u(SLOPE.FOOT.side), bottom: u(SLOPE.FOOT.bottom) }}>
                 {copy.foot && <p className="whitespace-nowrap font-sans text-recap-poster-fit text-muted" style={{ lineHeight: LH.note, ...size(SIZE.foot * s) }}>{copy.foot}</p>}
-                <span aria-hidden="true" className="block border-t border-dashed border-recap-heat-2" style={{ marginTop: u(14), marginBottom: u(14) }} />
+                <span aria-hidden="true" className="block border-t border-dashed border-recap-heat-2" style={{ marginTop: u(SLOPE.FOOT.rule), marginBottom: u(SLOPE.FOOT.rule) }} />
                 <div className="flex items-baseline justify-between gap-2">
                     <p
                         data-testid="personal-signature"

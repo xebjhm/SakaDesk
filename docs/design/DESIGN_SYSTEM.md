@@ -1462,7 +1462,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   box wraps there, and a run with no break point is broken inside it (`break-words` on the rows'
   block and on the measurer's node), never run past the poster's edge.
 - **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
-  app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
+  app type roles (`font-display text-heading` heading, the view's one `h1`, `text-small` / `text-caption text-secondary`
   lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
   it), `Switch` for Soft focus and Show my nickname, a `Pill` group for the style (`StylePicker`, first in the
   controls column, drawn only when more than one style is served; the selected pill is state), `secondary` Buttons for the swaps, Pick… and
@@ -1504,7 +1504,10 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   (`--poster-style`). On the three paper styles the solid group colour is the eyebrow and the
   foot's year line (`text-accent-strong`); the foot's weekly bars (Twelve months; the Sentence
   style's own rule keeps the nickname mark) and the Year map's cells are data, drawn with the
-  group's heat tokens (`bg-recap-heat-*`). A month tile without a photo is the quiet tile: `bg-recap-letter` at
+  group's heat tokens (`bg-recap-heat-*`). A Year map pin card's label is balanced and broken between
+  phrases (`text-balance`, `phrase-break`) and clamped to four rows (`line-clamp-4`,
+  `MAP.PIN_LINES`, as the slide's pin note), so the longest card ends above the foot; the saved PNG
+  is the same DOM, so it keeps the same wrap. A month tile without a photo is the quiet tile: `bg-recap-letter` at
   `opacity-60`, no outline, no shadow. Soft focus is a look: a bitmap made once per photo and
   drawn by the preview and the export alike (`poster/softFocus.ts`); there is no Blur switch and
   no Share version.
@@ -1565,7 +1568,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   opaque background), so it is drawn by a `pointer-events-none` sibling above the layer (`z-30`,
   `ring-inset ring-accent`, `peer-focus-visible/prev:ring-2` / `/next`: a named peer, so only its
   own zone lights it). A mouse-down on a zone does not move focus (Tab still does) and drops a
-  zone's earlier Tab focus, so Space after a click pauses. The cover (a gate) has no bar, zones or Pause. Proof in pixels: the gallery's
+  zone's earlier Tab focus, so Space after a click pauses. The cover (a gate) has no bar, zones or Pause. The player's view
+  has one visually hidden `h1` that names the story (the cover's title for her, her name `lang="ja"`;
+  the opening's 「わたしの{year}」); every slide's title stays an `h2`. Proof in pixels: the gallery's
   player case (`&player=<key>`, `npm run shoot:recap -- --player --slide <key> --focus next`).
 - **Slide kit** (`recap/slides/kit/`). A slide is built from these, never from the app's text
   roles: `SlideFrame` (the 1280 × 800 ground: `paper` `bg-memories-paper`, `warm`, `you`, `day`,
@@ -1615,16 +1620,18 @@ an inline font size. The rising line and its dotted stretch are `bg-recap-heat-2
 `bg-accent-strong` in a `bg-memories-paper` ring; the eyebrow, the year and the signature are
 `text-accent-strong` (identity); each date is `text-secondary` (metadata, not identity); notes and
 the footnote are `text-muted`. A pure fit (`fitPersonal.ts`) steps the type down for the whole
-poster, then lets a line wrap to two rows and drops its note; its step is logged. Names are drawn
+poster, then lets a line wrap to two rows and drops its note (a wrapped line is balanced and broken
+between phrases: `text-balance`, `phrase-break`); its step is logged. Names are drawn
 `lang="ja"`. The drawing is the same for every group; the title's words come from `personalTitle`
 (`R/slopeGroups.ts` `walksTheSlope`; the 坂 groups: "a year on the same slope"; others: "a year walked
 together"). The foot ends with the wordmark alone: no tagline, for any group. The page
-(`PersonalPosterPage.tsx`) reuses the member poster page's pattern (focus, held Save, live status,
-Esc); its chrome keeps the group colour to the one primary action (Save), and the entry's "My
+(`PersonalPosterPage.tsx`) reuses the member poster page's pattern (focus on its `h1`, held Save,
+live status, Esc; the poster's own title is an `h2`); its chrome keeps the group colour to the one primary action (Save), and the entry's "My
 {year}" card and the opening's last-slide button are `secondary`. The slide's button is sized
 for the stage as the cover's buttons are (`text-stage-16`, the step of the title above it, a pill,
 `min-h-0`). Preview: `?view=design&personal=<variant>`; `npm run shoot:recap -- --personal
-<variant>` photographs it.
+<variant>` photographs it, and fails when the poster says it does not fit (`data-fits="false"`) or a
+row's text leaves the poster box.
 
 ### The group rail and the profile card
 

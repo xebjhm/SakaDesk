@@ -95,7 +95,9 @@
  * The name gains `-picker-<tab>[-<answer>]` after the case.
  *
  * --personal <variant> shoots the personal year poster (`&personal=<variant>`) alone; it takes no
- * other page option; saved as personal-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png.
+ * other page option; saved as personal-<variant>[@<W>x<H>][.<lang>][.rm][.fc].png. The run fails
+ * when the poster's own fit says it does not fit (`data-fits="false"`) or a row's text leaves the
+ * poster box (`personalProblem`).
  *
  * --forced-colors shoots with `forced-colors: active` emulated (Windows High Contrast), in every
  * mode; the name gains `.fc` after `.rm`.
@@ -256,15 +258,15 @@ export function parseArgs(argv) {
     if (opts.picker !== null && opts.posterPage === null) throw new Error('--picker needs --poster-page');
     if (opts.pickerAnswer !== 'ok' && opts.picker === null) throw new Error('--picker-answer needs --picker');
     if (opts.roster !== null && opts.opening === null) throw new Error('--roster needs --opening');
-    if (opts.opening !== null && (opts.poster !== null || opts.posterPage !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
-        throw new Error('--opening takes no --poster, --poster-page, --player, --slide, --entry or --case');
+    if (opts.opening !== null && (opts.poster !== null || opts.posterStyle !== null || opts.posterPage !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--opening takes no --poster, --poster-style, --poster-page, --player, --slide, --entry or --case');
     }
     if (opts.posterPage !== null && (opts.poster !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster-page takes no --poster, --player, --slide, --entry or --case');
     }
     if (opts.keys.length > 0 && opts.posterPage === null) throw new Error('--keys needs --poster-page');
-    if (opts.personal !== null && (opts.poster !== null || opts.posterPage !== null || opts.opening !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
-        throw new Error('--personal takes no --poster, --poster-page, --opening, --player, --slide, --entry or --case');
+    if (opts.personal !== null && (opts.poster !== null || opts.posterStyle !== null || opts.posterPage !== null || opts.opening !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
+        throw new Error('--personal takes no --poster, --poster-style, --poster-page, --opening, --player, --slide, --entry or --case');
     }
     if (opts.posterStyle !== null && (opts.poster !== null || opts.posterPage !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster-style takes no --poster, --poster-page, --player, --slide, --entry or --case');
@@ -499,7 +501,18 @@ export function personalName(opts) {
     return `personal-${opts.personal}${sized ? `@${width}x${height}` : ''}${lang}${emulated(opts)}.png`;
 }
 
-/** Shoot the poster alone (its 448 × 560 node). */
+/**
+ * What is wrong with a personal poster as drawn: its own fit says it does not fit (`data-fits` is
+ * not "true"), or a row's text (`rows`, measured from the poster's top-left) reaches past the poster
+ * box, allowing half a pixel; null when it fits and every row is inside.
+ */
+export function personalProblem(fits, rows, box) {
+    if (fits !== 'true') return `the poster says it does not fit (data-fits="${fits}")`;
+    const out = rows.filter((r) => r.top < -FOOT_SLACK_PX || r.left < -FOOT_SLACK_PX || r.right > box.width + FOOT_SLACK_PX || r.bottom > box.height + FOOT_SLACK_PX);
+    return out.length ? `${out.map((r) => r.name).join(', ')} outside the poster` : null;
+}
+
+/** Shoot the poster alone (its 448 × 560 node); false when it does not fit or a row leaves the poster. */
 async function shootPersonal(page, opts, outDir) {
     await page.goto(personalUrl(opts), { waitUntil: 'domcontentloaded' });
     const poster = page.locator('[data-testid="personal-poster"]');
@@ -508,6 +521,26 @@ async function shootPersonal(page, opts, outDir) {
     const file = path.join(outDir, personalName(opts));
     await poster.screenshot({ path: file });
     console.info(file);
+    // Each row's text as drawn (a Range, so a line that runs past its box is measured whole).
+    const measured = await page.evaluate(() => {
+        const view = document.querySelector('[data-testid="personal-poster"]');
+        if (!view) return null;
+        const o = view.getBoundingClientRect();
+        const parts = ['personal-date', 'personal-line', 'personal-note'];
+        const rows = [...view.querySelectorAll(parts.map((p) => `[data-testid="${p}"]`).join(', '))].map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const r = range.getBoundingClientRect();
+            return { name: el.getAttribute('data-testid'), top: r.top - o.top, left: r.left - o.left, right: r.right - o.left, bottom: r.bottom - o.top };
+        });
+        return { fits: view.getAttribute('data-fits'), rows, box: { width: o.width, height: o.height } };
+    });
+    const problem = measured ? personalProblem(measured.fits, measured.rows, measured.box) : 'no poster drawn';
+    if (problem) {
+        console.error(`personal / ${opts.personal}: ${problem}`);
+        return false;
+    }
+    return true;
 }
 
 /** A stand-in thumbnail: sky, sun and a hill (as the gallery's placeholder picture), 4:3. */
@@ -763,7 +796,7 @@ async function main() {
         const page = await browser.newPage(pageOptions(opts));
         page.setDefaultTimeout(TIMEOUT_MS);
         if (opts.personal !== null) {
-            await shootPersonal(page, opts, outDir);
+            if (!(await shootPersonal(page, opts, outDir))) process.exitCode = 1;
             return;
         }
         if (opts.posterStyle !== null) {

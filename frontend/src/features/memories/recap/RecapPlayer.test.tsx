@@ -69,6 +69,22 @@ const player = (over: Partial<ComponentProps<typeof RecapPlayer>> = {}) => (
     <RecapPlayer registry={FAKE} recap={recap()} nickname="ゆき" serviceId="hinatazaka46" onClose={() => {}} {...over} />
 );
 
+describe('RecapPlayer: one h1', () => {
+    it('names the story once, visually hidden, with the cover\'s title for her', () => {
+        render(player());
+        const h1 = screen.getAllByRole('heading', { level: 1 });
+        expect(h1).toHaveLength(1);
+        expect(h1[0]).toHaveClass('sr-only');
+        expect(h1[0]).toHaveTextContent(recap().member.name);
+        expect(h1[0].querySelector('[lang="ja"]')).toHaveTextContent(recap().member.name);
+    });
+
+    it('takes the heading it is given (the opening\'s)', () => {
+        render(player({ heading: 'わたしの2026' }));
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^わたしの2026$/);
+    });
+});
+
 describe('RecapPlayer: the cover gate', () => {
     it('opens on the cover with no progress bar, no step zones and no pause', () => {
         render(player());

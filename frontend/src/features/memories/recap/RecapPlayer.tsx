@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, X } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
+import { Trans, useTranslation } from '../../../i18n';
 import { Atmosphere, IconButton } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
 import { logRecapPlay, type RecapHoldReason } from '../memoriesLog';
@@ -70,6 +70,9 @@ const Segment: React.FC<SegmentProps> = ({ state, from, remainingMs, reducedMoti
     );
 };
 
+/** Her name inside the heading's `<name>` tag (the tag's own children are ignored, as the cover's). */
+const StoryName: React.FC<{ name: string; children?: React.ReactNode }> = ({ name }) => <span lang="ja">{name}</span>;
+
 export interface RecapPlayerProps {
     recap: RecapPayload;
     /** The fan's nickname, already resolved (never empty). */
@@ -87,6 +90,11 @@ export interface RecapPlayerProps {
     slides?: readonly PlayerSlide[];
     /** The stage's accessible name; defaults to the year recap's. */
     label?: string;
+    /**
+     * The view's one `h1`, visually hidden: the story's name. Defaults to the cover's title for her
+     * ("The year you walked with {name}", her name `lang="ja"`); the opening passes its own.
+     */
+    heading?: React.ReactNode;
 }
 
 /**
@@ -131,7 +139,7 @@ class SlideBoundary extends React.Component<{ onError: () => void; children: Rea
  * it too, with its own `slides` and `registry`. A slide that throws is skipped forward
  * (`slide_error`). The slides sit in one persistent polite live region.
  */
-export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, onPoster, registry = SLIDE_REGISTRY, slides: slidesProp, label }) => {
+export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, onPoster, registry = SLIDE_REGISTRY, slides: slidesProp, label, heading }) => {
     const { t } = useTranslation();
     const reducedMotion = useReducedMotion();
     const memberId = /^[a-z0-9_]{1,40}$/.test(recap.member.id) ? recap.member.id : undefined;
@@ -448,6 +456,10 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
 
     return (
         <Atmosphere className="flex h-full min-h-0 flex-1">
+            {/* The view's one h1 names the story; the slides' titles stay h2. */}
+            <h1 className="sr-only">
+                {heading ?? <Trans i18nKey="recap.cover.title" components={{ name: <StoryName name={recap.member.name} /> }} />}
+            </h1>
             <div ref={rootRef} data-testid="recap-root" tabIndex={-1} className="flex h-full w-full min-w-0 flex-1 items-center justify-center p-6 outline-none">
                 <RecapStage
                     slideKey={slide.key}

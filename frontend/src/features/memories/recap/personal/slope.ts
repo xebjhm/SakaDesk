@@ -29,7 +29,8 @@ export const SLOPE = {
     EYEBROW: { x: 80, y: 78 },
     YEAR: { x: 72, y: 96 },
     TITLE: { x: 506, y: 150, w: 494 },
-    FOOT: { side: 80, bottom: 64 },
+    /** The foot: its side margins, its distance from the bottom, the dashed rule's margin above and below. */
+    FOOT: { side: 80, bottom: 64, rule: 14 },
     SIZE: { eyebrow: 23, year: 176, title: 40, date: 33, line: 33, note: 21, foot: 23, sign: 22 },
     LH: { line: 1.25, note: 1.375, title: 1.25 },
 } as const;

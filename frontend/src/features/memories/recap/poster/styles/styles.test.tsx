@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { fireEvent, render, within } from '@testing-library/react';
 import i18n from '../../../../../i18n';
-import type { RecapPhoto } from '../../api';
+import type { RecapPhoto, YearMapPin } from '../../api';
+import { recap as recapTokens } from '../../../../../design/tokens/recap';
 import { recapCase, slideOf } from '../../__fixtures__/v8';
 import { POSTER } from '../fitPoster';
 import { monthTiles } from '../posterStyles';
@@ -96,15 +97,47 @@ describe('YearMapPoster', () => {
         expect(mapNoteTop(12)).toBe(96 + 12 * 18 + MAP.NOTE_GAP);
     });
 
-    it('three pins with two-row labels end above the foot\'s top (464 without the bars)', () => {
-        // Date line at stage-14 (about 21 px) + 2 px gap + two label rows at stage-13 (about 20 px each).
-        const bottom = mapPinsTop(12) + 21 + 2 + 2 * 20;
-        expect(bottom).toBeLessThan(POSTER.FOOT + 34);
-        expect(MAP.PIN_W * 3 + MAP.PIN_GAP * 2).toBe(396);
-        const { container } = render(<YearMapPoster {...FOOT} data={data} period={R.period} counts={{ messages: 812, photos: 64 }} />);
-        const pins = within(root(container)).getAllByTestId('poster-map-pin');
-        expect(pins[0].parentElement).toHaveStyle({ top: `${mapPinsTop(12)}px` });
-        expect(pins[0].firstElementChild!.className).toContain('text-stage-14');
+    // The longest real copy a pin card can carry: every kind on one day, the longest count.
+    const LONGEST: YearMapPin[] = [
+        { date: '2026-03-14', kind: 'top_day', quote: null, n: 1234 },
+        { date: '2026-03-14', kind: 'birthday', quote: null },
+        { date: '2026-03-14', kind: 'letter', quote: null, chars: 12345 },
+        { date: '2026-03-14', kind: 'latest', quote: null, time: '23:59' },
+        { date: '2026-03-14', kind: 'quiet', quote: null },
+        { date: '2026-03-14', kind: 'thousandth', quote: null },
+        { date: '2026-03-14', kind: 'first', quote: null },
+        { date: '2026-07-01', kind: 'top_day', quote: null, n: 1234 },
+        { date: '2026-07-01', kind: 'letter', quote: null, chars: 12345 },
+        { date: '2026-11-30', kind: 'latest', quote: null, time: '23:59' },
+        { date: '2026-11-30', kind: 'thousandth', quote: null },
+    ];
+    const leading = (px: 13 | 14) => px * Number(recapTokens.type[px].leading);
+
+    it.each(['en', 'ja', 'zh-TW', 'zh-CN', 'yue'])('the longest pin copy in %s is clamped to rows that end above the foot', async (lng) => {
+        await i18n.changeLanguage(lng);
+        try {
+            // twelve month rows; date line, the 2 px gap, then at most MAP.PIN_LINES label rows
+            const bottom = mapPinsTop(12) + leading(14) + 2 + MAP.PIN_LINES * leading(13);
+            expect(bottom).toBeLessThan(POSTER.FOOT + 34);
+            expect(MAP.PIN_W * 3 + MAP.PIN_GAP * 2).toBe(396);
+            const longest = { ...data, month_from: 1, month_to: 12, pins: LONGEST };
+            const { container } = render(<YearMapPoster {...FOOT} data={longest} period={R.period} counts={{ messages: 812, photos: 64 }} />);
+            const pins = within(root(container)).getAllByTestId('poster-map-pin');
+            expect(pins).toHaveLength(3);
+            expect(pins[0].parentElement).toHaveStyle({ top: `${mapPinsTop(12)}px` });
+            expect(pins[0].firstElementChild!.className).toContain('text-stage-14');
+            const join = i18n.t('recap.yearMap.pin.join');
+            const labels = within(root(container)).getAllByTestId('poster-map-pin-label');
+            // the whole copy is in the DOM (seven labels on the first day), drawn in at most four balanced rows
+            expect(labels[0].textContent!.split(join)).toHaveLength(7);
+            for (const label of labels) {
+                expect(label.className).toContain(`line-clamp-${MAP.PIN_LINES}`);
+                expect(label.className).toContain('text-balance');
+                expect(label.className).toContain('phrase-break');
+            }
+        } finally {
+            await i18n.changeLanguage('zh-TW');
+        }
     });
 
     it('pins at most three days, date and label only', () => {

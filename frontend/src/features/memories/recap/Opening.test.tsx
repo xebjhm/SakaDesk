@@ -61,7 +61,9 @@ describe('Opening', () => {
     it('draws every member as an equal-size star in star_order, with no numbers', () => {
         render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
         expect(screen.getByTestId('recap-stage')).toHaveAttribute('data-slide', 'o1_stars');
-        expect(screen.getByText('わたしの2026')).toBeInTheDocument();
+        expect(screen.getAllByText('わたしの2026')).toHaveLength(2);
+        // the story's one h1 names it (visually hidden); the slide's own title stays an h2
+        expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['わたしの2026']);
         const stars = screen.getAllByTestId('opening-star');
         expect(stars.map((s) => s.getAttribute('data-member'))).toEqual(['58', '80', '64', '70']);
         const sizes = new Set(stars.map((s) => s.querySelector('svg')?.getAttribute('class')));

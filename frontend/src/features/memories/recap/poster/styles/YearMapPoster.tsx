@@ -2,8 +2,9 @@
  * The Year map style (posters spec §3.3): the year at a glance with no photo and none of her words,
  * the one member poster that is free to share. The `year_map` slide's grid redrawn in poster units
  * (`yearGrid`: a row per month of the period, the four heat steps, ★ days, not-subscribed days
- * hatched, a pinned day in ink), up to three pinned days as date and label only (`mapPins`), one
- * footnote of her messages and photos (`mapFootnote`), and the shared foot without the weekly bars.
+ * hatched, a pinned day in ink), up to three pinned days as date and label only (`mapPins`; the
+ * label balanced and clamped to `MAP.PIN_LINES` rows), one footnote of her messages and photos
+ * (`mapFootnote`), and the shared foot without the weekly bars.
  */
 import { forwardRef } from 'react';
 import { Star } from 'lucide-react';
@@ -87,7 +88,8 @@ export const YearMapPoster = forwardRef<HTMLDivElement, YearMapPosterProps>(({
                 {pins.map((p) => (
                     <li key={p.date} data-testid="poster-map-pin" className="flex flex-col gap-0.5" style={{ width: MAP.PIN_W }}>
                         <span className="font-display text-stage-14 font-semibold">{monthDay(p.date, t)}</span>
-                        <span className="font-sans text-stage-13 text-secondary">{p.labels.map((l) => t(l.key, l.params)).join(t('recap.yearMap.pin.join'))}</span>
+                        {/* Balanced, broken between phrases, and clamped to MAP.PIN_LINES rows so no card reaches the foot. */}
+                        <span data-testid="poster-map-pin-label" className="phrase-break line-clamp-4 text-balance font-sans text-stage-13 text-secondary">{p.labels.map((l) => t(l.key, l.params)).join(t('recap.yearMap.pin.join'))}</span>
                     </li>
                 ))}
             </ol>

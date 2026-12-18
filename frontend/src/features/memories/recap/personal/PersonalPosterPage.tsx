@@ -182,9 +182,9 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
     return (
         <section ref={sectionRef} aria-labelledby={headingId} data-testid="personal-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
             <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:min-h-0 md:flex-1">
-                <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">
+                <h1 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">
                     {t('recap.personal.heading')}
-                </h2>
+                </h1>
                 <div className="flex flex-col gap-6 md:min-h-0 md:flex-1 md:flex-row">
                     <div ref={previewBox} className="relative flex shrink-0 items-start justify-center md:min-h-0 md:flex-1">
                         <figure aria-label={t('recap.personal.previewLabel')} className="relative">
