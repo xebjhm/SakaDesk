@@ -525,3 +525,10 @@ def test_a_failed_fetch_ends_the_build_with_one_line(tmp_path, monkeypatch, caps
     assert capsys.readouterr().out == (
         "ERROR: the face models could not be fetched; see the line above.\n"
     )
+
+
+def test_the_slow_marker_is_registered():
+    """tests/test_startup.py marks a test slow; an unregistered marker only warns."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    markers = pyproject["tool"]["pytest"]["ini_options"]["markers"]
+    assert [m.split(":")[0] for m in markers] == ["slow"]

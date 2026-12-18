@@ -48,6 +48,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests", "backend/tests"]
 asyncio_mode = "strict"
+markers = [
+    "slow: runs the frontend type check through npx (needs npm; deselect with -m 'not slow')",
+]
 
 [tool.coverage.run]
 source = ["backend"]

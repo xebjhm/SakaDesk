@@ -49,10 +49,12 @@ Per member (:func:`build_member_recap`, payload ``version`` 7):
   faces; a job whose result could not be stored, or that was cancelled,
   does not: ``FaceWorker.wait_for``), else ``partial``. A ``partial``
   payload is never cached; nor is one built while a face step failed
-  (``recap.faces_failed``: ``stage`` ``import`` (the face modules),
-  ``token``, ``jobs`` (listing or queueing the jobs), ``wait``, ``read`` or
-  ``identity``, ``error_type``; any exception): such a build runs without
-  faces, and a recap request never fails because of a face step.
+  (``recap.faces_failed``: ``stage`` ``token``, ``jobs`` (listing or queueing
+  the jobs), ``wait``, ``read`` or ``identity``, ``error_type``; any
+  exception): such a build runs without faces, and a recap request never
+  fails because of a face step. A build made while the face modules cannot be
+  imported (``stage`` ``import``) is a faces-off build and is cached as one:
+  the import is tried on every request before the cache is read.
 - ``member`` is ``{id, name, avatar_url, graduated}`` (the newest room's
   icon).
 
@@ -139,9 +141,10 @@ lists are cached in process (:data:`_PICKER_CACHE`, the newest
 and checked against ``_data_hash`` with the choice token ``-`` (the lists
 never depend on the choice row), so a data, rules, day, phase or face-store
 change rebuilds them; a build whose rooms lack an index hash, whose face
-store cannot be read or whose face step failed (the import included) is
-not cached (a face step that failed during the build itself logs
-``recap.picker_cache_skipped``). They never touch the recap's own cache.
+store cannot be read or whose face step failed is not cached (a face step
+that failed during the build itself logs ``recap.picker_cache_skipped``); a
+failed import of the face modules builds, and caches, the lists without
+faces. They never touch the recap's own cache.
 """
 
 from __future__ import annotations
@@ -189,7 +192,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the thirteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 31
+RULES_VERSION = 32
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -322,7 +325,8 @@ def _face_worker() -> FaceWorker | None:
     """The app's face worker while it is available (faces on), else ``None``.
 
     Imports the face modules: raises what that import raises (numpy or the
-    face store cannot be imported); the caller treats it as faces off.
+    face store cannot be imported); the caller treats it as faces off, cached
+    like any faces-off build.
     """
     from backend.services.memories.faces import worker as face_worker
 
@@ -767,7 +771,8 @@ async def build_member_recap(
     Facts come only from :func:`facts.get_person_facts`; the composition runs
     in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
     the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial``, a face step failed or the choice row could not be read.
+    ``partial``, a face step failed or the choice row could not be read (a
+    failed import of the face modules is faces off, and cached).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -782,8 +787,11 @@ async def build_member_recap(
     try:
         fw = _face_worker()
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
+        # Faces are off for this build, which is cached as such: the key's face
+        # token is ``faces-off`` only while no worker answers, so a start where
+        # the import works misses. The breadcrumb is logged on every request.
         _import_failed(e)
-        fw, faces_failed = None, True
+        fw = None
     model = fw.model_id if fw else None
     token = await asyncio.to_thread(_faces_token, model)
     if _token_failed(model, token):
@@ -1175,21 +1183,23 @@ async def build_picker_lists(
     """The poster picker's lists of one member-year (see the module docstring).
 
     ``now`` must be aware. Cached in process unless a room lacks an index
-    hash, the face store cannot be read or a face step failed.
+    hash, the face store cannot be read or a face step failed (a failed import
+    of the face modules is faces off, and cached).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
     rooms = await _room_indexes(service_data_dir, summary)
     person = people.person_key(summary)
-    import_failed = False
     try:
         fw = _face_worker()
     except Exception as e:  # noqa: BLE001 - faces never fail a picker list
-        _import_failed(e)
-        fw, import_failed = None, True
+        _import_failed(
+            e
+        )  # faces off for this build; cached as such (see build_member_recap)
+        fw = None
     model = fw.model_id if fw else None
     token = await asyncio.to_thread(_faces_token, model)
-    failed = import_failed or _token_failed(model, token)
+    failed = _token_failed(model, token)
     if failed:
         model = None  # no faces for this build
     cacheable = not failed and all(idx.data_hash for idx in rooms.values())
