@@ -22,9 +22,11 @@
  *   {@link AWAIT_RETRIES} times, then the photo is shown as it is. Every wait that begins ends
  *   in exactly one `photo_wait` line, with the retries used as `count`: `settled` (the payload
  *   carries it as final), `gave_up` (out of retries, or a refetch failed), or `cancelled` (a newer
- *   photo swap or pick superseded it, Reset, a failed write, or unmount).
+ *   photo swap or pick superseded it, Reset, a failed write, the payload after the write does
+ *   not carry the photo (with `choice_unapplied` when the write was stored), or unmount).
  * - **Flush** (Watch again): a press still waiting for its debounce is sent now, and the answer
- *   of the latest press's write is awaited (bounded by the write's own timeout): `clean` (nothing
+ *   of the latest press's write is awaited (bounded by the write's own timeout, and after a
+ *   timed-out write also by the deciding refetch's): `clean` (nothing
  *   was pressed since the payload), `stored` (the store holds what the page shows; the payload
  *   may still lack it, so the caller reloads it) or `failed` (the screen reverted and says so).
  * - **Unmount** aborts an older write still in flight and writes a press still waiting for its

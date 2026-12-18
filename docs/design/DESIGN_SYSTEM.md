@@ -480,6 +480,11 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   stays focusable, the reason is its `title` and its `aria-describedby` text,
   and clicks do nothing. A native `disabled` **without** a reason logs a
   development warning.
+- A **held `Pill` or `Switch`** takes `aria-disabled` from its caller: it stays
+  focusable and dims (`Pill` 40 %, `Switch` 50 %, `cursor-not-allowed`), but the
+  primitive neither swallows the press nor carries the reason. The caller ignores
+  the press in its handler and gives the reason as `title` and as an
+  `aria-describedby` text (the poster page does both).
 - **Greying out is banned** (grey background, grey text): it looks broken.
 - **Forms never disable the submit button** (login, add service, setup). They validate
   on click and show what is missing. Setup logs a missing folder as `entry_validation` (`surface` `setup`, `reason` `missing_folder`).
@@ -1306,8 +1311,16 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
   only group colour there besides the selected pill and the on switches). A held Save names its
   wait (`disabledReason`, the same words in a `text-small text-secondary` polite live region
-  under it, always mounted and empty while Save is free). The Blur and nickname rows are `label`s, so
-  clicking their text toggles the switch. The
+  under it, always mounted and empty while Save is free). During a photo wait that line stays
+  empty: the preview's own "Preparing this photo…" line already shows and announces it, and Save
+  still carries it as its description. From Save's press until the save ends, and while Watch
+  again waits for a press to be stored (Watch again shows `loading`), every control that changes
+  the poster is held with the reason: the Buttons through `disabledReason`, the layout `Pill`s
+  and the `Switch`es through the held state below, each with the reason as `title` and as
+  description (an `sr-only` node). A fan without a nickname gets no Show my nickname switch. The
+  heading and the two columns are one group, bounded (`max-w-5xl`) and centred; the preview
+  grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Blur and nickname
+  rows are `label`s, so clicking their text toggles the switch. The
   preview's radius and shadow sit on its wrapper only (`rounded-recap-poster shadow-recap-card`,
   plus `forced-colors:outline` so it keeps a boundary in High Contrast); the poster inside is
   scaled with a transform. The poster is artwork, like an image: `PosterView`'s root sets
