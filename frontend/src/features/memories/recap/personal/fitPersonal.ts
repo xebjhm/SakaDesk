@@ -63,7 +63,7 @@ function tryStep(input: FitInput, scale: number, wrap: boolean, measure: TextMea
         const w = measure(input.lines[i], line);
         const two = w > room;
         if (two && (!wrap || w > 2 * room * WRAP_FILL)) return null;
-        if (measure(input.dates[i], SIZE.date * scale) > SLOPE.DATE_W) return null;
+        if (measure(input.dates[i], SIZE.date * scale) > SLOPE.DATE_W * FILL) return null;
         const hasNote = !two && input.notes[i] !== null;
         if (hasNote && measure(input.notes[i]!, note) > room) return null;
         const h = (two ? 2 : 1) * rowH + (hasNote ? note * LH.note : 0);

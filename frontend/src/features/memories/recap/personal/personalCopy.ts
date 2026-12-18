@@ -94,6 +94,7 @@ export function personalTitle(t: Tr, serviceId: string, people: number, single: 
 /** "Who" of an entry: the sentinel(s) and the names they stand for. */
 function who(entry: PersonalEntry, t: Tr): { text: string; names: string[] } {
     const names = entry.members.map((m) => m.name);
+    if (names.length === 0) return { text: '', names };
     if (names.length === 1) return { text: SENT[0], names };
     if (names.length === 2) return { text: t('recap.personal.who2', { a: SENT[0], b: SENT[1] }), names };
     return { text: t('recap.personal.whoMany', { n: names.length }), names: [] };

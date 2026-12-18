@@ -51,6 +51,11 @@ describe('fitPersonal', () => {
         expect(fit.wrapped[4]).toBe(true);
     });
 
+    it('steps down for a date wider than its box with the same 8 % room', () => {
+        // The box is 132 wide; 4 × 33 = 132 filled it, but 132 × 0.92 = 121.4. × 0.94 = 124.1 is still too wide; × 0.88 = 116.2 fits.
+        expect(fitPersonal(input(['a', 'a', 'a', 'a'], { dates: ['3.1', '3.1', '3.1', 'aaaa'] }), chars).step).toBe(2);
+    });
+
     it('steps down for a footnote wider than the foot', () => {
         // 920 × 0.92 = 846.4; 37 × 23 = 851 is too wide; × 0.94 = 800 fits.
         expect(fitPersonal(input(['a', 'a', 'a', 'a'], { foot: 'a'.repeat(37) }), chars).step).toBe(1);

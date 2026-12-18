@@ -4,7 +4,8 @@
  * export units (`slope.ts`) scaled by `K`; type sizes go through `--ds-recap-poster-fit-size` and
  * `text-recap-poster-fit`, never an inline font size. Names are drawn `lang="ja"`. The drawing is
  * the same for every group; only the title's words follow the group (`personalTitle`). The foot
- * ends with the wordmark alone: no tagline, for any group.
+ * ends with the wordmark alone: no tagline, for any group. Colour: the slope (line and dots), the
+ * eyebrow, the year and the signature are the group's; each date is `text-secondary` (metadata, not identity).
  */
 import React, { forwardRef } from 'react';
 import { useTranslation } from '../../../../i18n';
@@ -112,7 +113,8 @@ export const PersonalPoster = forwardRef<HTMLDivElement, PersonalPosterProps>(({
                                 <span className="block rounded-full bg-accent-strong" style={{ width: u(SLOPE.DOT), height: u(SLOPE.DOT) }} />
                             </span>
                             <span
-                                className="absolute whitespace-nowrap text-right font-display text-recap-poster-fit text-accent-strong"
+                                className="absolute whitespace-nowrap text-right font-display text-recap-poster-fit text-secondary"
+                                data-testid="personal-date"
                                 style={{ left: u(p.x - SLOPE.DATE_GAP - SLOPE.DATE_W), width: u(SLOPE.DATE_W), lineHeight: `${u(rowH)}px`, ...size(SIZE.date * s) }}
                             >
                                 {entry.date}
