@@ -421,7 +421,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    | `recap.yearMap.pin.letter` | `她寫了一封 {{chars}} 字的信` | `letter` |
    | `recap.yearMap.pin.latest` | `最晚的一則（{{time}}）` | `latest` |
    | `recap.yearMap.pin.quiet` | `安靜的一天` | `quiet` |
-   | `recap.yearMap.pin.quietNote` | `＊這一天沒有訊息。發生重大災害或事件時，暫停更新<term>（自肅）</term>是日本演藝圈的默契。` | `quiet` quote (narration, not `lang="ja"`); the fact of her map, then the custom of restraint |
+   | `recap.yearMap.pin.quietNote` | `＊這一天的安靜，是一種默契。` (revised 2026-12-18) | `quiet` quote (narration, not `lang="ja"`); a note that names no cause and no one |
    | `recap.yearMap.pin.thousandth` | `第 1,000 則訊息` | `thousandth` |
    | `recap.yearMap.pin.first` | `第一則訊息` | `first` |
    | `recap.yearMap.pin.join` | `・` | several kinds on one date |
@@ -464,8 +464,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Pins.** Cards come from `yearMapPinCards` (pins sharing a date merge: labels joined by
      `pin.join`, the first served quote, numbered in served order). `pin.thousandth` takes the number
      as `{{n, number}}` and `pin.letter` / `pin.topDay` count with `{{count, number}}`. A `quiet` card
-     shows `quietNote` (narration, through `<Trans>`: the loanword marked `<term>` in zh / yue / ja
-     is a `whitespace-nowrap` span, so `（自肅）` never breaks inside; English has no tag); a card
+     shows `quietNote` (narration, plain `t()`: the note has no tag and no parameter since 2026-12-18); a card
      without a quote shows its label only. The card row has
      `max(n, 3)` columns. With up to three pins it is exactly as wide as the calendar card (`w-0
      min-w-full`: the cards' text never widens the map); with four or five it spans the slide's
@@ -482,14 +481,14 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      or a ★ date not on the map (the ★ is dropped), with an undrawable month range, or with unusable
      cuts the slide draws its plain form and logs `recap_play` `data_fallback` with `no_period` /
      `bad_date` / `bad_star` / `bad_months` / `bad_quartiles`.
-   - **Quiet note** may claim only two things: the fact on her map (no message that day), then the
-     general custom of restraint (自粛: after a grave event the entertainment industry in Japan holds
-     back its updates). It names no cause, no member, no count and no next message (R2 Task 6, third
-     follow-up). zh-TW `＊這一天沒有訊息。發生重大災害或事件時，暫停更新（自肅）是日本演藝圈的默契。`,
-     zh-CN and yue the same in their wording; ja and en take the brief's shorter forms, because the
-     preferred ones needed five lines in a five-card column and were cut by the clamp:
-     ja `＊メッセージのない一日でした。大きな災害や出来事の際は、更新を自粛する慣習があります。`,
-     en `* No messages that day. Artists in Japan pause updates after a major disaster or incident.`
+   - **Quiet note** (revised 2026-12-18, the Japanese-sensibility pass). The rule behind the pin
+     guarantees only that she sent nothing that day and that at least three (never fewer than two) of
+     the fan's regularly-writing members were silent too and next wrote with a cause word, so the note
+     names no cause, no member, no count, no next message and no "everyone", and does not say the
+     custom out loud. It starts with its note mark (ja `※`, en `* `, the others `＊`):
+     zh-TW `＊這一天的安靜，是一種默契。`, zh-CN `＊这一天的安静，是一种默契。`,
+     yue `＊呢一日嘅安靜，係一種默契。`, ja `※この日は、そっと言葉を控えていました。`,
+     en `* A day when words were quietly held back.`
      Every form is whole in four lines at five cards (row bottom ≤ 776). It is the only block on the
      slide without a served bound, so it is clamped at four lines (`line-clamp-4`) and broken by
      phrase (`phrase-break text-pretty`).
@@ -649,7 +648,7 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
    - **Titles kept within the fields.** `titleHonorific` drops 總是 ("always"): `她這樣稱呼你，{{count}} 次。`.
      `titleShift` says 起初 / 從 {{month}}起 instead of 年初 / 以後 (the period may begin mid-year; the
      cut month belongs to the later form). The two / pronoun titles say only what `nickname_count`
-     carries: 0 → `這一年，她沒有叫過你的暱稱。` (not 她不叫暱稱, a claim beyond the period); > 0 →
+     carries: 0 → no clause about the nickname at all (revised 2026-12-18: a headline never says what she did not do; the title is `這一年，\n她叫你「…」。`); > 0 →
      `你的暱稱，她也叫過。` after her forms (not 很少: a pronoun member can have used the nickname more
      often than a pronoun). The asks line drops 其中 ("of these"): asks are sentences, not part of the
      form count — `她問起你的事，<b>{{count}} 次</b>。`; the name-only line drops 還有:

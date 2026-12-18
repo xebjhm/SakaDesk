@@ -28,6 +28,6 @@ describe('radioFormat', () => {
             expect(i18n.exists(copy.title), code).toBe(true);
             expect(i18n.exists(copy.subtitle), code).toBe(true);
         }
-        expect(t(programCopy('oyasumi_clips').title)).toBe('精選・おやすみだけ');
+        expect(t(programCopy('oyasumi_clips').title)).toBe('よりぬき・おやすみだけ');
     });
 });

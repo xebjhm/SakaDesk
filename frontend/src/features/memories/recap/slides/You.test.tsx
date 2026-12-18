@@ -129,14 +129,14 @@ describe('You', () => {
             you('two_forms');
             expect(title().textContent).toBe('她叫你「きみ」，也叫你「あなた」。\n你的暱稱，她也叫過。');
             renderYou(withYou('two_forms', { nickname_count: 0 }));
-            expect(screen.getAllByTestId('you-title')[1].textContent).toBe('這一年，她沒有叫過你的暱稱。\n她叫你「きみ」，也叫你「あなた」。');
+            expect(screen.getAllByTestId('you-title')[1].textContent).toBe('這一年，\n她叫你「きみ」，也叫你「あなた」。');
         });
 
         it('a pronoun: whether she used the nickname at all (nickname_count)', () => {
             you('pronoun_notes');
             expect(title().textContent).toBe('她叫你「きみ」。\n你的暱稱，她也叫過。');
             renderYou(withYou('pronoun_notes', { nickname_count: 0 }));
-            expect(screen.getAllByTestId('you-title')[1].textContent).toBe('這一年，她沒有叫過你的暱稱。\n她叫你「きみ」。');
+            expect(screen.getAllByTestId('you-title')[1].textContent).toBe('這一年，\n她叫你「きみ」。');
         });
     });
 
@@ -337,7 +337,7 @@ describe('You', () => {
         unmount();
         await i18n.changeLanguage('ja');
         renderYou(recapCase('full_final'));
-        expect(screen.getByTestId('you-title').textContent).toBe('名前をそのまま、32回呼ばれました。');
+        expect(screen.getByTestId('you-title').textContent).toBe('名前をそのまま、32回呼んでくれました。');
     });
 
     it('in Japanese a pill counts in 回', async () => {
@@ -350,9 +350,9 @@ describe('You', () => {
         it('marks each clause as a whole inline block, so a line breaks between clauses', () => {
             renderYou(GALLERY_VARIANTS['v-you-two-never']());
             const clauses = within(title()).getAllByTestId('you-clause');
-            expect(clauses.map((c) => c.textContent)).toEqual(['這一年，', '她沒有叫過你的暱稱。', '她叫你「きみ」，', '也叫你「あなた」。']);
+            expect(clauses.map((c) => c.textContent)).toEqual(['這一年，', '她叫你「きみ」，', '也叫你「あなた」。']);
             clauses.forEach((c) => expect(c).toHaveClass('inline-block', 'max-w-full'));
-            expect(title().textContent).toBe('這一年，她沒有叫過你的暱稱。\n她叫你「きみ」，也叫你「あなた」。');
+            expect(title().textContent).toBe('這一年，\n她叫你「きみ」，也叫你「あなた」。');
             // A line that starts with an opening bracket is trimmed like the call.
             expect(title().closest('h2')).toHaveClass('[text-spacing-trim:trim-start]');
         });

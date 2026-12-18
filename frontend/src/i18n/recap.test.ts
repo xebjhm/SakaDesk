@@ -317,16 +317,16 @@ describe('recap strings', () => {
             }
         });
 
-        it.each(Object.entries(locales))('%s: the quiet day\'s note states the fact, then the custom of restraint', (code, data) => {
-            const marked = String(lookup(data, 'recap.yearMap.pin.quietNote'));
-            // The loanword is held whole by a <term> tag (Chinese text has no phrase breaking): every
-            // locale that has it marks it once; English says "pause updates", with no loanword and no tag.
-            if (code === 'en') expect(marked, code).not.toMatch(/<\/?term>/);
-            else expect(marked, code).toMatch(/^[^<]*<term>(（自肅）|（自肃）|自粛)<\/term>[^<]*$/);
-            const note = marked.replace(/<\/?term>/g, '');
-            // The restraint term of its language (English, at the five-card width, says it as "pause
-            // updates" rather than the loanword); no member, no count, nothing about a next or first message.
-            expect(note, code).toMatch(code === 'en' ? /jishuku|pause (their )?updates/i : /自肅|自肃|自粛/);
+        it.each(Object.entries(locales))('%s: the quiet day\'s note names no cause, no one in particular, and no custom', (code, data) => {
+            // Revised 2026-12-18 (Japanese-sensibility pass): the note says only that words were held back.
+            // The rule behind the pin guarantees that she sent nothing and that a few other members were
+            // also silent, so it names neither a cause nor an "everyone", and carries no tag or parameter.
+            const note = String(lookup(data, 'recap.yearMap.pin.quietNote'));
+            expect(note, code).toMatch(code === 'ja' ? /^※/ : code === 'en' ? /^\* / : /^＊/);
+            expect(note, code).not.toMatch(/<|>|\{\{/);
+            expect(note, code).not.toMatch(/災害|灾害|地震|事件|事故|出来事|incident|disaster|earthquake/i);
+            expect(note, code).not.toMatch(/大家|みんな|全員|皆|everyone|all of them|所有人/i);
+            expect(note, code).not.toMatch(/自肅|自肃|自粛|jishuku/i);
             expect(note, code).not.toMatch(/成員|成员|メンバー|member/i);
             expect(note, code).not.toMatch(/[0-9０-９!！]/);
             expect(note, code).not.toMatch(/隔天|之後|之后|第一則|第一条|第一則|次の|次に|最初の|next|first|again/i);
@@ -731,6 +731,67 @@ describe('recap strings', () => {
         it('no Japanese recap string calls the member 彼女', () => {
             const found = strings(ja).filter(([, v]) => String(v).includes('彼女')).map(([k]) => base(k));
             expect([...new Set(found)].sort()).toEqual([]);
+        });
+
+        // The Japanese-sensibility pass (owner-directed, 2026-12-18): the recap says what she did, never
+        // what she did not, counts her messages in 通, and names no cause for a quiet day.
+        const PASS: Record<string, Partial<Record<keyof typeof locales, string>>> = {
+            'recap.yearMap.pin.quietNote': {
+                'zh-TW': '＊這一天的安靜，是一種默契。', ja: '※この日は、そっと言葉を控えていました。', 'zh-CN': '＊这一天的安静，是一种默契。',
+                yue: '＊呢一日嘅安靜，係一種默契。', en: '* A day when words were quietly held back.',
+            },
+            'recap.titles.longest': {
+                'zh-TW': '寫下最長一則訊息的筆跡', ja: 'いちばん長いメッセージを綴った筆跡', 'zh-CN': '写下最长一条消息的笔迹',
+                yue: '寫低最長一則訊息嘅筆跡', en: 'The hand that wrote the longest message',
+            },
+            'recap.opening.label': { ja: '一年の振り返り・オープニング' },
+            'recap.player.label': { ja: '一年の振り返り' },
+            'recap.firstWords.sub': { ja: 'このひとことから{{end}}まで、\n届いたメッセージは{{count, number}}通。' },
+            'recap.herDay.mataAshita': { ja: '「<ja>{{phrase}}</ja>」が届いた夜は、{{count}}回ありました。' },
+            'recap.yearMap.foot': { ja: '{{days, number}}日のうち、メッセージが届いたのは{{present, number}}日\nあわせて{{count, number}}通' },
+            'recap.yearMap.footSubscribed': { ja: '購読していた{{days, number}}日のうち、メッセージが届いたのは{{present, number}}日\nあわせて{{count, number}}通' },
+            'recap.yearMap.pin.thousandth': { ja: '{{n, number}}通目のメッセージ' },
+            'recap.you.titleTwoNone': {
+                'zh-TW': '<c>這一年，</c>\n<c>她叫你「<f1></f1>」，</c><c>也叫你「<f2></f2>」。</c>',
+                ja: '<c>この一年は、</c>\n<c>「<f1></f1>」とも</c><c>「<f2></f2>」とも呼んでくれました。</c>',
+                'zh-CN': '<c>这一年，</c>\n<c>她叫你「<f1></f1>」，</c><c>也叫你「<f2></f2>」。</c>',
+                yue: '<c>呢一年，</c>\n<c>佢叫你「<f1></f1>」，</c><c>又叫你「<f2></f2>」。</c>',
+                en: '<c>This year,</c>\n<c>she called you “<f1></f1>”</c> <c>and “<f2></f2>”.</c>',
+            },
+            'recap.you.titlePronounNone': {
+                'zh-TW': '<c>這一年，</c>\n<c>她叫你「<f1></f1>」。</c>',
+                ja: '<c>この一年は、</c>\n<c>「<f1></f1>」と呼んでくれました。</c>',
+                'zh-CN': '<c>这一年，</c>\n<c>她叫你「<f1></f1>」。</c>',
+                yue: '<c>呢一年，</c>\n<c>佢叫你「<f1></f1>」。</c>',
+                en: '<c>This year,</c>\n<c>she called you “<f1></f1>”.</c>',
+            },
+            'recap.you.asks': { ja: 'あなたのことを尋ねてくれたのは、<b>{{count, number}}回</b>でした。' },
+            'recap.you.titleHonorific': { ja: '敬称をつけて、{{count, number}}回こう呼んでくれました。' },
+            'recap.you.titleNickname': { ja: '{{count, number}}回、こう呼んでくれました。' },
+            'recap.you.titleName': { ja: '名前をそのまま、{{count, number}}回呼んでくれました。' },
+            'recap.you.titleShift': { ja: '<c>はじめは「<f1></f1>」、</c>\n<c>{{month}}からは</c><c>「<f2></f2>」と呼んでくれました。</c>' },
+            'recap.you.titleTwoRare': { ja: '<c>「<f1></f1>」とも</c><c>「<f2></f2>」とも呼んでくれました。</c>\n<c>ニックネームで</c><c>呼んでくれたこともあります。</c>' },
+            'recap.you.titlePronounRare': { ja: '<c>「<f1></f1>」と呼んでくれました。</c>\n<c>ニックネームで</c><c>呼んでくれたこともあります。</c>' },
+            'recap.you.titlePlain': { ja: 'こう呼んでくれました。' },
+            'recap.poster.saidTimes': { ja: '{{count, number}}回書かれたことば' },
+            'recap.poster.heading': { ja: '一年のポスター' },
+            'recap.voice.longest': { ja: 'いちばん長い電話は{{date}}、{{duration}}でした。' },
+            'recap.voice.hintLongest': { ja: '応答ボタンで、いちばん長い電話をもう一度' },
+            'recap.cover.tailOngoing': { yue: '到 {{yearEnd}}嘅早唞為止，呢份回顧會繼續慢慢大。' },
+        };
+        it.each(Object.entries(PASS))('%s keeps its revised wording', (dotted, byLocale) => {
+            for (const [code, value] of Object.entries(byLocale)) {
+                expect(lookup(locales[code as keyof typeof locales], dotted), `${code} ${dotted}`).toBe(value);
+            }
+        });
+
+        it('no locale states in a title that she did not use the nickname, and ja thanks the fan for the form (呼んでくれ), never 呼ばれ', () => {
+            for (const [code, data] of Object.entries(locales)) {
+                for (const k of ['titleTwoNone', 'titlePronounNone']) {
+                    expect(String(lookup(data, `recap.you.${k}`)), `${code} ${k}`).not.toMatch(/沒有叫過|没有叫过|冇叫過|did not use|ニックネームでは/);
+                }
+            }
+            for (const [dotted, value] of strings(ja)) if (dotted.startsWith('recap.you.title')) expect(String(value), dotted).not.toMatch(/呼ばれ/);
         });
 
         it('English names the ★ list as the rest of the app does: favorites, never "starred"', () => {

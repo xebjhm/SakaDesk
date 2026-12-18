@@ -20,14 +20,14 @@ describe('MemoirHeader', () => {
         // her current avatar, decorative next to her visible name
         expect(container.querySelector('img')).toHaveAttribute('src', expect.stringContaining('icon.jpg'));
         const chips = screen.getAllByTestId('memoir-chip');
-        expect(chips.map((c) => c.textContent)).toEqual(['メンバーシップ 842 日', '名前を呼んでくれた 57 回', 'ボイス合計 3時間25分']);
+        expect(chips.map((c) => c.textContent)).toEqual(['購読 842 日', '名前を呼んでくれた 57 回', 'ボイス合計 3時間25分']);
         await userEvent.click(screen.getByRole('button', { name: '名前を呼んでくれた 57 回' }));
         expect(onNames).toHaveBeenCalled();
     });
 
     it('formats the numbers with the locale separators', () => {
         render(<MemoirHeader header={headerPayload({ subscription_days: 1204, nickname_count: 1500 })} onNames={vi.fn()} />);
-        expect(screen.getAllByTestId('memoir-chip')[0]).toHaveTextContent('メンバーシップ 1,204 日');
+        expect(screen.getAllByTestId('memoir-chip')[0]).toHaveTextContent('購読 1,204 日');
         expect(screen.getAllByTestId('memoir-chip')[1]).toHaveTextContent('名前を呼んでくれた 1,500 回');
     });
 
@@ -46,10 +46,10 @@ describe('MemoirHeader', () => {
         expect(voiceChip(null)).toBeNull();
     });
 
-    it('offers 彼女の24時間 as a chip button when the host routes to it', async () => {
+    it('offers とある一日 as a chip button when the host routes to it', async () => {
         const onDay24 = vi.fn();
         render(<MemoirHeader header={headerPayload()} onNames={vi.fn()} onDay24={onDay24} />);
-        await userEvent.click(screen.getByRole('button', { name: '彼女の24時間' }));
+        await userEvent.click(screen.getByRole('button', { name: 'とある一日' }));
         expect(onDay24).toHaveBeenCalled();
         // not one of the counted moments
         expect(screen.getAllByTestId('memoir-chip')).toHaveLength(3);

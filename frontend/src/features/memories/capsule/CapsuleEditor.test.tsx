@@ -72,7 +72,7 @@ describe('CapsuleEditor', () => {
         fireEvent.change(textarea(), { target: { value: '🌸'.repeat(2005) } });
         // Counted in characters (code points), cut at 2000, and the counter never says 0.
         expect(Array.from(textarea().value)).toHaveLength(2000);
-        expect(screen.getByTestId('capsule-limit')).toHaveTextContent('これ以上は書けません');
+        expect(screen.getByTestId('capsule-limit')).toHaveTextContent('メモがいっぱいになりました');
         expect(screen.getByTestId('capsule-limit').textContent).not.toMatch(/\d/);
     });
 

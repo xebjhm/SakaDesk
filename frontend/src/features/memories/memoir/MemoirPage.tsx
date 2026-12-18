@@ -103,7 +103,7 @@ const BinderPane: React.FC<{ service: string; memberPath: string; name: string; 
  * the list loads; with a routed person its error / timeout line and Retry too). Without a
  * `memberPath` the first person is shown. Right: her header (`MemoirHeader`) over the 生写真帳 /
  * タイムライン tabs (`route.tab`, default the binder): the `Binder` or the `Timeline` with its month
- * rail. The names chip routes to the `names` tab (`NameMoments`) and the 「彼女の24時間」 chip to the
+ * rail. The names chip routes to the `names` tab (`NameMoments`) and the 「とある一日」 chip to the
  * `day24` tab (`Day24View`), neither pill selected on either; the names tab's back link returns to
  * the binder. A person picked on the left keeps the timeline or day24 tab. The binder, the names
  * list and her 24 hours scroll inside the pane; the timeline keeps its rail fixed at the bottom and

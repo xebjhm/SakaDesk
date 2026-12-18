@@ -45,12 +45,12 @@ function renderDetail(years: OnThisDayPayload['years'], selected: number) {
     return { onSelectYear, rerender: (y: number) => utils.rerender(ui(y)) };
 }
 
-describe('OnThisDayDetail 歴年の同じ日', () => {
-    it('has no side-by-side toggle any more: the day view offers 歴年の同じ日 instead', async () => {
+describe('OnThisDayDetail これまでの同じ日', () => {
+    it('has no side-by-side toggle any more: the day view offers これまでの同じ日 instead', async () => {
         renderDetail(TWO_YEARS, 2022);
         expect(await screen.findByTestId('day-view')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'ほかの年とならべる' })).toBeNull();
-        await userEvent.click(screen.getByRole('button', { name: '歴年の同じ日' }));
+        await userEvent.click(screen.getByRole('button', { name: 'これまでの同じ日' }));
         expect(vi.mocked(fetchDayYears)).toHaveBeenCalledWith('hinatazaka46', { monthDay: '09-14', member: undefined }, expect.anything());
         expect(await screen.findAllByTestId('day-years-lane')).toHaveLength(2);
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'day_years', outcome: 'on' });

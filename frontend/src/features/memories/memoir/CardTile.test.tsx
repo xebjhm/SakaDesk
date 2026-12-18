@@ -178,7 +178,7 @@ describe('CardTile', () => {
         expect([...layers[0].classList].some((c) => c.includes('group-hover'))).toBe(false);
         expect(screen.getByTestId('card-tile')).toHaveAttribute('data-postcard', 'anniversary');
         expect(screen.getByTestId('postcard-band')).toHaveClass('bg-accent-subtle');
-        expect(screen.getByRole('button', { name: '加入記念日' })).toHaveAccessibleDescription('はがき 1 枚 ・ 2024');
+        expect(screen.getByRole('button', { name: 'はじまりの日' })).toHaveAccessibleDescription('はがき 1 枚 ・ 2024');
     });
 
     it('themes the birthday as a birthday card with the foil band', () => {
