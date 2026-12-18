@@ -3,8 +3,8 @@
  *
  * One function per endpoint. Each takes the caller's `AbortSignal` (`useMemoriesQuery` aborts
  * on change and unmount), percent-encodes every query value and resolves the parsed payload
- * (`undefined` for a 204). Writes (`sendJson`: gacha pull, album cover, capsule notes, the recap
- * poster choice) send a
+ * (`undefined` for a 204); the recap poster picker's two lists are read here too. Writes
+ * (`sendJson`: gacha pull, album cover, capsule notes, the recap poster choice) send a
  * JSON body and share the reads' timeout and error classes.
  * A non-2xx answer throws {@link MemoriesFetchError} (with the server's snake_case reason
  * `code` when it sent one, e.g. `store_unavailable`, `bad_note`); a request still unanswered after
@@ -29,6 +29,7 @@ import type {
     RadioCassettesPayload, RadioMembersPayload, RadioProgramPayload, RadioProgramQuery, SameTimeMoment,
     TimelineMonthPayload, TimelineMonthsPayload,
 } from './types';
+import type { RecapPhoto, RecapPickerPage, RecapSentence } from './recap/api';
 
 /** A server reason code (`detail`), kept only when it is a snake_case code, never free text. */
 const REASON_CODE = /^[a-z0-9_]{1,40}$/;
@@ -257,6 +258,27 @@ export function putRecapChoice(service: string, year: number, member: string, bo
 /** Back to the app's pick (204 either way). */
 export function deleteRecapChoice(service: string, year: number, member: string, signal: AbortSignal): Promise<void> {
     return sendJson('DELETE', url(service, `/recap/${year}/choice`, { member }), undefined, signal);
+}
+
+/**
+ * One page (48) of her photos of the year for the poster picker, ★ first. 400 `bad_offset` for an
+ * offset outside 0–100000, 404 unknown member; a member-year without a period gives no items.
+ */
+export function fetchRecapPhotos(
+    service: string, year: number, member: string, offset: number, signal: AbortSignal,
+): Promise<RecapPickerPage<RecapPhoto>> {
+    return getJson(url(service, `/recap/${year}/photos`, { member, offset }), signal);
+}
+
+/**
+ * One page (50) of her sentences of the year for the poster picker, ★ first, kept to those
+ * containing `q` (sent only when not blank; at most 40 characters after trimming, else 400
+ * `bad_query`). `total` counts the filtered lines.
+ */
+export function fetchRecapSentences(
+    service: string, year: number, member: string, q: string, offset: number, signal: AbortSignal,
+): Promise<RecapPickerPage<RecapSentence>> {
+    return getJson(url(service, `/recap/${year}/sentences`, { member, q: q === '' ? undefined : q, offset }), signal);
 }
 
 /** A day's notes (`date`) or one person's notes on a card (`member` + `card`). 503 `store_unavailable` when the store fails. */

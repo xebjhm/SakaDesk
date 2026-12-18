@@ -13,6 +13,7 @@
  *   npm run shoot:recap -- --entry shown|slow|verySlow|failed [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster full|paper [--viewport <W>x<H>] [--lang <code>] [--reduced-motion]
  *   npm run shoot:recap -- --poster-page full_final|phrase_fallback [--keys <key>,<key>…] [--viewport <W>x<H>] [--lang <code>]
+ *                          [--picker photos|sentences [--picker-answer ok|empty|error|slow]]
  *   (every form also takes --forced-colors)
  *
  * Each (case, slide) the index lists, narrowed by --case / --slide, is saved as
@@ -58,6 +59,15 @@
  * `poster-page-<case>[-<keys>][@<W>x<H>][.<lang>][.rm][.fc].png` (the whole window; the keys
  * joined without their `+`).
  *
+ * --picker photos|sentences (with --poster-page) opens the page's "Pick…" dialog on that tab
+ * before the keys. The design page has no backend, so this tool alone (with Playwright's
+ * `page.route`; no product code knows about it) answers the dialog's two list routes from the
+ * case's own `poster.photos` / `poster.sentences` in the contract fixture (one page; the
+ * sentence filter `q` applied as a plain substring), gives every thumbnail (`/api/content/thumb/…`)
+ * a placeholder picture and the media meta batch no rows. --picker-answer shows the lists' other
+ * states instead: `empty` (no items), `error` (a 503) or `slow` (no answer, the loading state).
+ * The name gains `-picker-<tab>[-<answer>]` after the case.
+ *
  * --forced-colors shoots with `forced-colors: active` emulated (Windows High Contrast), in every
  * mode; the name gains `.fc` after `.rm`.
  *
@@ -91,7 +101,15 @@ const PLAYER_CASE = 'full_final';
 /** The cases the poster page is shot on (`POSTER_PAGE_CASES` in `src/features/memories/recap/gallery.ts`). */
 export const POSTER_PAGE_CASES = ['full_final', 'phrase_fallback'];
 /** The keys --keys may press, and what Playwright calls each. */
-const KEYS = { Tab: 'Tab', 'Shift+Tab': 'Shift+Tab', Enter: 'Enter', Space: ' ', Escape: 'Escape' };
+const KEYS = {
+    Tab: 'Tab', 'Shift+Tab': 'Shift+Tab', Enter: 'Enter', Space: ' ', Escape: 'Escape', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
+};
+/** The poster picker's tabs (`--picker`), in the dialog's order. */
+export const PICKER_TABS = ['photos', 'sentences'];
+/** How the routed picker lists answer (`--picker-answer`). */
+export const PICKER_ANSWERS = ['ok', 'empty', 'error', 'slow'];
+/** The contract fixture the picker's lists are answered from. */
+const FIXTURE = new URL('../src/features/memories/recap/__fixtures__/contract/recap_v7.json', import.meta.url);
 
 /** The name suffix for the emulated media: `.rm` (reduced motion), then `.fc` (forced colours). */
 function emulated(opts) {
@@ -103,6 +121,7 @@ export function parseArgs(argv) {
     const opts = {
         base: DEFAULT_BASE, case: null, slide: null, viewport: { ...DEFAULT_VIEWPORT }, fit: false, lang: DEFAULT_LANG, at: null, call: null,
         reducedMotion: false, player: false, focus: null, entry: null, poster: null, posterPage: null, forcedColors: false, keys: [],
+        picker: null, pickerAnswer: 'ok',
     };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
@@ -157,9 +176,19 @@ export function parseArgs(argv) {
             const keys = value().split(',');
             if (keys.some((k) => !(k in KEYS))) throw new Error(`--keys takes ${Object.keys(KEYS).join(', ')}`);
             opts.keys = keys;
+        } else if (arg === '--picker') {
+            const v = value();
+            if (!PICKER_TABS.includes(v)) throw new Error(`--picker is one of ${PICKER_TABS.join(', ')}`);
+            opts.picker = v;
+        } else if (arg === '--picker-answer') {
+            const v = value();
+            if (!PICKER_ANSWERS.includes(v)) throw new Error(`--picker-answer is one of ${PICKER_ANSWERS.join(', ')}`);
+            opts.pickerAnswer = v;
         } else if (arg === '--forced-colors') opts.forcedColors = true;
         else throw new Error(`unknown option ${arg}`);
     }
+    if (opts.picker !== null && opts.posterPage === null) throw new Error('--picker needs --poster-page');
+    if (opts.pickerAnswer !== 'ok' && opts.picker === null) throw new Error('--picker-answer needs --picker');
     if (opts.posterPage !== null && (opts.poster !== null || opts.player || opts.slide !== null || opts.entry !== null || opts.case !== null)) {
         throw new Error('--poster-page takes no --poster, --player, --slide, --entry or --case');
     }
@@ -281,14 +310,70 @@ export function posterPageName(opts) {
     const lang = opts.lang === DEFAULT_LANG ? '' : `.${opts.lang}`;
     const rm = emulated(opts);
     const keys = opts.keys.length === 0 ? '' : `-${opts.keys.join('').replace(/\+/g, '')}`;
-    return `poster-page-${opts.posterPage}${keys}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
+    const picker = opts.picker === null ? '' : `-picker-${opts.picker}${opts.pickerAnswer === 'ok' ? '' : `-${opts.pickerAnswer}`}`;
+    return `poster-page-${opts.posterPage}${picker}${keys}${sized ? `@${width}x${height}` : ''}${lang}${rm}.png`;
 }
 
-/** Shoot the poster page (the whole window), after the keys --keys names. */
+/** A stand-in thumbnail: sky, sun and a hill (as the gallery's placeholder picture), 4:3. */
+const PLACEHOLDER_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">',
+    '<rect width="320" height="240" fill="#cfe3f2"/><circle cx="230" cy="72" r="29" fill="#f6d36b"/>',
+    '<path d="M0 240 L112 132 L192 187 L262 149 L320 240 Z" fill="#9aa6b8"/></svg>',
+].join('');
+
+/**
+ * Answer the poster picker's routes for the shot (this tool only): the two lists from the case's
+ * fixture poster (`answer` `empty`, `error` or `slow` instead), the thumbnails with
+ * {@link PLACEHOLDER_SVG} and the media meta batch with no rows.
+ */
+async function routePicker(page, recapCase, answer) {
+    const { readFile } = await import('node:fs/promises');
+    const fixture = JSON.parse(await readFile(FIXTURE, 'utf-8'));
+    const poster = fixture.member_recaps[recapCase].poster;
+    const lists = { photos: poster.photos, sentences: poster.sentences.filter((s) => s.message_id !== null) };
+    await page.route(/\/api\/memories\/[^/]+\/recap\/\d+\/(photos|sentences)\?/, async (route) => {
+        if (answer === 'slow') return; // never answered: the loading state stays
+        if (answer === 'error') {
+            await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'store_unavailable' }) });
+            return;
+        }
+        const url = new URL(route.request().url());
+        const kind = url.pathname.endsWith('/photos') ? 'photos' : 'sentences';
+        const q = url.searchParams.get('q') ?? '';
+        const items = answer === 'empty' ? [] : lists[kind].filter((item) => kind === 'photos' || item.text.includes(q));
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items, total: items.length, next_offset: null }) });
+    });
+    await page.route(/\/api\/content\/thumb\//, (route) => route.fulfill({ contentType: 'image/svg+xml', body: PLACEHOLDER_SVG }));
+    await page.route(/\/api\/media\/meta/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: {} }) }));
+}
+
+/** Open the page's "Pick…" dialog on `tab`, and wait until its list (or its state) shows. */
+async function openPicker(page, tab, answer) {
+    await page.locator('[data-testid="poster-pick"]').click();
+    const dialog = page.locator('[role="dialog"]');
+    // The dialog's entrance (it fades in) ends before the shot.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    if (tab === 'sentences') await dialog.locator('[role="tab"]').nth(1).click();
+    const shown = answer === 'ok' ? '[role="tabpanel"] li'
+        : answer === 'slow' ? '[role="tabpanel"] [role="status"]:not([data-stage="hidden"])'
+        : answer === 'error' ? '[role="tabpanel"] [role="alert"]' : '[role="tabpanel"] [role="status"]';
+    await dialog.locator(shown).first().waitFor({ state: 'visible' });
+    if (tab === 'photos' && answer === 'ok') {
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="tabpanel"] [data-testid="memory-thumb"]'))
+            .every((el) => el.getAttribute('data-state') !== 'loading'), null, { timeout: TIMEOUT_MS });
+    }
+}
+
+/** Shoot the poster page (the whole window), after the picker --picker opens and the keys --keys names. */
 async function shootPosterPage(page, opts, outDir) {
+    if (opts.picker !== null) await routePicker(page, opts.posterPage, opts.pickerAnswer);
     await page.goto(posterPageUrl(opts), { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="recap-gallery-poster-page"][data-ready="true"]').waitFor({ state: 'attached' });
     await settle(page);
+    if (opts.picker !== null) {
+        await openPicker(page, opts.picker, opts.pickerAnswer);
+        if (opts.pickerAnswer !== 'slow') await settle(page);
+    }
     for (const key of opts.keys) await page.keyboard.press(KEYS[key]);
     // A press's result (a swap, a frost) and its focus ring settle.
     if (opts.keys.length > 0) {

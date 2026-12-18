@@ -96,8 +96,12 @@ describe('memoriesLog codes', () => {
     it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
-            'photo_wait',
+            'photo_wait', 'picker_failed',
         ]);
+        logRecapPoster('picker_failed', { reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
+            phase: 'picker_failed', reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58',
+        });
         expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled']);
         // @ts-expect-error an outcome outside the vocabulary
         logRecapPoster('photo_wait', { outcome: 'something_else' });

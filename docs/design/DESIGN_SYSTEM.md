@@ -1300,7 +1300,7 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
 - **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
   app type roles (`font-display text-heading` heading, `text-small` / `text-caption text-secondary`
   lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
-  it), `Switch` for Blur and Show my nickname, `secondary` Buttons for the swaps, Share version and
+  it), `Switch` for Blur and Show my nickname, `secondary` Buttons for the swaps, Pick…, Share version and
   Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
   only group colour there besides the selected pill and the on switches). A held Save names its
   wait (`disabledReason`, the same words in a `text-small text-secondary` polite live region
@@ -1313,6 +1313,17 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
   `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled `PosterView` in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
+- **Poster picker.** "Pick…" opens `poster/PosterPicker.tsx`, a `Modal` with `header="plain"` that follows
+  the page's group context (not `scope="brand"`). Its two tabs sit in the `toolbar` and follow the
+  tab pattern of `MediaGalleryModal`: native `role="tab"` buttons (no `Pill`: a tab carries
+  `aria-selected`, never `aria-pressed`), ← / → / Home / End, roving `tabIndex`, the selected one
+  `text-accent-strong` over a `bg-accent-border` bar (hidden in High Contrast, where the global
+  `aria-selected` outline marks it). Photos are a `grid grid-cols-4 gap-2` of `MemoryThumb` tiles with `px`
+  (`aspect-square`, `rounded-sm`, a `forced-colors:outline` per tile), named by their date for a
+  screen reader. Her sentences are `HerText` inside `lang="ja"` with the date in `text-caption
+  text-secondary`. ★ is `text-semantic-star` with an sr-only name. The filter is an `Input type="search"`
+  with a `forced-colors:border` (the pill's fill is dropped in High Contrast). Loading, empty and error
+  states use `StatusBlock`, and Load more is a `secondary` Button.
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data

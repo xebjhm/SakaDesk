@@ -1505,6 +1505,7 @@
       "layoutPaperCaption": "字不壓在照片上",
       "anotherSentence": "換一句",
       "anotherPhoto": "換一張照片",
+      "pick": "自選…",
       "noOtherSentence": "沒有其他句子可以換",
       "noOtherPhoto": "沒有其他照片可以換",
       "counter": "{{photo}} ・ {{sentence}}",
@@ -1530,6 +1531,18 @@
       "saveFailedRender": "圖片沒能做出來，請再試一次",
       "saveFailedWrite": "圖片沒能存下來，請再試一次",
       "choiceFailed": "沒能記住這個選擇，請再試一次"
+    },
+    "picker": {
+      "title": "自選",
+      "tabPhotos": "照片",
+      "tabSentences": "句子",
+      "loadMore": "載入更多",
+      "filter": "篩選句子",
+      "empty": "沒有符合的句子",
+      "emptyPhotos": "沒有照片",
+      "starred": "你收藏的",
+      "photoLabel": "{{date}} 的照片",
+      "loadFailed": "清單沒能載入"
     }
   },
   "a11y": {

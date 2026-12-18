@@ -1505,6 +1505,7 @@
       "layoutPaperCaption": "啲字唔會壓住張相",
       "anotherSentence": "換一句",
       "anotherPhoto": "換一張相",
+      "pick": "自己揀…",
       "noOtherSentence": "冇其他句子可以換",
       "noOtherPhoto": "冇其他相可以換",
       "counter": "{{photo}} ・ {{sentence}}",
@@ -1530,6 +1531,18 @@
       "saveFailedRender": "整唔到張圖，請再試一次",
       "saveFailedWrite": "儲存唔到張圖，請再試一次",
       "choiceFailed": "記唔低呢個選擇，請再試一次"
+    },
+    "picker": {
+      "title": "自己揀",
+      "tabPhotos": "相",
+      "tabSentences": "句子",
+      "loadMore": "載入更多",
+      "filter": "篩選句子",
+      "empty": "冇符合嘅句子",
+      "emptyPhotos": "冇相",
+      "starred": "你收藏嘅",
+      "photoLabel": "{{date}} 嘅相",
+      "loadFailed": "載入唔到清單"
     }
   },
   "a11y": {

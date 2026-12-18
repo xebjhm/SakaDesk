@@ -26,6 +26,10 @@ export interface ShootOptions {
     forcedColors: boolean;
     /** The keys pressed on the poster page before it is shot (`--keys`). */
     keys: string[];
+    /** The poster page's "Pick…" dialog opened on this tab (`--picker`: photos, sentences), or null. */
+    picker: string | null;
+    /** How the routed picker lists answer (`--picker-answer`: ok, empty, error, slow). */
+    pickerAnswer: string;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -41,6 +45,8 @@ export const ENTRY_STAGES: string[];
 export const POSTER_LAYOUTS: string[];
 export const POSTER_FOOT: number;
 export const POSTER_PAGE_CASES: string[];
+export const PICKER_TABS: string[];
+export const PICKER_ANSWERS: string[];
 export function posterPageUrl(opts: ShootOptions): string;
 export function posterPageName(opts: ShootOptions): string;
 export function footTopProblem(top: number): string | null;

@@ -1095,6 +1095,14 @@ def test_recap_poster_events_are_allowlisted():
             "count": 0,
             "member_id": "58",
         },
+        {"phase": "picker_failed", "reason": "photo", "error_code": "404"},
+        {
+            "phase": "picker_failed",
+            "reason": "sentence",
+            "error_code": "timeout",
+            "count": 3,
+            "member_id": "58",
+        },
     ):
         r = client.post(
             "/api/client-log", json={"event": "recap_poster", "fields": fields}
@@ -1119,6 +1127,7 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "font_fallback",
         "blur_failed",
         "photo_wait",
+        "picker_failed",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert "paper" in codes["recap_poster.reason"]
