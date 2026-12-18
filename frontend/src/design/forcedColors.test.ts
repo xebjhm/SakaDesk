@@ -32,6 +32,10 @@ describe('forced colours (UI health #6)', () => {
         '::-webkit-scrollbar-thumb:hover',
         '[data-surface="dark"] ::-webkit-scrollbar-thumb',
         '.sd-call-overlay ::-webkit-scrollbar-thumb:hover',
+        '[data-ghost-button]',
+        '[data-recap-progress] > [data-state]',
+        '[data-recap-progress] > [data-state] > *',
+        '[data-recap-progress] > [data-state="current"] > *',
     ])('styles %s', (selector) => {
         expect(block).toContain(selector);
     });
@@ -45,6 +49,19 @@ describe('forced colours (UI health #6)', () => {
         const rule = block.match(/\[aria-pressed="true"\],[^{]*\{([^}]*)\}/)?.[1] ?? '';
         expect(rule).toContain('outline: 2px solid Highlight;');
         expect(rule).toContain('outline-offset: -2px;');
+    });
+
+    it('draws the ghost button with the shadow surfaces\' hairline', () => {
+        const rule = block.match(/\.shadow-sheet,[^{]*\{([^}]*)\}/);
+        expect(rule?.[0]).toContain('[data-ghost-button]');
+        expect(rule?.[1]).toContain('outline: 1px solid CanvasText;');
+    });
+
+    it('tells the recap progress apart by system colours: track, done and current', () => {
+        const colour = (selector: string) => block.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+        expect(colour('[data-recap-progress] > [data-state]')).toContain('background-color: GrayText;');
+        expect(colour('[data-recap-progress] > [data-state] > *')).toContain('background-color: CanvasText;');
+        expect(colour('[data-recap-progress] > [data-state="current"] > *')).toContain('background-color: Highlight;');
     });
 
     it('draws a selected item that also has keyboard focus as a double ring, distinct from both', () => {
