@@ -40,8 +40,9 @@
   (``outcome="coalesced"``), which starts when the running one ends. So at
   most one feed per service runs and at most one waits, however many syncs
   end meanwhile.
-- :func:`photo_job` / :func:`request_photo`: one photo at ``P_PICK``, for the
-  poster picker's photos outside the pool (R4).
+- The poster's chosen photo outside the pool is not fed here: its job rides
+  on the recap request's own jobs at ``P_RECAP``
+  (:func:`recap_inputs.face_jobs_for`).
 
 Logs carry codes, counts and milliseconds only: ``faces.feed`` (``service``,
 ``outcome``; after a pass also ``year``, ``members`` (fed), ``unchanged``,
@@ -76,7 +77,6 @@ from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.worker import (
     P_BACKGROUND,
     P_OSHI,
-    P_PICK,
     FaceJob,
 )
 from backend.services.memories.selection import JST
@@ -298,24 +298,3 @@ async def feed_at_startup(
         total += await _feed_guarded(service)
     logger.info("faces.feed_startup", outcome="done", services=len(order), jobs=total)
     return total
-
-
-def photo_job(
-    service_data_dir: Path, member_dir: str, media_file: str
-) -> FaceJob | None:
-    """The ``P_PICK`` job of one photo; ``None`` for an unusable ``media_file``."""
-    rel = people.media_rel(media_file)
-    if rel is None:
-        return None
-    return FaceJob(
-        "photo", str(service_data_dir), member_dir, rel, service_data_dir / rel
-    )
-
-
-def request_photo(job: FaceJob) -> bool:
-    """Queue one photo at ``P_PICK``; ``False`` without a worker."""
-    fw = face_worker.active()
-    if fw is None or not fw.available():
-        return False
-    fw.enqueue([job], P_PICK)  # 0 when already queued at P_PICK: still accepted
-    return True

@@ -19,13 +19,14 @@
   ``idle_s``, ``forgotten``) and the remembered analysis failures are
   forgotten (one more try per idle cycle, never sooner); the next job builds
   and loads it again, and a failed re-load is a failed load.
-- **Priority queue**: :data:`P_PICK` < :data:`P_RECAP` < :data:`P_OSHI` <
-  :data:`P_BACKGROUND` (lower first). Inside :data:`P_PICK` and
-  :data:`P_RECAP` the newest batch goes first (a batch is one
-  :meth:`FaceWorker.enqueue` call; inside a batch, the order given): the
-  member the fan opened last is not stuck behind an earlier one. A file
-  asked for again at the same urgent priority while it waits moves to the
-  newest batch (``faces.queued`` ``moved``; not counted as queued again).
+- **Priority queue**: :data:`P_RECAP` < :data:`P_OSHI` < :data:`P_BACKGROUND`
+  (lower first). Inside :data:`P_RECAP`, the urgent priority (a recap
+  request's jobs, the poster's chosen photo included), the newest batch goes
+  first (a batch is one :meth:`FaceWorker.enqueue` call; inside a batch, the
+  order given): the member the fan opened last is not stuck behind an
+  earlier one. A file asked for again at the urgent priority while it waits
+  moves to the newest batch (``faces.queued`` ``moved``; not counted as
+  queued again).
   A job moved while the worker is already taking it (before it is marked
   in progress, e.g. during the model load) runs once more and finds its row
   fresh: one ``queued``, two outcomes (the second ``skipped``).
@@ -37,8 +38,8 @@
   the file changed meanwhile).
 - **Pause**: before every job the predicate (default
   ``media_pregen.default_is_busy``) is asked. Its ``budget_full`` (the
-  thumbnail cache) never pauses this worker. A job at :data:`P_RECAP` or
-  better yields only to ``shutdown`` (the fan is waiting on it); a background
+  thumbnail cache) never pauses this worker. A job at :data:`P_RECAP`
+  yields only to ``shutdown`` (the fan is waiting on it); a background
   job yields to every other reason. While paused the thread checks again
   every ``poll_s``, or at once when a job is queued. Each pause and resume
   logs ``faces.pause`` once (``state``, ``reason``, ``paused_ms``); the
@@ -136,7 +137,7 @@ from backend.services.platform import get_app_data_dir
 
 logger = structlog.get_logger(__name__)
 
-P_PICK, P_RECAP, P_OSHI, P_BACKGROUND = 0, 1, 2, 3
+P_RECAP, P_OSHI, P_BACKGROUND = 1, 2, 3
 POLL_PAUSED_S = 2.0
 IDLE_WAIT_S = 1.0
 IDLE_UNLOAD_S = 600.0
@@ -155,7 +156,7 @@ _COUNTS = (
 )
 _FINAL = ("unavailable", "stopped")
 _UNSETTLED = ("store_failed", "cancelled")  # outcomes wait_for does not call done
-_URGENT = (P_PICK, P_RECAP)  # served newest batch first
+_URGENT = (P_RECAP,)  # served newest batch first
 
 JobKey = tuple[str, str, str, str]
 
