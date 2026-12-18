@@ -1036,12 +1036,13 @@ export function letterNotes(data: Extract<LetterData, { mode: 'notes' }>): { not
 // sentence (Ref §B.11)
 
 /**
- * The day under her name: the message's own JST date as served (`recap_slides_base.line_json`).
+ * The day under her name (the sentence slide; the year poster's foot): the message's own JST date as
+ * served (`recap_slides_base.line_json`).
  * zh / ja / yue the reference's stamp `2026 . 08 . 25` (year first, so it reads only one way);
  * English the written date (`August 25, 2026`), since a dotted numeric stamp reads as a version
  * there. Null for a date that does not parse.
  */
-function sentenceDate(date: string, t: TFunction): string | null {
+export function sentenceDate(date: string, t: TFunction): string | null {
     const m = DAY.exec(date);
     if (!m) return null;
     const year = Number(m[1]);

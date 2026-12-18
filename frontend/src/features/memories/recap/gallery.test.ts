@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { recapCase, slideOf } from './__fixtures__/v7';
-import { flatPicture, galleryEntryStage, galleryHref, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
+import { POSTER_LAYOUTS, flatPicture, galleryEntryStage, galleryHref, galleryPosterHref, galleryPosterQuery, galleryQuery, galleryRecap, pictureFor, variantSlideKey } from './gallery';
 import type { RecapPhoto } from './api';
 
 const decode = (uri: string) => decodeURIComponent(uri.replace('data:image/svg+xml,', ''));
@@ -113,6 +113,22 @@ describe('galleryEntryStage', () => {
         expect(galleryEntryStage('?view=design&recapEntry=failed')).toBe('failed');
         expect(galleryEntryStage('?view=design&recapEntry=nope')).toBeNull();
         expect(galleryEntryStage('?view=design')).toBeNull();
+    });
+});
+
+describe('galleryPosterQuery', () => {
+    it('reads a poster layout and an optional variant, and only a layout the poster has', () => {
+        expect(POSTER_LAYOUTS).toEqual(['full', 'paper']);
+        expect(galleryPosterQuery('?view=design&poster=paper&variant=blur')).toEqual({ layout: 'paper', variant: 'blur' });
+        expect(galleryPosterQuery('?view=design&poster=full')).toEqual({ layout: 'full', variant: null });
+        expect(galleryPosterQuery('?view=design&poster=other')).toBeNull();
+        expect(galleryPosterQuery('?view=design')).toBeNull();
+    });
+
+    it('addresses a layout\'s index or one variant, and reads back what it wrote', () => {
+        expect(galleryPosterHref('full')).toBe('?view=design&poster=full');
+        expect(galleryPosterHref('paper', 'face-left')).toBe('?view=design&poster=paper&variant=face-left');
+        expect(galleryPosterQuery(galleryPosterHref('paper', 'blur'))).toEqual({ layout: 'paper', variant: 'blur' });
     });
 });
 

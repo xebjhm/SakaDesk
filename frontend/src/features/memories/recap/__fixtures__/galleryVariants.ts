@@ -868,3 +868,78 @@ export const GALLERY_VARIANT_NAMES = Object.keys(GALLERY_VARIANTS) as GalleryVar
 
 export const isGalleryVariant = (name: string): name is GalleryVariantName =>
     Object.prototype.hasOwnProperty.call(GALLERY_VARIANTS, name);
+
+// ---------------------------------------------------------------------------------------------
+// The year poster (R4 decisions §4): `PosterView`'s inputs, one variant per placement case.
+
+/** What `PosterView` draws, short of the fit (computed from these) and the member and year. */
+export interface PosterVariant {
+    photo: RecapPhoto;
+    text: string;
+    date: string | null;
+    phraseCount?: number;
+    nickname: string;
+    showNickname: boolean;
+    blur: boolean;
+    weekly: number[];
+}
+
+/** The poster's invented texts: short (with a two-digit number), the default, long, and her phrase. */
+const POSTER_TEXTS = {
+    short: 'あした24日、%%%に会えるね',
+    default: '%%%がいてくれたから、今日もがんばれたよ',
+    long: 'あしたも%%%に会えるって思うだけで、どんなに寒い朝でもちゃんと起きられるんだよ、ほんとうにありがとう',
+    phrase: 'おやすみなさい',
+} as const;
+
+/** 53 weeks: quiet ones, a few empty, a busy spring and one clear maximum (week 31). */
+const POSTER_WEEKLY: readonly number[] = [
+    3, 5, 0, 4, 6, 8, 7, 0, 5, 9, 12, 14, 11, 10, 13, 9, 8, 0, 6, 7, 9, 11, 10, 12, 15, 14, 13, 16, 18, 17, 21,
+    36, 19, 14, 12, 0, 8, 9, 7, 6, 10, 11, 9, 8, 7, 0, 5, 6, 9, 12, 14, 10, 4,
+];
+
+/** A served photo at `w` × `h` with her box `face`, its picture drawn by `pictureFor` (an invented id from 9000). */
+function posterPhoto(id: number, w: number | null, h: number | null, face: RecapPhoto['face']): RecapPhoto {
+    const photo: Omit<RecapPhoto, 'media_url'> = {
+        message_id: 9000 + id,
+        member_path: '日向坂46/messages/34 空野 ひかり/58 空野 ひかり',
+        date: '2026-05-24',
+        w,
+        h,
+        face,
+        is_her: face ? true : null,
+        favorited: false,
+    };
+    return { ...photo, media_url: pictureFor({ ...photo, media_url: '' }) };
+}
+
+function posterVariant(photo: RecapPhoto, patch: Partial<PosterVariant> = {}): PosterVariant {
+    return {
+        photo, text: POSTER_TEXTS.default, date: '2026-05-24', nickname: 'ゆき', showNickname: true, blur: false,
+        weekly: [...POSTER_WEEKLY], ...patch,
+    };
+}
+
+/** The default photo: landscape, her face on the left. */
+const faceLeft = (id: number) => posterPhoto(id, 2000, 1000, { x: 0.1, y: 0.2, w: 0.1, h: 0.2 });
+
+/**
+ * The poster gallery's variants (`?view=design&poster=<layout>&variant=<name>`): where her face
+ * is (left, right, centre, filling the picture, none, too wide for a side: rows), the text's length, her phrase, a photo of
+ * unknown size, the blurred share version and the hidden nickname. A fresh copy on every call.
+ */
+export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
+    'face-left': () => posterVariant(faceLeft(1)),
+    'face-right': () => posterVariant(posterPhoto(2, 2000, 1000, { x: 0.8, y: 0.2, w: 0.1, h: 0.2 })),
+    'face-centre': () => posterVariant(posterPhoto(3, 1000, 1250, { x: 0.4, y: 0.15, w: 0.2, h: 0.2 })),
+    'face-large': () => posterVariant(posterPhoto(4, 1000, 1250, { x: 0.05, y: 0.02, w: 0.9, h: 0.96 })),
+    'face-none': () => posterVariant(posterPhoto(5, 2000, 1000, null)),
+    // Not in decisions §4: no side has room beside a face this wide, so the rows go below her.
+    'face-wide': () => posterVariant(posterPhoto(12, 1000, 1250, { x: 0.2, y: 0.05, w: 0.6, h: 0.35 })),
+    'text-long': () => posterVariant(faceLeft(6), { text: POSTER_TEXTS.long }),
+    'text-short': () => posterVariant(faceLeft(7), { text: POSTER_TEXTS.short }),
+    phrase: () => posterVariant(faceLeft(8), { text: POSTER_TEXTS.phrase, date: null, phraseCount: 128 }),
+    'no-size': () => posterVariant(posterPhoto(9, null, null, null)),
+    blur: () => posterVariant(faceLeft(10), { blur: true }),
+    'nickname-hidden': () => posterVariant(faceLeft(11), { showNickname: false }),
+};

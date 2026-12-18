@@ -6,9 +6,9 @@ import type { CoverData, MonthsData, VoiceData } from './api';
 import type { SlideProps } from './slides/common';
 import type { SlideRegistry } from './slideRegistry';
 import { RECAP_CASES, recapCase } from './__fixtures__/v7';
-import { GALLERY_VARIANT_NAMES } from './__fixtures__/galleryVariants';
+import { GALLERY_VARIANT_NAMES, POSTER_VARIANTS } from './__fixtures__/galleryVariants';
 import { fakeSlide } from './__fixtures__/fakeSlides';
-import { RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
+import { PosterGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from './SlideGallery';
 import { useSlideClock } from './slides/kit/useSlideClock';
 import { useCallShot } from './slides/kit/callShot';
 
@@ -230,5 +230,26 @@ describe('RecapEntryShot', () => {
     it('draws the wait for a wait stage', () => {
         render(<RecapEntryShot stage="slow" />);
         expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'slow');
+    });
+});
+
+describe('PosterGalleryPage', () => {
+    it('indexes every poster variant in the layout, each drawn under a link to its own page', () => {
+        const { container } = render(<PosterGalleryPage layout="paper" variant={null} serviceId="hinatazaka46" />);
+        const links = Array.from(container.querySelectorAll('a[data-poster-shot]'));
+        expect(links.map((a) => a.getAttribute('data-variant'))).toEqual(Object.keys(POSTER_VARIANTS));
+        expect(links[0].getAttribute('href')).toBe(`?view=design&poster=paper&variant=${Object.keys(POSTER_VARIANTS)[0]}`);
+        expect(screen.getAllByTestId('poster-view')).toHaveLength(Object.keys(POSTER_VARIANTS).length);
+        expect(screen.getAllByTestId('poster-view').every((v) => v.getAttribute('data-layout') === 'paper')).toBe(true);
+    });
+
+    it('draws one variant alone, ready for the shot, and says so for an unknown one', () => {
+        const { rerender } = render(<PosterGalleryPage layout="full" variant="face-right" serviceId="hinatazaka46" />);
+        const shot = screen.getByTestId('recap-gallery-poster');
+        expect(shot).toHaveAttribute('data-ready', 'true');
+        expect(screen.getAllByTestId('poster-view')).toHaveLength(1);
+        expect(screen.getByTestId('poster-view')).toHaveAttribute('data-side', 'left');
+        rerender(<PosterGalleryPage layout="full" variant="nope" serviceId="hinatazaka46" />);
+        expect(screen.getByTestId('recap-gallery-missing')).toBeInTheDocument();
     });
 });

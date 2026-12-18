@@ -13,6 +13,9 @@
  * so the player's chrome over a slide (the progress bar, a focused step zone) can be shot.
  * `?view=design&recapEntry=<stage>` draws the recap's member wait held at a stage, or its failed card
  * (`failed`) (`RecapEntryShot`).
+ * `?view=design&poster=<layout>` draws every year poster variant (`POSTER_VARIANTS`) in that layout,
+ * unscaled, each under a link to its own page; `&variant=<name>` draws that one alone
+ * (`PosterGalleryPage`), which `scripts/shoot-recap-gallery.mjs --poster <layout>` photographs.
  * Imported only by `design/DesignPage.tsx`, which main.tsx loads behind `import.meta.env.DEV`.
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -20,8 +23,11 @@ import { useTranslation } from '../../../i18n';
 import { Atmosphere } from '../../../design/primitives';
 import type { RecapPayload, RecapSlide } from './api';
 import { RECAP_CASES, recapCase, type RecapCaseName } from './__fixtures__/v7';
-import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, galleryNickname, isGalleryVariant } from './__fixtures__/galleryVariants';
-import { galleryHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery } from './gallery';
+import { GALLERY_VARIANTS, GALLERY_VARIANT_NAMES, POSTER_VARIANTS, galleryNickname, isGalleryVariant, type PosterVariant } from './__fixtures__/galleryVariants';
+import { galleryHref, galleryPosterHref, galleryRecap, variantSlideKey, type EntryShotStage, type GalleryQuery } from './gallery';
+import { fitPaper, fitPoster, packRows } from './poster/fitPoster';
+import { PosterView, type PosterLayout } from './poster/PosterView';
+import { useMeasure } from './poster/useMeasure';
 import { RecapPlayer } from './RecapPlayer';
 import { Failed } from './RecapEntry';
 import { RecapPreparing } from './RecapPreparing';
@@ -29,6 +35,7 @@ import { RecapStage } from './RecapStage';
 import { SLIDE_KEYS, SLIDE_REGISTRY, entryOf, showDurationMs, slideIsDark, type SlideEntry, type SlideRegistry, type PlayerSlide } from './slideRegistry';
 import { SlideCallAt, type CallShotState } from './slides/kit/callShot';
 import { SlideClockAt } from './slides/kit/useSlideClock';
+import { vsplit } from './slides/kit/vsplit';
 
 /** The fan's nickname in the gallery (sample data); a named variant may draw another (`galleryNickname`). */
 const GALLERY_NICKNAME = 'ゆき';
@@ -256,6 +263,86 @@ export const SlideGalleryPage: React.FC<GalleryProps & { query: GalleryQuery }> 
     return (
         <div data-testid="recap-gallery-single" data-recap-shot={shot} className="relative h-[800px] w-[1280px] overflow-hidden bg-memories-paper">
             {onLayer}
+        </div>
+    );
+};
+
+/** The gallery's poster member and year (invented). */
+const POSTER_MEMBER = '空野 ひかり';
+const POSTER_YEAR = 2026;
+const POSTER_VARIANT_NAMES = Object.keys(POSTER_VARIANTS);
+
+/**
+ * One poster variant in `layout`, its fits computed as the app computes them: the columns from
+ * `vsplit`, measured in the real fonts by `useMeasure` (renewed when a web font loads).
+ */
+const GalleryPoster: React.FC<{ layout: PosterLayout; variant: PosterVariant; serviceId: string }> = ({ layout, variant, serviceId }) => {
+    const nick = variant.showNickname ? variant.nickname : '';
+    const measure = useMeasure(nick);
+    const { fit, paper } = useMemo(() => {
+        const columns = vsplit(variant.text, nick).lines;
+        return {
+            fit: fitPoster(variant.photo, columns, (size) => packRows(columns, size, nick), measure),
+            paper: fitPaper(variant.photo, columns, measure),
+        };
+    }, [variant, nick, measure]);
+    return (
+        <PosterView
+            layout={layout}
+            photo={variant.photo}
+            text={variant.text}
+            date={variant.date}
+            phraseCount={variant.phraseCount ?? null}
+            year={POSTER_YEAR}
+            serviceId={serviceId}
+            memberName={POSTER_MEMBER}
+            nickname={variant.nickname}
+            showNickname={variant.showNickname}
+            blur={variant.blur}
+            weekly={variant.weekly}
+            fit={fit}
+            paper={paper}
+        />
+    );
+};
+
+/**
+ * The poster gallery (`?view=design&poster=<layout>[&variant=<name>]`). Without a variant: every
+ * variant drawn unscaled, each under a link `a[data-poster-shot][data-variant]` to its own page.
+ * With one: that poster alone in a `p-6` frame (`recap-gallery-poster`, `data-ready`), which the
+ * shoot script photographs.
+ */
+export const PosterGalleryPage: React.FC<{ layout: PosterLayout; variant: string | null; serviceId: string }> = ({ layout, variant, serviceId }) => {
+    const { t } = useTranslation();
+    // Built once per page: a fresh variant each render would renew the fits every time.
+    const built = useMemo(
+        () => POSTER_VARIANT_NAMES.filter((name) => variant === null || name === variant).map((name) => ({ name, v: POSTER_VARIANTS[name]() })),
+        [variant],
+    );
+    if (variant !== null) {
+        if (built.length === 0) {
+            return (
+                <p data-testid="recap-gallery-missing" className="p-6 text-body text-secondary">
+                    {t('designPage.recapGalleryMissingCase', { recapCase: variant })}
+                </p>
+            );
+        }
+        return (
+            <div data-testid="recap-gallery-poster" data-ready="true" data-layout={layout} data-variant={variant} className="inline-block bg-sunken p-6">
+                <GalleryPoster layout={layout} variant={built[0].v} serviceId={serviceId} />
+            </div>
+        );
+    }
+    return (
+        <div data-testid="recap-gallery-posters" data-layout={layout} className="flex flex-wrap gap-8 bg-sunken p-6">
+            {built.map(({ name, v }) => (
+                <figure key={name} className="flex flex-col gap-2">
+                    <a href={galleryPosterHref(layout, name)} data-poster-shot={`${layout}-${name}`} data-variant={name} className="text-small text-accent underline">
+                        {`${layout} · ${name}`}
+                    </a>
+                    <GalleryPoster layout={layout} variant={v} serviceId={serviceId} />
+                </figure>
+            ))}
         </div>
     );
 };

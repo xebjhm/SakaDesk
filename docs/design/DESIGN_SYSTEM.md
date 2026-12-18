@@ -1288,10 +1288,13 @@ The poster's navy is deeper than the slide scrim's (`posterNavy` against `scrimN
 `tokens/recap.ts`). It reuses `shadow-recap-card` (preview wrapper) and `shadow-recap-print` (the
 paper photo box), `bg-recap-black`, `bg-memories-paper`, `text-recap-on-dark`,
 `bg-recap-on-dark-strong` / `-soft` (bars on a full-bleed photo), `bg-recap-heat-3` / `-1` (bars on
-paper), `text-accent-strong` (the small line on paper), `text-primary` and `text-secondary`.
+paper), `text-accent-strong` (the small line on paper), `text-primary` and `text-secondary`; the
+nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` on paper.
 
 - **Poster text size.** The poster's text takes its size from `--ds-recap-poster-fit-size`, set inline
-  on the text block by `PosterView`; it never adds a stage-ladder step.
+  on the text block by `PosterView` (`poster/posterText.tsx`); it never adds a stage-ladder step and
+  never writes an inline `font-size`. The DOM measurer (`poster/useMeasure.ts`) sets the same
+  variable to `measureAt` on its hidden node, with the same classes, and scales the result.
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
   identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data

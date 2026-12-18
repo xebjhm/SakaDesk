@@ -1489,6 +1489,12 @@
       "times": "この一年で{{count, number}}回書かれたことば",
       "timesPlain": "この一年、くり返し書かれたことば",
       "starred": "お気に入りにしたメッセージから"
+    },
+    "poster": {
+      "footYear": "{{year}} ・ {{group}}",
+      "withNickname": "{{nickname}}と",
+      "saidTimes": "{{count, number}}回くり返した",
+      "tagline": "同じ坂道を歩いた一年"
     }
   },
   "a11y": {

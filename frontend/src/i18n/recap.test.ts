@@ -65,8 +65,14 @@ const LETTER_KEYS: readonly string[] = [
 const SENTENCE_KEYS: readonly string[] = [
     'date', 'times', 'timesPlain', 'starred',
 ].map((k) => `recap.sentence.${k}`);
+/** The year poster's foot (R4): the year and group, "with" the nickname, her phrase's count, the tagline. */
+const POSTER_KEYS: readonly string[] = [
+    'footYear', 'withNickname', 'saidTimes', 'tagline',
+].map((k) => `recap.poster.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
-const COUNTED_KEYS: readonly string[] = ['recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub'];
+const COUNTED_KEYS: readonly string[] = [
+    'recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub', 'recap.poster.saidTimes',
+];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
     'recap.herDay.greetMorningOnly', 'recap.herDay.greetNightOnly', 'recap.herDay.mataAshita', 'recap.herDay.phraseCount',
     'recap.yearMap.foot', 'recap.yearMap.footSubscribed', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.letter',
@@ -87,6 +93,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
+    ...POSTER_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -786,5 +793,14 @@ describe('recap strings', () => {
             ]);
             expect(paramMismatches('en', en)).toEqual([]);
         });
+    });
+});
+
+describe('year poster strings', () => {
+    it.each(Object.entries(locales))('%s: the tagline is the one Japanese line, the foot takes its values as parameters', (code, data) => {
+        // Amendment 1: the tagline is part of the artwork, Japanese in every locale.
+        expect(lookup(data, 'recap.poster.tagline'), code).toBe('同じ坂道を歩いた一年');
+        expect(String(lookup(data, 'recap.poster.footYear')), code).toMatch(/^\{\{year\}\} [・·] \{\{group\}\}$/);
+        expect(String(lookup(data, 'recap.poster.withNickname')).match(/\{\{nickname\}\}/g), code).toHaveLength(1);
     });
 });

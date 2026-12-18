@@ -18,6 +18,8 @@ export interface ShootOptions {
     focus: string | null;
     /** The recap's member wait held at a stage, or its failed card (`--entry`: shown, slow, verySlow, failed), or null. */
     entry: string | null;
+    /** The year poster gallery's layout (`--poster`: full, paper), or null. */
+    poster: string | null;
 }
 /** The browser page's options (Playwright `newPage`). */
 export interface PageOptions {
@@ -29,10 +31,13 @@ export const LANGS: string[];
 export const CALLS: string[];
 export const ZONES: string[];
 export const ENTRY_STAGES: string[];
+export const POSTER_LAYOUTS: string[];
 export function playerUrl(opts: ShootOptions): string;
 export function playerName(opts: ShootOptions): string;
 export function entryUrl(opts: ShootOptions): string;
 export function entryName(opts: ShootOptions): string;
+export function posterUrl(opts: ShootOptions, variant?: string): string;
+export function posterName(opts: ShootOptions, variant: string): string;
 export function parseArgs(argv: string[]): ShootOptions;
 export function indexUrl(opts: ShootOptions): string;
 export function shotUrl(opts: ShootOptions, recapCase: string, key: string): string;
