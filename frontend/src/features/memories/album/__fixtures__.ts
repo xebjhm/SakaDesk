@@ -4,13 +4,13 @@ import type {
 } from '../types';
 
 export { MEMBER_PATH };
-export const NAO_PATH = '日向坂46/messages/12 小坂 菜緒/40 小坂 菜緒';
-const ROOM = 'messages/34 金村 美玖/58 金村 美玖';
+export const UMIBE_PATH = '日向坂46/messages/12 海辺 しずく/40 海辺 しずく';
+const ROOM = 'messages/34 空野 ひかり/58 空野 ひかり';
 
 /** A picture of hers in `month` (`YYYY-MM`), id-keyed, naming her as the month payload does. */
 export function photo(id: number, month: string, over: Partial<NamedMemoryMessage> = {}): NamedMemoryMessage {
     return {
-        name: '金村 美玖',
+        name: '空野 ひかり',
         person_key: `hinatazaka46|${ROOM}`,
         ...memoryMessage({
             id,
@@ -29,8 +29,8 @@ export function membersPayload(over: Partial<AlbumMembersPayload> = {}): AlbumMe
     return {
         total: 12,
         members: [
-            { member_path: MEMBER_PATH, member_id: '58', name: '金村 美玖', avatar_url: null, count: 9 },
-            { member_path: NAO_PATH, member_id: '40', name: '小坂 菜緒', avatar_url: null, count: 3 },
+            { member_path: MEMBER_PATH, member_id: '58', name: '空野 ひかり', avatar_url: null, count: 9 },
+            { member_path: UMIBE_PATH, member_id: '40', name: '海辺 しずく', avatar_url: null, count: 3 },
         ],
         ...over,
     };

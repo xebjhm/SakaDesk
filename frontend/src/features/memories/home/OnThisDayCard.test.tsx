@@ -16,7 +16,7 @@ describe('OnThisDayCard', () => {
         render(<NicknameProvider nickname="みくちゃん"><OnThisDayCard moment={hubMoment()} go={vi.fn()} /></NicknameProvider>);
         const card = screen.getByTestId('memories-hub-otd');
         expect(card).toHaveTextContent('2 years ago today');
-        expect(screen.getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         const words = screen.getByTestId('memory-text');
         expect(words).toHaveAttribute('lang', 'ja');
         expect(words).toHaveTextContent('みくちゃん、おはよう🌸');

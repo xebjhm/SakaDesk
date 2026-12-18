@@ -32,7 +32,7 @@ describe('GachaCard', () => {
         expect(screen.getByText('メッセージ')).toBeInTheDocument();
         const words = screen.getByText(/みーぱん、おはよう/);
         expect(words.closest('[lang="ja"]')).not.toBeNull();
-        expect(screen.getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         // 12:52 UTC is 21:52 in Tokyo.
         expect(card).toHaveTextContent(/2024.*9.*14.*21:52/);
     });
@@ -55,7 +55,7 @@ describe('GachaCard', () => {
         }));
         expect(document.querySelector('audio')).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: /ボイスを再生|再生/ }));
-        expect(useVoicePlayback.getState().playing).toBe('gacha|messages/34 金村 美玖/58 金村 美玖|9');
+        expect(useVoicePlayback.getState().playing).toBe('gacha|messages/34 空野 ひかり/58 空野 ひかり|9');
         expect(document.querySelector('audio')).not.toBeNull();
     });
 
@@ -108,6 +108,6 @@ describe('GachaCard', () => {
         expect(container.textContent).not.toMatch(/\d{2}:\d{2}/);
         expect(screen.queryByRole('button', { name: '★をつける' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'この日の前後を見る' })).toBeNull();
-        expect(screen.queryByText('金村 美玖')).toBeNull();
+        expect(screen.queryByText('空野 ひかり')).toBeNull();
     });
 });

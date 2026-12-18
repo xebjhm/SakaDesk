@@ -55,9 +55,9 @@ describe('CapsuleResurface', () => {
 
     it('names her on a card note that resurfaces without a message', () => {
         renderItem(resurfaceItem({
-            message: null, name: '金村 美玖',
+            message: null, name: '空野 ひかり',
             note: capsuleNote({ id: 10, anchor: { kind: 'card', date: '2024-09-14', card_key: 'anniv.y1' } }),
         }));
-        expect(screen.getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
     });
 });

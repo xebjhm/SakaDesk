@@ -15,7 +15,7 @@ import { clientLog } from '../../../utils/clientLog';
 import { openChat } from '../../../shell/openChat';
 import { fetchCapsule, fetchDay } from '../api';
 import { MEMBER_PATH } from '../__fixtures__/memories';
-import { dayMessage, dayPayload, MIKU } from '../day/__fixtures__';
+import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
 import { NicknameProvider } from '../shared/useNickname';
 import type { BinderCard } from '../types';
 import { CardDetail } from './CardDetail';
@@ -35,10 +35,10 @@ beforeEach(() => {
     vi.mocked(openChat).mockClear();
     vi.mocked(fetchCapsule).mockReset().mockResolvedValue({ notes: [] });
     vi.mocked(fetchDay).mockReset().mockResolvedValue(dayPayload({
-        members: [MIKU],
+        members: [SORANO],
         messages: [
-            dayMessage(MIKU, { id: 1, ts: '2024-07-24T03:00:00Z', text: '%%%、はじめまして！' }),
-            dayMessage(MIKU, { id: 2, ts: '2024-07-24T12:00:00Z', text: 'おやすみ' }),
+            dayMessage(SORANO, { id: 1, ts: '2024-07-24T03:00:00Z', text: '%%%、はじめまして！' }),
+            dayMessage(SORANO, { id: 2, ts: '2024-07-24T12:00:00Z', text: 'おやすみ' }),
         ],
     }));
 });
@@ -48,7 +48,7 @@ const changeCard = () => binderPayload().shelves.find((s) => s.key === 'change')
 function renderDetail(c: BinderCard, onClose = vi.fn()) {
     render(
         <NicknameProvider nickname="みーぱん">
-            <CardDetail service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" card={c} onClose={onClose} />
+            <CardDetail service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" card={c} onClose={onClose} />
         </NicknameProvider>,
     );
     return onClose;
@@ -65,7 +65,7 @@ describe('CardDetail', () => {
         expect(within(dialog).getByTestId('card-tile')).toHaveTextContent('最初のメッセージ');
 
         await userEvent.click(within(dialog).getByRole('button', { name: /トークで見る/ }));
-        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ path: MEMBER_PATH, message_id: 1, name: '金村 美玖' }));
+        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ path: MEMBER_PATH, message_id: 1, name: '空野 ひかり' }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'binder', has_target: true });
         expect(onClose).toHaveBeenCalled();
     });
@@ -208,7 +208,7 @@ describe('CardDetail postcards (特別な日)', () => {
         expect(within(backs[0]).getByTestId('postcard-postmark')).toHaveTextContent('00:03');
         expect(within(backs[0]).getByTestId('postcard-stamp')).toBeInTheDocument();
         expect(within(backs[0]).getByTestId('memory-text')).toHaveClass('bg-memories-ruled');
-        expect(backs[0]).toHaveTextContent('金村 美玖 より');
+        expect(backs[0]).toHaveTextContent('空野 ひかり より');
         // the photo of that day sits on the 2025 back, aged by its year
         expect(within(backs[1]).getByTestId('memory-thumb')).toBeInTheDocument();
         expect(within(backs[0]).queryByTestId('memory-thumb')).toBeNull();
@@ -241,7 +241,7 @@ describe('CardDetail postcards (特別な日)', () => {
     it('shows the ♥ on the backs only for her 推し', async () => {
         render(
             <NicknameProvider nickname="みーぱん">
-                <CardDetail service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" oshi card={newyear()} onClose={vi.fn()} />
+                <CardDetail service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" oshi card={newyear()} onClose={vi.fn()} />
             </NicknameProvider>,
         );
         const rack = await screen.findByTestId('postcard-rack');

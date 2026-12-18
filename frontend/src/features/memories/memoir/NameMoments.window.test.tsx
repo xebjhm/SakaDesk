@@ -27,7 +27,7 @@ describe('NameMoments windowing', () => {
         // jsdom has no layout: give the real list a 600-px viewport of 60-px rows (about 10 visible).
         render(
             <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 60 }}>
-                <NameMoments service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" onBack={() => {}} />
+                <NameMoments service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" onBack={() => {}} />
             </VirtuosoMockContext.Provider>,
         );
         const list = await screen.findByRole('list');

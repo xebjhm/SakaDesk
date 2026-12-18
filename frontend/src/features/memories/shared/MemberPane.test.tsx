@@ -8,8 +8,8 @@ import { memberPaneStatus } from './memberPaneStatus';
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 
 const items: MemberPaneItem[] = [
-    { key: 'a', memberPath: '日向坂46/messages/34 金村 美玖/58 金村 美玖', name: '金村 美玖', avatarUrl: '/api/content/media/hinatazaka46/a.jpg', oshi: true, trailing: <span>12</span> },
-    { key: 'b', memberPath: '日向坂46/messages/1 小坂 菜緒/1 小坂 菜緒', name: '小坂 菜緒' },
+    { key: 'a', memberPath: '日向坂46/messages/34 空野 ひかり/58 空野 ひかり', name: '空野 ひかり', avatarUrl: '/api/content/media/hinatazaka46/a.jpg', oshi: true, trailing: <span>12</span> },
+    { key: 'b', memberPath: '日向坂46/messages/1 海辺 しずく/1 海辺 しずく', name: '海辺 しずく' },
 ];
 
 describe('MemberPane', () => {
@@ -92,9 +92,9 @@ describe('MemberPane', () => {
     it('fires onSelect with the item and marks the selected row', async () => {
         const onSelect = vi.fn();
         render(<MemberPane items={items} selectedKey="a" onSelect={onSelect} />);
-        expect(screen.getByRole('button', { name: /金村 美玖/ })).toHaveAttribute('aria-current', 'true');
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).not.toHaveAttribute('aria-current');
-        await userEvent.click(screen.getByRole('button', { name: /小坂 菜緒/ }));
+        expect(screen.getByRole('button', { name: /空野 ひかり/ })).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).not.toHaveAttribute('aria-current');
+        await userEvent.click(screen.getByRole('button', { name: /海辺 しずく/ }));
         expect(onSelect).toHaveBeenCalledWith('b');
     });
 
@@ -104,23 +104,23 @@ describe('MemberPane', () => {
         const rows = screen.getAllByRole('button');
         expect(rows[0]).toHaveTextContent('Everyone');
         expect(rows[0]).toHaveAttribute('aria-current', 'true');
-        await userEvent.click(screen.getByRole('button', { name: /小坂/ }));
+        await userEvent.click(screen.getByRole('button', { name: /海辺/ }));
         await userEvent.click(rows[0]);
         expect(onSelect).toHaveBeenLastCalledWith(null);
     });
 
     it('resizes the avatar through the avatar route and marks names as Japanese', () => {
         render(<MemberPane items={items} selectedKey={null} onSelect={() => {}} />);
-        const img = screen.getByRole('button', { name: /金村/ }).querySelector('img');
+        const img = screen.getByRole('button', { name: /空野/ }).querySelector('img');
         expect(img?.getAttribute('src')).toMatch(/^\/api\/content\/avatar\/hinatazaka46\/a\.jpg\?w=\d+$/);
-        expect(screen.getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         expect(screen.getByText('12')).toBeInTheDocument();
     });
 
     it('never shows a trailing 0 (a person or the all row without items shows no number)', () => {
         render(
             <MemberPane
-                items={[{ key: 'z', name: '二部 ひな', trailing: 0 }, { key: 'y', name: '小坂 菜緒', trailing: 3 }]}
+                items={[{ key: 'z', name: '二部 ひな', trailing: 0 }, { key: 'y', name: '海辺 しずく', trailing: 3 }]}
                 selectedKey={null}
                 onSelect={() => {}}
                 allLabel="All"
@@ -129,7 +129,7 @@ describe('MemberPane', () => {
         );
         expect(screen.getByRole('button', { name: /二部 ひな/ }).textContent).not.toContain('0');
         expect(screen.getByRole('button', { name: /All/ }).textContent).not.toContain('0');
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveTextContent('3');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveTextContent('3');
     });
 
     describe('loading and error states (F25)', () => {
@@ -181,7 +181,7 @@ describe('MemberPane', () => {
 
         it('renders CJK names once ready, with no status or alert', () => {
             render(<MemberPane items={items} selectedKey={null} onSelect={() => {}} status="ready" />);
-            expect(screen.getAllByTestId('member-pane-name').map((n) => n.textContent)).toEqual(['金村 美玖', '小坂 菜緒']);
+            expect(screen.getAllByTestId('member-pane-name').map((n) => n.textContent)).toEqual(['空野 ひかり', '海辺 しずく']);
             expect(screen.queryByRole('status')).toBeNull();
             expect(screen.queryByRole('alert')).toBeNull();
         });

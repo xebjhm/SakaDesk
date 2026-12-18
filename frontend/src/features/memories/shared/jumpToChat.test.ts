@@ -10,17 +10,17 @@ import { memoryMessage } from '../__fixtures__/memories';
 describe('jumpToChat', () => {
     it('opens her chat at the message and logs the jump without the path', () => {
         const msg = memoryMessage({ id: 4242 });
-        jumpToChat(msg, '金村 美玖', 'album');
+        jumpToChat(msg, '空野 ひかり', 'album');
         expect(openChat).toHaveBeenCalledWith({
             service: 'hinatazaka46',
             path: msg.member_path,
-            name: '金村 美玖',
+            name: '空野 ひかり',
             is_group_chat: false,
             message_id: 4242,
         });
         expect(clientLog).toHaveBeenCalledWith('memories_jump', { target: 'album', has_target: true });
         const logged = JSON.stringify(vi.mocked(clientLog).mock.calls);
         expect(logged).not.toContain('messages/');
-        expect(logged).not.toContain('金村');
+        expect(logged).not.toContain('空野');
     });
 });

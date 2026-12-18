@@ -20,7 +20,7 @@ export function resurfaceItem(over: Partial<CapsuleResurfaceItem> = {}): Capsule
         years_ago: 1,
         message: memoryMessage({ id: 41, ts: '2024-09-14T12:52:00Z', text: '%%%、今日はありがとう' }),
         member_path: memoryMessage().member_path,
-        name: '金村 美玖',
+        name: '空野 ひかり',
         ...over,
     };
 }

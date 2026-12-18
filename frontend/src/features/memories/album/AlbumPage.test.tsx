@@ -43,7 +43,7 @@ import { MEDIA_GRID_COLS } from '../../../core/media/tileGrid';
 import { MAX_IN_FLIGHT } from './useAlbumWindow';
 import { MEMBER_PANE_WIDTH } from '../shared/MemberPane';
 import {
-    colorsPayload, MEMBER_PATH, membersPayload, monthPayload, monthsPayload, monthSummary, NAO_PATH,
+    colorsPayload, MEMBER_PATH, membersPayload, monthPayload, monthsPayload, monthSummary, UMIBE_PATH,
 } from './__fixtures__';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -133,15 +133,15 @@ describe('AlbumPage', () => {
         const all = await screen.findByRole('button', { name: /Everyone/ });
         // The 全員 row is there while the list loads; a slow first load settles after minVisible.
         await waitFor(() => expect(all).toHaveTextContent('12'));
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveTextContent('3');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveTextContent('3');
         await waitFor(() => expect(fetchAlbumMonths).toHaveBeenCalledWith('hinatazaka46', { member: undefined, kind: 'all' }, expect.anything()));
 
-        await userEvent.click(screen.getByRole('button', { name: /小坂 菜緒/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'album', memberPath: NAO_PATH });
-        rerender({ page: 'album', memberPath: NAO_PATH });
-        await waitFor(() => expect(fetchAlbumMonths).toHaveBeenLastCalledWith('hinatazaka46', { member: NAO_PATH, kind: 'all' }, expect.anything()));
-        expect(fetchAlbumColors).toHaveBeenLastCalledWith('hinatazaka46', NAO_PATH, expect.anything());
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveAttribute('aria-current', 'true');
+        await userEvent.click(screen.getByRole('button', { name: /海辺 しずく/ }));
+        expect(go).toHaveBeenCalledWith({ page: 'album', memberPath: UMIBE_PATH });
+        rerender({ page: 'album', memberPath: UMIBE_PATH });
+        await waitFor(() => expect(fetchAlbumMonths).toHaveBeenLastCalledWith('hinatazaka46', { member: UMIBE_PATH, kind: 'all' }, expect.anything()));
+        expect(fetchAlbumColors).toHaveBeenLastCalledWith('hinatazaka46', UMIBE_PATH, expect.anything());
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveAttribute('aria-current', 'true');
     });
 
     it('a member switch keeps the previous months dimmed while hers load; the row selects at once (D-L3)', async () => {
@@ -149,9 +149,9 @@ describe('AlbumPage', () => {
         await screen.findByTestId('album-month-2026-10');
         let finish: (v: ReturnType<typeof monthsPayload>) => void = () => {};
         vi.mocked(fetchAlbumMonths).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-        rerender({ page: 'album', memberPath: NAO_PATH });
-        await waitFor(() => expect(fetchAlbumMonths).toHaveBeenLastCalledWith('hinatazaka46', { member: NAO_PATH, kind: 'all' }, expect.anything()));
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveAttribute('aria-current', 'true');
+        rerender({ page: 'album', memberPath: UMIBE_PATH });
+        await waitFor(() => expect(fetchAlbumMonths).toHaveBeenLastCalledWith('hinatazaka46', { member: UMIBE_PATH, kind: 'all' }, expect.anything()));
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveAttribute('aria-current', 'true');
         // The previous months stay, busy, instead of a loading line.
         expect(section('2026-10').closest('[aria-busy="true"]')).not.toBeNull();
         // Thumbnail spinners share the role and name; only the album's own loading line counts.
@@ -213,7 +213,7 @@ describe('AlbumPage', () => {
         const alert = await screen.findByText("Couldn't load the members");
         const retry = within(alert.closest('[role="alert"]') as HTMLElement).getByRole('button');
         await userEvent.click(retry);
-        expect(await screen.findByRole('button', { name: /小坂 菜緒/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /海辺 しずく/ })).toBeInTheDocument();
         expect(fetchAlbumMembers).toHaveBeenCalledTimes(2);
     });
 
@@ -373,7 +373,7 @@ describe('AlbumPage', () => {
         expect(within(viewer).getByText('6 / 6')).toBeInTheDocument();
         await userEvent.click(within(viewer).getByText('View in chat'));
         expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({
-            service: 'hinatazaka46', path: MEMBER_PATH, name: '金村 美玖', message_id: 6, is_group_chat: false,
+            service: 'hinatazaka46', path: MEMBER_PATH, name: '空野 ひかり', message_id: 6, is_group_chat: false,
         }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'album', has_target: true });
     });
@@ -470,7 +470,7 @@ describe('AlbumPage', () => {
         });
         const { rerender } = renderAlbum();
         await waitFor(() => expect(signals).toHaveLength(1));
-        rerender({ page: 'album', memberPath: NAO_PATH });
+        rerender({ page: 'album', memberPath: UMIBE_PATH });
         expect(signals[0].aborted).toBe(true);
     });
 
@@ -479,9 +479,9 @@ describe('AlbumPage', () => {
             members: membersPayload().members.map((m, i) => ({ ...m, oshi: i === 1 })),
         }));
         renderAlbum();
-        const nao = await screen.findByRole('button', { name: /小坂 菜緒/ });
-        expect(within(nao).getByTestId('member-pane-oshi')).toBeInTheDocument();
-        expect(within(screen.getByRole('button', { name: /金村 美玖/ })).queryByTestId('member-pane-oshi')).toBeNull();
+        const umibe = await screen.findByRole('button', { name: /海辺 しずく/ });
+        expect(within(umibe).getByTestId('member-pane-oshi')).toBeInTheDocument();
+        expect(within(screen.getByRole('button', { name: /空野 ひかり/ })).queryByTestId('member-pane-oshi')).toBeNull();
     });
 
     it('does not pin every tile larger under the favourites filter', async () => {
@@ -534,7 +534,7 @@ describe('AlbumPage cover choice', () => {
     const tile = async (month: string, id: number) => within(await screen.findByTestId(`album-month-${month}`)).findByTestId(`album-tile-${id}`);
 
     it('right-click on a photo offers 「この月の表紙にする」, sets the cover and refetches the months', async () => {
-        renderAlbum({ page: 'album', memberPath: NAO_PATH });
+        renderAlbum({ page: 'album', memberPath: UMIBE_PATH });
         const target = await tile('2026-10', 1);
         expect(fetchAlbumMonths).toHaveBeenCalledTimes(1);
         fireEvent.contextMenu(target, { clientX: 40, clientY: 50 });
@@ -542,7 +542,7 @@ describe('AlbumPage cover choice', () => {
         await userEvent.click(within(menu).getByRole('menuitem', { name: 'Make this the month cover' }));
         expect(putAlbumCover).toHaveBeenCalledWith(
             'hinatazaka46',
-            { member: NAO_PATH, month: '2026-10', room: 'messages/34 金村 美玖/58 金村 美玖', id: 1 },
+            { member: UMIBE_PATH, month: '2026-10', room: 'messages/34 空野 ひかり/58 空野 ひかり', id: 1 },
             expect.any(AbortSignal),
         );
         await waitFor(() => expect(fetchAlbumMonths).toHaveBeenCalledTimes(2));
@@ -1213,7 +1213,7 @@ describe('AlbumPage warm open: requests the first band does not need wait for th
         expect(fetchAlbumMembers).not.toHaveBeenCalled();
         expect(fetchAlbumColors).not.toHaveBeenCalled();
         // The member pane shows its loading state meanwhile (never an empty list).
-        expect(screen.queryByText('金村 美玖')).toBeNull();
+        expect(screen.queryByText('空野 ひかり')).toBeNull();
         await act(async () => { gate.settle(true); });
         await step(10);
         expect(fetchAlbumMembers).toHaveBeenCalledTimes(1);
@@ -1287,7 +1287,7 @@ describe('AlbumPage: members landing after the first grid paint re-render no til
         tileRenders.count = 0;
         await act(async () => { answerMembers(); });
         await step(10);
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument(); // the pane got its rows
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument(); // the pane got its rows
         expect(tileRenders.count).toBe(0);
     });
 });

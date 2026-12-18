@@ -16,7 +16,7 @@ vi.mock('../api', async (importOriginal) => {
 import { clientLog } from '../../../utils/clientLog';
 import { fetchCalendarMonth, fetchCalendarMonths, fetchMemoirMembers } from '../api';
 import type { MemoriesRoute } from '../MemoriesFeature';
-import { membersPayload, NAO_OLD_PATH, NAO_PATH } from '../memoir/__fixtures__';
+import { membersPayload, UMIBE_OLD_PATH, UMIBE_PATH } from '../memoir/__fixtures__';
 import { MEMBER_PATH } from '../__fixtures__/memories';
 import { CalendarAlbumPage } from './CalendarAlbumPage';
 import { calendarPhotoDays } from './calendarPhotoDays';
@@ -129,22 +129,22 @@ describe('CalendarAlbumPage', () => {
         const { go, rerender } = renderPage();
         const select = await screen.findByRole('combobox', { name: 'Filter by member' });
         await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(4));
-        expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Everyone', '金村 美玖', '小坂 菜緒', '潮 紗理菜']);
-        await userEvent.selectOptions(select, NAO_PATH);
-        expect(go).toHaveBeenCalledWith({ page: 'calendar', month: '2024-09', memberPath: NAO_PATH });
+        expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Everyone', '空野 ひかり', '海辺 しずく', '月丘 みのり']);
+        await userEvent.selectOptions(select, UMIBE_PATH);
+        expect(go).toHaveBeenCalledWith({ page: 'calendar', month: '2024-09', memberPath: UMIBE_PATH });
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'calendar_member', outcome: 'on' });
-        rerender({ page: 'calendar', month: '2024-09', memberPath: NAO_PATH });
-        await waitFor(() => expect(fetchCalendarMonth).toHaveBeenLastCalledWith('hinatazaka46', '2024-09', NAO_PATH, expect.any(AbortSignal)));
-        expect(fetchCalendarMonths).toHaveBeenLastCalledWith('hinatazaka46', NAO_PATH, expect.any(AbortSignal));
+        rerender({ page: 'calendar', month: '2024-09', memberPath: UMIBE_PATH });
+        await waitFor(() => expect(fetchCalendarMonth).toHaveBeenLastCalledWith('hinatazaka46', '2024-09', UMIBE_PATH, expect.any(AbortSignal)));
+        expect(fetchCalendarMonths).toHaveBeenLastCalledWith('hinatazaka46', UMIBE_PATH, expect.any(AbortSignal));
     });
 
     it('shows the person when the route names another of her rooms', async () => {
-        renderPage({ page: 'calendar', month: '2024-09', memberPath: NAO_OLD_PATH });
+        renderPage({ page: 'calendar', month: '2024-09', memberPath: UMIBE_OLD_PATH });
         const select = await screen.findByRole('combobox', { name: 'Filter by member' }) as HTMLSelectElement;
-        await waitFor(() => expect(select.value).toBe(NAO_PATH));
-        expect(select.selectedOptions[0].textContent).toBe('小坂 菜緒');
+        await waitFor(() => expect(select.value).toBe(UMIBE_PATH));
+        expect(select.selectedOptions[0].textContent).toBe('海辺 しずく');
         // The data keeps the route's own path.
-        expect(fetchCalendarMonth).toHaveBeenLastCalledWith('hinatazaka46', '2024-09', NAO_OLD_PATH, expect.any(AbortSignal));
+        expect(fetchCalendarMonth).toHaveBeenLastCalledWith('hinatazaka46', '2024-09', UMIBE_OLD_PATH, expect.any(AbortSignal));
     });
 
     it('names an unlisted person from her room rather than showing everyone', async () => {
@@ -175,7 +175,7 @@ describe('CalendarAlbumPage', () => {
     });
 
     it('picking everyone again logs the filter off', async () => {
-        const { go } = renderPage({ page: 'calendar', month: '2024-09', memberPath: NAO_PATH });
+        const { go } = renderPage({ page: 'calendar', month: '2024-09', memberPath: UMIBE_PATH });
         const select = await screen.findByRole('combobox', { name: 'Filter by member' });
         await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(4));
         await userEvent.selectOptions(select, '');
@@ -190,9 +190,9 @@ describe('CalendarAlbumPage', () => {
     });
 
     it('a day opened under the member filter carries the member', async () => {
-        const { go } = renderPage({ page: 'calendar', month: '2024-09', memberPath: NAO_PATH });
+        const { go } = renderPage({ page: 'calendar', month: '2024-09', memberPath: UMIBE_PATH });
         await userEvent.click(await within(await screen.findByTestId('calendar-cell-2024-09-14')).findByRole('button'));
-        expect(go).toHaveBeenCalledWith({ page: 'day', date: '2024-09-14', from: 'calendar', memberPath: NAO_PATH });
+        expect(go).toHaveBeenCalledWith({ page: 'day', date: '2024-09-14', from: 'calendar', memberPath: UMIBE_PATH });
     });
 
     it('says so when the month has no memories, and never prints 0', async () => {

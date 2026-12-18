@@ -14,7 +14,7 @@ describe('jumpToChat through the real openChat', () => {
 
     it('sets the target message and opens her room on the message service', () => {
         const msg = memoryMessage({ id: 98765 });
-        jumpToChat(msg, '金村 美玖', 'favorites');
+        jumpToChat(msg, '空野 ひかり', 'favorites');
         const s = useAppStore.getState();
         expect(s.targetMessageId).toBe(98765);
         expect(s.selectedConversations.hinatazaka46).toMatchObject({ path: msg.member_path, isGroupChat: false });
