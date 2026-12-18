@@ -60,9 +60,12 @@ Each piece is previewed on the design page (`?view=design`) and documented in
   **My year ›**. On the right, a fan of up to five `PhotoCard`s from different
   months with their month labels. The title line is the personal poster's
   title when the poster wave's payload offers one (for the slope groups "a
-  year on the same slope"), else today's line. No photo available → no fan.
-  Out of season the recap is an ordinary card of the grid (its figure is the
-  year).
+  year on the same slope"), else the year's heading ("a year on the same
+  slope" for the slope groups, "a year walked together" for any other). No
+  photo available → no fan. The hero is for the season's own year (December's
+  year, or in January the year just ended); out of season, or when the year
+  it would open is an older one, the recap is an ordinary card of the grid
+  (its figure is the year).
 - **Today row**: the On This Day card (a date stamp "{n} years ago / 12.18",
   the member's name, the heading, two lines of her message in `lang="ja"`,
   "Open this day ›") and the countdown card (the days left as a `Figure`,
@@ -71,7 +74,8 @@ Each piece is previewed on the design page (`?view=design`) and documented in
   icon, its title in the display serif, a `Figure` (album: pictures; members:
   people; favourites: items; radio: voice messages; calendar: days) and one
   line that says what is inside. The favourites card wears the cork surface
-  and a pin; the radio card wears the night surface and an "ON AIR" tag; the
+  and a pin; the radio card wears the night surface and an "ON AIR" tag (its mood, hidden
+  from assistive technology); the
   parked gacha card is dashed with its "Coming soon" corner label (as built)
   and one line, without a figure.
 - At the minimum window (960 × 640) the hero's photo fan is not drawn and the
@@ -183,8 +187,9 @@ New strings (five locales, zh-TW reference): the page subtitles; "together for
   `PhotoCard`, `TextTabs` and `MemberPane variant="rail"` (the `MemberRail` of section 2) live in
   `frontend/src/features/memories/shared/`; `Figure` lives in
   `frontend/src/design/primitives/`. `Figure` has `tone` (`accent`, `night`, `ink`), `mark` (in
-  English the month name is the figure) and `rest` (`quiet`, `title`). A page's key figure is its
-  only accent figure; the others are ink. Links on the paper are neutral ink. They are described in
+  English the month name is the figure) and `rest` (`quiet`, `title`). The accent is for a page's key figures:
+  the home's hero year and countdown figure, the month numerals of the calendar and the album,
+  and the memoir's together-days figure; every other figure is ink. Links on the paper are neutral ink. They are described in
   `docs/design/DESIGN_SYSTEM.md` ("Memories paper") and previewed on the design page.
 - **The hero's photo fan** reads the album's cached months list (the one `warm_album` warms after
   a sync), and only in the recap season, while the hero is shown. It adds no new rule.
@@ -204,9 +209,10 @@ New strings (five locales, zh-TW reference): the page subtitles; "together for
   into the station's own night surface; Back there is a translucent night control with a light
   icon.
 - **The day page** says the date once: the header's title, with the weekday, the holiday and the
-  count as its subtitle; the day view draws no date line of its own there.
-- **Her 24 hours, Then and now and the names list** are memoir tabs, not pages, so they have no
-  header of their own. Favourites, the radio, On This Day, the day page, the parked gacha and the
+  count as its subtitle; the day view draws no date line of its own there. In "same day, every
+  year" the title is the month and day alone, with no subtitle.
+- **Her 24 hours and the names list** are memoir tabs, not pages, and **Then and now** is a toggle
+  (a pill) in the timeline's month header, so none of them has a header of its own. Favourites, the radio, On This Day, the day page, the parked gacha and the
   recap's member list each have the `PageHeader` on the `PaperGround`; the recap's member list
   puts its year chevrons in the header's right slot and the partial-year line in its subtitle. A
   member's wait, failed load and quiet card, and the wait for "My year", stay on that same page

@@ -188,7 +188,7 @@ async def recap_personal(service: str, year: int) -> dict:
 
 @router.get("/{service}/recap/{year}")
 async def recap_member(service: str, year: int, member: str = Query(...)) -> dict:
-    """One member's year recap, payload v7 (``recap.build_member_recap``):
+    """One member's year recap, payload v8 (``recap.build_member_recap``):
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
     ``faces``, ``slides`` and ``poster``."""
     now = datetime.now(timezone.utc)

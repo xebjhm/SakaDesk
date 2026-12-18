@@ -178,7 +178,8 @@ the fourth, one line in every locale (`lang="ja"`). The marks helpers live in
 - **Year map.** A month row is 18 px (the grid is 216 px); at most three
   pinned days, each a date (one type step larger than its label) and the
   app's label, never her line; a letter pin's label keeps its count (the
-  app's own phrase about the fan's letter); one footnote of messages and
+  app's phrase for her long letter; the number is its length, none of her
+  words); one footnote of messages and
   photos; no photo and none of her words. Its geometry lives in
   `poster/styles/styleGeometry.ts` only.
 - **Twelve months.** Every month without a photo, whatever the reason (none

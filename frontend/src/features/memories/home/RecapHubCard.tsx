@@ -34,9 +34,11 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
 };
 
 /**
- * The hub's year-recap card (R1/R9), in the grid out of the season (in the season the home's
- * `RecapHero` replaces it). The card draws the year it opens as its ink figure, read as
- * "{year}年の、ここまで" while that year is still running. While the
+ * The hub's year-recap card (R1/R9), in the grid. In the season the home's `RecapHero` replaces
+ * it for the season's own year, so the card opens a finished year (out of the season, or an older
+ * shelf year in it) and draws that year as its ink figure. A still-running year never reaches the
+ * card today (it is open only in December, the season, as the season's year); the card would read
+ * it as "{year}年の、ここまで", kept so a partial year is never mislabelled. While the
  * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal; if the shelf fails
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
  * saying when it opens.

@@ -47,7 +47,7 @@ export interface MapPin {
     date: string;
     /**
      * The app's phrases for the day, never her line. A letter pin keeps its count (`pinLabelCopy`'s
-     * `chars`): it is the app's own phrase about the fan's letter, not a number of hers.
+     * `chars`): the app's phrase for her long letter; the number is its length, none of her words.
      */
     labels: CopyLine[];
 }

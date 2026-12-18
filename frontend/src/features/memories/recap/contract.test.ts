@@ -270,7 +270,7 @@ const typed = recaps.map(([name, p]) => [name, p as RecapPayload] as const);
 const slidesOf = <K extends RecapSlideKey>(key: K) =>
     typed.flatMap(([, r]) => r.slides.filter((s): s is Extract<RecapPayload['slides'][number], { key: K }> => s.key === key));
 
-describe('backend recap payloads (v7) match the frontend types', () => {
+describe('backend recap payloads (v8) match the frontend types', () => {
     it.each(recaps)('member recap %s', (name, value) => {
         expect(validate(payload, value, name)).toEqual([]);
     });

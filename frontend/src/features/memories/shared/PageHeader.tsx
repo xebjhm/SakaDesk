@@ -32,7 +32,10 @@ interface PageHeaderProps {
      * its ink; Back is then a night control (the translucent control fill, the night ink).
      */
     tone?: 'paper' | 'night';
-    /** A line under the title row (the home's same-time line and gathering line, the calendar's quiet line). */
+    /**
+     * Lines under the title row: only the home uses it (its same-time line and gathering line); the
+     * calendar's quiet line sits in its month row, not here.
+     */
     children?: React.ReactNode;
 }
 
