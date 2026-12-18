@@ -1,4 +1,4 @@
-"""When the face worker is fed (spec §6.5 a–c)."""
+"""When the face worker is fed (spec §6.5 a–b)."""
 
 from __future__ import annotations
 

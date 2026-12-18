@@ -1,4 +1,4 @@
-"""When the face worker is fed (spec §6.5 a–c).
+"""When the face worker is fed (spec §6.5 a–b).
 
 - :func:`feed_service`: the photo and video pools of every member of one
   service whose tier for the year is ``full`` or ``standard``. Oshi members

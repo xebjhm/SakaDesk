@@ -3,7 +3,9 @@
 A cached recap is rebuilt when ``RULES_VERSION`` changes (it is folded into
 the cache hash). This test pins the version together with a SHA-256 digest
 of the rule modules' sources, so a change to any of them fails here until
-the version is bumped and the new pair is pinned.
+the version is bumped and the new pair is pinned. The version is bumped
+when the rules change; within one unpushed fix round the digest may be
+re-pinned again at the round's version.
 """
 
 import hashlib
