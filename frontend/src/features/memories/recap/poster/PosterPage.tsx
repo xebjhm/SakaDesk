@@ -413,14 +413,14 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     async function save() {
         // Save clears only its own lines: a standing choice failure stays until a press or Reset.
         setError((e) => (isChoiceError(e) ? e : null));
+        // The variant saved, as booleans (never the nickname itself).
+        const variant = { style, soft: soft && controls.soft, nickname_shown: !nicknameFallback && showNick };
         const node = exportRef.current;
         if (!node) {
-            log('save_failed', { reason: 'render_failed', error_code: 'no_node' });
+            log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
             setError('render');
             return;
         }
-        // The variant saved, as booleans (never the nickname itself).
-        const variant = { style, soft: soft && controls.soft, nickname_shown: !nicknameFallback && showNick };
         // Never a poster without her photo when the style draws one: none drawn (no file) is refused
         // like an unreadable one, with the line that says so (trying again cannot help; another photo can).
         if (drawsPhoto(style) && !node.querySelector('img')) {
