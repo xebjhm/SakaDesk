@@ -125,7 +125,7 @@ describe('memories core strings', () => {
 
     it('uses the hub reference copy (countdown lines carry one number each)', () => {
         const expected: Record<string, string> = {
-            title: '思い出', yearsAgo: '{{count}}年前の今日', thisWeek: '{{count}}年前の、この週', firstMessage: 'はじめのころの一通',
+            title: '思い出', yearsAgo: '{{count}} 年前の今日', thisWeek: '{{count}} 年前の、この週', firstMessage: 'はじめのころの一通',
             open: 'ひらく', album: 'アルバム', memoir: 'メンバーの思い出', favorites: 'お気に入り',
             countAlbum: '{{count, number}} 枚', countMembers: '{{count, number}} 人', countFavorites: '{{count, number}} 件',
             birthdayIn: '{{name}}のお誕生日まで、あと {{count, number}} 日', birthdayToday: '今日は{{name}}のお誕生日',
@@ -314,17 +314,26 @@ describe('Memories anniversary wording per locale', () => {
             'memories.cards.annivYearsCondition': 'On your {{years, number}}-year anniversary together',
         },
         'zh-TW': {
-            'memories.home.anniversaryToday': '今天是會員 {{years}} 週年紀念日',
+            'memories.home.anniversaryToday': '今天是訂閱 {{years}} 週年紀念日',
+            'memories.home.anniversaryIn': '距離和{{name}}的訂閱紀念日，還有 {{count, number}} 天',
+            'memories.home.yearsAgo': '{{count}} 年前的今天',
+            'memories.home.thisWeek': '{{count}} 年前的這一週',
             'memories.cards.annivYears': '{{years, number}} 週年紀念日',
             'memories.cards.annivYearsCondition': '一起走過 {{years, number}} 週年',
         },
         'zh-CN': {
-            'memories.home.anniversaryToday': '今天是会员 {{years}} 周年纪念日',
+            'memories.home.anniversaryToday': '今天是订阅 {{years}} 周年纪念日',
+            'memories.home.anniversaryIn': '距离和{{name}}的订阅纪念日，还有 {{count, number}} 天',
+            'memories.home.yearsAgo': '{{count}} 年前的今天',
+            'memories.home.thisWeek': '{{count}} 年前的这一周',
             'memories.cards.annivYears': '{{years, number}} 周年纪念日',
             'memories.cards.annivYearsCondition': '一起走过 {{years, number}} 周年',
         },
         yue: {
-            'memories.home.anniversaryToday': '今日係會員 {{years}} 週年紀念日',
+            'memories.home.anniversaryToday': '今日係訂閱 {{years}} 週年紀念日',
+            'memories.home.anniversaryIn': '距離同{{name}}嘅訂閱紀念日，仲有 {{count, number}} 日',
+            'memories.home.yearsAgo': '{{count}} 年前嘅今日',
+            'memories.home.thisWeek': '{{count}} 年前嘅呢個星期',
             'memories.cards.annivYears': '{{years, number}} 週年紀念日',
             'memories.cards.annivYearsCondition': '一齊行過 {{years, number}} 週年',
         },

@@ -51,8 +51,21 @@ describe('personalCopy (zh-TW)', () => {
         expect(plain(two.entries[0].line)).toBe('空野 ひかり、海辺 しずく 的聲音，累計滿一小時');
         expect(two.entries[0].line.filter((p) => p.name).map((p) => p.text)).toEqual(['空野 ひかり', '海辺 しずく']);
         const three = personalCopy(year([entry({ kind: 'anniv', key: 'anniv.years', n: 1, members: [HIKARI, SHIZUKU, MINORI] })]), i18n.t, 'hinatazaka46');
-        expect(plain(three.entries[0].line)).toBe('和 3 個人 的 1 週年');
+        // The space beside a name keeps a Japanese name apart; after "3 個人" it is a stray gap.
+        expect(plain(three.entries[0].line)).toBe('和 3 個人的 1 週年');
         expect(three.entries[0].line.some((p) => p.name)).toBe(false);
+    });
+
+    it('sets no stray space after the people count in yue, and keeps the English word space', async () => {
+        const many = (key: string, kind: 'anniv' | 'count') => year([entry({ kind, key, n: 2, members: [HIKARI, SHIZUKU, MINORI] })]);
+        await i18n.changeLanguage('yue');
+        expect(plain(personalCopy(many('anniv.years', 'anniv'), i18n.t, 'hinatazaka46').entries[0].line)).toBe('同 3 個人嘅 2 週年');
+        expect(plain(personalCopy(many('count.messages', 'count'), i18n.t, 'hinatazaka46').entries[0].line)).toBe('3 個人嘅第 2 則訊息');
+        await i18n.changeLanguage('zh-CN');
+        expect(plain(personalCopy(many('count.messages', 'count'), i18n.t, 'hinatazaka46').entries[0].line)).toBe('3 个人的第 2 条消息');
+        await i18n.changeLanguage('en');
+        expect(plain(personalCopy(many('count.messages', 'count'), i18n.t, 'hinatazaka46').entries[0].line)).toBe('Message 2 from 3 people');
+        expect(plain(personalCopy(many('count.nicknames', 'count'), i18n.t, 'hinatazaka46').entries[0].line)).toMatch(/^3 people /);
     });
 
     it('writes counted from under a merged anniversary', () => {
@@ -96,6 +109,13 @@ describe('personalCopy (zh-TW)', () => {
 
 describe('personalCopy (en)', () => {
     beforeEach(async () => { await i18n.changeLanguage('en'); });
+
+    it('speaks in the first person: the fan is "me", never "you"', () => {
+        const copy = personalCopy(year([entry({ kind: 'count', key: 'count.nicknames', n: 100, members: [HIKARI] })]), i18n.t, 'hinatazaka46');
+        expect(plain(copy.entries[0].line)).toBe('空野 ひかり called me by name 100 times');
+        const strings = (node: unknown): string[] => (typeof node === 'string' ? [node] : Object.values(node as object).flatMap(strings));
+        for (const text of strings(i18n.getResourceBundle('en', 'translation').recap.personal)) expect(text).not.toMatch(/\byou(r|rs)?\b/i);
+    });
 
     it('uses short month names and plurals, and the group\'s title', () => {
         const copy = personalCopy(year([
