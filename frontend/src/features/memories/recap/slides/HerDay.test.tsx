@@ -117,6 +117,11 @@ describe('HerDay', () => {
         expect(bars().find((b) => b.dataset.hour === '14')).toHaveClass('bg-recap-on-dark-mid');
     });
 
+    it('marks every bar for the High Contrast rules, which fill the marked ones with the highlight', () => {
+        day('shift_resubscribed');
+        for (const b of bars()) expect(b).toHaveAttribute('data-day-bar');
+    });
+
     it('reads the chart as one picture, its bars and ticks not announced one by one', () => {
         day('shift_resubscribed');
         const chart = screen.getByRole('img');

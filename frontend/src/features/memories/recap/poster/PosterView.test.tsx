@@ -42,6 +42,8 @@ describe('PosterView', () => {
         for (const layout of ['full', 'paper'] as const) {
             const { unmount } = render(<PosterView {...props('face-left', layout)} />);
             expect(screen.getByTestId('poster-view').className).toContain('[forced-color-adjust:none]');
+            // Marked, so the High Contrast hairline of the print shadow stays off her photo.
+            expect(screen.getByTestId('poster-view')).toHaveAttribute('data-recap-poster');
             unmount();
         }
     });

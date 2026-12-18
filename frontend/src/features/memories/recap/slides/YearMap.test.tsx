@@ -103,6 +103,26 @@ describe('YearMap', () => {
         expect(within(cell('2026-01-04')).queryByTestId('map-outside-dot')).toBeNull();
     });
 
+    it('marks its days, legend samples, faint dots and card numbers for the High Contrast rules', () => {
+        map('shift_resubscribed');
+        for (const day of screen.getAllByTestId('map-day')) expect(day).toHaveAttribute('data-year-map-day');
+        for (const dot of screen.getAllByTestId('map-outside-dot')) expect(dot).toHaveAttribute('data-year-map-dot');
+        for (const n of screen.getAllByTestId('map-pin-number')) expect(n).toHaveAttribute('data-year-map-pin-number');
+        // A legend sample carries the state of the cells it stands for, so it is drawn the same way.
+        const sample = (item: string) => screen.getAllByTestId('map-legend-item').find((el) => el.dataset.item === item)!;
+        expect(sample('off').querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'off');
+        expect(sample('outside').querySelector('[data-year-map-dot]')).toBeInTheDocument();
+        expect(sample('star').querySelector('[data-year-map-day]')).toBeNull();
+    });
+
+    it('marks the legend samples of a quiet day and a day still to come the same way', () => {
+        map('final_open');
+        const sample = (item: string) => screen.queryAllByTestId('map-legend-item').find((el) => el.dataset.item === item);
+        expect(sample('future')?.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'future');
+        const none = sample('none');
+        if (none) expect(none.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'none');
+    });
+
     it('draws the days still to come of a running period dotted', () => {
         map('final_open'); // not ended, end 12-20
         expect(cell('2026-12-21')).toHaveAttribute('data-state', 'future');

@@ -196,6 +196,9 @@ describe('Months', () => {
             expect(thumbs().map((t) => t.dataset.state)).toEqual(['past', 'past', 'current', ...Array(9).fill('future')]);
             const frame = (i: number) => within(thumbs()[i]).getByTestId('months-thumb-frame');
             expect(frame(2)).toHaveClass('-translate-y-2', 'ring-2', 'ring-accent');
+            // Every frame is marked, so High Contrast redraws the current one's ring (its state is on the item).
+            for (let i = 0; i < thumbs().length; i += 1) expect(frame(i)).toHaveAttribute('data-months-frame');
+            expect(frame(2).parentElement).toBe(thumbs()[2]);
             expect(thumbs()[3]).toHaveClass('opacity-40');
             expect(thumbs()[0]).toHaveClass('opacity-100');
             expect(frame(0)).not.toHaveClass('-translate-y-2');

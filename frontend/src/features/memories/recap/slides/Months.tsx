@@ -190,6 +190,7 @@ export const Months: React.FC<SlideProps<MonthsData>> = ({ data, recap, nickname
                                     >
                                         <div
                                             data-testid="months-thumb-frame"
+                                            data-months-frame=""
                                             className={cn(
                                                 'relative aspect-[1/1.18] w-full rounded-xs shadow-recap-print transition-transform duration-glide ease-standard motion-reduce:transition-none',
                                                 state === 'current' && '-translate-y-2 ring-2 ring-accent',

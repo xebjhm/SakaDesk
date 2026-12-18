@@ -356,6 +356,16 @@ describe('Voice: answering the call', () => {
         expect((screen.getByTestId('voice-progress').firstElementChild as HTMLElement).style.width).toBe('20%');
     });
 
+    it('marks the quiet bar and the call buttons for the High Contrast rules', async () => {
+        await answered();
+        const bar = screen.getByTestId('voice-progress');
+        expect(bar).toHaveAttribute('data-voice-progress');
+        // The played part is the bar's only child (the rule colours `[data-voice-progress] > *`).
+        expect(bar.childElementCount).toBe(1);
+        expect(screen.getByTestId('voice-answer')).toHaveAttribute('data-call-button');
+        expect(screen.getByTestId('voice-decline')).toHaveAttribute('data-call-button');
+    });
+
     it('the end of the audio calls onMediaEnd once, releases the voice and shows the call ended', async () => {
         const { onMediaEnd, audio: a } = await answered();
         act(() => a.fire('ended'));

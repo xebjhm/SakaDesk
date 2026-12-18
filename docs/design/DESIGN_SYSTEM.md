@@ -1498,7 +1498,9 @@ hands focus back to the top-most dialog itself (breadcrumb `call_layer`, `phase`
 Windows High Contrast replaces colours with system colours and drops shadows and gradients. One
 `@media (forced-colors: active)` block in `frontend/src/index.css` redraws what would vanish:
 surface edges (`shadow-sheet`/`card`/`pill`, `accent-glow` (primary and accent buttons), dialogs except the full-screen dark viewer, menus,
-list boxes, and the ghost `Button`, marked `data-ghost-button`, which has no edge at all) get an
+list boxes, the ghost `Button`, marked `data-ghost-button`, which has no edge at all, and the
+controls whose fill was their only edge: the tonal `Button` (`data-tonal-button`) and the voice
+slide's round call buttons (`data-call-button`)) get an
 inset 1 px `CanvasText` outline (not `IconButton`: its ghost form is an icon the theme draws, and a
 box round every toolbar icon would add one the normal theme lacks); the `Switch` gets an inset 1 px `ButtonText`
 outline (not a border: a border would shrink the padding box and move the thumb), a `ButtonText`
@@ -1513,8 +1515,26 @@ inside, focused is outside, and a selected item that has focus gets a 4 px doubl
 the edge. Users who ask for more contrast also get a darker scrollbar thumb
 (`prefers-contrast: more`).
 
+**Rule of thumb: a mark that carries data or state must survive forced colours** (give it an edge
+or a system-colour fill, keyed on a `data-…` attribute, never a class that changes the normal
+look); decoration may go. A system colour the page sets is kept; a fill behind text is not a safe
+choice, as the UA draws a `Canvas` backplate behind every text run (ring the mark instead).
+
 - Recap progress bar: `[data-recap-progress]` segments get system backgrounds: `GrayText` track,
   `CanvasText` done, `Highlight` current.
+- Recap print surfaces (`shadow-recap-print`: paper cards, photos, the marked hour bar) get the
+  1 px `CanvasText` hairline on their edge (offset 0), except inside the year poster
+  (`[data-recap-poster]`), which is never restyled.
+- Her day: the marked hours (`[data-day-bar][data-marked="true"]`) are filled `Highlight`.
+- Year map (`[data-year-map-day]`, on the cells and the legend samples): heat levels 1-2 `GrayText`,
+  3-4 (and an unlevelled message day) `CanvasText`, a quiet day keeps its ring, a day not subscribed
+  a 2 px dashed `GrayText` ring, the faint dot (`[data-year-map-dot]`) `GrayText`; pinned days and
+  the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
+- Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Months strip: the current month's frame (`[data-state="current"] > [data-months-frame]`) keeps
+  its ring as a 2 px `Highlight` outline.
+- Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never
+  paints over them.
 
 ### Adding or changing a token
 

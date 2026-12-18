@@ -132,6 +132,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                             <span
                                                 key={day.date}
                                                 data-testid="map-day"
+                                                data-year-map-day=""
                                                 data-date={day.date}
                                                 data-state={day.state}
                                                 data-level={day.level ?? undefined}
@@ -151,6 +152,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                                 {day.state === 'outside' && (
                                                     <span
                                                         data-testid="map-outside-dot"
+                                                        data-year-map-dot=""
                                                         className={cn(OUTSIDE_DOT, big ? 'h-[5px] w-[5px]' : 'h-1 w-1')}
                                                     />
                                                 )}
@@ -177,10 +179,10 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                             <Star aria-hidden="true" strokeWidth={1.75} className="h-3 w-3 fill-current text-semantic-star" />
                                         ) : item === 'outside' ? (
                                             <span aria-hidden="true" className="flex h-[11px] w-[11px] items-center justify-center">
-                                                <span className={cn(OUTSIDE_DOT, 'h-1 w-1')} />
+                                                <span data-year-map-dot="" className={cn(OUTSIDE_DOT, 'h-1 w-1')} />
                                             </span>
                                         ) : (
-                                            <span aria-hidden="true" className={cn('h-[11px] w-[11px] rounded-full', sample)} />
+                                            <span aria-hidden="true" data-year-map-day="" data-state={item} className={cn('h-[11px] w-[11px] rounded-full', sample)} />
                                         )}
                                         {t(key)}
                                     </span>
@@ -206,6 +208,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                     <p className="flex items-center gap-2 font-sans text-stage-12 text-muted">
                                         <span
                                             data-testid="map-pin-number"
+                                            data-year-map-pin-number=""
                                             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-recap-ink font-bold text-inverse"
                                         >
                                             {pin.number}
