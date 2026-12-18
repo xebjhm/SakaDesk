@@ -152,6 +152,24 @@ describe('PosterPicker', () => {
         expect(asked.sentences[3].searchParams.get('q')).toBe('ゆきへ');
     });
 
+    it('a filter at the 40-character limit stays within it after the placeholder replaces a short nickname', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        const asked = serve(() => HttpResponse.json(page(PHOTOS)), () => HttpResponse.json(page(SENTENCES)));
+        renderPicker({ filterNickname: 'ゆ' });
+        await user.click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        // 40 characters, the invented one-character nickname twice: 44 once each becomes %%%.
+        const typed = `ゆ${'あ'.repeat(38)}ゆ`;
+        expect(typed).toHaveLength(40);
+        fireEvent.change(within(panel()).getByRole('searchbox'), { target: { value: typed } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(2));
+        const sent = asked.sentences[1].searchParams.get('q')!;
+        expect(sent).toHaveLength(40);
+        expect(sent).toBe(`%%%${'あ'.repeat(37)}`);
+    });
+
     it('filters sentences 250 ms after the last key, from the top, and says when nothing matches', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
