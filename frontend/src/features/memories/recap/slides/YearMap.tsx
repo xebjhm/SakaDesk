@@ -194,39 +194,46 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                             className={cn('grid gap-3.5', widePins ? 'w-full' : 'w-0 min-w-full', cardsMotion.className)}
                             style={{ ...cardsMotion.style, gridTemplateColumns: `repeat(${Math.max(pins.length, MIN_PIN_COLUMNS)}, minmax(0, 1fr))` }}
                         >
-                            {pins.map((pin) => (
-                                <li
-                                    key={pin.date}
-                                    data-testid="map-pin"
-                                    className="rounded-md border border-memories-paper bg-memories-paper px-4 py-3"
-                                >
-                                    <p className="flex items-center gap-2 font-sans text-stage-12 text-muted">
-                                        <span
-                                            data-testid="map-pin-number"
-                                            data-year-map-pin-number=""
-                                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-recap-ink font-bold text-inverse"
-                                        >
-                                            {pin.number}
-                                        </span>
-                                        <span data-testid="map-pin-date">{monthDay(pin.date, t)}</span>
-                                    </p>
-                                    <p data-testid="map-pin-label" className="mt-1.5 font-display text-stage-15 font-semibold text-primary">
-                                        {pin.labels.map((label) => t(label.key, label.params)).join(joiner)}
-                                    </p>
-                                    {pin.quote !== null ? (
-                                        <HerText
-                                            as="p"
-                                            text={pin.quote}
-                                            nickname={nickname}
-                                            className="phrase-break mt-1 line-clamp-3 text-pretty text-stage-14 leading-relaxed text-secondary [&_.underline]:whitespace-nowrap"
-                                        />
-                                    ) : pin.quiet ? (
-                                        <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-pretty font-display text-stage-14 leading-relaxed text-secondary">
-                                            {t('recap.yearMap.pin.quietNote')}
+                            {pins.map((pin) => {
+                                // A count or a time is a detail of its label: it sits on the date line, in label order.
+                                const details = pin.labels.flatMap(({ detail }) => (detail === undefined ? [] : [typeof detail === 'string' ? detail : t(detail.key, detail.params)]));
+                                return (
+                                    <li
+                                        key={pin.date}
+                                        data-testid="map-pin"
+                                        className="rounded-md border border-memories-paper bg-memories-paper px-4 py-3"
+                                    >
+                                        <p className="flex items-center gap-2 font-sans text-stage-12 text-muted">
+                                            <span
+                                                data-testid="map-pin-number"
+                                                data-year-map-pin-number=""
+                                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-recap-ink font-bold text-inverse"
+                                            >
+                                                {pin.number}
+                                            </span>
+                                            <span data-testid="map-pin-date" className="whitespace-nowrap">{monthDay(pin.date, t)}</span>
+                                            {details.length > 0 && (
+                                                <span data-testid="map-pin-detail" className="whitespace-nowrap">{joiner}{details.join(joiner)}</span>
+                                            )}
                                         </p>
-                                    ) : null}
-                                </li>
-                            ))}
+                                        <p data-testid="map-pin-label" className="mt-1.5 font-display text-stage-15 font-semibold text-primary">
+                                            {pin.labels.map((label) => t(label.key, label.params)).join(joiner)}
+                                        </p>
+                                        {pin.quote !== null ? (
+                                            <HerText
+                                                as="p"
+                                                text={pin.quote}
+                                                nickname={nickname}
+                                                className="phrase-break mt-1 line-clamp-3 text-pretty text-stage-14 leading-relaxed text-secondary [&_.underline]:whitespace-nowrap"
+                                            />
+                                        ) : pin.quiet ? (
+                                            <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-pretty font-display text-stage-14 leading-relaxed text-secondary">
+                                                {t('recap.yearMap.pin.quietNote')}
+                                            </p>
+                                        ) : null}
+                                    </li>
+                                );
+                            })}
                         </ol>
                     )}
                 </div>

@@ -304,10 +304,10 @@ describe('year_map copy', () => {
     });
 
     it.each([
-        [{ date: '2026-05-05', kind: 'top_day', quote: null, n: 12 }, { key: 'recap.yearMap.pin.topDay', params: { count: 12 } }],
+        [{ date: '2026-05-05', kind: 'top_day', quote: null, n: 12 }, { key: 'recap.yearMap.pin.topDay', detail: { key: 'recap.yearMap.pin.topDayCount', params: { count: 12 } } }],
         [{ date: '2026-04-15', kind: 'birthday', quote: null }, { key: 'recap.yearMap.pin.birthday' }],
         [{ date: '2026-09-15', kind: 'letter', quote: null, chars: 1640 }, { key: 'recap.yearMap.pin.letter', params: { count: 1640 } }],
-        [{ date: '2026-09-03', kind: 'latest', quote: null, time: '03:15' }, { key: 'recap.yearMap.pin.latest', params: { time: '3:15' } }],
+        [{ date: '2026-09-03', kind: 'latest', quote: null, time: '03:15' }, { key: 'recap.yearMap.pin.latest', detail: '3:15' }],
         [{ date: '2026-07-28', kind: 'quiet', quote: null }, { key: 'recap.yearMap.pin.quiet' }],
         [{ date: '2026-10-17', kind: 'thousandth', quote: null }, { key: 'recap.yearMap.pin.thousandth', params: { n: 1000 } }],
         [{ date: '2026-01-01', kind: 'first', quote: null }, { key: 'recap.yearMap.pin.first' }],
@@ -328,7 +328,7 @@ describe('year_map copy', () => {
             {
                 date: '2026-05-05', number: 2, quote: 'おめでとう%%%🎂', quiet: false,
                 labels: [
-                    { key: 'recap.yearMap.pin.topDay', params: { count: 3 } },
+                    { key: 'recap.yearMap.pin.topDay', detail: { key: 'recap.yearMap.pin.topDayCount', params: { count: 3 } } },
                     { key: 'recap.yearMap.pin.birthday' },
                     { key: 'recap.yearMap.pin.thousandth', params: { n: 1000 } },
                 ],

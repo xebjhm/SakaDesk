@@ -290,13 +290,22 @@ export function yearMapMonth(month: number, year: number, t: TFunction): string 
 /** The message the `thousandth` pin marks. */
 const THOUSANDTH = 1000;
 
+/**
+ * One phrase of a card's label. A number is a detail, not the headline: the busiest day's count
+ * and the latest message's time ride along as `detail`, which the card draws on its date line
+ * (a copy line to translate, or the already-formatted clock time, drawn as is).
+ */
+export interface PinLabel extends CopyLine {
+    detail?: CopyLine | string;
+}
+
 /** What a pin marks, as the card's label. */
-export function pinLabelCopy(pin: YearMapPin): CopyLine {
+export function pinLabelCopy(pin: YearMapPin): PinLabel {
     switch (pin.kind) {
-        case 'top_day': return { key: 'recap.yearMap.pin.topDay', params: { count: pin.n } };
+        case 'top_day': return { key: 'recap.yearMap.pin.topDay', detail: { key: 'recap.yearMap.pin.topDayCount', params: { count: pin.n } } };
         case 'birthday': return { key: 'recap.yearMap.pin.birthday' };
         case 'letter': return { key: 'recap.yearMap.pin.letter', params: { count: pin.chars } };
-        case 'latest': return { key: 'recap.yearMap.pin.latest', params: { time: clockOfTime(pin.time) } };
+        case 'latest': return { key: 'recap.yearMap.pin.latest', detail: clockOfTime(pin.time) };
         case 'quiet': return { key: 'recap.yearMap.pin.quiet' };
         case 'thousandth': return { key: 'recap.yearMap.pin.thousandth', params: { n: THOUSANDTH } };
         case 'first': return { key: 'recap.yearMap.pin.first' };
@@ -308,7 +317,7 @@ export interface PinCard {
     date: string;
     /** 1-based; the same number is drawn in the day's cell. */
     number: number;
-    labels: CopyLine[];
+    labels: PinLabel[];
     /** Her line of that day: the first quote served among the date's pins, placeholder kept. */
     quote: string | null;
     /** A collective quiet day: the card says why instead of quoting her. */

@@ -27,7 +27,7 @@ const HER_DAY_KEYS: readonly string[] = [
 ].map((k) => `recap.herDay.${k}`);
 const YEAR_MAP_KEYS: readonly string[] = [
     'eyebrow', 'title', 'foot', 'footSubscribed', 'month', 'legend', 'legendNone', 'legendOff', 'legendStar', 'legendFuture', 'legendOutside',
-    ...['topDay', 'birthday', 'letter', 'latest', 'quiet', 'quietNote', 'thousandth', 'first', 'join'].map((k) => `pin.${k}`),
+    ...['topDay', 'topDayCount', 'birthday', 'letter', 'latest', 'quiet', 'quietNote', 'thousandth', 'first', 'join'].map((k) => `pin.${k}`),
 ].map((k) => `recap.yearMap.${k}`);
 /** The months slide's narration (Ref §B.4). */
 const MONTHS_KEYS: readonly string[] = [
@@ -90,7 +90,7 @@ const COUNTED_KEYS: readonly string[] = [
 ];
 const DAY_MAP_COUNTED_KEYS: readonly string[] = [
     'recap.herDay.greetMorningOnly', 'recap.herDay.greetNightOnly', 'recap.herDay.mataAshita', 'recap.herDay.phraseCount',
-    'recap.yearMap.foot', 'recap.yearMap.footSubscribed', 'recap.yearMap.pin.topDay', 'recap.yearMap.pin.letter',
+    'recap.yearMap.foot', 'recap.yearMap.footSubscribed', 'recap.yearMap.pin.topDayCount', 'recap.yearMap.pin.letter',
 ];
 
 /** Every recap string (recap 2.0 tasks append theirs). */
