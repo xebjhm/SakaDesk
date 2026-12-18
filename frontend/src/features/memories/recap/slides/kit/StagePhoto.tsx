@@ -53,6 +53,7 @@ export const StagePhoto: React.FC<StagePhotoProps> = ({ photo, boxW, boxH, fx, f
             data-testid="stage-photo"
             src={photo.media_url}
             alt=""
+            decoding="async"
             draggable={false}
             onError={() => onError(photo.media_url)}
             className={cn('h-full w-full object-cover', className)}

@@ -982,3 +982,69 @@ describe('RecapPlayer: slides and logs', () => {
         expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'open', count: 0 })]);
     });
 });
+
+describe('RecapPlayer: robustness', () => {
+    /** A slide that throws while rendering; its message stands in for text that must never be logged. */
+    const Broken = (): never => { throw new Error('a line of hers'); };
+    const broken = (key: RecapSlideKey): SlideRegistry => ({ ...FAKE, [key]: { component: Broken } });
+
+    it('skips a slide that throws, logs it by key and index, and plays on', () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            render(player({ recap: noGate(), registry: broken('her_day') }));
+            expect(current()).toBe('first_words');
+            right();
+            expect(current()).toBe('year_map');
+            const logs = playLogs();
+            expect(logs).toContainEqual(['recap_play', { phase: 'slide_error', index: 1, key: 'her_day', member_id: expect.any(String) }]);
+            expect(logs).toContainEqual(['recap_play', { phase: 'step', index: 2, key: 'year_map', reason: 'error', member_id: expect.any(String) }]);
+            expect(JSON.stringify(logs)).not.toContain('a line of hers');
+        } finally {
+            errors.mockRestore();
+        }
+    });
+
+    it('ends the story when the last slide throws', () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const onEnd = vi.fn();
+            render(player({ recap: noGate(), registry: broken('year_map'), onEnd }));
+            right();
+            right();
+            expect(onEnd).toHaveBeenCalledTimes(1);
+            expect(playLogs()).toContainEqual(['recap_play', expect.objectContaining({ phase: 'slide_error', index: 2, key: 'year_map' })]);
+        } finally {
+            errors.mockRestore();
+        }
+    });
+
+    it('announces from one live region that outlives the slides', () => {
+        render(player({ recap: noGate() }));
+        const live = screen.getByTestId('recap-live');
+        expect(live).toHaveAttribute('aria-live', 'polite');
+        expect(live).toContainElement(screen.getByTestId('slide-first_words'));
+        expect(screen.getByTestId('slide-first_words')).not.toHaveAttribute('aria-live');
+        right();
+        expect(screen.getByTestId('recap-live')).toBe(live);
+        expect(live).toContainElement(screen.getByTestId('slide-her_day'));
+    });
+
+    it('takes focus back when the control that held it leaves with its slide', () => {
+        render(player());
+        const start = screen.getByRole('button', { name: 'start' });
+        start.focus();
+        expect(document.activeElement).toBe(start);
+        fireEvent.click(start);
+        expect(current()).toBe('first_words');
+        expect(document.activeElement).toBe(screen.getByTestId('recap-root'));
+    });
+
+    it('leaves focus where the fan put it', () => {
+        render(player({ recap: noGate() }));
+        const close = screen.getByRole('button', { name: '閉じる' });
+        close.focus();
+        right();
+        expect(current()).toBe('her_day');
+        expect(document.activeElement).toBe(close);
+    });
+});

@@ -377,6 +377,9 @@ const OpenPicker: React.FC<PosterPickerProps> = ({
                             onChange={(e) => setFilter(e.target.value)}
                             onCompositionStart={() => setComposing(true)}
                             onCompositionEnd={(e) => { setComposing(false); setFilter(e.currentTarget.value); }}
+                            // An IME dismissed by leaving the field sends no compositionend: without
+                            // this the filter would stay held until the dialog closes.
+                            onBlur={(e) => { if (composing) { setComposing(false); setFilter(e.currentTarget.value); } }}
                         />
                         {sentenceList()}
                     </div>

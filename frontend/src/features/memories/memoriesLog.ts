@@ -279,7 +279,7 @@ export function logRecapLoad(
 
 export const RECAP_PLAY_PHASES = [
     'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
-    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video', 'layout',
+    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video', 'layout', 'slide_error',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
@@ -335,7 +335,9 @@ void LAYOUT_FALLBACKS_COMPLETE;
  * {@link RECAP_COVER_VIDEO_REASONS}; the fan's presses every time, the rest once per visit; never
  * the URL). `layout`: the closing slide placed its text; `reason` the side
  * ({@link RECAP_LAYOUT_REASONS}), `fallback` why the rule did not decide
- * ({@link RECAP_LAYOUT_FALLBACKS}); once per visit. Ids and codes only.
+ * ({@link RECAP_LAYOUT_FALLBACKS}); once per visit. `slide_error` a slide threw while rendering and
+ * was skipped (`index`, `key`; the following `step` has `reason` `error`); never the error's text.
+ * Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,

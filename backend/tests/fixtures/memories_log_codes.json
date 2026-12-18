@@ -287,7 +287,8 @@
     "photo_error",
     "data_fallback",
     "cover_video",
-    "layout"
+    "layout",
+    "slide_error"
   ],
   "recap_play.reason": [
     "media",
