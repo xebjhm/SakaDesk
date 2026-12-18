@@ -203,7 +203,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                         data-testid="map-pin"
                                         className="rounded-md border border-memories-paper bg-memories-paper px-4 py-3"
                                     >
-                                        <p className="flex items-center gap-2 font-sans text-stage-12 text-muted">
+                                        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-stage-12 text-muted">
                                             <span
                                                 data-testid="map-pin-number"
                                                 data-year-map-pin-number=""
@@ -212,9 +212,13 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                                 {pin.number}
                                             </span>
                                             <span data-testid="map-pin-date" className="whitespace-nowrap">{monthDay(pin.date, t)}</span>
-                                            {details.length > 0 && (
-                                                <span data-testid="map-pin-detail" className="whitespace-nowrap">{joiner}{details.join(joiner)}</span>
-                                            )}
+                                            {/* Each detail keeps its decorative joiner beside it, one nowrap unit; the line may wrap between units. */}
+                                            {details.map((detail, i) => (
+                                                <span key={i} className="inline-flex items-center gap-2 whitespace-nowrap">
+                                                    <span data-testid="map-pin-joiner" aria-hidden="true">{joiner.trim()}</span>
+                                                    <span data-testid="map-pin-detail" className="whitespace-nowrap">{detail}</span>
+                                                </span>
+                                            ))}
                                         </p>
                                         <p data-testid="map-pin-label" className="mt-1.5 font-display text-stage-15 font-semibold text-primary">
                                             {pin.labels.map((label) => t(label.key, label.params)).join(joiner)}
@@ -227,7 +231,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                                 className="phrase-break mt-1 line-clamp-3 text-pretty text-stage-14 leading-relaxed text-secondary [&_.underline]:whitespace-nowrap"
                                             />
                                         ) : pin.quiet ? (
-                                            <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-pretty font-display text-stage-14 leading-relaxed text-secondary">
+                                            <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-balance font-display text-stage-14 leading-relaxed text-secondary">
                                                 {t('recap.yearMap.pin.quietNote')}
                                             </p>
                                         ) : null}

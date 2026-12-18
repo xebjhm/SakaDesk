@@ -140,6 +140,12 @@ describe('gallery variants', () => {
         expect(four).toHaveLength(4);
         expect(new Set(four.map((p) => p.date)).size).toBe(4);
         expect(four.every((p) => p.quote !== null)).toBe(true);
+        // The busiest day that is also the latest: five cards, one with two details on its date line.
+        const both = slideOf(recapOf('v-year-map-five-both'), 'year_map').pins;
+        expect(both).toHaveLength(6);
+        expect(new Set(both.map((p) => p.date)).size).toBe(5);
+        expect(both.filter((p) => p.kind === 'top_day' || p.kind === 'latest').map((p) => p.date)).toEqual(['2026-05-05', '2026-05-05']);
+        expect(gridOf('v-year-map-five-both').fallbacks).toEqual([]);
         expect(gridOf('v-year-map-five-quiet').fallbacks).toEqual([]);
         expect(gridOf('v-year-map-four').fallbacks).toEqual([]);
         // Where the map's counts change, the period's counts follow them, so the foot stays true.

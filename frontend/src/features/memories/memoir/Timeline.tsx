@@ -111,7 +111,7 @@ interface MonthViewProps {
     month: string;
     /** The month to fetch (the selection once it has settled). */
     fetchMonth: string;
-    /** Header controls of the host (the 初見と今 pill). */
+    /** Header controls of the host (the あの頃と今 pill). */
     headerSlot?: React.ReactNode;
     /** Show 初見と今 (`FirstMeetPanel`) instead of the month's photos, words and milestones. */
     thenNow?: boolean;
@@ -255,7 +255,7 @@ interface TimelineProps {
  * at her newest month. The rail answers at once; the month is fetched once the selection holds
  * for {@link FETCH_DELAY_MS} (the first one at once), and a newer selection aborts the old fetch.
  * Without any month a gentle `EmptyState` (no number) replaces the tab. The month header carries
- * the 初見と今 pill (pressed while `FirstMeetPanel` replaces the month; `memories_toggle`
+ * the あの頃と今 pill (pressed while `FirstMeetPanel` replaces the month; `memories_toggle`
  * `then_now`); it resets when another month is picked.
  */
 export const Timeline: React.FC<TimelineProps> = ({ service, memberPath, name }) => {

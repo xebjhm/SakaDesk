@@ -1175,7 +1175,7 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   This Day card, `text-small text-secondary` with the JST clock in `text-muted` and her words in
   `text-primary`, truncated to one line; `hover:bg-sunken`, no group colour beyond the focus ring.
 - **初見と今** (`features/memories/thenNow/FirstMeetPanel.tsx`): the memoir timeline's month
-  header holds a 初見と今 `Pill` (pressed while the rows replace the month). Column heads 初見 / 今
+  header holds an あの頃と今 `Pill` (ja; zh-TW 初見與現在) (pressed while the rows replace the month). Column heads あの頃 / 今 (ja)
   (serif, her avatar at the time, a `text-caption text-muted` caption), then one row per kind under
   a `border-subtle` rule: the kind label, her first message and a recent one as
   `bg-memories-paper shadow-memories-polaroid` buttons (below `lg` the two sides stack, each with

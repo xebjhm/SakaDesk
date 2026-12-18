@@ -30,7 +30,7 @@ const CHIP_BUTTON = cn(
  * The memoir header (spec 5, 5.1): her current avatar, her serif name (`lang="ja"`) and up to
  * three chips, each its own small moment with one number: 「購読 N 日」, 「名前を呼んでくれた
  * N 回」 (a button to the names tab) and the voice time ({@link voiceChip}). A chip whose value is
- * null (0 or unknown) is not drawn. After them, when the host routes to it, the 「彼女の24時間」 chip
+ * null (0 or unknown) is not drawn. After them, when the host routes to it, the 「とある一日」 chip
  * button (no number) opens her 24 hours.
  */
 export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, onNames, onDay24 }) => {
