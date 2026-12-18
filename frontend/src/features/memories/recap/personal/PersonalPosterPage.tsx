@@ -1,6 +1,7 @@
 /**
  * The personal year poster page (spec §4.4, decisions §3.1): a heading, the preview, the Show my
- * nickname switch (only when the fan has one), Save and Back to the list. As the member poster
+ * nickname switch (only when the fan has one), Save and Back to the list (the generic Back when
+ * opened from the home's "My year", which it returns to). As the member poster
  * page: the heading takes focus on open, Save holds the page and says why in a live line, a
  * failure is said in an alert, Esc goes back unless something else owns it, and the export copy
  * is drawn off screen at 448 × 560 and saved at 1080 × 1350. No notice line, no soft focus.
@@ -210,7 +211,7 @@ export const PersonalPosterPage: React.FC<PersonalPosterPageProps> = ({ data, se
                             <Button variant="primary" loading={saving} disabledReason={held} onClick={() => { void save(); }}>
                                 {t('recap.poster.save')}
                             </Button>
-                            <Button variant="ghost" onClick={goBack}>{t('recap.poster.backToList')}</Button>
+                            <Button variant="ghost" onClick={goBack}>{t(surface === 'home' ? 'memories.common.back' : 'recap.poster.backToList')}</Button>
                         </div>
                         <p data-testid="personal-save-held" role="status" aria-live="polite" className="text-small text-secondary">{held ?? ''}</p>
                         {error && (

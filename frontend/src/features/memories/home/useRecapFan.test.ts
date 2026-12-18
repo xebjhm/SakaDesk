@@ -1,7 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
 import { memoryMessage } from '../__fixtures__/memories';
 import type { AlbumMonthSummary } from '../types';
-import { pickFanMonths } from './useRecapFan';
+vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+vi.mock('../api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../api')>();
+    return { ...real, fetchAlbumMonths: vi.fn() };
+});
+import { fetchAlbumMonths } from '../api';
+import { pickFanMonths, useRecapFan } from './useRecapFan';
 
 const month = (m: string, type: 'picture' | 'video' = 'picture'): AlbumMonthSummary => ({
     month: m,
@@ -25,5 +32,33 @@ describe('pickFanMonths', () => {
 
     it('is empty without pictures', () => {
         expect(pickFanMonths([month('2026-05', 'video')], 2026)).toEqual([]);
+    });
+});
+
+describe('useRecapFan', () => {
+    const YEAR = ['12', '11', '10', '09', '08', '07', '06', '05', '04', '03', '02', '01'].map((m) => month(`2026-${m}`));
+    beforeEach(() => {
+        vi.mocked(fetchAlbumMonths).mockReset();
+        vi.mocked(fetchAlbumMonths).mockResolvedValue({ months: [...YEAR, month('2025-12')] } as never);
+    });
+
+    it('reads nothing without a year', () => {
+        const { result } = renderHook(() => useRecapFan('hinatazaka46', null));
+        expect(result.current).toEqual([]);
+        expect(fetchAlbumMonths).not.toHaveBeenCalled();
+    });
+
+    it('reads the album\'s all-kinds months once and fans distinct months of the year, the first and the last kept', async () => {
+        const { result } = renderHook(() => useRecapFan('hinatazaka46', 2026));
+        await waitFor(() => expect(result.current).toHaveLength(5));
+        expect(fetchAlbumMonths).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(fetchAlbumMonths).mock.calls[0][1]).toEqual({ kind: 'all' });
+        const picked = result.current.map((m) => m.month);
+        expect(new Set(picked).size).toBe(5);
+        expect(picked[0]).toBe('2026-01');
+        expect(picked[picked.length - 1]).toBe('2026-12');
+        // Deterministic: the same months give the same fan.
+        const again = renderHook(() => useRecapFan('hinatazaka46', 2026));
+        await waitFor(() => expect(again.result.current.map((m) => m.month)).toEqual(picked));
     });
 });

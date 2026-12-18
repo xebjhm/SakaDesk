@@ -15,9 +15,13 @@ export const HUB_CARD_STILL = 'flex h-full w-full flex-col items-start gap-3 rou
 
 type HubSurface = 'cork' | 'night';
 
-/** The tile of a card with its own surface: the favourites cork, the radio night (no hairline on either). */
+/**
+ * The tile of a card with its own surface (no hairline on either): the favourites card is light
+ * cork (the cork drawn as a ground layer at 30 % over the white tile, as in the mock), the radio
+ * card the night.
+ */
 const SURFACE: Record<HubSurface, string> = {
-    cork: 'bg-memories-cork border-transparent',
+    cork: 'border-transparent',
     night: 'bg-memories-night text-memories-night-ink border-transparent',
 };
 
@@ -35,9 +39,10 @@ interface HubCardFaceProps {
 }
 
 /**
- * Every hub entry card's face (the approved mock): the icon and the serif title on one row, the
- * count as a serif `Figure` (its localised phrase read once), then the one-line description.
- * The figure is the accent on paper, ink on the cork and the night ink on the night.
+ * Every hub entry card's face (the approved mock): the icon and the semibold serif title on one
+ * row, the count as a serif `Figure` (its localised phrase read once), then the one-line
+ * description. The figure is ink (the hero's year and the countdown are the home's accent
+ * figures), the night ink on the night.
  */
 export const HubCardFace: React.FC<HubCardFaceProps> = ({ icon: Icon, title, line, desc, surface, quiet }) => {
     const { t } = useTranslation();
@@ -53,7 +58,7 @@ export const HubCardFace: React.FC<HubCardFaceProps> = ({ icon: Icon, title, lin
                     value={line.count}
                     phrase={t(line.key, { count: line.count })}
                     size="sm"
-                    tone={night ? 'night' : surface === 'cork' ? 'ink' : 'accent'}
+                    tone={night ? 'night' : 'ink'}
                 />
             );
     }
@@ -61,7 +66,7 @@ export const HubCardFace: React.FC<HubCardFaceProps> = ({ icon: Icon, title, lin
         <>
             <span className="flex items-center gap-2">
                 <Icon aria-hidden="true" className={cn('h-6 w-6 shrink-0', night ? 'text-memories-night-ink' : 'text-muted')} />
-                <span className={cn('font-display text-title', quiet ? 'text-secondary' : ink)}>{title}</span>
+                <span className={cn('font-display text-heading font-semibold', quiet ? 'text-secondary' : ink)}>{title}</span>
             </span>
             {lineNode}
             {desc !== null && desc !== undefined && <span className={cn('text-small', quietInk)}>{desc}</span>}
@@ -86,6 +91,9 @@ export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }
     return (
         <PaperTile className={cn('relative h-full', card.surface && SURFACE[card.surface])}>
             {card.surface === 'cork' && (
+                <span data-testid="memories-hub-cork-ground" aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-card bg-memories-cork opacity-30" />
+            )}
+            {card.surface === 'cork' && (
                 <span
                     data-testid="memories-hub-cork-washi"
                     aria-hidden="true"
@@ -98,7 +106,7 @@ export const HubEntryCard: React.FC<HubEntryCardProps> = ({ card, line, onOpen }
                     {t('memories.radio.onAir')}
                 </span>
             )}
-            <button type="button" data-testid={`memories-hub-card-${card.id}`} onClick={onOpen} className={HUB_CARD_BUTTON}>
+            <button type="button" data-testid={`memories-hub-card-${card.id}`} onClick={onOpen} className={cn(HUB_CARD_BUTTON, 'relative')}>
                 <HubCardFace
                     icon={card.icon}
                     title={t(card.titleKey)}

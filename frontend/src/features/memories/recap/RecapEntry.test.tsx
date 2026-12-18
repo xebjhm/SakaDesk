@@ -987,22 +987,54 @@ describe('the personal poster opened from the home', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'home' }));
     });
 
-    it('Back from that poster returns to the home', async () => {
+    it('Back from that poster reads the generic Back and returns to the home', async () => {
         server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
         serveTwo();
         const onBack = vi.fn();
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
-        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        await screen.findByTestId('personal-page');
+        expect(screen.queryByRole('button', { name: i18n.t('recap.poster.backToList') })).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
         expect(onBack).toHaveBeenCalledOnce();
     });
 
-    it('not offered: the list shows, and the opening never plays', async () => {
+    it('opened from the list, Back still reads "Back to the list"', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await userEvent.click(await screen.findByTestId('recap-personal-open'));
+        expect(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: i18n.t('memories.common.back') })).toBeNull();
+    });
+
+    it('not offered: the list shows, the opening never plays, and the dropped intent is logged once', async () => {
         serveTwo();
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
         expect(await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') })).toBeInTheDocument();
-        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'empty' })));
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason: 'not_offered' }));
         expect(screen.queryByTestId('personal-page')).toBeNull();
         expect(screen.queryByTestId('opening-star')).toBeNull();
+        expect(vi.mocked(clientLog).mock.calls.filter(([e, f]) => e === 'recap_personal' && (f as { phase?: string }).phase === 'skip')).toHaveLength(1);
+    });
+
+    it.each([
+        ['timeout', { status: 'timeout' }],
+        ['rejected', { status: 'rejected', httpStatus: 503 }],
+        ['failed', { status: 'failed' }],
+        ['skipped', { status: 'skipped' }],
+    ] as const)('a %s personal load drops the home intent with its own reason code', async (reason, res) => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce(res as PollResult<RecapPersonal>);
+        serveTwo();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason }));
+        expect(screen.queryByTestId('personal-page')).toBeNull();
+    });
+
+    it('a visit not from the home logs no skip when the poster is not offered', async () => {
+        serve();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', expect.objectContaining({ target: 'personal', outcome: 'empty' })));
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'skip' }));
     });
 
     it('a personal answer that comes after the page moved on sets nothing and logs nothing', async () => {

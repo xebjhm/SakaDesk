@@ -33,6 +33,8 @@ describe('RecapHero', () => {
     it('without an offer shows the recap’s slope line, no people line and no My year link', () => {
         render(<RecapHero service="hinatazaka46" recap={partial} onOpenRecap={vi.fn()} go={vi.fn()} />);
         expect(screen.getByTestId('memories-recap-hero-line')).toHaveTextContent('走在同一條坡道上的一年');
+        // The mock's 30 px semibold serif: the display size (32 px) is the nearest token.
+        expect(screen.getByTestId('memories-recap-hero-line')).toHaveClass('font-display', 'text-display', 'font-semibold');
         expect(screen.queryByTestId('memories-recap-hero-people')).toBeNull();
         expect(screen.queryByRole('button', { name: /我的年表/ })).toBeNull();
     });

@@ -14,12 +14,21 @@ describe('hub entry cards', () => {
         expect(button.querySelector('[data-figure-numeral]')).toHaveTextContent('8,412');
         expect(button).toHaveTextContent('Leaf through their photos month by month');
         expect(button).toHaveClass('items-start');
+        // As the approved mock: an ink figure (the hero's year and the countdown keep the accent)
+        // and a semibold serif title at the heading size.
+        expect(button.querySelector('[data-figure-numeral]')).toHaveClass('text-primary');
+        expect(button.querySelector('[data-figure-numeral]')).not.toHaveClass('text-accent-strong');
+        expect(screen.getByText('Album')).toHaveClass('font-display', 'text-heading', 'font-semibold');
     });
 
     it('the favourites card is cork with the board’s washi strip; its figure is in ink', () => {
         render(<HubEntryCard card={card('favorites')} line={{ key: 'memories.home.countFavorites', count: 79 }} onOpen={vi.fn()} />);
         const tile = screen.getByTestId('memories-hub-card-favorites').parentElement!;
-        expect(tile).toHaveClass('bg-memories-cork');
+        // Light cork: the cork drawn as a ground layer at 30 % over the tile, never the full cork.
+        expect(tile).not.toHaveClass('bg-memories-cork');
+        const ground = screen.getByTestId('memories-hub-cork-ground');
+        expect(ground).toHaveClass('bg-memories-cork', 'opacity-30');
+        expect(ground).toHaveAttribute('aria-hidden', 'true');
         expect(screen.getByTestId('memories-hub-cork-washi')).toHaveClass('bg-memories-washi');
         expect(tile.querySelector('[data-figure-numeral]')).toHaveClass('text-primary');
     });

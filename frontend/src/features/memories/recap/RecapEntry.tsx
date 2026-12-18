@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-re
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
-import { logRecapLoad, logRecapOpening, outcomeOf } from '../memoriesLog';
+import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf, type RecapPersonalSkipReason } from '../memoriesLog';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -214,7 +214,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
  * failed load is logged and never shown. With `openPersonal` (the home's "My year") the opening is
  * skipped and the poster opens as soon as it is offered (the list's loading state meanwhile); Back
- * from it returns to the home. When it is not offered or fails, the list shows.
+ * from it (the generic Back label) returns to the home. When it is not offered or fails, the list
+ * shows and `recap_personal` `skip` (`surface` `home`, a reason code) records the dropped intent.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
@@ -282,6 +283,12 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
 
     useEffect(() => {
         const controller = new AbortController();
+        // The home's "My year" could not open the poster (the list shows instead): one breadcrumb, codes only.
+        const dropHomeIntent = (reason: RecapPersonalSkipReason) => {
+            if (!personalFromHome.current) return;
+            personalFromHome.current = false;
+            logRecapPersonal('skip', { surface: 'home', reason });
+        };
         setPersonal({ status: 'loading' });
         setPersonalOpen(null);
         void fetchPersonal(service, year, controller.signal).then((res) => {
@@ -291,9 +298,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             if (outcome === null) return;
             if (res.status === 'ok') {
                 logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
+                if (!(res.data.year === year && res.data.offered)) dropHomeIntent('not_offered');
                 setPersonal({ status: 'ok', data: res.data });
             } else {
                 logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
+                if (outcome !== 'ok' && outcome !== 'aborted') dropHomeIntent(outcome);
                 setPersonal({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
             }
         });
@@ -306,17 +315,13 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         [offered, t, service],
     );
 
-    // Opened from the home: the poster as soon as it is offered; an answer that does not offer it
-    // (not offered, failed) leaves the list, and Plan A's `recap_load` `personal` line says why.
+    // Opened from the home: the poster as soon as it is offered. An answer that does not offer it
+    // (not offered, failed) already dropped the intent in the load (`recap_personal` `skip`).
     useEffect(() => {
-        if (!personalFromHome.current) return;
-        if (offered) {
-            personalFromHome.current = false;
-            setPersonalOpen('home');
-        } else if (personal.status !== 'loading') {
-            personalFromHome.current = false;
-        }
-    }, [offered, personal.status]);
+        if (!personalFromHome.current || !offered) return;
+        personalFromHome.current = false;
+        setPersonalOpen('home');
+    }, [offered]);
 
     useEffect(() => {
         if (personalOpen !== null || !personalBack.current) return;

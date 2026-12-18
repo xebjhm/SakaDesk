@@ -30,6 +30,14 @@ describe('memories paper contrast', () => {
         expect(contrastRatio(color.text.primary, groupTokens[id].scale[100])!).toBeGreaterThanOrEqual(4.5);
     });
 
+    it('the light cork card (the cork at 30 % over the white tile, its darkest stop) keeps text-primary and text-secondary at AA', () => {
+        const stops = memories.cork.match(/#[0-9a-f]{6}/gi) ?? [];
+        const darkest = stops[stops.length - 1];
+        const ground = mix(darkest, 0.3, color.surface.card);
+        expect(contrastRatio(color.text.primary, ground)!).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(color.text.secondary, ground)!).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('the night ink on the night ground (its lightest stop, the bottom) is at least 4.5:1', () => {
         // The night gradient's lightest point is its last stop: the lavender at 12% over the brand ink.
         const lightest = mix(aurora.stops[1], 0.12, brandInk[900]);

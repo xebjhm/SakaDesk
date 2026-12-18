@@ -23,6 +23,12 @@ vi.mock('./recap/RecapEntry', async (importOriginal) => {
     return { ...real, RecapEntry: vi.fn(real.RecapEntry) };
 });
 import { RecapEntry } from './recap/RecapEntry';
+// The real hero, wrapped so a test can read the recap state the router computed.
+vi.mock('./home/RecapHero', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./home/RecapHero')>();
+    return { ...real, RecapHero: vi.fn(real.RecapHero) };
+});
+import { RecapHero } from './home/RecapHero';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 let shelf: number[] | null = [2025];
@@ -333,7 +339,7 @@ describe('Memories feature', () => {
             expect(screen.getByTestId('memories-home').textContent).not.toMatch(/\b0\b/);
         });
 
-        it('from Dec 1 opens the current year as "so far"', async () => {
+        it('from Dec 1 the router gives the hero the current year as still running (partial), and Start opens it', async () => {
             at('2026-12-01T00:00:00');
             shelf = [];
             render(<MemoriesFeature service="hinatazaka46" />);
@@ -342,16 +348,18 @@ describe('Memories feature', () => {
             const hero = screen.getByTestId('memories-recap-hero');
             expect(hero.querySelector('[data-figure-numeral]')).toHaveTextContent('2026');
             expect(hero).toHaveTextContent('Year recap · until January 31');
+            expect(vi.mocked(RecapHero).mock.lastCall?.[0].recap).toEqual({ kind: 'open', year: 2026, partial: true });
             await userEvent.click(start);
             await waitFor(() => expect(membersYears).toEqual([2026]));
         });
 
-        it('from Jan 1 shows the year just ended first', async () => {
+        it('from Jan 1 the router gives the hero the year just ended as finished (not partial), and Start opens it', async () => {
             at('2027-01-01T00:00:00');
             shelf = [2025, 2026];
             render(<MemoriesFeature service="hinatazaka46" />);
             const start = await screen.findByRole('button', { name: 'Start the recap' });
             expect(screen.getByTestId('memories-recap-hero').querySelector('[data-figure-numeral]')).toHaveTextContent('2026');
+            expect(vi.mocked(RecapHero).mock.lastCall?.[0].recap).toEqual({ kind: 'open', year: 2026, partial: false });
             await userEvent.click(start);
             await waitFor(() => expect(membersYears).toEqual([2026]));
         });
