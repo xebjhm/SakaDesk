@@ -64,7 +64,9 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const Figure: React.FC<FigureProps> = ({ value, phrase, size, grouping = true, tone = 'accent', mark, rest = 'quiet', className }) => {
     const { i18n } = useTranslation();
     const formatted = new Intl.NumberFormat(i18n.language, { useGrouping: grouping }).format(value);
-    const byNumber = new RegExp(`(?<![\\d.,])${escape(formatted)}(?![\\d.,])`).exec(phrase);
+    // Never inside a longer number: no digit beside it, and no separator that joins it to one
+    // ("1,707", "1.5"); a comma or full stop that ends a clause ("2026, so far", "Day 376.") is fine.
+    const byNumber = new RegExp(`(?<!\\d|\\d[.,])${escape(formatted)}(?!\\d|[.,]\\d)`).exec(phrase);
     const markAt = !byNumber && mark ? phrase.indexOf(mark) : -1;
     const at = byNumber ? byNumber.index : markAt;
     const drawn = byNumber ? formatted : mark ?? '';

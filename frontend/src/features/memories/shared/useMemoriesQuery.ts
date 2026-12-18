@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
 import { settleDelay } from '../../../design/loading';
 import { MemoriesFetchError, MemoriesTimeoutError } from '../api';
-import { logMemoriesLoad, type MemoriesView } from '../memoriesLog';
+import { logMemoriesLoad, type MemoriesLoadSurface, type MemoriesView } from '../memoriesLog';
 
 export type MemoriesQueryStatus = 'loading' | 'ready' | 'error';
 /** Why a load failed: `timeout` (no answer within `MEMORIES_TIMEOUT_MS`) or any other `error`. */
@@ -61,6 +61,8 @@ export interface MemoriesQueryOptions<T> {
      * list (it gates the first band's fetch, so the hold would add to the album's open time).
      */
     settle?: boolean;
+    /** Another page that reads this view (e.g. the home hero's fan reads `album`): logged as `surface`. */
+    surface?: MemoriesLoadSurface;
 }
 
 /** Delay between quiet reloads of `refreshWhile`. */
@@ -127,6 +129,8 @@ export function useMemoriesQuery<T>(
     const keep = options.keepPrevious;
     const scopeRef = useRef<unknown>(keep?.scope);
     scopeRef.current = keep?.scope;
+    const surfaceRef = useRef(options.surface);
+    surfaceRef.current = options.surface;
     const settleRef = useRef(options.settle ?? true);
     settleRef.current = options.settle ?? true;
     const [attempt, setAttempt] = useState(0);
@@ -146,6 +150,8 @@ export function useMemoriesQuery<T>(
         let reloads = 0;
         const run = (quiet: boolean) => {
             const startedAt = performance.now();
+            // The extra log field of every run (none for the view's own page).
+            const from = surfaceRef.current ? { surface: surfaceRef.current } : {};
             // Hold a visible (non-quiet) result so a shown indicator stays `minVisible`.
             const commit = (apply: () => void) => {
                 const delay = quiet || !settleRef.current ? 0 : settleDelay(performance.now() - startedAt);
@@ -156,7 +162,7 @@ export function useMemoriesQuery<T>(
                 (data) => {
                     if (controller.signal.aborted) return;
                     const count = countRef.current ? countRef.current(data) : topLevelCount(data);
-                    logMemoriesLoad(target, 'ok', count === undefined ? {} : { count });
+                    logMemoriesLoad(target, 'ok', { ...(count === undefined ? {} : { count }), ...from });
                     const pending = Boolean(refreshRef.current?.(data));
                     const again = pending && reloads < REFRESH_WHILE_MAX;
                     commit(() => {
@@ -171,8 +177,8 @@ export function useMemoriesQuery<T>(
                 (err: unknown) => {
                     if (controller.signal.aborted) return;
                     const timedOut = err instanceof MemoriesTimeoutError;
-                    if (timedOut) logMemoriesLoad(target, 'timeout');
-                    else logMemoriesLoad(target, 'error', err instanceof MemoriesFetchError ? { error_code: err.httpStatus } : {});
+                    if (timedOut) logMemoriesLoad(target, 'timeout', from);
+                    else logMemoriesLoad(target, 'error', { ...(err instanceof MemoriesFetchError ? { error_code: err.httpStatus } : {}), ...from });
                     // A failed quiet reload keeps the payload on screen (and ends the polling).
                     if (quiet) {
                         setState((prev) => (prev && prev.polling ? { ...prev, polling: false } : prev));

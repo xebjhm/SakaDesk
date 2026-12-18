@@ -59,10 +59,13 @@ describe('memories paper contrast', () => {
         expect(contrastRatio(memories.nightInk, hover)!).toBeGreaterThanOrEqual(4.5);
     });
 
-    it('the night ink on the night ground (its lightest stop, the bottom) is at least 4.5:1', () => {
-        // The night gradient's lightest point is its last stop: the lavender at 12% over the brand ink.
-        const lightest = mix(aurora.stops[1], 0.12, brandInk[900]);
-        expect(contrastRatio(memories.nightInk, lightest)!).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(memories.nightInk, brandInk[900])!).toBeGreaterThanOrEqual(4.5);
+    it('the night ink on every stop of the night ground (read from the token) is at least 4.5:1', () => {
+        // The stops as the token draws them: plain colours, and a `color-mix` (its lightest point,
+        // the bottom), so a changed stop is checked without rebuilding the gradient here.
+        const stops = Array.from(memories.night.matchAll(/(?:color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, (#[0-9a-f]{6})\)|(#[0-9a-f]{6})) \d+%/gi))
+            .map(([, a, p, b, plain]) => plain ?? mix(a, Number(p) / 100, b));
+        expect(stops).toHaveLength(3);
+        expect(stops[2]).toBe(mix(aurora.stops[1], 0.12, brandInk[900]));
+        for (const stop of stops) expect(contrastRatio(memories.nightInk, stop)!).toBeGreaterThanOrEqual(4.5);
     });
 });

@@ -39,6 +39,12 @@ describe('RecapHero', () => {
         expect(screen.queryByRole('button', { name: /我的年表/ })).toBeNull();
     });
 
+    it('a group that does not walk the slope reads the "together" line instead', () => {
+        render(<RecapHero service="yodel" recap={partial} onOpenRecap={vi.fn()} go={vi.fn()} />);
+        expect(screen.getByTestId('memories-recap-hero-line')).toHaveTextContent(/^一起走過的一年$/);
+        expect(screen.getByTestId('memories-recap-hero-line')).not.toHaveTextContent('坡道');
+    });
+
     it('with an offer draws only the title’s last row as the line, the people line and the My year link', async () => {
         const openPersonal = vi.fn();
         vi.mocked(usePersonalOffer).mockReturnValue({

@@ -175,6 +175,10 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     else if (openYear === null) card = { kind: 'closed' };
     else card = { kind: 'open', year: openYear, partial: avail.currentOpen && openYear === avail.year };
 
+    // The season's hero leads only with the season's own year (the year just ended in January, this
+    // year in December): an older shelf year, or a load still running or failed, keeps the quiet card.
+    const seasonLeads = avail.season && card.kind === 'open' && card.year === avail.maxYear;
+
     let page: React.ReactNode;
     if (route.page === 'recap') {
         page = (
@@ -193,7 +197,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             <MemoriesHome
                 service={service}
                 recap={card}
-                recapFirst={avail.season && card.kind !== 'closed'}
+                recapFirst={seasonLeads}
                 onOpenRecap={(year) => go({ page: 'recap', year })}
                 onRetry={() => setAttempt((n) => n + 1)}
                 go={go}

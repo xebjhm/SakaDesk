@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
-    MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
+    MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_LOAD_SURFACES, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
     RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_LOAD_SURFACES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
     RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
     RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_OUTCOMES,
@@ -28,6 +28,7 @@ function emitted(): Record<string, string[]> {
         'memories_page.target': MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'memories_load.target': [...MEMORIES_VIEWS],
         'memories_load.outcome': ['ok', 'error', 'timeout'],
+        'memories_load.surface': [...MEMORIES_LOAD_SURFACES],
         'memories_jump.target': [...MEMORIES_VIEWS],
         'memories_toggle.target': [...MEMORIES_TOGGLES],
         'memories_toggle.outcome': ['on', 'off'],

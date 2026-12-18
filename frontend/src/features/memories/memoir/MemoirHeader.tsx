@@ -54,9 +54,11 @@ const Photo: React.FC<{ url: string | null; name: string }> = ({ url, name }) =>
  * `PhotoCard`, her serif name (`h2`, `lang="ja"`), "together for N days" as the
  * page's key `Figure` (in the accent), then one quiet line of facts, each only when it exists:
  * the names fact (a text button to the names tab), the voice time ({@link voiceChip}) and, when
- * the host routes to it, the 24 hours link; a dot sits only between two present facts. A value
+ * the host routes to it, the 24 hours link (the two facts that open something carry the same
+ * chevron); a dot sits only between two present facts, and no facts draw no line. A value
  * that is null (0 or unknown) is not drawn. At the right, when her binder has cards, its progress
- * as an ink `Figure` over a thin bar (the fill is state, in the accent, clamped at 100 %). The block
+ * as an ink `Figure` over a thin bar (the fill is state, in the accent, clamped at 100 %, as is its
+ * `aria-valuenow`; forced colours redraw it in system colours via `data-memoir-progress`). The block
  * is read once, through the bar (named by the label, its value text the figure's phrase); the drawn
  * label and figure are hidden from assistive technology. Below lg the hero is compact: the photo
  * and the right block drop, her name and the together figure share one row and the padding
@@ -70,7 +72,12 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
     if (names !== null) {
         facts.push({
             key: 'names',
-            node: <button type="button" onClick={onNames} className={FACT_BUTTON}>{t('memories.memoir.chipNames', { count: names })}</button>,
+            node: (
+                <button type="button" onClick={onNames} className={FACT_BUTTON}>
+                    {t('memories.memoir.chipNames', { count: names })}
+                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+            ),
         });
     }
     if (voiceCopy) facts.push({ key: 'voice', node: <span>{t(voiceCopy.key, voiceCopy.params)}</span> });
@@ -86,6 +93,8 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
         });
     }
     const dot = t('memories.paper.dot');
+    // The value said to assistive technology stays inside 0..total, like the drawn fill.
+    const progressNow = progress ? Math.min(progress.total, Math.max(0, progress.earned)) : 0;
     const progressPhrase = progress ? t('memories.memoir.progress', { earned: progress.earned, total: progress.total }) : '';
     return (
         <header data-testid="memoir-hero" className={HERO_BOX}>
@@ -99,14 +108,16 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                         </span>
                     )}
                 </div>
-                <p data-testid="memoir-facts" className="flex flex-wrap items-center gap-x-2 text-small text-secondary">
-                    {facts.map((fact, i) => (
-                        <React.Fragment key={fact.key}>
-                            {i > 0 && <span aria-hidden="true" data-fact-dot="">{dot}</span>}
-                            {fact.node}
-                        </React.Fragment>
-                    ))}
-                </p>
+                {facts.length > 0 && (
+                    <p data-testid="memoir-facts" className="flex flex-wrap items-center gap-x-2 text-small text-secondary">
+                        {facts.map((fact, i) => (
+                            <React.Fragment key={fact.key}>
+                                {i > 0 && <span aria-hidden="true" data-fact-dot="">{dot}</span>}
+                                {fact.node}
+                            </React.Fragment>
+                        ))}
+                    </p>
+                )}
             </div>
             {progress && progress.total > 0 && (
                 <div data-testid="memoir-progress" className="hidden shrink-0 flex-col items-end gap-2 lg:flex">
@@ -118,9 +129,10 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                         role="progressbar"
                         aria-valuemin={0}
                         aria-valuemax={progress.total}
-                        aria-valuenow={progress.earned}
+                        aria-valuenow={progressNow}
                         aria-valuetext={progressPhrase}
                         aria-label={t('memories.memoir.tabBinder')}
+                        data-memoir-progress=""
                         className="h-1.5 w-40 overflow-hidden rounded-pill bg-sunken"
                     >
                         {/* runtime progress: the width is data, not a design value */}

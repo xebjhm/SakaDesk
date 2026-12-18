@@ -431,12 +431,14 @@ describe('Memories feature', () => {
             expect(screen.getByRole('button', { name: 'Next year' }).parentElement).toHaveClass('invisible');
         });
 
-        it('from Jan 1 opens the newest shelf year when the year just ended has none', async () => {
+        it('from Jan 1 opens the newest shelf year when the year just ended has none, on the quiet card, not the season\'s hero', async () => {
             at('2027-01-01T00:00:00');
             shelf = [2024];
             render(<MemoriesFeature service="hinatazaka46" />);
-            await screen.findByRole('button', { name: 'Start the recap' });
-            expect(screen.getByTestId('memories-recap-hero').querySelector('[data-figure-numeral]')).toHaveTextContent('2024');
+            const card = await screen.findByRole('button', { name: /Year recap/ });
+            expect(card).toHaveTextContent('2024');
+            // The season's hero is for the season's year (2026) alone; an older year never leads.
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
         });
     });
 });

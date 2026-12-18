@@ -69,6 +69,9 @@ describe('forced colours (UI health #6)', () => {
         ['[data-year-map-day][data-pin]', 'outline: 2px solid Highlight;'],
         ['[data-year-map-day][data-pin]', 'background-color: Canvas;'],
         ['[data-year-map-pin-number]', 'outline: 2px solid Highlight;'],
+        // The memoir hero's binder progress: track and earned part.
+        ['[data-memoir-progress]', 'background-color: GrayText;'],
+        ['[data-memoir-progress] > *', 'background-color: CanvasText;'],
         // The voice slide's call meter: track and played part.
         ['[data-voice-progress]', 'background-color: GrayText;'],
         ['[data-voice-progress] > *', 'background-color: CanvasText;'],

@@ -5,6 +5,7 @@ import { useTranslation } from '../../../i18n';
 import { dateTimeFormat } from '../../../utils/intlCache';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import type { Part } from '../recap/personal/personalCopy';
+import { yearHeadingKey } from '../recap/slopeGroups';
 import { MemoryThumb } from '../shared/MemoryThumb';
 import { PaperTile } from '../shared/PaperTile';
 import { PhotoCard } from '../shared/PhotoCard';
@@ -34,7 +35,8 @@ const withoutComma = (row: Part[]): Part[] => {
 /**
  * The home's recap hero in the season (spec 3.1, `home.html`): a paper tile with the eyebrow,
  * the year as the key figure, the title line (the personal title's last row when it is offered,
- * else the recap's slope line `recap.entry.heading`), the quiet people line ("with {n} people ・ so
+ * else the year's heading `yearHeadingKey`: the slope line for a 坂 group, "a year walked
+ * together" for any other), the quiet people line ("with {n} people ・ so
  * far" while the year is partial; her name when it is one person), the one primary action
  * "Start the recap" and the quiet "My year ›" link. At the right, a fan of up to five photos from
  * different months (decorative, `aria-hidden`), hidden below lg.
@@ -57,7 +59,7 @@ export const RecapHero: React.FC<RecapHeroProps> = ({ service, recap, onOpenReca
                     <p className="text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong">{t('memories.paper.recapEyebrow')}</p>
                     <h2 id="memories-recap-hero-year"><Figure value={recap.year} phrase={String(recap.year)} size="xl" grouping={false} /></h2>
                     <p data-testid="memories-recap-hero-line" className="font-display text-display font-semibold text-primary">
-                        {rows ? <PartsLine parts={rows[rows.length - 1]} /> : t('recap.entry.heading')}
+                        {rows ? <PartsLine parts={rows[rows.length - 1]} /> : t(yearHeadingKey(service))}
                     </p>
                     {people && <p data-testid="memories-recap-hero-people" className="text-small text-secondary">{people}</p>}
                     <div className="flex items-center gap-4">

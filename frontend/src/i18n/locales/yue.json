@@ -1283,6 +1283,7 @@
   "recap": {
     "entry": {
       "heading": "行喺同一條斜路上嘅一年",
+      "headingTogether": "一齊行過嘅一年",
       "year": "{{year}}年",
       "olderYear": "上一年",
       "newerYear": "下一年",

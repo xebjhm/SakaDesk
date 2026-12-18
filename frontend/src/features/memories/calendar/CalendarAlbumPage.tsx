@@ -12,7 +12,7 @@ import { MemoriesStatus } from '../shared/memoriesStatus';
 import { MonthHeading } from '../shared/MonthHeading';
 import { PageHeader } from '../shared/PageHeader';
 import { PaperGround } from '../shared/PaperGround';
-import { jstNow } from '../shared/jst';
+import { useJstToday } from '../shared/useJstToday';
 import { nameFromRoom } from '../shared/nameFromRoom';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import type { CalendarDay, CalendarMonthPayload } from '../types';
@@ -31,6 +31,10 @@ interface CalendarAlbumPageProps {
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The month row's title box: the page's month `h2` once the month is known, a plain box before. */
+const MonthTitleBox: React.FC<{ known: boolean; children: React.ReactNode }> = ({ known, children }) =>
+    known ? <h2 className="flex min-w-0">{children}</h2> : <div className="flex min-w-0">{children}</div>;
 const parseMonth = (ym: string | undefined) => {
     const m = ym ? MONTH_RE.exec(ym) : null;
     return m ? { year: Number(m[1]), month0: Number(m[2]) - 1 } : null;
@@ -76,7 +80,7 @@ interface MonthGridProps {
  * `BusyContent`: `aria-busy`, dimmed after the reveal delay) instead of a loading line; the very
  * first load and an error show the Memories load state. It reports the shown month's photo days
  * up (`onPhotoDays`; null while another month loads, so a stale count never shows) and rings
- * today in Japan (`jstNow`).
+ * today in Japan (`useJstToday`: it follows Japan's midnight while the window stays open).
  */
 const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, onOpenDay, onPhotoDays }) => {
     const { t } = useTranslation();
@@ -95,8 +99,8 @@ const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, on
     }, [onPhotoDays, photoDays]);
     // Leaving the days (the picker, a month without data) takes the count with it.
     useEffect(() => () => onPhotoDays?.(null), [onPhotoDays]);
-    const now = jstNow();
-    const todayStr = `${now.year}-${pad(now.month)}-${pad(now.day)}`;
+    // Today in Japan, kept current across midnight and a window that comes back (`useJstToday`).
+    const todayStr = useJstToday();
 
     const shownMonth = shown?.month;
     const cells = useMemo(() => {
@@ -173,13 +177,15 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
         count: (d) => d.members.length,
     });
 
-    const now = jstNow();
-    const thisMonth = `${now.year}-${pad(now.month)}`;
+    const today = useJstToday();
+    const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
+    const now = { year: todayYear, month: todayMonth, day: todayDay };
+    const thisMonth = today.slice(0, 7);
     const dataMonths = months.data?.months;
     const routeMonth = parseMonth(route.month) ? route.month : undefined;
     const shown = routeMonth ?? (dataMonths ? defaultMonth(dataMonths, thisMonth) : undefined);
     const parsed = parseMonth(shown);
-    // Computed in render: a route change re-renders the page, which is enough for "today".
+    // `useJstToday` re-renders the page at Japan's midnight and when the window comes back.
     const todayInMonth = shown === thisMonth;
 
     const monthSet = useMemo(() => new Set(dataMonths ?? []), [dataMonths]);
@@ -284,8 +290,9 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
                 />
                 {/* A real heading around the title button (the accordion-header pattern): its name is
                     the button's, the month phrase once (the figure is aria-hidden). The chevron sits
-                    on the words' baseline (items-baseline), not centred on the big numeral. */}
-                <h2 className="flex min-w-0">
+                    on the words' baseline (items-baseline), not centred on the big numeral. Until the
+                    month is known the button sits in a plain box: no empty heading. */}
+                <MonthTitleBox known={Boolean(parsed)}>
                     <MonthTitleButton
                         ref={titleRef}
                         title={monthTitle}
@@ -297,7 +304,7 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
                     >
                         {shown && parsed ? <MonthHeading month={shown} as="span" size="lg" /> : null}
                     </MonthTitleButton>
-                </h2>
+                </MonthTitleBox>
                 <NewerMonthButton picking={picking} label={t('memories.calendar.nextMonth')} disabled={!parsed} onClick={() => step(1)} />
                 {photoDays !== null && photoDays > 0 && (
                     <p data-testid="calendar-quiet-line" className="ml-auto text-small text-secondary">

@@ -49,6 +49,9 @@
     "error",
     "timeout"
   ],
+  "memories_load.surface": [
+    "home"
+  ],
   "memories_jump.target": [
     "hub",
     "on_this_day",

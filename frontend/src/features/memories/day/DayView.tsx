@@ -35,6 +35,8 @@ interface DayViewProps {
     showDate?: boolean;
     /** The number the date line would show (the messages shown), or null when it shows none. */
     onCount?: (count: number | null) => void;
+    /** Whether 歷年同一天 is on (the day page names the month-day alone in its header then). */
+    onYearsMode?: (on: boolean) => void;
 }
 
 type DayMode = 'merged' | 'lanes' | 'years';
@@ -57,7 +59,7 @@ const CHIP_AVATAR_PX = 20;
  * own header names the day (the day page) leaves the date line out (`showDate={false}`) and gets
  * its number through `onCount`.
  */
-export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, showCapsule = true, showDate = true, onCount }) => {
+export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, showCapsule = true, showDate = true, onCount, onYearsMode }) => {
     const { t, i18n } = useTranslation();
     const chipAvatar = useAvatarWidth(CHIP_AVATAR_PX);
     const [mode, setMode] = useState<DayMode>('merged');
@@ -116,6 +118,7 @@ export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, sho
     // The one number of the date line: the messages shown (not in 歷年同一天, never 0).
     const shownCount = !yearsMode && messages.length > 0 ? messages.length : null;
     useEffect(() => { onCount?.(shownCount); }, [shownCount, onCount]);
+    useEffect(() => { onYearsMode?.(yearsMode); }, [yearsMode, onYearsMode]);
     const switchMode = (next: DayMode) => {
         if (next === mode) return;
         setMode(next);

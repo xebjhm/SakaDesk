@@ -277,6 +277,8 @@ export const MonthSection = React.memo<MonthSectionProps>(({
     const month = summary.month;
     const label = formatMonth(t, 'memories.album.monthLabel', month, i18n.language);
     const sepia = sepiaClass(monthParts(month).year);
+    // The band is named by its month heading (`aria-labelledby`), never by a second label.
+    const headingId = useId();
     const own = useRef<HTMLElement | null>(null);
     const ref = useCallback((el: HTMLElement | null) => {
         own.current = el;
@@ -375,12 +377,12 @@ export const MonthSection = React.memo<MonthSectionProps>(({
             ref={ref}
             data-month={month}
             data-testid={`album-month-${month}`}
-            aria-label={label}
+            aria-labelledby={headingId}
             style={style}
             className={cn('scroll-mt-2 rounded-lg p-4', !tint && 'border border-memories-paper')}
         >
             <div className="mb-3">
-                <MonthHeading month={month} count={summary.count} size="md" />
+                <MonthHeading month={month} count={summary.count} size="md" id={headingId} />
             </div>
             <div data-testid="album-band-row" className="flex flex-wrap items-start gap-4">
                 <PolaroidCover cover={summary.cover} label={label} sepia={sepia} onResetCover={resetCover} />

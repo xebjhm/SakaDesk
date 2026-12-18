@@ -86,6 +86,17 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('RecapEntry', () => {
+    it('heads a slope group\'s list with the slope, and any other group\'s with "together"', async () => {
+        serve();
+        const slope = render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('recap.entry.heading'));
+        slope.unmount();
+        serve();
+        render(<RecapEntry service="yodel" year={2026} onBack={() => {}} />);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('recap.entry.headingTogether'));
+        expect(i18n.t('recap.entry.headingTogether')).toBe('一緒に歩いた一年');
+    });
+
     it('lists members with a recap and their title chips', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
@@ -241,6 +252,13 @@ describe('RecapEntry', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
         await screen.findByRole('alert');
         expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' }));
+    });
+
+    it('the quiet card of a member load takes focus on the page heading when focus had fallen to the page', async () => {
+        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await screen.findByText('来年のあなたへ');
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     });
 
     it('reopening the same member logs open exactly once per opening', async () => {

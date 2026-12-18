@@ -17,8 +17,8 @@ export interface PersonalOffer {
 
 const NONE: PersonalOffer = { offered: false, title: null, people: null, open: null };
 
-/** What an offered answer keeps: the year it was for and the people the title is drawn from. */
-type Offered = { year: number; people: number; single: RecapPersonal['single'] };
+/** What an offered answer keeps: the service and year it was for, and the people the title is drawn from. */
+type Offered = { service: string; year: number; people: number; single: RecapPersonal['single'] };
 
 /**
  * The home hero's seam to the personal poster (Plan A's `GET …/recap/{year}/personal`). It offers
@@ -52,12 +52,13 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
                 return;
             }
             logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length, surface: 'home' });
-            if (res.data.offered) setOffered({ year, people: res.data.people, single: res.data.single });
+            if (res.data.offered) setOffered({ service, year, people: res.data.people, single: res.data.single });
         });
         return () => controller.abort();
     }, [service, year]);
     return useMemo<PersonalOffer>(() => {
-        if (!offered || offered.year !== year) return NONE;
+        // Until the effect clears it, a kept answer for another service or year is not this hero's.
+        if (!offered || offered.service !== service || offered.year !== year) return NONE;
         const at = offered.year;
         return {
             offered: true,
