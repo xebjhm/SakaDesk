@@ -134,9 +134,11 @@ poster that is free to share.
 ### 3.6 Soft focus, nickname, and what the notice says
 
 - **Soft focus** (default off) replaces "Blur the photo". It is a look, not a
-  privacy measure: a light Gaussian blur of 0.8 % of the poster's width
-  (about 9 px at 1080), made once as a bitmap (canvas) and used by the preview
-  and the export alike. It applies to every photo of the Sentence, Title page
+  privacy measure: a slight Gaussian blur in proportion to each photo's own
+  size (0.45 % of the width of the photo's box at export size, never below
+  1.6 export px: 4.86 px for a full-width photo at 1080, 1.6 px for a Twelve
+  months tile), made once as a bitmap (canvas) and used by the preview and the
+  export alike. It applies to every photo of the Sentence, Title page
   and Twelve months styles; the switch is not shown for Year map.
 - The 32 px frost and the **Share version** button, its hints and its preset
   are removed.
@@ -188,8 +190,9 @@ the fourth, one line in every locale (`lang="ja"`). The marks helpers live in
   `opacity-60`, no outline, no shadow, label kept); this replaces "left
   blank". So the poster stays savable when a photo is unreadable; `photo_error`
   is logged once per photo.
-- **Soft focus** (`poster/softFocus.ts`) blurs by 0.8 % of the export width
-  (`SOFT_RADIUS_SHARE`), made once per photo and box as a bitmap and drawn by
+- **Soft focus** (`poster/softFocus.ts`) blurs by 0.45 % of the export width
+  of the photo's own box (`SOFT_RADIUS_SHARE`), never below 1.6 export px
+  (`SOFT_RADIUS_MIN_PX`), made once per photo and box as a bitmap and drawn by
   the preview and the export alike. The soft-bitmap cache keeps at most four
   entries; a failed soften is not cached and is retried on the next request;
   a photo that cannot be softened is drawn as it is and the page says so. It
@@ -454,6 +457,8 @@ Decided by the owner on 2026-12-18:
 
 Open (the controller's defaults stand unless the owner says otherwise):
 
-- Soft focus strength: 0.8 % of the width; tuned on real photos in step 6.
+- Soft focus strength: tuned on real saved posters (rc14): 0.8 % of the
+  export width was too strong and turned the Twelve months tiles into blobs;
+  it is now 0.45 % of the photo box's own export width, floored at 1.6 px.
 - An animated "my year" slide in the opening is left out of this wave; the
   opening only gains the button.

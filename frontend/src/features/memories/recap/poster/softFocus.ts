@@ -5,9 +5,11 @@
  * exactly as it crops the original (the her-box rules are unchanged).
  *
  * Size: the photo scaled to what the export draws of it (its `cover` scale into its box at
- * {@link POSTER_EXPORT_WIDTH}), never above its own size. Radius: {@link SOFT_RADIUS_SHARE} of the
- * export width (about 9 px at 1080) in export pixels, converted to bitmap pixels, so every photo
- * of every style is equally soft on the saved image. Edges: the photo is first drawn stretched
+ * {@link POSTER_EXPORT_WIDTH}), never above its own size. Radius ({@link softExportRadius}):
+ * {@link SOFT_RADIUS_SHARE} of the width of the photo's own box at export size, never below
+ * {@link SOFT_RADIUS_MIN_PX}, in export pixels, converted to bitmap pixels: each photo is softened
+ * in proportion to its own size on the saved image (4.86 px for a full-width photo at 1080, the
+ * floor for a Twelve months tile), only slightly. Edges: the photo is first drawn stretched
  * {@link SOFT_EDGE_RADII} radii past every edge under the same blur, so the blur at an edge samples
  * picture, never the transparency outside the canvas. Where the canvas `filter` is unsupported
  * ({@link canvasFilterSupported}, probed once per canvas factory) the bitmap is box-blurred by
@@ -17,8 +19,10 @@
 import { POSTER_EXPORT_WIDTH } from '../posterImage';
 import { POSTER } from './fitPoster';
 
-/** The blur radius as a share of the export width (0.8 %: 8.64 px at 1080). */
-export const SOFT_RADIUS_SHARE = 0.008;
+/** The blur radius as a share of the photo box's export width (0.45 %: 4.86 px for a 1080 px box). */
+export const SOFT_RADIUS_SHARE = 0.0045;
+/** The smallest blur radius, in export px (a small tile stays a soft face, never a blob). */
+export const SOFT_RADIUS_MIN_PX = 1.6;
 /** The JPEG quality of the bitmap's data URL. */
 export const SOFT_JPEG_QUALITY = 0.92;
 /** How far the under-layer reaches past each edge, in blur radii. */
@@ -95,6 +99,11 @@ export interface SoftBox {
     h: number;
 }
 
+/** The blur radius in export px of a photo that covers `box` on a poster exported `exportWidth` px wide. */
+export function softExportRadius(box: SoftBox, exportWidth: number = POSTER_EXPORT_WIDTH): number {
+    return Math.max(SOFT_RADIUS_MIN_PX, (SOFT_RADIUS_SHARE * box.w * exportWidth) / POSTER.W);
+}
+
 /**
  * The bitmap's size and its blur radius in bitmap px for a `natural`-sized photo that covers `box`
  * on a poster exported `exportWidth` px wide; null for an empty photo or box.
@@ -110,7 +119,7 @@ export function softGeometry(
     return {
         w: Math.max(1, Math.round(natural.w * k)),
         h: Math.max(1, Math.round(natural.h * k)),
-        radius: (SOFT_RADIUS_SHARE * exportWidth * k) / cover,
+        radius: (softExportRadius(box, exportWidth) * k) / cover,
     };
 }
 

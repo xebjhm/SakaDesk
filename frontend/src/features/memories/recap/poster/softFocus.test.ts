@@ -1,25 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import { drawnSources, filterAt, recordingEnv } from '../__fixtures__/recordingCanvas';
-import { SOFT_EDGE_RADII, SOFT_RADIUS_SHARE, canvasFilterSupported, softGeometry, softImage, softKey } from './softFocus';
+import {
+    SOFT_EDGE_RADII, SOFT_RADIUS_MIN_PX, SOFT_RADIUS_SHARE, canvasFilterSupported, softExportRadius, softGeometry, softImage, softKey,
+} from './softFocus';
 
 const img = (width: number, height: number) =>
     ({ width, height, naturalWidth: width, naturalHeight: height }) as unknown as HTMLImageElement;
+
+describe('softExportRadius', () => {
+    it('is 0.45 % of the photo box\'s own export width', () => {
+        expect(SOFT_RADIUS_SHARE).toBe(0.0045);
+        // A full-width photo (Sentence full-bleed, Title page): 1080 export px wide.
+        expect(softExportRadius({ w: 448, h: 560 })).toBeCloseTo(4.86, 5);
+        // The Sentence style's inset photo: its own box width (288 poster px = 694.3 export px).
+        expect(softExportRadius({ w: 288, h: 216 })).toBeCloseTo((0.0045 * 288 * 1080) / 448, 5);
+    });
+
+    it('never falls below the floor, so a small tile is softened, not blurred away', () => {
+        expect(SOFT_RADIUS_MIN_PX).toBe(1.6);
+        // A Twelve months tile: about 224 export px wide, 1.01 px by share.
+        expect(softExportRadius({ w: 93, h: 84 })).toBe(1.6);
+    });
+});
 
 describe('softGeometry', () => {
     it('keeps a photo the export enlarges at its own size, with the radius in its own pixels', () => {
         // 2000 x 1000 covering the whole poster: 1350 / 1000 = 1.35 export px per photo px.
         const g = softGeometry({ w: 2000, h: 1000 }, { w: 448, h: 560 })!;
         expect([g.w, g.h]).toEqual([2000, 1000]);
-        expect(g.radius).toBeCloseTo((SOFT_RADIUS_SHARE * 1080) / 1.35, 5);
+        expect(g.radius).toBeCloseTo(4.86 / 1.35, 5);
     });
 
-    it('shrinks a photo the export shrinks to what the export draws, the radius 0.8 % of 1080 there', () => {
+    it('shrinks a photo the export shrinks to what the export draws, the radius the tile\'s floor there', () => {
         // 4000 x 3000 into a 93 x 84 tile: cover = max(224.2 / 4000, 202.5 / 3000).
         const g = softGeometry({ w: 4000, h: 3000 }, { w: 93, h: 84 })!;
         const cover = Math.max((93 * 1080) / 448 / 4000, (84 * 1080) / 448 / 3000);
         expect(g.w).toBe(Math.round(4000 * cover));
         expect(g.h).toBe(Math.round(3000 * cover));
-        expect(g.radius).toBeCloseTo(SOFT_RADIUS_SHARE * 1080, 5);
+        expect(g.radius).toBeCloseTo(SOFT_RADIUS_MIN_PX, 5);
     });
 
     it('is null for an empty photo or box', () => {
@@ -53,6 +71,18 @@ describe('softImage', () => {
         expect(canvasFilterSupported(made[0].ctx, env)).toBe(false);
         // the bitmap, then one scratch canvas of the rescale pass
         expect(made.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('box-blurs with the same radius as the filter path: the rescale factor follows it', () => {
+        // 4000 x 4000 full-bleed: the bitmap is 1350 px, so radius = 4.86 bitmap px, factor 5.
+        const full = recordingEnv({ filter: false });
+        softImage(img(4000, 4000), { w: 448, h: 560 }, full.env);
+        const big = full.made[0].canvas;
+        expect(full.made[1].canvas.width).toBe(Math.round(big.width / 5));
+        // A tile at the floor: 1.6 px rounds to 2, the smallest factor.
+        const tile = recordingEnv({ filter: false });
+        softImage(img(4000, 3000), { w: 93, h: 84 }, tile.env);
+        expect(tile.made[1].canvas.width).toBe(Math.round(tile.made[0].canvas.width / 2));
     });
 
     it('is null for an empty photo', () => {
