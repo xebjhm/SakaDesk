@@ -1505,6 +1505,7 @@
       "layoutPaperCaption": "文字を写真に重ねません",
       "anotherSentence": "別のひとこと",
       "anotherPhoto": "別の写真",
+      "pick": "自分で選ぶ…",
       "noOtherSentence": "ほかに選べるひとことはありません",
       "noOtherPhoto": "ほかに選べる写真はありません",
       "counter": "{{photo}} ・ {{sentence}}",
@@ -1530,6 +1531,18 @@
       "saveFailedRender": "画像を作れませんでした。もう一度お試しください",
       "saveFailedWrite": "画像を保存できませんでした。もう一度お試しください",
       "choiceFailed": "選択を保存できませんでした。もう一度お試しください"
+    },
+    "picker": {
+      "title": "自分で選ぶ",
+      "tabPhotos": "写真",
+      "tabSentences": "ひとこと",
+      "loadMore": "さらに読み込む",
+      "filter": "ひとことを絞り込む",
+      "empty": "当てはまるひとことはありません",
+      "emptyPhotos": "写真はありません",
+      "starred": "お気に入り",
+      "photoLabel": "{{date}}の写真",
+      "loadFailed": "一覧を読み込めませんでした"
     }
   },
   "a11y": {

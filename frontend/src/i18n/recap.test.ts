@@ -73,12 +73,16 @@ const SENTENCE_KEYS: readonly string[] = [
 const POSTER_KEYS: readonly string[] = [
     'footYear', 'withNickname', 'saidTimes', 'tagline',
     'heading', 'previewLabel', 'layoutLabel', 'layoutFull', 'layoutFullCaption', 'layoutPaper', 'layoutPaperCaption',
-    'anotherSentence', 'anotherPhoto', 'noOtherSentence', 'noOtherPhoto',
+    'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'blur', 'showNickname', 'shareVersion', 'shareVersionHint',
     'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingBlur', 'blurUnavailable',
     'saveFailedRender', 'saveFailedWrite', 'choiceFailed',
 ].map((k) => `recap.poster.${k}`);
+/** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
+const PICKER_KEYS: readonly string[] = [
+    'title', 'tabPhotos', 'tabSentences', 'loadMore', 'filter', 'empty', 'emptyPhotos', 'starred', 'photoLabel', 'loadFailed',
+].map((k) => `recap.picker.${k}`);
 /** Keys that take a `count`: English needs their `_other` form. */
 const COUNTED_KEYS: readonly string[] = [
     'recap.cover.period', 'recap.cover.periodSubscribed', 'recap.cover.hint', 'recap.firstWords.sub', 'recap.poster.saidTimes',
@@ -103,7 +107,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
-    ...POSTER_KEYS, 'recap.cover.poster',
+    ...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -808,9 +812,14 @@ describe('recap strings', () => {
 
 describe('year poster strings', () => {
     it.each(Object.entries(locales))('%s: no poster string has an exclamation mark', (code, data) => {
-        for (const dotted of [...POSTER_KEYS, 'recap.cover.poster']) {
+        for (const dotted of [...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS]) {
             expect(String(lookup(data, dotted)), `${code} ${dotted}`).not.toMatch(/[!！]/);
         }
+    });
+
+    it.each(Object.entries(locales))('%s: the picker\'s photo label takes the date once, and "Pick…" ends with an ellipsis', (code, data) => {
+        expect(String(lookup(data, 'recap.picker.photoLabel')).match(/\{\{date\}\}/g), code).toHaveLength(1);
+        expect(String(lookup(data, 'recap.poster.pick')), code).toMatch(/…$/);
     });
 
     it.each(Object.entries(locales))('%s: the counter joins its two parts, each part taking its numbers', (code, data) => {

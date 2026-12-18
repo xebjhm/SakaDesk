@@ -1,4 +1,4 @@
-import React, { createRef, useState } from 'react';
+import React, { useState } from 'react';
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,7 +19,7 @@ import { SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage'
 vi.mock('./useFrosted', () => ({ useFrosted: vi.fn() }));
 import { useFrosted } from './useFrosted';
 import { MEMORIES_TIMEOUT_MS } from '../../api';
-import { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS, PosterPage, type PosterPageProps, type PosterPickHandle } from './PosterPage';
+import { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS, PosterPage, type PosterPageProps } from './PosterPage';
 
 const SERVICE = 'hinatazaka46';
 const FROST = 'data:image/png;base64,FROST';
@@ -91,6 +91,34 @@ const Harness: React.FC<PageOpts & { initial: RecapPayload }> = ({ initial, onRe
 function renderPage(opts: PageOpts = {}) {
     const { recap = recapCase('full_final'), ...rest } = opts;
     return render(<Harness initial={recap} {...rest} />);
+}
+
+/** The picker's two lists answer from `recap`'s own poster lists, each one page. */
+function servePicker(recap: RecapPayload) {
+    const sentences = recap.poster!.sentences.filter((s): s is RecapSentence => s.message_id !== null);
+    server.use(
+        http.get('/api/memories/:service/recap/:year/photos', () => HttpResponse.json({ items: recap.poster!.photos, total: recap.poster!.photos.length, next_offset: null })),
+        http.get('/api/memories/:service/recap/:year/sentences', () => HttpResponse.json({ items: sentences, total: sentences.length, next_offset: null })),
+    );
+}
+
+const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+const pickDialog = () => screen.getByRole('dialog', { name: '自分で選ぶ' });
+
+/** Open "Pick…" and choose the `index`-th photo of its grid (the dialog closes). */
+async function pickPhotoInDialog(index: number) {
+    await user().click(screen.getByRole('button', { name: '自分で選ぶ…' }));
+    const buttons = await within(pickDialog()).findAllByRole('button', { name: /の写真/ });
+    await user().click(buttons[index]);
+}
+
+/** Open "Pick…", go to its Sentences tab and choose the `index`-th row (the dialog closes). */
+async function pickSentenceInDialog(index: number) {
+    await user().click(screen.getByRole('button', { name: '自分で選ぶ…' }));
+    await user().click(within(pickDialog()).getByRole('tab', { name: 'ひとこと' }));
+    await within(pickDialog()).findByRole('list');
+    const rows = within(within(pickDialog()).getByRole('tabpanel')).getAllByRole('button').filter((b) => b.closest('li'));
+    await user().click(rows[index]);
 }
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
@@ -716,6 +744,7 @@ describe('PosterPage', () => {
 
         function serveAnswers(answers: RecapPayload[]) {
             const gets: number[] = [];
+            servePicker(recap);
             server.use(
                 http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
                 http.get('/api/memories/:service/recap/:year', () => {
@@ -726,8 +755,9 @@ describe('PosterPage', () => {
             return gets;
         }
 
-        async function pick(handle: React.RefObject<PosterPickHandle>) {
-            act(() => { handle.current!.pickPhoto(picked); });
+        /** Pick `picked` (the fourth photo) through the dialog and let the debounce run out. */
+        async function pick() {
+            await pickPhotoInDialog(3);
             await act(async () => { await vi.advanceTimersByTimeAsync(CHOICE_DEBOUNCE_MS); });
         }
 
@@ -737,9 +767,8 @@ describe('PosterPage', () => {
                 withChosenPhoto(recap, { ...picked, face: null }, 'partial'),
                 withChosenPhoto(recap, { ...picked, face }, 'ready'),
             ]);
-            const handle = createRef<PosterPickHandle>();
-            renderPage({ recap, pickRef: handle });
-            await pick(handle);
+            renderPage({ recap });
+            await pick();
             await waitFor(() => expect(gets).toHaveLength(1));
             expect(previewSrc()).toBe(old.media_url);
             expect(phases('pick')).toEqual([['recap_poster', expect.objectContaining({ reason: 'photo', member_id: '58' })]]);
@@ -756,9 +785,8 @@ describe('PosterPage', () => {
         it('shows the photo as it is after the last retry, and asks no more', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
             const gets = serveAnswers([withChosenPhoto(recap, { ...picked, face: null }, 'partial')]);
-            const handle = createRef<PosterPickHandle>();
-            renderPage({ recap, pickRef: handle });
-            await pick(handle);
+            renderPage({ recap });
+            await pick();
             await waitFor(() => expect(gets).toHaveLength(1));
             for (let i = 1; i <= AWAIT_RETRIES; i += 1) {
                 expect(previewSrc()).toBe(old.media_url);
@@ -775,9 +803,8 @@ describe('PosterPage', () => {
         it('shows a photo without a face at once when faces are unavailable, with no retry', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
             const gets = serveAnswers([withChosenPhoto(recap, { ...picked, face: null }, 'unavailable')]);
-            const handle = createRef<PosterPickHandle>();
-            renderPage({ recap, pickRef: handle });
-            await pick(handle);
+            renderPage({ recap });
+            await pick();
             await waitFor(() => expect(previewSrc()).toBe(picked.media_url));
             await act(async () => { await vi.advanceTimersByTimeAsync(AWAIT_RETRY_MS * 3); });
             expect(gets).toHaveLength(1);
@@ -788,12 +815,11 @@ describe('PosterPage', () => {
         async function waiting(answers: RecapPayload[], opts: PageOpts = {}) {
             vi.useFakeTimers({ shouldAdvanceTime: true });
             const gets = serveAnswers(answers);
-            const handle = createRef<PosterPickHandle>();
-            const view = renderPage({ recap, pickRef: handle, ...opts });
-            await pick(handle);
+            const view = renderPage({ recap, ...opts });
+            await pick();
             await waitFor(() => expect(gets).toHaveLength(1));
             expect(phases('photo_wait')).toEqual([]);
-            return { gets, handle, ...view };
+            return { gets, ...view };
         }
         const stillAnalysing = () => withChosenPhoto(recap, { ...picked, face: null }, 'partial');
         const cancelled = (count: number) => [['recap_poster', { phase: 'photo_wait', outcome: 'cancelled', count, member_id: '58' }]];
@@ -810,9 +836,8 @@ describe('PosterPage', () => {
         });
 
         it('a wait replaced by a new pick ends cancelled; the new wait has its own line', async () => {
-            const { handle, unmount } = await waiting([stillAnalysing()]);
-            const another = recap.poster!.photos[5];
-            act(() => { handle.current!.pickPhoto(another); });
+            const { unmount } = await waiting([stillAnalysing()]);
+            await pickPhotoInDialog(5);
             expect(phases('photo_wait')).toEqual(cancelled(1));
             // The second wait ends too (its payload never carries it, or the page closes): one line of its own.
             await tick(CHOICE_DEBOUNCE_MS);
@@ -834,10 +859,10 @@ describe('PosterPage', () => {
 
         it('a failed write ends a wait cancelled', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
+            servePicker(recap);
             server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
-            const handle = createRef<PosterPickHandle>();
-            renderPage({ recap, pickRef: handle });
-            await pick(handle);
+            renderPage({ recap });
+            await pick();
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
             expect(phases('photo_wait')).toEqual(cancelled(0));
         });
@@ -853,32 +878,90 @@ describe('PosterPage', () => {
         it('asks nothing after unmount during a retry wait', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
             const gets = serveAnswers([withChosenPhoto(recap, { ...picked, face: null }, 'partial')]);
-            const handle = createRef<PosterPickHandle>();
-            const { unmount } = renderPage({ recap, pickRef: handle });
-            await pick(handle);
+            const { unmount } = renderPage({ recap });
+            await pick();
             await waitFor(() => expect(gets).toHaveLength(1));
             unmount();
             await act(async () => { await vi.advanceTimersByTimeAsync(AWAIT_RETRY_MS * 3); });
             expect(gets).toHaveLength(1);
         });
 
-        it('a picked sentence shows at once and logs pick', async () => {
+        it('a sentence chosen in the dialog closes it, shows at once, logs pick and sends one PUT', async () => {
             vi.useFakeTimers({ shouldAdvanceTime: true });
             const s: RecapSentence = { ...(recap.poster!.sentences[4] as RecapSentence) };
+            const puts: unknown[] = [];
+            servePicker(recap);
             server.use(
-                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => { puts.push(await request.json()); return new HttpResponse(null, { status: 204 }); }),
                 http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(withChosenSentence(recap, s))),
             );
             const onRecap = vi.fn();
-            const handle = createRef<PosterPickHandle>();
-            renderPage({ recap, pickRef: handle, onRecap });
-            act(() => { handle.current!.pickSentence(s); });
+            renderPage({ recap, onRecap });
+            await pickSentenceInDialog(4);
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(preview().getByTestId('poster-text').textContent).toContain('ゆき');
             expect(screen.getByTestId('poster-status')).toHaveTextContent('ひとこと 5 / 8');
             expect(phases('pick')).toEqual([['recap_poster', expect.objectContaining({ reason: 'sentence' })]]);
             // The debounce runs out inside the test, and the stored pick stays on screen.
             await tick(CHOICE_DEBOUNCE_MS);
             await waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+            expect(puts).toEqual([expect.objectContaining({ sentence: { member_path: s.member_path, message_id: s.message_id, text: s.text } })]);
             expect(screen.getByTestId('poster-status')).toHaveTextContent('ひとこと 5 / 8');
+        });
+    });
+
+    describe('the "Pick…" dialog', () => {
+        it('sits in the row of the two swaps and opens on its Photos tab', async () => {
+            servePicker(recapCase('full_final'));
+            renderPage();
+            const pick = screen.getByRole('button', { name: '自分で選ぶ…' });
+            expect(pick.parentElement).toBe(screen.getByRole('button', { name: '別の写真' }).parentElement);
+            expect(pick.previousElementSibling).toBe(screen.getByRole('button', { name: '別の写真' }));
+            await userEvent.click(pick);
+            expect(within(pickDialog()).getByRole('tab', { name: '写真' })).toHaveAttribute('aria-selected', 'true');
+            expect(await within(pickDialog()).findAllByRole('button', { name: /の写真/ })).toHaveLength(12);
+        });
+
+        it('Esc closes the dialog only, and focus goes back to "Pick…"', async () => {
+            servePicker(recapCase('full_final'));
+            const onBack = vi.fn();
+            renderPage({ onBack });
+            const pick = screen.getByRole('button', { name: '自分で選ぶ…' });
+            await userEvent.click(pick);
+            await within(pickDialog()).findAllByRole('button', { name: /の写真/ });
+            await userEvent.keyboard('{Escape}');
+            expect(screen.queryByRole('dialog')).toBeNull();
+            expect(onBack).not.toHaveBeenCalled();
+            expect(phases('close')).toEqual([]);
+            await waitFor(() => expect(pick).toHaveFocus());
+            // The next Esc is the page's again.
+            await userEvent.keyboard('{Escape}');
+            expect(onBack).toHaveBeenCalledTimes(1);
+        });
+
+        it('focus goes back to "Pick…" after a choice too', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const recap = recapCase('full_final');
+            servePicker(recap);
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(recap)),
+            );
+            renderPage({ recap });
+            await pickSentenceInDialog(1);
+            await waitFor(() => expect(screen.getByRole('button', { name: '自分で選ぶ…' })).toHaveFocus());
+            await tick(CHOICE_DEBOUNCE_MS);
+        });
+
+        it('shows her sentences with the nickname the poster draws: the mask once the share version hides it', async () => {
+            servePicker(recapCase('full_final'));
+            renderPage();
+            await userEvent.click(screen.getByRole('button', { name: '共有用' }));
+            await userEvent.click(screen.getByRole('button', { name: '自分で選ぶ…' }));
+            await userEvent.click(within(pickDialog()).getByRole('tab', { name: 'ひとこと' }));
+            const list = await within(pickDialog()).findByRole('list');
+            expect(list.textContent).not.toContain('ゆき');
+            expect(list.textContent).toContain('＊＊＊');
         });
     });
 });

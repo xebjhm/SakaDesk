@@ -2,18 +2,21 @@
  * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
  * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it): the
- * layout switch (Full-bleed / Paper, each with its caption), Another sentence / Another photo, a counter of where the shown sentence and
- * photo sit in the payload's lists ("your pick" outside them) with the placement note, the Blur and
- * Show my nickname switches, the Share version preset (blur on, nickname off), the line about her
- * original photo while blur is off, Save (the page's one primary), Reset to the app's pick (only
- * with a choice), Watch again and Back to the list. Esc goes back unless a dialog is open.
+ * layout switch (Full-bleed / Paper, each with its caption), Another sentence / Another photo /
+ * Pick…, a counter of where the shown sentence and photo sit in the payload's lists ("your pick"
+ * outside them) with the placement note, the Blur and Show my nickname switches, the Share
+ * version preset (blur on, nickname off), the line about her original photo while blur is off,
+ * Save (the page's one primary), Reset to the app's pick (only with a choice), Watch again and
+ * Back to the list. Esc goes back unless a dialog is open.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
  * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
  * payload, a picked photo waiting for its face, the unmount rule), is the choice machine's:
  * `usePosterChoice.ts`, whose doc states its rules. The page holds the photo the fan has not
- * chosen (decided once, on open), the layout, the toggles, the frost, saving and the markup, and
- * hands the picker's entry points (`pickRef`) through.
+ * chosen (decided once, on open), the layout, the toggles, the frost, saving and the markup.
+ * "Pick…" (in the row of the two swaps) opens `PosterPicker`, whose choices go straight to the
+ * machine's `pickPhoto` / `pickSentence`; the dialog shows her sentences with the nickname the
+ * poster draws (`posterNickname`), so the share version masks them there too.
  *
  * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and one
  * frosted copy (`useFrosted`) goes to both posters: the scaled preview and the unscaled export
@@ -23,19 +26,20 @@
  * cannot be frosted (the original is never saved in its place). Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes and counts only.
  */
-import React, { useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../../../i18n';
 import { Button, Pill, StatusBlock, Switch } from '../../../../design/primitives';
 import { groupScopeStyle } from '../../../../design/groupScope';
 import { serviceGroupId } from '../../../../config/serviceGroup';
 import { logRecapPoster } from '../../memoriesLog';
-import type { RecapPayload, RecapPhoto, RecapSentence } from '../api';
+import type { RecapPayload, RecapPhoto } from '../api';
 import { POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 import { safeMemberId } from '../safeMemberId';
 import { POSTER, fitReason } from './fitPoster';
 import { posterFits, posterNickname, type PosterLayout } from './posterFits';
 import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
+import { PosterPicker } from './PosterPicker';
 import { PosterView } from './PosterView';
 import { useFrosted } from './useFrosted';
 import { useMeasure } from './useMeasure';
@@ -46,14 +50,6 @@ import { usePosterScale } from './usePosterScale';
 export { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS } from './usePosterChoice';
 
 export type PosterSurface = 'end' | 'cover';
-
-/** The picker's entry points (the "Pick…" dialog calls them; tests drive them through `pickRef`). */
-export interface PosterPickHandle {
-    /** Store `photo` as the fan's; the old photo stays until the payload carries it as final. */
-    pickPhoto: (photo: RecapPhoto) => void;
-    /** Store `sentence` as the fan's; it shows at once. */
-    pickSentence: (sentence: RecapSentence) => void;
-}
 
 export interface PosterPageProps {
     /** The member's recap; its `poster` is not null. */
@@ -68,8 +64,6 @@ export interface PosterPageProps {
     onWatchAgain: () => void;
     /** `RecapEntry`'s way back: the member list, with focus on her row. */
     onBack: () => void;
-    /** The picker's entry points ({@link PosterPickHandle}). */
-    pickRef?: React.Ref<PosterPickHandle>;
 }
 
 type PageError = 'render' | 'write' | 'choice';
@@ -86,7 +80,7 @@ const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poste
 const photoKey = (p: RecapPhoto) => `${p.member_path}\u0000${p.message_id}`;
 
 export const PosterPage: React.FC<PosterPageProps> = ({
-    recap, service, memberPath, nickname, surface, onRecap, onWatchAgain, onBack, pickRef,
+    recap, service, memberPath, nickname, surface, onRecap, onWatchAgain, onBack,
 }) => {
     const { t } = useTranslation();
     const headingId = useId();
@@ -105,6 +99,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const [showNick, setShowNick] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<PageError | null>(null);
+    const [picking, setPicking] = useState(false);
 
     // What the window listener reads (the props of the latest render).
     const live = useRef({ onBack, memberId });
@@ -174,7 +169,6 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const anotherSentence = () => { if (other) choice.swapSentence(other); };
     const anotherPhoto = () => { if (canSwapPhoto) choice.swapPhoto(otherPhoto); };
     const { reset, pickPhoto, pickSentence } = choice;
-    useImperativeHandle(pickRef, () => ({ pickPhoto, pickSentence }));
 
     const leave = (then: () => void) => {
         log('close');
@@ -348,6 +342,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         >
                             {t('recap.poster.anotherPhoto')}
                         </Button>
+                        <Button variant="secondary" size="sm" data-testid="poster-pick" onClick={() => setPicking(true)}>{t('recap.poster.pick')}</Button>
                     </div>
 
                     <div className="flex flex-col gap-1">
@@ -400,6 +395,18 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                     )}
                 </div>
             </div>
+
+            <PosterPicker
+                isOpen={picking}
+                service={service}
+                year={recap.year}
+                memberPath={memberPath}
+                memberId={memberId}
+                nickname={posterNickname({ nickname, showNickname: showNick })}
+                onClose={() => setPicking(false)}
+                onPickPhoto={pickPhoto}
+                onPickSentence={pickSentence}
+            />
 
             {createPortal(
                 <div

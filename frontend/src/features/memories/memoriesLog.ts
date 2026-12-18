@@ -345,7 +345,7 @@ export function logRecapPlay(
 
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
-    'photo_wait',
+    'photo_wait', 'picker_failed',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -381,7 +381,10 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * picked photo's wait for its face ended (exactly one line per wait): `outcome` `settled` (shown
  * with its analysis), `gave_up` (shown as it is: out of retries, or a refetch failed) or
  * `cancelled` (a newer press or pick, Reset, a failed write or unmount ended it), `count` the
- * retries it used. Every line may carry `member_id`. Ids, codes and counts only: never a
+ * retries it used; `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which
+ * (`photo`, `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or
+ * `network`), `count` the filter's length for a sentence page (never the filter itself). Every
+ * line may carry `member_id`. Ids, codes and counts only: never a
  * text, a name, a nickname or a file name.
  */
 export function logRecapPoster(

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { ENTRY_SHOT_STAGES, POSTER_LAYOUTS, POSTER_PAGE_CASES } from './gallery';
 import { POSTER } from './poster/fitPoster';
 import {
-    ENTRY_STAGES, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
+    ENTRY_STAGES, PICKER_ANSWERS, PICKER_TABS, POSTER_FOOT, POSTER_LAYOUTS as SCRIPT_POSTER_LAYOUTS, POSTER_PAGE_CASES as SCRIPT_POSTER_PAGE_CASES, footTopProblem, posterPageName, posterPageUrl, entryName, entryUrl, indexUrl, pageOptions, parseArgs, playerName, playerUrl, posterName, posterUrl, shotName, shotUrl,
 } from '../../../../scripts/shoot-recap-gallery.mjs';
 
 describe('shoot-recap-gallery', () => {
@@ -112,8 +112,23 @@ describe('shoot-recap-gallery', () => {
         expect(SCRIPT_POSTER_PAGE_CASES).toEqual([...POSTER_PAGE_CASES]);
         expect(() => parseArgs(['--poster-page', 'standard'])).toThrow('--poster-page is one of full_final, phrase_fallback');
         expect(() => parseArgs(['--poster-page', 'full_final', '--poster', 'full'])).toThrow('--poster-page takes no --poster, --player, --slide, --entry or --case');
-        expect(() => parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,F5'])).toThrow('--keys takes Tab, Shift+Tab, Enter, Space, Escape');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--keys', 'Tab,F5'])).toThrow('--keys takes Tab, Shift+Tab, Enter, Space, Escape, ArrowLeft, ArrowRight');
         expect(() => parseArgs(['--keys', 'Tab'])).toThrow('--keys needs --poster-page');
+    });
+
+    it('opens the poster picker on a tab with --picker, its lists answered as --picker-answer says', () => {
+        expect(PICKER_TABS).toEqual(['photos', 'sentences']);
+        expect(PICKER_ANSWERS).toEqual(['ok', 'empty', 'error', 'slow']);
+        const opts = parseArgs(['--poster-page', 'full_final', '--picker', 'sentences', '--keys', 'ArrowLeft,ArrowRight', '--viewport', '960x640']);
+        expect(opts.picker).toBe('sentences');
+        expect(opts.pickerAnswer).toBe('ok');
+        expect(posterPageName(opts)).toBe('poster-page-full_final-picker-sentences-ArrowLeftArrowRight@960x640.png');
+        expect(posterPageName(parseArgs(['--poster-page', 'full_final', '--picker', 'photos', '--picker-answer', 'error', '--forced-colors'])))
+            .toBe('poster-page-full_final-picker-photos-error.fc.png');
+        expect(() => parseArgs(['--picker', 'photos'])).toThrow('--picker needs --poster-page');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--picker', 'videos'])).toThrow('--picker is one of photos, sentences');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--picker-answer', 'empty'])).toThrow('--picker-answer needs --picker');
+        expect(() => parseArgs(['--poster-page', 'full_final', '--picker', 'photos', '--picker-answer', 'late'])).toThrow('--picker-answer is one of ok, empty, error, slow');
     });
 
     it('emulates forced colours with --forced-colors in every mode, named .fc after .rm', () => {
