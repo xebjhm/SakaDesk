@@ -3,11 +3,11 @@
  *
  * **No raw member photo ever reaches a blurred poster export.** A photo is read once, drawn into a
  * canvas at most {@link FROST_SOURCE_PX} pixels on a side with a blur filter, and only that tiny
- * copy is kept (a {@link FrostedImage}). Where the canvas `filter` is not supported
- * ({@link canvasFilterSupported}, probed once per canvas factory), nothing finer than 32 × 32
- * pixels survives either, and the copy is box-blurred by repeated downscale / upscale
- * ({@link boxBlurByRescale}) instead. The poster export draws only images registered by this
- * module ({@link isFrosted}) under blur.
+ * copy is kept. Where the canvas `filter` is not supported ({@link canvasFilterSupported}, probed
+ * once per canvas factory), nothing finer than 32 × 32 pixels survives either, and the copy is
+ * box-blurred by repeated downscale / upscale ({@link boxBlurByRescale}) instead. `useFrosted`
+ * hands the poster that copy as a `data:image/` URL, and under blur the poster draws nothing else
+ * (`frostedOnly` in `poster/PosterView.tsx` is the gate: never the original, never another URL).
  */
 
 /** Longest side of the only copy of a photo the export keeps. */
@@ -35,23 +35,6 @@ export const browserCanvasEnv: CanvasEnv = {
         return c;
     },
 };
-
-declare const frostedBrand: unique symbol;
-/** A frosted (shrunken, blurred) photo: the only kind of photo a blurred poster export draws. */
-export type FrostedImage = HTMLCanvasElement & { readonly [frostedBrand]: true };
-
-const frosted = new WeakSet<object>();
-
-/** Whether `x` was produced by this module's frosting (or a layer composed only of such images). */
-export function isFrosted(x: unknown): x is FrostedImage {
-    return typeof x === 'object' && x !== null && frosted.has(x);
-}
-
-/** Registers a canvas composed only of frosted images (the poster's blurred photo). */
-export function markFrosted(canvas: HTMLCanvasElement): FrostedImage {
-    frosted.add(canvas);
-    return canvas as FrostedImage;
-}
 
 const filterSupport = new WeakMap<CanvasEnv, boolean>();
 
@@ -116,7 +99,7 @@ function sizeOf(src: CanvasImageSource): { w: number; h: number } {
  * nothing finer than before survives. The fallback path draws once without a filter (opaque to
  * the edges) and blurs by rescaling a canvas that has no transparent border to fade into.
  */
-export function frostImage(src: CanvasImageSource, env: CanvasEnv = browserCanvasEnv): FrostedImage | null {
+export function frostImage(src: CanvasImageSource, env: CanvasEnv = browserCanvasEnv): HTMLCanvasElement | null {
     const { w, h } = sizeOf(src);
     if (w <= 0 || h <= 0) return null;
     const side = Math.min(w, h);
@@ -136,5 +119,5 @@ export function frostImage(src: CanvasImageSource, env: CanvasEnv = browserCanva
     ctx.drawImage(src, sx, sy, side, side, 0, 0, FROST_SOURCE_PX, FROST_SOURCE_PX);
     if (filterOk) ctx.filter = 'none';
     else if (!boxBlurByRescale(canvas, ctx, env, FROST_FALLBACK_PASSES)) return null;
-    return markFrosted(canvas);
+    return canvas;
 }
