@@ -223,17 +223,67 @@ def test_main_stops_with_one_line_when_a_package_has_no_licence(
 def test_main_writes_lf_utf8_and_reports_the_size_on_disk(
     tmp_path, monkeypatch, capsys
 ):
-    """The same bytes on every platform (no CRLF), and the size printed is the file's."""
+    """The same bytes on every platform (no CRLF), and the size printed is the file's.
+
+    Text mode writes CRLF only on Windows, so ``Path.open`` is wrapped to act as
+    it does there: a file opened for writing without ``newline`` gets ``\\r\\n``.
+    """
     tp = _third_party()
-    text = "許諾 text\nsecond line\n"
+    text = "許諾 text\nsecond line\n"  # 24 bytes as UTF-8 with LF
     monkeypatch.setattr(tp, "build", lambda: tp.Build(text, [], ["eta", "theta"]))
+    real_open = Path.open
+    newlines: list[str | None] = []
+
+    def windows_open(self, mode="r", *args, **kwargs):
+        if "w" in mode:
+            newlines.append(kwargs.get("newline"))
+            if kwargs.get("newline") is None:
+                kwargs["newline"] = "\r\n"
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", windows_open)
     out = tmp_path / "out.txt"
     assert tp.main(["--out", str(out)]) == 0
+    assert newlines == ["\n"]
     assert out.read_bytes() == text.encode("utf-8")
+    assert out.stat().st_size == 24
     assert capsys.readouterr().out == (
-        f"wrote out.txt ({out.stat().st_size} bytes)\n"
+        "wrote out.txt (24 bytes)\n"
         "2 locked Python packages are not installed here and were left out\n"
     )
+
+
+def test_main_prints_the_size_the_file_has_on_disk(tmp_path, monkeypatch, capsys):
+    """The number printed is read back from the file, not counted from the text."""
+    tp = _third_party()
+    monkeypatch.setattr(tp, "build", lambda: tp.Build("x\n", [], []))
+    out = tmp_path / "out.txt"
+    real_stat = Path.stat
+
+    def stat(self, *args, **kwargs):
+        if self == out:
+            return SimpleNamespace(st_size=4096)
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    assert tp.main(["--out", str(out)]) == 0
+    assert capsys.readouterr().out == "wrote out.txt (4096 bytes)\n"
+
+
+def test_main_says_a_single_left_out_package_in_the_singular_and_none_at_all(
+    tmp_path, monkeypatch, capsys
+):
+    tp = _third_party()
+    out = tmp_path / "out.txt"
+    monkeypatch.setattr(tp, "build", lambda: tp.Build("x\n", [], ["eta"]))
+    assert tp.main(["--out", str(out)]) == 0
+    assert capsys.readouterr().out == (
+        "wrote out.txt (2 bytes)\n"
+        "1 locked Python package is not installed here and was left out\n"
+    )
+    monkeypatch.setattr(tp, "build", lambda: tp.Build("x\n", [], []))
+    assert tp.main(["--out", str(out)]) == 0
+    assert capsys.readouterr().out == "wrote out.txt (2 bytes)\n"
 
 
 def _tree(root: Path, node_modules: bool) -> None:
