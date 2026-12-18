@@ -7,7 +7,7 @@
  */
 import React, { useEffect, useMemo } from 'react';
 import { Star } from 'lucide-react';
-import { Trans, useTranslation } from '../../../../i18n';
+import { useTranslation } from '../../../../i18n';
 import { cn } from '../../../../utils/classnames';
 import { logRecapPlay } from '../../memoriesLog';
 import type { YearMapData } from '../api';
@@ -50,11 +50,6 @@ function dayLook(day: DaySlot): string {
         case 'outside': return '';
     }
 }
-
-/** The quiet note's loanword (自肅 / 自粛), kept whole on its line. */
-const QuietTerm: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
-    <span data-testid="map-pin-note-term" className="whitespace-nowrap">{children}</span>
-);
 
 /** The faint dot of a day outside the period: about a fifth of the cell, no ring, no fill. */
 const OUTSIDE_DOT = 'rounded-full bg-recap-ink-faint';
@@ -227,8 +222,7 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                         />
                                     ) : pin.quiet ? (
                                         <p data-testid="map-pin-note" className="phrase-break mt-1 line-clamp-4 text-pretty font-display text-stage-14 leading-relaxed text-secondary">
-                                            {/* Chinese has no phrase breaking: the loanword (`<term>` in the string) is held on one line. */}
-                                            <Trans i18nKey="recap.yearMap.pin.quietNote" components={{ term: <QuietTerm /> }} />
+                                            {t('recap.yearMap.pin.quietNote')}
                                         </p>
                                     ) : null}
                                 </li>

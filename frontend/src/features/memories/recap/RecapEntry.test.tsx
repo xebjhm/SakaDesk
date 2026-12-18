@@ -362,7 +362,7 @@ describe('RecapEntry', () => {
             await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
             expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
             for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
-            const heading = await screen.findByRole('heading', { name: '年間ポスター' });
+            const heading = await screen.findByRole('heading', { name: '一年のポスター' });
             expect(heading).toHaveFocus();
             expect(screen.queryByTestId('recap-stage')).toBeNull();
             expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'end', member_id: A.member_id })]);
@@ -380,7 +380,7 @@ describe('RecapEntry', () => {
             for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
             await userEvent.click(await screen.findByRole('button', { name: 'もう一度見る' }));
             expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
-            expect(screen.queryByRole('heading', { name: '年間ポスター' })).toBeNull();
+            expect(screen.queryByRole('heading', { name: '一年のポスター' })).toBeNull();
             expect(opens()).toHaveLength(2);
         });
 
@@ -389,7 +389,7 @@ describe('RecapEntry', () => {
             async function pressOnPoster(seen: { member: string[] }) {
                 render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
                 await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
-                await screen.findByRole('heading', { name: '年間ポスター' });
+                await screen.findByRole('heading', { name: '一年のポスター' });
                 const before = seen.member.length;
                 await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
                 return before;
@@ -413,7 +413,7 @@ describe('RecapEntry', () => {
                 );
                 render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
                 await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
-                await screen.findByRole('heading', { name: '年間ポスター' });
+                await screen.findByRole('heading', { name: '一年のポスター' });
                 expect(screen.queryAllByTestId('recap-progress-segment')).toHaveLength(0);
                 await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
                 await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
@@ -427,7 +427,7 @@ describe('RecapEntry', () => {
                 await waitFor(() => expect(screen.getAllByTestId('recap-progress-segment')).toHaveLength(segments(stored)));
                 expect(segments(old)).not.toBe(segments(stored));
                 expect(stored.slides.length).toBe(old.slides.length - 1);
-                expect(screen.queryByRole('heading', { name: '年間ポスター' })).toBeNull();
+                expect(screen.queryByRole('heading', { name: '一年のポスター' })).toBeNull();
             });
 
             it('waits for a write still in flight before it leaves', async () => {
@@ -441,7 +441,7 @@ describe('RecapEntry', () => {
                 const before = await pressOnPoster(seen);
                 await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
                 await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-                expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
+                expect(screen.getByRole('heading', { name: '一年のポスター' })).toBeInTheDocument();
                 expect(screen.queryByTestId('recap-stage')).toBeNull();
                 release();
                 expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
@@ -454,7 +454,7 @@ describe('RecapEntry', () => {
                 const before = await pressOnPoster(seen);
                 await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
                 expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
-                expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
+                expect(screen.getByRole('heading', { name: '一年のポスター' })).toBeInTheDocument();
                 expect(screen.queryByTestId('recap-stage')).toBeNull();
                 expect(seen.member.length).toBe(before);
             });
@@ -465,7 +465,7 @@ describe('RecapEntry', () => {
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
             expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
-            await screen.findByRole('heading', { name: '年間ポスター' });
+            await screen.findByRole('heading', { name: '一年のポスター' });
             expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
             expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent(i18n.t('recap.youFallback'));
         });
@@ -475,7 +475,7 @@ describe('RecapEntry', () => {
             const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
             expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start poster');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
-            expect(await screen.findByRole('heading', { name: '年間ポスター' })).toHaveFocus();
+            expect(await screen.findByRole('heading', { name: '一年のポスター' })).toHaveFocus();
             expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]);
             unmount();
             serve();

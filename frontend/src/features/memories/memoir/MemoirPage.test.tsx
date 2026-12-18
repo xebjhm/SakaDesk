@@ -143,15 +143,15 @@ describe('MemoirPage', () => {
         await waitFor(() => expect(vi.mocked(fetchTimelineMonth).mock.calls[0]?.[2]).toBe('2024-09'));
     });
 
-    it('the 彼女の24時間 chip routes to the day24 tab', async () => {
+    it('the とある一日 chip routes to the day24 tab', async () => {
         const { go } = renderPage({ page: 'memoir', memberPath: MEMBER_PATH });
-        await userEvent.click(await screen.findByRole('button', { name: '彼女の24時間' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'とある一日' }));
         expect(go).toHaveBeenCalledWith({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'day24' });
     });
 
     it('draws her 24 hours on the day24 tab with neither tab pill selected', async () => {
         renderPage({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'day24' });
-        expect(await screen.findByText('もう少しメッセージが届いたら、ここに一日ができます。')).toBeInTheDocument();
+        expect(await screen.findByText('メッセージが集まると、ここに一日ができます。')).toBeInTheDocument();
         expect(vi.mocked(fetchDay24).mock.calls[0]?.slice(0, 2)).toEqual(['hinatazaka46', MEMBER_PATH]);
         expect(screen.getByRole('button', { name: '生写真帳' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'タイムライン' })).toHaveAttribute('aria-pressed', 'false');

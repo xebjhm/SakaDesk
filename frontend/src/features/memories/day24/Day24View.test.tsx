@@ -79,7 +79,7 @@ describe('Day24View', () => {
     it('a thin day shows the gentle card, no number, and logs day24_thin', async () => {
         vi.mocked(fetchDay24).mockResolvedValue({ slots: [] });
         renderView();
-        expect(await screen.findByText('もう少しメッセージが届いたら、ここに一日ができます。')).toBeInTheDocument();
+        expect(await screen.findByText('メッセージが集まると、ここに一日ができます。')).toBeInTheDocument();
         expect(screen.queryByTestId('day24-slot')).toBeNull();
         expect(screen.queryByText(/年分|ある年/)).toBeNull();
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_skip', { target: 'day24', reason: 'day24_thin' });

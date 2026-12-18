@@ -140,7 +140,7 @@ describe('PosterPage', () => {
     it('focuses its heading on open, logs open with the surface, and Esc goes back', async () => {
         const onBack = vi.fn();
         renderPage({ onBack, surface: 'cover' });
-        expect(screen.getByRole('heading', { name: '年間ポスター' })).toHaveFocus();
+        expect(screen.getByRole('heading', { name: '一年のポスター' })).toHaveFocus();
         expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover', member_id: '58' })]);
         await userEvent.keyboard('{Escape}');
         expect(onBack).toHaveBeenCalledTimes(1);
@@ -625,7 +625,7 @@ describe('PosterPage', () => {
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         expect(await screen.findByTestId('poster-error')).toHaveTextContent('画像を作れませんでした。もう一度お試しください');
-        expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '一年のポスター' })).toBeInTheDocument();
         expect(phases('save_failed')).toEqual([
             ['recap_poster', { phase: 'save_failed', reason: 'render_failed', blur: false, nickname_shown: true, member_id: '58' }],
         ]);
