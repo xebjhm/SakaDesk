@@ -1,22 +1,19 @@
 /**
  * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
- * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it): the layout switch (Full-bleed / Paper, each
- * with its caption), Another sentence / Another photo, a counter of where the shown sentence and
+ * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it): the
+ * layout switch (Full-bleed / Paper, each with its caption), Another sentence / Another photo, a counter of where the shown sentence and
  * photo sit in the payload's lists ("your pick" outside them) with the placement note, the Blur and
  * Show my nickname switches, the Share version preset (blur on, nickname off), the line about her
  * original photo while blur is off, Save (the page's one primary), Reset to the app's pick (only
  * with a choice), Watch again and Back to the list. Esc goes back unless a dialog is open.
  *
- * The payload stays the only source of truth. A swap shows at once (an override held only between
- * the press and the answer), is stored with a `PUT` (or, for Reset, a `DELETE`) after
- * {@link CHOICE_DEBOUNCE_MS} of quiet, the latest press only, and the page then refetches the
- * recap and hands it to `onRecap`. A failed write reverts the screen and says so. A picked photo
- * (`pickRef`, the picker's entry point) keeps the old photo on screen until the payload carries
- * it as final: while that photo's face is still being analysed (`face: null` in a `partial` recap)
- * the page refetches after {@link AWAIT_RETRY_MS}, at most {@link AWAIT_RETRIES} times. On
- * unmount a pending press is still written (fire and forget), but nothing is refetched: a late
- * refetch would take over the `recap_member` poll that `RecapEntry` uses for the next member.
+ * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
+ * press is stored (debounced writes, latest press wins, a timed-out write decided by the refetched
+ * payload, a picked photo waiting for its face, the unmount rule), is the choice machine's:
+ * `usePosterChoice.ts`, whose doc states its rules. The page holds the photo the fan has not
+ * chosen (decided once, on open), the layout, the toggles, the frost, saving and the markup, and
+ * hands the picker's entry points (`pickRef`) through.
  *
  * The fits come from one `posterFits` call per photo with one measurer (`useMeasure`), and one
  * frosted copy (`useFrosted`) goes to both posters: the scaled preview and the unscaled export
@@ -32,27 +29,21 @@ import { useTranslation } from '../../../../i18n';
 import { Button, Pill, StatusBlock, Switch } from '../../../../design/primitives';
 import { groupScopeStyle } from '../../../../design/groupScope';
 import { serviceGroupId } from '../../../../config/serviceGroup';
-import { MemoriesFetchError, MemoriesTimeoutError, deleteRecapChoice, putRecapChoice } from '../../api';
 import { logRecapPoster } from '../../memoriesLog';
-import { fetchMemberRecap, type RecapPayload, type RecapPhoto, type RecapSentence } from '../api';
+import type { RecapPayload, RecapPhoto, RecapSentence } from '../api';
 import { POSTER_EXPORT_WIDTH, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 import { safeMemberId } from '../safeMemberId';
 import { POSTER, fitReason } from './fitPoster';
 import { posterFits, posterNickname, type PosterLayout } from './posterFits';
-import {
-    choiceBody, counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence, type PosterSentence,
-} from './posterSelect';
+import { counterIndex, nextPhoto, nextSentence, openingPhoto, samePhoto, sameSentence, slideSentence } from './posterSelect';
 import { PosterView } from './PosterView';
 import { useFrosted } from './useFrosted';
 import { useMeasure } from './useMeasure';
+import { usePosterChoice } from './usePosterChoice';
 import { usePosterScale } from './usePosterScale';
 
-/** Presses within this many ms are stored once (the latest). */
-export const CHOICE_DEBOUNCE_MS = 400;
-/** A picked photo whose face is still being analysed is asked for again after this long… */
-export const AWAIT_RETRY_MS = 1500;
-/** …at most this many times per pick; then it is shown as it is. */
-export const AWAIT_RETRIES = 4;
+// The choice machine's timings, importable from the page as before.
+export { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS } from './usePosterChoice';
 
 export type PosterSurface = 'end' | 'cover';
 
@@ -81,12 +72,6 @@ export interface PosterPageProps {
     pickRef?: React.Ref<PosterPickHandle>;
 }
 
-/** The stored choice: each part the fan's, or null for the app's pick. */
-interface Draft { photo: RecapPhoto | null; sentence: RecapSentence | null }
-/** What a press shows before the payload carries it. */
-interface Shown { photo?: RecapPhoto; sentence?: PosterSentence }
-/** A picked photo not yet final in the payload, and the photo shown meanwhile. */
-interface Awaiting { photo: RecapPhoto; held: RecapPhoto }
 type PageError = 'render' | 'write' | 'choice';
 
 const ERROR_KEY: Record<PageError, string> = {
@@ -95,41 +80,10 @@ const ERROR_KEY: Record<PageError, string> = {
     choice: 'recap.poster.choiceFailed',
 };
 
-/** The choice the payload carries (the `sentence` slide applies it; `poster.chosen` says which parts). */
-function fromPayload(r: RecapPayload): Draft {
-    const s = slideSentence(r);
-    return {
-        photo: r.poster!.chosen.photo ? s.photo : null,
-        sentence: r.poster!.chosen.sentence && s.sentence.message_id !== null ? (s.sentence as RecapSentence) : null,
-    };
-}
-
 /** `r` as if no photo were chosen: the app's own opening photo is read from it. */
 const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poster!, chosen: { ...r.poster!.chosen, photo: false } } });
 
-/** Store `next` (a `DELETE` when both parts are the app's). */
-function writeChoice(service: string, year: number, memberPath: string, next: Draft, signal: AbortSignal): Promise<void> {
-    return next.photo === null && next.sentence === null
-        ? deleteRecapChoice(service, year, memberPath, signal)
-        : putRecapChoice(service, year, memberPath, choiceBody(next.photo, next.sentence), signal);
-}
-
 const photoKey = (p: RecapPhoto) => `${p.member_path}\u0000${p.message_id}`;
-
-/** A failed write as a log code: `timeout`, the server's reason code or HTTP status, else `network`. */
-function writeErrorCode(e: unknown): string {
-    if (e instanceof MemoriesTimeoutError) return 'timeout';
-    if (e instanceof MemoriesFetchError) return e.code ?? String(e.httpStatus);
-    return 'network';
-}
-
-/** Whether `r` carries `d` as its stored choice: each part null ↔ not chosen, set ↔ chosen and the same. */
-function carries(r: RecapPayload, d: Draft): boolean {
-    const got = fromPayload(r);
-    const photoOk = d.photo === null ? got.photo === null : got.photo !== null && samePhoto(got.photo, d.photo);
-    const sentenceOk = d.sentence === null ? got.sentence === null : got.sentence !== null && sameSentence(got.sentence, d.sentence);
-    return photoOk && sentenceOk;
-}
 
 export const PosterPage: React.FC<PosterPageProps> = ({
     recap, service, memberPath, nickname, surface, onRecap, onWatchAgain, onBack, pickRef,
@@ -147,46 +101,32 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const poster = recap.poster!;
     const memberId = safeMemberId(recap.member.id);
 
-    const [draft, setDraft] = useState<Draft>(() => fromPayload(recap));
-    const [override, setOverride] = useState<Shown | null>(null);
-    const [awaiting, setAwaiting] = useState<Awaiting | null>(null);
     const [blur, setBlur] = useState(false);
     const [showNick, setShowNick] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<PageError | null>(null);
 
-    // Latest press wins: every press (and unmount) bumps it; an answer for an older one is dropped.
-    const seq = useRef(0);
-    const timer = useRef<ReturnType<typeof setTimeout>>();
-    const retryTimer = useRef<ReturnType<typeof setTimeout>>();
-    const retries = useRef(0);
-    // The photo wait as the timers see it (state lags a render): its end is logged once.
-    const awaitingRef = useRef<Awaiting | null>(null);
-    const writing = useRef<AbortController | null>(null);
-    const refetching = useRef<AbortController | null>(null);
-    // The choice waiting for its debounce: unmount still writes it.
-    const pendingRef = useRef<Draft | null>(null);
-    // What the timers and the unmount cleanup read (the props of the latest render).
-    const live = useRef({ service, year: recap.year, memberPath, onRecap, onBack, memberId });
-    useEffect(() => { live.current = { service, year: recap.year, memberPath, onRecap, onBack, memberId }; });
-    // The payload a failed write reverts to.
-    const recapRef = useRef(recap);
-    useEffect(() => { recapRef.current = recap; });
-
-    // What is shown: a press's override, else the payload's (the fan's choice, or the app's pick).
-    const base = slideSentence(recap);
-    const shownSentence = override?.sentence ?? base.sentence;
-    const text = shownSentence.text;
+    // What the window listener reads (the props of the latest render).
+    const live = useRef({ onBack, memberId });
+    useEffect(() => { live.current = { onBack, memberId }; });
+    // What is shown comes from the choice machine; the photo the fan has not chosen is decided once
+    // here, with the sentence the page opened on, so it never jumps on its own.
     const measure = useMeasure(posterNickname({ nickname, showNickname: showNick }));
-    const fitsOf = (p: RecapPhoto) => posterFits({ photo: p, text, nickname, showNickname: showNick }, measure);
-    // Decided once, with the sentence the page opened on, so the photo never jumps on its own.
     const [opening] = useState(() => {
+        const base = slideSentence(recap);
+        const fitsOf = (p: RecapPhoto) => posterFits({ photo: p, text: base.sentence.text, nickname, showNickname: showNick }, measure);
         const app = openingPhoto(appPick(recap), (p) => fitsOf(p).fit);
         const first = poster.chosen.photo ? base.photo : app;
         return { app, layout: (fitsOf(first).fit.coversFace ? 'paper' : 'full') as PosterLayout };
     });
+    const choice = usePosterChoice({
+        recap, service, memberPath, onRecap, appPhoto: opening.app,
+        onChoiceError: (failed) => setError((e) => (failed ? 'choice' : e === 'choice' ? null : e)),
+    });
+    const { shownSentence, shownPhoto } = choice;
+    const base = slideSentence(recap);
+    const text = shownSentence.text;
     const [layout, setLayout] = useState<PosterLayout>(opening.layout);
-    const shownPhoto = override?.photo ?? awaiting?.held ?? (poster.chosen.photo ? base.photo : opening.app);
     const { fit, paper } = useMemo(
         () => posterFits({ photo: shownPhoto, text, nickname, showNickname: showNick }, measure),
         [shownPhoto, text, nickname, showNick, measure],
@@ -228,170 +168,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         logRecapPoster('blur_failed', { member_id: live.current.memberId });
     }, [blur, frost.status, shownPhoto]);
 
-    /** Start a photo wait, or end it (`outcome` logged once, with the retries it used). */
-    function beginWait(next: Awaiting) {
-        retries.current = 0;
-        awaitingRef.current = next;
-        setAwaiting(next);
-    }
-    function endWait(outcome?: 'settled' | 'gave_up') {
-        if (awaitingRef.current && outcome) {
-            logRecapPoster('photo_wait', { outcome, count: retries.current, member_id: live.current.memberId });
-        }
-        awaitingRef.current = null;
-        setAwaiting(null);
-    }
-
-    /**
-     * Ask for the recap again: the payload, `failed` (`pollJson` logged why), or `stale` when a
-     * newer press (or unmount) owns the screen and nothing may be shown.
-     */
-    async function fetchLatest(mine: number): Promise<RecapPayload | 'failed' | 'stale'> {
-        refetching.current?.abort();
-        const ctl = new AbortController();
-        refetching.current = ctl;
-        const { service: svc, year, memberPath: path } = live.current;
-        const res = await fetchMemberRecap(svc, year, path, ctl.signal);
-        if (mine !== seq.current || res.status === 'aborted') return 'stale';
-        return res.status === 'ok' ? res.data : 'failed';
-    }
-
-    /** Show the refetched payload: it is the only source of the choice. */
-    function adopt(next: RecapPayload) {
-        live.current.onRecap(next);
-        setOverride(null);
-        setDraft(fromPayload(next));
-    }
-
-    /** Ask for the recap again and show it, unless a newer press (or unmount) owns the screen. */
-    async function refetch(mine: number) {
-        const got = await fetchLatest(mine);
-        if (got === 'stale') return;
-        // A failed refetch: the choice is stored and the next open shows it; a picked photo stops waiting.
-        if (got === 'failed') endWait('gave_up');
-        else adopt(got);
-    }
-
-    /** A write that failed: the screen goes back to `to` and says so. */
-    function revert(to: RecapPayload) {
-        setError('choice');
-        setOverride(null);
-        endWait();
-        setDraft(fromPayload(to));
-    }
-
-    async function send(next: Draft, mine: number) {
-        writing.current?.abort();
-        const ctl = new AbortController();
-        writing.current = ctl;
-        const { service: svc, year, memberPath: path } = live.current;
-        try {
-            await writeChoice(svc, year, path, next, ctl.signal);
-        } catch (e) {
-            if (ctl.signal.aborted || mine !== seq.current) return;
-            logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: live.current.memberId });
-            if (!(e instanceof MemoriesTimeoutError)) {
-                revert(recapRef.current);
-                return;
-            }
-            // A timed-out write may still have been stored (api.ts): the refetched payload decides.
-            const got = await fetchLatest(mine);
-            if (got === 'stale') return;
-            if (got === 'failed') revert(recapRef.current);
-            else if (carries(got, next)) adopt(got);
-            else {
-                live.current.onRecap(got);
-                revert(got);
-            }
-            return;
-        }
-        // Unmounted or superseded: never refetch.
-        if (mine !== seq.current) return;
-        await refetch(mine);
-    }
-    /** Show `show` at once and store `next` after the debounce (the latest press only). */
-    function commit(next: Draft, show: Shown) {
-        setDraft(next);
-        setOverride((o) => ({ ...o, ...show }));
-        setError((e) => (e === 'choice' ? null : e));
-        const mine = ++seq.current;
-        clearTimeout(timer.current);
-        clearTimeout(retryTimer.current);
-        pendingRef.current = next;
-        timer.current = setTimeout(() => {
-            pendingRef.current = null;
-            void send(next, mine);
-        }, CHOICE_DEBOUNCE_MS);
-    }
-
-    // A picked photo: final once the payload carries it with its face (or faces cannot come).
-    useEffect(() => {
-        if (!awaiting) return;
-        const shown = slideSentence(recap).photo;
-        const carried = samePhoto(shown, awaiting.photo);
-        const analysing = carried && shown.face === null && recap.faces === 'partial';
-        if (analysing && retries.current < AWAIT_RETRIES) {
-            retries.current += 1;
-            const mine = seq.current;
-            clearTimeout(retryTimer.current);
-            retryTimer.current = setTimeout(() => { void refetch(mine); }, AWAIT_RETRY_MS);
-            return;
-        }
-        // Final, out of retries, or not the awaited photo any more (stale, or a newer press won).
-        endWait(!carried ? undefined : analysing ? 'gave_up' : 'settled');
-    // Decided when a payload arrives, never when the pick itself sets `awaiting`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [recap]);
-
-    // Unmount: no refetch ever again; a press still waiting for its debounce is written now.
-    useEffect(() => () => {
-        seq.current += 1;
-        clearTimeout(timer.current);
-        clearTimeout(retryTimer.current);
-        refetching.current?.abort();
-        const pending = pendingRef.current;
-        pendingRef.current = null;
-        if (pending) {
-            const { service: svc, year, memberPath: path } = live.current;
-            // Fire and forget, but never silently: no state is touched after unmount, only the log.
-            const memberIdNow = live.current.memberId;
-            writeChoice(svc, year, path, pending, new AbortController().signal).catch((e: unknown) => {
-                logRecapPoster('choice_failed', { error_code: writeErrorCode(e), member_id: memberIdNow });
-            });
-        }
-    }, []);
-
-    const other = nextSentence(poster.sentences, shownSentence);
+    const other = nextSentence(poster.sentences, choice.shownSentence);
     const otherPhoto = nextPhoto(poster.photos, shownPhoto);
     const canSwapPhoto = !samePhoto(otherPhoto, shownPhoto);
-
-    const anotherSentence = () => {
-        if (!other) return;
-        log('swap', { reason: 'sentence' });
-        commit({ ...draft, sentence: other }, { sentence: other });
-    };
-    const anotherPhoto = () => {
-        if (!canSwapPhoto) return;
-        log('swap', { reason: 'photo' });
-        commit({ ...draft, photo: otherPhoto }, { photo: otherPhoto });
-    };
-    const reset = () => {
-        log('reset');
-        commit({ photo: null, sentence: null }, {});
-        setOverride(null);
-        endWait();
-    };
-    const pickPhoto = (photo: RecapPhoto) => {
-        log('pick', { reason: 'photo' });
-        beginWait({ photo, held: shownPhoto });
-        commit({ ...draft, photo }, {});
-        // No override for a picked photo: it shows once the payload carries it as final.
-        setOverride((o) => (o ? { sentence: o.sentence } : o));
-    };
-    const pickSentence = (sentence: RecapSentence) => {
-        log('pick', { reason: 'sentence' });
-        commit({ ...draft, sentence }, { sentence });
-    };
+    const anotherSentence = () => { if (other) choice.swapSentence(other); };
+    const anotherPhoto = () => { if (canSwapPhoto) choice.swapPhoto(otherPhoto); };
+    const { reset, pickPhoto, pickSentence } = choice;
     useImperativeHandle(pickRef, () => ({ pickPhoto, pickSentence }));
 
     const leave = (then: () => void) => {
@@ -518,7 +300,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 <PosterView {...view} />
                             </div>
                         </div>
-                        {awaiting && (
+                        {choice.awaiting && (
                             <StatusBlock
                                 kind="loading"
                                 variant="inline"
