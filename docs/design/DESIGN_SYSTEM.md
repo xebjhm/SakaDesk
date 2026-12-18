@@ -1303,10 +1303,15 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   it), `Switch` for Blur and Show my nickname, `secondary` Buttons for the swaps, Share version and
   Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
   only group colour there besides the selected pill and the on switches). A held Save names its
-  wait (`disabledReason`, the same words in a `text-small text-secondary` line under it). The
+  wait (`disabledReason`, the same words in a `text-small text-secondary` polite live region
+  under it, always mounted and empty while Save is free). The Blur and nickname rows are `label`s, so
+  clicking their text toggles the switch. The
   preview's radius and shadow sit on its wrapper only (`rounded-recap-poster shadow-recap-card`,
   plus `forced-colors:outline` so it keeps a boundary in High Contrast); the poster inside is
-  scaled with a transform. The export copy is a second, unscaled `PosterView` in a portal on
+  scaled with a transform. The poster is artwork, like an image: `PosterView`'s root sets
+  `[forced-color-adjust:none]`, so High Contrast never puts backplates under its text or drops its
+  scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
+  `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled `PosterView` in a portal on
   `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
 - **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
 - **Group colour on the stage** keeps this system's rule ("When to use the group colour"):

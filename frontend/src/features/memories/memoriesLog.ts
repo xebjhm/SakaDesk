@@ -345,6 +345,7 @@ export function logRecapPlay(
 
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
+    'photo_wait',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -366,13 +367,16 @@ export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
  * shown placement changed: `reason` the fit's placement or `paper`, `size` its text size; `swap`
  * (Another sentence / photo) and `pick` a `reason` (`sentence`, `photo`); `reset` back to the app's
  * pick; `choice_failed` the stored choice could not be written (`error_code`: the server's reason
- * code, the HTTP status, or `network`); `font_fallback` one `fallback` code per event
+ * code, the HTTP status, `timeout` (the refetched payload then decides) or `network`; also from
+ * the write sent on unmount); `font_fallback` one `fallback` code per event
  * (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
  * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`: the save dialog
  * was asked to open); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`)
  * and, for a refused handoff, `error_code` (`export_rejected`, `export_too_large`,
- * `export_timeout`, `export_network`); `blur_failed` the photo could not be frosted (once per
- * photo; Save is held). Every line may carry `member_id`. Ids, codes and counts only: never a
+ * `export_timeout`, `export_network`), or `no_node` when the export copy was not mounted;
+ * `blur_failed` the photo could not be frosted (once per photo; Save is held); `photo_wait` a
+ * picked photo's wait for its face ended, once: `outcome` `settled` (shown with its analysis) or
+ * `gave_up` (shown as it is), `count` the retries it used. Every line may carry `member_id`. Ids, codes and counts only: never a
  * text, a name, a nickname or a file name.
  */
 export function logRecapPoster(

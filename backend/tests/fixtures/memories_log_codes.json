@@ -318,7 +318,8 @@
     "save",
     "save_failed",
     "font_fallback",
-    "blur_failed"
+    "blur_failed",
+    "photo_wait"
   ],
   "recap_poster.surface": [
     "end",
