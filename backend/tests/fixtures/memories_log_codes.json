@@ -320,7 +320,10 @@
     "font_fallback",
     "blur_failed",
     "photo_wait",
-    "picker_failed"
+    "picker_failed",
+    "photo_error",
+    "choice_decided",
+    "choice_unapplied"
   ],
   "recap_poster.surface": [
     "end",
@@ -336,13 +339,17 @@
     "photo",
     "render_failed",
     "encode_failed",
-    "write_failed"
+    "write_failed",
+    "photo_unreadable"
   ],
   "recap_poster.outcome": [
     "handed_off",
     "settled",
     "gave_up",
-    "cancelled"
+    "cancelled",
+    "stored",
+    "not_stored",
+    "unknown"
   ],
   "recap_opening.phase": [
     "show",

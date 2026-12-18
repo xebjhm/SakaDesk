@@ -96,13 +96,20 @@ describe('memoriesLog codes', () => {
     it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'blur_failed',
-            'photo_wait', 'picker_failed',
+            'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied',
         ]);
         logRecapPoster('picker_failed', { reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
             phase: 'picker_failed', reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58',
         });
-        expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled']);
+        expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown']);
+        // The saved variant rides on `save` as booleans.
+        logRecapPoster('save', { outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
+            phase: 'save', outcome: 'handed_off', blur: true, nickname_shown: false, member_id: '58',
+        });
+        // @ts-expect-error the variant is a boolean, never a value
+        logRecapPoster('save', { nickname_shown: 'ゆき' });
         // @ts-expect-error an outcome outside the vocabulary
         logRecapPoster('photo_wait', { outcome: 'something_else' });
         logRecapPoster('photo_wait', { outcome: 'gave_up', count: 4, member_id: '58' });
@@ -110,6 +117,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
         expect([...RECAP_POSTER_REASONS]).toEqual([
             'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
+            'photo_unreadable',
         ]);
         logRecapPoster('layout', { reason: 'vertical_left', size: 24, member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'vertical_left', size: 24, member_id: '58' });
