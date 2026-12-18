@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canvasFilterSupported, FROST_EDGE_PX, FROST_SOURCE_PX, frostImage, isFrosted, type CanvasEnv } from './sharePhotos';
+import { canvasFilterSupported, FROST_EDGE_PX, FROST_SOURCE_PX, frostImage, type CanvasEnv } from './sharePhotos';
 import { drawnSources, filterAt, recordingEnv } from '../__fixtures__/recordingCanvas';
 
 /** A fake canvas whose context records draw calls and answers getImageData with one flat colour. */
@@ -32,9 +32,10 @@ describe('frostImage', () => {
     it('keeps no more than a tiny, blurred copy of the photo', () => {
         const { env, made } = fakeEnv();
         const out = frostImage(img(), env);
-        expect(out).not.toBeNull();
-        expect(isFrosted(out)).toBe(true);
         const small = made[0];
+        // What it returns is that tiny canvas, nothing larger.
+        expect(made).toHaveLength(1);
+        expect([out!.width, out!.height]).toEqual([small.width, small.height]);
         expect(small.width).toBeLessThanOrEqual(FROST_SOURCE_PX);
         expect(small.height).toBeLessThanOrEqual(FROST_SOURCE_PX);
         expect(small.filters.some((f) => /^blur\(/.test(f))).toBe(true);
@@ -42,10 +43,9 @@ describe('frostImage', () => {
         expect(small.calls[0][0]).toBe('drawImage');
     });
 
-    it('never marks the source itself as frosted', () => {
+    it('never hands back the source itself', () => {
         const source = img();
-        frostImage(source, fakeEnv().env);
-        expect(isFrosted(source)).toBe(false);
+        expect(frostImage(source, fakeEnv().env)).not.toBe(source);
     });
 
     it('returns null for an empty image', () => {
@@ -69,8 +69,8 @@ describe('frostImage without canvas filter support', () => {
         const { env, made } = recordingEnv({ filter: false });
         const raw = img();
         const out = frostImage(raw, env);
-        expect(isFrosted(out)).toBe(true);
         const tiny = made[0];
+        expect(out).toBe(tiny.canvas);
         expect([tiny.canvas.width, tiny.canvas.height]).toEqual([FROST_SOURCE_PX, FROST_SOURCE_PX]);
         // The raw photo is drawn once, into the tiny canvas only.
         expect(made.flatMap((m) => drawnSources(m.log)).filter((s) => s === raw)).toHaveLength(1);
