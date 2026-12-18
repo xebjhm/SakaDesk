@@ -1315,7 +1315,8 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   passes `rest="title"`, so 「月 2026」 reads as part of the month's title, not as a caption.
 - **Titles on the paper are semibold** (`font-semibold`, the mocks' 600): every page's `h1`, the
   `SectionHeading`, the pressed `TextTabs` tab, the memoir's name, the hub card titles, the home's
-  On This Day heading and the countdown's occasion (both forms). Her words on the home's today card
+  On This Day heading and the countdown's occasion (both forms; her `lang="ja"` name inside it carries
+  `font-display` too, since the `[lang]` rule resets the family to sans). Her words on the home's today card
   are drawn in the Japanese serif (`font-reading`, `lang="ja"`).
 - **Pieces**: `SectionHeading` (semibold serif title, small caption, hairline rule; `h2`, or `h3` under a
   person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
@@ -1351,7 +1352,10 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
 - **Reflow**: at the 960 px window `lg:` is off. Grids drop to two columns, and decorative right
   blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
   compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
-  the timeline keeps room above its month rail; the rail's counts move under the names.
+  the timeline keeps room above its month rail; the rail's counts move under the names. The hero's
+  facts line wraps without a row that begins or ends with its dot: each dot sits in a `w-5` slot
+  leading its fact (`pl-5`, one flex item per fact), and the row (`-ml-5`) reaches one slot past an
+  `overflow-hidden` wrapper, so the first fact of every row has its slot cut off.
 - **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`, except the
   recap's opening, its player and its poster pages, which are full-screen pieces of their own:
   - the home (`titleSize="home"`, no Back);

@@ -16,10 +16,14 @@ interface CountdownCardProps {
     className?: string;
 }
 
-/** A localised line with her name put back as a `lang="ja"` span. */
+/**
+ * A serif occasion line with her name put back as a `lang="ja"` span. The span carries
+ * `font-display` itself: `[lang="ja"]` resets the family to sans, so the name would otherwise
+ * fall out of the line's face.
+ */
 function withName(text: string, name: string): React.ReactNode[] {
     return text.split(NAME_MARK).flatMap((part, i) => (
-        i === 0 ? [part] : [<span key={i} lang="ja">{name}</span>, part]
+        i === 0 ? [part] : [<span key={i} lang="ja" className="font-display">{name}</span>, part]
     ));
 }
 

@@ -50,6 +50,25 @@ describe('MemoirHeader', () => {
         }
     });
 
+    it('never lets a row of the facts begin or end with a dot: each dot leads its fact, in a slot a row start clips', () => {
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 376, nickname_count: 1707, voice_seconds: 3180 }), name: '空野 ひかり' }} onNames={vi.fn()} onDay24={vi.fn()} />);
+        const facts = screen.getByTestId('memoir-facts');
+        // one flex item per fact: no dot stands alone, so a wrap can never leave one at a row's edge
+        const items = Array.from(facts.children);
+        expect(items).toHaveLength(3);
+        for (const item of items) expect(item).toHaveClass('relative', 'pl-5');
+        const dots = Array.from(facts.querySelectorAll('[data-fact-dot]'));
+        expect(dots).toHaveLength(2);
+        dots.forEach((dot, i) => {
+            expect(dot.parentElement).toBe(items[i + 1]);
+            expect(dot).toHaveAttribute('aria-hidden', 'true');
+            expect(dot).toHaveClass('absolute', 'left-0', 'w-5');
+        });
+        // the row reaches one slot past the clip on the left, so the first fact of every row has its slot cut off
+        expect(facts).toHaveClass('-ml-5', 'flex-wrap');
+        expect(facts.parentElement).toHaveClass('overflow-hidden');
+    });
+
     it('formats the numbers with the locale separators', () => {
         render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 1204, nickname_count: 1500 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
         expect(screen.getByTestId('memoir-together')).toHaveTextContent('一緒に歩いて 1,204 日');
