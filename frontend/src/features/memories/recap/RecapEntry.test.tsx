@@ -384,6 +384,73 @@ describe('RecapEntry', () => {
             expect(opens()).toHaveLength(2);
         });
 
+        describe('Watch again after a press on the poster page', () => {
+            /** Open A's poster page from the cover, and press "Another sentence". */
+            async function pressOnPoster(seen: { member: string[] }) {
+                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+                await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
+                await screen.findByRole('heading', { name: '年間ポスター' });
+                const before = seen.member.length;
+                await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+                return before;
+            }
+
+            it('writes the press first, then loads the payload again and plays it from the cover', async () => {
+                const seen = serve({ recap: POSTERED() });
+                const puts: unknown[] = [];
+                server.use(http.put('/api/memories/:service/recap/:year/choice', async ({ request }) => {
+                    puts.push(await request.json());
+                    return new HttpResponse(null, { status: 204 });
+                }));
+                const before = await pressOnPoster(seen);
+                await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
+                expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+                expect(puts).toHaveLength(1);
+                // The story is played from a payload asked for after the write.
+                expect(seen.member.length).toBeGreaterThan(before);
+                expect(screen.queryByRole('heading', { name: '年間ポスター' })).toBeNull();
+            });
+
+            it('waits for a write still in flight before it leaves', async () => {
+                const seen = serve({ recap: POSTERED() });
+                let release!: () => void;
+                const gate = new Promise<void>((r) => { release = r; });
+                server.use(http.put('/api/memories/:service/recap/:year/choice', async () => {
+                    await gate;
+                    return new HttpResponse(null, { status: 204 });
+                }));
+                const before = await pressOnPoster(seen);
+                await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
+                await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+                expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
+                expect(screen.queryByTestId('recap-stage')).toBeNull();
+                release();
+                expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
+                expect(seen.member.length).toBeGreaterThan(before);
+            });
+
+            it('a failed write keeps the poster page with its error line, and plays nothing', async () => {
+                const seen = serve({ recap: POSTERED() });
+                server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+                const before = await pressOnPoster(seen);
+                await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
+                expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+                expect(screen.getByRole('heading', { name: '年間ポスター' })).toBeInTheDocument();
+                expect(screen.queryByTestId('recap-stage')).toBeNull();
+                expect(seen.member.length).toBe(before);
+            });
+        });
+
+        it('with no nickname, the poster draws the same fallback word as the story, without the nickname switch', async () => {
+            serve({ recap: POSTERED() });
+            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+            await userEvent.click(screen.getByRole('button', { name: 'poster' }));
+            await screen.findByRole('heading', { name: '年間ポスター' });
+            expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
+            expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent(i18n.t('recap.youFallback'));
+        });
+
         it('the cover offers Poster only with a poster', async () => {
             serve({ recap: POSTERED() });
             const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);

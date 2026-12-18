@@ -195,7 +195,10 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of the
  * story opens the poster page when the recap has one, else returns to the member list; the
- * cover's Poster opens it too, and its Watch again plays the story from the cover. While a member's recap is built, `RecapPreparing` says
+ * cover's Poster opens it too, and its Watch again plays the story from the cover (after loading
+ * the member's payload again when the page stored a press the payload lacked). The story and the
+ * poster draw the same word for the fan: their nickname, or the fallback word when they set none.
+ * While a member's recap is built, `RecapPreparing` says
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
  * Esc, its end without a poster, the poster page's Back or Esc, the quiet card's Back, the wait's
  * Back, the failed card's Back) returns focus to
@@ -224,7 +227,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Bumped on every open, so reopening a member remounts the player.
     const [run, setRun] = useState(0);
     const [view, setView] = useState<View>({ kind: 'player' });
-    const resolvedNickname = nickname?.trim() || t('recap.youFallback');
+    // The one place that decides the fan's word: their nickname, or the story's fallback word when
+    // they set none (`fallback`). The story and the poster both draw `word`.
+    const ownNickname = nickname?.trim() ?? '';
+    const fan = { word: ownNickname || t('recap.youFallback'), fallback: ownNickname === '' };
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
@@ -281,7 +287,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 const kind = safeFaces(res.data.faces);
                 logRecapLoad('member', count ? 'ok' : 'empty', {
                     count, member_id: memberId, ...(kind ? { kind } : {}), wait_ms: waitMs,
-                    ...(nickname?.trim() ? {} : { fallback: 'no_nickname' }),
+                    ...(ownNickname ? {} : { fallback: 'no_nickname' }),
                 });
                 commit({ status: 'ok', data: res.data });
             } else {
@@ -361,10 +367,21 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                     recap={data}
                     service={service}
                     memberPath={selected}
-                    nickname={nickname?.trim() ?? ''}
+                    nickname={fan.word}
+                    nicknameFallback={fan.fallback}
                     surface={view.surface}
                     onRecap={(next) => setMemberLoad({ path: selected, load: { status: 'ok', data: next } })}
-                    onWatchAgain={() => { setRun((n) => n + 1); setView({ kind: 'player' }); }}
+                    onWatchAgain={(reload) => {
+                        // A press the payload lacks was stored: load the member's payload again first,
+                        // so the story (and the next poster page) start from the stored choice.
+                        // (Its wait shows at once: the player never mounts on the payload it replaces.)
+                        if (reload) {
+                            setMemberLoad({ path: selected, load: { status: 'loading' } });
+                            setMemberAttempt((n) => n + 1);
+                        }
+                        setRun((n) => n + 1);
+                        setView({ kind: 'player' });
+                    }}
                     onBack={backToRow}
                 />
             );
@@ -375,7 +392,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             <RecapPlayer
                 key={`${selected}:${run}`}
                 recap={data}
-                nickname={resolvedNickname}
+                nickname={fan.word}
                 serviceId={service}
                 onClose={backToRow}
                 onEnd={data.poster ? () => setView({ kind: 'poster', surface: 'end' }) : backToRow}
