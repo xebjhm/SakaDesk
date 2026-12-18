@@ -21,7 +21,7 @@ from backend.services.memories import recap_text as rt
 from backend.services.memories.faces import store as face_store
 from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.recap_photos import FaceInfo, Photo
-from backend.services.memories.recap_slides_base import SlideInputs
+from backend.services.memories.recap_slides_base import SlideInputs, sentence_json
 from backend.tests.faces_fakes import photo_result
 from backend.tests.test_memories_recap import (
     CONTRACT,
@@ -563,6 +563,7 @@ def _bad_bodies():
         ).encode("utf-8"),  # the same for the sentence part
         sentence(""),
         sentence("あ" * 401),
+        sentence("\ud800"),  # a lone surrogate: valid JSON, not encodable as UTF-8
         sentence(5),  # text not a string
         json.dumps(
             {"photo": None, "sentence": {"member_path": own, "message_id": 1}}
@@ -1143,3 +1144,76 @@ async def test_the_picker_cache_keeps_the_newest_member_years(full, monkeypatch)
         await picker(full)
     assert _picker_outcomes(logs) == ["miss", "miss", "miss"]
     assert len(recap._PICKER_CACHE) == 1
+
+
+# --- the fix round: one bound for a poster sentence (B1, B4) ----------------------
+
+# Invented lines whose key is short but whose text is long: an emoji run stays
+# in the sentence before it, and a run of ー collapses in the key.
+EMOJI_RUN = "いつも応援してくれて本当にありがとう、うれしいよ" + "🥰" * 420
+LONG_BAR = "やった" + "ー" * 450 + "！"
+BAR_THANKS = "みんなのおかげで今年も頑張れたよ、ありがとう" + "ー" * 420 + "！"
+
+
+def test_poster_text_ok_is_the_routes_bound():
+    assert rt.poster_text_ok("あ")
+    assert rt.poster_text_ok("あ" * rt.POSTER_TEXT_MAX)
+    assert not rt.poster_text_ok("")
+    assert not rt.poster_text_ok("あ" * (rt.POSTER_TEXT_MAX + 1))
+    assert not rt.poster_text_ok("ありがとう\ud800")  # not encodable as UTF-8
+    assert len(EMOJI_RUN) > rt.POSTER_TEXT_MAX >= len(heart_sig(EMOJI_RUN))
+
+
+def heart_sig(text):
+    from backend.services.memories import heart
+
+    return heart.sig_key(text)
+
+
+def test_the_apps_pick_and_the_picker_skip_a_text_the_route_refuses():
+    short_key = ln(1, "2026-03-01", EMOJI_RUN, score=9.0, sig="応援ありがとううれしい")
+    fine = ln(2, "2026-03-02", "今年もたくさん笑ったね、ありがとう", score=5.0)
+    surrogate = ln(
+        3, "2026-03-03", "ありがとう\ud800", score=7.0, sig="ありがとうございま"
+    )
+    yt = rt.YearText()
+    yt.candidates = [short_key, fine, surrogate]
+    yt.sig = {x.sig: 1 for x in yt.candidates}  # type: ignore[assignment]
+    assert [x.key[1] for x in rt._sentences(yt)] == [2]
+    got = recap_choice.picker_sentences(inp_of(candidates=[short_key, fine, surrogate]))
+    assert [x.key[1] for x in got] == [2]
+
+
+def _parses(svc, entry):
+    from backend.api.memories import _parse_choice_body
+
+    body = {
+        "photo": None,
+        "sentence": {
+            "member_path": entry["member_path"],
+            "message_id": entry["message_id"],
+            "text": entry["text"],
+        },
+    }
+    raw = json.dumps(body).encode("utf-8")
+    return _parse_choice_body(raw, frozenset({chat(svc)}))
+
+
+@pytest.mark.asyncio
+async def test_every_sentence_the_app_offers_passes_the_choice_route(full):
+    rows = [
+        *full_rows(),
+        m(3801, "2026-03-01 21:00", EMOJI_RUN, fav=True),
+        m(3802, "2026-03-02 21:00", LONG_BAR, fav=True),
+        m(3803, "2026-03-03 21:00", BAR_THANKS, fav=True),
+    ]
+    write_room(full, HIKARI, rows)
+    p = await build(full, "空野ひかり", FINAL)
+    lists = await picker(full)
+    offered = [x for x in p["poster"]["sentences"] if x["message_id"] is not None]
+    offered += [sentence_json(lists.inp_paths, x) for x in lists.sentences]
+    assert offered
+    for entry in offered:
+        _parses(full, entry)  # raises HTTPException (400) on a refused line
+    ids = {x["message_id"] for x in offered}
+    assert not ids & {3801, 3802, 3803}

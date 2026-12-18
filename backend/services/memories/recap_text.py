@@ -32,6 +32,7 @@ PHRASE_ELIGIBLE = 14
 PHRASE_MIN_COUNT = 5
 HABIT = 3  # a key said this often is a habit, never a pick
 POSTER_SIG_MAX = 64  # longest key the poster takes: the app's pick and the picker
+POSTER_TEXT_MAX = 400  # longest text the poster takes (characters): see poster_text_ok
 ASK_EXAMPLES = 40  # examples kept per ask topic
 LETTER_MIN_CHARS = 150
 LETTER_MIN_HEART = 8.0
@@ -490,12 +491,29 @@ def _phrases(yt: YearText, st: _Pass) -> None:
     yt.phrases = sorted(top, key=lambda p: (p.hour - 5) % 24)
 
 
+def poster_text_ok(text: str) -> bool:
+    """Whether the poster can take ``text``: the one bound both sides read.
+
+    1–``POSTER_TEXT_MAX`` characters and encodable as UTF-8 (no lone
+    surrogate). The app's own pick and its alternatives (``_sentences``), the
+    sentence picker (``recap_choice.picker_sentences``) and the ``PUT
+    …/choice`` route all apply it, so nothing the app offers is refused.
+    """
+    if not 1 <= len(text) <= POSTER_TEXT_MAX:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _sentences(yt: YearText) -> list[Line]:
     """Pick the sentence of the year and its alternatives: best first, at most eight.
 
     Order: score descending, then nickname-tagged first, then longer first.
-    Skips habits, repeated or similar keys and keys outside 10–``POSTER_SIG_MAX``
-    (64) characters.
+    Skips habits, repeated or similar keys, keys outside 10–``POSTER_SIG_MAX``
+    (64) characters and texts the poster cannot take (``poster_text_ok``).
     """
     ranked = sorted(
         yt.candidates, key=lambda c: (-c.score, "nick" not in c.tags, -len(c.text))
@@ -507,6 +525,7 @@ def _sentences(yt: YearText) -> list[Line]:
             yt.sig[c.sig] >= HABIT
             or c.sig in seen
             or not 10 <= len(c.sig) <= POSTER_SIG_MAX
+            or not poster_text_ok(c.text)
         ):
             continue
         if any(heart.similar(c.sig, k) for k in seen):

@@ -41,6 +41,7 @@ from backend.services.memories import (
     people,
     radio,
     recap_choice,
+    recap_text,
     same_time,
     then_now,
     timeline,
@@ -199,7 +200,9 @@ def _parse_choice_body(
 
     Exactly ``photo`` and ``sentence``, each ``null`` or an object with exactly
     its keys; every ``member_path`` one of her own rooms (``own``); ``text``
-    1–``CHOICE_TEXT_MAX`` characters.
+    a string the poster can take (``recap_text.poster_text_ok``: 1–
+    ``POSTER_TEXT_MAX`` characters, encodable as UTF-8), the same bound the
+    picker and the app's own pick apply.
     """
     try:
         body = json.loads(raw.decode("utf-8"))
@@ -225,10 +228,7 @@ def _parse_choice_body(
         ):
             raise _bad_body()
         text = s["text"]
-        if (
-            not isinstance(text, str)
-            or not 1 <= len(text) <= recap_choice.CHOICE_TEXT_MAX
-        ):
+        if not isinstance(text, str) or not recap_text.poster_text_ok(text):
             raise _bad_body()
         sentence = (s["member_path"], _choice_id(s["message_id"]), text)
     return photo, sentence

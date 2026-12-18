@@ -187,7 +187,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 7  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the thirteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 30
+RULES_VERSION = 31
 
 TIER_FULL = 150
 TIER_STANDARD = 30
