@@ -1110,7 +1110,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   (`opacity-60`) and scroll inside their own box. The cassette tapes take the year's probe colour
   through `style` (the album ribbon's data-driven exception; a `null` year is the neutral
   `bg-sunken` tape) under a `bg-memories-paper` label. The sleep timer is a `Pill` with a `Menu`.
-- **The gacha** (`features/memories/gacha/`): the capsule machine is CSS shapes from tokens: a
+- **The gacha** (`features/memories/gacha/`), parked since R5: its hub card says "Coming soon"
+  and no route opens the page. What follows describes the page as built. The capsule machine is
+  CSS shapes from tokens: a
   `bg-frost backdrop-blur-frost` dome of capsules over a neutral `bg-card` base with a
   `bg-memories-paper` knob and a `bg-sunken` slot. A capsule's top half is its rarity fill
   (`bg-memories-rarity-n/r/sr`, from a literal lookup), its bottom half paper; the history row

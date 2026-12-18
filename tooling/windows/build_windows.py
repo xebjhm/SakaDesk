@@ -251,10 +251,12 @@ def verify_licenses_bundled(app_dir: Path) -> None:
 def verify_bundle_is_lean(app_dir: Path) -> None:
     """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
 
-    OpenCV's cascade files (``cv2/data/*.xml``), numpy's test suites (a ``tests``
-    folder anywhere under ``numpy``) and ``numpy/f2py``: the PyInstaller spec
-    filters them out. A PyInstaller, hook or wheel change that brings one back
-    is named here, with exit code 1.
+    OpenCV's cascade files (``cv2/data/*.xml``), numpy's test-suite folders (a
+    ``tests`` folder anywhere under ``numpy``) and the ``numpy/f2py`` folder:
+    the PyInstaller spec filters them out. A PyInstaller, hook or wheel change
+    that brings one back is named here, with exit code 1. Only folders and files
+    on disk under ``_internal`` are checked: Python modules compiled into the
+    PYZ archive are kept out by the spec's ``excludes``, not by this gate.
     """
     internal = app_dir / "_internal"
     found: list[str] = []
