@@ -1498,7 +1498,9 @@ hands focus back to the top-most dialog itself (breadcrumb `call_layer`, `phase`
 Windows High Contrast replaces colours with system colours and drops shadows and gradients. One
 `@media (forced-colors: active)` block in `frontend/src/index.css` redraws what would vanish:
 surface edges (`shadow-sheet`/`card`/`pill`, `accent-glow` (primary and accent buttons), dialogs except the full-screen dark viewer, menus,
-list boxes) get an inset 1 px `CanvasText` outline; the `Switch` gets an inset 1 px `ButtonText`
+list boxes, and the ghost `Button`, marked `data-ghost-button`, which has no edge at all) get an
+inset 1 px `CanvasText` outline (not `IconButton`: its ghost form is an icon the theme draws, and a
+box round every toolbar icon would add one the normal theme lacks); the `Switch` gets an inset 1 px `ButtonText`
 outline (not a border: a border would shrink the padding box and move the thumb), a `ButtonText`
 thumb and a `Highlight` track when on (the only `forced-color-adjust: none`), and its own
 `:focus-visible` rule (2 px `Highlight`, offset 2 px; `ButtonText` when on). Anything selected
@@ -1510,6 +1512,9 @@ and draw `Highlight`, 2 px outside the edge. The geometry tells the states apart
 inside, focused is outside, and a selected item that has focus gets a 4 px double ring outside
 the edge. Users who ask for more contrast also get a darker scrollbar thumb
 (`prefers-contrast: more`).
+
+- Recap progress bar: `[data-recap-progress]` segments get system backgrounds: `GrayText` track,
+  `CanvasText` done, `Highlight` current.
 
 ### Adding or changing a token
 

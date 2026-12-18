@@ -31,7 +31,11 @@ const VARIANT: Record<ButtonVariant, string> = {
     /** Secondary emphasis (e.g. "mark all read"): soft tonal gradient, dark accent text. */
     tonal: cn('bg-accent-tonal text-accent-tonal', LIFT),
     secondary: 'bg-pill text-primary border border-strong hover:bg-sunken disabled:hover:bg-pill aria-disabled:hover:bg-pill',
-    /** Neutral text action for secondary / tertiary actions; never the group colour. */
+    /**
+     * Neutral text action for secondary / tertiary actions; never the group colour. The ghost
+     * variant has no edge of its own, so it is marked (`data-ghost-button`) for the High Contrast
+     * hairline in `index.css`.
+     */
     ghost: 'bg-transparent text-secondary hover:bg-sunken hover:text-primary',
     /** Destructive confirm (semantic, never follows context). Counts as the screen's one primary. */
     danger: cn('bg-status-danger text-inverse shadow-pill', LIFT),
@@ -103,6 +107,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 aria-busy={loading || undefined}
                 aria-describedby={reason !== undefined ? reasonId : undefined}
                 data-loading={loading || undefined}
+                data-ghost-button={variant === 'ghost' || undefined}
                 title={reason}
                 className={cn(BASE, VARIANT[variant], SIZE[size], className)}
                 onClick={blocked ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}

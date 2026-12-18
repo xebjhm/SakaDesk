@@ -32,6 +32,13 @@ describe('Button', () => {
         expect(b.className).not.toMatch(/(^|\s)(hover:)?(bg|text|border)-accent/);
     });
 
+    it('marks only the ghost variant for the High Contrast hairline', () => {
+        render(<><Button variant="ghost">cancel</Button><Button variant="secondary">keep</Button><Button variant="primary">save</Button></>);
+        expect(screen.getByRole('button', { name: 'cancel' })).toHaveAttribute('data-ghost-button', 'true');
+        expect(screen.getByRole('button', { name: 'keep' })).not.toHaveAttribute('data-ghost-button');
+        expect(screen.getByRole('button', { name: 'save' })).not.toHaveAttribute('data-ghost-button');
+    });
+
     it('does not fire when disabled', async () => {
         const onClick = vi.fn();
         render(<Button disabled onClick={onClick}>x</Button>);

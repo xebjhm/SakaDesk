@@ -365,6 +365,7 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
                     aria-valuemax={segmented.length}
                     aria-valuenow={position + 1}
                     data-tone={dark ? 'dark' : span ? 'mixed' : 'light'}
+                    data-recap-progress=""
                     style={BAR_GAP}
                     className="pointer-events-none absolute left-[calc(40px*var(--recap-scale))] right-[calc(40px*var(--recap-scale))] top-[calc(22px*var(--recap-scale))] z-30 flex"
                 >

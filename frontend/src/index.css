@@ -135,14 +135,16 @@
    background or a shadow ring disappears. These rules redraw it with system colours, keyed on the
    ARIA state the controls already carry. Normal mode is untouched. */
 @media (forced-colors: active) {
-  /* Surfaces whose edge is only a shadow: an inset hairline (no layout change). */
+  /* Surfaces whose edge is only a shadow, and the ghost button, which has no edge at all: an inset
+     hairline (no layout change). */
   .shadow-sheet,
   .shadow-card,
   .shadow-pill,
   .shadow-accent-glow,
   [role="dialog"]:not([data-surface="dark"] *),
   [role="menu"],
-  [role="listbox"] {
+  [role="listbox"],
+  [data-ghost-button] {
     /* Not the full-screen dark viewer (its backdrop is data-surface="dark"): no frame round the window. */
     outline: 1px solid CanvasText;
     outline-offset: -1px;
@@ -176,6 +178,19 @@
   }
   [role="switch"][aria-checked="true"] > span {
     background-color: HighlightText;
+  }
+
+  /* Recap progress bar: done, current and to come were three backgrounds. A system colour set by
+     the page is kept (forced colours replace only the other colours), so: a grey track, a
+     text-coloured fill for what is done, the highlight for the one playing. */
+  [data-recap-progress] > [data-state] {
+    background-color: GrayText;
+  }
+  [data-recap-progress] > [data-state] > * {
+    background-color: CanvasText;
+  }
+  [data-recap-progress] > [data-state="current"] > * {
+    background-color: Highlight;
   }
 
   /* Selection shown only by a tint or a shadow ring: pills, rail items, the group rail, conversations,

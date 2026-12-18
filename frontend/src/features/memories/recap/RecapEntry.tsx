@@ -202,7 +202,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
  * Esc, its end without a poster, the poster page's Back or Esc, the quiet card's Back, the wait's
  * Back, the failed card's Back) returns focus to
- * that member's row; a member's failed load offers Back beside Retry.
+ * that member's row; a member's failed load offers Back beside Retry. When the multi-member
+ * opening ends, focus goes to the list's heading.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, onBack }) => {
     const { t } = useTranslation();
@@ -347,6 +348,17 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (overview.status !== 'loading') returnFocus.current = null;
     }, [selected, overview]);
 
+    // The opening ended or was closed: the list mounts with nothing focused. Its heading takes
+    // focus, unless the fan already moved it elsewhere.
+    const afterOpening = useRef(false);
+    useEffect(() => {
+        if (!afterOpening.current) return;
+        afterOpening.current = false;
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        listRef.current?.querySelector<HTMLElement>('h2')?.focus();
+    }, [openingSeen]);
+
     if (selected) {
         if (recap.status === 'loading') return <div data-testid="recap-entry" className="flex flex-1"><RecapPreparing onCancel={backToRow} /></div>;
         if (recap.status === 'error') {
@@ -410,7 +422,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 key={seenYear}
                 overview={overview.data}
                 serviceId={service}
-                onDone={() => setOpeningSeen((prev) => new Set(prev).add(seenYear))}
+                onDone={() => {
+                    afterOpening.current = true;
+                    setOpeningSeen((prev) => new Set(prev).add(seenYear));
+                }}
             />
         );
     }

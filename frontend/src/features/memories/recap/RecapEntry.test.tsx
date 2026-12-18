@@ -540,6 +540,25 @@ describe('RecapEntry', () => {
             expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
             expect(screen.queryByTestId('opening-star')).toBeNull();
         });
+
+        it('puts focus on the list heading when the opening ends, never on <body>', async () => {
+            serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{ArrowRight}');
+            await userEvent.keyboard('{ArrowRight}');
+            const heading = await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            await waitFor(() => expect(document.activeElement).toBe(heading));
+        });
+
+        it('puts focus on the list heading when the opening is closed with Esc', async () => {
+            serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{Escape}');
+            const heading = await screen.findByRole('heading', { level: 2, name: i18n.t('recap.entry.heading') });
+            await waitFor(() => expect(document.activeElement).toBe(heading));
+        });
     });
 
     it('steps only between the offered years', async () => {

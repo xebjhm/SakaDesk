@@ -299,6 +299,17 @@ describe('RecapPlayer: progress', () => {
         right();
         expect(screen.getByRole('progressbar')).toHaveAttribute('data-tone', 'dark');
     });
+
+    it('marks the progress bar and its segments for the High Contrast rules', () => {
+        render(player({ recap: noGate() }));
+        const bar = screen.getByRole('progressbar');
+        expect(bar).toHaveAttribute('data-recap-progress');
+        const segments = screen.getAllByTestId('recap-progress-segment');
+        expect(segments.map((s) => s.getAttribute('data-state'))).toEqual(['current', 'todo', 'todo']);
+        for (const s of segments) expect(s.parentElement).toBe(bar);
+        // The fill is the current segment's only child (the rules colour `> [data-state] > *`).
+        expect(segments[0].childElementCount).toBe(1);
+    });
 });
 
 describe('RecapPlayer: timing', () => {
