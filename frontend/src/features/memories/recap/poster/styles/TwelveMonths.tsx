@@ -59,7 +59,7 @@ export const TwelveMonths = forwardRef<HTMLDivElement, TwelveMonthsProps>(({
                     <div key={tile.month} data-testid="poster-month" data-kind={tile.kind} data-poster-block={`month-${tile.month}`} className="absolute" style={{ left, top, width: TWELVE.TILE_W }}>
                         <div
                             data-testid="poster-month-box"
-                            className={cn('relative overflow-hidden rounded-recap-poster-photo', tile.kind === 'photo' ? 'shadow-recap-print' : 'bg-recap-letter')}
+                            className={cn('relative overflow-hidden rounded-recap-poster-photo', tile.kind === 'photo' ? 'shadow-recap-print' : 'bg-recap-letter opacity-60')}
                             style={{ height: TWELVE.TILE_H }}
                         >
                             {tile.kind === 'photo' && src !== null && (

@@ -144,6 +144,8 @@ describe('TwelveMonths', () => {
             const box = within(slot).getByTestId('poster-month-box');
             expect(slot.querySelector('img')).toBeNull();
             expect(box.className).toContain('bg-recap-letter');
+            expect(box.className).toContain('opacity-60');
+            expect(slot.querySelector('p')!.className).not.toContain('opacity');
             expect(box.className).not.toMatch(/\bborder/);
             expect(box.className).not.toContain('shadow');
             expect(slot.querySelector('p')!.className).toContain('text-secondary');
