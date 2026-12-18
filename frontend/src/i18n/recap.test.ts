@@ -915,7 +915,7 @@ describe('recap strings', () => {
 
 describe('year poster strings', () => {
     it('the paper layout\'s length reason names the layout with the pill\'s own word, in five locales', () => {
-        expect(lookup(locales['zh-TW'], 'recap.poster.paperTooLong')).toBe('這句太長，留白版放不下');
+        expect(lookup(locales['zh-TW'], 'recap.poster.paperTooLong')).toBe('這句話比較長，留白版放不下');
         for (const [code, data] of Object.entries(locales)) {
             const reason = String(lookup(data, 'recap.poster.paperTooLong'));
             const pill = String(lookup(data, 'recap.poster.layoutPaper'));

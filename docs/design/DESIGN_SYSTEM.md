@@ -1328,8 +1328,12 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   whatever is selected (`shownLayout` in `poster/posterFits.ts`): the Paper `Pill` is then held
   with its own reason (`recap.poster.paperTooLong`; a save's reason comes first), the Full-bleed
   pill shows as selected, Use paper is not offered, and the fan's layout comes back with a
-  sentence that fits. When her face is covered as well, the note line under the counter shows
-  that same reason in place of the covers-face line, which recommends paper. A fan without a
+  sentence that fits. That reason is also one line of the status region under the counter, shown
+  once: after the rows' note (or alone) while the fan has Paper selected, and in place of the
+  covers-face line (which recommends paper) while her face is covered; it goes when Full-bleed is
+  selected over a face it leaves clear, or the sentence fits. When Reset or Use paper leaves while
+  focused (pressed, or Use paper taken away by a reverted write), focus moves to the first enabled
+  action of the swaps' row, never to the page. A fan without a
   nickname gets no Show my nickname switch. The
   heading and the two columns are one group, bounded (`max-w-5xl`) and centred; the preview
   grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Blur and nickname

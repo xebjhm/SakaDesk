@@ -19,6 +19,13 @@ vi.mock('../posterImage', async (importOriginal) => {
 import { ImageUnreadableError, SaveError, canvasToPng, renderToCanvas, savePng } from '../posterImage';
 vi.mock('./useFrosted', () => ({ useFrosted: vi.fn() }));
 import { useFrosted } from './useFrosted';
+// The real measurer (the estimate in jsdom) unless a case stubs it.
+vi.mock('./useMeasure', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./useMeasure')>();
+    return { ...real, useMeasure: vi.fn(real.useMeasure) };
+});
+import { useMeasure } from './useMeasure';
+import { estimateMeasure, type Measure } from './fitPoster';
 import { MEMORIES_TIMEOUT_MS } from '../../api';
 import { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS, PosterPage, type PosterPageProps } from './PosterPage';
 
@@ -125,6 +132,7 @@ async function pickSentenceInDialog(index: number) {
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 beforeEach(() => {
     vi.mocked(clientLog).mockClear();
+    vi.mocked(useMeasure).mockReset();
     frostOn = { url: FROST, status: 'ready' };
     vi.mocked(useFrosted).mockReset();
     vi.mocked(useFrosted).mockImplementation((_src: string, on: boolean) => (on ? frostOn : { url: null, status: 'off' }));
@@ -1703,7 +1711,8 @@ describe('PosterPage (R4 fix round)', () => {
 describe('PosterPage (the poster draws the whole sentence)', () => {
     /** 120 invented characters ending in one run of 52 marks: more than the paper layout holds (the gallery's `text-run`). */
     const RUN = POSTER_VARIANTS['text-run']().text;
-    const REASON = 'このひとことは長いため、余白レイアウトには収まりません';
+    const REASON = 'このひとことは少し長いので、余白レイアウトには収まりきりません';
+    const HORIZONTAL = '横に縦書きが収まらないため、下に横書きで置いています';
     const COVERS = 'この写真は全面だと顔に文字がかかります。余白レイアウトがおすすめです';
     const USE_PAPER = '余白レイアウトにする';
     const view = () => preview().getByTestId('poster-view');
@@ -1845,5 +1854,129 @@ describe('PosterPage (the poster draws the whole sentence)', () => {
         expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('title', REASON);
         expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('button', { name: '全面' })).not.toHaveAttribute('aria-disabled');
+    });
+
+    describe('the page says why the paper layout is held, once, in the status region', () => {
+        /** `full_final` with every poster photo landscape and faceless: full-bleed text never covers her. */
+        function faceless(): RecapPayload {
+            const recap = recapCase('full_final');
+            recap.poster!.photos = recap.poster!.photos.map((p) => ({ ...p, w: 2000, h: 1000, face: null }));
+            return recap;
+        }
+        const reasonLines = () => status().queryAllByText(REASON);
+
+        it('Paper selected, then a sentence paper cannot hold, rows below her: the horizontal note, then the reason', async () => {
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            const recap = faceless();
+            const sentences = recap.poster!.sentences as RecapSentence[];
+            sentences[1] = { ...sentences[1], text: RUN };
+            renderPage({ recap });
+            await userEvent.click(screen.getByRole('button', { name: '余白' }));
+            expect(view()).toHaveAttribute('data-layout', 'paper');
+            expect(reasonLines()).toHaveLength(0);
+            await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+            expect(view()).toHaveAttribute('data-layout', 'full');
+            expect(view()).toHaveAttribute('data-mode', 'horizontal');
+            const lines = within(screen.getByTestId('poster-status-region')).getAllByRole('paragraph').map((p) => p.textContent);
+            expect(lines.slice(1)).toEqual([HORIZONTAL, REASON]);
+            expect(reasonLines()).toHaveLength(1);
+            // The fan selects Full-bleed (her face is not covered): the reason goes.
+            await userEvent.click(screen.getByRole('button', { name: '全面' }));
+            expect(reasonLines()).toHaveLength(0);
+            expect(status().getByText(HORIZONTAL)).toBeInTheDocument();
+        });
+
+        it('Full-bleed selected, paper refused, her face clear: no line on the page, the reason on the pill only', async () => {
+            // A measurer (not the estimate) under which paper never holds the sentence but full-bleed columns
+            // do at 26 px or more: vertical full-bleed, no note.
+            const stub: Measure = (mode, _lines, size) => mode === 'vertical'
+                ? (size > 24 ? { w: 60, h: 200 } : { w: 60, h: 1000 })
+                : { w: 396, h: 40 };
+            vi.mocked(useMeasure).mockImplementation(() => stub);
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            renderPage({ recap: faceless() });
+            expect(view()).toHaveAttribute('data-layout', 'full');
+            expect(view()).toHaveAttribute('data-mode', 'vertical');
+            expect(reasonLines()).toHaveLength(0);
+            // The pill is held for the length: the fan cannot select Paper here, so no line.
+            expect(screen.getByRole('button', { name: '余白' })).toHaveAttribute('title', REASON);
+        });
+
+        it('Paper selected, refused, no note: the reason alone, and it goes when the sentence fits again', async () => {
+            // The estimate, except while `refuse`: then paper never holds a sentence and full-bleed columns do
+            // at 26 px or more (vertical full-bleed, no note). Read when the next sentence is fitted.
+            let refuse = false;
+            const real = estimateMeasure('ゆき');
+            const stub: Measure = (mode, lines, size) => (refuse && mode === 'vertical'
+                ? (size > 24 ? { w: 60, h: 200 } : { w: 60, h: 1000 })
+                : real(mode, lines, size));
+            vi.mocked(useMeasure).mockImplementation(() => stub);
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            renderPage({ recap: faceless() });
+            await userEvent.click(screen.getByRole('button', { name: '余白' }));
+            expect(view()).toHaveAttribute('data-layout', 'paper');
+            // The next sentence: paper does not hold it; full-bleed columns do.
+            refuse = true;
+            await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+            expect(view()).toHaveAttribute('data-layout', 'full');
+            expect(view()).toHaveAttribute('data-mode', 'vertical');
+            const lines = within(screen.getByTestId('poster-status-region')).getAllByRole('paragraph').map((p) => p.textContent);
+            expect(lines.slice(1)).toEqual([REASON]);
+            // A sentence that fits again: paper is drawn and the line goes.
+            refuse = false;
+            await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+            expect(view()).toHaveAttribute('data-layout', 'paper');
+            expect(reasonLines()).toHaveLength(0);
+        });
+    });
+
+    describe('the refusals leave one line each when they start', () => {
+        it('text_unfit: not even the full-bleed rows hold her words; once, with its size and ids only', () => {
+            // Columns too tall for any size; rows taller than the 384 px above their foot at every size.
+            const stub: Measure = (mode) => (mode === 'vertical' ? { w: 60, h: 2000 } : { w: 396, h: 500 });
+            vi.mocked(useMeasure).mockImplementation(() => stub);
+            const { rerender } = renderPage();
+            expect(view()).toHaveAttribute('data-layout', 'full');
+            expect(view()).toHaveAttribute('data-fits', 'false');
+            const lines = phases('layout').filter(([, f]) => (f as { reason?: string }).reason === 'text_unfit');
+            expect(lines).toEqual([['recap_poster', { phase: 'layout', reason: 'text_unfit', size: expect.any(Number), member_id: '58' }]]);
+            expect([19, 17, 15]).toContain((lines[0][1] as { size: number }).size);
+            rerender(<Harness initial={recapCase('full_final')} />);
+            expect(phases('layout').filter(([, f]) => (f as { reason?: string }).reason === 'text_unfit')).toHaveLength(1);
+        });
+
+        it('paper_unfit starts later too: a fan in full-bleed swaps to a long sentence over her covered face; one line', async () => {
+            server.use(http.put('/api/memories/:service/recap/:year/choice', () => new Promise<Response>(() => {})));
+            const recap = faceFilled();
+            const sentences = recap.poster!.sentences as RecapSentence[];
+            sentences[1] = { ...sentences[1], text: RUN };
+            renderPage({ recap });
+            // Her face would be covered and paper holds the opening sentence: the page opens in paper.
+            expect(view()).toHaveAttribute('data-layout', 'paper');
+            await userEvent.click(screen.getByRole('button', { name: '全面' }));
+            expect(status().getByText(COVERS)).toBeInTheDocument();
+            expect(unfitLogs()).toEqual([]);
+            await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+            expect(preview().getByTestId('poster-text').textContent).toBe(RUN);
+            expect(status().getAllByText(REASON)).toHaveLength(1);
+            expect(status().queryByText(COVERS)).toBeNull();
+            expect(unfitLogs()).toEqual([['recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' }]]);
+        });
+    });
+
+    it('focus moves to the first action of the row when "Use paper" leaves without its own press, never to the body', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        // The stored pick is the long sentence over her covered face; the write of a shorter one fails and reverts.
+        server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+        renderPage({ recap: chosenLong(faceFilled()) });
+        await user.click(screen.getByRole('button', { name: '別のひとこと' }));
+        const usePaper = screen.getByRole('button', { name: USE_PAPER });
+        usePaper.focus();
+        await tick(CHOICE_DEBOUNCE_MS);
+        await waitFor(() => expect(preview().getByTestId('poster-text').textContent).toBe(RUN));
+        expect(screen.queryByRole('button', { name: USE_PAPER })).toBeNull();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(screen.getByRole('button', { name: '別のひとこと' })).toHaveFocus();
     });
 });

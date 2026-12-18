@@ -574,7 +574,8 @@ describe('poster variants', () => {
         expect(paper.text.w).toBeLessThanOrEqual(POSTER.PAPER_TEXT_MAX_W);
         // Full-bleed: no column size holds 24 em (410.9 px at 16 px, the bound is 392), so rows.
         expect(fit.mode).toBe('horizontal');
-        expect(fit.text.y).toBeGreaterThanOrEqual(0);
+        expect(fit.fits).toBe(true);
+        expect(fit.text.y).toBeGreaterThanOrEqual(POSTER.M);
     });
 
     it('the three long shapes are what their names say: 120 characters ending in 52 marks, thirty ー in a row, 48 Latin letters', () => {
