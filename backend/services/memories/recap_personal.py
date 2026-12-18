@@ -1,0 +1,351 @@
+"""The personal year poster (spec 2026-12-18 recap posters §4): its rules.
+
+One poster per group and year that belongs to the fan. The year is drawn as
+a rising line with up to nine of the fan's own moments on it. Every entry
+comes from a deterministic rule over the fan's own data: the members' cards
+as :mod:`cards` earns them, the fan's letters, and the opening's first
+message of the year. No rule compares members with each other.
+
+The rules run in four steps:
+
+- ``collect_events`` turns the inputs into events (§4.2).
+- ``merge_events`` joins the events of one kind, key, number and day (§4.3
+  step 1). One member keeps her name, two keep both names, and three or more
+  become "with n people". A merged anniversary whose members share one known
+  start date carries the note ``counted_from``.
+- ``pick_events`` puts ``first_of_year`` first, then takes by weight while
+  the caps hold (§4.3 step 2). Ties go to the earlier date, then the lower
+  member id. The caps are nine entries in all, two per calendar month, three
+  per kind, and, once the year has three or more people, two per member
+  alone. The chosen entries are drawn by date (§4.3 step 3), and
+  ``letter_month`` sits on the first of its month, month only.
+- ``build_personal`` makes the route's payload (§5). Fewer than four
+  entries are not offered (§4.3 step 4).
+
+These functions are pure: no I/O and no clock. They take the inputs already
+gathered and return the payload.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from backend.services.memories.cards import Card
+from backend.services.memories.selection import JST
+
+CAP_TOTAL = 9
+CAP_MONTH = 2
+CAP_KIND = 3
+CAP_MEMBER = 2
+MEMBER_CAP_FROM = 3  # the per-member cap applies once the year has this many people
+MIN_ENTRIES = 4
+OSHI_BONUS = 10
+LONGEST_MIN_CHARS = 200
+MONTH_MIN_LETTERS = 10
+MONTH_MIN_YEAR = 20
+NEWYEAR_BEFORE_HOUR = (
+    1  # JST: a first message before 01:00 on Jan 1 is "as the year began"
+)
+
+# card key -> (kind, event key, n, weight); ``anniv.y{k}`` and the birthday
+# stack are read by :func:`_card_event` itself.
+_CARD_EVENTS: Mapping[str, tuple[str, str, int | None, int]] = {
+    "first.message": ("began", "began", None, 90),
+    "anniv.d1000": ("anniv", "anniv.days", 1000, 85),
+    "anniv.d500": ("anniv", "anniv.days", 500, 80),
+    "anniv.d100": ("anniv", "anniv.days", 100, 70),
+    "you.letter.1": ("letter_first", "letter_first", 1, 80),
+    "you.letter.50": ("letter_n", "letter_n", 50, 75),
+    "you.letter.10": ("letter_n", "letter_n", 10, 65),
+    "count.voice_hour": ("voice_hour", "voice_hour", None, 60),
+    "count.messages.10000": ("count", "count.messages", 10000, 60),
+    "count.messages.5000": ("count", "count.messages", 5000, 60),
+    "count.nicknames.100": ("count", "count.nicknames", 100, 55),
+    "count.pictures.1000": ("count", "count.pictures", 1000, 50),
+    "count.messages.1000": ("count", "count.messages", 1000, 45),
+    "moment.oyasumi.100": ("moment", "moment.oyasumi", 100, 40),
+    "moment.daisuki.100": ("moment", "moment.daisuki", 100, 40),
+}
+_ANNIV_YEARS_WEIGHT = 85
+_BIRTHDAY_WEIGHT = 50
+_LONGEST_WEIGHT = 70
+_MONTH_WEIGHT = 60
+_FIRST_WEIGHT = 0  # never compared: first_of_year is picked before the rest
+_FIXED_NOTES = frozenset({"letter_longest", "letter_month", "birthday"})
+
+
+@dataclass(frozen=True)
+class Member:
+    """One of the year's people: a member who sent the fan a message in Y."""
+
+    member_id: str
+    name: str
+    oshi: bool
+
+
+@dataclass(frozen=True)
+class FanLetter:
+    """A letter the fan wrote: to whom, when (aware) and how long (own chars)."""
+
+    member_id: str
+    created: datetime
+    chars: int
+
+
+@dataclass(frozen=True)
+class FirstMessage:
+    """The year's first own message across the group (the opening's)."""
+
+    member_id: str
+    ts: datetime
+
+
+@dataclass(frozen=True)
+class PersonalInputs:
+    year: int
+    phase: str
+    members: Sequence[Member]
+    cards: Mapping[str, Sequence[Card]]
+    starts: Mapping[str, date | None]
+    letters: Sequence[FanLetter]
+    first_message: FirstMessage | None
+    oyasumi: int
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    key: str
+    n: int | None
+    day: date
+    member_id: str | None
+    weight: int
+
+
+@dataclass(frozen=True)
+class Entry:
+    kind: str
+    key: str
+    n: int | None
+    day: date
+    month_only: bool
+    member_ids: tuple[str, ...]
+    weight: int
+    note: dict[str, str] | None
+
+
+def _id_key(member_id: str) -> tuple[int, str]:
+    """Member ids sort as numbers; a non-numeric id sorts after every number."""
+    return (
+        (int(member_id), member_id) if member_id.isdigit() else (sys.maxsize, member_id)
+    )
+
+
+def _card_event(card: Card, member_id: str, year: int) -> Event | None:
+    if card.key == "special.birthday":
+        day = next((y.date for y in card.years if y.year == year), None)
+        if day is None:
+            return None
+        return Event("birthday", "birthday", None, day, member_id, _BIRTHDAY_WEIGHT)
+    if not card.earned or card.date is None or card.date.year != year:
+        return None
+    fixed = _CARD_EVENTS.get(card.key)
+    if fixed is not None:
+        kind, key, n, weight = fixed
+        return Event(kind, key, n, card.date, member_id, weight)
+    tail = card.key.removeprefix("anniv.y")
+    if card.key.startswith("anniv.y") and tail.isdigit():
+        return Event(
+            "anniv", "anniv.years", int(tail), card.date, member_id, _ANNIV_YEARS_WEIGHT
+        )
+    return None
+
+
+def _year_letters(inp: PersonalInputs) -> list[FanLetter]:
+    people = {m.member_id for m in inp.members}
+    return [
+        lt
+        for lt in inp.letters
+        if lt.member_id in people and lt.created.astimezone(JST).year == inp.year
+    ]
+
+
+def _longest(letters: Sequence[FanLetter]) -> Event | None:
+    if not letters:
+        return None
+    best = min(letters, key=lambda lt: (-lt.chars, lt.created, _id_key(lt.member_id)))
+    if best.chars < LONGEST_MIN_CHARS:
+        return None
+    day = best.created.astimezone(JST).date()
+    return Event(
+        "letter_longest",
+        "letter_longest",
+        best.chars,
+        day,
+        best.member_id,
+        _LONGEST_WEIGHT,
+    )
+
+
+def _letter_month(letters: Sequence[FanLetter], year: int) -> Event | None:
+    if len(letters) < MONTH_MIN_YEAR:
+        return None
+    months = Counter(lt.created.astimezone(JST).month for lt in letters)
+    month, count = min(months.items(), key=lambda kv: (-kv[1], kv[0]))
+    if count < MONTH_MIN_LETTERS:
+        return None
+    return Event(
+        "letter_month", "letter_month", count, date(year, month, 1), None, _MONTH_WEIGHT
+    )
+
+
+def collect_events(inp: PersonalInputs) -> list[Event]:
+    """Every event of year ``inp.year`` (§4.2), in a stable order."""
+    people = {m.member_id for m in inp.members}
+    out: list[Event] = []
+    first = inp.first_message
+    if first is not None and first.member_id in people:
+        local = first.ts.astimezone(JST)
+        if local.year == inp.year:
+            newyear = (
+                local.month == 1 and local.day == 1 and local.hour < NEWYEAR_BEFORE_HOUR
+            )
+            key = "first_of_year.newyear" if newyear else "first_of_year.plain"
+            out.append(
+                Event(
+                    "first_of_year",
+                    key,
+                    None,
+                    local.date(),
+                    first.member_id,
+                    _FIRST_WEIGHT,
+                )
+            )
+    for m in inp.members:
+        for card in inp.cards.get(m.member_id, ()):
+            event = _card_event(card, m.member_id, inp.year)
+            if event is not None:
+                out.append(event)
+    letters = _year_letters(inp)
+    for event in (_longest(letters), _letter_month(letters, inp.year)):
+        if event is not None:
+            out.append(event)
+    return out
+
+
+def _note(
+    kind: str, ids: tuple[str, ...], starts: Mapping[str, date | None]
+) -> dict[str, str] | None:
+    if kind in _FIXED_NOTES:
+        return {"key": kind}
+    if kind == "anniv" and len(ids) >= 2:
+        shared = {starts.get(i) for i in ids}
+        if len(shared) == 1:
+            (start,) = shared
+            if start is not None:
+                return {"key": "counted_from", "date": start.isoformat()}
+    return None
+
+
+def merge_events(events: Sequence[Event], inp: PersonalInputs) -> list[Entry]:
+    """Join the events of one kind, key, number and day (§4.3 step 1)."""
+    oshi = {m.member_id for m in inp.members if m.oshi}
+    groups: dict[tuple[str, str, int | None, date], list[Event]] = {}
+    for event in events:
+        groups.setdefault((event.kind, event.key, event.n, event.day), []).append(event)
+    out: list[Entry] = []
+    for (kind, key, n, day), group in groups.items():
+        ids = tuple(
+            sorted({e.member_id for e in group if e.member_id is not None}, key=_id_key)
+        )
+        weight = max(e.weight for e in group)
+        if len(ids) == 1 and ids[0] in oshi:
+            weight += OSHI_BONUS  # an event about her alone
+        out.append(
+            Entry(
+                kind,
+                key,
+                n,
+                day,
+                kind == "letter_month",
+                ids,
+                weight,
+                _note(kind, ids, inp.starts),
+            )
+        )
+    return out
+
+
+def _pick_key(e: Entry) -> tuple[Any, ...]:
+    """Weight first; ties: the earlier date, then the lower member id (none first)."""
+    who = _id_key(e.member_ids[0]) if e.member_ids else (-1, "")
+    return (-e.weight, e.day, who, e.key, e.n or 0)
+
+
+def pick_events(entries: Sequence[Entry], people: int) -> list[Entry]:
+    """The entries drawn, by date (§4.3 steps 2-3)."""
+    first = sorted(
+        (e for e in entries if e.kind == "first_of_year"), key=lambda e: e.day
+    )
+    rest = sorted((e for e in entries if e.kind != "first_of_year"), key=_pick_key)
+    chosen: list[Entry] = []
+    months: Counter[int] = Counter()
+    kinds: Counter[str] = Counter()
+    alone: Counter[str] = Counter()
+    for e in [*first, *rest]:
+        if len(chosen) >= CAP_TOTAL:
+            break
+        if months[e.day.month] >= CAP_MONTH or kinds[e.kind] >= CAP_KIND:
+            continue
+        solo = e.member_ids[0] if len(e.member_ids) == 1 else None
+        if people >= MEMBER_CAP_FROM and solo is not None and alone[solo] >= CAP_MEMBER:
+            continue
+        chosen.append(e)
+        months[e.day.month] += 1
+        kinds[e.kind] += 1
+        if solo is not None:
+            alone[solo] += 1
+    order = {id(e): i for i, e in enumerate(chosen)}
+    return sorted(chosen, key=lambda e: (e.day, order[id(e)]))
+
+
+def build_personal(inp: PersonalInputs) -> dict[str, Any]:
+    """The payload of ``GET …/recap/{year}/personal`` (spec §5)."""
+    people = len(inp.members)
+    picked = pick_events(merge_events(collect_events(inp), inp), people)
+    offered = len(picked) >= MIN_ENTRIES
+    names = {m.member_id: m.name for m in inp.members}
+    single = inp.members[0] if people == 1 else None
+    return {
+        "year": inp.year,
+        "phase": inp.phase,
+        "offered": offered,
+        "people": people,
+        "single": {"member_id": single.member_id, "name": single.name}
+        if single
+        else None,
+        "entries": [
+            {
+                "date": e.day.isoformat(),
+                "month_only": e.month_only,
+                "kind": e.kind,
+                "key": e.key,
+                "n": e.n,
+                "members": [{"member_id": i, "name": names[i]} for i in e.member_ids],
+                "note": e.note,
+            }
+            for e in picked
+        ]
+        if offered
+        else [],
+        "footer": {
+            "people": people,
+            "letters": len(_year_letters(inp)),
+            "oyasumi": inp.oyasumi,
+        },
+    }
