@@ -55,7 +55,10 @@ const Photo: React.FC<{ url: string | null; name: string }> = ({ url, name }) =>
  * page's key `Figure` (in the accent), then one quiet line of facts, each only when it exists:
  * the names fact (a text button to the names tab), the voice time ({@link voiceChip}) and, when
  * the host routes to it, the 24 hours link (the two facts that open something carry the same
- * chevron); a dot sits only between two present facts, and no facts draw no line. A value
+ * chevron); a dot sits only between two present facts, and no facts draw no line. No row of the
+ * line begins or ends with a dot at any width: each dot is drawn in a slot that leads its fact
+ * (one flex item per fact), and the row reaches one slot past a clipping wrapper on the left, so
+ * the first fact of every row has its slot cut off. A value
  * that is null (0 or unknown) is not drawn. At the right, when her binder has cards, its progress
  * as an ink `Figure` over a thin bar (the fill is state, in the accent, clamped at 100 %, as is its
  * `aria-valuenow`; forced colours redraw it in system colours via `data-memoir-progress`). The block
@@ -109,14 +112,21 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                     )}
                 </div>
                 {facts.length > 0 && (
-                    <p data-testid="memoir-facts" className="flex flex-wrap items-center gap-x-2 text-small text-secondary">
-                        {facts.map((fact, i) => (
-                            <React.Fragment key={fact.key}>
-                                {i > 0 && <span aria-hidden="true" data-fact-dot="">{dot}</span>}
-                                {fact.node}
-                            </React.Fragment>
-                        ))}
-                    </p>
+                    // The clip: its padding (cancelled by the margin) keeps the facts' focus rings.
+                    <div className="-m-0.5 min-w-0 overflow-hidden p-0.5">
+                        <p data-testid="memoir-facts" className="-ml-5 flex flex-wrap items-center text-small text-secondary">
+                            {facts.map((fact, i) => (
+                                <span key={fact.key} className="relative flex items-center pl-5">
+                                    {i > 0 && (
+                                        <span aria-hidden="true" data-fact-dot="" className="absolute inset-y-0 left-0 flex w-5 items-center justify-center">
+                                            {dot}
+                                        </span>
+                                    )}
+                                    {fact.node}
+                                </span>
+                            ))}
+                        </p>
+                    </div>
                 )}
             </div>
             {progress && progress.total > 0 && (

@@ -59,11 +59,14 @@ describe('CountdownCard', () => {
         ['birthday', 12, null],
         ['birthday', 0, null],
         ['anniversary', 30, 3],
-    ] as const)('marks her name in the %s line (%s days) as Japanese', (kind, days, years) => {
+    ] as const)('marks her name in the %s line (%s days) as Japanese, in the line\'s serif face', (kind, days, years) => {
         render(<CountdownCard countdown={hubCountdown({ kind, days_left: days, years })} go={vi.fn()} />);
         const names = screen.getAllByText('空野 ひかり');
         expect(names).toHaveLength(1);
         expect(names[0]).toHaveAttribute('lang', 'ja');
+        // [lang="ja"] resets the family to sans; the name carries the display face itself.
+        expect(names[0]).toHaveClass('font-display');
+        expect(screen.getByTestId('memories-hub-countdown-occasion')).toContainElement(names[0]);
     });
 
     it('draws the days left as a figure, her occasion and the date under it, the whole sentence as its name', () => {
