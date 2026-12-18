@@ -1196,7 +1196,7 @@ def test_the_apps_pick_and_the_picker_skip_a_text_the_route_refuses():
     short_key = ln(1, "2026-03-01", EMOJI_RUN, score=9.0, sig="応援ありがとううれしい")
     fine = ln(2, "2026-03-02", "今年もたくさん笑ったね、ありがとう", score=5.0)
     surrogate = ln(
-        3, "2026-03-03", "ありがとう\ud800", score=7.0, sig="ありがとうございま"
+        3, "2026-03-03", "ありがとう\ud800", score=7.0, sig="ありがとうございました"
     )
     yt = rt.YearText()
     yt.candidates = [short_key, fine, surrogate]
