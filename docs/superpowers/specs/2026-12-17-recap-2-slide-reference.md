@@ -1223,8 +1223,12 @@ only, 8 s for notes; §E).
      scale-125`; Tailwind steps, the reference's .62 / saturate 1.2 are not on a scale) that hides
      itself when the photo fails, so a failed photo leaves the ground, the `StagePhoto` mark and every
      line of text, logged once. Her sentence: `vsplit` + `HerVertical` as built, `font-semibold
-     text-recap-on-dark text-shadow-recap`, right 84, top 84, `max-h-[650px]` (a column the backend
-     cannot serve wraps rather than leave the stage; `sentenceBlock` logs `long_sentence`). The meta
+     text-recap-on-dark text-shadow-recap`, right 84, top 84, `max-h-[650px] break-words` (a
+     sentence the backend serves, up to 120 code points, can hold a column taller than the block: a
+     long run `vsplit` never cuts, such as thirty `ー` or a row of letters. The block wraps it into one
+     more column, a run with no break point is broken at the block's edge (`break-words`), and
+     `sentenceBlock` logs `long_sentence`; the extra column can stand outside the scrim, a known
+     limit. Gallery: `v-sentence-prolonged`, `v-sentence-latin`). The meta
      at left 56, bottom 44, 320 wide (`SENTENCE_SCRIM.metaWidth`, the box the corner is known to
      cover; each line truncates with an ellipsis past it): the ★ label (sans 15, meta tracking), the
      name (serif 25 semibold), then the date (sans 15) or the count line (serif 15), all white.

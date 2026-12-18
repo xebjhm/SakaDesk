@@ -496,8 +496,13 @@ const SENTENCES = {
     emoji: '%%%と見た花火\u263A\uFE0F、家族みんな\u{1F468}\u200D\u{1F469}\u200D\u{1F467}で\u{1F1EF}\u{1F1F5}の夏を楽しんだよ#\uFE0F\u20E3',
     marks: '%%%、きょうも来てくれてありがとう♡ また明日ね。',
     // Thirty prolonged sound marks in a row (`vsplit` never cuts the run): one column taller than the
-    // 650 px block at any size, which the block wraps (`break-words`). 55 characters, a key of 22.
+    // 650 px block at any size. The block is at most 650 px tall and the browser breaks between
+    // prolonged sound marks, so the column wraps into one more. 55 characters, a key of 22.
     prolonged: '%%%、きょうはほんとうにたのしかったよ、やった' + 'ー'.repeat(30) + '！',
+    // 48 Latin letters in a row (the poster's `text-latin`): a run with no break point, which `vsplit`
+    // never cuts and the browser cannot break; the block breaks it at its edge (`break-words`).
+    // 64 characters, a key of 63.
+    latin: 'きょうはほんとうにたのしかった、' + 'w'.repeat(48),
     // Five balanced columns short enough for 46 px by height: the text-side zone alone sets the size (38).
     fiveWide: '春の桜も夏の花火も、秋の紅葉も冬の雪も、全部の季節に%%%がいた、楽しい一年をありがとう、来年もよろしくね',
 } as const;
@@ -832,6 +837,7 @@ export const GALLERY_VARIANTS = {
     'v-sentence-emoji': () => sentenceSlide({ text: SENTENCES.emoji }),
     'v-sentence-marks': () => sentenceSlide({ text: SENTENCES.marks }),
     'v-sentence-prolonged': () => sentenceSlide({ text: SENTENCES.prolonged }),
+    'v-sentence-latin': () => sentenceSlide({ text: SENTENCES.latin }),
     'v-sentence-portrait': () => sentenceSlide({ text: SENTENCES.cols4 }, { w: 30, h: 40 }),
     'v-sentence-portrait-tall': () => sentenceSlide({ text: SENTENCES.longest }, { w: 600, h: 1800 }),
     'v-sentence-panorama': () => sentenceSlide({}, { w: 3000, h: 1000 }),

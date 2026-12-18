@@ -287,13 +287,25 @@ describe('Sentence: the vertical text fits', () => {
         expect(screen.getByTestId('her-vertical')).toHaveClass('absolute', 'right-[84px]', 'top-[84px]', 'max-h-[650px]');
     });
 
-    it('breaks a run with no break point at the block\'s edge, as the poster does, and still logs a tall column', () => {
-        // Thirty ー in a row (invented, a sentence the backend serves): one column taller than the 650 px block.
+    it('the block carries the last-resort break, and a column taller than the block is drawn whole and logged', () => {
+        // Thirty ー in a row (invented, a sentence the backend serves): one column taller than the 650 px block,
+        // which the block wraps at its height (the browser breaks between prolonged sound marks).
         const recap = GALLERY_VARIANTS['v-sentence-prolonged']();
         const text = (slideOf(recap, 'sentence') as SentenceMode).sentence.text;
         renderSentence(recap);
         expect(screen.getByTestId('her-vertical').className.split(' ')).toContain('break-words');
         expect(columns().map((c) => c.textContent).join('')).toBe(text.replace(/%%%/g, 'ゆき'));
+        expect(fallbackReasons()).toEqual(['long_sentence']);
+    });
+
+    it('a run with no break point (48 Latin letters) is one column, drawn whole, logged long_sentence', () => {
+        // In the browser the block breaks it at its edge (`break-words`); jsdom only shows the class and the text.
+        const recap = GALLERY_VARIANTS['v-sentence-latin']();
+        const text = (slideOf(recap, 'sentence') as SentenceMode).sentence.text;
+        renderSentence(recap);
+        expect(screen.getByTestId('her-vertical').className.split(' ')).toContain('break-words');
+        expect(columns().some((c) => c.textContent!.includes('w'.repeat(48)))).toBe(true);
+        expect(columns().map((c) => c.textContent).join('')).toBe(text);
         expect(fallbackReasons()).toEqual(['long_sentence']);
     });
 
