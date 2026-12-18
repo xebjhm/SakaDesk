@@ -106,6 +106,9 @@ Path shorthands: `R/` = `frontend/src/features/memories/recap/`, `D/` = `fronten
   - Soft focus: the soft-bitmap cache keeps at most four entries (least recently used dropped, never one the current request wants); a failed soften is not cached and is retried on the next request.
   - `withMarks`, `GROUP_MARK`, `NICK_MARK` and `groupMark` live in `poster/posterMarks.tsx`.
   - Test files cannot use `Array.prototype.at()` (the tests' lib is ES2020): M6 is void, use index access.
+  - Twelve months never dead-ends on one photo: a tile whose photo fails to load, or has no file, is drawn as the quiet tile in the preview and the saved copy alike; `photo_error` is logged once per photo.
+  - A style with no photo swap never says "choose another one": a refused Save shows the new key `saveFailedPhotoFixed` (Strings table).
+  - The style picker is first in the controls column, not above the preview (the poster stays large at 960 × 640); spec §3.5 is corrected in Task 5.
 
 ## File map
 
@@ -3653,6 +3656,7 @@ Every key Plan B adds, changes or removes, under `recap.poster` (English: the ba
 | `fact.stars` | key: You kept {{count, number}} as a favorite · _other: You kept {{count, number}} as favorites | お気に入り {{count, number}}件 | 你收藏了 {{count, number}} 則 | 你收藏了 {{count, number}} 条 | 你收藏咗 {{count, number}} 則 |
 | `fact.photos` | key: Sent {{count, number}} photo · _other: Sent {{count, number}} photos | 届いた写真 {{count, number}}枚 | 傳來 {{count, number}} 張照片 | 发来 {{count, number}} 张照片 | 傳嚟 {{count, number}} 張相 |
 | `fact.messages` | key: Sent {{count, number}} message · _other: Sent {{count, number}} messages | 届いたメッセージ {{count, number}}通 | 傳來 {{count, number}} 則訊息 | 发来 {{count, number}} 条消息 | 傳嚟 {{count, number}} 則訊息 |
+| `saveFailedPhotoFixed` | A photo can't be used right now. Please try another style | 写真がいま使えないようです。ほかのスタイルを試してみてください | 有照片現在用不了，換一個樣式試試看 | 有照片现在用不了，换一个样式试试看 | 有相而家用唔到，換個樣式試下 |
 | `mapMessages` | key: {{count, number}} message · _other: {{count, number}} messages | メッセージ {{count, number}}通 | {{count, number}} 則訊息 | {{count, number}} 条消息 | {{count, number}} 則訊息 |
 | `mapPhotos` | key: {{count, number}} photo · _other: {{count, number}} photos | 写真 {{count, number}}枚 | {{count, number}} 張照片 | {{count, number}} 张照片 | {{count, number}} 張相 |
 | `soft` | Soft focus | ソフトフォーカス | 柔焦 | 柔焦 | 柔焦 |
