@@ -300,6 +300,12 @@
   .sd-call-overlay ::-webkit-scrollbar-thumb:hover {
     background-color: CanvasText;
   }
+
+  /* The Memories wash is decoration: the system background shows instead (tile borders are kept,
+     they are system colours already). */
+  [data-memories-wash] {
+    display: none;
+  }
 }
 
 /* "More contrast": a darker scrollbar thumb (the at-rest thumb is a light ink veil). */

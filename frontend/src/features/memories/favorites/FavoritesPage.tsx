@@ -92,7 +92,7 @@ export const FavoritesPage: React.FC<FavoritesPageProps> = ({ service, route, go
 
     return (
         <div data-testid="memories-page-favorites" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader title={t('memories.favorites.title')} onBack={() => go({ page: 'home' })} />
+            <PageHeader service={service} title={t('memories.favorites.title')} onBack={() => go({ page: 'home' })} />
             <div className="flex min-h-0 flex-1">
                 <MemberPane
                     className={cn(MEMBER_PANE_WIDTH, 'shrink-0 border-r border-subtle')}

@@ -4,7 +4,7 @@
  */
 import {
     color, groupRoles, groupTokens, radius, shadow, typeScale, fontFamily, motion, easingCss,
-    ambientLayout, memberWash, aurora, groupAccent, blogFeed, memories, recap, recapGroupVars, type AccentRoles, type GroupId,
+    ambientLayout, memberWash, aurora, groupAccent, blogFeed, memories, memoriesGroupVars, recap, recapGroupVars, type AccentRoles, type GroupId,
 } from './tokens';
 
 /** camelCase token name → kebab-case CSS variable segment (controlHover → control-hover). */
@@ -78,6 +78,11 @@ export function staticTokenVars(): Record<string, string> {
     vars['--ds-mem-onair'] = memories.onAir;
     vars['--ds-mem-sky'] = memories.sky;
     vars['--ds-mem-note'] = memories.note;
+    for (const [step, t] of Object.entries(memories.type)) {
+        vars[`--ds-mem-font-${kebab(step)}-size`] = t.size;
+        vars[`--ds-mem-font-${kebab(step)}-leading`] = t.leading;
+    }
+    vars['--ds-mem-tracking-eyebrow'] = memories.tracking.eyebrow;
     // Recap stage (tokens/recap.ts): fixed design px, never the app's text-size variables.
     for (const [step, t] of Object.entries(recap.type)) {
         vars[`--ds-recap-font-${step}-size`] = t.size;
@@ -172,5 +177,7 @@ export function groupTokenVars(groupId: GroupId): Record<string, string> {
         '--ds-group-ambient-3-opacity': String(a.orb3.opacity),
         // Recap stage: tint, heat steps and the washes / ask shadow that read them (tokens/recap.ts).
         ...recapGroupVars(groupTokens[groupId].scale),
+        // Memories paper wash (reads --ds-recap-tint above).
+        ...memoriesGroupVars(),
     };
 }

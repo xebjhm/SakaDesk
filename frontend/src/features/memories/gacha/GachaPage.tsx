@@ -255,7 +255,7 @@ export const GachaPage: React.FC<GachaPageProps> = ({ service, go }) => {
 
     return (
         <div data-testid="memories-page-gacha" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader title={t('memories.gacha.title')} onBack={() => go({ page: 'home' })} />
+            <PageHeader service={service} title={t('memories.gacha.title')} onBack={() => go({ page: 'home' })} />
             <div className="flex min-h-0 flex-1 flex-col">{body}</div>
             {strip && (
                 <FilmStrip

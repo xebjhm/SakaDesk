@@ -27,3 +27,4 @@ export {
 } from './StatusBlock';
 export { LiveRegion, LiveRegionHost } from './LiveRegion';
 export { announce } from './announcer';
+export { Figure, type FigureSize } from './Figure';

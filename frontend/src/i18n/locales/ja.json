@@ -833,7 +833,8 @@
     "recapGalleryCase": "{{count}} 枚",
     "recapGalleryMissingCase": "このケースに登録済みのスライドはありません：{{recapCase}}",
     "recapGalleryVariant": "バリエーション",
-    "recapGalleryMissing": "このケースまたはスライドはギャラリーにありません：{{recapCase}} / {{slide}}"
+    "recapGalleryMissing": "このケースまたはスライドはギャラリーにありません：{{recapCase}} / {{slide}}",
+    "memoriesPaper": "思い出の紙面"
   },
   "letters": {
     "openImage": "レターを開く",
@@ -1249,6 +1250,12 @@
       "stack": "はがき {{count, number}} 枚",
       "year": "{{year}} 年のはがき",
       "rack": "毎年のはがき"
+    },
+    "paper": {
+      "eyebrow": "{{group}} ・ MEMORIES",
+      "dot": "・",
+      "railProgress": "{{earned, number}} / {{total, number}}",
+      "monthHeading": "{{month}}月 {{year}}"
     }
   },
   "recap": {

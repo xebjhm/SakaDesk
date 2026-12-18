@@ -40,6 +40,7 @@ describe('forced colours (UI health #6)', () => {
         '[data-surface="dark"] ::-webkit-scrollbar-thumb',
         '.sd-call-overlay ::-webkit-scrollbar-thumb:hover',
         '[data-ghost-button]',
+        '[data-memories-wash]',
     ])('styles %s', (selector) => {
         expect(block).toContain(selector);
     });
@@ -77,6 +78,10 @@ describe('forced colours (UI health #6)', () => {
         ['[data-voice="eyebrow"]', 'position: relative;'],
     ])('gives %s its own %s', (selector, declaration) => {
         expect(ruleFor(selector)).toContain(declaration);
+    });
+
+    it('hides the Memories wash', () => {
+        expect(ruleFor('[data-memories-wash]')).toMatch(/display:\s*none/);
     });
 
     it('ranks the year map\'s pins and light levels above its plain message days (later in the block)', () => {

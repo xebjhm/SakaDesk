@@ -833,7 +833,8 @@
     "recapGalleryCase": "{{count}} 張",
     "recapGalleryMissingCase": "這個案例沒有已登錄的投影片：{{recapCase}}",
     "recapGalleryVariant": "變體",
-    "recapGalleryMissing": "圖庫裡沒有這個案例或投影片：{{recapCase}} / {{slide}}"
+    "recapGalleryMissing": "圖庫裡沒有這個案例或投影片：{{recapCase}} / {{slide}}",
+    "memoriesPaper": "回憶紙面"
   },
   "letters": {
     "openImage": "開啟信件",
@@ -1249,6 +1250,12 @@
       "stack": "{{count, number}} 張明信片",
       "year": "{{year}} 年的明信片",
       "rack": "她每年寄來的明信片"
+    },
+    "paper": {
+      "eyebrow": "{{group}} ・ MEMORIES",
+      "dot": "・",
+      "railProgress": "{{earned, number}} / {{total, number}}",
+      "monthHeading": "{{month}} 月 {{year}}"
     }
   },
   "recap": {

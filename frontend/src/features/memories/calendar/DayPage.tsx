@@ -33,7 +33,7 @@ export const DayPage: React.FC<DayPageProps> = ({ service, route, go }) => {
     const back = () => go(backRoute(route));
     return (
         <div data-testid="memories-page-day" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader title={title} onBack={back} />
+            <PageHeader service={service} title={title} onBack={back} />
             <DayView service={service} date={route.date} memberPath={route.memberPath} />
         </div>
     );

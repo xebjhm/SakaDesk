@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { aurora, color, memories } from './tokens';
-import { staticTokenVars } from './cssVars';
+import { aurora, color, memories, memoriesGroupVars, recap } from './tokens';
+import { groupTokenVars, staticTokenVars } from './cssVars';
 
 // The Memories keepsake surfaces (DESIGN_SYSTEM.md "Memories keepsake surfaces").
 describe('memories keepsake tokens', () => {
@@ -45,6 +45,34 @@ describe('memories keepsake tokens', () => {
         expect(v['--ds-mem-shadow-polaroid']).toBe(memories.shadow.polaroid);
         expect(v['--ds-mem-silhouette']).toBe(memories.silhouette);
     });
+
+    it('sizes the paper type: a 40 px page title, a 54 px home title and four figures', () => {
+        expect(memories.type.pageTitle.size).toBe('40px');
+        expect(memories.type.homeTitle.size).toBe('54px');
+        expect([memories.type.figureXl, memories.type.figureLg, memories.type.figureMd, memories.type.figureSm].map((s) => s.size))
+            .toEqual(['112px', '84px', '64px', '40px']);
+        expect(memories.type.eyebrow.size).toBe('12px');
+        const v = staticTokenVars();
+        for (const [step, t] of Object.entries(memories.type)) {
+            const name = step.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+            expect(v[`--ds-mem-font-${name}-size`]).toBe(t.size);
+            expect(v[`--ds-mem-font-${name}-leading`]).toBe(t.leading);
+        }
+    });
+
+    it('letter-spaces the eyebrow once, and the recap reads the same value', () => {
+        expect(memories.tracking.eyebrow).toBe('0.32em');
+        expect(recap.tracking.eyebrow).toBe(memories.tracking.eyebrow);
+        expect(staticTokenVars()['--ds-mem-tracking-eyebrow']).toBe('0.32em');
+    });
+
+    it('builds the wash from the group tint at the upper right, and the recap warm ground starts with it', () => {
+        const wash = memoriesGroupVars()['--ds-mem-wash'];
+        expect(wash).toBe('radial-gradient(900px 600px at 100% 0%, var(--ds-recap-tint), transparent 60%)');
+        const g = groupTokenVars('hinatazaka');
+        expect(g['--ds-mem-wash']).toBe(wash);
+        expect(g['--ds-recap-warm'].startsWith('var(--ds-mem-wash), ')).toBe(true);
+    });
 });
 
 describe('memories keepsake utilities (tailwind.config.js)', () => {
@@ -61,6 +89,7 @@ describe('memories keepsake utilities (tailwind.config.js)', () => {
         ['backgroundImage', 'memories-cork', '--ds-mem-cork'],
         ['backgroundImage', 'memories-foil', '--ds-mem-foil'],
         ['backgroundImage', 'memories-ruled', '--ds-mem-ruled'],
+        ['backgroundImage', 'memories-wash', '--ds-mem-wash'],
         ['boxShadow', 'memories-polaroid', '--ds-mem-shadow-polaroid'],
         ['borderColor', 'memories-silhouette', '--ds-mem-silhouette'],
         ['borderColor', 'memories-paper', '--ds-mem-paper-line'],
@@ -69,5 +98,20 @@ describe('memories keepsake utilities (tailwind.config.js)', () => {
         ['sepia', 'memories-3', '--ds-mem-sepia-3'],
     ])('%s has %s', (name, key, variable) => {
         expect(section(name)).toContain(`'${key}': 'var(${variable})'`);
+    });
+});
+
+describe('memories paper type utilities (tailwind.config.js)', () => {
+    const config = readFileSync(resolve(__dirname, '../../tailwind.config.js'), 'utf-8');
+    it.each([
+        ['memories-page-title', 'page-title'], ['memories-home-title', 'home-title'],
+        ['memories-figure-xl', 'figure-xl'], ['memories-figure-lg', 'figure-lg'],
+        ['memories-figure-md', 'figure-md'], ['memories-figure-sm', 'figure-sm'],
+        ['memories-eyebrow', 'eyebrow'],
+    ])('fontSize has %s', (key, name) => {
+        expect(config).toContain(`'${key}': ['var(--ds-mem-font-${name}-size)', { lineHeight: 'var(--ds-mem-font-${name}-leading)' }]`);
+    });
+    it('letterSpacing has memories-eyebrow', () => {
+        expect(config).toContain(`'memories-eyebrow': 'var(--ds-mem-tracking-eyebrow)'`);
     });
 });

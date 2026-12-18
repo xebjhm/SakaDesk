@@ -164,4 +164,26 @@ describe('MemberPane', () => {
             expect(screen.queryByRole('alert')).toBeNull();
         });
     });
+
+    it('the rail variant puts the count at the right edge and marks the selected row with an accent bar on a white tile', () => {
+        render(
+            <MemberPane
+                variant="rail"
+                items={[
+                    { key: 'a', name: '空野 ひかり', oshi: true, trailing: '35 / 43' },
+                    { key: 'b', name: '海辺 しずく', trailing: '12 / 43' },
+                ]}
+                selectedKey="a"
+                onSelect={vi.fn()}
+            />,
+        );
+        const row = screen.getByRole('button', { name: /空野 ひかり/ });
+        expect(row).toHaveAttribute('aria-current', 'true');
+        expect(row).toHaveClass('bg-card');
+        expect(row.querySelector('[data-rail-bar]')).toHaveClass('bg-accent');
+        const trailing = within(row).getByText('35 / 43');
+        expect(trailing).toHaveClass('ml-auto', 'tabular-nums');
+        // The oshi heart keeps its semantic pink.
+        expect(row.querySelector('.fill-semantic-oshi')).not.toBeNull();
+    });
 });
