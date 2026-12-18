@@ -182,9 +182,39 @@ describe('MemberPane', () => {
         expect(row).toHaveClass('bg-card');
         expect(row.querySelector('[data-rail-bar]')).toHaveClass('bg-accent');
         const trailing = within(row).getByText('35 / 43');
-        expect(trailing).toHaveClass('ml-auto', 'tabular-nums');
+        // From lg the count sits at the row's right edge, on the name's line.
+        expect(trailing).toHaveClass('lg:ml-auto', 'lg:shrink-0', 'tabular-nums');
+        expect(trailing.parentElement).toHaveClass('lg:flex-row', 'lg:items-center');
         // The oshi heart keeps its semantic pink.
         expect(row.querySelector('.fill-semantic-oshi')).not.toBeNull();
+    });
+
+    it('the rail variant puts the count under the name below lg, so a name is never cut for a number', () => {
+        render(
+            <MemberPane
+                variant="rail"
+                allLabel="全員"
+                allTrailing="1,204"
+                items={[{ key: 'a', name: '空野 ひかり', oshi: true, trailing: '35 / 43' }]}
+                selectedKey="a"
+                onSelect={vi.fn()}
+            />,
+        );
+        const row = screen.getByRole('button', { name: /空野 ひかり/ });
+        const trailing = within(row).getByTestId('member-pane-trailing');
+        const line = within(row).getByTestId('member-pane-name-line');
+        // Below lg: a column, the name line (name, then the heart) first and the count on its own quiet line.
+        expect(trailing.parentElement).toHaveClass('flex-col');
+        expect(line.parentElement).toBe(trailing.parentElement);
+        expect(line.contains(trailing)).toBe(false);
+        expect(line.firstElementChild).toHaveAttribute('data-testid', 'member-pane-name');
+        expect(within(line).getByTestId('member-pane-oshi')).toBe(line.lastElementChild);
+        expect(trailing).toHaveClass('text-small', 'text-secondary');
+        expect(trailing).not.toHaveClass('ml-auto');
+        // The all row follows the same arrangement.
+        const all = screen.getByTestId('member-pane-all-trailing');
+        expect(all.parentElement).toHaveClass('flex-col', 'lg:flex-row');
+        expect(all).toHaveClass('lg:ml-auto');
     });
 
     it('the rail variant keeps the selected row on its card ground on hover', () => {

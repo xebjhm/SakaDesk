@@ -975,7 +975,7 @@
       },
       "anniversary": {
         "title": "記念日",
-        "subtitle": "購読の節目"
+        "subtitle": "一緒に歩いた節目"
       },
       "numbers": {
         "title": "数字",
@@ -1018,9 +1018,9 @@
       "firstNickname": "はじめて名前を呼んでくれた日",
       "firstNicknameCondition": "はじめて名前を呼んでくれたら",
       "annivDays": "{{days, number}}日目",
-      "annivDaysCondition": "購読 {{days, number}} 日目に",
+      "annivDaysCondition": "一緒に歩いて {{days, number}} 日目に",
       "annivYears": "{{years, number}}年目の記念日",
-      "annivYearsCondition": "購読 {{years, number}} 年目の記念日に",
+      "annivYearsCondition": "一緒に歩いて {{years, number}} 年目の記念日に",
       "countMessages": "{{count, number}}通目",
       "countMessagesCondition": "{{count, number}}通目が届いたら",
       "countPictures": "{{count, number}}枚目の写真",

@@ -994,7 +994,7 @@
       },
       "anniversary": {
         "title": "記念日",
-        "subtitle": "Membership milestones"
+        "subtitle": "Milestones along the way"
       },
       "numbers": {
         "title": "数字",
@@ -1037,9 +1037,9 @@
       "firstNickname": "The first day she called your name",
       "firstNicknameCondition": "When she first calls your name",
       "annivDays": "Day {{days, number}}",
-      "annivDaysCondition": "On day {{days, number}} of your membership",
+      "annivDaysCondition": "On day {{days, number}} together",
       "annivYears": "{{years, number}}-year anniversary",
-      "annivYearsCondition": "On your {{years, number}}-year membership anniversary",
+      "annivYearsCondition": "On your {{years, number}}-year anniversary together",
       "countMessages": "Message no. {{count, number}}",
       "countMessagesCondition": "When message no. {{count, number}} arrives",
       "countPictures": "Photo no. {{count, number}}",

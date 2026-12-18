@@ -19,7 +19,8 @@ describe('MemoirHeader', () => {
         expect(name).toHaveAttribute('lang', 'ja');
         expect(name).toHaveClass('font-display');
         const photo = screen.getByTestId('photo-card');
-        expect(photo).toHaveClass('hidden', 'md:inline-block');
+        // below lg the photo drops (the compact hero), as the home drops its fan
+        expect(photo).toHaveClass('hidden', 'lg:inline-block');
         // her current avatar, decorative next to her visible name
         const img = container.querySelector('img');
         expect(img).toHaveAttribute('src', expect.stringContaining('icon.jpg'));
@@ -63,6 +64,35 @@ describe('MemoirHeader', () => {
         expect(within(block).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35');
     });
 
+    it('reads the right block once: the bar carries the label and the phrase, the drawn parts are hidden', async () => {
+        await i18n.changeLanguage('zh-TW');
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 35, total: 43 }} onNames={vi.fn()} />);
+        const block = screen.getByTestId('memoir-progress');
+        const bar = within(block).getByRole('progressbar', { name: '卡冊' });
+        expect(bar).toHaveAttribute('aria-valuetext', '35 / 43 張');
+        // the visible label and the figure are drawn only (one read, through the bar)
+        expect(within(block).getByText('卡冊')).toHaveAttribute('aria-hidden', 'true');
+        expect(block.querySelector('[data-testid="figure"]')!.closest('[aria-hidden="true"]')).not.toBeNull();
+        expect(within(block).getAllByRole('progressbar')).toHaveLength(1);
+    });
+
+    it('clamps the hero bar at 100 %', () => {
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 50, total: 43 }} onNames={vi.fn()} />);
+        const fill = screen.getByTestId('memoir-progress-fill');
+        expect(fill).toHaveStyle({ width: '100%' });
+    });
+
+    it('is compact below lg: no photo and tighter padding, the full hero from lg on', () => {
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        expect(screen.getByTestId('photo-card')).toHaveClass('hidden', 'lg:inline-block');
+        expect(screen.getByTestId('memoir-hero')).toHaveClass('py-2', 'lg:py-4');
+        // below lg her name and the together figure share one row; from lg they stack
+        const title = screen.getByTestId('memoir-hero-title');
+        expect(title).toHaveClass('flex-wrap', 'items-baseline', 'lg:flex-col', 'lg:items-start');
+        expect(title).toContainElement(screen.getByRole('heading', { level: 2 }));
+        expect(title).toContainElement(screen.getByTestId('memoir-together'));
+    });
+
     it('draws no progress block without a binder total', () => {
         render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} progress={{ earned: 0, total: 0 }} onNames={vi.fn()} />);
         expect(screen.queryByTestId('memoir-progress')).toBeNull();
@@ -93,19 +123,23 @@ describe('MemoirHeader', () => {
 });
 
 describe('MemoirHeaderPlaceholder', () => {
-    it('draws paper skeletons (a circle and three lines) at the header height, labelled for screen readers', () => {
+    it('draws paper skeletons (the photo box and three lines) at the header height, labelled for screen readers', () => {
         render(<MemoirHeaderPlaceholder />);
         const box = screen.getByTestId('memoir-header-loading');
         expect(box).toHaveAttribute('role', 'status');
-        expect(box).toHaveClass('flex', 'shrink-0', 'items-center', 'gap-6', 'px-4', 'py-4');
+        // the hero's own box classes, so the tabs do not jump when it arrives
+        expect(box).toHaveClass('flex', 'shrink-0', 'items-center', 'gap-6', 'px-4', 'py-2', 'lg:py-4');
         expect(screen.getByRole('status', { name: '読み込み中…' })).toBe(box);
         const label = box.querySelector('.sr-only');
         expect(label).toHaveTextContent('読み込み中…');
         const skeletons = [...box.querySelectorAll('[data-skeleton]')];
         expect(skeletons).toHaveLength(4);
-        // the photo's place (112 px, as wide as the photo), dropped below md like the photo
-        expect(skeletons[0]).toHaveClass('rounded-pill', 'h-28', 'w-28', 'hidden', 'md:block', 'bg-skeleton');
+        // the photo card's box (112 × 144 and its paper border), dropped below lg like the photo
+        expect(skeletons[0]).toHaveClass('h-40', 'w-32', 'hidden', 'lg:block', 'bg-skeleton');
         expect(skeletons.slice(1).every((s) => s.classList.contains('bg-skeleton'))).toBe(true);
+        // the name and together lines share the hero's title row arrangement
+        expect(skeletons[1].parentElement).toHaveClass('flex-wrap', 'items-baseline', 'lg:flex-col');
+        expect(skeletons[2].parentElement).toBe(skeletons[1].parentElement);
         expect(box.textContent).not.toContain('読み込み中...');
     });
 

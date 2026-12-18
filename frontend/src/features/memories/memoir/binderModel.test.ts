@@ -11,6 +11,9 @@ describe('daysToGo', () => {
     it('is the days left of a locked anniversary card', () => {
         expect(daysToGo(card({}))).toBe(124);
     });
+    it('counts a year anniversary in days too', () => {
+        expect(daysToGo(card({ key: 'anniv.y2', progress: { current: 376, target: 731 } }))).toBe(355);
+    });
     it('is null for an earned card, a card without progress or a card that is not an anniversary', () => {
         expect(daysToGo(card({ earned: true }))).toBeNull();
         expect(daysToGo(card({ progress: null }))).toBeNull();
