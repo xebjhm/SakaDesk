@@ -8,7 +8,7 @@ import { CountdownCard } from './home/CountdownCard';
 import { HubEntryCard, HubParkedCard } from './home/HubEntryCard';
 import { HubGatheringLine } from './home/HubGatheringLine';
 import { HubSlots } from './home/HubSlots';
-import { HUB_CARDS, hubCardCounts, hubCardLine } from './home/hubCards';
+import { hubCardCounts, hubCardLine, hubCardsInOrder } from './home/hubCards';
 import { OnThisDayCard } from './home/OnThisDayCard';
 import { RecapHubCard, type RecapCardState } from './home/RecapHubCard';
 import { MemoriesStatus } from './shared/memoriesStatus';
@@ -22,6 +22,8 @@ interface MemoriesHomeProps {
     onOpenRecap: (year: number) => void;
     onRetry: () => void;
     go: (next: MemoriesRoute) => void;
+    /** The recap card leads the entry cards, a full row wide (the recap season, Dec 1 to Jan 31 JST). */
+    recapFirst?: boolean;
 }
 
 /**
@@ -36,9 +38,10 @@ interface MemoriesHomeProps {
  * empty status region always mounted). A
  * zero count shows no number; a parked card (the gacha) shows "Coming soon" and is not a button;
  * a `null` moment or countdown leaves its card out. The recap
- * card keeps its own shelf states (`RecapHubCard`).
+ * card keeps its own shelf states (`RecapHubCard`). In the recap season (`recapFirst`) the recap card is the first entry card and
+ * spans the row; the other cards keep their order.
  */
-export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOpenRecap, onRetry, go }) => {
+export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOpenRecap, onRetry, go, recapFirst = false }) => {
     const { t } = useTranslation();
     const hub = useMemoriesQuery('hub', (signal) => fetchHub(service, signal), [service], {
         count: (d) => (d.on_this_day ? 1 : 0),
@@ -88,14 +91,14 @@ export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOp
                     )}
                 </HubSlots>
                 <div className="grid auto-rows-min grid-cols-2 gap-3 md:grid-cols-3">
-                    {HUB_CARDS.map((card) => {
+                    {hubCardsInOrder(recapFirst).map((card) => {
                         if (card.action === 'recap') {
-                            return <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={onRetry} />;
+                            return <RecapHubCard key={card.id} recap={recap} onOpenRecap={onOpenRecap} onRetry={onRetry} wide={recapFirst} />;
                         }
                         if (card.parked) return <HubParkedCard key={card.id} card={card} />;
                         return <HubEntryCard key={card.id} card={card} line={hubCardLine(card, counts)} onOpen={() => go(card.route)} />;
                     })}
-                    <CountdownCard countdown={data?.countdown ?? null} go={go} className="col-span-2" />
+                    <CountdownCard countdown={data?.countdown ?? null} go={go} className={cn('col-span-2', recapFirst && 'md:col-span-3')} />
                 </div>
             </div>
         </div>

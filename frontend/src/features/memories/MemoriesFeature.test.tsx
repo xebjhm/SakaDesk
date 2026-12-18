@@ -257,6 +257,29 @@ describe('Memories feature', () => {
     });
 
     describe('year-end unlocks (JST)', () => {
+        it.each([
+            ['2026-11-30T23:59:00', [2024, 2025], false],
+            ['2026-12-01T00:00:00', [2025], true],
+            ['2027-01-31T23:59:00', [2026], true],
+            ['2027-02-01T00:00:00', [2026], false],
+        ] as const)('at %s JST the recap card leads the hub: %s', async (instant, years, wide) => {
+            at(instant);
+            shelf = [...years];
+            render(<MemoriesFeature service="hinatazaka46" />);
+            await screen.findByRole('button', { name: /Year recap/ });
+            const card = screen.getByTestId('memories-recap-card');
+            if (wide) expect(card).toHaveAttribute('data-wide', 'true');
+            else expect(card).not.toHaveAttribute('data-wide');
+        });
+
+        it('in the season with nothing to open, the closed card does not lead', async () => {
+            at('2027-01-10T12:00:00');
+            shelf = [];
+            render(<MemoriesFeature service="hinatazaka46" />);
+            await screen.findByTestId('memories-recap-closed');
+            expect(screen.getByTestId('memories-recap-card')).not.toHaveAttribute('data-wide');
+        });
+
         it('before Dec 1 opens the newest past year on the shelf', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2024, 2025];

@@ -190,6 +190,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             <MemoriesHome
                 service={service}
                 recap={card}
+                recapFirst={avail.season && card.kind !== 'closed'}
                 onOpenRecap={(year) => go({ page: 'recap', year })}
                 onRetry={() => setAttempt((n) => n + 1)}
                 go={go}

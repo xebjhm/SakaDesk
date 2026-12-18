@@ -240,6 +240,36 @@ describe('MemoriesHome (hub board)', () => {
         expect(vi.mocked(HubSlots)).toHaveBeenCalled();
         expect(vi.mocked(HubSlots).mock.lastCall?.[0]).toMatchObject({ sameTime: null, capsule: null });
     });
+
+    describe('the recap season', () => {
+        const ids = () => Array.from(screen.getByTestId('memories-hub-board').querySelectorAll('[data-testid^="memories-hub-card-"], [data-testid="memories-recap-card"]'))
+            .map((el) => el.getAttribute('data-testid'));
+
+        it('puts the recap card first, a full row wide', async () => {
+            vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+            render(<MemoriesHome service="hinatazaka46" recap={OPEN} recapFirst onOpenRecap={onOpenRecap} onRetry={vi.fn()} go={go} />);
+            await screen.findByText('310 voices');
+            expect(ids()[0]).toBe('memories-recap-card');
+            const card = screen.getByTestId('memories-recap-card');
+            expect(card).toHaveAttribute('data-wide', 'true');
+            expect(card).toHaveClass('col-span-full');
+            await userEvent.click(screen.getByRole('button', { name: /Year recap/ }));
+            expect(onOpenRecap).toHaveBeenCalledWith(2025);
+        });
+
+        it('keeps the board order and the card\'s size outside the season', async () => {
+            vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+            renderHome();
+            await screen.findByText('310 voices');
+            expect(ids()).toEqual([
+                'memories-hub-card-album', 'memories-hub-card-memoir', 'memories-hub-card-favorites', 'memories-recap-card',
+                'memories-hub-card-radio', 'memories-hub-card-gacha', 'memories-hub-card-calendar',
+            ]);
+            const card = screen.getByTestId('memories-recap-card');
+            expect(card).not.toHaveAttribute('data-wide');
+            expect(card).not.toHaveClass('col-span-full');
+        });
+    });
 });
 
 describe('MemoriesHome loading (L4)', () => {

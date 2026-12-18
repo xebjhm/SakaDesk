@@ -63,6 +63,15 @@ export const HUB_CARDS: readonly HubCardDef[] = [
 ];
 
 /**
+ * The cards in the order the hub draws them: the board order, or the recap card first while
+ * the hub leads with it (the recap season; `MemoriesHome` `recapFirst`).
+ */
+export function hubCardsInOrder(recapFirst: boolean): readonly HubCardDef[] {
+    if (!recapFirst) return HUB_CARDS;
+    return [...HUB_CARDS.filter((c) => c.action === 'recap'), ...HUB_CARDS.filter((c) => c.action !== 'recap')];
+}
+
+/**
  * The hub counts the cards read: `counts` plus the top-level `gacha_left` (one map, so every
  * card's `countKey` reads it the same way), or null while the hub loads or after it failed.
  */

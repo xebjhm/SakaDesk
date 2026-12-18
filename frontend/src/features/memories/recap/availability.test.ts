@@ -37,14 +37,24 @@ describe('jstNow', () => {
 
 describe('recapAvailability', () => {
     it.each([
-        ['2026-11-30T23:59:00', { year: 2026, currentOpen: false, maxYear: 2025, defaultYear: 2025 }],
-        ['2026-12-01T00:00:00', { year: 2026, currentOpen: true, maxYear: 2026, defaultYear: 2026 }],
-        ['2026-12-31T23:59:00', { year: 2026, currentOpen: true, maxYear: 2026, defaultYear: 2026 }],
-        ['2027-01-01T00:00:00', { year: 2027, currentOpen: false, maxYear: 2026, defaultYear: 2026 }],
+        ['2026-11-30T23:59:00', { year: 2026, currentOpen: false, maxYear: 2025, defaultYear: 2025, season: false }],
+        ['2026-12-01T00:00:00', { year: 2026, currentOpen: true, maxYear: 2026, defaultYear: 2026, season: true }],
+        ['2026-12-31T23:59:00', { year: 2026, currentOpen: true, maxYear: 2026, defaultYear: 2026, season: true }],
+        ['2027-01-01T00:00:00', { year: 2027, currentOpen: false, maxYear: 2026, defaultYear: 2026, season: true }],
     ])('at %s JST', (instant, expected) => {
         vi.useFakeTimers();
         vi.setSystemTime(jst(instant));
         expect(recapAvailability()).toEqual(expected);
+    });
+
+    it.each([
+        ['2026-07-15T12:00:00', false],
+        ['2026-11-30T23:59:00', false],
+        ['2026-12-01T00:00:00', true],
+        ['2027-01-31T23:59:00', true],
+        ['2027-02-01T00:00:00', false],
+    ])('the recap season at %s JST is %s (Dec 1 to Jan 31)', (instant, season) => {
+        expect(recapAvailability(jst(instant)).season).toBe(season);
     });
 
     it('before Dec 1 only past years are offered; the current year opens on Dec 1 as partial', () => {
