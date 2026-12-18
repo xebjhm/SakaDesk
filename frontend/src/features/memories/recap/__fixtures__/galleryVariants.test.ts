@@ -465,15 +465,21 @@ describe('gallery variants', () => {
                 expect(d.phrase_count, name).toBeGreaterThanOrEqual(5);
                 expect(d.sentence).toMatchObject({ date: null, message_id: null, member_path: null, favorited: false });
             }
-            // Nothing leaves the 650 px block, but the run of ー: its one column is taller, and the block
-            // wraps it (`break-words` breaks it there even with no break point).
+            // Nothing leaves the 650 px block, but the two long runs: each has one column taller than the
+            // block, which wraps it into one more column (the block is at most 650 px tall).
             const { lines, size } = vsplit(text, nick(name));
-            expect(sentenceBlock(lines, size, nick(name)).tall, name).toBe(name === 'v-sentence-prolonged');
+            expect(sentenceBlock(lines, size, nick(name)).tall, name).toBe(name === 'v-sentence-prolonged' || name === 'v-sentence-latin');
         }
-        // A sentence the backend serves: 120 code points at most (`poster_text_ok`), thirty ー in a row.
+        // Sentences the backend serves: 120 code points at most (`poster_text_ok`). Thirty ー in a row, which
+        // the browser may break between; 48 Latin letters, a run with no break point (`break-words`).
         const prolonged = data('v-sentence-prolonged').sentence.text;
         expect([...prolonged].length).toBeLessThanOrEqual(120);
         expect(prolonged).toMatch(/ー{30}！$/);
+        const latin = data('v-sentence-latin').sentence.text;
+        expect([...latin]).toHaveLength(64);
+        expect(latin).toMatch(/、w{48}$/);
+        // `vsplit` never cuts between two letters: the run stays in one column.
+        expect(vsplit(latin, NICK).lines.some((l) => l.includes('w'.repeat(48)))).toBe(true);
         const width = (name: keyof typeof GALLERY_VARIANTS) => dlen(data(name).sentence.text, NICK);
         const cols = (name: keyof typeof GALLERY_VARIANTS) => vsplit(data(name).sentence.text, NICK).lines.length;
         expect([width('v-sentence-cols-1'), width('v-sentence-cols-2'), width('v-sentence-cols-3'), width('v-sentence-cols-4')]).toEqual([9, 20, 34, 50]);
