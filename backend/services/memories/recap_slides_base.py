@@ -2,7 +2,8 @@
 
 ``SlideInputs`` holds one member-year; ``Reserved`` enforces spec §5.4 (one
 line, one place); ``photo_json`` / ``line_json`` build the §9 ``Photo`` and
-``Sentence`` objects. The log helpers emit ``recap.slide_skipped``
+``Sentence`` objects (``sentence_json`` the latter from the path map alone,
+for the sentence picker). The log helpers emit ``recap.slide_skipped``
 (``slide``, ``reason``), ``recap.select`` (``slide``, ``rule``, ``score``
 when the rule has one, ``message_id``) and ``recap.reserved_drop``
 (``slide``, ``item``, ``message_id``): codes, counts, scores and ids only,
@@ -59,6 +60,9 @@ class SlideInputs:
     chosen_photo: Photo | None = None
     chosen_line: Line | None = None
     member_id: str | None = None  # her first room's member id, for log lines only
+    # The period's other pictures with their stored faces (picker builds only,
+    # recap_inputs.build_inputs ``more_photos``); never read by a slide.
+    extra_photos: tuple[Photo, ...] = ()
 
     @cached_property
     def photo_by_key(self) -> dict[Key, Photo]:
@@ -260,10 +264,15 @@ def photo_json(inp: SlideInputs, p: Photo) -> dict[str, Any]:
 
 def line_json(inp: SlideInputs, line: Line) -> dict[str, Any]:
     """The ``Sentence`` object of spec §9."""
+    return sentence_json(inp.paths, line)
+
+
+def sentence_json(paths: Mapping[str, str], line: Line) -> dict[str, Any]:
+    """The ``Sentence`` object of spec §9 from the room -> chat path map alone."""
     return {
         "text": line.text,
         "date": line.date.isoformat(),
         "message_id": line.key[1],
-        "member_path": inp.paths[line.key[0]],
+        "member_path": paths[line.key[0]],
         "favorited": line.favorited,
     }

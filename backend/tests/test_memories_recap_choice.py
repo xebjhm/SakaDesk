@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -17,8 +17,11 @@ from backend.services import app_state
 from backend.services.memories import index as mi
 from backend.services.memories import people, recap, recap_choice, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import recap_text as rt
 from backend.services.memories.faces import store as face_store
 from backend.services.memories.faces import worker as face_worker
+from backend.services.memories.recap_photos import FaceInfo, Photo
+from backend.services.memories.recap_slides_base import SlideInputs
 from backend.tests.faces_fakes import photo_result
 from backend.tests.test_memories_recap import (
     CONTRACT,
@@ -27,6 +30,7 @@ from backend.tests.test_memories_recap import (
     IMAGE_SIZES,
     PHOTO_IDS,
     SERVICE,
+    SHIZUKU,
     SVC_NAME,
     EngineFactory,
     _fast_face_polls,  # noqa: F401 - an autouse fixture: importing it applies it here
@@ -612,3 +616,499 @@ def test_choice_routes_check_year_member_and_store(api_full, monkeypatch):
     assert (d.status_code, d.json()["detail"]) == (503, "store_unavailable")
     ops = [e["op"] for e in logs if e.get("reason") == "store_unavailable"]
     assert ops == ["choice_set", "choice_clear"]
+
+
+def test_choice_put_accepts_the_largest_sqlite_id(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    body = {"photo": {"member_path": member, "message_id": 2**63 - 1}, "sentence": None}
+    r = client.put(_url(), params={"member": member}, json=body)
+    assert r.status_code == 204  # well-formed; it matches no message (stale at build)
+    key = people.person_key(
+        next(s for s in _members(svc) if s.name_norm == "空野ひかり")
+    )
+    stored = user_store.recap_choice(SERVICE, key, 2026)
+    assert stored is not None and stored.photo == (member, 2**63 - 1)
+
+
+def test_apply_without_a_sentence_slide_logs_and_leaves_the_poster():
+    from types import SimpleNamespace
+
+    inp = SimpleNamespace(
+        member_id="34", year=2026, chosen_photo=None, chosen_line=None
+    )
+    poster = {"sentences": [], "photos": []}
+    with capture_logs() as logs:
+        recap_choice.apply(inp, [{"key": "cover", "data": {}}], poster)  # type: ignore[arg-type]
+    assert poster == {"sentences": [], "photos": []}
+    skipped = [e for e in logs if e["event"] == "recap.choice_skipped"]
+    assert [e["reason"] for e in skipped] == ["no_sentence_slide"]
+    assert set(skipped[0]) <= {"event", "log_level", "reason", "member_id", "year"}
+
+
+# --- the picker lists (Task 7) ---------------------------------------------------
+
+ROOM = HIKARI[0] + "/" + HIKARI[1]
+UTC0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def ph(mid, day, *, fav=False, score=0, her=None):
+    faces = None
+    if her is not None:
+        faces = FaceInfo(1, (1.0, 1.0, 4.0, 4.0), 0.9, True, her, (1.0, 1.0, 4.0, 4.0))
+    d = date.fromisoformat(day)
+    return Photo(
+        (ROOM, mid),
+        d,
+        UTC0 + timedelta(days=d.toordinal() - date(2026, 1, 1).toordinal()),
+        f"messages\\{HIKARI[0]}\\{HIKARI[1]}\\picture\\{mid}.jpg",
+        fav,
+        score,
+        None,
+        None,
+        faces,
+    )
+
+
+def ln(mid, day, text, *, score=1.0, fav=False, sig=None):
+    return rt.Line(
+        text=text,
+        date=date.fromisoformat(day),
+        key=(ROOM, mid),
+        score=score,
+        tags=frozenset(),
+        sig=sig if sig is not None else text,
+        favorited=fav,
+    )
+
+
+def inp_of(*, photos=(), extra=(), candidates=(), starred_low=()):
+    yt = rt.YearText()
+    yt.candidates = list(candidates)
+    yt.starred_low = list(starred_low)
+    return SlideInputs(
+        service=SERVICE,
+        year=2026,
+        period=None,  # type: ignore[arg-type]
+        items=(),
+        texts=lambda _r, _i: "",
+        year_text=yt,
+        photos=tuple(photos),
+        paths={ROOM: "chat"},
+        birthday=None,
+        quiet_days=frozenset(),
+        nickname_messages=0,
+        extra_photos=tuple(extra),
+    )
+
+
+def test_picker_photos_star_first_then_hers_by_score_then_newest():
+    from backend.services.memories.recap_photos import base_score
+
+    star_old = ph(1, "2026-02-01", fav=True)
+    star_new = ph(2, "2026-05-01", fav=True, her=0.9)
+    her_low = ph(3, "2026-06-01", score=10, her=0.9)
+    her_high = ph(4, "2026-03-01", score=300, her=0.9)
+    her_tie_a = ph(5, "2026-04-01", score=10, her=0.9)
+    rest_new = ph(6, "2026-07-01", her=0.05)  # a face, not her
+    rest_old = ph(7, "2026-01-02")
+    rest_same_day = ph(8, "2026-07-01")
+    assert base_score(her_high) > base_score(her_low) == base_score(her_tie_a)
+    got = recap_choice.picker_photos(
+        inp_of(
+            photos=[rest_old, her_low, star_old, her_high],
+            extra=[star_new, rest_new, her_tie_a, rest_same_day],
+        )
+    )
+    assert [p.key[1] for p in got] == [2, 1, 4, 3, 5, 8, 6, 7]
+
+
+def test_picker_sentences_order_dedupe_and_the_poster_bound():
+    long_ok = "あ" * rt.POSTER_SIG_MAX
+    too_long = "い" * (rt.POSTER_SIG_MAX + 1)
+    cands = [
+        ln(1, "2026-02-01", "ひかりの好きな季節は春🌸", score=3.0),
+        ln(2, "2026-03-01", "ＡＢＣのお店に行ったよ", score=7.0),
+        ln(3, "2026-03-01", "同じ日の別の文", score=7.0),
+        ln(4, "2026-01-05", "星をつけてくれた文", score=2.0, fav=True),
+        ln(2, "2026-03-01", "ＡＢＣのお店に行ったよ", score=7.0),  # a repeat
+        ln(5, "2026-04-01", long_ok, score=1.0),
+        ln(6, "2026-04-02", too_long, score=9.0),
+    ]
+    low = [
+        ln(7, "2026-06-01", "こんにちは", score=-2.0, fav=True),
+        ln(8, "2026-06-02", "う" * rt.POSTER_SIG_MAX, score=-2.0, fav=True),
+        ln(9, "2026-06-03", "え" * (rt.POSTER_SIG_MAX + 1), score=-2.0, fav=True),
+    ]
+    got = recap_choice.picker_sentences(inp_of(candidates=cands, starred_low=low))
+    assert [x.key[1] for x in got] == [4, 8, 7, 3, 2, 1, 5]
+    assert [x.text for x in got].count("ＡＢＣのお店に行ったよ") == 1
+
+
+def test_filter_sentences_nfkc_casefold_and_blank():
+    lines = [
+        ln(1, "2026-02-01", "ＡＢＣのお店に行ったよ"),
+        ln(2, "2026-02-02", "Thank You と言いたい😊"),
+        ln(3, "2026-02-03", "空がきれい"),
+    ]
+    assert [x.key[1] for x in recap_choice.filter_sentences(lines, "abc")] == [1]
+    assert [x.key[1] for x in recap_choice.filter_sentences(lines, " THANK ")] == [2]
+    assert [x.key[1] for x in recap_choice.filter_sentences(lines, "😊")] == [2]
+    assert [x.key[1] for x in recap_choice.filter_sentences(lines, "ｓｋｙ")] == []
+    assert recap_choice.filter_sentences(lines, "") == lines
+    assert recap_choice.filter_sentences(lines, "   ") == lines
+
+
+def test_page():
+    items = list(range(5))
+    assert recap_choice.page(items, 0, 2) == ([0, 1], 2)
+    assert recap_choice.page(items, 2, 2) == ([2, 3], 4)
+    assert recap_choice.page(items, 4, 2) == ([4], None)
+    assert recap_choice.page(items, 3, 2) == ([3, 4], None)
+    assert recap_choice.page(items, 9, 2) == ([], None)
+    assert recap_choice.page([], 0, 2) == ([], None)
+
+
+async def picker(svc, name="空野ひかり", when=FINAL):
+    with time_machine.travel(when, tick=False):
+        summary = await summary_of(svc, name)
+        return await recap.build_picker_lists(
+            SERVICE, svc, summary, 2026, now=datetime.now(timezone.utc)
+        )
+
+
+def _ids(lists):
+    return [p["message_id"] for p in lists.photos]
+
+
+# pictures of full_rows whose files exist (IMAGE_SIZES): ★ are 3500, 3502, 3506
+FULL_PICTURES = {3300, 3302, *PHOTO_IDS[:8]}
+
+
+@pytest.mark.asyncio
+async def test_build_picker_lists_lists_every_picture_of_the_period(full):
+    with capture_logs() as logs:
+        lists = await picker(full)
+    ids = _ids(lists)
+    assert set(ids) == FULL_PICTURES and len(ids) == len(FULL_PICTURES)
+    # faces off: ★ newest first, then the rest newest first
+    assert ids[:3] == [3506, 3502, 3500]
+    rest = ids[3:]
+    dates = [p["date"] for p in lists.photos[3:]]
+    assert dates == sorted(dates, reverse=True) and 3300 in rest
+    assert all(p["member_path"] == chat(full) for p in lists.photos)
+    assert lists.sentences and all(
+        len(x.sig) <= rt.POSTER_SIG_MAX for x in lists.sentences
+    )
+    (built,) = [e for e in logs if e["event"] == "recap.picker_built"]
+    assert built["photos"] == len(ids) and built["sentences"] == len(lists.sentences)
+    assert set(built) <= {
+        "event",
+        "log_level",
+        "member_id",
+        "year",
+        "photos",
+        "sentences",
+        "elapsed_ms",
+    }
+    # the picker never touches the recap's own cache, nor queues a face job
+    assert not [e for e in logs if e["event"] in ("recap.cache", "recap.faces_wait")]
+
+
+@pytest.mark.asyncio
+async def test_extras_carry_a_stored_row_or_nulls_and_no_file_is_opened(
+    full, monkeypatch
+):
+    second = EXTRA_ID + 1  # outside the pool too, never analysed
+    write_room(
+        full,
+        HIKARI,
+        [
+            *full_rows(),
+            pic(EXTRA_ID, "2026-05-02 12:00"),
+            pic(second, "2026-05-03 12:00"),
+        ],
+    )
+    write_images(full, HIKARI, {EXTRA_ID: (40, 30), second: (50, 20)})
+    real_pool = ri.face_pool
+    monkeypatch.setattr(
+        ri,
+        "face_pool",
+        lambda photos: [p for p in real_pool(photos) if p.key[1] < EXTRA_ID],
+    )
+    start_faces(EngineFactory(her_extra(faces_engine())))
+    try:
+        await choose(full, photo=(chat(full), EXTRA_ID))  # its row gets stored
+        with capture_logs() as logs:
+            await build(full, "空野ひかり", FINAL)
+        (built,) = [e for e in logs if e["event"] == "recap.build"]
+        pool = built["photos"]
+        user_store.clear_recap_choice(SERVICE, await person(full), 2026)
+        opened = []
+        real_size = ri.image_size
+        monkeypatch.setattr(
+            ri, "image_size", lambda path: opened.append(path) or real_size(path)
+        )
+        with capture_logs() as logs:
+            lists = await picker(full)
+    finally:
+        await stop_faces()
+    assert len(opened) == pool
+    by_id = {p["message_id"]: p for p in lists.photos}
+    assert set(by_id) == FULL_PICTURES | {EXTRA_ID, second}
+    faced = by_id[EXTRA_ID]
+    assert (faced["w"], faced["h"]) == (40, 30) and faced["face"] is not None
+    assert faced["is_her"] is True
+    bare = by_id[second]
+    assert (bare["w"], bare["h"], bare["face"], bare["is_her"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert not [e for e in logs if e["event"] == "recap.faces_wait"]
+
+
+@pytest.mark.asyncio
+async def test_the_picker_cache(full, monkeypatch):
+    calls = []
+    real = ri.build_inputs
+
+    def counted(**kw):
+        calls.append(kw.get("more_photos"))
+        return real(**kw)
+
+    monkeypatch.setattr(ri, "build_inputs", counted)
+    with capture_logs() as logs:
+        first = await picker(full)
+        again = await picker(full)
+    assert calls == [True] and again == first
+    assert [e["outcome"] for e in logs if e["event"] == "recap.picker_cache"] == [
+        "miss",
+        "hit",
+    ]
+    # a stored choice does not change the lists: no rebuild
+    await choose(full, photo=(chat(full), PHOTO_IDS[3]))
+    assert await picker(full) == first and calls == [True]
+    # a data change (a new message in her room) rebuilds
+    write_room(
+        full, HIKARI, [*full_rows(), m(3800, "2026-11-30 21:00", "新しい文だよ🎄")]
+    )
+    await picker(full)
+    assert calls == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_the_picker_cache_never_serves_another_member(full):
+    write_room(full, SHIZUKU, full_rows(SHIZUKU))
+    write_images(full, SHIZUKU, IMAGE_SIZES)
+    a = await picker(full)
+    b = await picker(full, "海辺しずく")
+    assert {p["member_path"] for p in a.photos} == {chat(full)}
+    assert {p["member_path"] for p in b.photos} == {chat(full, SHIZUKU)}
+    assert set(a.inp_paths.values()) == {chat(full)}
+    assert set(b.inp_paths.values()) == {chat(full, SHIZUKU)}
+    assert a == await picker(full)  # each from its own cache entry
+
+
+@pytest.mark.asyncio
+async def test_a_member_year_without_a_period_gives_empty_lists(svc):
+    write_room(svc, HIKARI, [m(1, "2025-03-01 21:00", "去年の文だよ")])
+    with capture_logs() as logs:
+        lists = await picker(svc)
+    assert lists.photos == () and lists.sentences == ()
+    assert [e["reason"] for e in logs if e["event"] == "recap.picker_skipped"] == [
+        "no_period"
+    ]
+
+
+def _pick_url(kind, year=2026):
+    return f"/api/memories/{SERVICE}/recap/{year}/{kind}"
+
+
+def test_picker_photo_route_pages(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    r = client.get(_pick_url("photos"), params={"member": member})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == len(FULL_PICTURES) == len(body["items"])
+    assert body["next_offset"] is None
+    assert set(body["items"][0]) == {
+        "message_id",
+        "member_path",
+        "media_url",
+        "date",
+        "w",
+        "h",
+        "face",
+        "is_her",
+        "favorited",
+    }
+    past = client.get(
+        _pick_url("photos"), params={"member": member, "offset": 1000}
+    ).json()
+    assert past == {"items": [], "total": len(FULL_PICTURES), "next_offset": None}
+
+
+def test_picker_sentence_route_pages_and_filters(api_full, monkeypatch):
+    client, svc = api_full
+    member = chat(svc)
+    monkeypatch.setattr(recap_choice, "SENTENCE_PAGE", 3)
+    body = client.get(_pick_url("sentences"), params={"member": member}).json()
+    assert len(body["items"]) == 3 and body["next_offset"] == 3 and body["total"] > 3
+    assert set(body["items"][0]) == {
+        "text",
+        "date",
+        "message_id",
+        "member_path",
+        "favorited",
+    }
+    last = (body["total"] - 1) // 3 * 3
+    tail = client.get(
+        _pick_url("sentences"), params={"member": member, "offset": last}
+    ).json()
+    assert tail["next_offset"] is None and tail["items"]
+    star = client.get(
+        _pick_url("sentences"), params={"member": member, "q": "みつけて"}
+    ).json()
+    assert star["total"] == 0
+    hit = client.get(
+        _pick_url("sentences"), params={"member": member, "q": " 見つけて "}
+    ).json()
+    assert hit["total"] >= 1
+    assert all("見つけて" in x["text"] for x in hit["items"])
+
+
+@pytest.mark.parametrize(
+    "params, status, reason",
+    [
+        ({"offset": -1}, 400, "bad_offset"),
+        ({"offset": 100001}, 400, "bad_offset"),
+        ({"q": "あ" * 41}, 400, "bad_query"),
+    ],
+)
+def test_picker_routes_reject_bad_values(api_full, params, status, reason):
+    client, svc = api_full
+    kind = "sentences" if "q" in params else "photos"
+    with capture_logs() as logs:
+        r = client.get(_pick_url(kind), params={"member": chat(svc), **params})
+    assert r.status_code == status
+    assert [e["reason"] for e in logs if e["event"] == "memories.api.reject"] == [
+        reason
+    ]
+    if reason == "bad_query":
+        assert r.json()["detail"] == "bad_query"
+
+
+def test_picker_routes_bounds_member_and_year(api_full):
+    client, svc = api_full
+    member = chat(svc)
+    ok = {"member": member, "offset": 100000}
+    assert client.get(_pick_url("photos"), params=ok).status_code == 200
+    q40 = {"member": member, "q": "  " + "あ" * 40 + "  "}
+    assert client.get(_pick_url("sentences"), params=q40).status_code == 200
+    assert (
+        client.get(
+            _pick_url("photos"), params={"member": member, "offset": "x"}
+        ).status_code
+        == 422
+    )
+    nobody = {"member": f"{SVC_NAME}/messages/99 他の人/99 他の人"}
+    assert client.get(_pick_url("photos"), params=nobody).status_code == 404
+    assert client.get(_pick_url("sentences"), params=nobody).status_code == 404
+    assert (
+        client.get(_pick_url("photos", 1999), params={"member": member}).status_code
+        == 400
+    )
+
+
+def test_the_query_text_never_reaches_a_log(api_full):
+    client, svc = api_full
+    q = "ひみつの言葉"
+    with capture_logs() as logs:
+        r = client.get(_pick_url("sentences"), params={"member": chat(svc), "q": q})
+    assert r.status_code == 200
+    assert q not in repr(logs)
+    (served,) = [e for e in logs if e["event"] == "memories.api.picker"]
+    assert served["kind"] == "sentences" and served["q_len"] == len(q)
+    assert set(served) <= {
+        "event",
+        "log_level",
+        "kind",
+        "member_id",
+        "offset",
+        "q_len",
+        "total",
+    }
+
+
+def _picker_outcomes(logs):
+    return [e["outcome"] for e in logs if e["event"] == "recap.picker_cache"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_face_import_builds_the_lists_without_faces_uncached(
+    full, monkeypatch
+):
+    def boom():
+        raise ImportError("numpy")
+
+    monkeypatch.setattr(recap, "_face_worker", boom)
+    with capture_logs() as logs:
+        first = await picker(full)
+        again = await picker(full)
+    assert again == first and set(_ids(first)) == FULL_PICTURES
+    assert _picker_outcomes(logs) == ["uncacheable", "uncacheable"]
+    stages = [e["stage"] for e in logs if e["event"] == "recap.faces_failed"]
+    assert stages == ["import", "import"]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_face_store_builds_the_lists_without_faces_uncached(
+    full, monkeypatch
+):
+    def boom():
+        raise sqlite3.OperationalError("locked")
+
+    start_faces(EngineFactory(faces_engine()))
+    try:
+        monkeypatch.setattr(face_store, "generation", boom)
+        with capture_logs() as logs:
+            lists = await picker(full)
+    finally:
+        await stop_faces()
+    assert all(p["face"] is None for p in lists.photos)
+    assert _picker_outcomes(logs) == ["uncacheable"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_face_read_is_not_cached(full, monkeypatch):
+    def boom(*_a, **_k):
+        raise sqlite3.OperationalError("locked")
+
+    start_faces(EngineFactory(faces_engine()))
+    try:
+        monkeypatch.setattr(face_store, "photo_rows", boom)
+        with capture_logs() as logs:
+            await picker(full)
+            await picker(full)
+    finally:
+        await stop_faces()
+    assert _picker_outcomes(logs) == ["miss", "miss"]
+    assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == [
+        "read",
+        "read",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_picker_cache_keeps_the_newest_member_years(full, monkeypatch):
+    monkeypatch.setattr(recap, "PICKER_CACHE_MAX", 1)
+    write_room(full, SHIZUKU, full_rows(SHIZUKU))
+    with capture_logs() as logs:
+        await picker(full)
+        await picker(full, "海辺しずく")  # evicts ひかり's lists
+        await picker(full)
+    assert _picker_outcomes(logs) == ["miss", "miss", "miss"]
+    assert len(recap._PICKER_CACHE) == 1
