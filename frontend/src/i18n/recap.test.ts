@@ -93,6 +93,51 @@ const DAY_MAP_COUNTED_KEYS: readonly string[] = [
     'recap.yearMap.foot', 'recap.yearMap.footSubscribed', 'recap.yearMap.pin.topDayCount', 'recap.yearMap.pin.letter',
 ];
 
+/** The personal year poster's strings (`recap.personal.*`). */
+const PERSONAL_KEYS: readonly string[] = [
+    'recap.personal.cardTitle',
+    'recap.personal.open',
+    'recap.personal.heading',
+    'recap.personal.previewLabel',
+    'recap.personal.eyebrow',
+    'recap.personal.title1',
+    'recap.personal.titleMany',
+    'recap.personal.titleTogether1',
+    'recap.personal.titleTogetherMany',
+    'recap.personal.who2',
+    'recap.personal.whoMany',
+    'recap.personal.monthOnly',
+    'recap.personal.dateDay',
+    'recap.personal.countedDate',
+    'recap.personal.line.firstNewyear',
+    'recap.personal.line.firstPlain',
+    'recap.personal.line.began',
+    'recap.personal.line.annivYears',
+    'recap.personal.line.annivDays',
+    'recap.personal.line.letterFirst',
+    'recap.personal.line.letterN',
+    'recap.personal.line.letterLongest',
+    'recap.personal.line.letterMonth',
+    'recap.personal.line.voiceHour',
+    'recap.personal.line.countMessages',
+    'recap.personal.line.countNicknames',
+    'recap.personal.line.countPictures',
+    'recap.personal.line.birthday',
+    'recap.personal.line.oyasumi',
+    'recap.personal.line.daisuki',
+    'recap.personal.note.countedFrom',
+    'recap.personal.note.letterLongest',
+    'recap.personal.note.letterMonth',
+    'recap.personal.note.birthday',
+    'recap.personal.foot',
+    'recap.personal.footSep',
+    'recap.personal.footPeople',
+    'recap.personal.footLetters',
+    'recap.personal.footOyasumi',
+    'recap.personal.signature',
+    'recap.personal.signatureBare',
+];
+
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
@@ -108,7 +153,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.player.progress', 'recap.youFallback',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
-    ...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS,
+    ...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS, ...PERSONAL_KEYS,
 ];
 
 const lookup = (data: unknown, dotted: string): unknown =>
@@ -733,6 +778,37 @@ describe('recap strings', () => {
             expect([...new Set(found)].sort()).toEqual([]);
         });
 
+        describe('the personal poster', () => {
+            const P = (k: string) => `recap.personal.${k}`;
+            const ALL = [...RECAP_KEYS].filter((k) => k.startsWith('recap.personal.'));
+            const MET = /出会|出逢|巡り会|めぐりあ|邂逅|\bmet\b|\bmeet|encounter|遇見|遇见|相遇|相識|相识|認識|认识|識咗|识咗|結識|结识/i;
+            const MOST = /most|最多|最長|最长|いちばん|一番/i;
+            const SLOPE = /坡|坂|斜路|slope/i;
+            it.each(Object.entries(locales))('%s: every number is a parameter', (code, data) => {
+                for (const dotted of ALL) {
+                    const text = String(lookup(data, dotted)).replace(/\{\{[^}]*\}\}/g, '');
+                    expect(text, `${code} ${dotted}`).not.toMatch(/[0-9０-９!！]/);
+                }
+            });
+            it.each(Object.entries(locales))('%s: never speaks of meeting; "most" only about the fan\'s letters', (code, data) => {
+                for (const dotted of ALL) {
+                    const text = String(lookup(data, dotted));
+                    expect(text, `${code} ${dotted}`).not.toMatch(MET);
+                    if (![P('line.letterLongest'), P('note.letterMonth')].includes(dotted)) expect(text, `${code} ${dotted}`).not.toMatch(MOST);
+                }
+            });
+            it.each(Object.entries(locales))('%s: only the 坂 titles speak of a slope', (code, data) => {
+                for (const dotted of ALL) {
+                    const text = String(lookup(data, dotted));
+                    if ([P('title1'), P('titleMany')].includes(dotted)) expect(text, `${code} ${dotted}`).toMatch(SLOPE);
+                    else expect(text, `${code} ${dotted}`).not.toMatch(SLOPE);
+                }
+            });
+            it('her words stay hers: 「大好き」 in every locale', () => {
+                for (const [code, data] of Object.entries(locales)) expect(String(lookup(data, P('line.daisuki'))), code).toMatch(/大好き/);
+            });
+        });
+
         // The Japanese-sensibility pass (owner-directed, 2026-12-18): the recap says what she did, never
         // what she did not, counts her messages in 通, and names no cause for a quiet day.
         const PASS: Record<string, Partial<Record<keyof typeof locales, string>>> = {
@@ -906,7 +982,8 @@ describe('recap strings', () => {
             const formatted = strings(en).filter(([, v]) => FORMATTED_DATE.test(String(v))).map(([k]) => base(k));
             expect([...new Set(formatted)].sort()).toEqual([
                 'recap.common.monthDay', 'recap.cover.filmMonth', 'recap.firstWords.date', 'recap.letter.date',
-                'recap.letter.polaroid', 'recap.months.label', 'recap.sentence.date', 'recap.yearMap.month', 'recap.you.shiftMonth',
+                'recap.letter.polaroid', 'recap.months.label', 'recap.personal.countedDate', 'recap.personal.dateDay',
+                'recap.personal.monthOnly', 'recap.sentence.date', 'recap.yearMap.month', 'recap.you.shiftMonth',
             ]);
             expect(paramMismatches('en', en)).toEqual([]);
         });
