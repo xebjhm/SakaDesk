@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useSoftFocus, type SoftRequest } from './useSoftFocus';
+import { SOFT_CACHE_MAX, useSoftFocus, type SoftRequest } from './useSoftFocus';
 
 const softImage = vi.hoisted(() => vi.fn());
 vi.mock('./softFocus', async (importOriginal) => ({ ...(await importOriginal<typeof import('./softFocus')>()), softImage }));
@@ -99,5 +99,72 @@ describe('useSoftFocus', () => {
         unmount();
         expect(image.onload).toBeNull();
         expect(image.onerror).toBeNull();
+    });
+
+    it('a request that changes during a load drops the old result and makes the new one', () => {
+        softImage.mockReturnValue(jpeg);
+        const { result, rerender } = renderHook(({ list }) => useSoftFocus(list, true), { initialProps: { list: [req('/a.jpg')] } });
+        const first = FakeImage.made[0];
+        rerender({ list: [req('/b.jpg')] });
+        expect(first.onload).toBeNull();
+        act(() => first.onload?.());
+        expect(result.current.urlOf('/a.jpg')).toBeNull();
+        expect(result.current.status).toBe('pending');
+        act(() => FakeImage.made[1].onload?.());
+        expect(result.current.status).toBe('ready');
+        expect(result.current.urlOf('/b.jpg')).not.toBeNull();
+        expect(softImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps at most four bitmaps: a fifth evicts the least recently used, and a re-used one is spared', () => {
+        expect(SOFT_CACHE_MAX).toBe(4);
+        softImage.mockReturnValue(jpeg);
+        const show = (name: string) => [req(name)];
+        const { rerender } = renderHook(({ list }) => useSoftFocus(list, true), { initialProps: { list: show('/1.jpg') } });
+        const load = () => act(() => FakeImage.made[FakeImage.made.length - 1].onload?.());
+        load();
+        for (const name of ['/2.jpg', '/3.jpg', '/4.jpg']) {
+            rerender({ list: show(name) });
+            load();
+        }
+        expect(FakeImage.made).toHaveLength(4);
+        // Use /1 again (served from the cache), so /2 is now the least recently used.
+        rerender({ list: show('/1.jpg') });
+        expect(FakeImage.made).toHaveLength(4);
+        rerender({ list: show('/5.jpg') });
+        load();
+        expect(FakeImage.made).toHaveLength(5);
+        // /1 survived: no new load. /2 was evicted: it loads again.
+        rerender({ list: show('/1.jpg') });
+        expect(FakeImage.made).toHaveLength(5);
+        rerender({ list: show('/2.jpg') });
+        expect(FakeImage.made).toHaveLength(6);
+        expect(FakeImage.made[5].src).toBe('/2.jpg');
+    });
+
+    it('a failure is not remembered: switching off and on tries once more, and nothing retries in a loop', () => {
+        softImage.mockReturnValue(jpeg);
+        const requests = [req('/a.jpg')];
+        const { result, rerender } = renderHook(({ on }) => useSoftFocus(requests, on), { initialProps: { on: true } });
+        act(() => FakeImage.made[0].onerror?.());
+        expect(result.current.status).toBe('failed');
+        rerender({ on: true });
+        rerender({ on: true });
+        expect(FakeImage.made).toHaveLength(1);
+        rerender({ on: false });
+        rerender({ on: true });
+        expect(FakeImage.made).toHaveLength(2);
+        expect(result.current.status).toBe('pending');
+        act(() => FakeImage.made[1].onload?.());
+        expect(result.current.status).toBe('ready');
+    });
+
+    it('a failed photo is tried again when it comes back after another one', () => {
+        softImage.mockReturnValue(jpeg);
+        const { rerender } = renderHook(({ list }) => useSoftFocus(list, true), { initialProps: { list: [req('/a.jpg')] } });
+        act(() => FakeImage.made[0].onerror?.());
+        rerender({ list: [req('/b.jpg')] });
+        rerender({ list: [req('/a.jpg')] });
+        expect(FakeImage.made.map((i) => i.src)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg']);
     });
 });

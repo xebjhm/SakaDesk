@@ -719,9 +719,13 @@ describe('PosterPage', () => {
         renderPage();
         await userEvent.click(screen.getByRole('switch', { name: 'ソフトフォーカス' }));
         expect(screen.getByTestId('poster-soft-unavailable')).toHaveTextContent('この写真はやわらかくできないため、そのまま表示しています');
+        expect(screen.getByTestId('poster-soft-unavailable')).toHaveAttribute('role', 'status');
         expect(previewSrc()).toBe(original);
         await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
         expect(phases('soft_failed')).toEqual([['recap_poster', { phase: 'soft_failed', member_id: '58' }]]);
+        // Re-renders with the same failure add no line.
+        await userEvent.click(screen.getByRole('button', { name: '余白' }));
+        expect(phases('soft_failed')).toHaveLength(1);
         const save = screen.getByRole('button', { name: '画像を保存' });
         expect(save).not.toHaveAttribute('aria-disabled');
         await userEvent.click(save);
