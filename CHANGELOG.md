@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
   and a poster you can save with your choice of photo and sentence, with
-  her photo blurred or your nickname hidden if you like. It opens on
+  your nickname hidden if you like. It opens on
   December 1 with the year so far and leads the Memories cards through
   January; past years stay on the shelf. With several members it starts
   with all of them together.
@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every member as one rising line: the first message of the year,
   anniversaries, your letters and the milestones you reached, in date
   order. Save it as an image, with or without your nickname.
+- **Four ways to keep her year.** The year poster now comes as a single
+  line of hers, a title page, a map of the year or twelve months of photos;
+  pick the one you like, and soften her photos if you wish. A month without
+  a photo rests as a quiet tile.
 - **Listen and leave notes in Memories.** A late-night voice radio with
   a sleep timer and a photo calendar that opens any day. Set an old day
   beside this year, see her day pieced together from different years, or

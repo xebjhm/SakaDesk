@@ -76,7 +76,7 @@ The year as a book's title page.
   |---|---|---|
   | `nickname` | 叫了你的名字 {n} 次 | n ≥ 30 |
   | `voice` | 打來 {n} 通，共 {m} 分鐘 | n ≥ 5 and m ≥ 5 |
-  | `oyasumi` | 說了 {n} 次晚安 | n ≥ 10 |
+  | `oyasumi` | {n} 個晚上說了晚安 | n ≥ 10 (days with おやすみ) |
   | `letters` | 你寫了 {n} 封信 | n ≥ 1 |
   | `stars` | 你收藏了 {n} 則 | n ≥ 5 |
   | `photos` | 傳來 {n} 張照片 | n ≥ 12 |
@@ -107,21 +107,24 @@ poster that is free to share.
 
 - A 4 × 3 grid of the month-best photos (the cover's film strip, §6.3 of the
   Recap 2.0 spec), each with its month label. A month without a photo is a
-  paper tile with the month label only; a month outside the period is left
-  blank (no tile).
+  quiet paper tile with the month label only (as built: whatever the reason,
+  a photo that cannot be read or has no file included); a month outside the
+  period is the same quiet tile, not blank.
 - Offered when at least six months have a photo.
 - No sentence. The weekly bars stay in the footer.
 
 ### 3.5 Style picker
 
-- A row of four pills above the preview ("Sentence", "Title page",
-  "Year map", "Twelve months"), in that order; a style that cannot be drawn is
+- A row of four pills, first in the controls column beside the preview (as
+  built; not above it, so the poster stays large): "Sentence", "Title page",
+  "Year map", "Twelve months", in that order; a style that cannot be drawn is
   not listed. One style → no row.
 - The page opens on the first available style in that order. The last style
   used is kept for the session; nothing new is stored in `app_state.db`.
 - Controls follow the style: layout (Full-bleed / Paper), Another sentence
   and Pick sentences belong to Sentence only; Another photo / Pick photos to
-  Sentence and Title page; none to Year map and Twelve months.
+  Sentence and Title page; none to Year map and Twelve months. The exact
+  table is in the as-built note at the end of §3.
 - Save writes the style on screen. File name as today
   (`SakaDesk {year} {name}.png`).
 - The end of the story and the cover's **Poster** button open the page
@@ -144,6 +147,58 @@ poster that is free to share.
   It is not shown for Year map. (This replaces the Memories rule "no raw
   member photo in a share export": the app no longer offers a share export of
   a photo at all.)
+
+**As built (R6 Plan B).** The backend serves `poster.styles`
+(`recap_slides.poster_styles`, the fixed order, a style left out when its
+floor is not met), `facts` (at most three, each above its floor), `phrase`
+(her most-said phrase when it fits 26 columns) and `counts` (`messages`,
+`photos`); the payload is v8 and `RULES_VERSION` is 33. A poster can exist
+without a sentence slide (the other styles carry it), and the page still
+opens. The month photos are the cover's film strip, not a new field. The
+page draws each style as its own 448 × 560 view (`poster/styles/`) and
+shares the foot (`poster/PosterFoot.tsx`), whose Japanese tagline is
+「同じ坂道を歩いた一年」 for the three 坂 groups and 「一緒に歩いた一年」 for
+the fourth, one line in every locale (`lang="ja"`). The marks helpers live in
+`poster/posterMarks.tsx`.
+
+- **Style picker.** `StylePicker` is a `Pill` group, first in the controls
+  column (§3.5 above says so), drawn only when more than one style is served.
+  The style is remembered per member and year for the session only.
+- **Controls per style** (`posterStyles.styleControls`; `canChoose` is whether
+  the Sentence style is served, so the choice of photo and sentence exists):
+
+  | Style | Layout | Another sentence | Another photo | Pick… | Soft focus | Nickname |
+  |---|---|---|---|---|---|---|
+  | Sentence | yes | yes | yes | both tabs | yes | yes |
+  | Title page | no | no | when `canChoose` | Photos tab, when `canChoose` | yes | yes |
+  | Year map | no | no | no | no | no | yes |
+  | Twelve months | no | no | no | no | yes | yes |
+
+- **Year map.** A month row is 18 px (the grid is 216 px); at most three
+  pinned days, each a date (one type step larger than its label) and the
+  app's label, never her line; a letter pin's label keeps its count (the
+  app's own phrase about the fan's letter); one footnote of messages and
+  photos; no photo and none of her words. Its geometry lives in
+  `poster/styles/styleGeometry.ts` only.
+- **Twelve months.** Every month without a photo, whatever the reason (none
+  that month, before the subscription, still to come, a photo that cannot be
+  read or has no file), is one quiet paper tile (`bg-recap-letter` at
+  `opacity-60`, no outline, no shadow, label kept); this replaces "left
+  blank". So the poster stays savable when a photo is unreadable; `photo_error`
+  is logged once per photo.
+- **Soft focus** (`poster/softFocus.ts`) blurs by 0.8 % of the export width
+  (`SOFT_RADIUS_SHARE`), made once per photo and box as a bitmap and drawn by
+  the preview and the export alike. The soft-bitmap cache keeps at most four
+  entries; a failed soften is not cached and is retried on the next request;
+  a photo that cannot be softened is drawn as it is and the page says so. It
+  is a look, not a privacy measure. The Share version and the 32 px frost are
+  gone.
+- **Saving.** A refused Save for a photo says `saveFailedPhoto` (asks for
+  another photo) where the style has a photo swap, and `saveFailedPhotoFixed`
+  (asks for another style) where it has none.
+- **Logging.** The `open`, `style`, `save` and `save_failed` lines carry
+  `style` (the other lines do not); the save variant's boolean `blur` became
+  `soft`, and the phase `blur_failed` became `soft_failed`.
 
 ## 4. The personal year poster
 
