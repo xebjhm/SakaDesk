@@ -1,7 +1,9 @@
 /**
  * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
- * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it): the
+ * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it), all
+ * three bounded (`max-w-5xl`) and centred as one group; the preview grows up to 1.25× where its
+ * box allows (`usePosterScale`): the
  * layout switch (Full-bleed / Paper, each with its caption), Another sentence / Another photo /
  * Pick…, a counter of where the shown sentence and photo sit in the payload's lists ("your pick"
  * outside them) with the placement note, the Blur and Show my nickname switches, the Share
@@ -279,120 +281,123 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     };
 
     return (
-        <section aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
-            <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h2>
-            <div className="flex flex-col gap-6 md:min-h-0 md:flex-1 md:flex-row">
-                {/* The preview column: its content box (the padding holds the photo's wait line) sets the scale. */}
-                <div ref={previewBox} className="relative flex shrink-0 items-start justify-center pb-8 md:min-h-0 md:flex-1">
-                    <figure aria-label={t('recap.poster.previewLabel')} className="relative">
-                        <div
-                            data-testid="poster-preview"
-                            className="overflow-hidden rounded-recap-poster shadow-recap-card forced-colors:outline forced-colors:outline-1"
-                            style={{ width: POSTER.W * scale, height: POSTER.H * scale }}
-                        >
-                            <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-                                <PosterView {...view} />
+        <section aria-labelledby={headingId} data-testid="poster-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
+            {/* One group at every width: the heading and the two columns, bounded and centred together. */}
+            <div data-testid="poster-page-body" className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:min-h-0 md:flex-1">
+                <h2 id={headingId} tabIndex={-1} ref={headingRef} className="font-display text-heading text-primary outline-none">{t('recap.poster.heading')}</h2>
+                <div className="flex flex-col gap-6 md:min-h-0 md:flex-1 md:flex-row">
+                    {/* The preview column: its content box (the padding holds the photo's wait line) sets the scale. */}
+                    <div ref={previewBox} className="relative flex shrink-0 items-start justify-center pb-8 md:min-h-0 md:flex-1">
+                        <figure aria-label={t('recap.poster.previewLabel')} className="relative">
+                            <div
+                                data-testid="poster-preview"
+                                className="overflow-hidden rounded-recap-poster shadow-recap-card forced-colors:outline forced-colors:outline-1"
+                                style={{ width: POSTER.W * scale, height: POSTER.H * scale }}
+                            >
+                                <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+                                    <PosterView {...view} />
+                                </div>
+                            </div>
+                            {choice.awaiting && (
+                                <StatusBlock
+                                    kind="loading"
+                                    variant="inline"
+                                    surface="recap_poster_photo"
+                                    label={t('recap.poster.preparingPhoto')}
+                                    className="absolute left-0 right-0 top-full mt-2 justify-center"
+                                />
+                            )}
+                        </figure>
+                    </div>
+
+                    <div className="flex w-full max-w-sm flex-col gap-4">
+                        <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
+                            <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="flex flex-col items-start gap-1">
+                                    <Pill selected={layout === 'full'} aria-describedby={fullCaptionId} onClick={() => setLayout('full')}>
+                                        {t('recap.poster.layoutFull')}
+                                    </Pill>
+                                    <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
+                                </div>
+                                <div className="flex flex-col items-start gap-1">
+                                    <Pill selected={layout === 'paper'} aria-describedby={paperCaptionId} onClick={() => setLayout('paper')}>
+                                        {t('recap.poster.layoutPaper')}
+                                    </Pill>
+                                    <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
+                                </div>
                             </div>
                         </div>
-                        {choice.awaiting && (
-                            <StatusBlock
-                                kind="loading"
-                                variant="inline"
-                                surface="recap_poster_photo"
-                                label={t('recap.poster.preparingPhoto')}
-                                className="absolute left-0 right-0 top-full mt-2 justify-center"
-                            />
-                        )}
-                    </figure>
-                </div>
 
-                <div className="flex w-full max-w-sm flex-col gap-4">
-                    <div role="group" aria-labelledby={layoutLabelId} className="flex flex-col gap-2">
-                        <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="flex flex-col items-start gap-1">
-                                <Pill selected={layout === 'full'} aria-describedby={fullCaptionId} onClick={() => setLayout('full')}>
-                                    {t('recap.poster.layoutFull')}
-                                </Pill>
-                                <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
-                            </div>
-                            <div className="flex flex-col items-start gap-1">
-                                <Pill selected={layout === 'paper'} aria-describedby={paperCaptionId} onClick={() => setLayout('paper')}>
-                                    {t('recap.poster.layoutPaper')}
-                                </Pill>
-                                <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
-                            </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={anotherSentence}
+                                disabledReason={other ? undefined : t('recap.poster.noOtherSentence')}
+                            >
+                                {t('recap.poster.anotherSentence')}
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={anotherPhoto}
+                                disabledReason={canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto')}
+                            >
+                                {t('recap.poster.anotherPhoto')}
+                            </Button>
+                            <Button variant="secondary" size="sm" data-testid="poster-pick" onClick={() => setPicking(true)}>{t('recap.poster.pick')}</Button>
                         </div>
-                    </div>
 
-                    <div className="flex flex-wrap gap-2">
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={anotherSentence}
-                            disabledReason={other ? undefined : t('recap.poster.noOtherSentence')}
-                        >
-                            {t('recap.poster.anotherSentence')}
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={anotherPhoto}
-                            disabledReason={canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto')}
-                        >
-                            {t('recap.poster.anotherPhoto')}
-                        </Button>
-                        <Button variant="secondary" size="sm" data-testid="poster-pick" onClick={() => setPicking(true)}>{t('recap.poster.pick')}</Button>
-                    </div>
+                        <div className="flex flex-col gap-1">
+                            <p data-testid="poster-status" aria-live="polite" className="text-small text-secondary">{counter}</p>
+                            {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
+                            {note === 'coversFace' && (
+                                <div className="flex flex-col items-start gap-1">
+                                    <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>
+                                    <Button variant="ghost" size="sm" onClick={() => setLayout('paper')}>{t('recap.poster.usePaper')}</Button>
+                                </div>
+                            )}
+                        </div>
 
-                    <div className="flex flex-col gap-1">
-                        <p data-testid="poster-status" aria-live="polite" className="text-small text-secondary">{counter}</p>
-                        {note === 'horizontal' && <p className="text-small text-secondary">{t('recap.poster.noteHorizontal')}</p>}
-                        {note === 'coversFace' && (
-                            <div className="flex flex-col items-start gap-1">
-                                <p className="text-small text-secondary">{t('recap.poster.noteCoversFace')}</p>
-                                <Button variant="ghost" size="sm" onClick={() => setLayout('paper')}>{t('recap.poster.usePaper')}</Button>
-                            </div>
+                        <div className="flex flex-col gap-3">
+                            {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
+                            <label className="flex items-center justify-between gap-3">
+                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
+                                <Switch aria-label={t('recap.poster.blur')} checked={blur} onCheckedChange={setBlur} />
+                            </label>
+                            <label className="flex items-center justify-between gap-3">
+                                <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
+                                <Switch aria-label={t('recap.poster.showNickname')} checked={showNick} onCheckedChange={setShowNick} />
+                            </label>
+                        </div>
+
+                        <div className="flex flex-col items-start gap-1">
+                            <Button variant="secondary" size="sm" aria-describedby={shareHintId} onClick={shareVersion}>{t('recap.poster.shareVersion')}</Button>
+                            <p id={shareHintId} className="text-caption text-secondary">{t('recap.poster.shareVersionHint')}</p>
+                        </div>
+
+                        {!blur && <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>}
+
+                        <div className="flex flex-col items-start gap-2">
+                            <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
+                                {t('recap.poster.save')}
+                            </Button>
+                            {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
+                                announced when it happens: a polite live region, always mounted, empty while Save is free. */}
+                            <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeld ?? ''}</p>
+                            {chosen && <Button variant="ghost" onClick={reset}>{t('recap.poster.reset')}</Button>}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="secondary" onClick={() => leave(onWatchAgain)}>{t('recap.poster.watchAgain')}</Button>
+                            <Button variant="ghost" onClick={() => leave(onBack)}>{t('recap.poster.backToList')}</Button>
+                        </div>
+
+                        {error && (
+                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(ERROR_KEY[error])}</p>
                         )}
                     </div>
-
-                    <div className="flex flex-col gap-3">
-                        {/* A label row (as DayView's): clicking the text toggles the switch; its aria-label stays the name. */}
-                        <label className="flex items-center justify-between gap-3">
-                            <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.blur')}</span>
-                            <Switch aria-label={t('recap.poster.blur')} checked={blur} onCheckedChange={setBlur} />
-                        </label>
-                        <label className="flex items-center justify-between gap-3">
-                            <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
-                            <Switch aria-label={t('recap.poster.showNickname')} checked={showNick} onCheckedChange={setShowNick} />
-                        </label>
-                    </div>
-
-                    <div className="flex flex-col items-start gap-1">
-                        <Button variant="secondary" size="sm" aria-describedby={shareHintId} onClick={shareVersion}>{t('recap.poster.shareVersion')}</Button>
-                        <p id={shareHintId} className="text-caption text-secondary">{t('recap.poster.shareVersionHint')}</p>
-                    </div>
-
-                    {!blur && <p data-testid="poster-original-notice" className="text-small text-secondary">{t('recap.poster.originalNotice')}</p>}
-
-                    <div className="flex flex-col items-start gap-2">
-                        <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
-                            {t('recap.poster.save')}
-                        </Button>
-                        {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
-                            announced when it happens: a polite live region, always mounted, empty while Save is free. */}
-                        <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeld ?? ''}</p>
-                        {chosen && <Button variant="ghost" onClick={reset}>{t('recap.poster.reset')}</Button>}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        <Button variant="secondary" onClick={() => leave(onWatchAgain)}>{t('recap.poster.watchAgain')}</Button>
-                        <Button variant="ghost" onClick={() => leave(onBack)}>{t('recap.poster.backToList')}</Button>
-                    </div>
-
-                    {error && (
-                        <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(ERROR_KEY[error])}</p>
-                    )}
                 </div>
             </div>
 

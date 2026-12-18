@@ -1,13 +1,27 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import { POSTER } from './fitPoster';
 
+/** The largest the preview grows beside its controls: 1.25 × the 448 × 560 poster (560 × 700). */
+export const POSTER_PREVIEW_MAX_SCALE = 1.25;
+
 /**
- * The scale of the poster preview (448 × 560 design px) in the box in `ref`, as `useStageScale`
- * does for the stage: `min(W / 448, H / 560, 1)` (never larger than the poster itself), kept
- * current by a `ResizeObserver`. When the box's parent lays its children out in a column (the
- * poster page below its breakpoint, where the page scrolls), only the width bounds it: the box is
- * then as tall as its content, so its height would only ever shrink the poster. It stays 1
- * without `ResizeObserver` (jsdom) and keeps its last value when the box reports no size.
+ * The preview's scale in a box `width` × `height`: beside its controls (a row), as large as both
+ * sides of the box allow, up to {@link POSTER_PREVIEW_MAX_SCALE}; in a column (below the page's
+ * breakpoint, where the page scrolls) only the width bounds it, and never past the poster's own
+ * size (the box is then as tall as its content, so its height would only ever shrink the poster).
+ * The scale only draws the preview: the fits and the measurer work in poster units.
+ */
+export function posterScale(width: number, height: number, column: boolean): number {
+    if (column) return Math.min(width / POSTER.W, 1);
+    const byHeight = height > 0 ? height / POSTER.H : 1;
+    return Math.min(width / POSTER.W, byHeight, POSTER_PREVIEW_MAX_SCALE);
+}
+
+/**
+ * The scale of the poster preview (448 × 560 design px) in the box in `ref` ({@link posterScale}),
+ * kept current by a `ResizeObserver`; whether the box's parent lays its children out in a column
+ * is read from its computed `flex-direction`. It stays 1 without `ResizeObserver` (jsdom) and
+ * keeps its last value when the box reports no size.
  */
 export function usePosterScale(ref: RefObject<HTMLElement>): number {
     const [scale, setScale] = useState(1);
@@ -18,8 +32,7 @@ export function usePosterScale(ref: RefObject<HTMLElement>): number {
             if (width <= 0) return;
             const parent = el.parentElement;
             const column = parent ? getComputedStyle(parent).flexDirection.startsWith('column') : false;
-            const byHeight = column ? 1 : height > 0 ? height / POSTER.H : 1;
-            setScale(Math.min(width / POSTER.W, byHeight, 1));
+            setScale(posterScale(width, height, column));
         };
         const rect = el.getBoundingClientRect();
         fit(rect.width, rect.height);
