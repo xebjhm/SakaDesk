@@ -69,6 +69,16 @@ describe('MemoirHeader', () => {
         expect(facts.parentElement).toHaveClass('overflow-hidden');
     });
 
+    it('leaves room in the clip for the facts\' whole focus outline, without moving the line', () => {
+        render(<MemoirHeader header={{ ...headerPayload(), name: '空野 ひかり' }} onNames={vi.fn()} onDay24={vi.fn()} />);
+        // focus-visible:outline-none is a 2 px outline at a 2 px offset (drawn in forced colours): 4 px
+        // past the button. The clip pads 4 px and cancels it with the same margin; the 20 px dot slot
+        // still falls outside it.
+        const clip = screen.getByTestId('memoir-facts').parentElement!;
+        expect(clip).toHaveClass('-m-1', 'p-1');
+        expect(clip).not.toHaveClass('-m-0.5', 'p-0.5');
+    });
+
     it('formats the numbers with the locale separators', () => {
         render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 1204, nickname_count: 1500 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
         expect(screen.getByTestId('memoir-together')).toHaveTextContent('一緒に歩いて 1,204 日');

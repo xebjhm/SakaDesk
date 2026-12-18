@@ -112,8 +112,10 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                     )}
                 </div>
                 {facts.length > 0 && (
-                    // The clip: its padding (cancelled by the margin) keeps the facts' focus rings.
-                    <div className="-m-0.5 min-w-0 overflow-hidden p-0.5">
+                    // The clip: its 4 px padding (cancelled by the same margin) keeps the facts' focus marks
+                    // whole: the 2 px ring and, in forced colours, the 2 px outline at a 2 px offset that
+                    // `focus-visible:outline-none` leaves (4 px past the button). The 20 px dot slot still falls outside.
+                    <div className="-m-1 min-w-0 overflow-hidden p-1">
                         <p data-testid="memoir-facts" className="-ml-5 flex flex-wrap items-center text-small text-secondary">
                             {facts.map((fact, i) => (
                                 <span key={fact.key} className="relative flex items-center pl-5">
