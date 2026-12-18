@@ -76,6 +76,13 @@ describe('MemberPane', () => {
         expect(total).toHaveAttribute('title', '7 小時 59 分');
     });
 
+    it('wraps the all row\'s label instead of cutting it like a name (「すべてのお気に入り」 at 960)', () => {
+        render(<MemberPane items={items} selectedKey={null} onSelect={() => {}} allLabel="すべてのお気に入り" />);
+        const label = screen.getByTestId('member-pane-all-label');
+        expect(label).not.toHaveClass('truncate');
+        expect(label).toHaveClass('min-w-0', 'break-words');
+    });
+
     it('at its minimum width the name line still fits a five-character name and the heart (N2)', () => {
         // 960 x 640 is the smallest window; the pane then gets its clamp minimum.
         expect(MEMBER_PANE_WIDTH).toBe(`w-[clamp(${MEMBER_PANE_MIN_REM}rem,24%,15rem)]`);
@@ -204,9 +211,9 @@ describe('MemberPane', () => {
         expect(row).toHaveClass('bg-card');
         expect(row.querySelector('[data-rail-bar]')).toHaveClass('bg-accent');
         const trailing = within(row).getByText('35 / 43');
-        // From lg the count sits at the row's right edge, on the name's line.
+        // From lg the count sits at the row's right edge, on the name's line while both fit.
         expect(trailing).toHaveClass('lg:ml-auto', 'lg:shrink-0', 'tabular-nums');
-        expect(trailing.parentElement).toHaveClass('lg:flex-row', 'lg:items-center');
+        expect(trailing.parentElement).toHaveClass('lg:flex-row', 'lg:flex-wrap', 'lg:items-center');
         // The oshi heart keeps its semantic pink.
         expect(row.querySelector('.fill-semantic-oshi')).not.toBeNull();
     });
@@ -237,6 +244,26 @@ describe('MemberPane', () => {
         const all = screen.getByTestId('member-pane-all-trailing');
         expect(all.parentElement).toHaveClass('flex-col', 'lg:flex-row');
         expect(all).toHaveClass('lg:ml-auto');
+    });
+
+    it('from lg the rail never cuts a long name for the count: the count drops under the name instead', () => {
+        render(
+            <MemberPane
+                variant="rail"
+                items={[{ key: 'a', name: '空野ひかりみのり', oshi: true, trailing: '35 / 43' }]}
+                selectedKey="a"
+                onSelect={vi.fn()}
+            />,
+        );
+        const row = screen.getByRole('button', { name: /空野ひかりみのり/ });
+        const line = within(row).getByTestId('member-pane-name-line');
+        const trailing = within(row).getByTestId('member-pane-trailing');
+        // the row wraps: the name line keeps its whole width (up to the row's), the count goes under it
+        expect(line.parentElement).toHaveClass('lg:flex-wrap');
+        expect(line).toHaveClass('lg:shrink-0', 'lg:max-w-full');
+        // a name truncates only when it alone is wider than the row
+        expect(within(line).getByTestId('member-pane-name')).toHaveClass('min-w-0', 'truncate');
+        expect(trailing).toHaveClass('lg:shrink-0');
     });
 
     it('the rail variant keeps the selected row on its card ground on hover', () => {

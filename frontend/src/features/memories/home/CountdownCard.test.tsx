@@ -72,11 +72,13 @@ describe('CountdownCard', () => {
         expect(button).toHaveAccessibleName("8 days until 月丘 みのり's birthday");
         expect(button.querySelector('[data-figure-numeral]')).toHaveTextContent('8');
         expect(button).toHaveTextContent("月丘 みのり's birthday");
+        expect(screen.getByTestId('memories-hub-countdown-occasion')).toHaveClass('font-display', 'font-semibold');
         expect(screen.getByTestId('memories-hub-countdown-date')).toHaveTextContent('December 26');
     });
 
     it('today keeps the sentence without a figure', () => {
         render(<CountdownCard countdown={hubCountdown({ kind: 'birthday', days_left: 0, name: '月丘 みのり', date: '2026-12-18' })} go={vi.fn()} />);
         expect(screen.getByTestId('memories-hub-countdown').querySelector('[data-figure-numeral]')).toBeNull();
+        expect(screen.getByTestId('memories-hub-countdown-occasion')).toHaveClass('font-display', 'font-semibold');
     });
 });

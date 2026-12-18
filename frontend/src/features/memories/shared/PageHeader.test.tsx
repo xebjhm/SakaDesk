@@ -11,7 +11,7 @@ describe('PageHeader', () => {
         render(<PageHeader service="hinatazaka46" title="相簿" onBack={vi.fn()} />);
         const h1 = screen.getByRole('heading', { level: 1, name: '相簿' });
         expect(h1).toHaveAttribute('tabindex', '-1');
-        expect(h1).toHaveClass('font-display', 'text-memories-page-title');
+        expect(h1).toHaveClass('font-display', 'font-semibold', 'text-memories-page-title');
         expect(screen.getAllByRole('heading')).toHaveLength(1);
         const eyebrow = screen.getByTestId('memories-eyebrow');
         expect(eyebrow.tagName).toBe('P');
@@ -74,6 +74,17 @@ describe('PageHeader', () => {
         const subtitle = screen.getByText('2026年，到目前為止');
         expect(subtitle).not.toHaveClass('truncate');
         expect(subtitle.parentElement).toHaveClass('flex-wrap');
+    });
+
+    it('never shrinks the title: the subtitle beside it absorbs the shrink and is cut first', () => {
+        render(<PageHeader service="hinatazaka46" title="Album" subtitle="Every photo she sent, month by month, all in one place" onBack={vi.fn()} right={<button type="button">filters</button>} />);
+        const h1 = screen.getByRole('heading', { level: 1, name: 'Album' });
+        // the title keeps its width (cut only when it alone is wider than the row)
+        expect(h1).toHaveClass('shrink-0', 'max-w-full', 'truncate');
+        expect(h1).not.toHaveClass('min-w-0');
+        const subtitle = screen.getByText(/Every photo she sent/);
+        expect(subtitle).toHaveClass('min-w-0', 'truncate');
+        expect(subtitle).not.toHaveClass('shrink-0');
     });
 
     it('names Back with backLabel when one is given', () => {
