@@ -80,11 +80,14 @@ describe('yearGrid', () => {
         expect(past.legend.future).toBe(false);
     });
 
-    it('draws the passed tail of an ended period outside, and only the days to come as such', () => {
+    it('draws every day after an ended period outside, passed or not: nothing more is to come', () => {
+        // an ended current year whose served day is 04-25
         const ended = yearGrid(DATA, 2026, { ...PERIOD, open_to: '2026-04-25' }, []);
         expect(cellOf(ended, '2026-04-22')?.state).toBe('outside');
         expect(cellOf(ended, '2026-04-25')?.state).toBe('outside');
-        expect(cellOf(ended, '2026-04-26')?.state).toBe('future');
+        expect(cellOf(ended, '2026-04-26')?.state).toBe('outside');
+        expect(ended.rows.flatMap((r) => r.days).some((d) => d.state === 'future')).toBe(false);
+        expect(ended.legend.future).toBe(false);
     });
 
     it('reports a served day it cannot use and draws the tail outside, never yet to come', () => {
