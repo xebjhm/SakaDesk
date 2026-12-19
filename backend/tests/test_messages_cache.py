@@ -26,10 +26,10 @@ def fresh_cache(monkeypatch):
 def test_summary_fields(tmp_path):
     p = tmp_path / "messages.json"
     _write(
-        p, [{"id": 5}, {"id": 3}, {"id": 9}], member={"name": "金村", "thumbnail": "t"}
+        p, [{"id": 5}, {"id": 3}, {"id": 9}], member={"name": "空野", "thumbnail": "t"}
     )
     s = mc.get_messages_summary(p)
-    assert s.member == {"name": "金村", "thumbnail": "t"}
+    assert s.member == {"name": "空野", "thumbnail": "t"}
     assert s.last_raw_id == 9 and s.total_messages == 3
     assert s.sorted_ids == (3, 5, 9) and s.id_set == frozenset({3, 5, 9})
 
@@ -179,8 +179,8 @@ def test_cache_key_is_normalised_resolved_path(tmp_path):
 
 # --- old-vs-new parity on malformed files -----------------------------------
 
-SERVICE_MEMBER = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
-SERVICE_GROUP_PATH = "日向坂46/messages/34 金村 美玖"
+SERVICE_MEMBER = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
+SERVICE_GROUP_PATH = "日向坂46/messages/34 空野 ひかり"
 
 RAW_FILES = {
     "ok": '{"member": {"name": "a", "thumbnail": "t", "group_thumbnail": "g"},'

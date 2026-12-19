@@ -63,10 +63,10 @@ async def test_resolves_blog_ids_to_normalized_names():
             AsyncMock(return_value={"oshi_members": {"hinatazaka46": ["12", "99"]}}),
         ),
         patch.object(
-            oshi, "_blog_members", AsyncMock(return_value={"12": "金村 美玖"})
+            oshi, "_blog_members", AsyncMock(return_value={"12": "空野 ひかり"})
         ),
     ):
-        assert await oshi.oshi_names("hinatazaka46") == {"金村美玖"}
+        assert await oshi.oshi_names("hinatazaka46") == {"空野ひかり"}
 
 
 @pytest.mark.asyncio
@@ -92,17 +92,17 @@ async def test_blog_members_failure_is_empty():
 @pytest.mark.asyncio
 async def test_slow_network_returns_saved_names_immediately(_isolate):
     (_isolate / "oshi_member_names.json").write_text(
-        json.dumps({"s": {"12": "金村 美玖"}}), encoding="utf-8"
+        json.dumps({"s": {"12": "空野 ひかり"}}), encoding="utf-8"
     )
     gate = asyncio.Event()  # never set: the fetch hangs
     fetch, calls = _fetcher({"12": "x"}, gate=gate)
     with patch.object(oshi, "BlogService", fetch):
         got = await asyncio.wait_for(oshi._blog_members("s"), timeout=1)
-        assert got == {"12": "金村 美玖"}
+        assert got == {"12": "空野 ひかり"}
         await asyncio.sleep(0)
         assert calls["n"] == 1  # refresh started in the background
         # Repeat callers are served from memory and share the one refresh.
-        assert await oshi._blog_members("s") == {"12": "金村 美玖"}
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
         assert calls["n"] == 1
         oshi._refreshing["s"].cancel()
 
@@ -114,7 +114,7 @@ async def test_falls_back_to_blog_members_cache(_isolate):
             {
                 "hash": "h",
                 "members": [
-                    {"id": "12", "name": "金村 美玖", "thumbnail": None},
+                    {"id": "12", "name": "空野 ひかり", "thumbnail": None},
                     {"id": "", "name": "skip"},
                     "junk",
                 ],
@@ -124,7 +124,7 @@ async def test_falls_back_to_blog_members_cache(_isolate):
     )
     fetch, _ = _fetcher(exc=RuntimeError("down"))
     with patch.object(oshi, "BlogService", fetch), capture_logs() as logs:
-        assert await oshi._blog_members("s") == {"12": "金村 美玖"}
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
         await _drain()
     disk = [e for e in logs if e["event"] == "oshi_members_from_disk"]
     assert disk[0]["source"] == "blog_cache" and disk[0]["count"] == 1
@@ -133,13 +133,13 @@ async def test_falls_back_to_blog_members_cache(_isolate):
 @pytest.mark.asyncio
 async def test_nothing_known_returns_empty_without_waiting():
     gate = asyncio.Event()
-    fetch, calls = _fetcher({"12": "金村 美玖"}, gate=gate)
+    fetch, calls = _fetcher({"12": "空野 ひかり"}, gate=gate)
     with patch.object(oshi, "BlogService", fetch):
         assert await asyncio.wait_for(oshi._blog_members("s"), timeout=1) == {}
         gate.set()
         await _drain()
         # Next call has the refreshed names.
-        assert await oshi._blog_members("s") == {"12": "金村 美玖"}
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
     assert calls["n"] == 1
 
 
@@ -188,7 +188,7 @@ async def test_empty_result_is_cached_as_failure():
 @pytest.mark.asyncio
 async def test_concurrent_calls_make_one_fetch():
     gate = asyncio.Event()
-    fetch, calls = _fetcher({"12": "金村 美玖"}, gate=gate)
+    fetch, calls = _fetcher({"12": "空野 ひかり"}, gate=gate)
     with patch.object(oshi, "BlogService", fetch):
         results = await asyncio.gather(*[oshi._blog_members("s") for _ in range(5)])
         await asyncio.sleep(0)
@@ -199,7 +199,7 @@ async def test_concurrent_calls_make_one_fetch():
 
 @pytest.mark.asyncio
 async def test_success_is_cached_for_an_hour_and_saved(_isolate):
-    fetch, calls = _fetcher({"12": "金村 美玖"})
+    fetch, calls = _fetcher({"12": "空野 ひかり"})
     now = [1000.0]
     with (
         patch.object(oshi, "BlogService", fetch),
@@ -209,13 +209,13 @@ async def test_success_is_cached_for_an_hour_and_saved(_isolate):
         await _drain()
         assert json.loads(
             (_isolate / "oshi_member_names.json").read_text(encoding="utf-8")
-        ) == {"s": {"12": "金村 美玖"}}
+        ) == {"s": {"12": "空野 ひかり"}}
         now[0] += 3599
-        assert await oshi._blog_members("s") == {"12": "金村 美玖"}
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
         assert calls["n"] == 1
         now[0] += 2
         # Stale: served at once, refreshed behind.
-        assert await oshi._blog_members("s") == {"12": "金村 美玖"}
+        assert await oshi._blog_members("s") == {"12": "空野 ひかり"}
         await _drain()
     assert calls["n"] == 2
 
@@ -237,7 +237,7 @@ async def test_save_merges_services_and_heals_bad_file(_isolate):
 
 @pytest.mark.asyncio
 async def test_save_failure_is_logged_not_raised():
-    fetch, _ = _fetcher({"12": "金村 美玖"})
+    fetch, _ = _fetcher({"12": "空野 ひかり"})
     with (
         patch.object(oshi, "BlogService", fetch),
         patch.object(oshi, "_write_disk_members", side_effect=OSError("ro")),
@@ -249,7 +249,7 @@ async def test_save_failure_is_logged_not_raised():
         e["event"] == "oshi_names_save_failed" and e["error_type"] == "OSError"
         for e in logs
     )
-    assert oshi._members_cache["s"][1] == {"12": "金村 美玖"}
+    assert oshi._members_cache["s"][1] == {"12": "空野 ひかり"}
 
 
 @pytest.mark.asyncio
@@ -280,7 +280,7 @@ async def test_refresh_from_another_loop_is_replaced():
             return object()
 
     oshi._refreshing["s"] = _Done()  # type: ignore[assignment]
-    fetch, calls = _fetcher({"12": "金村 美玖"})
+    fetch, calls = _fetcher({"12": "空野 ひかり"})
     with patch.object(oshi, "BlogService", fetch):
         await oshi._blog_members("s")
         await _drain()

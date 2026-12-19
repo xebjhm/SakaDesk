@@ -21,8 +21,8 @@ SAKU = "sakurazaka46"
 SAKU_NAME = "櫻坂46"
 NOGI = "nogizaka46"
 NOGI_NAME = "乃木坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 DAY = date(2024, 9, 14)
 K_MORNING = "おはよう、今日は撮影です"
@@ -50,8 +50,8 @@ def out(tmp_path, monkeypatch):
     hina = root / SVC_NAME
     write_room(
         hina,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-09-13T23:00:00Z", content=K_MORNING),  # 08:00 JST 9/14
             msg(2, "2024-09-14T03:00:00Z", content=K_CAPTION),
@@ -59,7 +59,7 @@ def out(tmp_path, monkeypatch):
                 3,
                 "2024-09-14T03:01:00Z",
                 "picture",
-                media_file="messages\\34 金村 美玖\\58 金村 美玖\\picture\\3.jpg",
+                media_file="messages\\34 空野 ひかり\\58 空野 ひかり\\picture\\3.jpg",
             ),
             msg(4, "2024-09-14T16:00:00Z", content="翌日"),  # 9/15 JST
         ],
@@ -67,8 +67,8 @@ def out(tmp_path, monkeypatch):
     )
     write_room(
         hina,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2024-09-14T02:00:00Z", content=M_NOON),
             msg(2, "2024-09-14T03:00:00Z", content="同じ時刻"),  # ties: by id
@@ -77,8 +77,8 @@ def out(tmp_path, monkeypatch):
     # another service with the SAME relative room path and the same ids
     write_room(
         root / SAKU_NAME,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [msg(1, "2024-09-14T01:00:00Z", content=SAKU_WORDS)],
     )
     write_room(
@@ -92,7 +92,7 @@ def out(tmp_path, monkeypatch):
     )
 
     async def fake_oshi(service):
-        return {"松田好花"} if service == SERVICE else set()
+        return {"雲井つばさ"} if service == SERVICE else set()
 
     monkeypatch.setattr(oshi_mod, "oshi_names", fake_oshi)
     return root
@@ -114,35 +114,35 @@ async def test_merges_every_person_in_time_order(out):
     )
     assert payload["date"] == "2024-09-14"
     assert ids(payload) == [
-        (SERVICE, KANE, 1),
-        (SERVICE, MATSU, 1),
-        (SERVICE, KANE, 2),
-        (SERVICE, MATSU, 2),
-        (SERVICE, KANE, 3),
+        (SERVICE, SORA, 1),
+        (SERVICE, KUMO, 1),
+        (SERVICE, SORA, 2),
+        (SERVICE, KUMO, 2),
+        (SERVICE, SORA, 3),
     ]
     assert payload["other_services"] == []
     by = {(m["room"], m["id"]): m for m in payload["messages"]}
-    assert by[(KANE, 1)]["text"] == K_MORNING
-    assert by[(KANE, 3)]["caption"] == K_CAPTION  # caption attached
-    assert by[(KANE, 3)]["text"] is None
-    assert by[(KANE, 3)]["media_file"] == f"{KANE}/picture/3.jpg"
-    assert by[(KANE, 1)]["avatar_url"].endswith("thumbnail/a.jpg")
-    assert by[(KANE, 2)]["avatar_url"].endswith("thumbnail/b.jpg")
+    assert by[(SORA, 1)]["text"] == K_MORNING
+    assert by[(SORA, 3)]["caption"] == K_CAPTION  # caption attached
+    assert by[(SORA, 3)]["text"] is None
+    assert by[(SORA, 3)]["media_file"] == f"{SORA}/picture/3.jpg"
+    assert by[(SORA, 1)]["avatar_url"].endswith("thumbnail/a.jpg")
+    assert by[(SORA, 2)]["avatar_url"].endswith("thumbnail/b.jpg")
     # oshi first, avatar at that date (her first message of the day)
     members = payload["members"]
     assert [m["member_path"] for m in members] == [
-        f"{SVC_NAME}/{MATSU}",
-        f"{SVC_NAME}/{KANE}",
+        f"{SVC_NAME}/{KUMO}",
+        f"{SVC_NAME}/{SORA}",
     ]
     assert members[0]["oshi"] is True and members[1]["oshi"] is False
     assert members[0]["member_id"] == "64" and members[0]["service"] == SERVICE
     assert members[0]["name"] and members[0]["avatar_url"] is None
     assert members[1]["avatar_url"].endswith("thumbnail/a.jpg")
     # one person key per person, shared by her messages, unique per service
-    assert members[1]["person_key"] == f"{SERVICE}|{KANE}"
-    assert members[0]["person_key"] == f"{SERVICE}|{MATSU}"
-    assert {m["person_key"] for m in payload["messages"] if m["room"] == KANE} == {
-        f"{SERVICE}|{KANE}"
+    assert members[1]["person_key"] == f"{SERVICE}|{SORA}"
+    assert members[0]["person_key"] == f"{SERVICE}|{KUMO}"
+    assert {m["person_key"] for m in payload["messages"] if m["room"] == SORA} == {
+        f"{SERVICE}|{SORA}"
     }
     assert str(out) not in json.dumps(payload, ensure_ascii=False)
 
@@ -150,12 +150,12 @@ async def test_merges_every_person_in_time_order(out):
 @pytest.mark.asyncio
 async def test_member_filter_ignores_other_services(out):
     hina = out / SVC_NAME
-    kane = await person(hina, KANE)
+    sora = await person(hina, SORA)
     payload = await dv.day_view(
-        SERVICE, hina, DAY, member=kane, include_other_services=True, now=NOW
+        SERVICE, hina, DAY, member=sora, include_other_services=True, now=NOW
     )
-    assert ids(payload) == [(SERVICE, KANE, 1), (SERVICE, KANE, 2), (SERVICE, KANE, 3)]
-    assert [m["member_path"] for m in payload["members"]] == [f"{SVC_NAME}/{KANE}"]
+    assert ids(payload) == [(SERVICE, SORA, 1), (SERVICE, SORA, 2), (SERVICE, SORA, 3)]
+    assert [m["member_path"] for m in payload["members"]] == [f"{SVC_NAME}/{SORA}"]
     assert payload["other_services"] == []
 
 
@@ -175,17 +175,17 @@ async def test_other_services_included_with_their_own_texts(out, monkeypatch):
             SERVICE, hina, DAY, member=None, include_other_services=True, now=NOW
         )
     assert payload["other_services"] == [SAKU]
-    assert ids(payload)[:2] == [(SERVICE, KANE, 1), (SAKU, KANE, 1)]
+    assert ids(payload)[:2] == [(SERVICE, SORA, 1), (SAKU, SORA, 1)]
     by = {(m["service"], m["room"], m["id"]): m for m in payload["messages"]}
     # same relative room path and id in two services: each keeps its own words
-    assert by[(SAKU, KANE, 1)]["text"] == SAKU_WORDS
-    assert by[(SERVICE, KANE, 1)]["text"] == K_MORNING
-    assert by[(SAKU, KANE, 1)]["member_path"] == f"{SAKU_NAME}/{KANE}"
+    assert by[(SAKU, SORA, 1)]["text"] == SAKU_WORDS
+    assert by[(SERVICE, SORA, 1)]["text"] == K_MORNING
+    assert by[(SAKU, SORA, 1)]["member_path"] == f"{SAKU_NAME}/{SORA}"
     saku_member = next(m for m in payload["members"] if m["service"] == SAKU)
-    assert saku_member["member_path"] == f"{SAKU_NAME}/{KANE}"
+    assert saku_member["member_path"] == f"{SAKU_NAME}/{SORA}"
     # same rooms in two services: two people
-    assert saku_member["person_key"] == f"{SAKU}|{KANE}"
-    assert by[(SAKU, KANE, 1)]["person_key"] != by[(SERVICE, KANE, 1)]["person_key"]
+    assert saku_member["person_key"] == f"{SAKU}|{SORA}"
+    assert by[(SAKU, SORA, 1)]["person_key"] != by[(SERVICE, SORA, 1)]["person_key"]
     assert payload["members"][0]["oshi"] is True  # oshi first across services
     skips = [e for e in logs if e["event"] == "memories_skip"]
     (skip,) = [e for e in skips if e["reason"] == "other_service_failed"]
@@ -248,8 +248,8 @@ async def test_logs_carry_no_text_or_names(out):
         K_CAPTION,
         M_NOON,
         SAKU_WORDS,
-        "金村",
-        "松田",
+        "空野",
+        "雲井",
         "誰か",
         "messages/",
         str(out),
@@ -264,8 +264,8 @@ async def test_true_cross_service_tie_is_broken_by_service(out):
     # (hinatazaka46 < sakurazaka46) can put Hinatazaka's message ahead.
     write_room(
         out / SAKU_NAME,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [msg(1, "2024-09-13T23:00:00Z", content=SAKU_WORDS)],
     )
     saku = out / SAKU_NAME
@@ -299,12 +299,12 @@ async def test_texts_load_once_per_service_and_room(out, monkeypatch):
     pairs = [(svc, room) for svc, room, _ in calls]
     assert sorted(pairs) == sorted(
         [
-            (SVC_NAME, KANE),
-            (SVC_NAME, MATSU),
-            (SAKU_NAME, KANE),
+            (SVC_NAME, SORA),
+            (SVC_NAME, KUMO),
+            (SAKU_NAME, SORA),
             (NOGI_NAME, "messages/1 誰か/2 誰か"),
         ]
     )
     by = {(svc, room): ids for svc, room, ids in calls}
-    assert by[(SVC_NAME, KANE)] == {1, 2, 3}  # the day's ids (+ caption) only
-    assert by[(SAKU_NAME, KANE)] == {1}
+    assert by[(SVC_NAME, SORA)] == {1, 2, 3}  # the day's ids (+ caption) only
+    assert by[(SAKU_NAME, SORA)] == {1}

@@ -98,10 +98,10 @@ def output_dir(tmp_path: Path) -> Path:
               1 テストグループ/
                 100 田中美久/
                   messages.json      (3 messages)
-                200 佐々木久美/
+                200 東雲恵美/
                   messages.json      (2 messages)
               2 別グループ/
-                300 金村美玖/
+                300 空野ひかり/
                   messages.json      (1 message)
             blogs/
               index.json
@@ -136,7 +136,7 @@ def output_dir(tmp_path: Path) -> Path:
         ],
     )
 
-    g1m2 = svc_dir / "messages" / "1 テストグループ" / "200 佐々木久美"
+    g1m2 = svc_dir / "messages" / "1 テストグループ" / "200 東雲恵美"
     g1m2.mkdir(parents=True)
     _write_messages_json(
         g1m2 / "messages.json",
@@ -154,7 +154,7 @@ def output_dir(tmp_path: Path) -> Path:
         ],
     )
 
-    g2m3 = svc_dir / "messages" / "2 別グループ" / "300 金村美玖"
+    g2m3 = svc_dir / "messages" / "2 別グループ" / "300 空野ひかり"
     g2m3.mkdir(parents=True)
     _write_messages_json(
         g2m3 / "messages.json",
@@ -381,9 +381,9 @@ class TestMessageIndexing:
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
                 (
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ),
-                ({"id": 2, "name": "別グループ"}, {"id": 300, "name": "金村美玖"}),
+                ({"id": 2, "name": "別グループ"}, {"id": 300, "name": "空野ひかり"}),
             ]
             count = service._index_members_sync(members, _SERVICE_ID)
 
@@ -1334,7 +1334,7 @@ class TestProcessLevelFunctions:
                 [{"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}],
                 [
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ],
             ]
         )
@@ -1455,7 +1455,7 @@ class TestProcessLevelFunctions:
                 [{"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}],
                 [
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ],
             ]
         )
@@ -2013,7 +2013,7 @@ class TestHiddenMessagesNotIndexed:
         )
         members = [
             list(self.MEMBER),
-            [{"id": 1, "name": "テストグループ"}, {"id": 200, "name": "佐々木久美"}],
+            [{"id": 1, "name": "テストグループ"}, {"id": 200, "name": "東雲恵美"}],
         ]
         with patch.dict("sys.modules", {"pykakasi": self._mock_pykakasi()}):
             _index_members_process(

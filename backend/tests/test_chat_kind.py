@@ -59,10 +59,10 @@ def _dir(root, name, messages=True):
 def test_is_member_dir_needs_id_prefix_and_messages(tmp_path):
     from backend.services.chat_kind import is_member_dir
 
-    assert is_member_dir(_dir(tmp_path, "58 金村 美玖")) is True
-    assert is_member_dir(_dir(tmp_path, "金村 美玖")) is False  # no id prefix
+    assert is_member_dir(_dir(tmp_path, "58 空野 ひかり")) is True
+    assert is_member_dir(_dir(tmp_path, "空野 ひかり")) is False  # no id prefix
     assert is_member_dir(_dir(tmp_path, "59")) is False  # id without a name
-    assert is_member_dir(_dir(tmp_path, "60 加藤", messages=False)) is False
+    assert is_member_dir(_dir(tmp_path, "60 雪村", messages=False)) is False
     f = tmp_path / "61 file"
     f.write_text("x", encoding="utf-8")
     assert is_member_dir(f) is False
@@ -73,10 +73,10 @@ def test_sync_and_content_count_member_dirs_the_same_way(tmp_path):
     from backend.api.content import get_member_dirs
     from backend.services.sync_service import _count_member_dirs
 
-    _dir(tmp_path, "58 金村 美玖")
-    _dir(tmp_path, "59 小坂 菜緒")
+    _dir(tmp_path, "58 空野 ひかり")
+    _dir(tmp_path, "59 海辺 しずく")
     _dir(tmp_path, "profile_images")  # has messages.json but no id prefix
-    _dir(tmp_path, "60 加藤", messages=False)
+    _dir(tmp_path, "60 雪村", messages=False)
     assert _count_member_dirs(tmp_path) == len(get_member_dirs(tmp_path)) == 2
 
 

@@ -188,7 +188,7 @@ async def test_titles_urls_and_thumbnails_are_stored_as_text():
 LEGACY_INDEX = {
     "members": {
         "1": {
-            "name": "金村 美玖",
+            "name": "空野 ひかり",
             "blogs": [
                 {
                     "id": "good",
@@ -255,7 +255,7 @@ async def test_readers_skip_unreadable_rows(legacy_svc):
     assert stats["total_blogs"] == 3
     assert [item.blog_id for item in queue] == ["good", "notitle"]
     assert any(e["event"] == "blog_rows_skipped" and e["count"] == 2 for e in logs)
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 def test_the_blog_routes_answer_200_for_an_index_with_a_null_date():

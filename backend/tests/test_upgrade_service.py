@@ -884,7 +884,7 @@ class TestDownloadUrlAllowlist:
 
 # ── no user paths in logs (PII: the Windows account name) ────────────
 
-_ACCOUNT = "金村美玖"
+_ACCOUNT = "空野ひかり"
 
 
 def _user_dir(tmp_path):

@@ -67,7 +67,7 @@ class TestCollectGroupsServiceFilter:
         _build_tree(
             tmp_path,
             "櫻坂46",
-            {"79 Nakagawa": {"134 Nakagawa": [{"id": 2}]}},
+            {"79 Hanazono": {"134 Hanazono": [{"id": 2}]}},
         )
         return tmp_path
 
@@ -123,9 +123,9 @@ class TestParseIdName:
         assert name == "just_a_name"
 
     def test_id_with_cjk_name(self):
-        id_, name = parse_id_name("58 金村 美玖")
+        id_, name = parse_id_name("58 空野 ひかり")
         assert id_ == "58"
-        assert name == "金村 美玖"
+        assert name == "空野 ひかり"
 
     def test_empty_string(self):
         id_, name = parse_id_name("")
@@ -740,7 +740,7 @@ class TestGroupsServerUnreadCount:
         _build_tree(
             tmp_path,
             "日向坂46",
-            {"34 金村 美玖": {"58 金村 美玖": [{"id": 1}, {"id": 2}]}},
+            {"34 空野 ひかり": {"58 空野 ひかり": [{"id": 1}, {"id": 2}]}},
         )
         self._write_metadata(
             tmp_path,
@@ -754,7 +754,7 @@ class TestGroupsServerUnreadCount:
     def test_none_when_group_not_in_server_snapshot(self, tmp_path):
         # Group exists locally but was never seen by a sync → unknown, must not cap.
         _build_tree(
-            tmp_path, "日向坂46", {"34 金村 美玖": {"58 金村 美玖": [{"id": 1}]}}
+            tmp_path, "日向坂46", {"34 空野 ひかり": {"58 空野 ひかり": [{"id": 1}]}}
         )
         self._write_metadata(tmp_path, {})
         with patch("backend.api.content.get_output_dir", return_value=tmp_path):
@@ -765,7 +765,7 @@ class TestGroupsServerUnreadCount:
     def test_none_when_field_absent_in_old_metadata(self, tmp_path):
         # Metadata predating this feature has no unread_count → unknown, not zero.
         _build_tree(
-            tmp_path, "日向坂46", {"34 金村 美玖": {"58 金村 美玖": [{"id": 1}]}}
+            tmp_path, "日向坂46", {"34 空野 ひかり": {"58 空野 ひかり": [{"id": 1}]}}
         )
         self._write_metadata(tmp_path, {"34": {"state": "open", "is_active": True}})
         with patch("backend.api.content.get_output_dir", return_value=tmp_path):
@@ -808,7 +808,7 @@ class TestGroupsClassification:
         _build_tree(
             tmp_path,
             "日向坂46",
-            {"34 金村 美玖": {"58 金村 美玖": [{"id": 1}]}},
+            {"34 空野 ひかり": {"58 空野 ひかり": [{"id": 1}]}},
         )
         with patch("backend.api.content.get_output_dir", return_value=tmp_path):
             resp = client.get("/api/content/groups")
@@ -826,8 +826,8 @@ class TestGroupsClassification:
             "日向坂46",
             {
                 "9001 四期生ライブ": {
-                    "58 金村 美玖": [{"id": 1}],
-                    "60 小坂 菜緒": [{"id": 2}],
+                    "58 空野 ひかり": [{"id": 1}],
+                    "60 海辺 しずく": [{"id": 2}],
                 }
             },
         )

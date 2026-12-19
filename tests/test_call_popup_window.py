@@ -848,7 +848,7 @@ def test_deliver_heard_runs_on_main_window_with_cjk_json():
     main = FakeWindow()
     w, created, _ = make([FakeWindow()], main=main)
     target = HeardTarget(
-        service="hinatazaka46", path="hinatazaka46/1/34/佐々木", message_id=55
+        service="hinatazaka46", path="hinatazaka46/1/34/東雲", message_id=55
     )
     assert w.deliver_heard(target) == "delivered"
     assert [shape(s) for s in main.js] == [
@@ -857,7 +857,7 @@ def test_deliver_heard_runs_on_main_window_with_cjk_json():
     assert values(main.js[0]) == [
         {
             "service": "hinatazaka46",
-            "path": "hinatazaka46/1/34/佐々木",
+            "path": "hinatazaka46/1/34/東雲",
             "message_id": 55,
         }
     ]
@@ -1037,14 +1037,14 @@ def test_no_log_carries_url_path_or_name():
         w.cancel(1)
         first.events.closed.set()
         w.start(2)
-        w.deliver_heard(HeardTarget("sakurazaka46", "sakurazaka46/2/9/山下", 3))
+        w.deliver_heard(HeardTarget("sakurazaka46", "sakurazaka46/2/9/川瀬", 3))
         w.destroy()
     text = repr(logs)
     for secret in (
         "127.0.0.1",
         "view=call-popup",
         "sakurazaka46/2/9",
-        "山下",
+        "川瀬",
         "SakaDesk Call",
     ):
         assert secret not in text

@@ -35,9 +35,9 @@ client = TestClient(app)
 )
 def test_a_blog_folder_needs_an_eight_digit_date(tmp_path, date):
     with pytest.raises(UnsafePath) as exc:
-        blog_folder(tmp_path, "金村 美玖", "55401", date)
+        blog_folder(tmp_path, "空野 ひかり", "55401", date)
     assert exc.value.reason == "date"
-    assert blog_folder_or_none(tmp_path, "金村 美玖", "55401", date) is None
+    assert blog_folder_or_none(tmp_path, "空野 ひかり", "55401", date) is None
 
 
 def test_is_blog_date():
@@ -47,7 +47,7 @@ def test_is_blog_date():
 
 def test_an_unsafe_id_is_still_reported_first(tmp_path):
     with pytest.raises(UnsafePath) as exc:
-        blog_folder(tmp_path, "金村 美玖", "../x", "")
+        blog_folder(tmp_path, "空野 ひかり", "../x", "")
     assert exc.value.reason == "blog_id"
 
 
@@ -57,7 +57,7 @@ def test_the_download_queue_never_builds_an_underscore_folder(tmp_path):
     index = {
         "members": {
             "1": {
-                "name": "金村 美玖",
+                "name": "空野 ひかり",
                 "blogs": [
                     {
                         "id": "b1",

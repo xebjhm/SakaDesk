@@ -616,7 +616,7 @@ class TestSettingsBounds:
         from backend.api.settings import SettingsUpdate
 
         update = SettingsUpdate(
-            oshi_members={"hinatazaka46": ["金村美玖", "小坂菜緒"]},
+            oshi_members={"hinatazaka46": ["空野ひかり", "海辺しずく"]},
             sync_interval_minutes=1440,
         )
         assert update.sync_interval_minutes == 1440

@@ -74,8 +74,8 @@ class TestRedactNickname:
 
     def test_redacts_japanese_nickname(self):
         """Redacts a Japanese nickname from text."""
-        text = "Message from 松田好花 received"
-        result = _redact_nickname(text, "松田好花")
+        text = "Message from 雲井つばさ received"
+        result = _redact_nickname(text, "雲井つばさ")
         assert result == "Message from [REDACTED] received"
 
     def test_noop_when_nickname_is_none(self):

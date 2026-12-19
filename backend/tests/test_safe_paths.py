@@ -73,7 +73,7 @@ def test_non_int_ids(value):
 
 @pytest.mark.parametrize(
     "name",
-    ["金村 美玖", "金村 美玖 🌸", "20260205_b1", "a.b", "a..b", "-x", "x" * 255],
+    ["空野 ひかり", "空野 ひかり 🌸", "20260205_b1", "a.b", "a..b", "-x", "x" * 255],
 )
 def test_plain_segments(name):
     assert plain_segment(name) is True
@@ -113,7 +113,7 @@ def test_not_plain_segments(name):
 
 
 def test_join_within_joins_plain_parts():
-    assert join_within(BASE, "blogs", "金村 美玖") == BASE / "blogs" / "金村 美玖"
+    assert join_within(BASE, "blogs", "空野 ひかり") == BASE / "blogs" / "空野 ひかり"
 
 
 @pytest.mark.parametrize(

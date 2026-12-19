@@ -13,7 +13,7 @@ from backend.services.memories import transcripts as tr
 from backend.services.memories.lexicon import GREETING_RES
 from backend.services.transcription_service import TranscriptionStorage
 
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 OYASUMI = GREETING_RES["oyasumi"]
 
 
@@ -78,7 +78,7 @@ def test_corrupt_file_is_empty_and_logs_no_path(sdir):
         logs[0].items()
     )
     assert "path" not in logs[0]
-    assert str(sdir) not in repr(logs) and "金村" not in repr(logs)
+    assert str(sdir) not in repr(logs) and "空野" not in repr(logs)
 
 
 @pytest.mark.parametrize(
@@ -147,7 +147,7 @@ def test_keyword_clips_matches_nfkc_forms():
 
 
 def test_transcripts_stat_changes_with_the_file(sdir):
-    other = "messages/35 小坂 菜緒/60 小坂 菜緒"
+    other = "messages/35 海辺 しずく/60 海辺 しずく"
     path = write_transcripts(sdir, ROOM, [entry(1, [seg(0, 1, "a")])])
     first = tr.transcripts_stat(sdir, [ROOM, other])
     assert first[1] is None

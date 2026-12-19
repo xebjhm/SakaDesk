@@ -17,7 +17,7 @@ from backend.services.memories.facts import Fact
 from backend.services.memories.selection import JST
 from backend.tests import memories_archive as arch
 
-ROOM = ("90 高井 俐香", "142 高井 俐香")
+ROOM = ("90 風間 花音", "142 風間 花音")
 ROOM_REL = f"messages/{ROOM[0]}/{ROOM[1]}"
 
 QA_PLAIN = "質問第一弾！\nQ 会えない時どう過ごせばいいですか！\nA 私も会えないと寂しい\n\nQ好きな食べ物は？\nAお肉！\nQ最近のマイブームは？\nおそうめん"
@@ -101,8 +101,8 @@ def test_timeline_top_slot_skips_qa():
 
 def test_recap_longest_metric_skips_qa():
     summary = mi.MemberSummary(
-        name_norm="高井俐香",
-        name="高井 俐香",
+        name_norm="風間花音",
+        name="風間 花音",
         member_dirs=(ROOM_REL,),
         member_ids=("142",),
         group_ids=("90",),

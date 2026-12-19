@@ -13,7 +13,7 @@ NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 @pytest.mark.asyncio
 async def test_refresh_writes_normalized(tmp_path):
     scraper = AsyncMock()
-    scraper.get_member_birthdays = AsyncMock(return_value={"金村 美玖": "2002-09-10"})
+    scraper.get_member_birthdays = AsyncMock(return_value={"空野 ひかり": "2002-09-10"})
     with patch.object(mp, "_scraper_for", return_value=scraper):
         assert (
             await mp.refresh_member_profiles("hinatazaka46", tmp_path, now=NOW) is True
@@ -21,8 +21,8 @@ async def test_refresh_writes_normalized(tmp_path):
     data = json.loads(
         (tmp_path / "memories" / "member_profiles.json").read_text(encoding="utf-8")
     )
-    assert data["birthdays"] == {"金村美玖": "2002-09-10"}
-    assert mp.load_birthdays(tmp_path) == {"金村美玖": "2002-09-10"}
+    assert data["birthdays"] == {"空野ひかり": "2002-09-10"}
+    assert mp.load_birthdays(tmp_path) == {"空野ひかり": "2002-09-10"}
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ async def test_partial_scrape_merges_into_previous(tmp_path):
         json.dumps(
             {
                 "updated_at": (NOW - timedelta(days=8)).isoformat(),
-                "birthdays": {"金村美玖": "2002-09-10", "小坂菜緒": "2002-09-07"},
+                "birthdays": {"空野ひかり": "2002-09-10", "海辺しずく": "2002-09-07"},
             },
             ensure_ascii=False,
         ),
@@ -169,7 +169,7 @@ async def test_partial_scrape_merges_into_previous(tmp_path):
     scraper = AsyncMock()
     # Partial: one member missing, one corrected, one new.
     scraper.get_member_birthdays = AsyncMock(
-        return_value={"金村 美玖": "2002-09-11", "正源司 陽子": "2007-02-14"}
+        return_value={"空野 ひかり": "2002-09-11", "小鳥遊 真琴": "2007-02-14"}
     )
     with (
         patch.object(mp, "_scraper_for", return_value=scraper),
@@ -179,13 +179,13 @@ async def test_partial_scrape_merges_into_previous(tmp_path):
             await mp.refresh_member_profiles("hinatazaka46", tmp_path, now=NOW) is True
         )
     assert mp.load_birthdays(tmp_path) == {
-        "金村美玖": "2002-09-11",  # new value wins
-        "小坂菜緒": "2002-09-07",  # kept
-        "正源司陽子": "2007-02-14",
+        "空野ひかり": "2002-09-11",  # new value wins
+        "海辺しずく": "2002-09-07",  # kept
+        "小鳥遊真琴": "2007-02-14",
     }
     (ev,) = [e for e in logs if e["event"] == "member_profiles_refreshed"]
     assert ev["count"] == 3 and ev["scraped"] == 2 and ev["kept"] == 1
-    assert "金村" not in str(ev)
+    assert "空野" not in str(ev)
 
 
 def test_load_missing_logs_debug(tmp_path):
@@ -204,14 +204,14 @@ async def test_names_unseen_for_90_days_are_dropped(tmp_path):
             {
                 "updated_at": (NOW - timedelta(days=8)).isoformat(),
                 "birthdays": {
-                    "金村美玖": "2002-09-10",
-                    "小坂菜緒": "2002-09-07",  # seen recently, missed now: kept
-                    "金村美玖かなかな": "2002-09-10",  # old kana-suffixed name
+                    "空野ひかり": "2002-09-10",
+                    "海辺しずく": "2002-09-07",  # seen recently, missed now: kept
+                    "空野ひかりかなかな": "2002-09-10",  # old kana-suffixed name
                 },
                 "seen_at": {
-                    "金村美玖": (NOW - timedelta(days=8)).isoformat(),
-                    "小坂菜緒": (NOW - timedelta(days=30)).isoformat(),
-                    "金村美玖かなかな": (NOW - timedelta(days=100)).isoformat(),
+                    "空野ひかり": (NOW - timedelta(days=8)).isoformat(),
+                    "海辺しずく": (NOW - timedelta(days=30)).isoformat(),
+                    "空野ひかりかなかな": (NOW - timedelta(days=100)).isoformat(),
                 },
             },
             ensure_ascii=False,
@@ -219,12 +219,12 @@ async def test_names_unseen_for_90_days_are_dropped(tmp_path):
         encoding="utf-8",
     )
     scraper = AsyncMock()
-    scraper.get_member_birthdays = AsyncMock(return_value={"金村 美玖": "2002-09-10"})
+    scraper.get_member_birthdays = AsyncMock(return_value={"空野 ひかり": "2002-09-10"})
     with patch.object(mp, "_scraper_for", return_value=scraper):
         assert await mp.refresh_member_profiles("hinatazaka46", tmp_path, now=NOW)
     data = json.loads(p.read_text(encoding="utf-8"))
-    assert set(data["birthdays"]) == {"金村美玖", "小坂菜緒"}
-    assert data["seen_at"]["金村美玖"] == NOW.isoformat()
+    assert set(data["birthdays"]) == {"空野ひかり", "海辺しずく"}
+    assert data["seen_at"]["空野ひかり"] == NOW.isoformat()
     assert set(data["seen_at"]) == set(data["birthdays"])
 
 
@@ -243,7 +243,7 @@ async def test_legacy_names_without_seen_at_age_from_updated_at(tmp_path):
         encoding="utf-8",
     )
     scraper = AsyncMock()
-    scraper.get_member_birthdays = AsyncMock(return_value={"金村 美玖": "2002-09-10"})
+    scraper.get_member_birthdays = AsyncMock(return_value={"空野 ひかり": "2002-09-10"})
     with patch.object(mp, "_scraper_for", return_value=scraper):
         await mp.refresh_member_profiles("hinatazaka46", tmp_path, now=NOW)
-    assert mp.load_birthdays(tmp_path) == {"金村美玖": "2002-09-10"}
+    assert mp.load_birthdays(tmp_path) == {"空野ひかり": "2002-09-10"}

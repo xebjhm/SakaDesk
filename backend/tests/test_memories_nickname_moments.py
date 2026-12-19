@@ -15,9 +15,9 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 PROMO = "%%%へお知らせ！写真集の予約が始まったよ https://example.jp"
-NAMES = ("金村", "美玖", "%%%", "％％％")
+NAMES = ("空野", "ひかり", "%%%", "％％％")
 
 ICONS = [
     {
@@ -39,8 +39,8 @@ def svc(tmp_path):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2025-03-01T03:00:00Z", content="今日は晴れ"),
             msg(
@@ -54,7 +54,7 @@ def svc(tmp_path):
                 5,
                 "2026-02-01T03:00:00Z",
                 "picture",
-                media_file="messages/34 金村 美玖/58 金村 美玖/picture/5.jpg",
+                media_file="messages/34 空野 ひかり/58 空野 ひかり/picture/5.jpg",
             ),
         ],
         avatars=ICONS,
@@ -62,7 +62,7 @@ def svc(tmp_path):
     return sdir
 
 
-async def kanemura(sdir):
+async def sorano(sdir):
     return (await mi.list_members(sdir))[0]
 
 
@@ -72,7 +72,7 @@ def sentences(payload):
 
 @pytest.mark.asyncio
 async def test_every_nickname_sentence_is_an_item_newest_first(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     payload = await nm.nickname_moments(SERVICE, svc, s, year=None)
     assert payload["years"] == [2026, 2025]
     assert sentences(payload) == [
@@ -89,7 +89,7 @@ async def test_every_nickname_sentence_is_an_item_newest_first(svc):
 
 @pytest.mark.asyncio
 async def test_each_row_has_her_avatar_at_the_time(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     items = (await nm.nickname_moments(SERVICE, svc, s, year=None))["items"]
     avatars = [i["message"]["avatar_url"].rsplit("/", 1)[1] for i in items]
     assert avatars == ["b.jpg", "a.jpg", "a.jpg", "a.jpg"]
@@ -97,7 +97,7 @@ async def test_each_row_has_her_avatar_at_the_time(svc):
 
 @pytest.mark.asyncio
 async def test_year_filters_items_but_not_the_year_list(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     with capture_logs() as logs:
         payload = await nm.nickname_moments(SERVICE, svc, s, year=2025)
     assert payload["years"] == [2026, 2025]
@@ -116,7 +116,7 @@ async def test_year_filters_items_but_not_the_year_list(svc):
 
 @pytest.mark.asyncio
 async def test_a_year_without_items_is_empty(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     payload = await nm.nickname_moments(SERVICE, svc, s, year=2024)
     assert payload == {"years": [2026, 2025], "items": []}
 
@@ -127,11 +127,11 @@ async def test_member_without_nickname_has_nothing(tmp_path):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [msg(1, "2025-01-01T03:00:00Z", content="やっほー")],
     )
-    s = await kanemura(sdir)
+    s = await sorano(sdir)
     assert await nm.nickname_moments(SERVICE, sdir, s, year=None) == {
         "years": [],
         "items": [],
@@ -140,7 +140,7 @@ async def test_member_without_nickname_has_nothing(tmp_path):
 
 @pytest.mark.asyncio
 async def test_texts_load_once_per_room_and_a_missing_text_is_skipped(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     calls = []
     real = people.load_texts
 
@@ -163,7 +163,7 @@ async def test_texts_load_once_per_room_and_a_missing_text_is_skipped(svc, monke
 
 @pytest.mark.asyncio
 async def test_a_text_without_a_nickname_sentence_is_a_distinct_skip(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     monkeypatch.setattr(nm, "has_nickname", lambda sentence: False)
     with capture_logs() as logs:
         payload = await nm.nickname_moments(SERVICE, svc, s, year=None)
@@ -182,7 +182,7 @@ async def test_a_text_without_a_nickname_sentence_is_a_distinct_skip(svc, monkey
 
 @pytest.mark.asyncio
 async def test_filtering_and_splitting_run_off_the_event_loop(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     loop_thread = threading.get_ident()
     threads: dict[str, set[int]] = {"ref": set(), "split": set()}
     real_ref, real_split = people.message_ref, nm.raw_sentences
@@ -205,6 +205,6 @@ async def test_filtering_and_splitting_run_off_the_event_loop(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_sentence_payload_is_never_cacheable(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     payload = await nm.nickname_moments(SERVICE, svc, s, year=None)
     assert vc.contains_text(payload)

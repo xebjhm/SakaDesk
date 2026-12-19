@@ -21,7 +21,7 @@ from backend.tests.memories_archive import msg, write_room
 client = TestClient(app)
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 MEMBER = f"{SVC_NAME}/{ROOM}"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 
@@ -44,8 +44,8 @@ def out(tmp_path):
     svc = tmp_path / "out" / SVC_NAME
     write_room(
         svc,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             voice(1, "2024-07-24T13:00:00Z", 12.5),  # JST 22:00
             voice(2, "2025-01-05T22:30:00Z", 8.0),  # JST 01-06 07:30
@@ -215,8 +215,8 @@ def pic(i, ts, type_="picture"):
 def album_out(out):
     write_room(
         out / SVC_NAME,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             pic(10, "2024-09-14T03:00:00Z"),
             pic(11, "2024-09-14T04:00:00Z"),
@@ -661,7 +661,7 @@ THEN_NOW = f"/api/memories/{SERVICE}/then-now"
 
 
 def rewrite_room(out, msgs):
-    write_room(out / SVC_NAME, "34 金村 美玖", "58 金村 美玖", msgs)
+    write_room(out / SVC_NAME, "34 空野 ひかり", "58 空野 ひかり", msgs)
 
 
 def test_day24_route_thin_day_is_empty(out):

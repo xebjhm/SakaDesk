@@ -26,15 +26,15 @@ from backend.tests.memories_archive import (
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-OLD_ROOM = "messages/40 松田 好花/64 松田 好花"
-NEW_ROOM = "messages/94 松田 好花/64 松田 好花"
-KANE_ROOM = "messages/34 金村 美玖/58 金村 美玖"
+OLD_ROOM = "messages/40 雲井 つばさ/64 雲井 つばさ"
+NEW_ROOM = "messages/94 雲井 つばさ/64 雲井 つばさ"
+SORA_ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 
 XMAS = "メリークリスマス🎄"
 LONG = "本当にありがとう、大好きだよ。夢に向かって一緒に頑張ろうね、感謝しかない"
 FIRST = "はじめまして！よろしくね"
-NAMES = ("松田", "好花", "金村", "美玖")
+NAMES = ("雲井", "つばさ", "空野", "ひかり")
 
 AVATARS = [
     {
@@ -60,8 +60,8 @@ def svc(tmp_path):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2024-07-24T03:00:00Z", content=FIRST),
             msg(2, "2024-12-24T11:00:00Z", content=XMAS),  # 12-24 20:00 JST
@@ -72,15 +72,15 @@ def svc(tmp_path):
     )
     write_room(
         sdir,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2025-12-02T03:00:00Z", content="新しいアイコンだよ"),
             msg(
                 2,
                 "2025-12-03T03:00:00Z",
                 "picture",
-                media_file="messages\\94 松田 好花\\64 松田 好花\\picture\\2.jpg",
+                media_file="messages\\94 雲井 つばさ\\64 雲井 つばさ\\picture\\2.jpg",
             ),
         ],
         avatars=AVATARS,
@@ -88,9 +88,9 @@ def svc(tmp_path):
     )
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
-        [msg(1, "2024-05-01T03:00:00Z", content="金村です")],
+        "34 空野 ひかり",
+        "58 空野 ひかり",
+        [msg(1, "2024-05-01T03:00:00Z", content="空野です")],
         letters=[letter(i, f"2024-0{i}-01T00:00:00Z") for i in range(1, 6)],
     )
     for name in ("a.jpg", "b.jpg"):  # distinct images: changes compare by hash
@@ -100,7 +100,7 @@ def svc(tmp_path):
     return sdir
 
 
-async def matsuda(sdir):
+async def kumoi(sdir):
     return next(s for s in await mi.list_members(sdir) if len(s.member_dirs) == 2)
 
 
@@ -112,7 +112,7 @@ def cards_of(payload):
 
 @pytest.mark.asyncio
 async def test_two_rooms_give_one_binder(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     payload = await binder.build_binder(SERVICE, svc, s, now=NOW)
     k = cards_of(payload)
     first = k["first.message"]["face"]
@@ -132,7 +132,7 @@ async def test_two_rooms_give_one_binder(svc):
 
 @pytest.mark.asyncio
 async def test_letters_count_only_from_her_rooms(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     k = cards_of(await binder.build_binder(SERVICE, svc, s, now=NOW))
     # the letter's own date, and where to read it (letters_local path + id)
     assert k["you.letter.1"]["letter"] == {
@@ -146,7 +146,7 @@ async def test_letters_count_only_from_her_rooms(svc):
 
 @pytest.mark.asyncio
 async def test_christmas_keyword_hit_beats_higher_importance(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     k = cards_of(await binder.build_binder(SERVICE, svc, s, now=NOW))
     xmas = k["special.christmas"]
     assert xmas["face"]["id"] == 2 and xmas["face"]["text"] == XMAS
@@ -159,7 +159,7 @@ async def test_christmas_keyword_hit_beats_higher_importance(svc):
 
 @pytest.mark.asyncio
 async def test_keyword_hits_read_only_keyword_days(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     tagged = await binder.get_person_facts(svc, s)
     calls = []
     real = binder.load_texts
@@ -176,7 +176,7 @@ async def test_keyword_hits_read_only_keyword_days(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_avatar_change_card(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     k = cards_of(await binder.build_binder(SERVICE, svc, s, now=NOW))
     change = k["change.avatar.2025-12-01"]
     assert change["face"]["room"] == NEW_ROOM and change["face"]["id"] == 1
@@ -241,7 +241,7 @@ async def test_room_move_with_the_same_icon_is_not_a_change(svc):
         [thumb("n1.jpg", "2025-12-01T03:00:00Z")],
         {"n1.jpg": b"icon-S"},
     )
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     payload = await binder.build_binder(SERVICE, svc, s, now=NOW)
     assert change_keys(payload) == ["change.avatar.2025-03-01"]
     change = cards_of(payload)["change.avatar.2025-03-01"]
@@ -270,7 +270,7 @@ async def test_two_rooms_sharing_one_change_give_one_card(svc):
         ],
         {"n0.jpg": b"icon-B", "n2.jpg": b"icon-S"},
     )
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         payload = await binder.build_binder(SERVICE, svc, s, now=NOW)
     assert change_keys(payload) == ["change.avatar.2025-03-01"]
@@ -300,7 +300,7 @@ async def test_two_rooms_sharing_one_change_on_different_days_give_one_card(svc)
         ],
         {"n0.jpg": b"icon-B", "n2.jpg": b"icon-S"},
     )
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     payload = await binder.build_binder(SERVICE, svc, s, now=NOW)
     assert change_keys(payload) == ["change.avatar.2025-03-01"]
 
@@ -419,7 +419,7 @@ async def test_unreadable_icon_file_logs_the_minute_rule_fallback(svc, monkeypat
         return real(self)
 
     monkeypatch.setattr(type(svc), "read_bytes", locked)
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         await binder.person_avatar_changes(svc, s)
     skip = next(e for e in logs if e.get("reason") == "avatar_hash_missing")
@@ -430,7 +430,7 @@ async def test_unreadable_icon_file_logs_the_minute_rule_fallback(svc, monkeypat
 
 @pytest.mark.asyncio
 async def test_readable_icons_log_no_hash_fallback(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         await binder.person_avatar_changes(svc, s)
     assert not [e for e in logs if e.get("reason") == "avatar_hash_missing"]
@@ -438,7 +438,7 @@ async def test_readable_icons_log_no_hash_fallback(svc):
 
 @pytest.mark.asyncio
 async def test_cache_holds_no_text_and_second_call_skips_facts(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     calls = []
     real = binder.get_person_facts
 
@@ -468,7 +468,7 @@ async def test_cache_holds_no_text_and_second_call_skips_facts(svc, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_cache_refreshes_on_a_new_day_and_new_letters(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     calls = []
     real = binder.get_person_facts
 
@@ -497,7 +497,7 @@ async def test_cache_refreshes_on_a_new_day_and_new_letters(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cache_refreshes_when_the_rules_version_changes(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     await binder.build_binder(SERVICE, svc, s, now=NOW)
     monkeypatch.setattr(c, "CARDS_VERSION", c.CARDS_VERSION + 1)
     with capture_logs() as logs:
@@ -509,7 +509,7 @@ async def test_cache_refreshes_when_the_rules_version_changes(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_payload_is_built_off_the_event_loop(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     loop_thread = threading.get_ident()
     threads = []
     real = binder._payload
@@ -525,7 +525,7 @@ async def test_payload_is_built_off_the_event_loop(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_evaluate_person_logs_counts_and_fallbacks_without_text(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         cards = await binder.evaluate_person(SERVICE, svc, s, now=NOW)
     ev = next(e for e in logs if e["event"] == "memories_cards")
@@ -548,25 +548,25 @@ async def test_evaluate_person_logs_counts_and_fallbacks_without_text(svc):
 
 @pytest.mark.asyncio
 async def test_build_binder_logs_carry_no_text_or_names(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         await binder.build_binder(SERVICE, svc, s, now=NOW)
         await binder.build_binder(SERVICE, svc, s, now=NOW)
     blob = repr(logs)
-    for word in (XMAS, LONG, FIRST, "手紙", "金村です", *NAMES):
+    for word in (XMAS, LONG, FIRST, "手紙", "空野です", *NAMES):
         assert word not in blob
 
 
 @pytest.mark.asyncio
 async def test_graduated_person_with_birthday(svc):
-    write_side_inputs(svc, birthdays={"金村美玖": "2002-05-01"}, closed_groups=["34"])
-    kane = next(s for s in await mi.list_members(svc) if s.member_dirs == (KANE_ROOM,))
-    k = cards_of(await binder.build_binder(SERVICE, svc, kane, now=NOW))
-    assert kane.graduated
-    assert k["grad.last"]["face"]["text"] == "金村です"
+    write_side_inputs(svc, birthdays={"空野ひかり": "2002-05-01"}, closed_groups=["34"])
+    sora = next(s for s in await mi.list_members(svc) if s.member_dirs == (SORA_ROOM,))
+    k = cards_of(await binder.build_binder(SERVICE, svc, sora, now=NOW))
+    assert sora.graduated
+    assert k["grad.last"]["face"]["text"] == "空野です"
     assert [
         sh["key"]
-        for sh in (await binder.build_binder(SERVICE, svc, kane, now=NOW))["shelves"]
+        for sh in (await binder.build_binder(SERVICE, svc, sora, now=NOW))["shelves"]
     ][-1] == "graduation"
     assert k["special.birthday"]["face"]["id"] == 1
     assert k["special.birthday"]["foil"]
@@ -576,8 +576,8 @@ async def test_graduated_person_with_birthday(svc):
 async def test_bad_subscription_start_logs_once_per_person_per_jst_day(svc):
     import time_machine
 
-    matsu = dataclasses.replace(await matsuda(svc), subscription_start="not-a-date")
-    other = dataclasses.replace(matsu, member_dirs=("messages/x/1 other",))
+    kumo = dataclasses.replace(await kumoi(svc), subscription_start="not-a-date")
+    other = dataclasses.replace(kumo, member_dirs=("messages/x/1 other",))
 
     def bad(logs):
         return [e for e in logs if e.get("reason") == "bad_subscription_start"]
@@ -585,25 +585,25 @@ async def test_bad_subscription_start_logs_once_per_person_per_jst_day(svc):
     # 2026-11-10 23:59 JST, then 2026-11-11 00:00 JST
     late = datetime(2026, 11, 10, 14, 59, tzinfo=timezone.utc)
     with capture_logs() as logs, time_machine.travel(late, tick=False) as t:
-        binder.subscription_start(matsu)
-        binder.subscription_start(matsu)
+        binder.subscription_start(kumo)
+        binder.subscription_start(kumo)
         # her data changes the same day: the card evaluation does not re-log
-        await binder.evaluate_person(SERVICE, svc, matsu, now=NOW)
+        await binder.evaluate_person(SERVICE, svc, kumo, now=NOW)
         assert len(bad(logs)) == 1
         binder.subscription_start(other)  # another person logs her own
         assert len(bad(logs)) == 2
         t.move_to(datetime(2026, 11, 10, 15, 0, tzinfo=timezone.utc))
-        binder.subscription_start(matsu)  # a new JST day
+        binder.subscription_start(kumo)  # a new JST day
         assert len(bad(logs)) == 3
     assert (
-        binder.subscription_start(dataclasses.replace(matsu, subscription_start=None))
+        binder.subscription_start(dataclasses.replace(kumo, subscription_start=None))
         is None
     )
 
 
 @pytest.mark.asyncio
 async def test_unparsable_subscription_start_hides_the_anniversary_shelf(svc):
-    s = dataclasses.replace(await matsuda(svc), subscription_start="not-a-date")
+    s = dataclasses.replace(await kumoi(svc), subscription_start="not-a-date")
     with capture_logs() as logs:
         cards = await binder.evaluate_person(SERVICE, svc, s, now=NOW)
     skip = next(e for e in logs if e["event"] == "memories_skip")
@@ -699,11 +699,11 @@ async def test_postcard_photo_of_a_special_day_carries_its_caption(tmp_path):
     """A3: each stacked year and 加入紀念日 carry that day's best photo (CJK caption)."""
     mi.set_db_path(tmp_path / "idx.db")
     sdir = tmp_path / "out" / SVC_NAME
-    pic = "messages\\40 松田 好花\\64 松田 好花\\picture\\{}.jpg"
+    pic = "messages\\40 雲井 つばさ\\64 雲井 つばさ\\picture\\{}.jpg"
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2024-07-24T03:00:00Z", content=FIRST),
             msg(2, "2024-07-24T03:01:00Z", "picture", media_file=pic.format(2)),

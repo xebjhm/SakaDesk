@@ -22,11 +22,11 @@ def test_resolve_service_path():
 
 def test_find_folder_by_id(tmp_path):
     """find_folder_by_id finds folder starting with ID."""
-    (tmp_path / "40 松田 好花").mkdir()
+    (tmp_path / "40 雲井 つばさ").mkdir()
     (tmp_path / "78 日向坂46 四期生ライブ").mkdir()
 
     result = find_folder_by_id(tmp_path, 40)
-    assert result.name == "40 松田 好花"
+    assert result.name == "40 雲井 つばさ"
 
     result = find_folder_by_id(tmp_path, 78)
     assert result.name == "78 日向坂46 四期生ライブ"
@@ -34,7 +34,7 @@ def test_find_folder_by_id(tmp_path):
 
 def test_find_folder_by_id_not_found(tmp_path):
     """find_folder_by_id raises if not found."""
-    (tmp_path / "40 松田 好花").mkdir()
+    (tmp_path / "40 雲井 つばさ").mkdir()
 
     with pytest.raises(FileNotFoundError):
         find_folder_by_id(tmp_path, 999)
@@ -59,7 +59,7 @@ def test_resolve_talk_room_path(tmp_path):
     """resolve_talk_room_path finds talk room folder."""
     messages_dir = tmp_path / "日向坂46" / "messages"
     messages_dir.mkdir(parents=True)
-    (messages_dir / "40 松田 好花").mkdir()
+    (messages_dir / "40 雲井 つばさ").mkdir()
 
     with patch("backend.services.path_resolver.get_output_dir", return_value=tmp_path):
         with patch(
@@ -67,12 +67,14 @@ def test_resolve_talk_room_path(tmp_path):
             return_value="日向坂46",
         ):
             result = resolve_talk_room_path("hinatazaka46", 40)
-            assert result.name == "40 松田 好花"
+            assert result.name == "40 雲井 つばさ"
 
 
 def test_resolve_member_path(tmp_path):
     """resolve_member_path finds member folder within talk room."""
-    member_dir = tmp_path / "日向坂46" / "messages" / "40 松田 好花" / "64 松田 好花"
+    member_dir = (
+        tmp_path / "日向坂46" / "messages" / "40 雲井 つばさ" / "64 雲井 つばさ"
+    )
     member_dir.mkdir(parents=True)
 
     with patch("backend.services.path_resolver.get_output_dir", return_value=tmp_path):
@@ -81,12 +83,14 @@ def test_resolve_member_path(tmp_path):
             return_value="日向坂46",
         ):
             result = resolve_member_path("hinatazaka46", 40, 64)
-            assert result.name == "64 松田 好花"
+            assert result.name == "64 雲井 つばさ"
 
 
 def test_resolve_messages_file(tmp_path):
     """resolve_messages_file returns path to messages.json."""
-    member_dir = tmp_path / "日向坂46" / "messages" / "40 松田 好花" / "64 松田 好花"
+    member_dir = (
+        tmp_path / "日向坂46" / "messages" / "40 雲井 つばさ" / "64 雲井 つばさ"
+    )
     member_dir.mkdir(parents=True)
 
     with patch("backend.services.path_resolver.get_output_dir", return_value=tmp_path):
@@ -96,7 +100,7 @@ def test_resolve_messages_file(tmp_path):
         ):
             result = resolve_messages_file("hinatazaka46", 40, 64)
             assert result.name == "messages.json"
-            assert result.parent.name == "64 松田 好花"
+            assert result.parent.name == "64 雲井 つばさ"
 
 
 # --- a transient settings read failure (the 05:15:20Z path_traversal_blocked burst) ----

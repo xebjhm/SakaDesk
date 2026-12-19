@@ -50,9 +50,9 @@ def test_latest_week_window_ends_today():
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
 PROMO = "%%%へお知らせ！写真集の予約が始まったよ https://example.jp " + "あ" * 80
-KANE_AVATARS = [
+SORA_AVATARS = [
     {
         "kind": "thumbnail",
         "file": "thumbnail/a.jpg",
@@ -93,8 +93,8 @@ def svc(tmp_path, monkeypatch):
     return tmp_path / "out" / SVC_NAME
 
 
-def kane(sdir, msgs, avatars=None):
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", msgs, avatars=avatars)
+def sora(sdir, msgs, avatars=None):
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", msgs, avatars=avatars)
 
 
 async def person_of(sdir, room):
@@ -109,7 +109,7 @@ def event(logs):
 # --- then_now_first_meet (初見と今, same-kind rows) ---------------------------------------
 
 
-async def first_meet(sdir, room=KANE):
+async def first_meet(sdir, room=SORA):
     summary = await person_of(sdir, room)
     return await then_now.then_now_first_meet(SERVICE, sdir, summary)
 
@@ -120,26 +120,26 @@ QA = "Q.好きな食べ物は？\nA.いちご\nQ.趣味は？\nA.散歩\nQ.朝�
 
 @pytest.mark.asyncio
 async def test_first_meet_pairs_her_first_with_a_recent_one_per_kind(svc):
-    kane(
+    sora(
         svc,
         [
             msg(
                 1, at(2025, 11, 1, 0, 4), content=WELCOME
             ),  # the welcome opens the room
             msg(2, at(2025, 11, 2, 7, 40), content="はじめてのおはよう、緊張する…！"),
-            media(KANE, "picture", 3, at(2025, 11, 3, 18, 22)),
-            media(KANE, "voice", 4, at(2025, 11, 5, 22, 1)),
+            media(SORA, "picture", 3, at(2025, 11, 3, 18, 22)),
+            media(SORA, "voice", 4, at(2025, 11, 5, 22, 1)),
             msg(5, at(2025, 11, 2, 23, 55), content="おやすみなさい。また明日"),
             # recent: within the 30 days ending on the newest of each kind
             msg(10, at(2026, 10, 1, 7, 0), content="おはよう" + "あ" * 200),  # too old
             msg(11, at(2026, 11, 8, 7, 5), content="おはよ〜 今日も一日がんばろうね☀️"),
             msg(12, at(2026, 11, 10, 7, 5), content="おはよう"),
-            media(KANE, "picture", 13, at(2026, 11, 8, 15, 10)),
-            media(KANE, "voice", 14, at(2026, 11, 7, 21, 0)),
-            media(KANE, "voice", 15, at(2026, 11, 9, 21, 40)),
+            media(SORA, "picture", 13, at(2026, 11, 8, 15, 10)),
+            media(SORA, "voice", 14, at(2026, 11, 7, 21, 0)),
+            media(SORA, "voice", 15, at(2026, 11, 9, 21, 40)),
             msg(16, at(2026, 11, 10, 23, 30), content="今日もありがとう、おやすみ〜🌙"),
         ],
-        avatars=KANE_AVATARS,
+        avatars=SORA_AVATARS,
     )
     with capture_logs() as logs:
         got = await first_meet(svc)
@@ -162,14 +162,14 @@ async def test_first_meet_pairs_her_first_with_a_recent_one_per_kind(svc):
 
 @pytest.mark.asyncio
 async def test_first_meet_skips_promo_qa_and_one_sided_kinds(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, at(2025, 3, 1, 8), content=PROMO + "おはよう"),
             msg(2, at(2025, 3, 2, 8), content=QA),
             msg(3, at(2025, 3, 3, 8), content="おはよう🌸"),
             msg(4, at(2026, 3, 3, 8), content="おはようございます"),
-            media(KANE, "voice", 5, at(2025, 3, 3, 22)),  # one voice only
+            media(SORA, "voice", 5, at(2025, 3, 3, 22)),  # one voice only
             msg(6, at(2025, 3, 3, 23), content="おやすみ"),  # same day only: no row
         ],
     )
@@ -184,7 +184,7 @@ async def test_first_meet_skips_promo_qa_and_one_sided_kinds(svc):
 
 @pytest.mark.asyncio
 async def test_first_meet_without_rows_is_none(svc):
-    kane(svc, [msg(1, at(2025, 3, 2), content="はじめまして")])
+    sora(svc, [msg(1, at(2025, 3, 2), content="はじめまして")])
     with capture_logs() as logs:
         assert await first_meet(svc) is None
     assert event(logs)["reason"] == "no_rows"
