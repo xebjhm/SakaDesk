@@ -626,6 +626,19 @@ describe('PosterPage', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('選択を保存できませんでした');
     });
 
+    it('a failed save does not replace a standing choice failure (with no such line, its own line shows)', async () => {
+        server.use(http.put('/api/memories/:service/recap/:year/choice', () => HttpResponse.json({ detail: 'store_unavailable' }, { status: 503 })));
+        vi.mocked(renderToCanvas).mockRejectedValueOnce(new Error('boom'));
+        renderPage();
+        await userEvent.click(screen.getByRole('button', { name: '別のひとこと' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(phases('save_failed')).toHaveLength(1));
+        expect(screen.getByRole('alert')).toHaveTextContent('選択を保存できませんでした');
+        expect(screen.getByRole('alert')).not.toHaveTextContent('画像を作れませんでした');
+        // "a failed render keeps the page and shows one line" below: the save's line when none stands.
+    });
+
     it('saves the export copy at 1080 wide with the member file name and logs the outcome', async () => {
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));

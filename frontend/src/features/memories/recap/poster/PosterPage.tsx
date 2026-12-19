@@ -415,8 +415,10 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
     async function save() {
-        // Save clears only its own lines: a standing choice failure stays until a press or Reset.
+        // Save clears only its own lines: a standing choice failure stays until a press or Reset,
+        // and a failed save does not replace it (the screen is still reverted; that line says why).
         setError((e) => (isChoiceError(e) ? e : null));
+        const failed = (why: PageError) => setError((e) => (isChoiceError(e) ? e : why));
         // The variant saved: the style's code and booleans (never the nickname itself). `soft` is true
         // only when the PNG really holds a softened photo (Twelve months: at least one tile).
         const softDrawn = soft && controls.soft && softRequests.some((r) => softened.urlOf(r.src) !== null);
@@ -424,14 +426,14 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         const node = exportRef.current;
         if (!node) {
             log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
-            setError('render');
+            failed('render');
             return;
         }
         // Never a poster without her photo when the style draws one: none drawn (no file) is refused
         // like an unreadable one, with the line that says so (trying again cannot help; another photo can).
         if (drawsPhoto(style) && !node.querySelector('img')) {
             log('save_failed', { reason: 'photo_unreadable', ...variant });
-            setError('photo');
+            failed('photo');
             return;
         }
         const run = { controller: new AbortController(), variant };
@@ -457,7 +459,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                 if (ended()) return;
                 const unreadable = e instanceof ImageUnreadableError;
                 log('save_failed', { reason: unreadable ? 'photo_unreadable' : 'render_failed', ...variant });
-                setError(unreadable ? 'photo' : 'render');
+                failed(unreadable ? 'photo' : 'render');
                 return;
             }
             let blob: Blob;
@@ -466,7 +468,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             } catch {
                 if (ended()) return;
                 log('save_failed', { reason: 'encode_failed', ...variant });
-                setError('render');
+                failed('render');
                 return;
             }
             if (ended()) return;
@@ -477,7 +479,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                 if (ended()) return;
                 const code = e instanceof SaveError ? e.code : 'export_network';
                 log('save_failed', { reason: 'write_failed', error_code: code, ...variant });
-                setError('write');
+                failed('write');
             }
         } finally {
             if (saveRun.current === run) saveRun.current = null;
