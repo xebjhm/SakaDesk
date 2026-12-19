@@ -11,10 +11,11 @@ import type { RecapPeriod, YearMapData } from '../../api';
  * - `missing`: the date does not exist (the 30th of February); the slot keeps its column, empty.
  * - `outside`: before the period, or after the end of a period that ended (drawn as a faint dot,
  *   so it never reads as a date that does not exist).
- * - `future`: later than the year's last day so far (`period.open_to`, served: the grid never
- *   computes "today"): the day has not come yet. A day that has passed is never `future`.
- *   After the end of a period still running, a day up to `open_to` is `none` (she has been quiet
- *   since). `period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.
+ * - `future`: after the end of a period still running and later than the year's last day so far
+ *   (`period.open_to`, served: the grid never computes "today"): the day has not come yet. A day
+ *   that has passed is never `future`, nor any day after an ended period (nothing more is to
+ *   come). After the end of a period still running, a day up to `open_to` is `none` (she has been
+ *   quiet since). `period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.
  * - `heat`: she wrote that day (`level` 1–4).
  * - `off`: the fan was not subscribed that day.
  * - `none`: subscribed, and no message from her.
@@ -121,9 +122,9 @@ export function yearGrid(
     const stateOf = (date: string): Omit<DaySlot, 'date' | 'pin' | 'star'> => {
         if (period && date < period.start) return { state: 'outside', level: null };
         if (period && date > period.end) {
-            if (openTo === null) return { state: 'outside', level: null };
+            if (period.ended || openTo === null) return { state: 'outside', level: null };
             if (date > openTo) return { state: 'future', level: null };
-            return { state: period.ended ? 'outside' : 'none', level: null };
+            return { state: 'none', level: null };
         }
         const n = data.counts[date];
         if (n) return { state: 'heat', level: heatLevel(n, data.quartiles) };
