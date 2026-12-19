@@ -1366,3 +1366,17 @@ async def test_a_failed_person_read_is_never_remembered(two, monkeypatch):
         again = await personal(two, FINAL)
     assert _outcomes(logs) == ["miss"]
     assert again != bad  # her cards are back
+
+
+# --- Japan's date: 00:00-08:59 JST is the day before on the UTC calendar -------------
+
+
+@pytest.mark.asyncio
+async def test_an_anniversary_enters_the_poster_from_midnight_in_japan(two):
+    y2 = cards_mod.anniversary_date(date(2024, 7, 24), 2)  # ひかり's second year
+    after_midnight = datetime(y2.year, y2.month, y2.day, 0, 30, tzinfo=JST)
+    assert after_midnight.astimezone(timezone.utc).date() < y2
+    payload = await personal(two, after_midnight)
+    assert (y2.isoformat(), "anniv.years") in {
+        (e["date"], e["key"]) for e in payload["entries"]
+    }

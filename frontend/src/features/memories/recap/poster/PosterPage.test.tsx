@@ -2132,6 +2132,21 @@ describe('poster styles', () => {
         expect(region).toHaveTextContent('この写真はやわらかくできないため、そのまま表示しています');
     });
 
+    it('with the nickname switch off, neither the preview nor the saved copy of any style draws it', async () => {
+        renderPage({ recap: every() });
+        const copies = () => [screen.getByRole('figure').textContent ?? '', screen.getByTestId('poster-export').textContent ?? ''];
+        const names = ['ひとこと', '扉ページ', '一年の地図', '十二か月'];
+        for (const name of names) {
+            await userEvent.click(style(name));
+            for (const text of copies()) expect(text, `${name} shown`).toContain('ゆき');
+        }
+        await userEvent.click(screen.getByRole('switch', { name: 'ニックネームを表示' }));
+        for (const name of names) {
+            await userEvent.click(style(name));
+            for (const text of copies()) expect(text, `${name} hidden`).not.toContain('ゆき');
+        }
+    });
+
     it('draws the group\'s tagline in the sentence style: a non-slope group walked together', () => {
         renderPage({ recap: every(), service: 'yodel' });
         expect(shown()).toBe('sentence');

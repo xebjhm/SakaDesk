@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../../i18n';
 
@@ -44,9 +44,16 @@ describe('PersonalPosterPage', () => {
 
     it('shows the switch only when there is a nickname, and hides the nickname when off', async () => {
         const { unmount } = page();
+        // the preview and the copy that is saved
+        const copies = () => [screen.getByTestId('personal-preview'), screen.getByTestId('personal-export')];
         expect(screen.getAllByTestId('personal-signature')[0]).toHaveTextContent('ゆき');
+        for (const copy of copies()) expect(within(copy).getByTestId('personal-signature')).toHaveTextContent('ゆき');
         await userEvent.click(screen.getByRole('switch', { name: '顯示暱稱' }));
         expect(screen.getAllByTestId('personal-signature')[0]).not.toHaveTextContent('ゆき');
+        for (const copy of copies()) {
+            expect(within(copy).getByTestId('personal-signature')).not.toHaveTextContent('ゆき');
+            expect(copy).not.toHaveTextContent('ゆき');
+        }
         unmount();
         page({ nickname: null });
         expect(screen.queryByRole('switch')).toBeNull();

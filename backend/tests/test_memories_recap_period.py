@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from typing import Any
 
+import pytest
+
 from backend.services.memories.recap_period import (
     Period,
     Streak,
@@ -88,6 +90,21 @@ def test_ended_after_21_days_without_a_message():
     assert period(msgs, subscription_start=None).ended is True  # 39 days
     msgs = days(D(2026, 1, 1), D(2026, 12, 1))
     assert period(msgs, subscription_start=None).ended is False  # 9 days
+
+
+@pytest.mark.parametrize(
+    ("last", "today", "ended"),
+    [
+        (D(2026, 11, 19), D(2026, 12, 10), False),  # 21 quiet days: not ended
+        (D(2026, 11, 18), D(2026, 12, 10), True),  # 22 quiet days: ended
+        # a past year is judged on Dec 31
+        (D(2026, 12, 10), D(2027, 2, 1), False),  # 21 days before Dec 31
+        (D(2026, 12, 9), D(2027, 2, 1), True),  # 22 days before Dec 31
+    ],
+)
+def test_the_silence_rule_ends_after_more_than_21_days(last, today, ended):
+    msgs = days(last - timedelta(days=39), last)
+    assert period(msgs, today=today, subscription_start=None).ended is ended
 
 
 def test_messages_after_today_or_in_other_years_are_ignored():

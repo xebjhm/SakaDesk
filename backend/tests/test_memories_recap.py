@@ -3126,3 +3126,55 @@ async def test_the_quiet_days_never_remember_unreadable_texts(svc, monkeypatch):
     [crumb] = incomplete(logs)
     assert crumb["reason"] == "texts_unreadable" and crumb["scan"] == "quiet"
     assert await recap._quiet_days(svc, 2026, now) == frozenset({QUIET_DAY})
+
+
+# --- Japan's date: 00:00-08:59 JST is the day before on the UTC calendar -------------
+
+BEFORE_MIDNIGHT = datetime(2026, 12, 10, 23, 30, tzinfo=JST)  # 14:30 UTC, Dec 10
+AFTER_MIDNIGHT = datetime(2026, 12, 11, 0, 30, tzinfo=JST)  # 15:30 UTC, Dec 10
+BEFORE_NINE = datetime(2026, 12, 11, 8, 30, tzinfo=JST)  # 23:30 UTC, Dec 10
+AFTER_NINE = datetime(2026, 12, 11, 9, 30, tzinfo=JST)  # 00:30 UTC, Dec 11
+
+
+def test_the_clocks_straddle_the_utc_date():
+    utc_day = [
+        t.astimezone(timezone.utc).date().isoformat()
+        for t in (BEFORE_MIDNIGHT, AFTER_MIDNIGHT, BEFORE_NINE, AFTER_NINE)
+    ]
+    assert utc_day == ["2026-12-10", "2026-12-10", "2026-12-10", "2026-12-11"]
+
+
+@pytest.mark.asyncio
+async def test_the_year_map_opens_today_from_midnight_in_japan(full):
+    p = await build(full, "空野ひかり", AFTER_MIDNIGHT)
+    assert p["period"]["open_to"] == "2026-12-11"
+
+
+def test_member_period_reads_today_in_japan():
+    days = {date(2026, 12, d): 1 for d in range(1, 12)}  # a message a day, Dec 1-11
+    si = ri.StreakInputs(subscription_start=None, streaks=(), known_starts=())
+    now = AFTER_MIDNIGHT.astimezone(timezone.utc)
+    p = ri.member_period(2026, now, days, si, standing=None)
+    assert p is not None and p.end == date(2026, 12, 11)
+
+
+@pytest.mark.asyncio
+async def test_the_recap_cache_turns_over_at_midnight_in_japan(full):
+    await build(full, "空野ひかり", BEFORE_MIDNIGHT)
+    outcomes = []
+    for when in (AFTER_MIDNIGHT, BEFORE_NINE, AFTER_NINE):
+        with capture_logs() as logs:
+            await build(full, "空野ひかり", when)
+        outcomes += cache_outcomes(logs)
+    # a new JST day at 00:00, the same one until 23:59 (not at 09:00)
+    assert outcomes == ["miss", "hit", "hit"]
+
+
+@pytest.mark.asyncio
+async def test_the_scan_cache_turns_over_at_midnight_in_japan(full):
+    outcomes = []
+    for when in (BEFORE_MIDNIGHT, AFTER_MIDNIGHT, BEFORE_NINE, AFTER_NINE):
+        with capture_logs() as logs:
+            await recap.recap_years(full, now=when.astimezone(timezone.utc))
+        outcomes += [e["outcome"] for e in logs if e["event"] == "recap.years"]
+    assert outcomes == ["miss", "miss", "hit", "hit"]

@@ -394,6 +394,8 @@ async def test_feed_service_failures_are_logged_not_raised(world, monkeypatch):
     async def broken(sdd):
         raise OSError("invented")
 
+    # in the season, or the feed stops at off_season before the code under test
+    monkeypatch.setattr(feed, "_now", lambda: DEC)
     monkeypatch.setattr(feed.mi, "list_members", broken)
     with capture_logs() as logs:
         assert await feed._feed_logged("hinatazaka46") == 0
