@@ -144,6 +144,21 @@ hiddenimports = [m for m in hiddenimports if not _is_unused_module(m)]
 # No duplicates, in a fixed order.
 hiddenimports = sorted(set(hiddenimports))
 
+# Developer tools the app never runs, kept out of the bundle whatever names them (each is
+# safe to leave out because nothing the running app imports reaches it):
+# - `numpy.typing.mypy_plugin`, `pydantic.mypy`, `pydantic.v1.mypy`: plugins of the mypy type
+#   checker, loaded by mypy alone; they were the only modules that pulled `mypy` in;
+# - `mypy`: the type checker itself (and, through its hook, the `_internal/mypy` data folder);
+# - `keyring.testing`: keyring's test backends, never chosen at run time; with a lazy import
+#   inside anyio's pytest plugin (loaded by pytest alone) it was all that pulled pytest in;
+# - `pytest`, `_pytest`: the test runner.
+# `mypy_extensions` stays (a small run-time package other modules import), and so does
+# `setuptools` (PyInstaller's own run-time hook and several libraries name it).
+DEV_TOOL_MODULES = [
+    'mypy', 'pytest', '_pytest', 'numpy.typing.mypy_plugin', 'pydantic.mypy', 'pydantic.v1.mypy',
+    'keyring.testing',
+]
+
 a = Analysis(
     [str(project_root / 'desktop.py')],
     pathex=[str(project_root)],
@@ -153,7 +168,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['backend.tests', 'PyInstaller'] + unused_modules,
+    excludes=['backend.tests', 'PyInstaller'] + DEV_TOOL_MODULES + unused_modules,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
