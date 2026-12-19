@@ -455,6 +455,7 @@ async def test_full_member_payload_v8(full):
         "start",
         "end",
         "ended",
+        "open_to",
         "days_subscribed",
         "days_with_messages",
         "messages",

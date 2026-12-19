@@ -117,19 +117,26 @@ describe('YearMap', () => {
 
     it('marks the legend samples of a quiet day and a day still to come the same way', () => {
         const sample = (item: string) => screen.getAllByTestId('map-legend-item').find((el) => el.dataset.item === item);
-        // A running period has days still to come; a finished one with quiet days has the hollow sample.
-        const { unmount } = map('final_open');
+        // A partial year has days still to come; a finished one with quiet days has the hollow sample.
+        const { unmount } = map('full_partial');
         expect(sample('future')?.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'future');
         unmount();
         map('full_final');
         expect(sample('none')?.querySelector('[data-year-map-day]')).toHaveAttribute('data-state', 'none');
     });
 
-    it('draws the days still to come of a running period dotted', () => {
-        map('final_open'); // not ended, end 12-20
-        expect(cell('2026-12-21')).toHaveAttribute('data-state', 'future');
-        expect(cell('2026-12-21')).toHaveClass('border-dotted', 'border-recap-cell-line');
-        expect(cell('2026-12-20').dataset.state).not.toBe('future');
+    it('draws only the days after the served day as still to come, dotted', () => {
+        map('full_partial'); // not ended, end 12-08, served day 12-10
+        expect(cell('2026-12-11')).toHaveAttribute('data-state', 'future');
+        expect(cell('2026-12-11')).toHaveClass('border-dotted', 'border-recap-cell-line');
+        expect(cell('2026-12-09')).toHaveAttribute('data-state', 'none');
+        expect(cell('2026-12-10')).toHaveAttribute('data-state', 'none');
+    });
+
+    it('never draws a passed day of a final year as still to come', () => {
+        map('final_open'); // not ended, end 12-20, served day 12-31
+        expect(cell('2026-12-21')).toHaveAttribute('data-state', 'none');
+        expect(document.querySelectorAll('[data-testid="map-day"][data-state="future"]')).toHaveLength(0);
     });
 
     it('marks the days before the period with the faint dot', () => {
@@ -211,7 +218,7 @@ describe('YearMap', () => {
         map('shift_resubscribed');
         expect(legendItems()).toEqual(['off', 'star', 'outside']);
         expect(screen.getByText('沒有訂閱')).toBeInTheDocument();
-        map('final_open');
+        map('full_partial');
         expect(screen.getAllByTestId('map-legend')[1].textContent).toContain('還沒到');
     });
 

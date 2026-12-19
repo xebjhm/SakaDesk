@@ -11,8 +11,10 @@ import type { RecapPeriod, YearMapData } from '../../api';
  * - `missing`: the date does not exist (the 30th of February); the slot keeps its column, empty.
  * - `outside`: before the period, or after the end of a period that ended (drawn as a faint dot,
  *   so it never reads as a date that does not exist).
- * - `future`: after the end of a period still running: the day has not come yet.
- *   (`period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.)
+ * - `future`: later than the year's last day so far (`period.open_to`, served: the grid never
+ *   computes "today"): the day has not come yet. A day that has passed is never `future`.
+ *   After the end of a period still running, a day up to `open_to` is `none` (she has been quiet
+ *   since). `period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.
  * - `heat`: she wrote that day (`level` 1–4).
  * - `off`: the fan was not subscribed that day.
  * - `none`: subscribed, and no message from her.
@@ -49,7 +51,7 @@ export interface Legend {
 }
 
 /** Codes for data the grid could not place (logged by the slide, `recap_play` `data_fallback`). */
-export type GridFallback = 'no_period' | 'bad_date' | 'bad_star' | 'bad_months' | 'bad_quartiles';
+export type GridFallback = 'no_period' | 'bad_date' | 'bad_star' | 'bad_months' | 'bad_quartiles' | 'bad_open_to';
 
 const NO_LEGEND: Legend = { none: false, off: false, star: false, future: false, outside: false };
 
@@ -81,6 +83,8 @@ export function heatLevel(n: number, quartiles: readonly number[]): HeatLevel {
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** Days in a month of the proleptic calendar; UTC, so no local time zone is involved. */
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
@@ -89,13 +93,18 @@ const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, mon
  * before / after / not-yet states) and `no_period` is reported; a pin whose date has no slot on
  * the map reports `bad_date`, a ★ day the same `bad_star` (both are dropped); a month range that
  * cannot be drawn gives no rows and `bad_months`; cut points that cannot be used report
- * `bad_quartiles` (every message day then takes the lightest step).
+ * `bad_quartiles` (every message day then takes the lightest step); a `period.open_to` that is not
+ * a `YYYY-MM-DD` on or after `period.end` reports `bad_open_to`, and every day after the end is
+ * then drawn `outside` (never `future`).
  */
 export function yearGrid(
     data: YearMapData, year: number, period: RecapPeriod | null, pins: readonly { date: string; number: number }[],
 ): YearGrid {
     const fallbacks: GridFallback[] = [];
     if (!period) fallbacks.push('no_period');
+    const openTo = period && typeof period.open_to === 'string' && DAY.test(period.open_to)
+        && period.open_to >= period.end ? period.open_to : null;
+    if (period && openTo === null) fallbacks.push('bad_open_to');
     if (!usableQuartiles(data.quartiles)) fallbacks.push('bad_quartiles');
     const from = data.month_from;
     const to = data.month_to;
@@ -111,7 +120,11 @@ export function yearGrid(
 
     const stateOf = (date: string): Omit<DaySlot, 'date' | 'pin' | 'star'> => {
         if (period && date < period.start) return { state: 'outside', level: null };
-        if (period && date > period.end) return { state: period.ended ? 'outside' : 'future', level: null };
+        if (period && date > period.end) {
+            if (openTo === null) return { state: 'outside', level: null };
+            if (date > openTo) return { state: 'future', level: null };
+            return { state: period.ended ? 'outside' : 'none', level: null };
+        }
         const n = data.counts[date];
         if (n) return { state: 'heat', level: heatLevel(n, data.quartiles) };
         if (off.has(date)) return { state: 'off', level: null };

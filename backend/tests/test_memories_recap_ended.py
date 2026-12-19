@@ -350,3 +350,25 @@ async def test_the_personal_poster_decides_with_the_same_rule(quiet):
     graduated = dataclasses.replace(s, graduated=True)
     out = rp._reach(subs, graduated, tagged, 2026, now, frozenset())
     assert out.period is not None and out.period.ended is True
+
+
+# --- the year's last day so far, served for the year map (G4) --------------------
+
+
+@pytest.mark.asyncio
+async def test_the_period_serves_the_years_last_day_so_far(quiet, svc):
+    p = await build(quiet, "空野ひかり", QUIET_NOW)
+    assert p["period"]["open_to"] == "2026-12-10"  # the year of today: today
+    p = await build(quiet, "空野ひかり", datetime(2027, 1, 20, 12, tzinfo=JST))
+    assert p["period"]["open_to"] == "2026-12-31"  # a past year: its Dec 31
+
+
+@pytest.mark.asyncio
+async def test_a_graduated_members_period_serves_the_same_day(quiet):
+    with time_machine.travel(QUIET_NOW, tick=False):
+        s = dataclasses.replace(await summary_of(quiet, "空野ひかり"), graduated=True)
+        p = await recap.build_member_recap(
+            SERVICE, quiet, s, 2026, now=datetime.now(timezone.utc)
+        )
+    assert p["period"]["ended"] is True
+    assert p["period"]["open_to"] == "2026-12-10"
