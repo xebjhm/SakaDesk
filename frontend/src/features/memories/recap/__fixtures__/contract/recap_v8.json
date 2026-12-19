@@ -12,7 +12,7 @@
     "days_subscribed": 342,
     "days_with_messages": 196,
     "end": "2026-12-08",
-    "ended": false,
+    "ended": true,
     "messages": 225,
     "start": "2026-01-01"
    },
@@ -1773,7 +1773,7 @@
     "days_subscribed": 342,
     "days_with_messages": 195,
     "end": "2026-12-08",
-    "ended": false,
+    "ended": true,
     "messages": 224,
     "start": "2026-01-01"
    },
@@ -2956,7 +2956,7 @@
     "days_subscribed": 342,
     "days_with_messages": 195,
     "end": "2026-12-08",
-    "ended": false,
+    "ended": true,
     "messages": 224,
     "start": "2026-01-01"
    },
@@ -5322,7 +5322,7 @@
     "days_subscribed": 334,
     "days_with_messages": 176,
     "end": "2026-11-30",
-    "ended": false,
+    "ended": true,
     "messages": 185,
     "start": "2026-01-01"
    },
@@ -5853,7 +5853,7 @@
        "2026-11-30": 1
       },
       "month_from": 1,
-      "month_to": 12,
+      "month_to": 11,
       "off": [],
       "pins": [
        {
@@ -5989,7 +5989,7 @@
     "days_subscribed": 261,
     "days_with_messages": 41,
     "end": "2026-09-18",
-    "ended": false,
+    "ended": true,
     "messages": 41,
     "start": "2026-01-01"
    },
@@ -6301,7 +6301,7 @@
        "2026-09-18": 1
       },
       "month_from": 1,
-      "month_to": 12,
+      "month_to": 9,
       "off": [],
       "pins": [
        {
@@ -6363,7 +6363,7 @@
     "days_subscribed": 270,
     "days_with_messages": 44,
     "end": "2026-10-11",
-    "ended": false,
+    "ended": true,
     "messages": 44,
     "start": "2026-01-01"
    },
@@ -6746,7 +6746,7 @@
        "2026-10-11": 1
       },
       "month_from": 1,
-      "month_to": 12,
+      "month_to": 10,
       "off": [
        "2026-09-24",
        "2026-09-25",
@@ -6876,7 +6876,7 @@
     "days_subscribed": 290,
     "days_with_messages": 289,
     "end": "2026-12-08",
-    "ended": false,
+    "ended": true,
     "messages": 1215,
     "start": "2026-02-01"
    },
@@ -8069,7 +8069,7 @@
     "days_subscribed": 339,
     "days_with_messages": 58,
     "end": "2026-12-05",
-    "ended": false,
+    "ended": true,
     "messages": 60,
     "start": "2026-01-01"
    },
@@ -8523,7 +8523,7 @@
     "days_subscribed": 3,
     "days_with_messages": 3,
     "end": "2026-03-03",
-    "ended": false,
+    "ended": true,
     "messages": 3,
     "start": "2026-03-01"
    },
@@ -8546,7 +8546,7 @@
     "days_subscribed": 12,
     "days_with_messages": 12,
     "end": "2026-03-12",
-    "ended": false,
+    "ended": true,
     "messages": 12,
     "start": "2026-03-01"
    },
@@ -8569,7 +8569,7 @@
     "days_subscribed": 284,
     "days_with_messages": 57,
     "end": "2026-10-11",
-    "ended": false,
+    "ended": true,
     "messages": 59,
     "start": "2026-01-01"
    },
@@ -8965,7 +8965,7 @@
        "2026-10-11": 1
       },
       "month_from": 1,
-      "month_to": 12,
+      "month_to": 10,
       "off": [],
       "pins": [
        {
