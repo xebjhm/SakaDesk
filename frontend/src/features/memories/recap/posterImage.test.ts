@@ -204,16 +204,20 @@ describe('buildFontEmbedCSS', () => {
         document.body.appendChild(outside);
         const node = stage('', [{ href: 'https://fonts.example/css' }]);
         outside.appendChild(node);
+        // The cutting block's stack draws the ellipsis, not the stack of the text inside it.
         const box = document.createElement('p');
         if (cut) box.style.setProperty(cut[0], cut[1]);
+        box.style.fontFamily = '"Latin"';
         const text = document.createElement('span');
-        text.style.fontFamily = '"Latin"';
+        text.lang = 'ja';
+        text.style.fontFamily = '"JP", "Latin"';
         text.textContent = 'A';
         box.appendChild(text);
         node.appendChild(box);
         const sheet = [
             "@font-face { font-family: 'Latin'; src: url(https://fonts.example/latin.woff2); unicode-range: U+0041; }",
             "@font-face { font-family: 'Latin'; src: url(https://fonts.example/punct.woff2); unicode-range: U+2026; }",
+            "@font-face { font-family: 'JP'; src: url(https://fonts.example/jp-punct.woff2); unicode-range: U+2026; }",
         ].join('\n');
         const fetched: string[] = [];
         const fetchImpl = vi.fn(async (url: string) => {
@@ -221,7 +225,7 @@ describe('buildFontEmbedCSS', () => {
             return new Response(url.endsWith('/css') ? sheet : 'x');
         });
         await buildFontEmbedCSS(node, { fetchImpl: fetchImpl as unknown as typeof fetch });
-        expect(fetched.slice(1).map((u) => u.split('/').pop())).toEqual(wantsEllipsis ? ['latin.woff2', 'punct.woff2'] : ['latin.woff2']);
+        expect(fetched.slice(1).map((u) => u.split('/').pop()).sort()).toEqual(wantsEllipsis ? ['latin.woff2', 'punct.woff2'] : ['latin.woff2']);
     });
 
     it('rejects with a timeout when the stylesheet request stalls', async () => {
