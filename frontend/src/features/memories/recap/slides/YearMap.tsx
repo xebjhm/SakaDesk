@@ -203,23 +203,38 @@ export const YearMap: React.FC<SlideProps<YearMapData>> = ({ data, recap, nickna
                                         data-testid="map-pin"
                                         className="rounded-md border border-memories-paper bg-memories-paper px-4 py-3"
                                     >
-                                        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-stage-12 text-muted">
-                                            <span
-                                                data-testid="map-pin-number"
-                                                data-year-map-pin-number=""
-                                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-recap-ink font-bold text-inverse"
-                                            >
-                                                {pin.number}
-                                            </span>
-                                            <span data-testid="map-pin-date" className="whitespace-nowrap">{monthDay(pin.date, t)}</span>
-                                            {/* Each detail keeps its decorative joiner beside it, one nowrap unit; the line may wrap between units. */}
-                                            {details.map((detail, i) => (
-                                                <span key={i} className="inline-flex items-center gap-2 whitespace-nowrap">
-                                                    <span data-testid="map-pin-joiner" aria-hidden="true">{joiner.trim()}</span>
-                                                    <span data-testid="map-pin-detail" className="whitespace-nowrap">{detail}</span>
+                                        {/* The clip: every item leads with a 28 px slot (a detail's joiner sits in it), and the
+                                            row reaches one slot past this box's left edge, so the first item of every row loses
+                                            its slot and no row begins with a joiner at any width. Nothing here takes focus, so
+                                            the clip keeps no room for a focus mark. */}
+                                        <div data-testid="map-pin-line-clip" className="min-w-0 overflow-hidden">
+                                            <p className="-ml-7 flex flex-wrap items-center gap-y-0.5 font-sans text-stage-12 text-muted">
+                                                {/* Number and date: one unit, a number never ends a row without its date. */}
+                                                <span className="flex items-center gap-2 whitespace-nowrap pl-7">
+                                                    <span
+                                                        data-testid="map-pin-number"
+                                                        data-year-map-pin-number=""
+                                                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-recap-ink font-bold text-inverse"
+                                                    >
+                                                        {pin.number}
+                                                    </span>
+                                                    <span data-testid="map-pin-date" className="whitespace-nowrap">{monthDay(pin.date, t)}</span>
                                                 </span>
-                                            ))}
-                                        </p>
+                                                {/* Each detail with its decorative joiner in its leading slot, one nowrap unit; the line may wrap between units. */}
+                                                {details.map((detail, i) => (
+                                                    <span key={i} data-testid="map-pin-unit" className="relative flex items-center whitespace-nowrap pl-7">
+                                                        <span
+                                                            data-testid="map-pin-joiner"
+                                                            aria-hidden="true"
+                                                            className="absolute inset-y-0 left-0 flex w-7 items-center justify-center"
+                                                        >
+                                                            {joiner.trim()}
+                                                        </span>
+                                                        <span data-testid="map-pin-detail" className="whitespace-nowrap">{detail}</span>
+                                                    </span>
+                                                ))}
+                                            </p>
+                                        </div>
                                         {/* One block per label, no joiner: a line breaks between labels, never inside a word of one. */}
                                         <div className="mt-1.5">
                                             {pin.labels.map((label, i) => (
