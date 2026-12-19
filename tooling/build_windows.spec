@@ -113,6 +113,10 @@ for pkg in packages_to_collect:
 # Analysis' excludes also hold PyInstaller itself: the packager never belongs in the app,
 # whichever library's hook asks for it.
 # The hidden imports reach Analysis sorted, so every build analyses them in the same order.
+# numpy's folders the app never loads, as path parts below `numpy`.
+_UNUSED_NUMPY_DIRS = (('f2py',), ('_pyinstaller',))
+
+
 def _dest_parts(dest):
     return PurePosixPath(str(dest).replace('\\', '/')).parts
 
@@ -122,12 +126,12 @@ def _is_unused_data(dest):
     parts = _dest_parts(dest)
     if parts[:2] == ('cv2', 'data'):
         return True
-    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in (('f2py',), ('_pyinstaller',)))
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in _UNUSED_NUMPY_DIRS)
 
 
 def _is_unused_module(name):
     parts = tuple(name.split('.'))
-    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in (('f2py',), ('_pyinstaller',)))
+    return parts[:1] == ('numpy',) and ('tests' in parts[1:] or parts[1:2] in _UNUSED_NUMPY_DIRS)
 
 
 unused_modules = sorted(
