@@ -1138,11 +1138,11 @@
       "cassetteLength": "{{length}}",
       "cassettes": "每年的磁带",
       "empty": "这里还没有可以播放的声音。",
-      "lengthHours": "{{hours}} 小时 {{minutes}} 分",
+      "lengthHours": "{{hours}} 小时 {{minutes}} 分钟",
       "lengthHoursOnly": "{{hours}} 小时",
       "lengthMinutes": "{{count}} 分钟",
       "lengthUnder": "不到 1 分钟",
-      "totalHours": "语音共 {{hours}} 小时 {{minutes}} 分",
+      "totalHours": "语音共 {{hours}} 小时 {{minutes}} 分钟",
       "totalHoursOnly": "语音共 {{hours}} 小时",
       "totalMinutes": "语音共 {{count}} 分钟",
       "totalUnder": "语音共不到 1 分钟"

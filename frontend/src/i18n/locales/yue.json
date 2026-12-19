@@ -1112,7 +1112,7 @@
       "offAir": "OFF AIR",
       "programsLabel": "節目",
       "programs": {
-        "oyasumi": "晚安放送",
+        "oyasumi": "早唞放送",
         "oyasumiSub": "夜晚9點到天光嘅聲",
         "ohayo": "早晨放送",
         "ohayoSub": "朝早5點到10點嘅聲",
@@ -1122,8 +1122,8 @@
         "chronoSub": "揀好嗰年，由頭開始",
         "favorites": "★ 收藏咗嘅聲",
         "favoritesSub": "你加咗★嘅語音",
-        "oyasumiClips": "精選・淨係晚安",
-        "oyasumiClipsSub": "淨係「晚安」嗰幾段"
+        "oyasumiClips": "精選・淨係早唞",
+        "oyasumiClipsSub": "淨係「早唞」嗰幾段"
       },
       "trackCount": "{{count, number}} 段",
       "play": "播放",
@@ -1138,11 +1138,11 @@
       "cassetteLength": "{{length}}",
       "cassettes": "每年嘅錄音帶",
       "empty": "呢度暫時未有可以播嘅聲。",
-      "lengthHours": "{{hours}} 個鐘 {{minutes}} 分",
+      "lengthHours": "{{hours}} 個鐘 {{minutes}} 分鐘",
       "lengthHoursOnly": "{{hours}} 個鐘",
       "lengthMinutes": "{{count}} 分鐘",
       "lengthUnder": "唔夠 1 分鐘",
-      "totalHours": "語音共 {{hours}} 個鐘 {{minutes}} 分",
+      "totalHours": "語音共 {{hours}} 個鐘 {{minutes}} 分鐘",
       "totalHoursOnly": "語音共 {{hours}} 個鐘",
       "totalMinutes": "語音共 {{count}} 分鐘",
       "totalUnder": "語音共唔夠 1 分鐘"

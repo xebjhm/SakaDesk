@@ -1138,11 +1138,11 @@
       "cassetteLength": "{{length}}",
       "cassettes": "每年的錄音帶",
       "empty": "這裡還沒有可以播放的聲音。",
-      "lengthHours": "{{hours}} 小時 {{minutes}} 分",
+      "lengthHours": "{{hours}} 小時 {{minutes}} 分鐘",
       "lengthHoursOnly": "{{hours}} 小時",
       "lengthMinutes": "{{count}} 分鐘",
       "lengthUnder": "不到 1 分鐘",
-      "totalHours": "語音共 {{hours}} 小時 {{minutes}} 分",
+      "totalHours": "語音共 {{hours}} 小時 {{minutes}} 分鐘",
       "totalHoursOnly": "語音共 {{hours}} 小時",
       "totalMinutes": "語音共 {{count}} 分鐘",
       "totalUnder": "語音共不到 1 分鐘"
