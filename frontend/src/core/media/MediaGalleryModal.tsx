@@ -292,7 +292,7 @@ export const MediaGalleryModal: React.FC<MediaGalleryModalProps> = ({
     }, [activeTab, mediaItems]);
 
     const getMediaUrl = useCallback((mediaFile: string) => {
-        // media_file is relative to service dir (e.g., "messages/62 石森 璃花/.../picture/123.jpg")
+        // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
         // API expects full path from output dir with service prefix
         const encodedPath = mediaFile.split('/').map(encodeURIComponent).join('/');
         return serviceId
