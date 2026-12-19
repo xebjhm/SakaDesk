@@ -257,9 +257,16 @@ def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInput
 
 
 def decided_period(
-    period: Period | None, today: date, standing: Standing, member_id: str | None
+    period: Period | None,
+    today: date,
+    standing: Standing,
+    member_id: str | None,
+    *,
+    starts: Iterable[date],
 ) -> Period | None:
     """``period`` with ``ended`` replaced by ``reach.period_ended``.
+
+    ``starts`` are her known subscription starts (``StreakInputs.known_starts``).
 
     One ``recap_period_ended_by_state`` debug line (member id, year, the
     silence rule's and the decided value, the reason code) when the decision
@@ -267,7 +274,7 @@ def decided_period(
     """
     if period is None:
         return None
-    decided, reason = period_ended(period, today, standing)
+    decided, reason = period_ended(period, today, standing, starts=starts)
     if decided == period.ended:
         return period
     logger.debug(
@@ -308,7 +315,7 @@ def member_period(
     )
     if standing is None:
         return period
-    return decided_period(period, today, standing, member_id)
+    return decided_period(period, today, standing, member_id, starts=si.known_starts)
 
 
 def room_loader(service_data_dir: Path) -> TextLoader:

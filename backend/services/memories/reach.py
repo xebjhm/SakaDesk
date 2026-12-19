@@ -19,7 +19,8 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   ``recap_inputs.decided_period`` replaces it with this decision. For the
   year that contains today it is "not running" (running: subscribed now per
   the server and not graduated). For a past year a running subscription
-  keeps the period open while she has no own message after its end;
+  keeps the period open while she has no own message after its end and no
+  subscription start after its end is known (that would prove a break);
   otherwise the silence rule stands.
 - :class:`Reach` / :func:`unreached` -- the personal year poster's stricter
   per-day check (:mod:`recap_personal`), on top of the earned cards: the day
@@ -139,16 +140,20 @@ class Standing:
     last_own: date | None
 
 
-def period_ended(period: Period, today: date, standing: Standing) -> tuple[bool, str]:
+def period_ended(
+    period: Period, today: date, standing: Standing, *, starts: Iterable[date]
+) -> tuple[bool, str]:
     """The shared "ended" of her period of a year, and why.
 
     ``period.ended`` is the silence rule. For the year that contains
     ``today`` (JST) the period has ended exactly when the fan no longer
     receives her messages: ``running``, else ``graduated`` or
     ``server_ended``. For a past year a running subscription keeps it open
-    while her last own message is on or before ``period.end``
-    (``quiet_still_running``); otherwise the silence rule stands
-    (``silence``).
+    while her last own message is on or before ``period.end`` and no known
+    subscription start of hers (``starts``: the streak starts and the
+    archived earliest start, ``recap_inputs.streak_inputs``) lies after
+    ``period.end`` -- such a start proves a break (``quiet_still_running``);
+    otherwise the silence rule stands (``silence``).
     """
     running = standing.ended is None
     if period.start.year == today.year:
@@ -158,7 +163,8 @@ def period_ended(period: Period, today: date, standing: Standing) -> tuple[bool,
             return True, GRADUATED
         return True, SERVER_ENDED
     last = standing.last_own
-    if running and (last is None or last <= period.end):
+    quiet_since = last is None or last <= period.end
+    if running and quiet_since and all(d <= period.end for d in starts):
         return False, QUIET_STILL_RUNNING
     return period.ended, SILENCE
 
