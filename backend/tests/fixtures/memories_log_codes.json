@@ -301,6 +301,11 @@
   "recap_play.reason": [
     "media",
     "scroll",
+    "auto",
+    "key",
+    "click",
+    "start",
+    "error",
     "playing",
     "media_error",
     "play_rejected",

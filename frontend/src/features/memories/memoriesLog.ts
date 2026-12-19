@@ -316,6 +316,15 @@ export const RECAP_HOLD_REASONS = ['media', 'scroll'] as const;
 export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
 
 /**
+ * Why the player stepped (`step` `reason`): `auto` the slide's time ran out, `key` an arrow key,
+ * `click` a step zone, `media` a held slide's media ended (also a hold reason), `start` a gate's
+ * own ▶, `error` the slide before threw and was skipped. Listed in the log-codes fixture under
+ * `recap_play.reason`.
+ */
+export const RECAP_STEP_REASONS = ['auto', 'key', 'click', 'media', 'start', 'error'] as const;
+export type RecapStepReason = (typeof RECAP_STEP_REASONS)[number];
+
+/**
  * The cover clip's breadcrumb (`cover_video` `reason`): `playing` its first frame played,
  * `media_error` it failed to load or decode (an unsupported source included), `play_rejected`
  * `play()` was refused for another reason (not an abort, not unsupported), `bad_window` its
@@ -345,7 +354,7 @@ void LAYOUT_FALLBACKS_COMPLETE;
 
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
- * `reason` the trigger (`auto`, `key`, `click`, `media`, `start`: a gate's own ▶) or why a slide was
+ * `reason` the trigger ({@link RECAP_STEP_REASONS}) or why a slide was
  * skipped (`not_built`; `declined`: the voice call was declined unanswered) or the voice call failed
  * (`media_error`, `play_rejected`) or how it ended (on `voice_end`: `declined`, `preempted` by another
  * Memories voice starting, `left` when the slide was left mid-call; none when the audio ended),
