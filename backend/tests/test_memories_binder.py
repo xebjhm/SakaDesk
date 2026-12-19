@@ -757,6 +757,22 @@ async def test_binder_payload_is_the_cached_text_free_binder(svc):
 
 
 @pytest.mark.asyncio
+async def test_binder_payload_refuses_a_hash_without_its_lapsed_set(svc):
+    """A hash keys the cache by one read of the lapsed set; building from a
+    second read could disagree with it, so the pair is required together."""
+    s = (await mi.list_members(svc))[0]
+    lapsed = await binder.read_lapsed(svc)
+    data_hash = await binder.binder_hash(svc, s, now=NOW, lapsed=lapsed)
+    with pytest.raises(ValueError, match="data_hash needs the lapsed set"):
+        await binder.binder_payload(SERVICE, svc, s, now=NOW, data_hash=data_hash)
+    # Given together (as the memoir list and the month view pass them), it builds.
+    payload = await binder.binder_payload(
+        SERVICE, svc, s, now=NOW, data_hash=data_hash, lapsed=lapsed
+    )
+    assert not vc.contains_text(payload)
+
+
+@pytest.mark.asyncio
 async def test_postcard_photo_of_a_special_day_carries_its_caption(tmp_path):
     """A3: each stacked year and 加入紀念日 carry that day's best photo (CJK caption)."""
     mi.set_db_path(tmp_path / "idx.db")
