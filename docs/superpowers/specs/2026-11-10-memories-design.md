@@ -110,7 +110,7 @@ A photo is promo when its paired text (±3 min) is promo. Promo items still coun
 
 ## 5. Member memoir
 
-Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Right: a header with her current avatar, name and chips — **訂閱 N 天**, **她叫了你 N 次** (click → §5.2), **語音 Xh Ym** — and two tabs: **卡冊** and **時光軸**.
+Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Right: a header with her current avatar, name and chips — **訂閱 N 天** (counted up to the same last day as the 記念日 cards), **她叫了你 N 次** (click → §5.2), **語音 Xh Ym** — and two tabs: **卡冊** and **時光軸**.
 
 ### 5.1 Common header
 Subscription days use the archived earliest start (§3.1). Chips hide when their data is missing.
@@ -126,7 +126,7 @@ Shelves of cards. Earned cards face up (photo or her words, Japanese original, w
 | Shelf | Cards (rule) |
 |---|---|
 | 初めて | first message; first photo; first video; first voice; **first nickname** (foil); |
-| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day) |
+| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day). Earned when the date is not after the last day the fan was still receiving her messages: today while the server reports the subscription running and she has not graduated, else her last own message (a break in between is not subtracted, a quiet stretch never locks a card); the day count of an unearned card stops on that day |
 | 数字 | 100 / 1,000 / 5,000 / 10,000 (foil) messages; 100 / 1,000 photos; 1 h total voice; 100 nicknames |
 | 特別な日 (yearly stacks) | 元旦 (her message on 1/1 JST, the first one before 00:30 preferred; a year with no 1/1 message has no entry); バレンタイン; クリスマス; **her birthday** (foil); 加入紀念日 (the fan's first day = the date of the room's subscription welcome, else the stored subscription start; single card: her own words that day, or the label alone); your subscription anniversary day |
 | 記録 (updates over time) | longest message; busiest day; most-nickname day; longest voice; **earliest おはよう vs latest おやすみ** (pair card) (the daily streak cards were removed by the user) |

@@ -22,6 +22,7 @@ from backend.services.memories import people, recap
 from backend.services.memories import recap_personal as rp
 from backend.services.memories.cards import Card, CardYear, MessageKey
 from backend.services.memories.recap_period import Streak, build_period
+from backend.tests.memories_facts import daily, tag_facts
 from backend.tests.test_memories_recap import (
     FINAL,
     PARTIAL,
@@ -227,6 +228,81 @@ def test_a_member_without_a_reach_has_no_anniversary():
     inp = inputs(cards={"58": [card("anniv.y2", "2026-07-24")]}, reaches={})
     assert rp.collect_events(inp) == []
     assert rp.unreached_anniversaries(inp) == {"anniv_no_period": 1}
+
+
+# --- the year that contains today: the server's state decides "ended" ----------------
+
+
+def test_this_year_subscribed_now_keeps_an_anniversary_in_a_long_silence():
+    today = date(2026, 7, 30)
+    # her last message is 2026-03-31: by silence alone the period has ended
+    silent = reach(every("2026-01-01", "2026-03-31"), today=today)
+    assert silent.period is not None and silent.period.ended
+    inp = anniv_on("2026-07-24", silent)
+    assert rp.collect_events(inp) == []  # a past year's rule: dropped
+    running = anniv_on("2026-07-24", dataclasses.replace(silent, running=True))
+    assert [e.day for e in rp.collect_events(running)] == [date(2026, 7, 24)] * 2
+    assert rp.unreached_anniversaries(running) == {}
+
+
+def test_this_year_ended_per_the_server_drops_the_days_after_her_last_message():
+    today = date(2026, 7, 30)
+    # she wrote until 2026-07-25: five days ago, the period has not ended by silence
+    recent = reach(every("2026-01-01", "2026-07-25", step=1), today=today)
+    assert recent.period is not None and not recent.period.ended
+    assert [e.kind for e in rp.collect_events(anniv_on("2026-07-27", recent))] == [
+        "anniv",
+        "anniv",
+    ]
+    ended = anniv_on("2026-07-27", dataclasses.replace(recent, running=False))
+    assert rp.collect_events(ended) == []
+    assert rp.unreached_anniversaries(ended) == {"anniv_unsubscribed": 2}
+
+
+def test_the_running_state_is_set_for_the_year_of_today_only():
+    s = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    subs = rp.ri.Subscriptions({}, {})
+    now = datetime(2026, 7, 30, 3, 0, tzinfo=timezone.utc)
+    assert rp._reach(subs, s, [], 2026, now, True).running is True
+    assert rp._reach(subs, s, [], 2026, now, False).running is False
+    assert rp._reach(subs, s, [], 2025, now, True).running is None  # past: period
+    graduated = dataclasses.replace(s, graduated=True)
+    assert rp._reach(subs, graduated, [], 2026, now, True).running is False
+
+
+def test_every_poster_anniversary_is_an_earned_card_of_the_binder():
+    """One fixture through both views: the poster keeps a subset of the binder."""
+    start = date(2025, 1, 1)  # 2026 holds y1 (01-01) and d500 (05-15)
+    left, back, today = date(2026, 4, 30), date(2026, 7, 1), date(2026, 7, 30)
+    facts = daily(start, (left - start).days + 1) + daily(back, 29, 5000)
+    streaks = [Streak(start, start, left), Streak(back, back, date(2026, 7, 29))]
+    cards = cards_mod.evaluate(
+        cards_mod.CardInputs(
+            facts=tag_facts(facts, "room"),
+            today=today,
+            subscription_start=start,
+            birthday=None,
+            graduated=False,
+            letters=(),
+            avatar_changes=(),
+        )
+    )
+    earned = {c.date: c.key for c in cards if c.shelf == "anniversary" and c.earned}
+    # a running subscription: the binder earns both, the gap does not count
+    assert earned[date(2026, 1, 1)] == "anniv.y1"
+    assert earned[date(2026, 5, 15)] == "anniv.d500"
+    days = sorted({f.jst_date for f in facts if f.jst_date.year == 2026})
+    r = reach(days, today=today, start=start, streaks=streaks)
+    inp = inputs(
+        cards={"58": cards}, reaches={"58": dataclasses.replace(r, running=True)}
+    )
+    poster = [e for e in rp.collect_events(inp) if e.kind == "anniv"]
+    assert all(earned.get(e.day) is not None for e in poster)  # a subset
+    # the recorded not-subscribed May leaves d500 off the poster only
+    assert [(e.key, e.n, e.day) for e in poster] == [
+        ("anniv.years", 1, date(2026, 1, 1))
+    ]
+    assert rp.unreached_anniversaries(inp) == {"anniv_unsubscribed": 1}
 
 
 @pytest.mark.parametrize(
@@ -974,6 +1050,17 @@ async def test_a_new_letter_misses_the_cache(two):
         payload = await personal(two, FINAL)
     assert [e["outcome"] for e in logs if e["event"] == "recap.personal"] == ["miss"]
     assert payload["footer"]["letters"] == 2
+
+
+@pytest.mark.asyncio
+async def test_an_ended_subscription_misses_the_cache(two):
+    await personal(two, FINAL)
+    (two / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {"34": {"is_active": False}}}), encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        await personal(two, FINAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.personal"] == ["miss"]
 
 
 @pytest.mark.asyncio

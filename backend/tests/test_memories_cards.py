@@ -8,61 +8,17 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from backend.services.memories import cards as c
+from backend.services.memories import reach as rc
 from backend.services.memories.facts import Fact
-from backend.services.memories.lexicon import GREETING_BITS
-from backend.services.memories.selection import JST
+from backend.tests.memories_facts import daily, fact, tag_facts
 
 R = "messages/34 空野 ひかり/58 空野 ひかり"
 R2 = "messages/94 空野 ひかり/58 空野 ひかり"
 TODAY = date(2026, 11, 10)
 
 
-def fact(
-    i: int,
-    when: str,
-    type_: str = "text",
-    *,
-    promo: bool = False,
-    nick: bool = False,
-    greet: tuple[str, ...] = (),
-    chars: int = 10,
-    importance: int | None = -1,
-    duration: float | None = None,
-) -> Fact:
-    """A fact at JST ``when`` (``YYYY-MM-DD HH:MM[:SS]``).
-
-    ``importance`` -1 means the default: 10 for non-promo text, else ``None``.
-    """
-    fmt = "%Y-%m-%d %H:%M:%S" if when.count(":") == 2 else "%Y-%m-%d %H:%M"
-    local = datetime.strptime(when, fmt).replace(tzinfo=JST)
-    if importance == -1:
-        importance = 10 if type_ == "text" and not promo else None
-    mask = 0
-    for g in greet:
-        mask |= GREETING_BITS[g]
-    return Fact(
-        id=i,
-        ts=local.astimezone(timezone.utc),
-        jst_date=local.date(),
-        hour=local.hour,
-        minute=local.minute,
-        type=type_,
-        is_promo=promo,
-        has_nickname=nick,
-        greeting_mask=mask,
-        chars=chars,
-        importance=importance,
-        photo_score=None,
-        burst_id=None,
-        caption_id=None,
-        favorited=False,
-        media_file=None,
-        duration_s=duration,
-    )
-
-
 def tag(facts, room=R):
-    return [(room, f) for f in sorted(facts, key=lambda f: (f.ts, f.id))]
+    return tag_facts(facts, room)
 
 
 def inputs(facts=(), **kw):
@@ -85,14 +41,6 @@ def by_key(cards):
 
 def key(i, room=R):
     return c.MessageKey(room, i)
-
-
-def daily(start: date, n: int, first_id: int = 1, hour: int = 12):
-    """One text a day for ``n`` days from ``start``."""
-    return [
-        fact(first_id + k, f"{start + timedelta(days=k)} {hour:02d}:00")
-        for k in range(n)
-    ]
 
 
 # --- date arithmetic ------------------------------------------------------------------
@@ -278,6 +226,99 @@ def test_unearned_cards_never_carry_a_zero_progress():
     empty = c.evaluate(inputs())
     assert all(card.progress is None for card in empty)
     assert all(card.progress is None or card.progress[0] > 0 for card in k.values())
+
+
+# --- anniversaries count up to the last day she reached the fan ---------------------
+
+
+def ended(reason: str, last: date | None) -> rc.Ended:
+    return rc.Ended(reason, last)
+
+
+def anniv_of(cards):
+    return by_key([card for card in cards if card.shelf == "anniversary"])
+
+
+def test_a_running_subscription_ignores_her_silences():
+    start = date(2025, 11, 1)
+    # one message long ago: 40 days quiet today and a silent year around y1
+    fs = [fact(1, "2025-11-02 12:00")]
+    k = anniv_of(c.evaluate(inputs(fs, subscription_start=start)))
+    assert k["anniv.d100"].earned and k["anniv.y1"].earned
+    assert k["anniv.y1"].message == key(1) and k["anniv.y1"].fallback == "nearest"
+    assert k["anniv.d500"].progress == ((TODAY - start).days + 1, 500)
+    assert all(card.unreached is None for card in k.values())
+
+
+def test_an_ended_subscription_stops_at_her_last_message():
+    start = date(2025, 11, 1)
+    last = date(2026, 3, 31)
+    fs = daily(start, (last - start).days + 1)
+    gone = ended(rc.UNSUBSCRIBED, last)
+    k = anniv_of(c.evaluate(inputs(fs, subscription_start=start, ended=gone)))
+    assert k["anniv.d100"].earned  # 2026-02-08, before her last message
+    y1 = k["anniv.y1"]
+    assert not y1.earned and y1.date is None and y1.message is None
+    assert y1.unreached == ("anniv_unsubscribed", date(2026, 11, 1))
+    stopped = (last - start).days + 1
+    assert y1.progress == (stopped, 366)
+    assert k["anniv.d500"].progress == (stopped, 500)
+    assert k["anniv.d500"].unreached is None  # not passed yet: no reason
+    # her messages reach past y1: ended, but y1 was reached
+    late = ended(rc.UNSUBSCRIBED, date(2026, 11, 5))
+    k = anniv_of(c.evaluate(inputs(fs, subscription_start=start, ended=late)))
+    assert k["anniv.y1"].earned and k["anniv.y1"].unreached is None
+
+
+def test_a_graduated_member_stops_at_her_last_message():
+    start = date(2025, 10, 25)
+    last = date(2026, 10, 20)  # y1 is 2026-10-25
+    grad = ended(rc.AFTER_GRADUATION, last)
+    k = anniv_of(
+        c.evaluate(inputs([], subscription_start=start, graduated=True, ended=grad))
+    )
+    assert k["anniv.d100"].earned
+    assert not k["anniv.y1"].earned
+    assert k["anniv.y1"].unreached == ("anniv_after_graduation", date(2026, 10, 25))
+    assert k["anniv.y1"].progress == ((last - start).days + 1, 366)
+
+
+def test_without_her_messages_an_ended_subscription_earns_and_counts_nothing():
+    start = date(2025, 11, 1)
+    cards = c.evaluate(
+        inputs([], subscription_start=start, ended=ended(rc.UNSUBSCRIBED, None))
+    )
+    k = anniv_of(cards)
+    assert list(k)[-1] == "anniv.y5"  # the fixed slots only
+    assert not any(card.earned for card in k.values())
+    assert all(card.progress is None for card in k.values())
+    assert c.unreached_counts(cards) == {"anniv_unsubscribed": 2}  # d100, y1
+
+
+def test_a_running_subscription_counts_its_first_day():
+    k = anniv_of(c.evaluate(inputs([], subscription_start=TODAY)))
+    assert k["anniv.d100"].progress == (1, 100)
+
+
+def test_open_ended_years_stop_at_the_last_reached_day():
+    start = date(2018, 11, 1)
+    gone = ended(rc.UNSUBSCRIBED, date(2023, 12, 31))
+    cards = c.evaluate(inputs([], subscription_start=start, ended=gone))
+    keys = [card.key for card in cards if card.shelf == "anniversary"]
+    assert keys[-2:] == ["anniv.y5", "anniv.y6"]  # y5 = 2023-11-01 reached
+    assert anniv_of(cards)["anniv.y5"].earned
+    assert anniv_of(cards)["anniv.y6"].unreached == (
+        "anniv_unsubscribed",
+        date(2024, 11, 1),
+    )
+
+
+def test_unreached_counts_one_per_passed_slot():
+    start = date(2019, 11, 1)
+    gone = ended(rc.AFTER_GRADUATION, date(2020, 1, 1))
+    cards = c.evaluate(inputs([], subscription_start=start, ended=gone))
+    # every fixed slot (d100 is 2020-02-08) passed after her last day, once each
+    assert c.unreached_counts(cards) == {"anniv_after_graduation": 8}
 
 
 # --- numbers -----------------------------------------------------------------------------------

@@ -67,8 +67,9 @@ by the memory index).
 
 :func:`today_moment` is the ``today`` rule alone (no fallback), for the
 daily On This Day notification; :func:`lapsed_groups` /
-:func:`still_subscribed` are the subscription-ended check, shared with the
-anniversary notification.
+:func:`still_subscribed` are the subscription-ended check
+(:mod:`subscription_state`), shared with the anniversary notification, the
+binder's anniversary cards, the memoir header and the personal poster.
 
 ``same_time`` -- 同じ時刻 (spec 14.3), ``same_time.same_time`` for now:
 her message at this JST time of day on an earlier date, or ``None``.
@@ -109,7 +110,6 @@ reads False.
 from __future__ import annotations
 
 import asyncio
-import json
 import sqlite3
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
@@ -118,6 +118,7 @@ from pathlib import Path
 import structlog
 
 from backend.services.memories import binder, capsule, people, same_time, user_store
+from backend.services.memories import subscription_state
 from backend.services.memories import index as mi
 from backend.services.memories.cards import anniversary_date, on_year, parse_birthday
 from backend.services.memories.gacha import MAX_PULLS
@@ -138,7 +139,6 @@ VIEW_OTD = "hub_otd"
 VIEW_COUNTDOWN = "hub_countdown"
 # Bump on any rule or payload change of the cached part (the hash has it).
 VERSION = 3
-SYNC_METADATA = "sync_metadata.json"
 WEEK_DAYS = 3
 # A leap and a non-leap reference year: the week's month-days of both.
 _REF_YEARS = (2023, 2024)
@@ -188,40 +188,13 @@ def _next_anniversary(start: date | None, today: date) -> tuple[date, int] | Non
     return anniversary_date(start, k), k
 
 
+# re-exported: ``notify_content`` and the tests name ``hub.still_subscribed``
+still_subscribed = subscription_state.still_subscribed
+
+
 def lapsed_groups(sdir: Path) -> frozenset[str]:
-    """Open groups whose subscription the server reports as no longer active. Blocking.
-
-    ``sync_metadata.json`` ``server_groups[gid].is_active`` is written by every
-    sync from the group's subscription state (``active`` / ``cancelled`` =
-    still readable); the chat uses the same flag to mark rooms the fan can no
-    longer read. A group without an entry counts as active, like the chat. A
-    missing file gives nothing; an unreadable one is logged and gives nothing.
-    """
-    try:
-        meta = json.loads((sdir / SYNC_METADATA).read_text(encoding="utf-8"))
-        groups = meta.get("server_groups") or {}
-        return frozenset(
-            str(gid)
-            for gid, entry in groups.items()
-            if isinstance(entry, dict)
-            and entry.get("state") != "closed"
-            and entry.get("is_active") is False
-        )
-    except FileNotFoundError:
-        return frozenset()
-    except (OSError, ValueError, AttributeError, TypeError) as e:
-        logger.warning(
-            "memories_skip",
-            view=VIEW_COUNTDOWN,
-            reason="sync_metadata_unreadable",
-            error_type=type(e).__name__,
-        )
-        return frozenset()
-
-
-def still_subscribed(summary: mi.MemberSummary, lapsed: frozenset[str]) -> bool:
-    """False when every one of her rooms' groups has a lapsed subscription."""
-    return not summary.group_ids or any(g not in lapsed for g in summary.group_ids)
+    """:func:`subscription_state.lapsed_groups`, logged under the countdown's view."""
+    return subscription_state.lapsed_groups(sdir, view=VIEW_COUNTDOWN)
 
 
 def _countdown(
