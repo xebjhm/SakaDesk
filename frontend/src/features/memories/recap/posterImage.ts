@@ -524,6 +524,15 @@ export const FONT_SIZE_ATTR = 'data-image-font-size';
  * the poster breaks can fit whole in the image, and a balanced or phrase-broken line can break at
  * another place. With the exact size back, the clone lays its text out as the poster does (the
  * other inlined values, the inherited `-webkit-locale` among them, are copied as computed).
+ *
+ * The marks sit on React-owned nodes (the export copy) for the whole asynchronous draw. That is
+ * safe because the copy does not change while it is drawn: both poster pages hold every control
+ * that changes it while Save runs (`saving` → `disabledReason`), and the year poster's Save is
+ * itself held while anything the copy draws is still on its way (a soft bitmap, a picked photo,
+ * her phrase's count). A re-render that keeps the nodes keeps the marks too (React writes only
+ * the attributes it renders). Only a node React replaced mid-draw would lose its mark and be
+ * drawn at the floored size. The one way left: a choice write still in flight when Save is
+ * pressed, whose refetched payload, adopted during the draw, carries other content than shown.
  */
 export async function withExactFontSizes<T>(node: HTMLElement, draw: (css: string) => Promise<T>): Promise<T> {
     const marked: { el: Element; before: string | null }[] = [];
