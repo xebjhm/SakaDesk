@@ -1083,6 +1083,26 @@ describe('RecapPlayer: robustness', () => {
         });
     });
 
+    it('two broken slides at the start, stepped into with ←: bounces off the start once and settles on the first good slide', () => {
+        quiet(() => {
+            render(player({ recap: recapOf(['first_words', 'her_day', 'year_map', 'months']), registry: brokenAll('first_words', 'her_day') }));
+            // On the way in both are skipped forward.
+            expect(current()).toBe('year_map');
+            expect(errorSteps()).toEqual(['her_day', 'year_map']);
+            // ← walks back over both, meets the start, turns forward once and stops on the first good slide.
+            left();
+            expect(current()).toBe('year_map');
+            expect(errorSteps()).toEqual(['her_day', 'year_map', 'first_words', 'her_day', 'year_map']);
+            // Every step stayed in range, and a second ← does the same bounded walk.
+            const indexes = playLogs().map(([, f]) => (f as { index?: number }).index).filter((i): i is number => i !== undefined);
+            indexes.forEach((i) => expect(i).toBeGreaterThanOrEqual(0));
+            indexes.forEach((i) => expect(i).toBeLessThan(4));
+            left();
+            expect(current()).toBe('year_map');
+            expect(errorSteps()).toHaveLength(8);
+        });
+    });
+
     it('announces from one live region that outlives the slides', () => {
         render(player({ recap: noGate() }));
         const live = screen.getByTestId('recap-live');
