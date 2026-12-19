@@ -217,7 +217,7 @@ A **cork board**: text favourites as notes, photo favourites as pinned prints, v
 
 ## 11. Voice radio
 
-- **A — 深夜ラジオ station:** ON AIR lamp, a station title ("美玖の深夜放送局"), program cards, now-playing with her avatar at the time and a waveform, lyrics-style transcript when available, controls, and a **sleep timer** that fades out and stops.
+- **A — 深夜ラジオ station:** ON AIR lamp, a station title ("ひかりの深夜放送局"), program cards, now-playing with her avatar at the time and a waveform, lyrics-style transcript when available, controls, and a **sleep timer** that fades out and stops.
 - Programs (verified, §3.4): **おやすみ放送 (21–24h)**, **おはよう放送 (5–10h)**, **おつかれチャージ (other hours)**, **あの頃から順番に** (chronological; the year is chosen via B), **★ favourited voices**, and **精選・おやすみだけ** (keyword clips from transcripts, crossfaded — only when transcripts exist).
 - **B — cassettes:** one tape per year (label colour from that year's photos) to pick the year for the chronological program.
 - Left list: 全員 + members with voice counts / total length.
@@ -244,8 +244,8 @@ A new "回憶" notification category in Settings with a toggle per kind; same de
 
 | Kind | When | Content / click |
 |---|---|---|
-| Daily On This Day | **12:00** (configurable; avoids the 20–23h message peak); skipped when no past messages that date; one per day (oshi first) | "3 年前的今天，美玖說了……" + best photo → On This Day |
-| Birthday | 00:00 on the day; reminders 7 days and 1 day before | "今天是美玖的生日" / "再 7 天" → member memoir |
+| Daily On This Day | **12:00** (configurable; avoids the 20–23h message peak); skipped when no past messages that date; one per day (oshi first) | "3 年前的今天，ひかり說了……" + best photo → On This Day |
+| Birthday | 00:00 on the day; reminders 7 days and 1 day before | "今天是ひかり的生日" / "再 7 天" → member memoir |
 | Subscription anniversary / milestones | on the day (1年, 2年…; 100日, 500日, 1000日) | → the binder card |
 | Year recap | 12/1 opens; 12/25 Christmas stub; first launch after 1/1 completes | → year recap |
 | Card unlock | **off by default**; when on, foil cards only | → the card |

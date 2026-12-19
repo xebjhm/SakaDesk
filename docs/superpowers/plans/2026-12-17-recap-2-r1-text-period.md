@@ -442,7 +442,7 @@ from datetime import date
 
 from backend.services.memories import recap_text as rt
 
-ROOM = "34 金村 美玖/58 金村 美玖"
+ROOM = "34 空野 ひかり/58 空野 ひかり"
 
 
 def tm(i, day, text, *, hour=21, minute=0, fav=False, qa=False, type_="text"):

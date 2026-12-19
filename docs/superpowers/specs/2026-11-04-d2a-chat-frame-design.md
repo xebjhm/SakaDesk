@@ -105,7 +105,7 @@ jsdom cannot measure layout, so the scroll behaviour is tested with Playwright: 
 
 ### Verification
 
-Frontend unit tests, `tsc`, lint and the new e2e spec all pass. On Windows, a test build using the archive copy `C:\D\saka-verify` jumps from 2026 to a 2022 day in 高井 俐香's room, and that is checked by hand.
+Frontend unit tests, `tsc`, lint and the new e2e spec all pass. On Windows, a test build using the archive copy `C:\D\saka-verify` jumps from 2026 to a 2022 day in 風間 花音's room, and that is checked by hand.
 
 ## D2a — the redesign
 

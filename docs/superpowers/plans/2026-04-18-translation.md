@@ -487,7 +487,7 @@ def test_translate_rejects_unconfigured_provider():
             "type": "message",
             "message_id": 1,
             "service": "hinatazaka46",
-            "member_path": "日向坂46/messages/34 金村 美玖/58 金村 美玖",
+            "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
             "target_language": "en",
         },
     )

@@ -1207,7 +1207,7 @@ vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { saveReadState, mergeReadStates, readStateKey } from './readStateStore';
 import { clientLog } from '../../utils/clientLog';
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 describe('deferred read-state saves (spec B2 §2-3)', () => {
     beforeEach(() => {
