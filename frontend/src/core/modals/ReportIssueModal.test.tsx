@@ -47,7 +47,7 @@ describe('ReportIssueModal breadcrumbs', () => {
     afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
     async function createIssue() {
-        render(<ReportIssueModal isOpen onClose={vi.fn()} currentScreen="Home" crashError="TypeError: 石塚 secret" />);
+        render(<ReportIssueModal isOpen onClose={vi.fn()} currentScreen="Home" crashError="TypeError: 森川 secret" />);
         const create = screen.getByRole('button', { name: /Create GitHub Issue/ });
         const firstCategory = screen.getAllByRole('button').find((b) => b !== create && b.textContent && b.textContent.length > 0 && !/Cancel/.test(b.textContent))!;
         await userEvent.click(firstCategory);

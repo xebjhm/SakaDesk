@@ -20,6 +20,12 @@ import {
 import { useLoadingStages } from './loading';
 import { motion } from './tokens/motion';
 import { PostcardPreview } from '../features/memories/memoir/PostcardPreview';
+import { PaperPreview } from '../features/memories/shared/PaperPreview';
+import { OpeningShot, PosterGalleryPage, PosterPageShot, PosterStyleGalleryPage, RecapEntryShot, SlideGallery, SlideGalleryPage } from '../features/memories/recap/SlideGallery';
+import { PersonalGallery } from '../features/memories/recap/personal/PersonalGallery';
+import { galleryEntryStage, galleryOpeningQuery, galleryPersonalQuery, galleryPosterPageCase, galleryPosterQuery, galleryPosterStyleQuery, galleryQuery } from '../features/memories/recap/gallery';
+import { SERVICES } from '../data/services';
+import { serviceGroupId } from '../config/serviceGroup';
 
 // Full class names so Tailwind's scanner generates them.
 const RADIUS_CLASS: Record<RadiusStep, string> = {
@@ -74,6 +80,126 @@ const Swatch: React.FC<{ name: string; value: string }> = ({ name, value }) => {
                 </span>
             </div>
         </Card>
+    );
+};
+
+// The recap stage tokens (docs/design/DESIGN_SYSTEM.md, "Recap stage"); full class names so Tailwind's scanner sees them.
+const STAGE_TYPE: ReadonlyArray<readonly [step: number, cls: string]> = [
+    [11, 'text-stage-11'],
+    [12, 'text-stage-12'],
+    [13, 'text-stage-13'],
+    [14, 'text-stage-14'],
+    [15, 'text-stage-15'],
+    [16, 'text-stage-16'],
+    [18, 'text-stage-18'],
+    [22, 'text-stage-22'],
+    [25, 'text-stage-25'],
+    [30, 'text-stage-30'],
+    [34, 'text-stage-34'],
+    [38, 'text-stage-38'],
+    [42, 'text-stage-42'],
+    [46, 'text-stage-46'],
+    [60, 'text-stage-60'],
+    [72, 'text-stage-72'],
+    [84, 'text-stage-84'],
+    [132, 'text-stage-132'],
+    [170, 'text-stage-170'],
+];
+const STAGE_COLORS = [
+    'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
+    'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-faint',
+    'bg-recap-on-dark-soft', 'bg-recap-on-dark-mid', 'bg-recap-on-dark-strong', 'bg-recap-on-dark',
+    'bg-recap-ink-faint', 'bg-recap-ink-mid', 'bg-recap-ink',
+] as const;
+const STAGE_BACKGROUNDS = [
+    'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
+    'bg-recap-scrim-corner', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+] as const;
+const STAGE_RADII = ['rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card'] as const;
+const STAGE_SHADOWS = ['shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring'] as const;
+
+/** The recap stage tokens in design px, unscaled; colours on dark show over `bg-recap-black`. */
+const RecapStageSection: React.FC = () => {
+    const { t } = useTranslation();
+    const label = (text: string) => <span className="text-caption text-muted">{text}</span>;
+    return (
+        <Section title={t('designPage.recapStage')}>
+            <div data-testid="recap-stage-preview" className="flex flex-col gap-6">
+                <div className="flex flex-col gap-1 overflow-x-auto">
+                    {STAGE_TYPE.map(([step, cls]) => (
+                        <div key={step} className="flex items-baseline gap-4">
+                            <span className="w-24 shrink-0 text-caption text-muted">{cls}</span>
+                            <span className={cn('whitespace-nowrap font-display text-primary', cls)}>{t('designPage.sample')}</span>
+                        </div>
+                    ))}
+                    <div className="flex flex-wrap gap-6 pt-2">
+                        <span className="text-stage-13 tracking-stage-eyebrow text-accent-strong">tracking-stage-eyebrow</span>
+                        <span className="text-stage-13 tracking-stage-meta text-muted">tracking-stage-meta</span>
+                        <span className="font-display text-stage-46 tracking-stage-tight text-accent-strong">tracking-stage-tight</span>
+                        <span className="h-40 font-reading text-stage-22 leading-stage-vertical tracking-stage-vertical text-primary [writing-mode:vertical-rl]"><span className="block">{t('designPage.sample')}</span><span className="block">{t('designPage.sample')}</span></span>
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                    {STAGE_COLORS.map((cls) => (
+                        <div key={cls} className="flex w-32 flex-col gap-1">
+                            <div className={cn('rounded-sm p-1', cls.startsWith('bg-recap-ink') ? 'bg-memories-paper' : 'bg-recap-black')}><div className={cn('h-10 rounded-xs', cls)} /></div>
+                            {label(cls)}
+                        </div>
+                    ))}
+                    <div className="flex w-32 flex-col gap-1">
+                        <div className="flex h-12 items-center justify-center rounded-sm bg-recap-black text-stage-16 font-semibold text-recap-highlight">{t('designPage.sample')}</div>
+                        {label('text-recap-highlight')}
+                    </div>
+                    <div className="flex w-32 flex-col gap-1">
+                        <div className="flex h-12 items-center justify-center rounded-sm bg-recap-letter font-reading text-stage-16 text-recap-letter-ink">{t('designPage.sample')}</div>
+                        {label('text-recap-letter-ink')}
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                    {STAGE_BACKGROUNDS.map((cls) => (
+                        <div key={cls} className="flex w-48 flex-col gap-1">
+                            <div className={cn('h-[120px] w-48 rounded-sm bg-recap-black', cls === 'bg-recap-hatch' || cls === 'bg-recap-mark' ? 'bg-memories-paper' : null, cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-6 bg-memories-paper p-6 rounded-lg">
+                    {STAGE_RADII.map((cls) => (
+                        <div key={cls} className="flex flex-col gap-2">
+                            <div className={cn('h-16 w-28 border-2 border-recap-heat-2 bg-recap-tint', cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                    {STAGE_SHADOWS.map((cls) => (
+                        <div key={cls} className="flex flex-col gap-2">
+                            <div className={cn('h-16 w-28 bg-memories-paper', cls === 'shadow-recap-ring' ? 'rounded-full w-16' : 'rounded-sm', cls)} />
+                            {label(cls)}
+                        </div>
+                    ))}
+                    <div className="flex flex-col gap-2">
+                        <div className="relative h-16 w-28 overflow-hidden rounded-sm bg-recap-night">
+                            <span className="absolute inset-0 m-auto h-8 w-8 rounded-full border border-recap-on-dark-mid motion-safe:animate-recap-ring" />
+                            <span className="absolute inset-0 m-auto h-6 w-6 rounded-full bg-status-success motion-safe:animate-recap-pulse" />
+                        </div>
+                        {label('animate-recap-ring · animate-recap-pulse')}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                        <div className="flex h-16 w-28 items-end justify-center gap-1 rounded-sm bg-recap-day p-2">
+                            {['h-6', 'h-10', 'h-12', 'h-8'].map((h) => (
+                                <span key={h} className={cn('w-3 origin-bottom rounded-recap-bar bg-recap-on-dark motion-safe:animate-recap-grow', h)} />
+                            ))}
+                        </div>
+                        {label('animate-recap-grow')}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                        <div className="flex h-16 w-28 items-center justify-center rounded-sm bg-recap-letter p-2">
+                            <span lang="ja" className="bg-recap-mark bg-no-repeat font-reading text-small font-semibold text-recap-letter-ink box-decoration-clone motion-safe:animate-recap-mark">ありがとう</span>
+                        </div>
+                        {label('animate-recap-mark')}
+                    </div>
+                </div>
+            </div>
+        </Section>
     );
 };
 
@@ -185,6 +311,30 @@ export const DesignPage: React.FC = () => {
         const lang = new URLSearchParams(window.location.search).get('lang');
         if (lang && lang in SUPPORTED_LANGUAGES) void i18n.changeLanguage(lang);
     }, [i18n]);
+
+    // The recap slides read a service id; the design page previews a group.
+    const serviceId = SERVICES.find((s) => serviceGroupId(s.id) === group)?.id ?? '';
+    // `&recapEntry=<stage>`: the recap's member wait held at a stage, no page chrome.
+    const entryStage = galleryEntryStage(window.location.search);
+    if (entryStage) return <RecapEntryShot stage={entryStage} />;
+    // `&posterPage=<case>`: the year poster page on a fixture case, no page chrome.
+    const posterPage = galleryPosterPageCase(window.location.search);
+    if (posterPage) return <PosterPageShot recapCase={posterPage} serviceId={serviceId} />;
+    // `&posterStyle=<style>[&variant=<name>]`: the Title page, Year map or Twelve months gallery, no page chrome.
+    const posterStyle = galleryPosterStyleQuery(window.location.search);
+    if (posterStyle) return <PosterStyleGalleryPage {...posterStyle} serviceId={serviceId} />;
+    // `&poster=<layout>[&variant=<name>]`: the year poster gallery (every variant, or one alone), no page chrome.
+    const posterQuery = galleryPosterQuery(window.location.search);
+    if (posterQuery) return <PosterGalleryPage {...posterQuery} serviceId={serviceId} />;
+    // `&personal=<variant>`: the personal year poster on one invented variant, no page chrome.
+    const personalQuery = galleryPersonalQuery(window.location.search);
+    if (personalQuery) return <PersonalGallery variant={personalQuery.variant} serviceId={serviceId} />;
+    // `&recapOpening=<key>[&roster=<n>][&stage=fit]`: one slide of the multi-member opening, no page chrome.
+    const opening = galleryOpeningQuery(window.location.search);
+    if (opening) return <OpeningShot shot={opening.key} roster={opening.roster} fit={opening.fit} />;
+    // `&recap=<case>[&slide=<key>]`: a gallery page (one case, or one slide alone), no page chrome.
+    const gallery = galleryQuery(window.location.search);
+    if (gallery) return <SlideGalleryPage query={gallery} serviceId={serviceId} />;
 
     const r = groupRoles(group);
     const neutral: Array<[string, string]> = Object.entries(color).filter(([role]) => role !== 'semantic').flatMap(([role, values]) =>
@@ -392,6 +542,14 @@ export const DesignPage: React.FC = () => {
                     <PostcardPreview />
                 </Section>
 
+                <Section title={t('designPage.memoriesPaper')}>
+                    <PaperPreview />
+                </Section>
+
+                <RecapStageSection />
+
+                <SlideGallery />
+
                 <Section title={t('designPage.landing')}>
                     <div className="flex items-center gap-4">
                         <Button size="sm" onClick={() => setLandingKey((k) => k + 1)}>{t('designPage.replay')}</Button>
@@ -413,6 +571,7 @@ export const DesignPage: React.FC = () => {
                     <div className="flex gap-2">
                         <Pill selected={filter === 'all'} onClick={() => setFilter('all')}>{t('designPage.filterAll')}</Pill>
                         <Pill selected={filter === 'unread'} onClick={() => setFilter('unread')}>{t('designPage.filterUnread')}</Pill>
+                        <Pill disabledReason={t('designPage.sampleDisabledReason')}>{t('designPage.disabled')}</Pill>
                     </div>
 
                     <h3 className="text-title text-secondary">{t('designPage.badges')}</h3>
@@ -436,6 +595,7 @@ export const DesignPage: React.FC = () => {
                     <h3 className="text-title text-secondary">{t('designPage.forms')}</h3>
                     <div className="flex max-w-md flex-col gap-3">
                         <Switch checked={switchOn} onCheckedChange={setSwitchOn} aria-label={t('designPage.switchSample')} />
+                        <Switch checked onCheckedChange={() => {}} aria-label={t('designPage.disabled')} disabledReason={t('designPage.sampleDisabledReason')} />
                         <Input aria-label={t('designPage.inputSample')} placeholder={t('designPage.inputSample')} />
                         <Select aria-label={t('designPage.selectSample')}><option>{t('designPage.selectSample')}</option></Select>
                     </div>

@@ -13,7 +13,39 @@ export default {
             brightness: { 94: '.94', 106: '1.06' },
             backdropBlur: { frost: '20px' },
             // The media tile's blur preview (a 16 px image blown up to the tile; DESIGN_SYSTEM "Media tile").
-            blur: { placeholder: '12px' },
+            // The recap stage's blurred portrait backdrop (DESIGN_SYSTEM "Recap stage").
+            blur: { placeholder: '12px', 'recap-hero': 'var(--ds-recap-blur-hero)' },
+            // The recap stage's four letter-spacing steps (design px layer; tokens/recap.ts).
+            letterSpacing: {
+                'stage-eyebrow': 'var(--ds-recap-tracking-eyebrow)',
+                'memories-eyebrow': 'var(--ds-mem-tracking-eyebrow)',
+                'stage-meta': 'var(--ds-recap-tracking-meta)',
+                'stage-tight': 'var(--ds-recap-tracking-tight)',
+                'stage-vertical': 'var(--ds-recap-tracking-vertical)',
+                // The year poster's own spacing (tokens/recap.ts).
+                'recap-poster-column': 'var(--ds-recap-tracking-poster-column)',
+                'recap-poster-row': 'var(--ds-recap-tracking-poster-row)',
+                'recap-poster-foot': 'var(--ds-recap-tracking-poster-foot)',
+                'recap-poster-mark': 'var(--ds-recap-tracking-poster-mark)',
+            },
+            // The vertical sentence's column pitch (tokens/recap.ts); Tailwind emits line-height
+            // after font-size, so it overrides a ladder step's own line height.
+            lineHeight: {
+                'stage-vertical': 'var(--ds-recap-leading-vertical)',
+                'recap-poster-column': 'var(--ds-recap-leading-poster-column)',
+                'recap-poster-row': 'var(--ds-recap-leading-poster-row)',
+            },
+            // The recap stars slide's ★ text tile clamps at what it holds per text size: 7 lines
+            // at 18, 8 at 16, 9 at 15 (Tailwind's own steps stop at 6, the clamp at 22).
+            lineClamp: {
+                7: '7',
+                8: '8',
+                9: '9',
+            },
+            // The recap wash colour as a gradient stop (group-scoped).
+            gradientColorStops: {
+                'recap-tint': 'var(--ds-recap-tint)',
+            },
             backdropSaturate: { 180: '1.8' },
             fontFamily: {
                 sans: 'var(--ds-font-family-sans)',
@@ -41,6 +73,7 @@ export default {
                 // alpha) centred on the zoom; TimelineRail sets --ds-rail-lens-y.
                 // Memories keepsake surfaces (tokens/memories.ts): the cork board and the special-card foil.
                 'memories-cork': 'var(--ds-mem-cork)',
+                'memories-wash': 'var(--ds-mem-wash)',
                 'memories-foil': 'var(--ds-mem-foil)',
                 // The ruled lines of a 特別な日 postcard's back (20 px, the text-small line height).
                 'memories-ruled': 'var(--ds-mem-ruled)',
@@ -48,6 +81,19 @@ export default {
                 'memories-rarity-sr': 'var(--ds-mem-rarity-sr)',
                 'memories-night': 'var(--ds-mem-night)',
                 'memories-sky': 'var(--ds-mem-sky)',
+                // Recap stage backgrounds (tokens/recap.ts): warm, you and night follow the group.
+                'recap-warm': 'var(--ds-recap-warm)',
+                'recap-you': 'var(--ds-recap-you)',
+                'recap-day': 'var(--ds-recap-day)',
+                'recap-night': 'var(--ds-recap-night)',
+                'recap-letter': 'var(--ds-recap-letter)',
+                'recap-scrim-corner': 'var(--ds-recap-scrim-corner)',
+                'recap-scrim-top': 'var(--ds-recap-scrim-top)',
+                'recap-hatch': 'var(--ds-recap-hatch)',
+                'recap-mark': 'var(--ds-recap-mark)',
+                'recap-poster-scrim-right': 'var(--ds-recap-poster-scrim-right)',
+                'recap-poster-scrim-left': 'var(--ds-recap-poster-scrim-left)',
+                'recap-poster-scrim-bottom': 'var(--ds-recap-poster-scrim-bottom)',
                 'accent-lens': 'radial-gradient(ellipse 100% 30% at 50% var(--ds-rail-lens-y), color-mix(in srgb, var(--ds-accent-strong) 8%, transparent) 0%, transparent 70%)',
                 // Design system (docs/design/DESIGN_SYSTEM.md)
                 'group-canvas': 'var(--ds-group-canvas)',
@@ -131,6 +177,28 @@ export default {
                 'memories-rarity-r': 'var(--ds-mem-rarity-r)',
                 'memories-onair': 'var(--ds-mem-onair)',
                 'memories-note': 'var(--ds-mem-note)',
+                // The radio header's night band: the night's top colour, where the station's night begins.
+                'memories-night-top': 'var(--ds-mem-night-top)',
+                // Recap stage: the group tint and heat steps (data state), and the global colours.
+                'recap-tint': 'var(--ds-recap-tint)',
+                'recap-heat-1': 'var(--ds-recap-heat-1)',
+                'recap-heat-2': 'var(--ds-recap-heat-2)',
+                'recap-heat-3': 'var(--ds-recap-heat-3)',
+                'recap-heat-4': 'var(--ds-recap-heat-4)',
+                'recap-black': 'var(--ds-recap-black)',
+                'recap-highlight': 'var(--ds-recap-highlight)',
+                'recap-cell-line': 'var(--ds-recap-cell-line)',
+                'recap-on-dark-faint': 'var(--ds-recap-on-dark-faint)',
+                'recap-on-dark-soft': 'var(--ds-recap-on-dark-soft)',
+                'recap-on-dark-mid': 'var(--ds-recap-on-dark-mid)',
+                'recap-on-dark-strong': 'var(--ds-recap-on-dark-strong)',
+                'recap-on-dark': 'var(--ds-recap-on-dark)',
+                'recap-ink-faint': 'var(--ds-recap-ink-faint)',
+                'recap-ink-mid': 'var(--ds-recap-ink-mid)',
+                // The cover video badge's navy fill (tokens/recap.ts COVER_BADGE).
+                'recap-badge': 'var(--ds-recap-badge)',
+                // The stage ink itself as a fill: a pinned year-map cell, a pin card's number disc.
+                'recap-ink': 'var(--ds-text-primary)',
             },
             textColor: {
                 // Memories fun wave (semantic): ink on the radio night (the on-air lamp is non-text only).
@@ -170,6 +238,15 @@ export default {
                 'group-shelter-video': 'var(--ds-group-shelter-video)',
                 'group-shelter-voice': 'var(--ds-group-shelter-voice)',
                 'group-shelter-text': 'var(--ds-group-shelter-text)',
+                // Recap stage: the ★ chip on a dark photo, the letter's ink, white on a dark slide.
+                'recap-highlight': 'var(--ds-recap-highlight)',
+                'recap-letter-ink': 'var(--ds-recap-letter-ink)',
+                'recap-letter-sepia': 'var(--ds-recap-letter-sepia)',
+                'recap-on-dark-mid': 'var(--ds-recap-on-dark-mid)',
+                'recap-on-dark-strong': 'var(--ds-recap-on-dark-strong)',
+                'recap-on-dark': 'var(--ds-recap-on-dark)',
+                'recap-ink-faint': 'var(--ds-recap-ink-faint)',
+                'recap-ink-mid': 'var(--ds-recap-ink-mid)',
             },
             borderColor: {
                 'accent-border': 'var(--ds-accent-border)',
@@ -196,6 +273,15 @@ export default {
                 'group-shelter-video': 'var(--ds-group-shelter-video)',
                 'group-shelter-voice': 'var(--ds-group-shelter-voice)',
                 'group-shelter-text': 'var(--ds-group-shelter-text)',
+                // Recap stage: the ask border, year-map cells, hairlines on a dark slide.
+                'recap-heat-2': 'var(--ds-recap-heat-2)',
+                'recap-cell-line': 'var(--ds-recap-cell-line)',
+                'recap-on-dark-soft': 'var(--ds-recap-on-dark-soft)',
+                'recap-on-dark-mid': 'var(--ds-recap-on-dark-mid)',
+                'recap-on-dark-strong': 'var(--ds-recap-on-dark-strong)',
+                'recap-on-dark': 'var(--ds-recap-on-dark)',
+                'recap-ink-faint': 'var(--ds-recap-ink-faint)',
+                'recap-ink-mid': 'var(--ds-recap-ink-mid)',
             },
             ringColor: {
                 accent: 'var(--ds-accent)',
@@ -204,6 +290,8 @@ export default {
                 'expressive-header-focus': 'var(--ds-expressive-header-focus)',
                 'accent-border': 'var(--ds-accent-border)',
                 'accent-logo': 'var(--ds-accent-logo)',
+                // The calendar's today ring on paper: 3:1 or more in every group (paperContrast.test.ts).
+                'accent-strong': 'var(--ds-accent-strong)',
                 'accent-subtle': 'var(--ds-accent-subtle)',
                 'semantic-oshi': 'var(--ds-semantic-oshi-border)',
                 group: 'var(--ds-group-ring)',
@@ -237,6 +325,13 @@ export default {
                 card: 'var(--ds-radius-card)',
                 sheet: 'var(--ds-radius-sheet)',
                 pill: 'var(--ds-radius-pill)',
+                // Recap stage (tokens/recap.ts): per-corner shapes of the bubble, ask and hour bar.
+                'recap-bubble': 'var(--ds-recap-radius-bubble)',
+                'recap-ask': 'var(--ds-recap-radius-ask)',
+                'recap-bar': 'var(--ds-recap-radius-bar)',
+                'recap-card': 'var(--ds-recap-radius-card)',
+                'recap-poster': 'var(--ds-recap-radius-poster)',
+                'recap-poster-photo': 'var(--ds-recap-radius-poster-photo)',
             },
             boxShadow: {
                 'accent-glow': 'var(--ds-shadow-accent-glow)',
@@ -256,6 +351,13 @@ export default {
                 segment: 'var(--ds-blog-shadow-segment)',
                 // Memories: a polaroid lying on a surface.
                 'memories-polaroid': 'var(--ds-mem-shadow-polaroid)',
+                // Recap stage: the only four shadows a slide may use (ask is group-tinted).
+                'recap-card': 'var(--ds-recap-shadow-card)',
+                'recap-print': 'var(--ds-recap-shadow-print)',
+                'recap-ask': 'var(--ds-recap-shadow-ask)',
+                'recap-ring': 'var(--ds-recap-shadow-ring)',
+                // The player's progress segments on a dark slide (not a slide's shadow).
+                'recap-segment-edge': 'var(--ds-recap-shadow-segment-edge)',
             },
             fontSize: {
                 caption: ['var(--ds-font-caption-size)', { lineHeight: 'var(--ds-font-caption-leading)' }],
@@ -264,6 +366,14 @@ export default {
                 title: ['var(--ds-font-title-size)', { lineHeight: 'var(--ds-font-title-leading)' }],
                 heading: ['var(--ds-font-heading-size)', { lineHeight: 'var(--ds-font-heading-leading)' }],
                 display: ['var(--ds-font-display-size)', { lineHeight: 'var(--ds-font-display-leading)' }],
+                // Memories paper pages (tokens/memories.ts `type`): fixed px, the interface zoom scales them.
+                'memories-page-title': ['var(--ds-mem-font-page-title-size)', { lineHeight: 'var(--ds-mem-font-page-title-leading)' }],
+                'memories-home-title': ['var(--ds-mem-font-home-title-size)', { lineHeight: 'var(--ds-mem-font-home-title-leading)' }],
+                'memories-figure-xl': ['var(--ds-mem-font-figure-xl-size)', { lineHeight: 'var(--ds-mem-font-figure-xl-leading)' }],
+                'memories-figure-lg': ['var(--ds-mem-font-figure-lg-size)', { lineHeight: 'var(--ds-mem-font-figure-lg-leading)' }],
+                'memories-figure-md': ['var(--ds-mem-font-figure-md-size)', { lineHeight: 'var(--ds-mem-font-figure-md-leading)' }],
+                'memories-figure-sm': ['var(--ds-mem-font-figure-sm-size)', { lineHeight: 'var(--ds-mem-font-figure-sm-leading)' }],
+                'memories-eyebrow': ['var(--ds-mem-font-eyebrow-size)', { lineHeight: 'var(--ds-mem-font-eyebrow-leading)' }],
                 reading: ['var(--ds-font-reading-size)', { lineHeight: 'var(--ds-font-reading-leading)' }],
                 // Blog feed tile caption (e4e4118 sizes; size only, the line height is inherited).
                 'tile-date': 'var(--ds-blog-font-tile-date)',
@@ -273,6 +383,29 @@ export default {
                 'tile-name': 'var(--ds-blog-font-tile-name)',
                 'tile-name-lg': 'var(--ds-blog-font-tile-name-lg)',
                 segment: 'var(--ds-blog-font-segment)',
+                // The recap stage ladder: fixed design px (the 1280 x 800 layer is scaled as a whole),
+                // never the app's text-size variables, which follow the user's text-size setting.
+                'stage-11': ['var(--ds-recap-font-11-size)', { lineHeight: 'var(--ds-recap-font-11-leading)' }],
+                'stage-12': ['var(--ds-recap-font-12-size)', { lineHeight: 'var(--ds-recap-font-12-leading)' }],
+                'stage-13': ['var(--ds-recap-font-13-size)', { lineHeight: 'var(--ds-recap-font-13-leading)' }],
+                'stage-14': ['var(--ds-recap-font-14-size)', { lineHeight: 'var(--ds-recap-font-14-leading)' }],
+                'stage-15': ['var(--ds-recap-font-15-size)', { lineHeight: 'var(--ds-recap-font-15-leading)' }],
+                'stage-16': ['var(--ds-recap-font-16-size)', { lineHeight: 'var(--ds-recap-font-16-leading)' }],
+                'stage-18': ['var(--ds-recap-font-18-size)', { lineHeight: 'var(--ds-recap-font-18-leading)' }],
+                'stage-22': ['var(--ds-recap-font-22-size)', { lineHeight: 'var(--ds-recap-font-22-leading)' }],
+                'stage-25': ['var(--ds-recap-font-25-size)', { lineHeight: 'var(--ds-recap-font-25-leading)' }],
+                'stage-30': ['var(--ds-recap-font-30-size)', { lineHeight: 'var(--ds-recap-font-30-leading)' }],
+                'stage-34': ['var(--ds-recap-font-34-size)', { lineHeight: 'var(--ds-recap-font-34-leading)' }],
+                'stage-38': ['var(--ds-recap-font-38-size)', { lineHeight: 'var(--ds-recap-font-38-leading)' }],
+                'stage-42': ['var(--ds-recap-font-42-size)', { lineHeight: 'var(--ds-recap-font-42-leading)' }],
+                'stage-46': ['var(--ds-recap-font-46-size)', { lineHeight: 'var(--ds-recap-font-46-leading)' }],
+                'stage-60': ['var(--ds-recap-font-60-size)', { lineHeight: 'var(--ds-recap-font-60-leading)' }],
+                'stage-72': ['var(--ds-recap-font-72-size)', { lineHeight: 'var(--ds-recap-font-72-leading)' }],
+                'stage-84': ['var(--ds-recap-font-84-size)', { lineHeight: 'var(--ds-recap-font-84-leading)' }],
+                'stage-132': ['var(--ds-recap-font-132-size)', { lineHeight: 'var(--ds-recap-font-132-leading)' }],
+                'stage-170': ['var(--ds-recap-font-170-size)', { lineHeight: 'var(--ds-recap-font-170-leading)' }],
+                // The poster's fitted size: one variable set per text block (fitPoster.ts).
+                'recap-poster-fit': 'var(--ds-recap-poster-fit-size)',
             },
             keyframes: {
                 landing: {
@@ -321,12 +454,23 @@ export default {
                     '10%': { opacity: '1' },
                     '100%': { opacity: '0', transform: 'translate(var(--dx), var(--dy)) rotate(540deg)' },
                 },
-                // Recap star clock: a star drops into place (the end state is the element's own).
-                'star-fall': { '0%': { opacity: '0', transform: 'translateY(-14px)' } },
-                // Recap burst: a photo fans out from the stack (the end state is the element's own transform).
+                // Recap: a photo fans out from a stack (the end state is the element's own transform).
                 'fan-in': { '0%': { opacity: '0', transform: 'translateY(12px) rotate(0deg) scale(0.92)' } },
-                // Recap petals: a petal drifts down into place (the end state is the element's own transform).
-                'petal-fall': { '0%': { opacity: '0', transform: 'translateY(-160px) rotate(-40deg)' } },
+                // Recap voice slide: a ring widening off the avatar, and the answer button's pulse.
+                'recap-ring': {
+                    '0%': { transform: 'scale(0.72)', opacity: '0.9' },
+                    '100%': { transform: 'scale(1.12)', opacity: '0' },
+                },
+                'recap-pulse': {
+                    '0%': { boxShadow: '0 0 0 0 color-mix(in srgb, var(--ds-semantic-success-solid) 55%, transparent)' },
+                    '100%': { boxShadow: '0 0 0 18px transparent' },
+                },
+                // Recap her_day: an hour bar growing from the floor (the end state is the bar's own transform).
+                'recap-grow': { '0%': { transform: 'scaleY(0)' } },
+                // Recap letter: a highlight band drawn left to right (with box-decoration-clone, each line of a wrapped mark).
+                'recap-mark': { '0%': { backgroundSize: '0% 100%' }, '100%': { backgroundSize: '100% 100%' } },
+                // Recap sentence: the hero photo's slow push-in (scale 1.04 → 1) over the slide's eight seconds.
+                'recap-push': { '0%': { transform: 'scale(1.04)' }, '100%': { transform: 'scale(1)' } },
                 heartbeat: {
                     '0%, 100%': { transform: 'scale(1)' },
                     '15%': { transform: 'scale(1.3)' },
@@ -344,15 +488,19 @@ export default {
                 'orb-breathe': 'orb-breathe 22s ease-in-out infinite',
                 'heart-float': 'heart-float 800ms ease-out forwards',
                 heartbeat: 'heartbeat 1.2s ease-in-out infinite',
-                'star-fall': 'star-fall 600ms var(--ds-ease-standard) both',
                 'fan-in': 'fan-in 500ms var(--ds-ease-standard) both',
-                'petal-fall': 'petal-fall 1600ms var(--ds-ease-standard) both',
                 shimmer: 'shimmer 1.2s 300ms var(--ds-ease-standard) both',
                 'shimmer-sweep': 'shimmer-sweep 1.4s var(--ds-ease-standard) infinite',
                 'progress-indeterminate': 'progress-indeterminate 1.4s var(--ds-ease-standard) infinite',
                 pop: 'pop 500ms cubic-bezier(0.2, 1.4, 0.4, 1) both',
                 confetti: 'burst 1.2s cubic-bezier(0.2, 0.7, 0.3, 1) both',
                 sparkle: 'sparkle-burst 900ms 350ms cubic-bezier(0.2, 0.7, 0.3, 1) both',
+                'recap-ring': 'recap-ring 2.6s var(--ds-ease-standard) infinite',
+                'recap-pulse': 'recap-pulse 1.8s var(--ds-ease-standard) infinite',
+                'recap-grow': 'recap-grow 600ms var(--ds-ease-standard) both',
+                'recap-mark': 'recap-mark 900ms var(--ds-ease-standard) both',
+                // As long as the slide (DEFAULT_SLIDE_MS, slideRegistry.ts; Sentence.test.tsx pins the match).
+                'recap-push': 'recap-push 8s var(--ds-ease-standard) both',
             },
             scale: {
                 97: '0.97',
@@ -396,21 +544,31 @@ export default {
             });
         },
         // The recap opening's star grid (recap/slides/OpeningSlides.tsx, docs/design/DESIGN_SYSTEM.md):
-        // a size container of --star-cols x --star-rows equal cells (capped at 5.5rem a row), whose star
-        // and caption sizes (--star-size, --star-label) are container units set by the slide, so every
-        // member fits the stage at any roster size.
+        // a size container of --star-cols x --star-rows equal cells (capped at 9rem a row and 10rem a
+        // column, so a few stars stay compact), whose star and caption sizes (--star-size,
+        // --star-label) are container units set by the slide, so every member fits the stage at any
+        // roster size.
         ({ addUtilities }) => {
             addUtilities({
                 '.recap-star-grid': {
                     containerType: 'size',
                     gridTemplateColumns: 'repeat(var(--star-cols), minmax(0, 1fr))',
                     gridTemplateRows: 'repeat(var(--star-rows), minmax(0, 1fr))',
-                    maxHeight: 'calc(var(--star-rows) * 5.5rem)',
+                    maxHeight: 'calc(var(--star-rows) * 9rem)',
+                    maxWidth: 'calc(var(--star-cols) * 10rem)',
                 },
                 '.recap-star-size': { width: 'var(--star-size)', height: 'var(--star-size)' },
                 '.recap-star-label': { fontSize: 'var(--star-label)', lineHeight: '1.2' },
                 // An inline icon one text-height tall (follows the surrounding font size).
                 '.size-em': { width: '1em', height: '1em' },
+            });
+        },
+        // The recap stage's text shadow (text on a photo) and the portrait hero's right-edge fade
+        // (DESIGN_SYSTEM "Recap stage"); the values are variables from tokens/recap.ts.
+        ({ addUtilities }) => {
+            addUtilities({
+                '.text-shadow-recap': { textShadow: 'var(--ds-recap-text-shadow)' },
+                '.mask-recap-fade': { maskImage: 'var(--ds-recap-mask-fade)', WebkitMaskImage: 'var(--ds-recap-mask-fade)' },
             });
         },
         // Safe centring for scrollers (UI health C-L1): centred while the content fits, start-aligned

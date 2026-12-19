@@ -10,7 +10,10 @@ from backend.services import desktop_bridge
 from backend.services.notification_planner import ChatTarget
 
 TARGET = ChatTarget(
-    "hinatazaka46", "日向坂46/messages/34 金村 美玖/58 金村 美玖", "金村 美玖", False
+    "hinatazaka46",
+    "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
+    "空野 ひかり",
+    False,
 )
 
 
@@ -41,12 +44,12 @@ def test_open_chat_without_handler_logs_and_does_not_raise() -> None:
     events = [e for e in logs if e["event"] == "notify_click_unhandled"]
     assert len(events) == 1
     assert events[0]["service"] == "hinatazaka46"
-    assert "金村" not in repr(events[0])
+    assert "空野" not in repr(events[0])
 
 
 def test_raising_handler_is_logged_with_its_type_only() -> None:
     def boom(_t: ChatTarget, _m: int | None) -> None:
-        raise ValueError("secret 金村 detail")
+        raise ValueError("secret 空野 detail")
 
     desktop_bridge.set_open_chat_handler(boom)
     with capture_logs() as logs:
@@ -54,7 +57,7 @@ def test_raising_handler_is_logged_with_its_type_only() -> None:
     failed = [e for e in logs if e["event"] == "notify_open_chat_failed"]
     assert len(failed) == 1
     assert failed[0]["error_type"] == "ValueError"
-    assert "secret" not in repr(failed[0]) and "金村" not in repr(failed[0])
+    assert "secret" not in repr(failed[0]) and "空野" not in repr(failed[0])
 
 
 def test_handler_can_be_cleared() -> None:
@@ -92,14 +95,14 @@ def test_open_window_without_handler_logs_and_does_not_raise() -> None:
 
 def test_open_window_raising_handler_is_logged_by_type_only() -> None:
     def boom() -> None:
-        raise ValueError("secret 金村 detail")
+        raise ValueError("secret 空野 detail")
 
     desktop_bridge.set_open_window_handler(boom)
     with capture_logs() as logs:
         desktop_bridge.open_window()
     (event,) = [e for e in logs if e["event"] == "window_open_failed"]
     assert event["error_type"] == "ValueError"
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 # ---------------------------------------------------------- tray tooltip
@@ -140,14 +143,14 @@ def test_unhandled_log_rearms_when_the_handler_is_cleared() -> None:
 
 def test_raising_tooltip_handler_is_logged_by_type_only() -> None:
     def boom(_t: str) -> None:
-        raise ValueError("secret 金村 detail")
+        raise ValueError("secret 空野 detail")
 
     desktop_bridge.set_tray_tooltip_handler(boom)
     with capture_logs() as logs:
         desktop_bridge.set_tray_tooltip("x")
     (event,) = [e for e in logs if e["event"] == "tray_tooltip_failed"]
     assert event["error_type"] == "ValueError"
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 # ------------------------------------------------------- run_on_server_loop
@@ -268,7 +271,7 @@ def test_set_tray_alert_without_handler_logs_once_and_failure_is_caught() -> Non
 
 ROUTE = {
     "page": "memoir",
-    "memberPath": "日向坂46/messages/34 金村 美玖",
+    "memberPath": "日向坂46/messages/34 空野 ひかり",
     "tab": "binder",
 }
 
@@ -291,19 +294,19 @@ def test_open_memories_without_handler_logs_once_until_rearmed() -> None:
         "memories_open_unhandled",
     ]
     assert all(e["reason"] == "no_handler" for e in logs)
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 def test_open_memories_handler_error_is_caught() -> None:
     def boom(_s: str, _r: dict) -> None:
-        raise RuntimeError("route 金村")
+        raise RuntimeError("route 空野")
 
     desktop_bridge.set_open_memories_handler(boom)
     with capture_logs() as logs:
         desktop_bridge.open_memories("hinatazaka46", ROUTE)
     (event,) = [e for e in logs if e["event"] == "memories_open_failed"]
     assert event["error_type"] == "RuntimeError"
-    assert "金村" not in repr(logs) and "memoir" not in repr(logs)
+    assert "空野" not in repr(logs) and "memoir" not in repr(logs)
 
 
 # ------------------------------------------------------------ bounded toast clicks
@@ -343,7 +346,7 @@ def test_a_stuck_chat_click_returns_after_the_timeout(fresh_click_slots) -> None
     assert time.monotonic() - started < 2
     (timeout,) = [e for e in logs if e["event"] == "toast_click_timeout"]
     assert timeout["op"] == "open_chat"
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 def test_stuck_clicks_are_capped_then_new_clicks_are_dropped(fresh_click_slots) -> None:

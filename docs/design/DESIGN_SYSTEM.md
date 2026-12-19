@@ -382,10 +382,13 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
 - **Faces:** `font-sans` (default, body and UI) and `font-display` (serif, for
   brand-moment headings only: landing hero, empty-state titles, about,
   celebration numbers, year-recap slide titles).
-  The year recap (`features/memories/recap/slides/common.tsx`) has three type roles: the slide
-  title (`Headline`: `font-display text-heading font-semibold`, UI language, never `lang="ja"`),
-  her quoted words (`Quote`: `font-display` marked `lang="ja"`) and the app's narration
-  (`Narration`: `font-sans text-small`, so it never reads as her words). The year poster (`recap/PosterView.tsx`) keeps the same roles; its polaroid caption uses `font-display` (there is no handwritten face in the stack). The share export (`recap/share/ShareRenderer.ts`) draws on a canvas with the same roles: the UI language's display serif for headings and numbers, the Japanese serif (`fontFamily.reading`) for her words, the sans for narration; it loads them with `document.fonts.load` (with a timeout, else system fonts) and reads every colour from the token CSS variables. The multi-member opening (`recap/Opening.tsx`, slides in `recap/slides/OpeningSlides.tsx`) plays through the same story player with the same roles: a serif `Headline`, member names as `lang="ja"` sans, role titles as neutral `bg-expressive-soft` chips, sans `Narration`; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 5.5rem a row), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
+  The year recap's slides keep three type roles apart, all from the slide kit
+  (`features/memories/recap/slides/kit/`, see "Recap stage"): the slide title (`SlideTitle` in
+  `kit/chrome.tsx`: serif display semibold on the stage ladder, UI language, never `lang="ja"`),
+  her words (`HerText` / `HerVertical` in `kit/HerText.tsx`: the reading serif, always
+  `lang="ja"`) and the app's narration (`Eyebrow` and `Stamp` in the sans, `SlideSub` in the
+  display serif at 18 in `text-secondary`, all in the UI language and never marked Japanese, so
+  none reads as her words). The multi-member opening (`OpeningSlides.tsx`) uses the same frame and ladder: the `warm` ground, a centred 960 × 616 column, `SlideTitle` 46 and `SlideSub`; star captions are sized in container units capped at 16 stage px. It plays through the same story player (`recap/Opening.tsx`): member names as `lang="ja"` (sans under a star, serif 22 over a title), role titles as neutral `bg-expressive-soft` sans 16 chips (up to four in one column, more in two, an odd last one centred); the stars are drawn at most 56 stage px, and when one star carries the first-message label every star keeps that line, so a row's stars stay level; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 9rem a row and 10rem a column, so a few stars stay compact), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
   only; post bodies stay in the sans.
 - **Per UI language** (`design/fonts.ts`, `fontStacks`): the UI language picks
   the glyph set. Every face is self-hosted from the `@fontsource-variable/*`
@@ -477,6 +480,16 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   stays focusable, the reason is its `title` and its `aria-describedby` text,
   and clicks do nothing. A native `disabled` **without** a reason logs a
   development warning.
+- **`Pill` and `Switch` take `disabledReason` too**, with `Button`'s contract: the
+  control is `aria-disabled`, stays focusable and dims (`Pill` 40 %, `Switch`
+  50 %, `cursor-not-allowed`), the press or the change is ignored inside the
+  primitive, and the reason is its `title` and its `aria-describedby` text. On
+  all three a caller's own `aria-describedby` is kept in front of the reason, a
+  reason wins over a caller's native `disabled` (the held control stays
+  focusable), and a caller's own `title` is kept when there is no reason. A
+  caller that passes a bare `aria-disabled` without the prop gets the dimming
+  only: the press still goes through. `?view=design` shows a held sample of
+  each.
 - **Greying out is banned** (grey background, grey text): it looks broken.
 - **Forms never disable the submit button** (login, add service, setup). They validate
   on click and show what is missing. Setup logs a missing folder as `entry_validation` (`surface` `setup`, `reason` `missing_folder`).
@@ -565,11 +578,9 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
   `animate-progress-indeterminate` 1.4 s (the indeterminate `ProgressBar` segment; a static
   segment under reduced motion), `animate-pop` 500 ms,
   `animate-confetti` 1.2 s, `animate-sparkle` 900 ms, the year recap's slide motion
-  (`animate-star-fall` 600 ms, `animate-fan-in` 500 ms, `animate-petal-fall` 1.6 s and the
-  long letter's `animate-letter-scroll` 6 s, all on the `ease-standard` curve; the letter scroll
-  reads its distance from `--letter-scroll`;
-  every recap slide's motion (reveals, star fall, photo fan, petals, letter scroll) holds while the player is paused through
-  `animation-play-state`), and the blog feed's
+  (`animate-fan-in` 500 ms on the `ease-standard` curve, and on the recap stage
+  `animate-recap-ring` 2.6 s, `animate-recap-pulse` 1.8 s, `animate-recap-grow` 600 ms, `animate-recap-mark` 900 ms and `animate-recap-push` 8 s, see "Recap stage"; every recap
+  slide's motion holds while the player is paused through `animation-play-state`), and the blog feed's
   original motion (`duration-lift` 500 ms, `duration-zoom` 700 ms and the
   caption's `transition-caption` on the feed tile, `duration-lens` 300 ms on the
   timeline rail's zoom; see "The blog feed"). All stop or become static with reduced motion
@@ -781,7 +792,7 @@ Which primitive for which wait:
 | Media playback (video, voice, radio) | `useMediaPlayback` buffering: a `Spinner` on the play control, never a lit "playing" state before sound |
 | Small write (favourite, setting, cover, capsule) | Optimistic UI plus a row `Spinner` after `useDelayedLoading`; revert plus a quiet error |
 | Button-triggered job under about 10 s (login, export PNG, pull) | `Button loading`, with Cancel kept enabled |
-| An action that needs data still loading (the recap share export before its photos) | the button blocked with a `disabledReason` that names the wait (「写真を準備中…」), the same words in a visible `text-small text-secondary` status line beside it from `reveal` (the slow and very-slow copy from 3 s and 10 s, plus a ghost Cancel from 10 s that stops the wait and opens the action without the data, saying so); a cover `Skeleton` plus a revealed `Spinner` over the preview; a per-surface timeout that opens the action without the data and says so in a `text-small text-secondary` status line |
+| An action that needs data still loading (an export before its photos) | the button blocked with a `disabledReason` that names the wait (e.g. 「写真を準備中…」), the same words in a visible `text-small text-secondary` status line beside it from `reveal` (the slow and very-slow copy from 3 s and 10 s, plus a ghost Cancel from 10 s that stops the wait and opens the action without the data, saying so); a cover `Skeleton` plus a revealed `Spinner` over the preview; a per-surface timeout that opens the action without the data and says so in a `text-small text-secondary` status line |
 | Long job (sync, export, upgrade, index build, transcription) | `ProgressBar` (indeterminate until a total is known), phase copy, Cancel |
 | Background work the user did not trigger (hub refresh, search index, blog backup) | `StatusBlock variant="inline"`, never blocking |
 
@@ -1014,15 +1025,14 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
 | `bg-memories-rarity-r` | `--ds-mem-rarity-r` | Gacha R rarity: a warm rose gold, its hue well away from the magenta oshi pink. |
 | `bg-memories-rarity-sr` | `--ds-mem-rarity-sr` | Gacha SR rarity: the foil's gold, a gold sheen through the aurora peach stop (not the star yellow). |
 | `bg-memories-night` / `text-memories-night-ink` | `--ds-mem-night` / `--ds-mem-night-ink` | The voice radio's night surface (deep navy into the brand ink, lit by the aurora lavender) and the text on it (the aurora sky stop). |
+| `bg-memories-night-top` | `--ds-mem-night-top` | The night's top colour as a flat band: the radio page's header, which so ends in the colour the station's night begins with (13.3 : 1 for the night ink). |
 | `bg-memories-onair` | `--ds-mem-onair` | The radio's ON AIR lamp: a warm red-orange, apart from danger red. Non-text only (a lamp dot on the night surface); there is no text utility. |
 | `bg-memories-sky` | `--ds-mem-sky` | 彼女の24時間's vertical sky: dawn, day, dusk, night. |
 | `bg-memories-note` | `--ds-mem-note` | A 時光膠囊 sticky note: a warm paper yellow, apart from the favourite star. |
 
 - **Sepia by age.** `sepiaClass(year)` (`features/memories/shared/sepia.ts`) gives a keepsake
   from this year no filter, last year `sepia-memories-1`, two years ago `sepia-memories-2` and
-  three or more years ago `sepia-memories-3` (full sepia). Years are counted in JST. The year
-  recap's 去年の、同じ日 slide (S08, drawn by `ThenNowPair`) is not age-graded:
-  its older card always uses `sepia-memories-3`, the approved full-sepia look. Apply it to the photo or card, never to text
+  three or more years ago `sepia-memories-3` (full sepia). Years are counted in JST. Apply it to the photo or card, never to text
   you need to read at full contrast. `sepiaClass` returns literal class names from a lookup, so
   Tailwind sees them; never build a `sepia-memories-${n}` name at runtime.
 - **Foil only for special cards.** `bg-memories-foil` marks a binder card the catalogue flags as
@@ -1045,16 +1055,18 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   elements: the colour ribbon's segments take the `/album/colors` values as their background,
   and each month band (`album/MonthSection.tsx`) is tinted from its own `cover_color` as
   `color-mix(in srgb, <colour> 18%, transparent)` (spec 8: the band tint comes from the cover
-  photo). A `null` colour falls back to the neutral `bg-sunken` (band and segment alike).
-- **The album** (`features/memories/album/`): month bands each hold a polaroid cover
-  (`bg-memories-paper`, `shadow-memories-polaroid`, her nearby words in `font-display
-  text-small` on one line, else the month label) and a square grid; photos are aged with
+  photo). A `null` colour falls back to the neutral `bg-sunken` segment in the ribbon and, for a
+  band, to no fill: a hairline paper band (`border-memories-paper`) on the page's paper.
+- **The album** (`features/memories/album/`): month bands each open with the month's
+  `MonthHeading` (the band's `h2`: the month as a serif `Figure` and its count; the band's
+  `section` is named by it through `aria-labelledby`) and hold a polaroid
+  cover (`bg-memories-paper`, `shadow-memories-polaroid`, her nearby words in `font-display
+  text-small` on one line, no caption without words) and a square grid; photos are aged with
   `sepiaClass` by year. A ★ photo wears the yellow `text-semantic-star` and, except under the
   ★ filter (where every photo is one), spans 2×2 with a `bg-memories-washi` strip; a burst of
   three or more is one stacked still with 「{{count}} 枚」 (the star on the stack and beside the
   frame when it holds a ★) that opens the sequence (`Modal`) with each caption beside its frame.
-  The month label is shown once: the band heading when the polaroid carries her words, else the
-  polaroid's caption. A tile's hover / focus caption is a frosted card (`bg-frost
+  The month is said once, always by the band's heading. A tile's hover / focus caption is a frosted card (`bg-frost
   backdrop-blur-frost`). Stills come from the thumbnail route (`thumbnailUrl`, full file on
   error); a video still mounts its player only while in view. The filters are `Pill`s, the ★
   one `tone="star"`. The ribbon on the right is a scrubber (click, drag, ↑ / ↓ / Home / End, one
@@ -1066,18 +1078,29 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `override`) sits in a menu button (`role="button"`, `aria-haspopup="menu"`, named by the month;
   the `figure` carries no ARIA) whose click or menu keys offer 「表紙を自動にもどす」. A failure
   shows the dark inline toast (`bg-toast text-viewer`, `role="status"`) over the pane.
-- **The calendar album** (`features/memories/calendar/`): the date-search calendar's grid and
-  picker (`core/calendar/monthGrid.ts`, `MonthYearPicker`, shared with `CalendarModal`) filling
-  the pane: a weekday header in the calendar tones, then 6 × 7 `rounded-md` cells in `grid-rows-6`
-  (no page scroll at the smallest window). A day with messages is a `bg-card shadow-card` button
-  under its best photo (thumbnail route at the measured cell size; a video-only day shows the
-  clip's first frame with a small play mark) with the date (calendar tone) and the holiday name
-  (`lang="ja"`, truncated) on `bg-frost` chips, and at most five `bg-card ring-strong` member dots;
-  the people count is never printed, only in the accessible name. Days without messages are inert
-  `bg-sunken` cells, neighbouring months' days are faded (`opacity-60`). ‹ / › step to the older /
-  newer month (the month on screen stays, dimmed and `aria-busy`, while the next one loads);
-  the member filter is a `Select`. The toolbar, weekday header and picker host are the shared
-  `core/calendar` pieces (`MonthNav.tsx`, `useMonthPickerView`), the same as `CalendarModal`.
+- **The calendar album** (`features/memories/calendar/`), on the Memories paper: the page header
+  says 「打開任何一天」 and holds the member filter (a `Select`) at its right. Above the grid the
+  month row: the month title is a button (`aria-expanded`, the shared `MonthTitleButton` with a
+  `MonthHeading` inside) within the month's `h2` (drawn only once the month is known: never an
+  empty heading), ‹ / › beside it step to the older / newer month
+  (the month on screen stays, dimmed and `aria-busy`, while the next one loads), and at its right a
+  quiet line counts the days with photos this month (with today's date when today is in it;
+  today follows Japan's midnight and a window that comes back, `shared/useJstToday.ts`). Then the date-search calendar's grid
+  (`core/calendar/monthGrid.ts`, `MonthYearPicker`, shared with `CalendarModal`) fills the pane: a
+  weekday header in the calendar tones, then 6 × 7 `rounded-md` cells in `grid-rows-6` (no page
+  scroll at the smallest window). Every day of the month shows its numeral in the serif (holidays,
+  Sundays and Saturdays in the calendar tones). A day with its best photo is a `bg-card shadow-card` button under the photo
+  (thumbnail route at the measured cell size; a video-only day shows the clip's first frame with a
+  small play mark), the numeral on a `bg-card` chip and the holiday name (`lang="ja"`, truncated)
+  on a `bg-frost` chip, with at most five white member dots (`bg-card ring-1 ring-strong`). A day
+  with messages but no photo is a paper cell button (`bg-memories-paper`, a hairline
+  `border-memories-paper`) whose dots are neutral ink (`text-muted` as a filled `currentColor`
+  border). The people count is never printed, only in the button's accessible name. A day without
+  messages is an inert paper cell with its numeral. Days of the neighbouring months are not drawn:
+  an empty cell, `aria-hidden`, keeps the grid's shape. Today wears a `ring-2 ring-accent-strong`
+  and `aria-current="date"` once (on its button, or on the cell of a day that does not open). The
+  toolbar, weekday header and picker host are the shared `core/calendar` pieces (`MonthNav.tsx`,
+  `useMonthPickerView`), the same as `CalendarModal`.
 - **The favorites board** (`features/memories/favorites/`): a `bg-memories-cork` board scrolling
   inside the pane. Text favourites are `bg-memories-paper` notes (her words clamped to six
   lines), photos and videos are paper prints with her words as the caption, voices are paper
@@ -1089,7 +1112,10 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   focused message larger on paper with the yellow `text-semantic-star` when it is a favourite,
   its neighbours of that day as dimmed frames, ‹ / › (and ← / →) for older / newer. Long boards
   mount only the chunks near the viewport.
-- **The voice radio** (`features/memories/radio/`): the station is a `bg-memories-night`
+- **The voice radio** (`features/memories/radio/`): a paper page whose header is the night band
+  (`PageHeader tone="night"`: `bg-memories-night-top`, the colour the station's night begins with,
+  so header and station read as one night ground; Back is a night control, see "Memories paper").
+  The member pane is on the paper; the station is a `bg-memories-night`
   surface in `text-memories-night-ink` at any hour (the station's brand moment, not a clock).
   The ON AIR lamp is a `bg-memories-onair` dot lit only while sound plays (off: a dimmed
   `bg-current` dot) beside the serif station title. Program cards, the now-playing card and the
@@ -1101,7 +1127,9 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   (`opacity-60`) and scroll inside their own box. The cassette tapes take the year's probe colour
   through `style` (the album ribbon's data-driven exception; a `null` year is the neutral
   `bg-sunken` tape) under a `bg-memories-paper` label. The sleep timer is a `Pill` with a `Menu`.
-- **The gacha** (`features/memories/gacha/`): the capsule machine is CSS shapes from tokens: a
+- **The gacha** (`features/memories/gacha/`), parked since R5: its hub card says "Coming soon"
+  and no route opens the page. What follows describes the page as built. The capsule machine is
+  CSS shapes from tokens: a
   `bg-frost backdrop-blur-frost` dome of capsules over a neutral `bg-card` base with a
   `bg-memories-paper` knob and a `bg-sunken` slot. A capsule's top half is its rarity fill
   (`bg-memories-rarity-n/r/sr`, from a literal lookup), its bottom half paper; the history row
@@ -1117,13 +1145,16 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   (`lang="ja"`, an `h3` under her name, Japanese in every language) and a localised subtitle.
   Every card has a condition line for its silhouette. An earned card is a
   `bg-memories-paper` print with `shadow-memories-polaroid`: her photo or her words (four lines),
-  the date and the serif title. An unearned card is a `border-2 border-dashed
-  border-memories-silhouette` outline with the condition and, when there is progress, a thin
-  `bg-sunken` bar filled with the neutral `bg-skeleton` (never danger, never a digit). A foil
+  the date and the serif title. An unearned card is a locked `PaperTile` (a dashed
+  `border-memories-silhouette` edge, transparent, the card radius) with the condition, for an
+  anniversary a quiet days-to-go line (never 0) and, when there is progress, a thin `bg-sunken` bar
+  filled with the neutral `bg-skeleton` (never danger; the bar itself carries no digit). A foil
   card (earned only) has a still `bg-memories-foil` sheen under its face and one `animate-shimmer`
   sweep over it (`motion-reduce:hidden`: under reduced motion only the still sheen stays). The
   graduation card's memorial foil never sweeps. The あなた shelf shows an envelope and the fan's
-  date, never her words, and opens the fan's own letter.
+  date, never her words, and opens the fan's own letter. The 記念日 shelf's subtitle and its cards'
+  conditions speak of the days walked together ("Milestones along the way", "On day 500
+  together"), never of the subscription.
 - **特別な日 postcards** (`memoir/Postcard.tsx`, `postcardModel.ts`): an earned 特別な日 card is a
   `bg-memories-paper` postcard (`rounded-sm`, `shadow-memories-polaroid`) with a stamp (a
   `border-2 border-dotted border-memories-silhouette` box on `bg-memories-washi` holding the day's
@@ -1148,16 +1179,40 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   the postmark, the day's photo aged with `sepiaClass` and 「{{name}} より」; each back is an
   `aria-pressed` button (the picked one wears `ring-accent-border`) in one roving Tab stop moved by
   the arrow keys, Home and End, and leans by a still `±rotate-1`.
-- **The hub board** (`features/memories/MemoriesHome.tsx`, `home/`): a fixed viewport with a
-  serif title over one board (the large On This Day card, then a grid of entry cards) that
-  scrolls inside the pane when it is short, so every card stays reachable at the smallest window. The On This Day card is the hub's brand moment: an `Atmosphere`
-  (`fade`) behind a `bg-frost backdrop-blur-frost` card holding the rule's serif label (never
-  "today" for a nearby or first moment), her name, her words (three lines) and that day's photo
-  on `bg-memories-paper`, aged with `sepiaClass` (a photo that cannot load hides its frame). The entry cards (`hubCards.ts` registry, the
-  recap card included) share one neutral face: a `bg-expressive-soft` icon disc in `text-muted`,
-  a serif title and one count line, hidden when the count is zero. The 誕生日・記念日 card
-  carries one number per line (the days, or the anniversary year on the day itself). The
-  group colour appears only as the hover glow and focus ring.
+- **The hub board** (`features/memories/MemoriesHome.tsx`, `home/`; the approved mock
+  `home.html`): a fixed viewport on a `PaperGround`, the `PageHeader` (`titleSize="home"`, no Back)
+  with the same-time line under the title, over one board that scrolls inside the pane when it is
+  short, so every card stays reachable at the smallest window. In the recap season (December 1 to
+  January 31, JST) an open recap of the season's own year is the **hero** (an older shelf year
+  stays a card in the grid) (`RecapHero`): a `PaperTile` with the eyebrow
+  "until January 31", the year as an `xl` `Figure`, the personal title's last row (else the
+  year's heading: "a year on the same slope" for a 坂 group, "a year walked together" for any
+  other, as the recap list's `h1` says) in the semibold display serif (`text-display`), a quiet people line (`text-secondary`; her name `lang="ja"` when it is one
+  person), the page's one primary `Button` "Start the recap" and a quiet "My year ›" text link
+  (`text-secondary`; it opens the personal poster directly, whose Back then reads the generic
+  Back and returns home), and at the right
+  a decorative fan of up to five `PhotoCard`s (`aria-hidden`, `hidden lg:flex`). The **today
+  row** puts On This Day (5/9) beside the countdown (4/9) from `lg`, one column below. On This Day
+  is a `PaperTile`: her name, the rule's serif label (never "today" for a nearby or first
+  moment), her words (two lines), "Open this day", a bordered stamp turned `rotate-3` in neutral
+  ink (`border-strong text-secondary`, the serif month.day in `text-primary`) and that day's photo
+  in a `PhotoCard`, aged with `sepiaClass` (a photo that cannot load hides its frame). The
+  誕生日・記念日 card draws the days left as an `md` `Figure`, the occasion in serif and the date
+  under it (the button is named by the whole sentence; on the day itself no figure, the "today"
+  sentence). The entry cards (`hubCards.ts` registry, in the mock's order) are left-aligned
+  `PaperTile`s: the icon (`text-muted`) and the semibold serif title (`text-heading`) on one row,
+  the count as an `sm` ink `Figure` (hidden when the count is zero; the hero's year and the
+  countdown are the home's only accent figures) and a one-line description. The favourites card
+  is light cork (an `aria-hidden` `bg-memories-cork` layer at `opacity-30` over the white tile:
+  `text-primary` 11.3 : 1 and `text-secondary` 5.8 : 1 at its darkest stop, pinned in
+  `paperContrast.test.ts`) with the board's `bg-memories-washi` strip; the radio card
+  is `bg-memories-night` in `text-memories-night-ink` with its ON AIR tag (the `bg-memories-onair`
+  lamp is a non-text dot; the tag is the card's mood, `aria-hidden`, so nothing is read outside
+  the card's button). A card can be parked (`parked`): a dashed `PaperTile locked` with a
+  quiet title, its description and "Coming soon", not a button (the gacha, since R5). Out of the
+  season the recap card stays in the grid after the favourites, its ink figure the year. The grid
+  is two columns below `lg` and three from `lg`. The group colour appears only on the eyebrows,
+  the hero's year, the countdown's days, the one primary button, the hover glow and the focus ring.
 - **The time capsule** (`features/memories/capsule/`): the fan's own notes are `bg-memories-note`
   sticky notes under a `bg-memories-washi` strip, leaning by the cork board's id tilt (static; flat
   under reduced motion), body in `text-primary` with the written date in `text-secondary`. The
@@ -1166,12 +1221,12 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   plain `Modal` whose textarea uses the field look, shows a remaining count only past 1800 of
   2000 characters (a line without a number at the limit) and asks before 「はがす」. A resurfaced
   note sits beside her message of that day on `bg-memories-paper` (serif 「N年前のあなたが書いたメモ」
-  over both), below the hub's On This Day card and above On This Day's year strip.
-- **The same-time line** (`home/SameTimeLine.tsx`): a quiet one-line button above the hub's On
-  This Day card, `text-small text-secondary` with the JST clock in `text-muted` and her words in
+  over both), below the hub's today row and above On This Day's year strip.
+- **The same-time line** (`home/SameTimeLine.tsx`): a quiet one-line button in the hub's page
+  header, under the title, `text-small text-secondary` with the JST clock in `text-muted` and her words in
   `text-primary`, truncated to one line; `hover:bg-sunken`, no group colour beyond the focus ring.
 - **初見と今** (`features/memories/thenNow/FirstMeetPanel.tsx`): the memoir timeline's month
-  header holds a 初見と今 `Pill` (pressed while the rows replace the month). Column heads 初見 / 今
+  header holds an あの頃と今 `Pill` (ja; zh-TW 初見與現在) (pressed while the rows replace the month). Column heads あの頃 / 今 (ja)
   (serif, her avatar at the time, a `text-caption text-muted` caption), then one row per kind under
   a `border-subtle` rule: the kind label, her first message and a recent one as
   `bg-memories-paper shadow-memories-polaroid` buttons (below `lg` the two sides stack, each with
@@ -1180,8 +1235,7 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `sepiaClass`), and between them an arrow over the time apart (「1 年 8 天」, `font-display
   text-small text-secondary`, never 0; the voice row adds 「長了 N 秒」 in `text-caption`), under a panel header with the serif title and, on the right (wrapping below when narrow), a
   `text-small text-secondary` subtitle with the whole span. A side opens her day (`MemberDayDialog`). No motion beyond the
-  shared lift on hover (`motion-reduce:` none). `ThenNowPair` is now only the recap's S08 pair (its
-  stacked slide cards, the older one in full sepia, the shared keyword as a `<mark>`).
+  shared lift on hover (`motion-reduce:` none).
 - **歷年同一天** (`features/memories/day/YearLanes.tsx`, `yearLanesLayout.ts`): the day view's third mode
   `Pill`. A sticky `w-12` hour axis (`text-caption tabular-nums text-muted`; `z-30`, above the `z-20` year headers, its top cell sticky too so the corner stays fixed both ways) beside one `w-56` column
   per year (a sticky serif year over its date with the weekday and its message count), each a `bg-sunken` lane holding the
@@ -1196,12 +1250,417 @@ neutral materials. Their values live in `design/tokens/memories.ts` and are writ
   `border-dashed border-strong` outline with 「這個時段沒有訊息」 in `text-caption text-muted` when
   tall enough. An older year's stills wear `sepiaClass`; with several people each card shows her
   small avatar. The columns keep their width and the day view's scroller scrolls sideways.
-- **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from a header
-  chip, neither tab pill selected). A serif title with her name `lang="ja"`, a `text-secondary`
+- **彼女の24時間** (`features/memories/day24/`): the memoir's `day24` tab (reached from the link in
+  the memoir hero's facts line, neither text tab pressed). A serif title with her name `lang="ja"`, a `text-secondary`
   subtitle, and a narrow `bg-memories-sky` day line (morning at the top, night at the bottom, no
   text on it) beside `bg-card shadow-card` slots: the JST time in serif `tabular-nums`, the year in
   `text-caption text-muted` (both metadata) and her words, still or voice. 🎲 is a secondary
   `IconButton`. A thin day is an `EmptyState` with no number. No animation.
+
+#### Memories paper
+
+The Memories pages sit on warm paper with the group's wash at the upper right (the home redesign
+the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` in
+`design/primitives/`) and are previewed on `?view=design` under "Memories paper".
+
+- **Ground**: `PaperGround` is `bg-memories-paper` plus an `aria-hidden` layer
+  (`[data-memories-wash]`, `bg-memories-wash`, `--ds-mem-wash`) under the content. The wash is the
+  group's step-100 tint (`--ds-recap-tint`) at the upper right, written with the group variables
+  (`memoriesGroupVars`), so it follows the group scope. The radio's night tone
+  (`tone="night"`: `bg-memories-night`, `text-memories-night-ink`) has no wash.
+- **Header**: `PageHeader` is about 96 px tall: a round hairline Back (`IconButton` secondary,
+  circle, left out on the home; named by `backLabel` when it leads to a list rather than out of the
+  page), the letter-spaced eyebrow "{group} ・ MEMORIES"
+  (`text-memories-eyebrow font-semibold uppercase tracking-memories-eyebrow text-accent-strong`; a
+  `p`, not a heading; the group's name is `lang="ja"`, the word MEMORIES and the dot are not), the semibold serif title (`font-display font-semibold text-memories-page-title`;
+  `titleSize="home"` draws the home's `text-memories-home-title`) which is the page's only `h1`,
+  carries `tabIndex={-1}` so a route change can focus it and never shrinks for the subtitle
+  (`shrink-0 max-w-full`: cut only when it alone is wider than the row), a quiet subtitle beside it
+  that takes the shrink (cut to one line, or with `wrapSubtitle` moved under the title when the row
+  is too narrow), a right slot and children under the title row. Back and the right slot sit in boxes as
+  tall as the eyebrow and the title (`h-16`, at the top), so a wrapped subtitle or a line under the
+  title never moves them off the title row. The eyebrow stays at the left edge, where the wash is
+  transparent. On the night tone the band is `bg-memories-night-top` and Back is a night control:
+  the translucent `bg-viewer-control` (the station's control fill) with a `text-memories-night-ink`
+  icon (7.0 : 1 at rest, 4.95 : 1 on hover, pinned in `paperContrast.test.ts`), the shared focus
+  ring and, since its fill is its only edge, the High Contrast hairline (`data-tonal-button`).
+- **Type** (fixed px; the interface zoom scales them; `tokens/memories.ts` `type`):
+
+  | Utility | Size / leading | Use |
+  |---|---|---|
+  | `text-memories-page-title` | 40 / 1.1 | every page's `h1` |
+  | `text-memories-home-title` | 54 / 1.05 | the home's title |
+  | `text-memories-figure-xl` | 112 / 0.9 | the recap hero's year |
+  | `text-memories-figure-lg` | 84 / 0.9 | the calendar's month |
+  | `text-memories-figure-md` | 64 / 0.95 | album month headings, the countdown |
+  | `text-memories-figure-sm` | 40 / 1 | a card's count, the memoir's figures |
+  | `text-memories-eyebrow` | 12 / 1.4 | the eyebrow |
+  | `tracking-memories-eyebrow` | `--ds-mem-tracking-eyebrow`, .32em | the eyebrow's spacing |
+  | `bg-memories-wash` | `--ds-mem-wash` (group) | the wash layer |
+
+  The utilities are registered in `TW_MERGE_CLASS_GROUPS` (`font-size`, `tracking`, `bg-image`), so
+  `cn()` keeps a token colour beside a token size.
+- **`Figure`**: a key number as a serif numeral in the accent (`tone` `accent`, `night` or `ink`)
+  and the rest of the localised phrase small beside it. It reads as one phrase (an `sr-only` copy;
+  the drawn parts are `aria-hidden`). The number is matched as the language formats it and never
+  inside a longer number (no digit beside it, and no separator joining it to one, as in "1,707"
+  or "1.5"; a comma or full stop that ends a clause, as in "2026, so far" or "Day 376.", is fine). When it is not in the phrase (an English month name), the optional `mark`
+  prop (the part to draw as the figure: "November" in "November 2026") is split out the same way,
+  the year small and quiet beside it, as with "11" and "月 2026"; the number wins when both are
+  found. When neither is found the phrase is drawn once, in the figure face, with no split. The
+  numeral or mark never breaks across rows (`whitespace-nowrap`). `MonthHeading` always passes the
+  month name it used as `mark`. `rest` sets how the words around the figure are drawn: `quiet`
+  (default) small and muted beside it; `title` as part of a title, in the display serif at
+  `text-heading` (`xl`, `lg`) or `text-title` (`md`, `sm`), in the same colour. `MonthHeading`
+  passes `rest="title"`, so 「月 2026」 reads as part of the month's title, not as a caption.
+- **Titles on the paper are semibold** (`font-semibold`, the mocks' 600): every page's `h1`, the
+  `SectionHeading`, the pressed `TextTabs` tab, the memoir's name, the hub card titles, the home's
+  On This Day heading and the countdown's occasion (both forms; her `lang="ja"` name inside it carries
+  `font-display` too, since the `[lang]` rule resets the family to sans). Her words on the home's today card
+  are drawn in the Japanese serif (`font-reading`, `lang="ja"`).
+- **Pieces**: `SectionHeading` (semibold serif title, small caption, hairline rule; `h2`, or `h3` under a
+  person's name), `MonthHeading` (the month as a `Figure`, the muted year, a count outside the
+  heading's name, a rule; `as="span"` inside the calendar's title button, which sits inside the page's month `h2`), `PaperTile` (white,
+  hairline, card radius, no shadow; `locked` is dashed and transparent), `PhotoCard` (paper border,
+  `shadow-memories-polaroid`, a fixed tilt from `PHOTO_TILTS` by index), `TextTabs` (serif toggle
+  buttons in a labelled group, the pressed one semibold and underlined in the accent; High Contrast
+  marks `[aria-pressed="true"]`) and `MemberPane variant="rail"` (the selected row a white tile with
+  an accent bar; from `lg` the count at the right edge of the name line while both fit, and the row
+  wraps so the count drops under the name when they do not; below `lg` always under the name as a
+  second quiet line; so a name is never cut for a number, and truncates only when it alone is wider
+  than the row; the oshi heart keeps its semantic pink). The all row's label ("all favourites") is
+  words, not a name: it wraps instead of being cut.
+  In both the rail and the default stacked pane the detail under a name wraps onto another line
+  when it is too long, never cut with an ellipsis, and only at its spaces (`break-keep`), so
+  「ボイス合計 / 2時間30分」 keeps its figure whole.
+- **Group colour** is used only for state and identity here: the eyebrow, a page's key `Figure`
+  numerals (the home's hero year and countdown figure, the month numerals of the calendar and the
+  album, the memoir's together-days figure; every other figure is `tone="ink"`, e.g. the memoir
+  hero's binder count and the recap card's year), the selected
+  `TextTabs` underline, the selected rail bar, a progress fill (the memoir hero's binder bar) and the
+  calendar's today ring (`ring-accent-strong`, 3 : 1 or more on the paper cell and on the card in
+  every group, pinned in `paperContrast.test.ts`; `aria-current="date"` once, on the day's button or,
+  for a day that does not open, on the cell, which High Contrast outlines in Highlight). Tiles,
+  headings, rules and text links are neutral. The calendar's member dots on a paper cell are ink
+  (`text-muted` as a filled `currentColor` border, at least 3 : 1 on paper and kept in forced
+  colours); on a photo they stay white with a hairline ring.
+- **Contrast** (pinned by `design/paperContrast.test.ts`): `text-primary`, `text-secondary` and
+  `text-muted` are AA on the paper. On the wash only `text-primary` / `text-secondary` carry small
+  text (`text-muted` measures about 4.1 : 1 on the full tint, so never at the upper right); small
+  accent text stays at the left edge (Hinatazaka's `accent-strong` is 4.10 : 1 on its tint);
+  accent-strong figures (large text) pass 3 : 1 on the full tint.
+- **Reflow**: at the 960 px window `lg:` is off. Grids drop to two columns, and decorative right
+  blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
+  compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
+  the timeline keeps room above its month rail; the rail's counts move under the names. The hero's
+  facts line wraps without a row that begins or ends with its dot: each dot sits in a `w-5` slot
+  leading its fact (`pl-5`, one flex item per fact), and the row (`-ml-5`) reaches one slot past an
+  `overflow-hidden` wrapper, so the first fact of every row has its slot cut off. The recap's Year
+  map pin cards wrap their date line the same way: the number and its date are one item, each
+  detail leads with its joiner in a `w-7` slot (`pl-7`), and the row (`-ml-7`) reaches one slot
+  past the clip, so no row begins with a joiner (nothing there takes focus, so the clip keeps no
+  room for a focus mark).
+- **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`, except the
+  recap's opening, its player and its poster pages, which are full-screen pieces of their own:
+  - the home (`titleSize="home"`, no Back);
+  - the memoir and the album (with `MemberPane variant="rail"`);
+  - the calendar;
+  - the favorites (the board keeps its cork, `bg-memories-cork`, inside the paper);
+  - the radio: a paper page whose header takes `tone="night"` (the night's top colour, where the
+    station's night begins; the night ink is 13.3 : 1 there and 7.25 : 1 at the station's lightest
+    stop);
+  - On This Day (its date steps and date picker in the header's right slot);
+  - the day page: the date is said once, the header's title, with the weekday, the holiday and
+    the count of messages shown as its subtitle (in 歷年同一天 the title is the month and day
+    alone, with no subtitle, as the lanes span several years); the day view under it draws no date line of its
+    own there (elsewhere it keeps it);
+  - the parked gacha;
+  - the recap's member list (the year chevrons in the right slot, the space of a hidden chevron
+    kept so the year never jumps; the partial-year line as the subtitle, under the title when the
+    row is narrow), and on the same page a member's wait, failed load and quiet card (Back to the
+    list in the header) and the wait for the home's "My year" (the loading state, never a flash of
+    the list).
+
+  Her 24 hours and the names list are memoir tabs, not pages, and Then and now is a toggle (a pill)
+  in the timeline's month header: none has a header of its own. The favorites and the radio keep the default member pane; only the memoir and the
+  album use the rail.
+
+### Recap stage
+
+The year recap 2.0 plays on a fixed **1280 × 800** landscape layer that one `transform: scale()`
+fits to the pane. Slides are laid out on that grid in design px: positions and sizes use
+Tailwind's arbitrary position / size utilities (`left-[72px] top-[118px] w-[500px]`,
+`aspect-[…]`, `rotate-[…]`, `translate-…-[…]`); paddings, margins and gaps snap to the default
+spacing scale (at most 2 px drift). Everything else on the layer uses the tokens below, from
+`design/tokens/recap.ts`, written as `--ds-recap-*` variables. Nothing outside the stage uses them
+except the Memories wash, which reads `--ds-recap-tint` (see "Memories paper").
+
+- **Fixed px type.** The app's text roles (`text-body`, `text-title` …) follow the user's
+  text-size setting; inside a layer that is already scaled they would scale twice. Text on the
+  stage uses only the ladder `text-stage-N`, whose sizes are fixed design px with a default line
+  height; override the line height only with Tailwind's named `leading-*`. A reference size that
+  is not on the ladder snaps to the nearest step (ties go down), and fitted text picks a step,
+  never a continuous size.
+
+| Utility | Size / line height |
+|---|---|
+| `text-stage-11` … `text-stage-18` | 11 / 1.5, 12 / 1.7, 13 / 1.6, 14 / 1.7, 15 / 1.8, 16 / 1.8, 18 / 1.9 (labels, meta, sub-lines, the letter) |
+| `text-stage-22` … `text-stage-46` | 22 / 1.6, 25 / 1.6, 30 / 1.5, 34 / 1.42, 38 / 1.42, 42 / 1.42, 46 / 1.4 (headlines, fitted bubbles and cards) |
+| `text-stage-60` … `text-stage-170` | 60 / 1.1, 72 / 1.2, 84 / 1.05, 132 / 1, 170 / 1 (dates, the big call, the year numeral, the minutes) |
+
+| Utility | Variable | Use |
+|---|---|---|
+| `tracking-stage-eyebrow` / `tracking-stage-meta` / `tracking-stage-tight` / `tracking-stage-vertical` | `--ds-recap-tracking-*` | .32em eyebrows; .14em meta (dates, hour labels); −.02em large serif numerals; .08em the vertical sentence. The only letter-spacing on the stage. |
+| `leading-stage-vertical` | `--ds-recap-leading-vertical` | 1.9: the vertical sentence's column pitch. Put it after the `text-stage-N` class (`cn` drops a line height that comes before a size); Tailwind emits it after the size, so it wins over the step's own line height. |
+| `line-clamp-7` / `line-clamp-8` / `line-clamp-9` | `theme.extend.lineClamp` | Tailwind's own steps stop at 6. The stars slide's ★ text tile clamps at the lines its text room holds per size (6 at 22, 7 at 18, 8 at 16, 9 at 15), so any overflow ends in an ellipsis inside the tile. |
+| `bg-recap-tint` / `from-recap-tint` | `--ds-recap-tint` (group step 100) | The group wash: the no-photo tile, the warm and you washes. |
+| `bg-recap-heat-1` / `bg-recap-heat-2` / `bg-recap-heat-3` / `bg-recap-heat-4`, `border-recap-heat-2` | `--ds-recap-heat-1..4` (group steps 200 / 300 / 500 / 700) | Year-map heat cells (data state); heat-2 is also the ask bubble's border. |
+| `bg-recap-black` | `--ds-recap-black` | Under the sentence slide's photo. |
+| `bg-recap-highlight` / `text-recap-highlight` | `--ds-recap-highlight` | The letter's highlight yellow; the ★ chip's text on a dark photo. |
+| `bg-recap-cell-line` / `border-recap-cell-line` | `--ds-recap-cell-line` | Year-map cell borders (empty, future, the hatch). |
+| `text-recap-letter-ink` | `--ds-recap-letter-ink` | The letter sheet's warm ink. |
+| `text-recap-letter-sepia` | `--ds-recap-letter-sepia` | The letter slide's eyebrow on the tan paper (both modes): sepia, 4.84 : 1 on the paper's darkest tone. |
+| `bg-recap-on-dark-faint` / `bg-recap-on-dark-soft` / `bg-recap-on-dark-mid` / `bg-recap-on-dark-strong`; `text-recap-on-dark-mid` / `text-recap-on-dark-strong`; `border-recap-on-dark-soft` / `border-recap-on-dark-mid` / `border-recap-on-dark-strong` | `--ds-recap-on-dark-*` | White at .12 / .28 / .55 / .75 on a dark slide (or a dark span of a paper slide, `darkSpan`): chips, segments, hour bars, hairlines. |
+| `bg-recap-on-dark` / `text-recap-on-dark` / `border-recap-on-dark` | `--ds-recap-on-dark` | Full white on a dark slide (or a dark span of a paper slide, `darkSpan`), the step above `-strong`: the current progress segment, numerals. |
+| `bg-recap-ink-faint` / `text-recap-ink-faint` / `border-recap-ink-faint` | `--ds-recap-ink-faint` | The stage ink (`text-primary`'s value) at .14: progress segments still to come, on paper. |
+| `bg-recap-ink-mid` / `text-recap-ink-mid` / `border-recap-ink-mid` | `--ds-recap-ink-mid` | The stage ink at .5: progress segments already played, on paper. |
+| `bg-recap-ink` | `--ds-text-primary` | The stage ink itself as a fill (no copy of it): a pinned year-map cell and a pin card's number disc, with `text-inverse` on it. |
+| `bg-recap-warm` | `--ds-recap-warm` (group) | Two corner washes (the group tint, a peach) over paper: first_words, year_map, reminders, for_you, stars. |
+| `bg-recap-you` | `--ds-recap-you` (group) | A blush and the group tint over paper: you. |
+| `bg-recap-day` | `--ds-recap-day` | her_day: a white haze over the day sky, dawn to night left to right (the time of day, not the group). |
+| `bg-recap-night` | `--ds-recap-night` (group) | voice: a glow of the group's step 500 (`var(--ds-recap-heat-3)`, one step lighter than the accent) over a deep navy. |
+| `bg-recap-letter` | `--ds-recap-letter` | letter: tan paper; the member poster's quiet month tile (at `opacity-60`). |
+| `bg-recap-scrim-corner` | `--ds-recap-scrim-corner` | sentence (both layouts): a soft ellipse 1000 × 440 px from the stage's bottom-left corner behind the name, the date or count line and the ★ label, navy .7 easing out as `(1 − r⁴)²` to nothing at its rim (many stops, no edge); the meta block is 320 px wide (`SENTENCE_SCRIM.metaWidth`) and truncates a longer line, so the corner keeps every line at 4.9 : 1 or more on a pure white photo (the bottom centre at under half the maximum). With the text on the left (her face on the right, `kit/textSide.ts`), both boxes are mirrored with `-scale-x-100` (the column box at the stage's left edge); the same curves and contrast hold. |
+| `sentenceColumnScrim(span)` (inline `backgroundImage`) | — | sentence (both layouts): the column scrim, on a box from 320 px left of the vertical text to the stage's right edge, built per text width in `tokens/recap.ts`: one eased curve (two C¹ Hermite pieces, many stops) from 0 to navy .6 at the text's left edge (4.83 : 1 on a pure white photo) and on to .7 at the stage's edge. Maxima are single constants in `SENTENCE_SCRIM`. With the text on the left (her face on the right, `kit/textSide.ts`), both boxes are mirrored with `-scale-x-100` (the column box at the stage's left edge); the same curves and contrast hold. |
+| `bg-recap-scrim-top` | `--ds-recap-scrim-top` | months: behind the numeral at a photo's top. |
+| `bg-recap-hatch` | `--ds-recap-hatch` | year_map: a day before the subscription (`off`). |
+| `bg-recap-mark` | `--ds-recap-mark` | letter: the highlight band under a marked phrase. |
+| `rounded-recap-bubble` / `rounded-recap-ask` / `rounded-recap-bar` / `rounded-recap-card` | `--ds-recap-radius-*` | 30 30 30 8 (first_words bubble), 20 20 20 6 (ask), 10 10 4 4 (hour bar), 20 (cards, the year-map grid). Other radii snap to the app steps (16 → `lg`, 14 → `md`, 8 → `sm`, 6 / 4 / 3 → `xs`). |
+| `shadow-recap-card` | `--ds-recap-shadow-card` | White cards and bubbles. |
+| `shadow-recap-print` | `--ds-recap-shadow-print` | Prints on a surface: photos, tiles, notes, the polaroid, the letter sheet. |
+| `shadow-recap-ask` | `--ds-recap-shadow-ask` (group) | The ask bubble: a drop tinted with the accent's strong step. |
+| `shadow-recap-ring` | `--ds-recap-shadow-ring` | Avatar and pinned-cell rings: a paper gap, an ink ring and a drop that only a large element casts. |
+| `shadow-recap-segment-edge` | `--ds-recap-shadow-segment-edge` | The player's progress segments on a dark slide (or a dark span of a paper slide, `darkSpan`; not a slide's shadow): a 1 px navy ring at .55, so a white segment reads at 4.08 : 1 against it on a white photo, with no band over the photo (`SEGMENT_EDGE` in `tokens/recap.ts`). |
+| `blur-recap-hero` | `--ds-recap-blur-hero` | The portrait hero's blurred full-bleed backdrop (40 px). |
+| `text-shadow-recap` | `--ds-recap-text-shadow` | Text on a photo: the months numeral, the vertical sentence. |
+| `mask-recap-fade` | `--ds-recap-mask-fade` | The portrait hero's right-edge fade (alpha only). |
+| `bg-recap-badge` | `--ds-recap-badge` | The cover video badge's fill: the months scrim's navy (`COVER_BADGE.navy`, written once; the rgba forms are built from it) at .7, so the white 12 px label reads at 4.5 : 1 or more and the white icon at 3 : 1 or more (rest and hover) on a pure white photo (`recapTokens.test.ts`). Cover video badge: `bg-recap-badge text-viewer rounded-pill`, `text-stage-12`, with an `overlay` `IconButton` that pauses or plays the clip; the clip fades in with `duration-glide`. Also the pill behind the player's Pause and Close where the ground under them is dark (`RecapPlayer`, `recap-controls`: a dark slide, or her_day's night side). Not the viewer's `bg-viewer-control`: that is white glass at .2, made for the viewer's black stage, and reads at 1 : 1 on a white photo. |
+| `animate-recap-ring` / `animate-recap-pulse` | — | voice: a ring widening off the avatar (2.6 s) and the answer button's pulse (1.8 s), both infinite on `var(--ds-ease-standard)`. |
+| `animate-recap-push` | — | sentence: the hero photo's slow push-in (scale 1.04 → 1), once, 8 s (the slide's length) on `var(--ds-ease-standard)`, `both`. |
+| `animate-recap-grow` | — | her_day: an hour bar growing from the floor (`scaleY(0)` → the bar's own transform; put `origin-bottom` on the bar), once, 600 ms on `var(--ds-ease-standard)`, staggered per column with an inline `animationDelay`. |
+| `animate-recap-mark` | — | letter: a highlight band (`bg-recap-mark`) drawn left to right (`background-size` 0 → 100 %), once, 900 ms on `var(--ds-ease-standard)`, `both`; with `box-decoration-clone` each line of a wrapped mark draws on its own line. Delayed with an inline `animationDelay`. |
+
+The stage's eyebrow spacing is the Memories one: `recap.tracking.eyebrow` reads `memories.tracking.eyebrow` (see "Memories paper"), and `--ds-recap-warm` starts with `var(--ds-mem-wash)` (the same upper-right group wash), then the peach corner and the paper.
+
+**Poster (R4, R6).** The year poster is a 448 × 560 design-px card (exported at 1080 px wide, 1350 tall)
+laid out by `features/memories/recap/poster/fitPoster.ts` from `recap.poster` (token data, no
+variable): vertical sizes 30 / 28 / 26 / 24 / 22 / 20 / 18 / 16, horizontal 19 / 17 / 15, the paper
+layout's range 24 down to 13, and 20 px as the size at which the DOM measures a block. Its tokens:
+
+| Utility | Variable | Value | Use |
+|---|---|---|---|
+| `text-recap-poster-fit` | `--ds-recap-poster-fit-size` | default `20px` | The poster's text size: one variable set inline on the text block by `PosterView` to the size `fitPoster` picked; not a ladder step. |
+| `tracking-recap-poster-column` | `--ds-recap-tracking-poster-column` | .07em | The vertical sentence's glyph spacing. |
+| `tracking-recap-poster-row` | `--ds-recap-tracking-poster-row` | .05em | The horizontal sentence's letter spacing. |
+| `tracking-recap-poster-foot` | `--ds-recap-tracking-poster-foot` | .28em | The foot line (name, year). |
+| `tracking-recap-poster-mark` | `--ds-recap-tracking-poster-mark` | .22em | The small mark on the poster. |
+| `leading-recap-poster-column` | `--ds-recap-leading-poster-column` | 1.8 | The vertical sentence's column pitch (`POSTER.COLUMN_PITCH`). |
+| `leading-recap-poster-row` | `--ds-recap-leading-poster-row` | 1.75 | The horizontal sentence's row pitch (`POSTER.ROW_PITCH`). |
+| `bg-recap-poster-scrim-right` / `bg-recap-poster-scrim-left` | `--ds-recap-poster-scrim-right` / `-left` | navy (10, 14, 28) .5 → 0 over 54 % from the text's side, plus a top .30 → 0 (24 %) and a bottom 0 → .82 shade | Full-bleed photo with vertical text on that side. |
+| `bg-recap-poster-scrim-bottom` | `--ds-recap-poster-scrim-bottom` | navy .18 → 0 (20 %), 0 to 38 %, .86 at the foot | Full-bleed photo with horizontal text below. |
+| `rounded-recap-poster` | `--ds-recap-radius-poster` | 10px | The preview wrapper. |
+| `rounded-recap-poster-photo` | `--ds-recap-radius-poster-photo` | 3px | The paper layout's photo box. |
+
+The poster's navy is deeper than the slide scrim's (`posterNavy` against `scrimNavy` in
+`tokens/recap.ts`). It reuses `shadow-recap-card` (preview wrapper) and `shadow-recap-print` (the
+paper photo box), `bg-recap-black`, `bg-memories-paper`, `text-recap-on-dark`,
+`bg-recap-on-dark-strong` / `-soft` (bars on a full-bleed photo), `bg-recap-heat-3` / `-1` (bars on
+paper), `text-accent-strong` (the small line on paper), `text-primary` and `text-secondary`; the
+nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` on paper.
+
+- **Poster text size.** The poster's text takes its size from `--ds-recap-poster-fit-size`, set inline
+  on the text block by `PosterView` (`poster/posterText.tsx`); it never adds a stage-ladder step and
+  never writes an inline `font-size`. The DOM measurer (`poster/useMeasure.ts`) sets the same
+  variable to `measureAt` on its hidden `lang="ja"` node and writes the drawn markup itself
+  (`posterTextHtml` in `poster/posterTextStyle.ts`: the same classes, the nickname's marked span,
+  the upright-digit spans), and scales the result to the size asked. Columns never wrap, so one
+  measurement serves every size; rows are measured in a box as many ems wide as the drawn one
+  (`(W − 2M) × measureAt / size`), so they break where the drawn rows break. A row longer than the
+  box wraps there, and a run with no break point is broken inside it (`break-words` on the rows'
+  block and on the measurer's node), never run past the poster's edge.
+- **Poster page.** `poster/PosterPage.tsx` sits on the app's sheet (`bg-sheet`), not on the stage:
+  app type roles (`font-display text-heading` heading, the view's one `h1`, `text-small` / `text-caption text-secondary`
+  lines), `Pill` for Full-bleed / Paper (selected through `aria-pressed`, so High Contrast outlines
+  it), `Switch` for Soft focus and Show my nickname, a `Pill` group for the style (`StylePicker`, first in the
+  controls column, drawn only when more than one style is served; the selected pill is state), `secondary` Buttons for the swaps, Pick… and
+  Watch again, `ghost` for Use paper, Reset and Back, and **Save as the page's one `primary`** (the
+  only group colour there besides the selected pill and the on switches). A held Save names its
+  wait (`disabledReason`, the same words in a `text-small text-secondary` polite live region
+  under it, always mounted and empty while Save is free). During a photo wait that line stays
+  empty: the preview's own "Preparing this photo…" line already shows and announces it, and Save
+  still carries it as its description. From Save's press until the save ends, and while Watch
+  again waits for a press to be stored (Watch again shows `loading`), every control that changes
+  the poster is held through its own `disabledReason` (`Button`, `Pill`, `Switch`): the reason is
+  its `title` and its description. The layout pills keep their
+  caption as description too. A sentence the paper layout cannot hold whole is drawn full-bleed
+  whatever is selected (`shownLayout` in `poster/posterFits.ts`): the Paper `Pill` is then held
+  with its own reason (`recap.poster.paperTooLong`; a save's reason comes first), the Full-bleed
+  pill shows as selected, Use paper is not offered, and the fan's layout comes back with a
+  sentence that fits. That reason is also one line of the status region under the counter, shown
+  once: after the rows' note (or alone) while the fan has Paper selected, and in place of the
+  covers-face line (which recommends paper) while her face is covered; it goes when Full-bleed is
+  selected over a face it leaves clear, or the sentence fits. When Reset or Use paper leaves while
+  focused (pressed, or Use paper taken away by a reverted write), focus moves to the first enabled
+  action of the swaps' row, never to the page. A fan without a
+  nickname gets no Show my nickname switch. The
+  heading and the two columns are one group, bounded (`max-w-5xl`) and centred; the preview
+  grows up to 1.25× (560 × 700) where its box allows, else it scales down. The Soft focus and nickname
+  rows are `label`s, so clicking their text toggles the switch. The
+  preview's radius and shadow sit on its wrapper only (`rounded-recap-poster shadow-recap-card`,
+  plus `forced-colors:outline` so it keeps a boundary in High Contrast); the poster inside is
+  scaled with a transform. The poster is artwork, like an image: `PosterView`'s root sets
+  `[forced-color-adjust:none]`, so High Contrast never puts backplates under its text or drops its
+  scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
+  `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled copy of the style shown in a portal on
+  `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`); Save
+  draws it at each element's exact font size, so the PNG breaks its lines where the preview does
+  (`npm run check:poster-breaks` checks every gallery poster in every locale).
+- **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
+  Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with
+  `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`
+  (`poster/PosterFoot.tsx`). Type comes from the stage ladder only (`text-stage-11 … -46`);
+  geometry lives in `poster/styles/styleGeometry.ts` only, and the gallery's shooter checks it
+  (`--poster-style`). On the three paper styles the solid group colour is the eyebrow and the
+  foot's year line (`text-accent-strong`); the foot's weekly bars (Twelve months; the Sentence
+  style's own rule keeps the nickname mark) and the Year map's cells are data, drawn with the
+  group's heat tokens (`bg-recap-heat-*`). A Year map pin card's label is balanced and broken between
+  phrases (`text-balance`, `phrase-break`) and clamped to four rows (`line-clamp-4`,
+  `MAP.PIN_LINES`, as the slide's pin note), so the longest card ends above the foot; the saved PNG
+  is the same DOM, so it keeps the same wrap. A month tile without a photo is the quiet tile: `bg-recap-letter` at
+  `opacity-60`, no outline, no shadow. Soft focus is a look: a bitmap made once per photo and
+  drawn by the preview and the export alike (`poster/softFocus.ts`); there is no Blur switch and
+  no Share version.
+- **Poster picker.** "Pick…" opens `poster/PosterPicker.tsx`, a `Modal` with `header="plain"` that follows
+  the page's group context (not `scope="brand"`). Its two tabs sit in the `toolbar` and follow the
+  tab pattern of `MediaGalleryModal`: native `role="tab"` buttons (no `Pill`: a tab carries
+  `aria-selected`, never `aria-pressed`), ← / → / Home / End, roving `tabIndex`, the selected one
+  `text-accent-strong` over a `bg-accent-border` bar (hidden in High Contrast, where the global
+  `aria-selected` outline marks it). Photos are a `grid grid-cols-4 gap-2` of `MemoryThumb` tiles with `px`
+  (`aspect-square`, `rounded-sm`, a `forced-colors:outline` per tile), named by their date for a
+  screen reader. Her sentences are `HerText` inside `lang="ja"` with the date in `text-caption
+  text-secondary`. ★ is `text-semantic-star` with an sr-only name. The filter is an `Input type="search"`
+  with a `forced-colors:border` (the pill's fill is dropped in High Contrast). Loading, empty and error
+  states use `StatusBlock` (the loading block only when nothing is shown yet: a new filter keeps the
+  rows, `aria-busy="true"` and `opacity-60`, until its answer), and Load more is a `secondary` Button.
+  Each tab's `aria-controls` names the one panel.
+- **Four shadows.** Every reference shadow maps to the nearest of the four; there is no fifth.
+- **Group colour on the stage** keeps this system's rule ("When to use the group colour"):
+  identity (the eyebrow, the year numeral, her forms of address: `text-accent-strong`), data
+  state (year-map heat cells, the current progress segment: `bg-recap-heat-*`) and
+  the one primary action (the cover's ▶). The washes use the single `recap-tint`; the night glow
+  reads the group's step 500 and the ask shadow the accent's strong step. ★ is `text-semantic-star`; decline and answer use the status
+  colours. Text on paper uses `text-primary` / `text-secondary` / `text-muted`.
+- **Group-scoped.** `--ds-recap-tint`, `--ds-recap-heat-1` … `--ds-recap-heat-4` and the four
+  composites that read a group colour (`--ds-recap-warm` / `bg-recap-warm` and `--ds-recap-you` /
+  `bg-recap-you`, which read `var(--ds-recap-tint)`; `--ds-recap-night` / `bg-recap-night`, which
+  reads `var(--ds-recap-heat-3)`; `--ds-recap-shadow-ask` / `shadow-recap-ask`, which reads
+  `var(--ds-accent-strong)`) are written by `groupTokenVars`, beside the colour they read: a
+  `var()` inside a custom property resolves where it is declared, so a slide inside
+  `groupScopeStyle(otherGroup)` takes that group's tint and heat with no code of its own.
+- **Motion** holds on Pause and is static in `still` and under reduced motion (`playState`,
+  `heldReveal` in `recap/slides/style.ts`). A slide reached by a step taken while paused is
+  drawn at its final frame: the player's `STILL_CLASS` sets every animation inside it far in the
+  past, except an element marked `data-ambience` (a looping ambience: the voice slide's rings
+  and answer pulse), which keeps its own staggered delay and follows only Pause and reduced
+  motion.
+- **Stage and chrome** (`recap/RecapStage.tsx`, `useStageScale.ts`). The stage box is a
+  clipped `rounded-xl` 16:10 `section` on paper (`bg-memories-paper`, `shadow-sheet`) as large as
+  fits the pane; the scale `min(W / 1280, H / 800)` is written as `--recap-scale` on it. The
+  progress bar, Pause and Close are app chrome off the layer, so they never shrink below a
+  legible size. The bar keeps the grid's place by reading the scale: 22 design px down and 40 in
+  (`top-[calc(22px*var(--recap-scale))]`, left and right alike), segments
+  `max(2px, 3 px × scale)` high with `rounded-xs`, a `max(3px, 6 px × scale)` gap. On paper the
+  track is `bg-recap-ink-faint`, done `bg-recap-ink-mid`, current `bg-recap-heat-3`; on a dark
+  ground `bg-recap-on-dark-soft` / `bg-recap-on-dark-strong` / `bg-recap-on-dark`, each segment
+  edged with `shadow-recap-segment-edge` so it reads on a white photo. Pause and Close
+  sit at `calc(40px * var(--recap-scale))` from the right and `calc(36px * …)` down (`overlay`
+  icon buttons on a dark ground, both on one `rounded-pill bg-recap-badge` pill: a dark slide's
+  photo may be white under them, and with the closing sentence on the left no scrim is there;
+  white glass at .2 alone reads 1 : 1 on white, on the badge 3.99 : 1 at rest and 3.23 : 1 on
+  hover, as the cover's clip badge). Three cases, from the registry (`slideDarkSpan`): a paper
+  slide (all light, `data-tone="light"`), a `dark` slide (all dark, `"dark"`), and a paper slide
+  with a `darkSpan` (`"mixed"`): her_day's ground turns to night from `DAY_NIGHT_FROM` (.66 of
+  the width, `D/tokens/recap.ts`, which also builds that stop of `bg-recap-day`), so each segment
+  whose centre lies right of it, and Pause / Close (centre .93), take the dark look; the stage's
+  own `data-dark` stays the slide's. The step zones are plain thirds of the box (`w-1/3` / `w-2/3`
+  from `top-12`), under the layer. A zone's focus ring cannot show there (each slide paints an
+  opaque background), so it is drawn by a `pointer-events-none` sibling above the layer (`z-30`,
+  `ring-inset ring-accent`, `peer-focus-visible/prev:ring-2` / `/next`: a named peer, so only its
+  own zone lights it). A mouse-down on a zone does not move focus (Tab still does) and drops a
+  zone's earlier Tab focus, so Space after a click pauses. The cover (a gate) has no bar, zones or Pause. The player's view
+  has one visually hidden `h1` that names the story (the cover's title for her, her name `lang="ja"`;
+  the opening's 「わたしの{year}」); every slide's title stays an `h2`. Proof in pixels: the gallery's
+  player case (`&player=<key>`, `npm run shoot:recap -- --player --slide <key> --focus next`).
+- **Slide kit** (`recap/slides/kit/`). A slide is built from these, never from the app's text
+  roles: `SlideFrame` (the 1280 × 800 ground: `paper` `bg-memories-paper`, `warm`, `you`, `day`,
+  `letter`, and the dark `night` / `black`, which switch the kit to its light inks); `Eyebrow`
+  (13, `tracking-stage-eyebrow`, `text-accent-strong`), `SlideTitle` (serif semibold, 42 unless
+  the slide says 46 / 38 / 34 / 30 / 25), `SlideSub` (serif 18, `text-secondary`) and `Stamp`
+  (sans, `tracking-stage-meta`, `text-muted`); `HerText` (her words: `MemoryText` in
+  `font-reading`, the nickname underlined) and `HerVertical` (her sentence in `vertical-rl`
+  columns from `vsplit`, 1–2 digit numbers upright, the nickname marked by a line beside it,
+  `leading-stage-vertical` and `tracking-stage-vertical`); `StagePhoto` (`object-cover` at the focus of `objectPosition`, a
+  paper card with `ImageOff` when the photo is missing or fails). Fitted text picks a ladder
+  step: `vsplit` 46 / 42 / 38 / 34 / 30 / 25, `fitLetter` 16 / 15 / 14 / 13.
+- **Slides** (`recap/slideRegistry.ts`, `SLIDE_KEYS` in play order; each in `recap/slides/`).
+  `cover` (`Cover.tsx`, paper; the gate: no timer, bar, zones or Pause; its hint estimates the
+  show from the registry's durations), `first_words` (`FirstWords.tsx`, warm), `her_day`
+  (`HerDay.tsx`, day), `year_map` (`YearMap.tsx`, warm), `months` (`Months.tsx`, paper; 1.5 s a
+  month, then a 2 s grid, `kit/monthsClock.ts`), `you` (`You.tsx`, you), `reminders`
+  (`Reminders.tsx`, warm), `for_you` (`ForYou.tsx`, warm), `voice` (`Voice.tsx`, night, dark;
+  holds for the call it plays), `letter` (`Letter.tsx`, letter; 14 s for a letter, 8 s for notes,
+  holds while a reader scrolls), `stars` (`Stars.tsx`, warm) and `sentence` (`Sentence.tsx`,
+  black, dark). Every other slide shows 8 s (`DEFAULT_SLIDE_MS`). A slide draws only what its
+  data serves; what it cannot draw as served it draws plain and logs once per visit
+  (`data_fallback`, `kit/useDataFallbacks.ts` or the slide's own effect).
+- **Gallery** (dev only). `?view=design` holds an index (`#recap-gallery`): a row per
+  contract-fixture case with a link per registered slide; it draws no stage.
+  `&recap=<case>` draws that case's registered slides in play order, each labelled, photos drawn
+  as generated pictures (a photo served with an empty URL keeps it, so a variant can show a failed
+  load); `&recap=<case>&slide=<key>` shows one alone on the bare layer,
+  `&stage=fit` through `RecapStage` filling the window.
+  `?view=design&recapOpening=<key>[&roster=<n>][&stage=fit]` draws one slide of the multi-member
+  opening still (`o1_stars`, `o2_titles`), on the fixture's overview or a generated roster of
+  `n` members (`recap/__fixtures__/openingRoster.ts`, 2 to 200). `npm run shoot:recap`
+  (`frontend/scripts/shoot-recap-gallery.mjs`) reads the index and photographs the slides into
+  `frontend/.recap-shots/` (`--lang`, zh-TW by default; `--reduced-motion` shoots with reduced
+  motion emulated, so a looping ambience gives the same picture every time; `--opening <key>
+  [--roster <n>]` shoots an opening slide). Named variants
+  (`recap/__fixtures__/galleryVariants.ts`, `v-…`) follow the fixture cases in the index: one per
+  thin or boundary state a slide's reference section names, synthetic text only.
+
+### Personal poster (R6)
+
+The personal year poster (`R/personal/`) is drawn on `bg-recap-warm` at 448 × 560 and exported at
+1080 × 1350. Its geometry is written in export units (`slope.ts`) and scaled by 448 / 1080 when drawn;
+an inline `style` carries positions, sizes, the line's rotation and line heights only. Type sizes
+follow the poster rule: the variable `--ds-recap-poster-fit-size` with `text-recap-poster-fit`, never
+an inline font size. The rising line and its dotted stretch are `bg-recap-heat-2`; a dot is
+`bg-accent-strong` in a `bg-memories-paper` ring; the eyebrow, the year and the signature are
+`text-accent-strong` (identity); each date is `text-secondary` (metadata, not identity); notes and
+the footnote are `text-muted`. A pure fit (`fitPersonal.ts`) steps the type down for the whole
+poster, then lets a line wrap to two rows and drops its note (a wrapped line is balanced and broken
+between phrases: `text-balance`, `phrase-break`); its step is logged. Names are drawn
+`lang="ja"`. The drawing is the same for every group; the title's words come from `personalTitle`
+(`R/slopeGroups.ts` `walksTheSlope`; the 坂 groups: "a year on the same slope"; others: "a year walked
+together"). The foot ends with the wordmark alone: no tagline, for any group. The page
+(`PersonalPosterPage.tsx`) reuses the member poster page's pattern (focus on its `h1`, held Save,
+live status, Esc; the poster's own title is an `h2`); its chrome keeps the group colour to the one primary action (Save), and the entry's "My
+{year}" card and the opening's last-slide button are `secondary`. The slide's button is sized
+for the stage as the cover's buttons are (`text-stage-16`, the step of the title above it, a pill,
+`min-h-0`). Preview: `?view=design&personal=<variant>`; `npm run shoot:recap -- --personal
+<variant>` photographs it, and fails when the poster says it does not fit (`data-fits="false"`) or a
+row's text leaves the poster box.
 
 ### The group rail and the profile card
 
@@ -1275,8 +1734,12 @@ hands focus back to the top-most dialog itself (breadcrumb `call_layer`, `phase`
 
 Windows High Contrast replaces colours with system colours and drops shadows and gradients. One
 `@media (forced-colors: active)` block in `frontend/src/index.css` redraws what would vanish:
-surface edges (`shadow-sheet`/`card`/`pill`, dialogs except the full-screen dark viewer, menus,
-list boxes) get an inset 1 px `CanvasText` outline; the `Switch` gets an inset 1 px `ButtonText`
+surface edges (`shadow-sheet`/`card`/`pill`, `accent-glow` (primary and accent buttons), dialogs except the full-screen dark viewer, menus,
+list boxes, the ghost `Button`, marked `data-ghost-button`, which has no edge at all, and the
+controls whose fill was their only edge: the tonal `Button` (`data-tonal-button`) and the voice
+slide's round call buttons (`data-call-button`)) get an
+inset 1 px `CanvasText` outline (not `IconButton`: its ghost form is an icon the theme draws, and a
+box round every toolbar icon would add one the normal theme lacks); the `Switch` gets an inset 1 px `ButtonText`
 outline (not a border: a border would shrink the padding box and move the thumb), a `ButtonText`
 thumb and a `Highlight` track when on (the only `forced-color-adjust: none`), and its own
 `:focus-visible` rule (2 px `Highlight`, offset 2 px; `ButtonText` when on). Anything selected
@@ -1288,6 +1751,32 @@ and draw `Highlight`, 2 px outside the edge. The geometry tells the states apart
 inside, focused is outside, and a selected item that has focus gets a 4 px double ring outside
 the edge. Users who ask for more contrast also get a darker scrollbar thumb
 (`prefers-contrast: more`).
+
+**Rule of thumb: a mark that carries data or state must survive forced colours** (give it an edge
+or a system-colour fill, keyed on a `data-…` attribute, never a class that changes the normal
+look); decoration may go. A system colour the page sets is kept; a fill behind text is not a safe
+choice, as the UA draws a `Canvas` backplate behind every text run (ring the mark instead).
+
+- Recap progress bar: `[data-recap-progress]` segments get system backgrounds: `GrayText` track,
+  `CanvasText` done, `Highlight` current.
+- Recap print surfaces (`shadow-recap-print`: paper cards, photos, the marked hour bar) get the
+  1 px `CanvasText` hairline on their edge (offset 0), except inside the year poster
+  (`[data-recap-poster]`), which is never restyled.
+- Her day: the marked hours (`[data-day-bar][data-marked="true"]`) are filled `Highlight`.
+- Year map (`[data-year-map-day]`, on the cells and the legend samples): heat levels 1-2 `GrayText`,
+  3-4 (and an unlevelled message day) `CanvasText`, a quiet day keeps its ring, a day not subscribed
+  a 2 px dashed `GrayText` ring, the faint dot (`[data-year-map-dot]`) `GrayText`; pinned days and
+  the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
+- Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
+- Months strip: the current month's frame (`[data-state="current"] > [data-months-frame]`) keeps
+  its ring as a 2 px `Highlight` outline.
+- Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never
+  paints over them.
+- Memories wash (`[data-memories-wash]`, the paper pages' group wash layer): `display: none`, so
+  the system background shows. Tile borders (`border-memories-paper`, `border-memories-silhouette`)
+  are kept: borders are system colours already. `TextTabs` and the rail's selected row carry
+  `aria-pressed` / `aria-current`, which the ARIA rule above marks.
 
 ### Adding or changing a token
 

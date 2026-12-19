@@ -284,13 +284,13 @@ class TestMarkTrayHintShown:
         from structlog.testing import capture_logs
 
         path = tmp_path / "settings.json"
-        path.write_text("{not json 金村", "utf-8")
+        path.write_text("{not json 空野", "utf-8")
         with patch.object(settings_store_mod, "get_settings_path", return_value=path):
             with capture_logs() as logs:
                 assert settings_store_mod.mark_tray_hint_shown() is False
         (e,) = [x for x in logs if x["event"] == "tray_hint_persist_failed"]
         assert e["error_type"] == "JSONDecodeError"
-        assert "金村" not in repr(logs)
+        assert "空野" not in repr(logs)
 
 
 # ── cross-thread serialization ───────────────────────────────────────

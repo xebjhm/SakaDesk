@@ -17,8 +17,8 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM_A = "messages/34 金村 美玖/58 金村 美玖"
-ROOM_B = "messages/35 小坂 菜緒/60 小坂 菜緒"
+ROOM_A = "messages/34 空野 ひかり/58 空野 ひかり"
+ROOM_B = "messages/35 海辺 しずく/60 海辺 しずく"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 
 
@@ -55,11 +55,11 @@ def svc(tmp_path, monkeypatch):
     out = tmp_path / "out"
     sdir = out / SVC_NAME
     monkeypatch.setattr(people, "output_dir", lambda: out)
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", ROOM_A_MSGS)
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", ROOM_A_MSGS)
     write_room(
         sdir,
-        "35 小坂 菜緒",
-        "60 小坂 菜緒",
+        "35 海辺 しずく",
+        "60 海辺 しずく",
         [pic(40, "2024-09-03T03:00:00Z", room=ROOM_B)],
     )
     return sdir
@@ -210,13 +210,13 @@ async def test_stale_override_falls_back_silently(svc):
     assert await sep_cover(svc, a) == (ROOM_A, 10, "override")
     # message 10 becomes a text (the archive was rewritten): the override is stale
     msgs = [m if m["id"] != 10 else msg(10, m["timestamp"]) for m in ROOM_A_MSGS]
-    write_room(svc, "34 金村 美玖", "58 金村 美玖", msgs)
+    write_room(svc, "34 空野 ひかり", "58 空野 ひかり", msgs)
     assert await sep_cover(svc, a) == (ROOM_A, 2, "favorite")
     # still stored (never an error); the fan can set it again
     scope = people.person_key(a)
     assert await covers.load_cover_overrides(svc, scope) == {"2024-09": (ROOM_A, 10)}
     # gone entirely
-    write_room(svc, "34 金村 美玖", "58 金村 美玖", ROOM_A_MSGS[:1])
+    write_room(svc, "34 空野 ひかり", "58 空野 ひかり", ROOM_A_MSGS[:1])
     assert await sep_cover(svc, a) == (ROOM_A, 2, "favorite")
 
 

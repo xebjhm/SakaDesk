@@ -9,7 +9,7 @@ export function hubMoment(over: Partial<HubMoment> = {}): HubMoment {
         years_ago: 2,
         date: '2024-11-10',
         member_path: MEMBER_PATH,
-        name: '金村 美玖',
+        name: '空野 ひかり',
         message: memoryMessage({ id: 501, ts: '2024-11-10T03:00:00Z', text: '%%%、おはよう🌸 今日もがんばろうね' }),
         photo: memoryMessage({ id: 502, type: 'picture', text: null, media_url: '/api/content/media/hinatazaka46/p.jpg' }),
         ...over,
@@ -18,7 +18,7 @@ export function hubMoment(over: Partial<HubMoment> = {}): HubMoment {
 
 export function hubCountdown(over: Partial<HubCountdown> = {}): HubCountdown {
     return {
-        kind: 'birthday', member_path: MEMBER_PATH, name: '金村 美玖', date: '2026-11-22', days_left: 12, years: null,
+        kind: 'birthday', member_path: MEMBER_PATH, name: '空野 ひかり', date: '2026-11-22', days_left: 12, years: null,
         ...over,
     };
 }

@@ -131,8 +131,8 @@ C1's `notify_skip reason=diverted`, `notify_sent` and `notify_failed` cover the 
 ```python
 def _info(gid: int = 34, mid: int = 58) -> dict:
     return {
-        "group_id": gid, "group_name": "金村 美玖", "member_id": mid,
-        "member_name": "金村 美玖", "member_dir": Path("out/34 金村 美玖/58 金村 美玖"),
+        "group_id": gid, "group_name": "空野 ひかり", "member_id": mid,
+        "member_name": "空野 ひかり", "member_dir": Path("out/34 空野 ひかり/58 空野 ひかり"),
     }
 
 
@@ -240,8 +240,8 @@ def test_disabled_still_offers_every_chat_to_divert(tmp_path: Path) -> None:
         offered.append(p.member_id)
         return p.member_id == "58"
 
-    other = chat(tmp_path, group_id="35", group_dir="35 小坂 菜緒",
-                 member_id="59", member_dir="59 小坂 菜緒", member_name="小坂 菜緒")
+    other = chat(tmp_path, group_id="35", group_dir="35 海辺 しずく",
+                 member_id="59", member_dir="59 海辺 しずく", member_name="海辺 しずく")
     plans, skips = run([chat(tmp_path), other], tmp_path, enabled=False, divert=divert)
     assert plans == []
     assert offered == ["58", "59"]
@@ -622,7 +622,7 @@ def test_call_popup_locale_has_same_keys_as_en(lang):
 
 
 def test_call_popup_non_ascii_round_trip():
-    assert get_strings("call_popup", "ja")["missed_title"].format(name="金村 美玖") == "不在着信：金村 美玖"
+    assert get_strings("call_popup", "ja")["missed_title"].format(name="空野 ひかり") == "不在着信：空野 ひかり"
     assert get_strings("call_popup", "yue")["missed_more"].format(n=2) == "仲有 2 則訊息"
 ```
 
@@ -656,7 +656,7 @@ def voice(mid: int, ts: str) -> dict[str, Any]:
     return {"id": mid, "timestamp": ts, "type": "voice", "content": None, "state": "published"}
 
 
-def chat(root: Path, gid: str, mid: str, *, newest_voice: dict | None, name: str = "金村 美玖",
+def chat(root: Path, gid: str, mid: str, *, newest_voice: dict | None, name: str = "空野 ひかり",
          count: int = 1) -> CollectedChat:
     newest = newest_voice or {"id": 1, "timestamp": "2026-11-04T09:00:00Z", "type": "text",
                               "content": "hi", "state": "published"}
@@ -696,7 +696,7 @@ def plan_with(chats, root, divert, *, enabled=True, ui=IDLE):
 
   Cases: (a) only the candidate's plan is diverted (`Skip("diverted", "34", "58", 1)`), the other chat's plan is returned, and `hook.pending.plan.group_id == "34"`; (b) a lost race (`FakeReserver(False)`) keeps the plan and logs `call_popup_skip` with `reason="busy"`, `service`, `group_id`, `member_id`, `message_id`; (c) `gate_reason="quiet"` → nothing reserved, `reserve` never called; (d) `candidate=None` → never diverts; (e) notifications off (`enabled=False`) and gate passed → the candidate is reserved (`diverted`) and every other chat is `disabled`; (f) `gate_reason="quiet"` with `enabled=False` → the candidate's chat is `disabled`, nothing returned; (g) a room plan whose `(group_id, member_id)` would match is never diverted (`plan.target.is_group_chat` true; build the plan by hand with `ToastPlan(..., target=ChatTarget(SERVICE, "x", "room", True), member_id="0", ...)` and a candidate with `member_id="0"`); (h) after one successful reserve the hook returns `False` for any later plan.
 - **`log_gate_skip`:** with a candidate and `QUIET` → one `call_popup_skip` event with exactly `service, reason, group_id, member_id, message_id, quiet_state="fullscreen"` (+ `log_level`); without a candidate (`no_candidate`) → only `service, reason`.
-- **`build_missed_plan`:** `count=1` → title `"Missed call: 金村 美玖"`, body `"Click to open the chat"`; `count=4` → body `"+3 more messages"`; target, tag fields (`group_id`, `member_id`), avatar and count are unchanged (compare with `dataclasses.replace(plan, title=…, body=…)`).
+- **`build_missed_plan`:** `count=1` → title `"Missed call: 空野 ひかり"`, body `"Click to open the chat"`; `count=4` → body `"+3 more messages"`; target, tag fields (`group_id`, `member_id`), avatar and count are unchanged (compare with `dataclasses.replace(plan, title=…, body=…)`).
 
 - [ ] **Step 3: Run, expect FAIL** — `uv run pytest backend/tests/test_call_popup.py backend/tests/test_backend_i18n.py -q` (module missing).
 
@@ -974,7 +974,7 @@ def test_host_calls_pass_through():
     assert asyncio.run(db.call_popup_start(7)) is True
     assert asyncio.run(db.call_popup_reveal()) is True
     asyncio.run(db.call_popup_cancel(7))
-    t = db.HeardTarget("hinatazaka46", "日向坂46/messages/34 金村 美玖/58 金村 美玖", 10)
+    t = db.HeardTarget("hinatazaka46", "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", 10)
     assert asyncio.run(db.call_popup_deliver_heard(t)) == "delivered"
     assert ("start", 7) in host.calls and ("cancel", 7) in host.calls and ("deliver_heard", t) in host.calls
 
@@ -1277,15 +1277,15 @@ from backend.services.call_popup import (
 from backend.services.desktop_bridge import HeardTarget
 from backend.services.notification_planner import ChatTarget, ToastPlan, UiState
 
-PATH = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+PATH = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 STRINGS = {"missed_title": "Missed call: {name}", "missed_body": "Click to open the chat",
            "missed_more": "+{n} more messages"}
 IDLE_UI = UiState(None, None, None, False)
 
 
 def plan(count: int = 1) -> ToastPlan:
-    return ToastPlan(target=ChatTarget("hinatazaka46", PATH, "金村 美玖", False), group_id="34",
-                     member_id="58", title="金村 美玖", body="Sent a voice message", avatar=None,
+    return ToastPlan(target=ChatTarget("hinatazaka46", PATH, "空野 ひかり", False), group_id="34",
+                     member_id="58", title="空野 ひかり", body="Sent a voice message", avatar=None,
                      count=count, newest_type="voice", newest_id="10")
 
 
@@ -1358,7 +1358,7 @@ Tests to write (each a separate `@pytest.mark.asyncio` function using `Env`):
 4. `dispatch` focused on that chat (`UiState("hinatazaka46", "34", "58", True)`) → `idle`, `result=viewing`, no start, no toast; focused elsewhere → `result=foreground`, fallback toast, no start.
 5. `dispatch` of a non-reserved id → `result=not_reserved`, no bridge call.
 6. `info` is `None` while `reserved`, equals `CallInfo(1, "hinatazaka46", PATH, False, "34", "58", 10)` while `starting/ringing/connected`, `None` after `idle` and for another id. `is_active_for("hinatazaka46", "34", "58", 10)` true while reserved…connected, false for message 11 and after idle.
-7. Event × phase matrix (parametrize over `(event, phase_before, expected_phase, hide, toast_kind)`) covering every row of the effect table above, asserting bridge calls, phase, and toast kind (`fallback` → `sent == [plan()]`; `missed` → `sent[0].title == "Missed call: 金村 美玖"`).
+7. Event × phase matrix (parametrize over `(event, phase_before, expected_phase, hide, toast_kind)`) covering every row of the effect table above, asserting bridge calls, phase, and toast kind (`fallback` → `sent == [plan()]`; `missed` → `sent[0].title == "Missed call: 空野 ひかり"`).
 8. Stale: wrong id → `unknown_call`; `declined` while `starting` → `wrong_phase`; `answered` with `message_id=11` or `None` → `message_mismatch`; each returns `False` and changes nothing.
 9. `skipped reason=already_read` → no toast; `skipped reason=no_photo` → fallback toast.
 10. Reveal failure: `Env(reveal=False)`, ringing event → `idle`, bridge `cancel`, `call_popup_hide reason=reveal_failed`, fallback toast.
@@ -1370,7 +1370,7 @@ Tests to write (each a separate `@pytest.mark.asyncio` function using `Env`):
 16. `cancel("disabled")` in each active phase → `idle`, no toast, bridge cancel only for started phases; logs `call_popup_cancel reason=disabled`.
 17. `shutdown()` while ringing → `idle`, `call_popup_cancel reason=app_exit`, no toast, no bridge call, the watchdog task is cancelled.
 18. `abandon(1, "sync_failed")` from reserved → fallback toast, `toast="sent"`; `abandon(1, "cancelled")` → no toast, `toast="skipped"`; `abandon` when not reserved → logged `toast="skipped"` and nothing else.
-19. No log event emitted by the controller contains the plan's title, body or path (scan every captured event's values for `"金村"` and `"messages/"`).
+19. No log event emitted by the controller contains the plan's title, body or path (scan every captured event's values for `"空野"` and `"messages/"`).
 20. **Watchdog vs B** (plain sync test):
 
 ```python
@@ -1678,7 +1678,7 @@ from backend.main import app
 from backend.services.call_popup import CallEvent, CallInfo
 
 client = TestClient(app)
-PATH = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+PATH = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
 
 class FakeController:
@@ -2233,7 +2233,7 @@ declare global { interface Window { __sakadeskMarkVoiceHeard?: (payload: unknown
 - [ ] **Step 1: Write the failing tests.**
   - `readStateStore.test.ts`: `parseReadState` for `{}`, `{value: ''}`, `{value: 'not json'}`, `{value: JSON.stringify(s)}`, `null`; table-driven `applyReveal` cases written from today's `revealMessage` logic: (1) already revealed → returns `prev` (same object); (2) reveal the first unread id with messageIds `[1..5]`, `lastReadId 2` → `lastReadId 3`, `revealedIds []`, `readCount+1`; (3) reveal 5 with `[3,4,5]` unread → `lastReadId` stays, `revealedIds [5]`; (4) then reveal 3 and 4 → consolidates to `lastReadId 5`, `revealedIds []`; (5) `messageIds []` → just appends to `revealedIds`, `readCount+1`; `isUnreadIn` (`id > lastReadId && !revealedIds.includes(id)`); `revealInStore` with `vi.spyOn(persisted, 'getConv')`/`'setConv'` and `fetch` stubbed: writes `setConv('read_state_<path>', {value: JSON.stringify(next)})`, PUTs `/api/read-states` with `{service, group_id, member_id, last_read_id, read_count, revealed_ids}`, notifies a subscriber with the path, returns `true`; a second call for the same id returns `false` and writes nothing; unsubscribe stops notifications.
   - `useReadStateSubscription.test.ts` (`renderHook`): a `revealInStore` on the selected path calls `onSelectedChanged` with the new state and `onAnyChange`; on another path only `onAnyChange`; after unmount nothing.
-  - `markVoiceHeard.test.ts` (mock `clientLog`, spy `persisted`): a valid payload (`path` = `'日向坂46/messages/34 金村 美玖/58 金村 美玖'`, `message_id: 10`) → `true`, logs `call_popup_heard_applied` with `{service:'hinatazaka46', group_id:34, member_id:58, message_id:10, changed:true}`; the same again → `changed:false`; malformed (`null`, missing `path`, `message_id: '10'`, `message_id: 1.5`, an unparsable path `'x/y'`) → `true`, logs `call_popup_heard_ignored` `{reason:'malformed'}`, writes nothing. No log call contains the path or a name.
+  - `markVoiceHeard.test.ts` (mock `clientLog`, spy `persisted`): a valid payload (`path` = `'日向坂46/messages/34 空野 ひかり/58 空野 ひかり'`, `message_id: 10`) → `true`, logs `call_popup_heard_applied` with `{service:'hinatazaka46', group_id:34, member_id:58, message_id:10, changed:true}`; the same again → `changed:false`; malformed (`null`, missing `path`, `message_id: '10'`, `message_id: 1.5`, an unparsable path `'x/y'`) → `true`, logs `call_popup_heard_ignored` `{reason:'malformed'}`, writes nothing. No log call contains the path or a name.
 
 - [ ] **Step 2: Run, expect FAIL** — `cd frontend && npx vitest run src/features/messages src/shell/markVoiceHeard.test.ts`.
 
@@ -2376,8 +2376,8 @@ declare global { interface Window { __sakadeskCallPopup?: { start(callId: number
 
 - [ ] **Step 1: Write the failing small tests.** `callPopupRoute.test.ts`: `'?view=call-popup'` true; `''`, `'?view=other'`, `'?x=call-popup'` false. `language.test.ts` (spy `persisted.getPref`, `i18n.changeLanguage`, stub `fetch`): persisted `'ja'` → `changeLanguage('ja')` and no fetch; none + settings `{language:'zh-TW'}` → `'zh-TW'`; none + fetch rejects → no change.
 
-- [ ] **Step 2: Write the failing popup tests** (`CallPopupApp.test.tsx`): mock `../../utils/clientLog`; use MSW `server.use(...)` for `GET /api/call-popup/calls/1` (returns the info with `path: '日向坂46/messages/34 金村 美玖/58 金村 美玖'`, `message_id: 10`), `GET /api/settings` (`{call_popup_enabled: true, language: 'en'}`), `GET /api/content/messages_by_path` (a voice id 10 with `media_file`, and `member: {id: 58, name: '金村 美玖', phone_image_local: '/img/p.jpg'}`), `GET /api/app-state/conversation` (`{}`), `GET /api/app-state/prefs` (`{}`), and record every `POST /api/call-popup/calls/:id/events` body. Render `<CallPopupApp preload={() => Promise.resolve()} />`, then `await act(() => window.__sakadeskCallPopup!.start(1))` and settle. Spy `persisted.setPref`, `persisted.setConv`, `persisted.setConvBeacon`, `persisted.flushNow`, and track any `PUT /api/read-states` request. Cases:
-  1. start → info, settings, messages and read state fetched → `ringing` posted; the name `金村 美玖` renders (non-ASCII).
+- [ ] **Step 2: Write the failing popup tests** (`CallPopupApp.test.tsx`): mock `../../utils/clientLog`; use MSW `server.use(...)` for `GET /api/call-popup/calls/1` (returns the info with `path: '日向坂46/messages/34 空野 ひかり/58 空野 ひかり'`, `message_id: 10`), `GET /api/settings` (`{call_popup_enabled: true, language: 'en'}`), `GET /api/content/messages_by_path` (a voice id 10 with `media_file`, and `member: {id: 58, name: '空野 ひかり', phone_image_local: '/img/p.jpg'}`), `GET /api/app-state/conversation` (`{}`), `GET /api/app-state/prefs` (`{}`), and record every `POST /api/call-popup/calls/:id/events` body. Render `<CallPopupApp preload={() => Promise.resolve()} />`, then `await act(() => window.__sakadeskCallPopup!.start(1))` and settle. Spy `persisted.setPref`, `persisted.setConv`, `persisted.setConvBeacon`, `persisted.flushNow`, and track any `PUT /api/read-states` request. Cases:
+  1. start → info, settings, messages and read state fetched → `ringing` posted; the name `空野 ひかり` renders (non-ASCII).
   2. Click Answer (`getByRole('button', {name: 'Answer'})`) → `answered` posted with `message_id: 10`; dispatch `ended` on the `call-audio` element → after `ENDED_HOLD_MS` (fake timers) `ended` posted.
   3. Decline → `declined`; another run, advance `RING_TIMEOUT_MS` → `timeout`.
   4. Member without images → `skipped` with `reason: 'no_photo'`, nothing rendered.

@@ -3,24 +3,24 @@ import type {
 } from '../types';
 import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
 
-export const NAO_PATH = '日向坂46/messages/1 小坂 菜緒/1 小坂 菜緒';
-export const GRAD_PATH = '日向坂46/messages/2 潮 紗理菜/2 潮 紗理菜';
-/** An older room of 小坂 菜緒 (same person, another chat). */
-export const NAO_OLD_PATH = '日向坂46/messages/0 小坂 菜緒/1 小坂 菜緒';
+export const UMIBE_PATH = '日向坂46/messages/1 海辺 しずく/1 海辺 しずく';
+export const GRAD_PATH = '日向坂46/messages/2 月丘 みのり/2 月丘 みのり';
+/** An older room of 海辺 しずく (same person, another chat). */
+export const UMIBE_OLD_PATH = '日向坂46/messages/0 海辺 しずく/1 海辺 しずく';
 
 export function membersPayload(): MemoirMembersPayload {
     return {
         members: [
             {
-                member_path: MEMBER_PATH, member_paths: [MEMBER_PATH], member_id: '58', name: '金村 美玖', avatar_url: null,
+                member_path: MEMBER_PATH, member_paths: [MEMBER_PATH], member_id: '58', name: '空野 ひかり', avatar_url: null,
                 oshi: true, graduated: false, progress: { earned: 18, total: 30 },
             },
             {
-                member_path: NAO_PATH, member_paths: [NAO_OLD_PATH, NAO_PATH], member_id: '1', name: '小坂 菜緒', avatar_url: null,
+                member_path: UMIBE_PATH, member_paths: [UMIBE_OLD_PATH, UMIBE_PATH], member_id: '1', name: '海辺 しずく', avatar_url: null,
                 oshi: false, graduated: false, progress: { earned: 0, total: 24 },
             },
             {
-                member_path: GRAD_PATH, member_paths: [GRAD_PATH], member_id: '2', name: '潮 紗理菜', avatar_url: null,
+                member_path: GRAD_PATH, member_paths: [GRAD_PATH], member_id: '2', name: '月丘 みのり', avatar_url: null,
                 oshi: false, graduated: true, progress: { earned: 9, total: 25 },
             },
         ],
@@ -30,7 +30,7 @@ export function membersPayload(): MemoirMembersPayload {
 export function headerPayload(over: Partial<MemoirHeaderPayload['chips']> = {}): MemoirHeaderPayload {
     return {
         member_path: MEMBER_PATH,
-        name: '金村 美玖',
+        name: '空野 ひかり',
         avatar_url: '/api/content/media/hinatazaka46/icon.jpg',
         graduated: false,
         chips: { subscription_days: 842, nickname_count: 57, voice_seconds: 3 * 3600 + 25 * 60 + 12, ...over },

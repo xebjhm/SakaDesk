@@ -19,7 +19,7 @@ from backend.services import photo_thumb
 
 client = TestClient(app)
 
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 URL = "/api/content/thumb/hinatazaka46/" + ROOM
 
 

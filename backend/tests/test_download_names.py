@@ -25,7 +25,7 @@ client = TestClient(app)
     [
         ("../../evil.exe", "1.jpg", "evil.jpg"),
         ("C:\\Users\\x\\a.png", "1.png", "a.png"),
-        ("2024-01-15_0900_金村🌸.jpg", "1.jpg", "2024-01-15_0900_金村🌸.jpg"),
+        ("2024-01-15_0900_空野🌸.jpg", "1.jpg", "2024-01-15_0900_空野🌸.jpg"),
         ("a\r\nb.jpg", "1.jpg", "ab.jpg"),
         ("note.txt", "1.mp4", "note.mp4"),
         ("photo.JPG", "1.jpg", "photo.JPG"),

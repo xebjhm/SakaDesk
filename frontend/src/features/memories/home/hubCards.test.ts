@@ -11,8 +11,18 @@ const byId = Object.fromEntries(HUB_CARDS.map((c) => [c.id, c]));
 const COUNTS: HubCardCounts = { album: 0, members: 3, favorites: 1, voices: 0, days: 0, gacha_left: null };
 
 describe('hub card registry', () => {
-    it('registers album, memoir, favorites, the year recap, then radio, gacha and calendar in order', () => {
-        expect(HUB_CARDS.map((c) => c.id)).toEqual(['album', 'memoir', 'favorites', 'recap', 'radio', 'gacha', 'calendar']);
+    it('registers album, memoir, favorites, the year recap, then radio, calendar and gacha in the mock\'s order', () => {
+        expect(HUB_CARDS.map((c) => c.id)).toEqual(['album', 'memoir', 'favorites', 'recap', 'radio', 'calendar', 'gacha']);
+    });
+
+    it('every card but the recap names a description key; favourites is cork and the radio night', () => {
+        for (const card of HUB_CARDS.filter((c) => c.action !== 'recap')) expect(card.descKey, card.id).toMatch(/^memories\.paper\.desc/);
+        expect(HUB_CARDS.find((c) => c.id === 'favorites')!.surface).toBe('cork');
+        expect(HUB_CARDS.find((c) => c.id === 'radio')!.surface).toBe('night');
+    });
+
+    it('parks the gacha card and no other', () => {
+        expect(HUB_CARDS.filter((c) => c.parked).map((c) => c.id)).toEqual(['gacha']);
     });
 
     it('routes the page cards and leaves the recap to its action', () => {
@@ -43,6 +53,7 @@ describe('hub card registry', () => {
             expect(typeof lookup(card.titleKey), card.titleKey).toBe('string');
             if (card.countLabelKey) expect(typeof lookup(card.countLabelKey), card.countLabelKey).toBe('string');
             if (card.zeroLabelKey) expect(typeof lookup(card.zeroLabelKey), card.zeroLabelKey).toBe('string');
+            if (card.descKey) expect(typeof lookup(card.descKey), card.descKey).toBe('string');
         }
     });
 

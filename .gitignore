@@ -5,6 +5,9 @@ __pycache__/
 *.so
 .Python
 # Distribution / packaging
+/THIRD_PARTY_LICENSES.txt
+models/*.onnx
+models/*.part
 .Python
 build/
 develop-eggs/

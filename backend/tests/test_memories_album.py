@@ -21,8 +21,8 @@ from backend.tests.test_memories_cards import fact
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM_A = "messages/34 金村 美玖/58 金村 美玖"
-ROOM_B = "messages/35 小坂 菜緒/60 小坂 菜緒"
+ROOM_A = "messages/34 空野 ひかり/58 空野 ひかり"
+ROOM_B = "messages/35 海辺 しずく/60 海辺 しずく"
 CAPTION = "見てね🌻 今日の空"
 
 
@@ -221,8 +221,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-09-01T03:00:00Z", content=CAPTION),
             pic(2, "2024-09-01T03:01:00Z", fav=True),  # caption = message 1
@@ -236,8 +236,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     )
     write_room(
         sdir,
-        "35 小坂 菜緒",
-        "60 小坂 菜緒",
+        "35 海辺 しずく",
+        "60 海辺 しずく",
         [  # the same ids as room A's burst: burst ids are per room
             pic(10, "2024-09-14T05:00:00Z", room=ROOM_B),
             pic(11, "2024-09-14T05:02:00Z", room=ROOM_B),
@@ -440,9 +440,9 @@ async def test_album_month_items_and_bursts(svc):
     ]
     assert items[0]["caption"] == CAPTION
     # Every item names her and keys the person (unique across services).
-    assert items[0]["name"] == "金村 美玖"
+    assert items[0]["name"] == "空野 ひかり"
     assert items[0]["person_key"] == f"{SERVICE}|{ROOM_A}"
-    assert items[4]["name"] == "小坂 菜緒"
+    assert items[4]["name"] == "海辺 しずく"
     assert items[4]["person_key"] == f"{SERVICE}|{ROOM_B}"
     assert body["bursts"] == [
         {"burst_id": 10, "room": ROOM_A, "ids": [10, 11, 12]},
@@ -476,8 +476,8 @@ async def test_album_months_promo_only_star_gets_a_clean_cover(tmp_path, oshi_na
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             pic(1, "2024-09-01T03:00:00Z", fav=True, content="https://example.jp/shop"),
             pic(2, "2024-09-05T12:00:00Z"),  # 21:00 JST: +80
@@ -521,8 +521,8 @@ async def test_album_months_cover_color_for_an_unasked_cover(
     sdir = out / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [pic(1, "2024-09-01T03:00:00Z", content="https://example.jp/shop")],
     )
     _jpeg(sdir / ROOM_A / "picture" / "1.jpg", (30, 60, 200))

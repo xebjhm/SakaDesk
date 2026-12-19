@@ -297,8 +297,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     }, [onToggleFavorite, message.id, starred]);
 
     // Encode path segments for special chars (spaces, CJK characters)
-    // media_file is relative to service dir (e.g., "messages/62 石森 璃花/.../voice/346492.m4a")
-    // API expects full path from output dir (e.g., "櫻坂46/messages/62 石森 璃花/.../voice/346492.m4a")
+    // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../voice/346492.m4a")
+    // API expects full path from output dir (e.g., "櫻坂46/messages/62 谷川 紗良/.../voice/346492.m4a")
     const mediaUrl = message.media_file && service
         ? buildMediaUrl(service, message.media_file, api_base)
         : null;

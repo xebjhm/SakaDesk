@@ -22,8 +22,8 @@ vi.mock('../../../design/primitives', async (importOriginal) => {
 });
 
 const group = {
-    id: '34', name: '金村 美玖', service: 'hinatazaka46', dir_name: '34 金村 美玖', group_path: 'g/34',
-    member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '58', name: '金村 美玖', path: 'g/34/58' }],
+    id: '34', name: '空野 ひかり', service: 'hinatazaka46', dir_name: '34 空野 ひかり', group_path: 'g/34',
+    member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '58', name: '空野 ひかり', path: 'g/34/58' }],
 };
 let groupRequests = 0;
 let served: Record<string, unknown>[] = [group];
@@ -46,7 +46,7 @@ describe('MemberList with unchanged answers (UI health P-F1)', () => {
 
     it('does not re-render on ticks that bring the same list, and says so once', async () => {
         render(<MemberList onSelectGroup={() => {}} activeService="hinatazaka46" />);
-        await screen.findByText('金村 美玖');
+        await screen.findByText('空野 ひかり');
         await waitFor(() => expect(screen.getByText('2')).toBeInTheDocument());
         const settled = renders.badge;
         // Wait for several more 50 ms ticks to be answered (counted, not slept).
@@ -61,15 +61,15 @@ describe('MemberList with unchanged answers (UI health P-F1)', () => {
     it('a changed answer re-renders and re-arms the breadcrumb: the next unchanged streak logs again', async () => {
         const unchangedLogs = () => vi.mocked(clientLog).mock.calls.filter(([e, f]) => e === 'sidebar_load' && f?.outcome === 'unchanged').length;
         render(<MemberList onSelectGroup={() => {}} activeService="hinatazaka46" />);
-        await screen.findByText('金村 美玖');
+        await screen.findByText('空野 ひかり');
         await waitFor(() => expect(unchangedLogs()).toBe(1));
         const settled = renders.badge;
 
         // A bumped count, then a new room: each is a changed answer.
         served = [{ ...group, server_unread_count: 4 }];
         await waitFor(() => expect(renders.badge).toBeGreaterThan(settled));
-        served = [...served, { ...group, id: '35', name: '小坂 菜緒', dir_name: '35 小坂 菜緒', group_path: 'g/35', members: [{ id: '59', name: '小坂 菜緒', path: 'g/35/59' }] }];
-        expect(await screen.findByText('小坂 菜緒')).toBeInTheDocument();
+        served = [...served, { ...group, id: '35', name: '海辺 しずく', dir_name: '35 海辺 しずく', group_path: 'g/35', members: [{ id: '59', name: '海辺 しずく', path: 'g/35/59' }] }];
+        expect(await screen.findByText('海辺 しずく')).toBeInTheDocument();
 
         // The streak after the change is logged again (a second breadcrumb, once for that streak).
         await waitFor(() => expect(unchangedLogs()).toBe(2));

@@ -12,8 +12,8 @@ from hostjs_page import shape, values
 
 TARGET = ChatTarget(
     service="hinatazaka46",
-    path="日向坂46/messages/12 ひなた/34 金村 美玖",
-    name="金村 美玖",
+    path="日向坂46/messages/12 ひなた/34 空野 ひかり",
+    name="空野 ひかり",
     is_group_chat=False,
 )
 CHAT_SHAPE = (
@@ -36,7 +36,7 @@ class _FakeWindow:
     def _record(self, name: str, *args) -> None:
         self.calls.append((name, args))
         if name == self._fail_on:
-            raise RuntimeError("boom 金村 secret")
+            raise RuntimeError("boom 空野 secret")
 
     def restore(self) -> None:  # must never be called: it un-maximizes
         self._record("restore")
@@ -176,7 +176,7 @@ def test_handler_never_raises_and_logs_error_type_only():
         failed = [e for e in logs if e["event"] == "notify_open_chat_failed"]
         assert len(failed) == 1
         assert failed[0]["error_type"] == "RuntimeError"
-        assert "金村" not in repr(failed[0]) and "secret" not in repr(failed[0])
+        assert "空野" not in repr(failed[0]) and "secret" not in repr(failed[0])
         assert not [e for e in logs if e["event"] == "notify_open_chat"]
 
 
@@ -445,13 +445,13 @@ def test_memories_handler_logs_not_ready_and_an_unknown_page():
         _FakeWindow(js_result=None), lambda _h: None
     )
     with capture_logs() as logs:
-        handler("sakurazaka46", {"page": "secret 金村", "year": 2025})
+        handler("sakurazaka46", {"page": "secret 空野", "year": 2025})
         handler("sakurazaka46", {"page": "recap", "year": 2025})
     assert [(e["event"], e["target"], e["reason"]) for e in _mem(logs)] == [
         ("notify_open_memories_failed", "unknown", "not_ready"),
         ("notify_open_memories_failed", "recap", "not_ready"),
     ]
-    assert "金村" not in repr(logs) and "2025" not in repr(logs)
+    assert "空野" not in repr(logs) and "2025" not in repr(logs)
 
 
 def test_memories_handler_logs_a_frontend_refusal_as_refused():
@@ -539,10 +539,10 @@ def test_page_error_name_is_logged_as_js_error():
 def test_hostile_page_error_name_is_logged_as_other():
     for build, args, event in _handlers():
         with capture_logs() as logs:
-            build(_ThrowingPage("金村 secret\n"), lambda _h: None)(*args)
+            build(_ThrowingPage("空野 secret\n"), lambda _h: None)(*args)
         (failed,) = [e for e in logs if e["event"] == event]
         assert failed["js_error"] == "other"
-        assert "金村" not in repr(failed)
+        assert "空野" not in repr(failed)
 
 
 def test_chat_click_while_quitting_leaves_the_window_alone():

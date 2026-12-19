@@ -4,13 +4,13 @@ import type {
 } from '../types';
 
 export { MEMBER_PATH };
-export const NAO_PATH = '日向坂46/messages/12 小坂 菜緒/40 小坂 菜緒';
+export const UMIBE_PATH = '日向坂46/messages/12 海辺 しずく/40 海辺 しずく';
 
 export function radioMember(over: Partial<RadioMember> = {}): RadioMember {
     return {
         member_path: MEMBER_PATH,
         member_id: '34',
-        name: '金村 美玖',
+        name: '空野 ひかり',
         avatar_url: null,
         oshi: true,
         voices: 214,
@@ -24,7 +24,7 @@ export function radioMembersPayload(over: Partial<RadioMembersPayload> = {}): Ra
         total_seconds: 4 * 3600,
         members: [
             radioMember(),
-            radioMember({ member_path: NAO_PATH, member_id: '12', name: '小坂 菜緒', oshi: false, voices: 98, seconds: 42 * 60 }),
+            radioMember({ member_path: UMIBE_PATH, member_id: '12', name: '海辺 しずく', oshi: false, voices: 98, seconds: 42 * 60 }),
         ],
         ...over,
     };
@@ -41,7 +41,7 @@ export function radioTrack(id: number, over: Partial<RadioTrack> = {}): RadioTra
             media_url: `/api/media/hinatazaka46/voice/${id}.m4a`,
             media_file: `voice/${id}.m4a`,
             duration_s: 42,
-            avatar_url: '/api/media/hinatazaka46/avatar/miku.jpg',
+            avatar_url: '/api/media/hinatazaka46/avatar/sorano.jpg',
         }),
         start: 0,
         end: 42,

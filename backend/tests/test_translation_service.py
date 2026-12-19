@@ -155,10 +155,10 @@ class TestPromptConstruction:
         _prompt, system = build_translation_prompt(
             text="こんにちは",
             target_language="en",
-            member_name="金村 美玖",
+            member_name="空野 ひかり",
             group_name="日向坂46",
         )
-        assert "金村 美玖" in system
+        assert "空野 ひかり" in system
         assert "日向坂46" in system
         assert "おひさま" in system
         assert "Buddies" in system

@@ -13,9 +13,9 @@ import { clientLog } from '../../../utils/clientLog';
 import { fetchDay, fetchFavorites } from '../api';
 import { NicknameProvider } from '../shared/useNickname';
 import type { MemoriesRoute } from '../MemoriesFeature';
-import { dayMessage, dayPayload, MIKU } from '../day/__fixtures__';
+import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
 import { FavoritesPage } from './FavoritesPage';
-import { favoritesPayload, MEMBER_PATH, NAO_PATH, NOTE } from './__fixtures__';
+import { favoritesPayload, MEMBER_PATH, UMIBE_PATH, NOTE } from './__fixtures__';
 import { useVoicePlayback } from '../shared/voicePlayback';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -23,11 +23,11 @@ beforeEach(() => {
     vi.mocked(clientLog).mockClear();
     vi.mocked(fetchFavorites).mockReset().mockResolvedValue(favoritesPayload());
     vi.mocked(fetchDay).mockReset().mockResolvedValue(dayPayload({
-        members: [MIKU],
+        members: [SORANO],
         messages: [
-            dayMessage(MIKU, { id: 10, ts: '2024-09-14T11:00:00Z', text: 'まえのメッセージ' }),
-            dayMessage(MIKU, { id: 11, ts: '2024-09-14T12:52:00Z', text: NOTE.text, favorited: true }),
-            dayMessage(MIKU, { id: 14, ts: '2024-09-14T14:00:00Z', text: 'つぎのメッセージ' }),
+            dayMessage(SORANO, { id: 10, ts: '2024-09-14T11:00:00Z', text: 'まえのメッセージ' }),
+            dayMessage(SORANO, { id: 11, ts: '2024-09-14T12:52:00Z', text: NOTE.text, favorited: true }),
+            dayMessage(SORANO, { id: 14, ts: '2024-09-14T14:00:00Z', text: 'つぎのメッセージ' }),
         ],
     }));
 });
@@ -53,17 +53,17 @@ describe('FavoritesPage', () => {
         const all = screen.getByRole('button', { name: /All favorites/ });
         expect(all).toHaveAttribute('aria-current', 'true');
         expect(all).toHaveTextContent('4');
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveTextContent('1');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveTextContent('1');
         expect(vi.mocked(fetchFavorites).mock.calls[0]?.[1]).toBeUndefined();
 
-        await userEvent.click(screen.getByRole('button', { name: /小坂 菜緒/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'favorites', memberPath: NAO_PATH });
+        await userEvent.click(screen.getByRole('button', { name: /海辺 しずく/ }));
+        expect(go).toHaveBeenCalledWith({ page: 'favorites', memberPath: UMIBE_PATH });
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'member_filter', outcome: 'on' });
 
-        rerender({ page: 'favorites', memberPath: NAO_PATH });
-        await waitFor(() => expect(vi.mocked(fetchFavorites).mock.lastCall?.[1]).toBe(NAO_PATH));
+        rerender({ page: 'favorites', memberPath: UMIBE_PATH });
+        await waitFor(() => expect(vi.mocked(fetchFavorites).mock.lastCall?.[1]).toBe(UMIBE_PATH));
         // The list stays while the board reloads.
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveAttribute('aria-current', 'true');
     });
 
     it('opens the film strip on the clicked favourite, centred between its neighbours', async () => {
@@ -128,13 +128,20 @@ describe('FavoritesPage', () => {
         });
         vi.mocked(fetchFavorites).mockResolvedValue(favoritesPayload({
             total: 8,
-            members: [member('p/b', '松尾', 2, true), member('p/a', '上村', 4, false), member('p/c', '金村', 2, false)],
+            members: [member('p/b', '夕凪', 2, true), member('p/a', '春野', 4, false), member('p/c', '空野', 2, false)],
         }));
         renderPage();
         await screen.findByTestId('cork-board');
         expect(screen.getAllByTestId('member-pane-oshi')).toHaveLength(1);
         const rows = screen.getAllByTestId('member-pane-name-line');
-        expect(rows.map((r) => r.textContent)).toEqual(['松尾', '上村', '金村']);
+        expect(rows.map((r) => r.textContent)).toEqual(['夕凪', '春野', '空野']);
         expect(within(rows[0] as HTMLElement).getByTestId('member-pane-oshi')).toBeInTheDocument();
+    });
+
+    it('lies on the paper under the Memories page header', async () => {
+        renderPage();
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-favorites')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     });
 });

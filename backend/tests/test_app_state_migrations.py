@@ -16,6 +16,7 @@ NEW_TABLES = {
     "memories_capsule_notes",
     "memories_cover_overrides",
     "memories_gacha_pulls",
+    "memories_recap_choice",
 }
 NEW_INDEXES = {"memories_capsule_by_anchor", "memories_capsule_by_created"}
 OLD_TABLES = {"prefs", "conversation_state", "translation_cache", "favorite_log"}
@@ -56,13 +57,13 @@ def db(tmp_path):
 
 
 def test_schema_version_matches_step_count():
-    assert app_state.SCHEMA_VERSION == len(app_state._MIGRATIONS) == 2
+    assert app_state.SCHEMA_VERSION == len(app_state._MIGRATIONS) == 3
     assert NEW_TABLES | NEW_INDEXES <= app_state._REQUIRED_SCHEMA
 
 
 def test_fresh_db_ends_at_current_version_with_all_tables(db):
     app_state.init_db()
-    assert _version(db) == app_state.SCHEMA_VERSION == 2
+    assert _version(db) == app_state.SCHEMA_VERSION == 3
     assert OLD_TABLES | NEW_TABLES <= _names(db, "table")
     assert NEW_INDEXES <= _names(db, "index")
 
@@ -78,15 +79,15 @@ def test_version0_db_keeps_rows_and_gains_tables(db):
     with capture_logs() as logs:
         app_state.init_db()
 
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert NEW_TABLES <= _names(db, "table")
     assert app_state.get_prefs() == {"language": "ja"}
     assert app_state.favorited_at("hinatazaka46", [7]) == {7: "t"}
     assert app_state.get_translations(["1:ja"]) == {"1:ja": "こんにちは🌸"}
     migrated = [e for e in logs if e["event"] == "app_state_migrate"]
     assert migrated and migrated[-1]["from_version"] == 0
-    assert migrated[-1]["to_version"] == 2
-    assert migrated[-1]["steps"] == 2
+    assert migrated[-1]["to_version"] == 3
+    assert migrated[-1]["steps"] == 3
 
 
 def test_init_db_twice_is_a_noop(db):
@@ -94,7 +95,7 @@ def test_init_db_twice_is_a_noop(db):
     app_state.set_prefs({"k": 1})
     with capture_logs() as logs:
         app_state.init_db()
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert app_state.get_prefs() == {"k": 1}
     events = [e for e in logs if e["event"] == "app_state_migrate"]
     assert events and events[-1]["outcome"] == "current"
@@ -105,10 +106,10 @@ def test_dropped_table_at_current_version_heals(db):
     app_state.init_db()
     with closing(sqlite3.connect(db)) as c, c:
         c.execute("DROP TABLE memories_capsule_notes")
-    assert _version(db) == 2
+    assert _version(db) == 3
     with capture_logs() as logs:
         app_state.init_db()
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert NEW_TABLES <= _names(db, "table")
     assert NEW_INDEXES <= _names(db, "index")
     events = [e for e in logs if e["event"] == "app_state_migrate"]
@@ -122,7 +123,7 @@ def test_half_applied_step_at_old_version_heals(db):
         c.execute("DROP TABLE memories_capsule_notes")
         c.execute("PRAGMA user_version = 0")
     app_state.init_db()
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert NEW_TABLES <= _names(db, "table")
     assert NEW_INDEXES <= _names(db, "index")
 
@@ -207,7 +208,7 @@ def test_concurrent_first_start(db):
     for t in threads:
         t.join()
     assert errors == []
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert OLD_TABLES | NEW_TABLES <= _names(db, "table")
     assert NEW_INDEXES <= _names(db, "index")
 
@@ -236,3 +237,33 @@ def test_the_wal_switch_runs_under_the_process_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(app_state, "_db_path", tmp_path / "x.db")
     app_state.connect().close()
     assert seen == [True]
+
+
+def test_recap_choice_table_is_keyed_by_service_person_year(db):
+    app_state.init_db()
+    with closing(sqlite3.connect(db)) as c:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(memories_recap_choice)")]
+        pk = [
+            r[1]
+            for r in sorted(
+                c.execute("PRAGMA table_info(memories_recap_choice)"),
+                key=lambda r: r[5],
+            )
+            if r[5]
+        ]
+        sql = c.execute(
+            "SELECT sql FROM sqlite_master WHERE name='memories_recap_choice'"
+        ).fetchone()[0]
+    assert cols == [
+        "service",
+        "person_key",
+        "year",
+        "photo_path",
+        "photo_message_id",
+        "sentence_path",
+        "sentence_message_id",
+        "sentence_text",
+        "set_at",
+    ]
+    assert pk == ["service", "person_key", "year"]
+    assert "WITHOUT ROWID" in sql

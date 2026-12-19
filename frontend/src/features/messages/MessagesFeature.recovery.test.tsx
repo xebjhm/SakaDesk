@@ -34,11 +34,11 @@ import { MessagesFeature } from './MessagesFeature';
 import { readStateKey } from './readStateStore';
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const KEY = readStateKey(ROOM);
 const IDS = [1, 2, 3, 4, 5, 6];
 
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 
 function serve() {
     server.use(
@@ -102,7 +102,7 @@ describe('MessagesFeature read state after mid-session recovery (spec B2 §3)', 
         conv.store = { [KEY]: { value: JSON.stringify({ lastReadId: 5, readCount: 5, revealedIds: [] }) } };
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });

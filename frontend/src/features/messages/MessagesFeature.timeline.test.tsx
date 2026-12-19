@@ -15,7 +15,7 @@ vi.mock('../../utils/clientLog', async (orig) => ({ ...(await orig<typeof import
 vi.mock('./components/MemberList', () => ({
     MemberList: ({ onSelectGroup }: { onSelectGroup: (dir: string, group: boolean, name: string) => void }) => (
         <nav>
-            <button type="button" onClick={() => onSelectGroup('日向坂46/messages/34 金村 美玖/58 金村 美玖', false, '金村 美玖')}>open A</button>
+            <button type="button" onClick={() => onSelectGroup('日向坂46/messages/34 空野 ひかり/58 空野 ひかり', false, '空野 ひかり')}>open A</button>
             <button type="button" onClick={() => onSelectGroup('日向坂46/messages/35 他/59 他', false, '他')}>open B</button>
         </nav>
     ),
@@ -26,8 +26,8 @@ vi.mock('./timeline/buildTimeline', async (importOriginal) => {
 });
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 
 function serve() {
     server.use(
@@ -68,7 +68,7 @@ describe('MessagesFeature: ★ without rebuilding the timeline (UI health #1)', 
         consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });

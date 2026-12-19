@@ -14,6 +14,7 @@ import { memberPaneStatus } from '../shared/memberPaneStatus';
 import { cn } from '../../../utils/classnames';
 import { messageName } from '../shared/nameFromRoom';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import type { AlbumKind, AlbumMonthSummary, MemoriesCountedMember, MemoryMessage } from '../types';
 import {
@@ -64,7 +65,11 @@ const logAlbumPregen = (outcome: 'ok' | 'error') => logMemoriesLoad('album_prege
  */
 const AlbumPregenBar: React.FC<{ service: string; active: boolean }> = ({ service, active }) => {
     const pregen = usePregenProgress(active, service, logAlbumPregen);
-    return pregen ? <PregenProgressBar progress={pregen} className="ml-auto min-w-0 flex-1" /> : null;
+    return pregen ? (
+        <div className="flex shrink-0 px-4 pb-2">
+            <PregenProgressBar progress={pregen} className="ml-auto min-w-0 flex-1" />
+        </div>
+    ) : null;
 };
 
 /** A warm open defers the requests its first band does not need at most this long (ms). */
@@ -139,10 +144,12 @@ const AlbumGrid: React.FC<AlbumGridProps> = ({ service, member, kind, months, co
 };
 
 /**
- * The album (spec 8). Left: 「全員」 and each person with her photo count (people without any are
- * not listed; a zero total shows no number). Right: the 全部 / 照片 / 影片 / ★ filters (the ★ pill
- * is the neutral `star` tone with the yellow star, never the accent; a change logs
- * `memories_toggle` `album_filter`), the month bands newest first in the pane's own scroll
+ * The album (spec 8) on the Memories paper (`PaperGround`). The header's subtitle counts the
+ * pictures (the all row's total; none for 0) and its right slot holds the 全部 / 照片 / 影片 / ★
+ * filters (the ★ pill is the neutral `star` tone with the yellow star, never the accent; a change
+ * logs `memories_toggle` `album_filter`). Left, on the paper rail (`MemberPane variant="rail"`):
+ * 「全員」 and each person with her photo count (people without any are not listed; a zero total
+ * shows no number). Right: the month bands newest first in the pane's own scroll
  * container (each grid loads lazily) and the colour ribbon. Picking a person moves the route
  * (`go`), which refetches the months and the ribbon; the row selects at once and, until her
  * months arrive, the previous months stay on screen (`keepPrevious` within the service,
@@ -159,7 +166,7 @@ const AlbumGrid: React.FC<AlbumGridProps> = ({ service, member, kind, months, co
  * Tiles are the shared media tile (media pipeline): the page provides their grid reporter, which
  * logs the `media_grid` first-paint breadcrumb (`grid: 'album'`, `first_tile_ms` from the page's
  * mount) once per page mount, and shows the quiet "Preparing thumbnails… done / total" line (or
- * its paused form) in the filter row while the background worker prepares this service (logged as
+ * its paused form) in a row of its own above the bands while the background worker prepares this service (logged as
  * `memories_load` `album_pregen`).
  * The newest month's grid is prefetched beside the months list (`albumPrefetch.ts`: the month this
  * scope showed last this session), and the top band takes that answer when the list names the same
@@ -170,7 +177,7 @@ const AlbumGrid: React.FC<AlbumGridProps> = ({ service, member, kind, months, co
  * the prefetch: the bands (and the newer-month check) need it.
  */
 export const AlbumPage: React.FC<AlbumPageProps> = ({ service, route, go }) => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const member = route.memberPath;
     const [kind, setKind] = useState<AlbumKind>('all');
     // A warm open (the newest month is prefetched): the requests the first band does not need
@@ -276,9 +283,12 @@ export const AlbumPage: React.FC<AlbumPageProps> = ({ service, route, go }) => {
         const { byPath: known, selectedName: fallback } = names.current;
         return messageName(m, known.get(m.member_path)?.name ?? fallback);
     }, []);
+    // The rail's counts as the language groups them ("14,227"); a 0 never shows.
+    const grouped = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
     const items: MemberPaneItem[] = useMemo(() => (people ?? []).map((m) => ({
-        key: m.member_path, memberPath: m.member_path, name: m.name, avatarUrl: m.avatar_url, oshi: m.oshi, trailing: m.count,
-    })), [people]);
+        key: m.member_path, memberPath: m.member_path, name: m.name, avatarUrl: m.avatar_url, oshi: m.oshi,
+        trailing: m.count > 0 ? grouped.format(m.count) : undefined,
+    })), [people, grouped]);
     const total = members.data?.total ?? 0;
 
     // The tiles' grid reporter (visibility root: the album's scroll container) and the background
@@ -333,38 +343,44 @@ export const AlbumPage: React.FC<AlbumPageProps> = ({ service, route, go }) => {
         );
     }
 
+    const filters = FILTERS.map((f) => (
+        <Pill
+            key={f.kind}
+            selected={kind === f.kind}
+            tone={f.kind === 'favorite' ? 'star' : 'accent'}
+            onClick={() => pickKind(f.kind)}
+        >
+            {f.kind === 'favorite' && (
+                <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current text-semantic-star drop-shadow-sm" />
+            )}
+            {t(f.key)}
+        </Pill>
+    ));
+
     return (
-        <div data-testid="memories-page-album" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader title={t('memories.album.title')} onBack={() => go({ page: 'home' })} />
+        <PaperGround data-testid="memories-page-album" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageHeader
+                service={service}
+                title={t('memories.album.title')}
+                subtitle={total > 0 ? t('memories.paper.albumSubtitle', { count: total }) : undefined}
+                onBack={() => go({ page: 'home' })}
+                right={<>{filters}</>}
+            />
             <div className="flex min-h-0 min-w-0 flex-1">
                 <MemberPane
+                    variant="rail"
                     className={cn(MEMBER_PANE_WIDTH, 'shrink-0 border-r border-subtle')}
                     items={items}
                     selectedKey={member ?? null}
                     onSelect={pickMember}
                     allLabel={t('memories.common.all')}
-                    allTrailing={total > 0 ? total : undefined}
+                    allTrailing={total > 0 ? grouped.format(total) : undefined}
                     status={deferring ? 'loading' : memberPaneStatus(members)}
                     onRetry={members.retry}
                 />
                 <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-2">
-                        {FILTERS.map((f) => (
-                            <Pill
-                                key={f.kind}
-                                selected={kind === f.kind}
-                                tone={f.kind === 'favorite' ? 'star' : 'accent'}
-                                onClick={() => pickKind(f.kind)}
-                            >
-                                {f.kind === 'favorite' && (
-                                    <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current text-semantic-star drop-shadow-sm" />
-                                )}
-                                {t(f.key)}
-                            </Pill>
-                        ))}
-                        {/* Quiet background progress: thumbnails still being prepared (or paused). */}
-                        <AlbumPregenBar service={service} active={itemCount > 0 && !deferring} />
-                    </div>
+                    {/* Quiet background progress: thumbnails still being prepared (or paused); a row of its own only while active. */}
+                    <AlbumPregenBar service={service} active={itemCount > 0 && !deferring} />
                     <MediaGridContext.Provider value={reporter}>{body}</MediaGridContext.Provider>
                     {coverFailure > 0 && (
                         <div
@@ -376,6 +392,6 @@ export const AlbumPage: React.FC<AlbumPageProps> = ({ service, route, go }) => {
                     )}
                 </div>
             </div>
-        </div>
+        </PaperGround>
     );
 };

@@ -711,7 +711,7 @@ import type { SearchResult } from './types';
 
 const MESSAGE: SearchResult = {
     result_type: 'message', message_id: 1, content: 'おはよう😊', snippet: '<mark>おはよう</mark>😊',
-    service: 'sakurazaka46', group_id: 2, group_name: '山下 瞳月', member_id: 3, member_name: '山下 瞳月',
+    service: 'sakurazaka46', group_id: 2, group_name: '川瀬 琴音', member_id: 3, member_name: '川瀬 琴音',
     timestamp: '2026-11-04T10:00:00Z', type: 'text', is_group_chat: false,
 } as SearchResult;
 
@@ -732,20 +732,20 @@ describe('Search (R-c)', () => {
 
     it('selects a result with the accent roles and keeps its group dot', () => {
         render(<SearchResultItem result={MESSAGE} isSelected onSelect={vi.fn()} onMouseEnter={vi.fn()} />);
-        const row = screen.getByText('山下 瞳月', { selector: 'span.font-semibold' }).closest('div.flex.w-full') as HTMLElement;
+        const row = screen.getByText('川瀬 琴音', { selector: 'span.font-semibold' }).closest('div.flex.w-full') as HTMLElement;
         expect(row).toHaveClass('bg-accent-subtle');
         expect(row.querySelector('.bg-group-marker')).not.toBeNull();
     });
 
     it('marks member names, room names and snippets as Japanese content', () => {
         render(<SearchResultItem result={MESSAGE} isSelected={false} onSelect={vi.fn()} onMouseEnter={vi.fn()} />);
-        for (const el of screen.getAllByText('山下 瞳月')) expect(el).toHaveAttribute('lang', 'ja');
+        for (const el of screen.getAllByText('川瀬 琴音')) expect(el).toHaveAttribute('lang', 'ja');
         expect(screen.getByText('おはよう', { selector: 'mark' }).closest('p')).toHaveAttribute('lang', 'ja');
     });
 });
 ```
 
-(`formatName` keeps `山下 瞳月` as is; if the row's DOM wrapper differs, locate the row by `closest('[class*="rounded-card"]')` instead, keep the assertions.)
+(`formatName` keeps `川瀬 琴音` as is; if the row's DOM wrapper differs, locate the row by `closest('[class*="rounded-card"]')` instead, keep the assertions.)
 
 - [ ] **Step 2: Run to verify they fail**
 
@@ -1425,5 +1425,5 @@ Expected: `r-c: <n> rows` with `n` = the number of PNGs in `after/`. Optionally 
 - Spec coverage: §4 BRAND dialogs → `scope="brand"` in Tasks 2 (about, diagnostics, report), 3 (add service, search), 4 (settings); group markers → Task 3 (add service cards via `useGroupMarker`), Task 4 (settings rows, D5), search dots kept; GROUP dialogs inherit → Tasks 5–6 (no scope prop), login keeps its `groupScopeStyle` (Task 4); confirm inherits → Task 2 test with `BrandScope`. §5 restore inventory "Modal accents" for Calendar, Favorites, MediaGallery, Background, SentLetters → Tasks 5–6 with the quoted `e4e4118` values; "Dialog gradient header" → foundation + the bold title / icons (Task 1, D1 / D2) + confirm (D3). §3.4 semantic over context → favourites star (Task 5), re-sync warning (D6), confirm tiles (D3), About heart untouched. §8 selected states → settings nav, search row and filter toggle, report categories, media tabs and voice rows. §7 radius / user rule → close buttons `rounded-md` (Task 1 test), viewer close `rounded-full` (Task 5 test, Task 6 grep). §6 `lang="ja"` → Tasks 3, 4, 5, 6 tests. Brief items: `ring-group` ×3 in MediaGallery and every superseded utility → Tasks 2–6 guard steps (12 baseline entries removed); breadcrumbs → Task 1 (`group_marker_fallback`, frontend + backend + pytest); i18n → none added, stated; docs → Task 7; verification + after shots → Task 8; base/dev shots → Task 0.
 - Out of scope, untouched: `SyncModal`, `SyncProgressPanel`, `InlineSyncView`, `SetupWizard`, `TosDialog`, `LandingPage`, boot (R-d entry flows); `EmptyState` wiring, celebrations, the About hero / stats (R-d, D7); menus, profile card, call popup (R-a); blog dialogs other than the gallery's header icon (R-b); `UpgradeIcon` (already in the rail's `BrandScope`); Report issue's disabled submit (a behaviour change, not a re-apply).
 - Names used across tasks: `ModalProps.icon` + `data-testid="modal-header-icon"` (1 → 2, 5, 6); `useGroupMarker(serviceId, 'add_service' | 'settings_row')` (1 → 3, 4); `clientLog('group_marker_fallback', { target, reason: 'unknown_service' })` (1); `data-testid="settings-group-rows"` / `"settings-group-chip"` (4).
-- Checked while planning: `ServiceDefinition` is exported from `data/services.ts`; `formatName` only replaces `_`, so `山下 瞳月` renders unchanged; `common.mediaViewer` is "Media viewer"; `background.uploadImage` is "Upload Image"; every guard count removed above is made of superseded `*-group-*` utilities only.
+- Checked while planning: `ServiceDefinition` is exported from `data/services.ts`; `formatName` only replaces `_`, so `川瀬 琴音` renders unchanged; `common.mediaViewer` is "Media viewer"; `background.uploadImage` is "Upload Image"; every guard count removed above is made of superseded `*-group-*` utilities only.
 - Soft spots to confirm while executing: the exact DOM wrapper of a search row (Task 3 test note); `e4e4118` locators in the base worktree (Task 0 step 4).

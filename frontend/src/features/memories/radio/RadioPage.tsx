@@ -9,6 +9,7 @@ import { MemoriesStatus } from '../shared/memoriesStatus';
 import { cn } from '../../../utils/classnames';
 import { MEMBER_PANE_WIDTH, MemberPane, type MemberPaneItem } from '../shared/MemberPane';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import { stopMemoriesVoices } from '../shared/voicePlayback';
 import { formatVoiceLength } from './radioFormat';
@@ -24,7 +25,8 @@ interface RadioPageProps {
 }
 
 /**
- * The voice radio (spec 11). Left: 「全員」 and every person with a voice, each with her total
+ * The voice radio (spec 11): a paper page (`PaperGround`) whose header wears the night tone
+ * (`PageHeader tone="night"`) over the station's own night surface. Left: 「全員」 and every person with a voice, each with her total
  * voice length only (one number per row; unknown lengths draw nothing), the oshi heart as in the
  * core. Right: the station. Picking a person moves the route (`go`, logged `member_filter`);
  * switching person or leaving the page stops every Memories voice (`stopMemoriesVoices`). The
@@ -74,8 +76,8 @@ export const RadioPage: React.FC<RadioPageProps> = ({ service, route, go }) => {
     }
 
     return (
-        <div data-testid="memories-page-radio" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PageHeader title={t('memories.radio.title')} onBack={() => go({ page: 'home' })} />
+        <PaperGround data-testid="memories-page-radio" data-service={service} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <PageHeader service={service} tone="night" title={t('memories.radio.title')} onBack={() => go({ page: 'home' })} />
             <div className="flex min-h-0 flex-1">
                 <MemberPane
                     className={cn(MEMBER_PANE_WIDTH, 'shrink-0 border-r border-subtle')}
@@ -89,6 +91,6 @@ export const RadioPage: React.FC<RadioPageProps> = ({ service, route, go }) => {
                 />
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div>
             </div>
-        </div>
+        </PaperGround>
     );
 };

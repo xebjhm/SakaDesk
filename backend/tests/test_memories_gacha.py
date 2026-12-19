@@ -25,8 +25,8 @@ from backend.tests.test_memories_cards import fact
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM_A = "messages/34 金村 美玖/58 金村 美玖"
-ROOM_B = "messages/35 小坂 菜緒/60 小坂 菜緒"
+ROOM_A = "messages/34 空野 ひかり/58 空野 ひかり"
+ROOM_B = "messages/35 海辺 しずく/60 海辺 しずく"
 R = "room"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # JST 2026-11-10 12:00
 TODAY = date(2026, 11, 10)
@@ -60,8 +60,8 @@ def svc(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-05-01T03:00:00Z", content=SECRET_TEXT),
             msg(2, "2024-05-02T03:00:00Z", content=PROMO),
@@ -72,8 +72,8 @@ def svc(tmp_path, monkeypatch):
     )
     write_room(
         sdir,
-        "35 小坂 菜緒",
-        "60 小坂 菜緒",
+        "35 海辺 しずく",
+        "60 海辺 しずく",
         [msg(10, "2025-01-01T03:00:00Z", content="あけおめ", fav=True)],
     )
     return sdir
@@ -355,8 +355,8 @@ async def test_build_pool_sr_signals(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2025-05-01T03:00:00Z", content="誕生日ありがとう"),  # birthday
             msg(2, "2025-07-24T03:00:00Z", content="一周年"),  # anniversary k=1
@@ -366,7 +366,7 @@ async def test_build_pool_sr_signals(tmp_path, monkeypatch):
     )
     write_side_inputs(
         sdir,
-        birthdays={"金村美玖": "2002-05-01"},
+        birthdays={"空野ひかり": "2002-05-01"},
         sub_starts={"34": "2024-07-24"},
         closed_groups=["34"],
     )
@@ -387,8 +387,8 @@ async def test_graduated_promo_last_fact_is_not_sr(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2026-07-31T03:00:00Z", content="ありがとう"),
             msg(2, "2026-08-01T03:00:00Z", content=PROMO),  # her real last: promo
@@ -441,7 +441,7 @@ async def test_pull_payload_and_logs(svc):
     seed = gacha.seed_for(salt, SERVICE, TODAY, 0)
     blob = json.dumps(logs, ensure_ascii=False, default=str)
     assert salt not in blob and str(seed) not in blob
-    for word in (SECRET_TEXT, "あけおめ", "日付が変わったね", "金村", "小坂", str(svc)):
+    for word in (SECRET_TEXT, "あけおめ", "日付が変わったね", "空野", "海辺", str(svc)):
         assert word not in blob
     summary = [
         e for e in logs if e.get("event") == "memories_gacha" and e.get("op") == "pull"
@@ -602,8 +602,8 @@ async def test_recent_pulls_are_not_redrawn(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [msg(i, f"2024-05-{i:02d}T03:00:00Z", content=f"文{i}") for i in range(1, 15)],
     )
     # 2 drawn within the window (29 days ago), 1 just outside it (30 days ago).
@@ -748,8 +748,8 @@ async def test_empty_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [msg(1, "2024-05-01T03:00:00Z", content=PROMO)],
     )
     state = await gacha.gacha_state(SERVICE, sdir, now=NOW)

@@ -17,7 +17,7 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 
 RED = (220, 30, 30)
 BLUE = (30, 60, 200)
@@ -432,8 +432,8 @@ async def test_month_colors_for(svc, counted, monkeypatch):
     monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
     write_room(
         svc,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             # 2024-09: two red, one favourited blue (highest score)
             pic(1, "2024-09-01T03:00:00Z"),
@@ -531,7 +531,7 @@ async def test_probes_transient_failure_is_retried(svc, monkeypatch):
 
 
 def _ribbon_room(svc, msgs):
-    write_room(svc, "34 金村 美玖", "58 金村 美玖", msgs)
+    write_room(svc, "34 空野 ひかり", "58 空野 ひかり", msgs)
     return svc / ROOM
 
 

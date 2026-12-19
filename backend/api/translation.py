@@ -309,14 +309,14 @@ async def _get_provider_from_config() -> TranslationProvider:
 
 
 def _extract_member_name(member_path: str) -> Optional[str]:
-    """Extract member name from path like '日向坂46/messages/34 金村 美玖/58 金村 美玖'.
+    """Extract member name from path like '日向坂46/messages/34 空野 ひかり/58 空野 ひかり'.
 
-    Returns the last segment's name part (after the number prefix), e.g. '金村 美玖'.
+    Returns the last segment's name part (after the number prefix), e.g. '空野 ひかり'.
     """
     parts = member_path.rstrip("/").split("/")
     if parts:
         last = parts[-1]
-        # Remove leading number prefix: "58 金村 美玖" → "金村 美玖"
+        # Remove leading number prefix: "58 空野 ひかり" → "空野 ひかり"
         space_idx = last.find(" ")
         if space_idx > 0 and last[:space_idx].isdigit():
             return last[space_idx + 1 :]

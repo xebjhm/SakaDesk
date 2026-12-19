@@ -1,7 +1,7 @@
-"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff and the share GIF.
+"""Memories API: year recaps, the member memoir (list, header, names, timeline, binder), On This Day, the day view, the album, the favorites board, the hub, the voice radio, the gacha, the calendar album, album cover overrides, the recap poster choice and its picker lists, capsule notes, the same-time line, her 24 hours and then-and-now pairs for the active service, the export handoff.
 
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
-capsule or gacha route is 503 ``store_unavailable`` (``memories.api.reject``,
+capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
 ``reason=store_unavailable``, ``op``), never a bare 500.
 """
 
@@ -40,17 +40,24 @@ from backend.services.memories import (
     on_this_day,
     people,
     radio,
+    recap_choice,
+    recap_text,
     same_time,
-    share_gif,
     then_now,
     timeline,
+    user_store,
 )
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
+    PickerLists,
     build_member_recap,
     build_members_overview,
+    build_picker_lists,
     recap_years,
 )
+from backend.services.memories.recap_personal import build_personal_poster
+from backend.services.memories.recap_slides_base import sentence_json
+from backend.services.service_utils import get_service_enum
 
 router = APIRouter(prefix="/api/memories", tags=["memories"])
 logger = structlog.get_logger(__name__)
@@ -66,6 +73,18 @@ def _service_dir(service: str) -> Path:
     except ValueError:
         logger.warning("memories.api.reject", reason="unknown_service")
         raise HTTPException(status_code=400, detail="Unknown service") from None
+
+
+def _canonical(service: str) -> tuple[str, Path]:
+    """The canonical service id and its data dir; 400 for an unknown service.
+
+    The path parameter is validated case-insensitively; the canonical id
+    (``get_service_enum(...).value``) is what keys the fan's choice row, the
+    recap cache and the picker cache, so every spelling reads and writes the
+    same entries.
+    """
+    service_data_dir = _service_dir(service)
+    return get_service_enum(service).value, service_data_dir
 
 
 def _check_year(year: int, now: datetime) -> None:
@@ -133,11 +152,6 @@ async def _read_capped(request: Request, cap: int) -> list[bytes] | None:
     return chunks
 
 
-def _assemble_share_gif(chunks: list[bytes]) -> tuple[bytes, int]:
-    """Blocking: join the body and assemble the GIF (runs in a worker thread)."""
-    return share_gif.assemble_gif(_join_body(chunks))
-
-
 @router.get("/{service}/recap/years")
 async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     """Years with a recap for this service (the shelf of yearbooks), ascending.
@@ -153,19 +167,237 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 
 @router.get("/{service}/recap/{year}/members")
 async def recap_members(service: str, year: int) -> dict:
+    """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
+    role title) and ``opening`` (``recap.build_members_overview``)."""
     now = datetime.now(timezone.utc)
     service_data_dir = _service_dir(service)
     _check_year(year, now)
     return await build_members_overview(service, service_data_dir, year, now=now)
 
 
+@router.get("/{service}/recap/{year}/personal")
+async def recap_personal(service: str, year: int) -> dict:
+    """The personal year poster (``recap_personal.build_personal_poster``):
+    ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
+    ``footer``."""
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    return await build_personal_poster(service, service_data_dir, year, now=now)
+
+
 @router.get("/{service}/recap/{year}")
 async def recap_member(service: str, year: int, member: str = Query(...)) -> dict:
+    """One member's year recap, payload v8 (``recap.build_member_recap``):
+    ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
+    ``faces``, ``slides`` and ``poster``."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
     return await build_member_recap(service, service_data_dir, summary, year, now=now)
+
+
+CHOICE_BODY_MAX = 4096
+_CHOICE_KEYS = frozenset({"photo", "sentence"})
+_CHOICE_PHOTO_KEYS = frozenset({"member_path", "message_id"})
+_CHOICE_SENTENCE_KEYS = frozenset({"member_path", "message_id", "text"})
+_SQLITE_INT_MAX = 2**63 - 1  # sqlite3 raises OverflowError (not sqlite3.Error) above
+
+
+def _choice_id(v: object) -> int:
+    """A message id that SQLite can store (``0 … 2**63 - 1``); 400 ``bad_body`` otherwise."""
+    if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= _SQLITE_INT_MAX:
+        raise _bad_body()
+    return v
+
+
+def _own_path(part: dict, own: frozenset[str]) -> bool:
+    """``member_path`` is a string naming one of her own rooms (a list is not hashable)."""
+    path = part["member_path"]
+    return isinstance(path, str) and path in own
+
+
+def _parse_choice_body(
+    raw: bytes, own: frozenset[str]
+) -> tuple[tuple[str, int] | None, tuple[str, int, str] | None]:
+    """``(photo, sentence)`` of a ``PUT …/choice`` body; 400 ``bad_body`` otherwise.
+
+    Exactly ``photo`` and ``sentence``, each ``null`` or an object with exactly
+    its keys; every ``member_path`` one of her own rooms (``own``); ``text``
+    a string the poster can take (``recap_text.poster_text_ok``: 1–
+    ``POSTER_TEXT_MAX`` characters (code points), encodable as UTF-8), the
+    same bound the picker, the app's own pick and a stored choice are held to.
+    """
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise _bad_body() from None
+    if not isinstance(body, dict) or set(body) != _CHOICE_KEYS:
+        raise _bad_body()
+    photo = sentence = None
+    p, s = body["photo"], body["sentence"]
+    if p is not None:
+        if (
+            not isinstance(p, dict)
+            or set(p) != _CHOICE_PHOTO_KEYS
+            or not _own_path(p, own)
+        ):
+            raise _bad_body()
+        photo = (p["member_path"], _choice_id(p["message_id"]))
+    if s is not None:
+        if (
+            not isinstance(s, dict)
+            or set(s) != _CHOICE_SENTENCE_KEYS
+            or not _own_path(s, own)
+        ):
+            raise _bad_body()
+        text = s["text"]
+        if not isinstance(text, str) or not recap_text.poster_text_ok(text):
+            raise _bad_body()
+        sentence = (s["member_path"], _choice_id(s["message_id"]), text)
+    return photo, sentence
+
+
+@router.put("/{service}/recap/{year}/choice", status_code=204)
+async def recap_choice_set_route(
+    service: str, year: int, request: Request, member: str = Query(...)
+) -> Response:
+    """Store the fan's poster choice for one member-year (R4 decisions §2).
+
+    Body ``{"photo": {"member_path", "message_id"} | null, "sentence":
+    {"member_path", "message_id", "text"} | null}``; a malformed body is 400
+    ``bad_body``. Replaces the whole row; both parts ``null`` deletes it.
+    The recap applies it from the next build on (``recap_choice.apply``).
+    """
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    summary = await _person(service_data_dir, member, year=year)
+    chunks = await _read_capped(request, CHOICE_BODY_MAX)
+    if chunks is None:
+        raise _bad_body()
+    own = frozenset(people.chat_path(service_data_dir, r) for r in summary.member_dirs)
+    photo, sentence = _parse_choice_body(_join_body(chunks), own)
+    with _store_guard("choice_set"):
+        await user_store.aset_recap_choice(
+            service,
+            people.person_key(summary),
+            year,
+            photo=photo,
+            sentence=sentence,
+            now=now,
+        )
+    return Response(status_code=204)
+
+
+@router.delete("/{service}/recap/{year}/choice", status_code=204)
+async def recap_choice_clear_route(
+    service: str, year: int, member: str = Query(...)
+) -> Response:
+    """Back to the app's pick (idempotent: 204 either way)."""
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    summary = await _person(service_data_dir, member, year=year)
+    with _store_guard("choice_clear"):
+        await user_store.aclear_recap_choice(service, people.person_key(summary), year)
+    return Response(status_code=204)
+
+
+PICKER_OFFSET_MAX = 100_000
+
+
+def _check_offset(offset: int) -> None:
+    """A picker page offset: ``0 … PICKER_OFFSET_MAX``, else 400 ``bad_offset``."""
+    if not 0 <= offset <= PICKER_OFFSET_MAX:
+        logger.warning("memories.api.reject", reason="bad_offset")
+        raise HTTPException(status_code=400, detail="bad_offset")
+
+
+def _check_query(q: str) -> str:
+    """The stripped sentence filter, at most ``FILTER_MAX`` characters; else 400 ``bad_query``.
+
+    Only its length is ever logged.
+    """
+    stripped = q.strip()
+    if len(stripped) > recap_choice.FILTER_MAX:
+        logger.warning("memories.api.reject", reason="bad_query", q_len=len(stripped))
+        raise HTTPException(status_code=400, detail="bad_query")
+    return stripped
+
+
+@router.get("/{service}/recap/{year}/photos")
+async def recap_picker_photos_route(
+    service: str, year: int, member: str = Query(...), offset: int = Query(0)
+) -> dict:
+    """One page of the poster picker's photos (spec §8.3, ``recap.build_picker_lists``).
+
+    ``{"items": [Photo], "total", "next_offset"}``, ``PHOTO_PAGE`` a page;
+    400 for a year or an ``offset`` out of range, 404 for an unknown member.
+    """
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    _check_offset(offset)
+    summary = await _person(service_data_dir, member, year=year)
+    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    # the cached Photo dicts are only sliced here and serialised, never mutated
+    items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
+    logger.info(
+        "memories.api.picker",
+        kind="photos",
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+        offset=offset,
+        q_len=0,
+        total=len(lists.photos),
+    )
+    return {"items": items, "total": len(lists.photos), "next_offset": nxt}
+
+
+def _sentence_page(
+    lists: PickerLists, q: str, offset: int
+) -> tuple[list[dict], int, int | None]:
+    """Blocking (NFKC over every line): the filtered page, the filtered total, the next offset."""
+    found = recap_choice.filter_sentences(lists.sentences, q)
+    items, nxt = recap_choice.page(found, offset, recap_choice.SENTENCE_PAGE)
+    return [sentence_json(lists.inp_paths, x) for x in items], len(found), nxt
+
+
+@router.get("/{service}/recap/{year}/sentences")
+async def recap_picker_sentences_route(
+    service: str,
+    year: int,
+    member: str = Query(...),
+    q: str = Query(""),
+    offset: int = Query(0),
+) -> dict:
+    """One page of the poster picker's sentences (spec §8.3, ``recap.build_picker_lists``).
+
+    ``{"items": [Sentence], "total", "next_offset"}``, ``SENTENCE_PAGE`` a
+    page; ``total`` counts the lines left by the filter ``q``
+    (``recap_choice.filter_sentences``). 400 for a year or an ``offset`` out
+    of range and ``bad_query`` for a ``q`` longer than ``FILTER_MAX``
+    characters after strip, 404 for an unknown member. ``q`` is never
+    logged, only its length.
+    """
+    now = datetime.now(timezone.utc)
+    service, service_data_dir = _canonical(service)
+    _check_year(year, now)
+    _check_offset(offset)
+    query = _check_query(q)
+    summary = await _person(service_data_dir, member, year=year)
+    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    items, total, nxt = await asyncio.to_thread(_sentence_page, lists, query, offset)
+    logger.info(
+        "memories.api.picker",
+        kind="sentences",
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+        offset=offset,
+        q_len=len(query),
+        total=total,
+    )
+    return {"items": items, "total": total, "next_offset": nxt}
 
 
 @router.get("/{service}/memoir/cards")
@@ -894,7 +1126,7 @@ async def hub_route(service: str) -> dict:
 async def export_store(
     request: Request, kind: exports.ExportKind = Query(...)
 ) -> dict[str, str]:
-    """Hold a rendered export (PNG, GIF, WebM, MP4) in memory for a download.
+    """Hold a rendered PNG export in memory for a download.
 
     The body is the raw file. Its signature must match ``kind`` (else 400) and it
     may be at most ``exports.MAX_BYTES`` (else 413). Returns ``{"token": ...}``
@@ -923,50 +1155,6 @@ async def export_store(
         "memories.export.stored",
         kind=kind,
         size_kb=total // 1024,
-        evicted=evicted,
-        outcome="stored",
-    )
-    return {"token": token}
-
-
-@router.post("/share/gif")
-async def share_gif_store(request: Request) -> dict[str, str]:
-    """Assemble the recap's share GIF from PNG frames and hold it for a download.
-
-    The body is ``{"frames": [b64 png, ...], "fps", "width", "height",
-    "durations_ms"?}`` (see ``share_gif``). It may be at most
-    ``share_gif.MAX_BODY_BYTES`` (else 413, checked while streaming); invalid input
-    is 400 with a reason code as the detail. The GIF goes straight into the export
-    store, so the response is ``{"token": ...}`` exactly like ``POST /export`` and
-    the frontend opens ``GET /export/{token}``. A GIF over ``exports.MAX_BYTES`` is
-    413. Nothing is written to disk.
-    """
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > share_gif.MAX_BODY_BYTES:
-        logger.warning("memories.share.reject", reason="too_large")
-        raise HTTPException(status_code=413, detail="too_large")
-    chunks = await _read_capped(request, share_gif.MAX_BODY_BYTES)
-    if chunks is None:
-        logger.warning("memories.share.reject", reason="too_large")
-        raise HTTPException(status_code=413, detail="too_large")
-    try:
-        data, frames = await asyncio.to_thread(_assemble_share_gif, chunks)
-    except share_gif.ShareGifError as e:
-        logger.warning("memories.share.reject", reason=e.code)
-        raise HTTPException(status_code=e.status, detail=e.code) from None
-    if len(data) > exports.MAX_BYTES:
-        logger.warning(
-            "memories.share.reject",
-            reason="gif_too_large",
-            frames=frames,
-            size_kb=len(data) // 1024,
-        )
-        raise HTTPException(status_code=413, detail="gif_too_large")
-    token, evicted = exports.store.put("gif", data)
-    logger.info(
-        "memories.share.gif",
-        frames=frames,
-        size_kb=len(data) // 1024,
         evicted=evicted,
         outcome="stored",
     )

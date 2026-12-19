@@ -1,6 +1,6 @@
 import type { MemoryMessage } from '../types';
 
-/** Her name from a room dir's last segment (`58 金村 美玖` → `金村 美玖`): the last resort. */
+/** Her name from a room dir's last segment (`58 空野 ひかり` → `空野 ひかり`): the last resort. */
 export const nameFromRoom = (room: string): string => (room.split('/').pop() ?? '').replace(/^\d+\s+/, '');
 
 /**

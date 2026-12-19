@@ -129,8 +129,8 @@ vi.mock('./components/MessageList', () => ({
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 const body = (content: string) => ({
     member,
     messages: [{ id: 1, timestamp: '2024-01-15T09:00:00Z', type: 'text', content, is_favorite: false, media_file: null, width: null, height: null }],
@@ -170,7 +170,7 @@ describe('MessagesFeature: conditional room refresh (UI health #1)', () => {
         content = 'こんにちは';
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });
@@ -794,8 +794,8 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
 }));
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 
 function serve() {
     server.use(
@@ -835,7 +835,7 @@ describe('MessagesFeature: ★ without rebuilding the timeline (UI health #1)', 
         vi.spyOn(console, 'error').mockImplementation(() => {});
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });
@@ -892,8 +892,8 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
 }));
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 // Interim until Task 3 removes the prop: MessagesFeature still reads `syncProgress.state`.
 const props = { appSettings: null, syncProgress: { state: 'idle' } as never, syncVersion: 0 };
 
@@ -904,7 +904,7 @@ describe('MessagesFeature: a 304 for an evicted room (UI health #1)', () => {
         vi.mocked(clientLog).mockClear();
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         let calls = 0;
         server.use(
@@ -1837,10 +1837,10 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
 }));
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const OTHER = 'sakurazaka46';
-const OTHER_ROOM = '櫻坂46/messages/40 森田 ひかる/60 森田 ひかる';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const OTHER_ROOM = '櫻坂46/messages/40 天野 ゆずは/60 天野 ゆずは';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 let archived = false;
 let roomFetches = 0;
 let letterFetches = 0;
@@ -1899,7 +1899,7 @@ describe('MessagesFeature hidden behind another feature (UI health #11)', () => 
         vi.mocked(useMilestone).mockClear();
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });
@@ -1964,8 +1964,8 @@ describe('MessagesFeature hidden behind another feature (UI health #11)', () => 
             useAppStore.setState({
                 activeService: OTHER,
                 selectedConversations: {
-                    [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false },
-                    [OTHER]: { path: OTHER_ROOM, name: '森田 ひかる', isGroupChat: false },
+                    [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false },
+                    [OTHER]: { path: OTHER_ROOM, name: '天野 ゆずは', isGroupChat: false },
                 },
             });
         });
@@ -2977,8 +2977,8 @@ vi.mock('../../../design/primitives', async (importOriginal) => {
 });
 
 const group = {
-    id: '34', name: '金村 美玖', service: 'hinatazaka46', dir_name: '34 金村 美玖', group_path: 'g/34',
-    member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '58', name: '金村 美玖', path: 'g/34/58' }],
+    id: '34', name: '空野 ひかり', service: 'hinatazaka46', dir_name: '34 空野 ひかり', group_path: 'g/34',
+    member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '58', name: '空野 ひかり', path: 'g/34/58' }],
 };
 
 describe('MemberList with unchanged answers (UI health P-F1)', () => {
@@ -2994,7 +2994,7 @@ describe('MemberList with unchanged answers (UI health P-F1)', () => {
 
     it('does not re-render on ticks that bring the same list, and says so once', async () => {
         render(<MemberList onSelectGroup={() => {}} activeService="hinatazaka46" />);
-        await screen.findByText('金村 美玖');
+        await screen.findByText('空野 ひかり');
         await waitFor(() => expect(screen.getByText('2')).toBeInTheDocument());
         const settled = renders.badge;
         await new Promise((r) => setTimeout(r, 300)); // several 50 ms ticks

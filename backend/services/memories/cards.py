@@ -25,6 +25,23 @@ Welcome: the automatic greeting a room sends when the fan subscribes
 the fan's name). ``first.message`` is therefore her first self-written
 message.
 
+Anniversaries (``anniv.*``: day 100 / 500 / 1000 and year n from the
+subscription start) count up to the last day the fan was still receiving
+her messages (:func:`reach.reached_until` of ``CardInputs.ended``: today
+while she is subscribed and the member has not graduated, else the
+member's last own message). A slot is earned when its date is not after
+that day; a break in between is not subtracted and a quiet stretch never
+locks a card. Its face is the best of that day, else the nearest
+(``nearest``). An unearned slot's progress counts the days up to that day
+(``None`` when it is unknown: an ended subscription without an own
+message); a slot whose date has passed but lies after it keeps
+``Card.unreached`` = ``(Ended.reason, date)`` (``anniv_after_graduation`` or
+``anniv_unsubscribed``; not in the payload). The open-ended yearly slots (``anniv.y6`` on,
+shown once year 5 is reached) run to the next year after that day. The
+subscription anniversary stack (``special.sub_anniversary``) needs no such
+rule: a year enters only with a message on its date, which is itself the
+fan receiving her message.
+
 元旦 (``special.newyear``): per year, her messages on January 1 JST; the
 first one before 00:30 (``facts.is_new_year_midnight``, the recap S01 rule),
 else the best of that day. A year with no 1/1 message has no entry.
@@ -67,6 +84,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from backend.services.memories.facts import Fact, is_new_year_midnight, select
+from backend.services.memories.reach import Ended, reached_until
 from backend.services.memories.selection import JST
 
 SHELVES = (
@@ -83,7 +101,7 @@ SHELVES = (
 
 # Bump on any rule or payload change: the binder's cache hash includes it, so
 # a shipped rule change never keeps serving binders built by the old rules.
-CARDS_VERSION = 8
+CARDS_VERSION = 9
 
 FALLBACK_NEAREST = "nearest"
 FALLBACK_FIRST_AFTER = "first_after"
@@ -137,6 +155,8 @@ class CardInputs:
     letters: Sequence[tuple[str, int, date]]  # people.letters_of
     avatar_changes: Sequence[AvatarChange]
     keyword_hits: Mapping[MessageKey, frozenset[str]] = field(default_factory=dict)
+    # ``None`` while the fan still receives her messages (``reach.ended_of``)
+    ended: Ended | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +166,9 @@ class CardYear:
     message: MessageKey
     fallback: str | None = None  # this year's face fallback, like Card.fallback
     photo: MessageKey | None = None  # the postcard photo (module docstring)
+
+
+_Day = date  # ``date`` is also a field name of :class:`Card`
 
 
 @dataclass(frozen=True)
@@ -163,6 +186,8 @@ class Card:
     detail: Mapping[str, int | str] = field(default_factory=dict)
     letter: tuple[str, int] | None = None  # (room, letter_id)
     fallback: str | None = None  # see the module docstring
+    # (``Ended.reason``, slot date) of a passed anniversary slot left unearned
+    unreached: tuple[str, _Day] | None = None
 
 
 # --- public helpers ----------------------------------------------------------------
@@ -199,6 +224,11 @@ def earned_keys(cards: Iterable[Card]) -> frozenset[str]:
             out.add(card.key)
             out.update(f"{card.key}@{y.year}" for y in card.years)
     return frozenset(out)
+
+
+def unreached_counts(cards: Iterable[Card]) -> Counter[str]:
+    """The passed anniversary slots left unearned, counted by reason."""
+    return Counter(card.unreached[0] for card in cards if card.unreached is not None)
 
 
 def progress_summary(cards: Iterable[Card]) -> tuple[int, int]:
@@ -351,25 +381,35 @@ def _anniversary_cards(
     start = inp.subscription_start
     if start is None:
         return [], len(_ANNIV_FIXED)
+    # the last day she was still reaching the fan; None: unknown (nothing earned)
+    until = reached_until(inp.ended, inp.today)
+    horizon = until if until is not None else start - timedelta(days=1)
     slots = list(_ANNIV_FIXED)
     year = 6
     while True:
         slots.append((f"anniv.y{year}", "y", year))
-        if anniversary_date(start, year) > inp.today:
+        if anniversary_date(start, year) > horizon:
             break  # the next unreached year is the last slot
         year += 1
-    day_no = max((inp.today - start).days + 1, 0)
+    day_no = max((horizon - start).days + 1, 0)
     out = []
     for key, kind, n in slots:
         when = _anniv_target(start, kind, n)
-        if when > inp.today:
+        if when > horizon:
             target = (when - start).days + 1
+            # a passed date after the last reached day: why it stays unearned
+            why = (
+                (inp.ended.reason, when)
+                if inp.ended is not None and when <= inp.today
+                else None
+            )
             out.append(
                 Card(
                     key,
                     "anniversary",
                     False,
                     progress=_progress(min(day_no, target), target),
+                    unreached=why,
                 )
             )
             continue
@@ -388,7 +428,7 @@ def _anniversary_cards(
                 fallback=fallback,
             )
         )
-    if anniversary_date(start, 5) > inp.today:
+    if anniversary_date(start, 5) > horizon:
         out = out[: len(_ANNIV_FIXED)]  # y6 appears once y5 is reached
     return out, 0
 
@@ -885,4 +925,5 @@ __all__ = [
     "parse_birthday",
     "progress_summary",
     "subscription_day_date",
+    "unreached_counts",
 ]

@@ -18,7 +18,7 @@ from structlog.testing import capture_logs
 
 from backend.services import archive_urls, media_meta, photo_thumb
 
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 EMOJI_ROOM = "messages/99 🌸 さくら/1 🌸 さくら"
 PREFIX = "/api/content/media/hinatazaka46/"
 T0 = datetime(2026, 11, 11, 3, 0, tzinfo=timezone.utc)
@@ -891,7 +891,7 @@ class TestMetaForUrls:
         with capture_logs() as logs:
             _run(media_meta.meta_for_urls([url, _url("x.jpg")]))
         text = repr(logs)
-        for leak in (url, str(out), "🌸", "金村", "1.jpg", "x.jpg", "picture/"):
+        for leak in (url, str(out), "🌸", "空野", "1.jpg", "x.jpg", "picture/"):
             assert leak not in text, text
         assert logs and all(
             set(e)

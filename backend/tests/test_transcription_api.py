@@ -13,7 +13,7 @@ from backend.services.transcription_service import (
     TranscriptionSegment,
 )
 
-_MEMBER_REL = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+_MEMBER_REL = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
 
 def _make_result(message_id: int) -> TranscriptionResult:
@@ -33,7 +33,7 @@ def _setup_voice_member(tmp_path: Path) -> str:
     member_dir = tmp_path / _MEMBER_REL
     (member_dir / "voice").mkdir(parents=True)
     (member_dir / "voice" / "500.m4a").write_bytes(b"fake audio")
-    media_file = "messages/34 金村 美玖/58 金村 美玖/voice/500.m4a"
+    media_file = "messages/34 空野 ひかり/58 空野 ひかり/voice/500.m4a"
     (member_dir / "messages.json").write_text(
         json.dumps(
             {"messages": [{"id": 500, "type": "voice", "media_file": media_file}]}
@@ -56,7 +56,7 @@ def _setup_video_member(tmp_path: Path, *, is_muted=None) -> str:
     msg = {
         "id": 600,
         "type": "video",
-        "media_file": "messages/34 金村 美玖/58 金村 美玖/video/600.mp4",
+        "media_file": "messages/34 空野 ひかり/58 空野 ひかり/video/600.mp4",
     }
     if is_muted is not None:
         msg["is_muted"] = is_muted

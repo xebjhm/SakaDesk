@@ -355,7 +355,7 @@ def test_addressed_daisuki(text):
     [
         "みんな大好き！",  # everyone, not the fan
         "このアニメのキャラが大好き",  # no address
-        "%%%、今日はありがとう。ひなのちゃん大好き",  # address and 大好き in other sentences
+        "%%%、今日はありがとう。こころちゃん大好き",  # address and 大好き in other sentences
         "%%%聞いて！にぃたんのことが大好きなの",  # third party (Xちゃん/さんのこと…)
         "きみも「推しの子」が大好きでしょ",  # a title in brackets is the object
         "%%%ありがとう",  # no 大好き

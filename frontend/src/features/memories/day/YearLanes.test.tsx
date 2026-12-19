@@ -9,7 +9,7 @@ vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
 import { NicknameProvider } from '../shared/useNickname';
 import { YearLanes } from './YearLanes';
-import { dayYearsPayload, MIKU } from './__fixtures__';
+import { dayYearsPayload, SORANO } from './__fixtures__';
 
 beforeAll(async () => { await i18n.changeLanguage('zh-TW'); });
 beforeEach(() => {
@@ -79,14 +79,14 @@ describe('YearLanes', () => {
         const [l2024] = screen.getAllByTestId('day-years-lane');
         const thumb = within(l2024).getByTestId('memory-thumb');
         expect(thumb.className).toMatch(/sepia-memories-/);
-        expect(within(l2024).getByRole('img', { name: '小坂 菜緒' })).toBeInTheDocument();
+        expect(within(l2024).getByRole('img', { name: '海辺 しずく' })).toBeInTheDocument();
     });
 
     it('shows no avatars for one person and expands a card on click', async () => {
         const p = dayYearsPayload();
-        const solo = { ...p, members: [MIKU], years: p.years.map((y) => ({ ...y, messages: y.messages.filter((m) => m.person_key === MIKU.person_key) })) };
+        const solo = { ...p, members: [SORANO], years: p.years.map((y) => ({ ...y, messages: y.messages.filter((m) => m.person_key === SORANO.person_key) })) };
         renderLanes(solo);
-        expect(screen.queryByRole('img', { name: '金村 美玖' })).toBeNull();
+        expect(screen.queryByRole('img', { name: '空野 ひかり' })).toBeNull();
         const card = screen.getByText('おやすみ🌙').closest('button')!;
         await userEvent.click(card);
         expect(card).toHaveAttribute('aria-expanded', 'true');

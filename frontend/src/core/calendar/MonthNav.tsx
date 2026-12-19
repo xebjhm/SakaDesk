@@ -10,6 +10,8 @@ const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visibl
 interface MonthTitleButtonProps {
     /** The month on screen (`calendar.monthYear`). */
     title: string;
+    /** A drawn face for the title (the Memories month figure); `title` is then the screen-reader text. */
+    children?: React.ReactNode;
     /** The screen-reader hint after the title ("choose year and month"). */
     pickLabel: string;
     expanded: boolean;
@@ -20,7 +22,7 @@ interface MonthTitleButtonProps {
 
 /** The month title that opens / closes the year-month picker (`aria-expanded`, chevron, sr-only hint). */
 export const MonthTitleButton = React.forwardRef<HTMLButtonElement, MonthTitleButtonProps>(
-    ({ title, pickLabel, expanded, onClick, disabled, className }, ref) => (
+    ({ title, children, pickLabel, expanded, onClick, disabled, className }, ref) => (
         <button
             ref={ref}
             type="button"
@@ -34,7 +36,7 @@ export const MonthTitleButton = React.forwardRef<HTMLButtonElement, MonthTitleBu
                 className,
             )}
         >
-            <span>{title}</span>
+            {children ? <><span className="sr-only">{title}</span><span aria-hidden="true">{children}</span></> : <span>{title}</span>}
             <span className="sr-only">, {pickLabel}</span>
             <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center text-secondary">
                 {expanded ? <ChevronUp /> : <ChevronDown />}

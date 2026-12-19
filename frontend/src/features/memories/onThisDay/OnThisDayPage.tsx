@@ -7,6 +7,7 @@ import type { CorePageProps, MemoriesRoute } from '../MemoriesFeature';
 import { fetchCapsuleDue, fetchOnThisDay } from '../api';
 import { CapsuleResurface } from '../capsule/CapsuleResurface';
 import { PageHeader } from '../shared/PageHeader';
+import { PaperGround } from '../shared/PaperGround';
 import { isEditable } from '../shared/keys';
 import { MemoriesStatus } from '../shared/memoriesStatus';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
@@ -37,7 +38,7 @@ const CapsuleDue: React.FC<{ service: string; monthDay: string; go: OnThisDayPag
 };
 
 /**
- * あの年の今日 (spec 6). Without `route.year` it is the overview (B): ‹ › step the month-day,
+ * あの年の今日 (spec 6), on the Memories paper (`PaperGround`). Without `route.year` it is the overview (B): ‹ › step the month-day,
  * the date button picks any date, and the year strip shows the years with messages (a column
  * opens that year), under the fan's 時光膠囊 notes resurfacing on that month-day (hidden when
  * none). With `route.year` it is the detail (A): the year list and that year's
@@ -134,13 +135,14 @@ export const OnThisDayPage: React.FC<OnThisDayPageProps> = ({ service, route, go
     }
 
     return (
-        <div
+        <PaperGround
             data-testid="memories-page-onThisDay"
             data-service={service}
             onKeyDown={onKeyDown}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
             <PageHeader
+                service={service}
                 title={t('memories.onThisDay.title')}
                 onBack={() => go(detail ? { page: 'onThisDay', monthDay } : { page: 'home' })}
                 right={right}
@@ -156,6 +158,6 @@ export const OnThisDayPage: React.FC<OnThisDayPageProps> = ({ service, route, go
                 initialMonth={monthDayInThisYear(monthDay)}
                 onSelectDate={(d) => toDay(`${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)}
             />
-        </div>
+        </PaperGround>
     );
 };

@@ -17,9 +17,9 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-OLD_ROOM = "messages/40 松田 好花/64 松田 好花"
-NEW_ROOM = "messages/94 松田 好花/64 松田 好花"
-KANE_ROOM = "messages/34 金村 美玖/58 金村 美玖"
+OLD_ROOM = "messages/40 雲井 つばさ/64 雲井 つばさ"
+NEW_ROOM = "messages/94 雲井 つばさ/64 雲井 つばさ"
+SORA_ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 
 SECRET = "秘密のことば"
 CAPTION = "今日の景色、見せたかったんだ"
@@ -35,8 +35,8 @@ def svc(tmp_path):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2025-11-10T03:00:00Z", content=SECRET),
             msg(2, "2025-11-10T03:01:00Z", content=CAPTION),
@@ -44,14 +44,14 @@ def svc(tmp_path):
                 3,
                 "2025-11-10T03:02:00Z",
                 "picture",
-                media_file="messages\\40 松田 好花\\64 松田 好花\\picture\\3.jpg",
+                media_file="messages\\40 雲井 つばさ\\64 雲井 つばさ\\picture\\3.jpg",
             ),
         ],
     )
     write_room(
         sdir,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2026-11-10T03:00:00Z", content="新しい部屋"),
             msg(2, "2026-11-11T03:00:00Z", content="翌日"),
@@ -59,14 +59,14 @@ def svc(tmp_path):
     )
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
-        [msg(7, "2024-11-10T05:00:00Z", content="金村の今日")],
+        "34 空野 ひかり",
+        "58 空野 ひかり",
+        [msg(7, "2024-11-10T05:00:00Z", content="空野の今日")],
     )
     return sdir
 
 
-async def matsuda(sdir):
+async def kumoi(sdir):
     summaries = await mi.list_members(sdir)
     return next(s for s in summaries if len(s.member_dirs) == 2)
 
@@ -85,7 +85,7 @@ def test_service_data_dir_and_unknown_service(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_person_key_and_chat_path(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     assert people.person_key(s) == f"{OLD_ROOM}|{NEW_ROOM}"
     assert people.chat_path(svc, OLD_ROOM) == f"{SVC_NAME}/{OLD_ROOM}"
 
@@ -95,7 +95,7 @@ async def test_person_key_and_chat_path(svc):
 
 @pytest.mark.asyncio
 async def test_any_room_of_a_person_resolves_to_the_same_summary(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         a = await people.resolve_person(svc, f"{SVC_NAME}/{OLD_ROOM}")
         b = await people.resolve_person(svc, f"{SVC_NAME}/{NEW_ROOM}")
@@ -138,14 +138,14 @@ async def test_oshi_rooms_and_sort_people(svc, monkeypatch):
     summaries = await mi.list_members(svc)
 
     async def fake(service):
-        return {"金村美玖", "誰か"}
+        return {"空野ひかり", "誰か"}
 
     monkeypatch.setattr(oshi_mod, "oshi_names", fake)
     oshi = await people.oshi_rooms(SERVICE, summaries)
-    assert oshi == {"金村美玖"}
+    assert oshi == {"空野ひかり"}
     order = people.sort_people(summaries, oshi)
-    assert order[0].name_norm == "金村美玖"
-    assert order[1:] == [s for s in summaries if s.name_norm != "金村美玖"]
+    assert order[0].name_norm == "空野ひかり"
+    assert order[1:] == [s for s in summaries if s.name_norm != "空野ひかり"]
     assert people.sort_people(summaries, set()) == summaries
 
 
@@ -200,8 +200,8 @@ AVATARS = [
 
 @pytest.mark.asyncio
 async def test_avatar_timeline_of_a_room(svc):
-    write_room(svc, "34 金村 美玖", "58 金村 美玖", [], avatars=AVATARS)
-    tl = people.avatar_timeline(svc, KANE_ROOM)
+    write_room(svc, "34 空野 ひかり", "58 空野 ひかり", [], avatars=AVATARS)
+    tl = people.avatar_timeline(svc, SORA_ROOM)
     assert [t for t, _ in tl.entries] == [
         datetime(2024, 8, 1, tzinfo=timezone.utc),
         datetime(2026, 6, 1, 3, tzinfo=timezone.utc),
@@ -216,13 +216,13 @@ async def test_avatar_timeline_of_a_room(svc):
 async def test_avatar_timelines_merge_rooms_and_cache(svc, monkeypatch):
     write_room(
         svc,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2025-11-10T03:00:00Z", content=SECRET)],
         avatars=[AVATARS[1]],
     )
-    write_room(svc, "94 松田 好花", "64 松田 好花", [], avatars=[AVATARS[0]])
-    s = await matsuda(svc)
+    write_room(svc, "94 雲井 つばさ", "64 雲井 つばさ", [], avatars=[AVATARS[0]])
+    s = await kumoi(svc)
     calls = []
     real = people.avatar_timeline
 
@@ -278,12 +278,36 @@ async def test_media_file_for(svc):
     assert people.media_file_for(facts[1]) is None
 
 
+@pytest.mark.parametrize(
+    "raw, rel",
+    [
+        (
+            "messages\\34 空野\\picture\\写真🌸.jpg",
+            "messages/34 空野/picture/写真🌸.jpg",
+        ),
+        ("//messages//a/b.jpg", "messages/a/b.jpg"),
+        ("messages/../x.jpg", None),
+        ("C:/x.jpg", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_media_rel(raw, rel):
+    assert people.media_rel(raw) == rel
+
+
+@pytest.mark.asyncio
+async def test_media_file_for_is_media_rel_of_the_fact(svc):
+    for f in await mf.get_facts(svc, svc / OLD_ROOM):
+        assert people.media_file_for(f) == people.media_rel(f.media_file)
+
+
 # --- attach_texts ----------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_attach_texts_one_load_per_room_and_caption(svc, monkeypatch):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     tagged = await mf.get_person_facts(svc, s)
     refs = [people.message_ref(SERVICE, svc, room, f) for room, f in tagged]
     calls = []
@@ -339,8 +363,8 @@ def _counting_loads(monkeypatch):
     return calls
 
 
-async def _matsuda_refs(svc):
-    s = await matsuda(svc)
+async def _kumoi_refs(svc):
+    s = await kumoi(svc)
     tagged = await mf.get_person_facts(svc, s)
     return [people.message_ref(SERVICE, svc, room, f) for room, f in tagged]
 
@@ -350,10 +374,10 @@ async def test_attach_texts_memo_serves_unchanged_rooms_without_reading(
     svc, monkeypatch
 ):
     calls = _counting_loads(monkeypatch)
-    first = await _matsuda_refs(svc)
+    first = await _kumoi_refs(svc)
     await people.attach_texts(svc, first)
     assert len(calls) == 2
-    again = await _matsuda_refs(svc)
+    again = await _kumoi_refs(svc)
     with capture_logs() as logs:
         await people.attach_texts(svc, again)
     assert len(calls) == 2  # both rooms unchanged: no file read
@@ -366,20 +390,20 @@ async def test_attach_texts_memo_serves_unchanged_rooms_without_reading(
 
 @pytest.mark.asyncio
 async def test_attach_texts_memo_sees_a_sync_at_once(svc, monkeypatch):
-    await people.attach_texts(svc, await _matsuda_refs(svc))
+    await people.attach_texts(svc, await _kumoi_refs(svc))
     calls = _counting_loads(monkeypatch)
     # a sync rewrites one room (new words for message 1, one message more)
     write_room(
         svc,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2026-11-10T03:00:00Z", content="書き直した言葉"),
             msg(2, "2026-11-11T03:00:00Z", content="翌日"),
             msg(3, "2026-11-12T03:00:00Z", content="もう一つ"),
         ],
     )
-    refs = await _matsuda_refs(svc)
+    refs = await _kumoi_refs(svc)
     await people.attach_texts(svc, refs)
     assert calls == [svc / NEW_ROOM]  # only the changed room is read again
     by = {(r["room"], r["id"]): r["text"] for r in refs}
@@ -390,7 +414,7 @@ async def test_attach_texts_memo_sees_a_sync_at_once(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_attach_texts_memo_reads_again_for_ids_it_lacks(svc, monkeypatch):
-    refs = await _matsuda_refs(svc)
+    refs = await _kumoi_refs(svc)
     await people.attach_texts(svc, [r for r in refs if r["id"] == 1])
     calls = _counting_loads(monkeypatch)
     await people.attach_texts(svc, refs)
@@ -430,11 +454,11 @@ async def test_attach_texts_memo_skips_a_file_that_changed_during_the_read(
 
     monkeypatch.setattr(people, "load_texts", racing)
     with capture_logs() as logs:
-        await people.attach_texts(svc, await _matsuda_refs(svc))
+        await people.attach_texts(svc, await _kumoi_refs(svc))
     (ev,) = [e for e in logs if e["event"] == "memories_text_memo"]
     assert (ev["loaded"], ev["unstable"]) == (2, 1)
     calls = _counting_loads(monkeypatch)
-    await people.attach_texts(svc, await _matsuda_refs(svc))
+    await people.attach_texts(svc, await _kumoi_refs(svc))
     assert calls == [svc / OLD_ROOM]  # never served from the racing read
 
 
@@ -444,9 +468,9 @@ async def test_attach_texts_memo_unstatable_room_is_read_not_kept(svc, monkeypat
     monkeypatch.setattr(
         people,
         "_stamp",
-        lambda path: None if "40 松田" in str(path) else real_stamp(path),
+        lambda path: None if "40 雲井" in str(path) else real_stamp(path),
     )
-    refs = await _matsuda_refs(svc)
+    refs = await _kumoi_refs(svc)
     with capture_logs() as logs:
         await people.attach_texts(svc, refs)
     assert {r["text"] for r in refs if r["room"] == OLD_ROOM} >= {SECRET}
@@ -457,10 +481,10 @@ async def test_attach_texts_memo_unstatable_room_is_read_not_kept(svc, monkeypat
 @pytest.mark.asyncio
 async def test_attach_texts_memo_is_bounded(svc, monkeypatch):
     monkeypatch.setattr(people, "TEXT_MEMO_MAX", 2)
-    await people.attach_texts(svc, await _matsuda_refs(svc))  # 3 + 2 texts
+    await people.attach_texts(svc, await _kumoi_refs(svc))  # 3 + 2 texts
     assert people._text_memo_size() <= 2
     calls = _counting_loads(monkeypatch)
-    await people.attach_texts(svc, await _matsuda_refs(svc))
+    await people.attach_texts(svc, await _kumoi_refs(svc))
     assert calls  # the evicted room is read again
 
 
@@ -472,7 +496,7 @@ async def test_service_facts_on_month_day_and_day(svc):
     summaries = await mi.list_members(svc)
     got = await people.service_facts_on(svc, summaries, month_day="11-10")
     assert [(room, f.id) for _, room, f in got] == [
-        (KANE_ROOM, 7),
+        (SORA_ROOM, 7),
         (OLD_ROOM, 1),
         (OLD_ROOM, 2),
         (OLD_ROOM, 3),
@@ -485,10 +509,12 @@ async def test_service_facts_on_month_day_and_day(svc):
 
 @pytest.mark.asyncio
 async def test_room_hashes_change_with_the_data(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     h1 = await people.room_hashes(svc, s)
     assert len(h1) == 16 and h1 == await people.room_hashes(svc, s)
-    write_room(svc, "94 松田 好花", "64 松田 好花", [msg(1, "2026-12-01T03:00:00Z")])
+    write_room(
+        svc, "94 雲井 つばさ", "64 雲井 つばさ", [msg(1, "2026-12-01T03:00:00Z")]
+    )
     assert await people.room_hashes(svc, s) != h1
 
 
@@ -522,19 +548,19 @@ LETTERS = [
 async def test_letters_of_oldest_first_across_rooms(svc):
     write_room(
         svc,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2025-11-10T03:00:00Z")],
         letters=LETTERS,
     )
     write_room(
         svc,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2026-11-10T03:00:00Z")],
         letters=[{"id": 9, "text": "新", "created_at": "2025-06-01T00:00:00Z"}],
     )
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         got = await people.letters_of(SERVICE, svc, s)
     assert got == [
@@ -547,7 +573,7 @@ async def test_letters_of_oldest_first_across_rooms(svc):
 
 @pytest.mark.asyncio
 async def test_letters_of_missing_empty_and_invalid(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     assert await people.letters_of(SERVICE, svc, s) == []  # missing
     (svc / OLD_ROOM / "letters.json").write_text('{"letters": []}', encoding="utf-8")
     assert await people.letters_of(SERVICE, svc, s) == []  # empty
@@ -563,7 +589,7 @@ async def test_letters_of_missing_empty_and_invalid(svc):
 
 @pytest.mark.asyncio
 async def test_logs_carry_no_text_rooms_or_names(svc):
-    s = await matsuda(svc)
+    s = await kumoi(svc)
     with capture_logs() as logs:
         await people.resolve_person(svc, f"{SVC_NAME}/{OLD_ROOM}")
         await people.resolve_person(svc, f"{SVC_NAME}/messages/99 誰か/1 誰か")
@@ -575,7 +601,7 @@ async def test_logs_carry_no_text_rooms_or_names(svc):
         await people.avatar_timelines(svc, s)
         await people.service_facts_on(svc, [s], month_day="11-10")
     blob = json.dumps([dict(e) for e in logs], ensure_ascii=False, default=str)
-    for needle in (SECRET, CAPTION, "松田", "好花", "金村", "messages/", str(svc)):
+    for needle in (SECRET, CAPTION, "雲井", "つばさ", "空野", "messages/", str(svc)):
         assert needle not in blob
 
 
@@ -600,9 +626,9 @@ async def test_avatar_cache_keeps_the_most_recent(svc, monkeypatch):
 
 
 def test_current_avatars(svc):
-    write_room(svc, "34 金村 美玖", "58 金村 美玖", [], avatars=AVATARS)
-    got = people.current_avatars(svc, [KANE_ROOM, OLD_ROOM])
-    assert got[KANE_ROOM].endswith("/profile_images/thumbnail/b.jpg")
+    write_room(svc, "34 空野 ひかり", "58 空野 ひかり", [], avatars=AVATARS)
+    got = people.current_avatars(svc, [SORA_ROOM, OLD_ROOM])
+    assert got[SORA_ROOM].endswith("/profile_images/thumbnail/b.jpg")
     assert got[OLD_ROOM] is None
 
 

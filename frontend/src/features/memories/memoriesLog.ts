@@ -1,5 +1,8 @@
 import { clientLog } from '../../utils/clientLog';
+import type { PollResult } from '../../utils/pollJson';
 import type { AlbumKind, CapsuleAnchorKind, GachaRarity, GachaReason, RadioProgram } from './types';
+import type { RecapFaces, RecapPosterStyle } from './recap/api';
+import type { SentenceFallback } from './recap/slides/kit/textSide';
 
 /** The Memories router's pages (route names, camelCase). */
 export const MEMORIES_PAGES = [
@@ -59,16 +62,21 @@ export const MEMORIES_VIEWS = [
 ] as const;
 export type MemoriesView = (typeof MEMORIES_VIEWS)[number];
 
+/** Who loaded a view, when not its own page: `home`, the home hero (its photo fan reads the album's months). */
+export const MEMORIES_LOAD_SURFACES = ['home'] as const;
+export type MemoriesLoadSurface = (typeof MEMORIES_LOAD_SURFACES)[number];
+
 /**
  * `memories_load`: a core view's request finished. `outcome` `ok` carries `count` (the view's
  * main list length, when it has one); `timeout` means no answer within the API timeout; `error`
- * carries `error_code` (the HTTP status) when the backend answered. An aborted request (change
- * or unmount) logs nothing.
+ * carries `error_code` (the HTTP status) when the backend answered. `surface` names another
+ * page that loaded the view (`MEMORIES_LOAD_SURFACES`). An aborted request (change or unmount)
+ * logs nothing.
  */
 export function logMemoriesLoad(
     target: MemoriesView,
     outcome: 'ok' | 'error' | 'timeout',
-    extra: { count?: number; error_code?: number } = {},
+    extra: { count?: number; error_code?: number; surface?: MemoriesLoadSurface } = {},
 ): void {
     clientLog('memories_load', { target, outcome, ...extra });
 }
@@ -141,11 +149,12 @@ export function logMemoriesToggle(
  * (the months list named another newest month, or the page left before its band took it);
  * `prefetch_reveal_held` the top band held its skeleton past the normal reveal delay while the
  * prefetch it will take was still in flight (a warm open, up to `PREFETCH_REVEAL_MS`).
+ * `page_parked` a parked page's route was asked for and the hub opened instead (`target`: the page).
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',
     'transcript_missing', 'pull_missing', 'day24_thin', 'note_empty', 'same_time_none',
-    'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held',
+    'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held', 'page_parked',
 ] as const;
 export type MemoriesSkipReason = (typeof MEMORIES_SKIP_REASONS)[number];
 
@@ -249,42 +258,123 @@ export function logMemoriesCapsule(
     clientLog('memories_capsule', { phase, ...extra });
 }
 
-export const RECAP_LOAD_TARGETS = ['members', 'member', 'years'] as const;
+export const RECAP_LOAD_TARGETS = ['members', 'member', 'years', 'personal'] as const;
 export type RecapLoadTarget = (typeof RECAP_LOAD_TARGETS)[number];
-export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped'] as const;
+/** `year_mismatch`: an `ok` answer for another year than the one asked (offered nothing; never logged as `ok`). */
+export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted', 'year_mismatch'] as const;
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
+/** Who loaded: `home`, the home hero's offer (`usePersonalOffer`); without it, the recap page itself. */
+export const RECAP_LOAD_SURFACES = ['home'] as const;
+export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
 
 /**
  * `recap_load`: a recap request finished. `outcome` `skipped`: the poll was refused because the
  * same request was already in flight (shown as the retry state, never an endless spinner).
+ * `aborted` (member only): the wait ended before its answer (Back, leaving, another member), so
+ * every member load ends with exactly one line.
  * `count` is the members with a recap
  * (overview), the playable slides (member) or the years on the shelf (years); `error_code` the HTTP status;
  * `fallback` is `no_nickname` when the fan's nickname is unset (a gentle word stands in).
+ * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
+ * the recap came, `kind` is the payload's `faces` (`RECAP_FACES`: how far the face data had come;
+ * omitted when the value is not one of them).
+ * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
+ * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string } = {},
+    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }
 
+/**
+ * Outcome code of a finished request, or null when it was aborted by our own cleanup (no
+ * breadcrumb). A `skipped` poll (the same request already in flight) shows the retry state, so a
+ * load can never hang on the spinner.
+ */
+export function outcomeOf<T>(res: PollResult<T>): Exclude<RecapLoadOutcome, 'ok' | 'empty' | 'year_mismatch'> | 'ok' | null {
+    switch (res.status) {
+        case 'ok': return 'ok';
+        case 'timeout': return 'timeout';
+        case 'rejected': return 'rejected';
+        case 'failed': return 'failed';
+        case 'skipped': return 'skipped';
+        case 'aborted': return null;
+    }
+}
+
 export const RECAP_PLAY_PHASES = [
-    'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_held',
-    'voice_start', 'voice_clip', 'voice_error', 'voice_end',
+    'open', 'step', 'pause', 'resume', 'end', 'close', 'skip', 'media_hold', 'media_held',
+    'voice_start', 'voice_clip', 'voice_error', 'voice_end', 'photo_error', 'data_fallback', 'cover_video', 'layout', 'slide_error',
 ] as const;
 export type RecapPlayPhase = (typeof RECAP_PLAY_PHASES)[number];
 
+/** Why a slide holds the player's timer (`media_hold` `reason`): its media plays, or a reader scrolls. */
+export const RECAP_HOLD_REASONS = ['media', 'scroll'] as const;
+export type RecapHoldReason = (typeof RECAP_HOLD_REASONS)[number];
+
+/**
+ * Why the player stepped (`step` `reason`): `auto` the slide's time ran out, `key` an arrow key,
+ * `click` a step zone, `media` a held slide's media ended (also a hold reason), `start` a gate's
+ * own ▶, `error` the slide before threw and was skipped. Listed in the log-codes fixture under
+ * `recap_play.reason`.
+ */
+export const RECAP_STEP_REASONS = ['auto', 'key', 'click', 'media', 'start', 'error'] as const;
+export type RecapStepReason = (typeof RECAP_STEP_REASONS)[number];
+
+/**
+ * The cover clip's breadcrumb (`cover_video` `reason`): `playing` its first frame played,
+ * `media_error` it failed to load or decode (an unsupported source included), `play_rejected`
+ * `play()` was refused for another reason (not an abort, not unsupported), `bad_window` its
+ * `[start, end)` cannot play (`end <= start`, or `start` at or past the clip's duration),
+ * `reduced_motion` / `still` it did not autoplay (or reduced motion turned on and stopped it),
+ * `user_pause` / `user_play` the fan pressed the badge's button. Only an element's first failure
+ * is logged. Listed in the log-codes fixture under `recap_play.reason`.
+ */
+export const RECAP_COVER_VIDEO_REASONS = ['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play'] as const;
+export type RecapCoverVideoReason = (typeof RECAP_COVER_VIDEO_REASONS)[number];
+
+/**
+ * The closing sentence's side (`layout` `reason`): `text_right` or `text_left`, the side away from
+ * her face (`slides/kit/textSide.ts`). Listed in the log-codes fixture under `recap_play.reason`.
+ */
+export const RECAP_LAYOUT_REASONS = ['text_right', 'text_left'] as const;
+export type RecapLayoutReason = (typeof RECAP_LAYOUT_REASONS)[number];
+/**
+ * Why the side rule did not decide (`layout` `fallback`, the text then stays right): `no_face`,
+ * `no_size` or a `portrait` hero. The values of `SentenceFallback`; listed in the log-codes
+ * fixture under `recap_play.fallback`.
+ */
+export const RECAP_LAYOUT_FALLBACKS = ['no_face', 'no_size', 'portrait'] as const satisfies readonly SentenceFallback[];
+/** Compile-time: every `SentenceFallback` is registered above (a new one fails `tsc` until it is). */
+const LAYOUT_FALLBACKS_COMPLETE: [Exclude<SentenceFallback, (typeof RECAP_LAYOUT_FALLBACKS)[number]>] extends [never] ? true : never = true;
+void LAYOUT_FALLBACKS_COMPLETE;
+
 /**
  * `recap_play`: a player decision. `key` is a slide key, `index` its position,
- * `reason` the trigger (`auto`, `key`, `click`, `media`) or why a slide was
- * skipped (`not_built`, `no_media`) or a voice clip failed (`media_error`,
- * `play_rejected`) or a voice sequence was stopped by another Memories voice
- * starting (`preempted`, on `voice_end`), `fallback` a fallback code. The
- * `voice_*` phases trace the voice slide: ▶ pressed (`count` clips), a clip
- * started (`index`), a clip failed, the sequence finished or was preempted.
- * `media_held`: a media slide's playback ended while the player was paused, so
- * the step waits for resume. Ids and codes only.
+ * `reason` the trigger ({@link RECAP_STEP_REASONS}) or why a slide was
+ * skipped (`not_built`; `declined`: the voice call was declined unanswered) or the voice call failed
+ * (`media_error`, `play_rejected`) or how it ended (on `voice_end`: `declined`, `preempted` by another
+ * Memories voice starting, `left` when the slide was left mid-call; none when the audio ended),
+ * `fallback` a fallback code. The `voice_*` phases trace the voice slide's call: answer pressed
+ * (`voice_start`, `reason` the pick's `star` / `longest`), the audio started (`voice_clip`, `index` 0),
+ * it failed, it ended.
+ * `resume` with `reason` `gate`: a step onto the cover cleared the pause (the
+ * cover has no Pause). `media_hold`: a slide asked to stay, so its timer stops until the media
+ * ends or a step; `reason` says why ({@link RECAP_HOLD_REASONS}: `media` the voice call was
+ * answered, `scroll` a reader scrolled the letter). `media_held`: a media slide's playback ended while the player was
+ * paused, so the step waits for resume. `photo_error`: one of her photos on a slide failed to load
+ * (once per URL; `key` is the slide, never the URL). `data_fallback`: a slide met data it could not
+ * place and drew its plain form instead (`key` the slide, `reason` a code such as `no_period` or
+ * `bad_date`; never the value). `cover_video`: the cover's ★ clip (`key` `cover`, `reason` one of
+ * {@link RECAP_COVER_VIDEO_REASONS}; the fan's presses every time, the rest once per visit; never
+ * the URL). `layout`: the closing slide placed its text; `reason` the side
+ * ({@link RECAP_LAYOUT_REASONS}), `fallback` why the rule did not decide
+ * ({@link RECAP_LAYOUT_FALLBACKS}); once per visit. `slide_error` a slide threw while rendering and
+ * was skipped (`index`, `key`; the following `step` has `reason` `error`); never the error's text.
+ * Ids and codes only.
  */
 export function logRecapPlay(
     phase: RecapPlayPhase,
@@ -293,65 +383,88 @@ export function logRecapPlay(
     clientLog('recap_play', { phase, ...extra });
 }
 
-export const RECAP_POSTER_PHASES = ['open', 'skip', 'replay', 'close', 'font_fallback', 'save', 'save_failed'] as const;
+export const RECAP_POSTER_PHASES = [
+    'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
+    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
+] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
+/** Where the poster page was opened from: the end of the story, or the cover's Poster. */
+export const RECAP_POSTER_SURFACES = ['end', 'cover'] as const;
+export type RecapPosterSurface = (typeof RECAP_POSTER_SURFACES)[number];
+/**
+ * `recap_poster` reasons: a layout's placement (`vertical_right`, `vertical_left`, `horizontal`,
+ * `covers_face`, or `paper`), what a fit refused (`paper_unfit`, `text_unfit`), what a swap or a
+ * pick changed (`sentence`, `photo`), and why a save failed (`render_failed`, `encode_failed`,
+ * `write_failed`, `photo_unreadable`).
+ */
+export const RECAP_POSTER_REASONS = [
+    'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
+    'photo_unreadable', 'paper_unfit', 'text_unfit',
+] as const;
+export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
+/**
+ * `recap_poster` outcomes: Save's (`handed_off`; `cancelled` when the page ended while it ran), how
+ * a photo wait ended (`settled`, `gave_up`, `cancelled`), how the refetched payload decided a
+ * timed-out write (`stored`, `not_stored`, `unknown`) and Watch again's `flush` answer (`clean`,
+ * `stored`, `failed`).
+ */
+export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown', 'clean', 'failed'] as const;
+export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
- * `recap_poster`: a year-poster decision. `open` carries `count` (numbers shown)
- * and `surface` (`end`, `list`); `skip` a `reason` (`no_poster`: the recap ended
- * without one); `font_fallback` one `fallback` code per event (`font_embed_failed`,
- * `font_embed_timeout`, `font_partial`, `font_truncated`; the last also carries
- * `count` faces needed and `dropped` faces cut); `save` an `outcome` (`handed_off`:
- * the save dialog was asked to open); `save_failed` a `reason` (`render_failed`,
- * `encode_failed`, `write_failed`) and, for a refused handoff, `error_code`
- * (`export_rejected`, `export_too_large`, `export_timeout`, `export_network`).
- * Ids, codes and counts only.
+ * `recap_poster`: a decision of the year poster page (R4). `open` carries `surface` ({@link
+ * RECAP_POSTER_SURFACES}); `style` the fan chose another poster style (`style`, one of
+ * `RECAP_POSTER_STYLES`); `open`, `save` and `save_failed` carry the style shown; `close` the page
+ * ended (Back, Esc, Watch again, or unmount by the app's navigation or a year change; once per
+ * visit); `layout` the shown placement changed: `reason` the fit's placement or `paper`, `size` its
+ * text size; or a fit refused: `paper_unfit` (no `size`) once each time the paper layout starts
+ * being refused because it cannot hold the sentence (full-bleed drawn in place of the paper layout
+ * the fan chose, or her face covered in full-bleed where paper would be the way out; on open too,
+ * when the page would have opened in paper), and `text_unfit` (with `size`) once each time not even
+ * the full-bleed rows hold it; `swap` (Another sentence / photo) and `pick` a `reason` (`sentence`,
+ * `photo`); `reset` back to the app's pick; `choice_failed` a write of the stored choice failed
+ * (`error_code`: the server's reason code, the HTTP status, `timeout` (the refetched payload then
+ * decides) or `network`): every failed write of the fan's latest press logs it, the one sent on
+ * unmount and one still in flight at unmount included; a write superseded by a newer press does
+ * not; `choice_decided` how the refetched payload decided a timed-out write (`outcome` `stored`,
+ * `not_stored`, or `unknown` when it could not be fetched); `choice_unapplied` a stored part the
+ * rebuilt payload does not carry (`reason` `photo` or `sentence`); `font_fallback` one `fallback`
+ * code per event (`font_embed_failed`, `font_embed_timeout`, `font_partial`, `font_truncated`; the
+ * last also carries `count` faces needed and `dropped` faces cut); `save` an `outcome`
+ * (`handed_off`: the save dialog was asked to open; `cancelled`: the page ended while the save ran,
+ * so nothing was handed over) with the style saved and the variant as booleans (`style`, `soft`,
+ * `nickname_shown`); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`, or
+ * `photo_unreadable`: her photo could not be decoded or read, or none was drawn, so nothing was
+ * saved), the same style and booleans and, for a refused handoff, `error_code` (`export_rejected`,
+ * `export_too_large`, `export_timeout`, `export_network`), or `no_node` when the export copy was
+ * not mounted; `soft_failed` a photo could not be softened (once per photo; it is drawn and saved
+ * as it is); `photo_error` the poster's photo could not be loaded on screen (once per photo, a
+ * Twelve months tile's included; `error_code` `load_failed`); `photo_wait` a picked photo's wait
+ * for its face ended (exactly one line per wait): `outcome` `settled` (shown with its analysis),
+ * `gave_up` (shown as it is: out of retries, or a refetch failed) or `cancelled` (a newer photo
+ * swap or pick, Reset, a failed write or unmount ended it), `count` the retries it used;
+ * `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which (`photo`,
+ * `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or `network`),
+ * `count` the filter's length for a sentence page (never the filter itself); `no_poster` a refetched
+ * payload holds no poster, so the page closes (`RecapEntry` leaves it); `save_released` Save, held
+ * for her phrase's count, was let go without it (the refetch after a stored write failed: the
+ * phrase is drawn without its count); `flush` Watch again's wait for the latest write answered
+ * (`outcome` `clean`, `stored` or `failed`). Every line may carry
+ * `member_id`. Ids, codes, counts and booleans only: never a text, a name, a nickname or a file
+ * name.
  */
 export function logRecapPoster(
     phase: RecapPosterPhase,
     extra: {
-        count?: number; dropped?: number; reason?: string; outcome?: string; fallback?: string;
-        member_id?: string; surface?: string; error_code?: string;
+        count?: number; dropped?: number; reason?: RecapPosterReason; outcome?: RecapPosterOutcome; fallback?: string;
+        member_id?: string; surface?: RecapPosterSurface; error_code?: string; size?: number;
+        soft?: boolean; nickname_shown?: boolean; style?: RecapPosterStyle;
     } = {},
 ): void {
     clientLog('recap_poster', { phase, ...extra });
 }
 
-export const RECAP_SHARE_PHASES = [
-    'open', 'close', 'option', 'style', 'sentence', 'font_fallback', 'photo_skip', 'video_unsupported',
-    'share_blur_fallback', 'export_start', 'export', 'export_failed', 'preview_failed',
-] as const;
-export type RecapSharePhase = (typeof RECAP_SHARE_PHASES)[number];
-
-/**
- * `recap_share`: a share-export decision. `open` carries `count` (sentence candidates); `option`
- * a toggle `key` (`nickname`, `avatar`, `years`, `footer`) and `outcome` (`on`, `off`) or, for
- * the avatar picker, `outcome` `picked` / `rejected` (with a `reason`: `not_image`, `too_large`,
- * `load_failed`); `style` the `style` (`collage`, `colour`);
- * `sentence` an `outcome` (`added`, `removed`) and `count` chosen; `font_fallback` a `fallback`
- * (`font_timeout`, `font_failed`, `font_unsupported`); `photo_skip` a `reason` (`load_failed`;
- * `timeout`: the photos took longer than `SHARE_ASSETS_TIMEOUT_MS`, so the export goes without them;
- * `cancelled`: the fan pressed Cancel on the very-slow photo wait, with the same result)
- * and `count`; `video_unsupported` a `reason` (`no_media_recorder`, `no_capture_stream`,
- * `no_codec`); `share_blur_fallback` a `reason` (`filter_unsupported`: the canvas has no `filter`,
- * so photos are box-blurred by rescaling instead) and `count` (frosted photos); `export_start` the `kind` (`gif`, `webm`, `png`; a video that came out as MP4 reports `mp4` afterwards), `style` and `count` (sentences);
- * `export` the `kind` and `outcome` (`handed_off`: the save dialog was asked to open);
- * `export_failed` the `kind`, a `reason` (`render_failed`, `encode_failed`, `record_failed`,
- * `write_failed`, `cancelled`: Cancel, closing or reopening aborted it) and `error_code` (the handoff's code, or the server's reason
- * code); and `preview_failed` a `reason` (`render_failed`: the preview could
- * not be drawn, so its loading cover is lifted over the empty canvas). Ids, codes and counts only: never her words, the nickname or file names.
- */
-export function logRecapShare(
-    phase: RecapSharePhase,
-    extra: {
-        kind?: string; style?: string; key?: string; outcome?: string; reason?: string; error_code?: string;
-        fallback?: string; count?: number; member_id?: string;
-    } = {},
-): void {
-    clientLog('recap_share', { phase, ...extra });
-}
-
-export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close'] as const;
+export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close', 'personal'] as const;
 export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
 
 /**
@@ -359,10 +472,51 @@ export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
  * `reason` (`single_member`: fewer than two members have a recap) and `count` (members with a
  * recap); `end` `count` (slides played through); `close` (Esc or ✕; the player's own `recap_play` close
  * carries the slide index). Counts only.
+ * `personal`: the last slide's button opened the personal poster (`count`: slides).
  */
 export function logRecapOpening(
     phase: RecapOpeningPhase,
     extra: { count?: number; reason?: string } = {},
 ): void {
     clientLog('recap_opening', { phase, ...extra });
+}
+
+export const RECAP_PERSONAL_PHASES = ['open', 'close', 'layout', 'save', 'save_failed', 'font_fallback', 'skip'] as const;
+export type RecapPersonalPhase = (typeof RECAP_PERSONAL_PHASES)[number];
+/**
+ * Where the personal poster was opened from: the card above the member list, or the opening's last slide.
+ * `home` means the poster was opened by the home's "My year".
+ */
+export const RECAP_PERSONAL_SURFACES = ['list', 'opening', 'home'] as const;
+export type RecapPersonalSurface = (typeof RECAP_PERSONAL_SURFACES)[number];
+/** Why a save failed (`render_failed`, `encode_failed`, `write_failed`), or that no fit step held every line (`text_unfit`). */
+export const RECAP_PERSONAL_REASONS = ['render_failed', 'encode_failed', 'write_failed', 'text_unfit'] as const;
+export type RecapPersonalReason = (typeof RECAP_PERSONAL_REASONS)[number];
+/**
+ * Why the home's "My year" intent was dropped on arrival (`skip`, `surface` `home`): the poster is
+ * not offered for the year, or its load timed out, was rejected, failed or was skipped.
+ */
+export const RECAP_PERSONAL_SKIP_REASONS = ['not_offered', 'timeout', 'rejected', 'failed', 'skipped'] as const;
+export type RecapPersonalSkipReason = (typeof RECAP_PERSONAL_SKIP_REASONS)[number];
+/** Save's outcome: `handed_off`, or `cancelled` when the page ended while it ran. */
+export const RECAP_PERSONAL_OUTCOMES = ['handed_off', 'cancelled'] as const;
+export type RecapPersonalOutcome = (typeof RECAP_PERSONAL_OUTCOMES)[number];
+
+/**
+ * `recap_personal`: the personal year poster page. `open` carries `surface` and `count` (entries
+ * drawn); `close` once per visit; `layout` `index` (the fit step, 0-15), `count`, `dropped` (entries
+ * with no known line) and `reason` `text_unfit` when no step held every line; `save` `outcome` and
+ * `nickname_shown`; `save_failed` `reason`, `error_code` and `nickname_shown`; `font_fallback`
+ * `fallback`, once per code per visit; `skip` `surface` `home` and a `reason`
+ * (`RECAP_PERSONAL_SKIP_REASONS`) when the home's "My year" could not open the poster and the list
+ * showed instead. Counts and codes only.
+ */
+export function logRecapPersonal(
+    phase: RecapPersonalPhase,
+    extra: {
+        count?: number; dropped?: number; index?: number; reason?: RecapPersonalReason | RecapPersonalSkipReason; outcome?: RecapPersonalOutcome;
+        surface?: RecapPersonalSurface; error_code?: string; fallback?: string; nickname_shown?: boolean;
+    } = {},
+): void {
+    clientLog('recap_personal', { phase, ...extra });
 }

@@ -8,8 +8,8 @@ import {
 import type { ReadState } from '../readStateStore';
 import { useReadStateSubscription } from './useReadStateSubscription';
 
-const A = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const B = '日向坂46/messages/35 加藤 史帆/59 加藤 史帆';
+const A = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const B = '日向坂46/messages/35 雪村 早苗/59 雪村 早苗';
 
 describe('useReadStateSubscription', () => {
     let row: Record<string, unknown>;

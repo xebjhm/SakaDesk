@@ -30,9 +30,9 @@ from backend.tests.memories_archive import msg, write_room, write_side_inputs
 
 HINATA = "hinatazaka46"
 HINATA_NAME = "日向坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
-NAMES = ("金村", "松田", "美玖", "好花")
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
+NAMES = ("空野", "雲井", "ひかり", "つばさ")
 WORDS = "ありがとう、またね"
 JST = ZoneInfo("Asia/Tokyo")
 CODE_RE = re.compile(r"^(\*|[a-z0-9_:.\-]{0,64})$")
@@ -91,7 +91,7 @@ def out(tmp_path, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: root)
 
     async def oshi(service):
-        return {"金村美玖"} if service == HINATA else set()
+        return {"空野ひかり"} if service == HINATA else set()
 
     monkeypatch.setattr(oshi_mod, "oshi_names", oshi)
     return root
@@ -100,7 +100,7 @@ def out(tmp_path, monkeypatch):
 @pytest.fixture
 def svc(out):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
     return sdir
 
 
@@ -253,7 +253,7 @@ async def test_local_zone_does_not_move_the_jst_slot(out, svc):
     ny = ZoneInfo("America/New_York")
     room(
         svc,
-        MATSU,
+        KUMO,
         [
             msg(1, "2024-11-01T03:00:00Z", content=WORDS),
             msg(2, "2024-11-02T03:00:00Z", content=WORDS),
@@ -283,8 +283,8 @@ async def test_local_zone_does_not_move_the_jst_slot(out, svc):
 @pytest.fixture
 def bday(out, clock):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"金村美玖": "2002-09-10"})
+    room(sdir, SORA, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, birthdays={"空野ひかり": "2002-09-10"})
     return Harness(clock, memories_notify_on_this_day=False)
 
 
@@ -307,8 +307,8 @@ async def test_birthday_fires_at_midnight_jst(bday):
 @pytest.mark.asyncio
 async def test_leap_day_birthday_falls_on_feb_28(out, clock):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"金村美玖": "2004-02-29"})
+    room(sdir, SORA, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, birthdays={"空野ひかり": "2004-02-29"})
     hh = Harness(clock, memories_notify_on_this_day=False)
     hh.clock.move(jst(2027, 2, 28))
     await hh.make().tick()
@@ -321,8 +321,10 @@ async def test_leap_day_birthday_falls_on_feb_28(out, clock):
 @pytest.mark.asyncio
 async def test_graduated_birthday_is_recorded_skipped(out, clock, safe_logs):
     sdir = out / HINATA_NAME
-    room(sdir, MATSU, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"松田好花": "1999-04-27"}, closed_groups=["40"])
+    room(sdir, KUMO, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(
+        sdir, birthdays={"雲井つばさ": "1999-04-27"}, closed_groups=["40"]
+    )
     hh = Harness(clock, memories_notify_on_this_day=False)
     hh.clock.move(jst(2026, 4, 27))
     await hh.make().tick()
@@ -335,8 +337,8 @@ async def test_graduated_birthday_is_recorded_skipped(out, clock, safe_logs):
 @pytest.mark.asyncio
 async def test_bad_birthday_is_logged_once(out, clock, safe_logs):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"金村美玖": "not-a-date"})
+    room(sdir, SORA, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, birthdays={"空野ひかり": "not-a-date"})
     hh = Harness(clock, memories_notify_on_this_day=False)
     s = hh.make()
     await s.tick()
@@ -350,8 +352,8 @@ async def test_bad_birthday_is_logged_once(out, clock, safe_logs):
 @pytest.mark.asyncio
 async def test_anniversary_coalesces_and_claims_every_member(out, clock):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
-    room(sdir, MATSU, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, KUMO, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
     write_side_inputs(sdir, sub_starts={"34": "2025-11-10", "40": "2025-11-10"})
     hh = Harness(clock, memories_notify_on_this_day=False)
     await hh.make().tick()
@@ -410,26 +412,12 @@ async def test_recap_open_sends_when_the_year_has_one(h, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_christmas_waits_for_the_stub_then_sends(h, monkeypatch):
+async def test_nothing_is_sent_on_dec_25(h, monkeypatch):
     h.settings["memories_notify_on_this_day"] = False
     stub_recap_years(monkeypatch, [2026])
-    ready = {"v": False}
-
-    async def christmas_ready(service, sdir, *, now):
-        return ready["v"]
-
-    monkeypatch.setattr(nc, "christmas_ready", christmas_ready)
-    s = h.make()
     h.clock.move(jst(2026, 12, 25, 12))
-    await s.tick()
-    assert h.sent == [] and rows() == {}  # no ledger row: ask again
-    ready["v"] = True
-    h.clock.move(jst(2026, 12, 25, 19))
-    await s.tick()
-    assert [(p.subject, p.occasion) for p in h.sent] == [("christmas", "2026")]
-    h.clock.move(jst(2026, 12, 26, 12))
-    await s.tick()
-    assert len(h.sent) == 1
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
 
 
 # --- at-most-once ----------------------------------------------------------------------------
@@ -548,7 +536,7 @@ async def test_in_memories_suppresses_and_never_resends(h, safe_logs):
 # --- cards -----------------------------------------------------------------------------------
 
 
-KANE_DAYS = [
+SORA_DAYS = [
     msg(1, "2024-11-10T03:00:00Z", content=WORDS),
     msg(2, "2025-06-01T03:00:00Z", content=WORDS),
 ]
@@ -557,7 +545,7 @@ KANE_DAYS = [
 @pytest.fixture
 def cards(out, clock):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, KANE_DAYS)
+    room(sdir, SORA, SORA_DAYS)
     hh = Harness(clock, memories_notify_cards=True, memories_notify_on_this_day=False)
     return hh, sdir
 
@@ -572,7 +560,7 @@ async def test_first_tick_seeds_cards_then_a_new_foil_card_notifies(cards, safe_
     check = [e for e in safe_logs if e["event"] == "memories_card_check"]
     assert check[0]["seeded"] == 1 and check[0]["service"] == HINATA
     # a midnight message arrives with a sync
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S - 1))
     r = await s.tick()
@@ -598,7 +586,7 @@ async def test_card_baseline_never_shrinks(cards, monkeypatch):
 
     real = binder.evaluate_person
     monkeypatch.setattr(binder, "evaluate_person", only_first)
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-01T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-01T03:00:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
     await s.tick()
@@ -622,7 +610,7 @@ async def test_card_toast_suppressed_in_memories(cards):
     hh, sdir = cards
     s = hh.make()
     await s.tick()
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.in_memories = True
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
@@ -655,8 +643,8 @@ async def test_tick_after_begin_shutdown_does_nothing(h, safe_logs):
 @pytest.mark.asyncio
 async def test_shutdown_between_units_stops_delivery(out, clock, monkeypatch):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"金村美玖": "2002-11-11"})
+    room(sdir, SORA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, birthdays={"空野ひかり": "2002-11-11"})
     hh = Harness(clock)
 
     async def send_then_shutdown(plan):
@@ -701,8 +689,10 @@ async def test_shutdown_before_empty_claim_writes_nothing(h, monkeypatch):
 @pytest.mark.asyncio
 async def test_shutdown_before_skip_claim_writes_nothing(out, clock, monkeypatch):
     sdir = out / HINATA_NAME
-    room(sdir, MATSU, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"松田好花": "1999-04-27"}, closed_groups=["40"])
+    room(sdir, KUMO, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(
+        sdir, birthdays={"雲井つばさ": "1999-04-27"}, closed_groups=["40"]
+    )
     hh = Harness(clock, memories_notify_on_this_day=False)
     hh.clock.move(jst(2026, 4, 27))
     real = nc.birthday_plans
@@ -857,7 +847,7 @@ async def test_request_card_check_wakes_and_schedules(cards):
     s = hh.make(sleep=sleep)
     s.start()
     await asyncio.wait_for(sleep.reached.wait(), 5)  # first tick seeded
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     sleep.reached.clear()
     sleep.limit = 4
     ns.request_card_check(HINATA)
@@ -987,8 +977,8 @@ async def test_loop_exits_when_shutdown_begins_during_a_tick(h):
 def busy(out, clock):
     """11-10 at 12:00 JST: an On This Day moment and a 1-day birthday reminder."""
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
-    write_side_inputs(sdir, birthdays={"金村美玖": "2002-11-11"})
+    room(sdir, SORA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, birthdays={"空野ひかり": "2002-11-11"})
     return Harness(clock)
 
 
@@ -1030,7 +1020,7 @@ async def test_failing_recap_builder_does_not_silence_on_this_day(
     out, clock, monkeypatch, safe_logs
 ):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2025-12-01T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2025-12-01T03:00:00Z", content=WORDS)])
     monkeypatch.setattr(nc, "recap_plan", _boom)
     hh = Harness(clock)
     hh.clock.move(jst(2026, 12, 1, 12))
@@ -1044,7 +1034,7 @@ async def test_failing_anniversary_builder_does_not_silence_on_this_day(
     out, clock, monkeypatch, safe_logs
 ):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
     write_side_inputs(sdir, sub_starts={"34": "2025-11-10"})
     monkeypatch.setattr(nc, "anniversary_plans", _boom)
     hh = Harness(clock)
@@ -1086,7 +1076,7 @@ async def test_card_baseline_advances_only_after_the_claim(cards, monkeypatch):
     s = hh.make()
     await s.tick()  # seed
     seeded, _ = app_state.get_card_baseline(HINATA, "58")
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     real = app_state.aclaim_memory_notification
 
     async def claim(kind, *rest, **kw):
@@ -1116,7 +1106,7 @@ async def test_card_baseline_not_advanced_when_halted_before_delivery(
     s = hh.make()
     await s.tick()  # seed
     seeded, _ = app_state.get_card_baseline(HINATA, "58")
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     real = nc.card_plans
 
     async def plans_then_stop(*args):
@@ -1145,7 +1135,7 @@ async def test_cards_advance_silently_while_off(cards, off):
     s = hh.make()
     await s.tick()  # first tick seeds even while off
     assert app_state.get_card_baseline(HINATA, "58") is not None
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
     await s.tick()
@@ -1168,7 +1158,7 @@ async def test_bad_subscription_start_logged_once_per_member_per_day(
     out, clock, safe_logs
 ):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
     write_side_inputs(sdir, sub_starts={"34": "not-a-date"})
     hh = Harness(clock, memories_notify_on_this_day=False)
     s = hh.make()
@@ -1221,8 +1211,8 @@ async def test_unknown_service_card_request_is_ignored(h):
 @pytest.mark.asyncio
 async def test_finish_writes_only_the_keys_this_unit_claimed(out, clock, monkeypatch):
     sdir = out / HINATA_NAME
-    room(sdir, KANE, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
-    room(sdir, MATSU, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, SORA, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, KUMO, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
     write_side_inputs(sdir, sub_starts={"34": "2025-11-10", "40": "2025-11-10"})
     other = ("anniversary", HINATA, "64", "y1@2026-11-10")
     app_state.claim_memory_notification(*other, "failed")  # another path's row
@@ -1260,7 +1250,7 @@ async def test_card_already_claimed_elsewhere_still_advances(cards, monkeypatch)
     hh, sdir = cards
     s = hh.make()
     await s.tick()  # seed
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     real = app_state.aclaim_memory_notification
 
     async def claim(kind, *rest, **kw):
@@ -1297,7 +1287,7 @@ async def test_bad_start_not_relogged_when_her_data_changes_the_same_day(
 
     await s.tick()  # occasions + the first card seed
     assert len(bad_starts()) == 1
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-10T01:00:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-10T01:00:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
     await s.tick()  # re-evaluates her cards (hash changed)
@@ -1330,7 +1320,7 @@ async def test_failed_card_check_keeps_its_mark_and_retries_after_the_delay(
     hh, sdir = cards
     s = hh.make()
     await s.tick()  # seed
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     real = nc.card_plans
     fail = {"left": 1}
 
@@ -1357,7 +1347,7 @@ async def test_failed_card_check_keeps_its_mark_and_retries_after_the_delay(
 async def _new_midnight_card(hh, sdir, s):
     await s.tick()  # seed
     seeded, _ = app_state.get_card_baseline(HINATA, "58")
-    room(sdir, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     s.request_card_check(HINATA)
     hh.clock.move(hh.clock.now() + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
     return seeded
@@ -1464,11 +1454,11 @@ def test_where_without_a_traceback_is_unknown():
     assert ns._where(RuntimeError("x")) == "unknown"
 
 
-# --- wave fixes: selected groups, shared listing, Christmas cache --------------------------
+# --- wave fixes: selected groups, shared listing --------------------------
 
 SAKURA = "sakurazaka46"
 SAKURA_NAME = "櫻坂46"
-FUJI = "messages/43 藤吉 夏鈴/67 藤吉 夏鈴"
+HAYA = "messages/43 葉山 千里/67 葉山 千里"
 
 
 def select(services):
@@ -1481,8 +1471,8 @@ def select(services):
 def two_groups(out, svc, clock):
     """Hinata (On This Day moment) and Sakura (a birthday today, an OTD moment)."""
     sakura = out / SAKURA_NAME
-    room(sakura, FUJI, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
-    write_side_inputs(sakura, birthdays={"藤吉夏鈴": "2001-11-10"})
+    room(sakura, HAYA, [msg(1, "2023-11-10T03:00:00Z", content=WORDS)])
+    write_side_inputs(sakura, birthdays={"葉山千里": "2001-11-10"})
     return Harness(clock)
 
 
@@ -1511,7 +1501,7 @@ async def test_unselected_group_never_takes_the_on_this_day_slot(
     hh.settings["memories_notify_birthday"] = False
 
     async def oshi(service):  # both oshi: the first listed group wins the tie
-        return {"金村美玖", "藤吉夏鈴"}
+        return {"空野ひかり", "葉山千里"}
 
     monkeypatch.setattr(oshi_mod, "oshi_names", oshi)
     await hh.make(services=(SAKURA, HINATA)).tick()
@@ -1532,13 +1522,13 @@ async def test_unselected_group_cards_advance_silently(out, svc, clock):
         msg(1, "2024-11-10T03:00:00Z", content=WORDS),
         msg(2, "2025-06-01T03:00:00Z", content=WORDS),
     ]
-    room(sakura, FUJI, days)
+    room(sakura, HAYA, days)
     hh = Harness(clock, memories_notify_cards=True, memories_notify_on_this_day=False)
     select([HINATA])
     s = hh.make(services=(HINATA, SAKURA))
     await s.tick()  # first tick seeds both groups' baselines
     assert app_state.get_card_baseline(SAKURA, "67") is not None
-    room(sakura, FUJI, [*days, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    room(sakura, HAYA, [*days, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
     s.request_card_check(SAKURA)
     hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
     await s.tick()
@@ -1605,31 +1595,6 @@ async def test_members_are_listed_once_per_tick(two_groups, monkeypatch):
     await two_groups.make(services=(HINATA, SAKURA)).tick()
     assert kinds(two_groups.sent) == ["birthday", "on_this_day"]
     assert sorted(calls) == sorted([HINATA_NAME, SAKURA_NAME])
-
-
-@pytest.mark.asyncio
-async def test_no_christmas_stub_is_cached_for_ten_minutes(h, monkeypatch):
-    h.settings["memories_notify_on_this_day"] = False
-    stub_recap_years(monkeypatch, [2026])
-    calls: list[datetime] = []
-    ready = {"v": False}
-
-    async def christmas_ready(service, sdir, *, now):
-        calls.append(now)
-        return ready["v"]
-
-    monkeypatch.setattr(nc, "christmas_ready", christmas_ready)
-    s = h.make()
-    h.clock.move(jst(2026, 12, 25, 12))
-    await s.tick()
-    h.clock.move(jst(2026, 12, 25, 12, 9, 59))
-    await s.tick()  # within the cache: the recaps are not rebuilt
-    assert len(calls) == 1 and h.sent == [] and rows() == {}
-    ready["v"] = True
-    h.clock.move(jst(2026, 12, 25, 12, 10))
-    await s.tick()
-    assert len(calls) == 2
-    assert [(p.subject, p.occasion) for p in h.sent] == [("christmas", "2026")]
 
 
 @pytest.mark.asyncio

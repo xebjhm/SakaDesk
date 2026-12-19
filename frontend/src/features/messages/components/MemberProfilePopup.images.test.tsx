@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import { MemberProfilePopup } from './MemberProfilePopup';
 
-const MEMBER_PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+const MEMBER_PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 
 function mockImages() {
     server.use(
@@ -25,7 +25,7 @@ describe('MemberProfilePopup — member images', () => {
     it('shows pills, opens the viewer, and Escape closes only the viewer', async () => {
         mockImages();
         const onClose = vi.fn();
-        render(<MemberProfilePopup isOpen onClose={onClose} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={onClose} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
 
         fireEvent.click(await screen.findByRole('button', { name: /Chat icon/ }));
         expect(await screen.findByRole('tablist')).toBeInTheDocument();
@@ -37,7 +37,7 @@ describe('MemberProfilePopup — member images', () => {
     it('Escape pressed inside the viewer closes only the viewer; a second Escape closes the popup', async () => {
         mockImages();
         const onClose = vi.fn();
-        render(<MemberProfilePopup isOpen onClose={onClose} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={onClose} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
 
         fireEvent.click(await screen.findByRole('button', { name: /Chat icon/ }));
         await screen.findByRole('tablist');
@@ -54,7 +54,7 @@ describe('MemberProfilePopup — member images', () => {
     it('ignores an Escape whose default was already prevented by an inner handler', async () => {
         mockImages();
         const onClose = vi.fn();
-        render(<MemberProfilePopup isOpen onClose={onClose} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={onClose} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
         await screen.findByRole('button', { name: /Chat icon/ });
         const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
         ev.preventDefault();
@@ -65,7 +65,7 @@ describe('MemberProfilePopup — member images', () => {
     it('claims Escape (defaultPrevented) when it closes the popup', async () => {
         mockImages();
         const onClose = vi.fn();
-        render(<MemberProfilePopup isOpen onClose={onClose} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={onClose} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
         await screen.findByRole('button', { name: /Chat icon/ });
         const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
         document.dispatchEvent(ev);
@@ -97,7 +97,7 @@ describe('MemberProfilePopup — member images', () => {
     it('closes the popup on Escape when the viewer is not open', async () => {
         mockImages();
         const onClose = vi.fn();
-        render(<MemberProfilePopup isOpen onClose={onClose} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={onClose} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
         await screen.findByRole('button', { name: /Chat icon/ });
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(onClose).toHaveBeenCalled();
@@ -105,9 +105,9 @@ describe('MemberProfilePopup — member images', () => {
 
     it('opens the viewer from the large avatar', async () => {
         mockImages();
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="石塚 瑶季" memberPath={MEMBER_PATH} />);
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森川 つむぎ" memberPath={MEMBER_PATH} />);
         await screen.findByRole('button', { name: /Chat icon/ });
-        fireEvent.click(screen.getByRole('button', { name: '石塚 瑶季' }));
+        fireEvent.click(screen.getByRole('button', { name: '森川 つむぎ' }));
         expect(await screen.findByRole('tablist')).toBeInTheDocument();
     });
 

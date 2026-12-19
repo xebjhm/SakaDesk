@@ -10,7 +10,7 @@ Vocabulary:
 - A *person* is an :class:`index.MemberSummary`: one member across her 1:1
   rooms (communal rooms are excluded).
 - A *room* is a relative POSIX ``member_dir`` from ``summary.member_dirs``,
-  e.g. ``messages/34 金村 美玖/58 金村 美玖``.
+  e.g. ``messages/34 空野 ひかり/58 空野 ひかり``.
 - ``chat_path`` is the path the chat uses: ``<service display name>/<room>``.
 - ``person_key`` = the person's sorted rooms joined by ``|``. It is a cache key
   only and is never logged.
@@ -72,7 +72,7 @@ from backend.services.archive_urls import (
     parse_iso,
     resolve_within,
 )
-from backend.services.letters_local import read_local_letters
+from backend.services.letters_local import LocalLetter, read_local_letters
 from backend.services.log_throttle import LogThrottle
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
@@ -219,13 +219,15 @@ def media_url_for(service: str, fact: Fact) -> str | None:
     return media_url_of(service, fact.media_file)
 
 
-def media_file_for(fact: Fact) -> str | None:
-    """The fact's service-relative ``media_file`` with ``/`` separators.
-
-    ``None`` when there is none or it is not plain-relative (:func:`_media_parts`).
-    """
-    parts = _media_parts(fact.media_file)
+def media_rel(media_file: str | None) -> str | None:
+    """A service-relative ``media_file`` with ``/`` separators (:func:`_media_parts`), else ``None``."""
+    parts = _media_parts(media_file)
     return "/".join(parts) if parts else None
+
+
+def media_file_for(fact: Fact) -> str | None:
+    """The fact's service-relative ``media_file`` with ``/`` separators (:func:`media_rel`)."""
+    return media_rel(fact.media_file)
 
 
 # --- avatars ---------------------------------------------------------------------------
@@ -704,10 +706,19 @@ async def media_dir_mtimes(
 # --- letters -------------------------------------------------------------------------
 
 
-def _letters_sync(
+def read_fan_letters(
     service: str, sdir: Path, summary: mi.MemberSummary
-) -> list[tuple[datetime, str, int]]:
-    out: list[tuple[datetime, str, int]] = []
+) -> list[tuple[datetime, str, int, LocalLetter]]:
+    """The fan's letters to her, oldest first: ``(created, room, id, letter)``.
+
+    One synchronous reader for every caller. ``created`` is an aware
+    datetime (:func:`archive_urls.parse_iso`); rows sort by ``(created, room,
+    id)``. ``missing`` and ``empty`` files give nothing; an ``invalid`` file
+    gives nothing for that room, and one ``memories_skip`` line counts them
+    (``view=letters``, ``reason=invalid``). The caller owns the letter's text:
+    keep its length, never the text.
+    """
+    out: list[tuple[datetime, str, int, LocalLetter]] = []
     invalid = 0
     for room in summary.member_dirs:
         outcome, letters, _, _ = read_local_letters(
@@ -718,7 +729,7 @@ def _letters_sync(
         for letter in letters:
             created = parse_iso(letter.created_at)
             if created is not None:  # always parseable: the reader skips others
-                out.append((created, room, letter.id))
+                out.append((created, room, letter.id, letter))
     if invalid:
         logger.warning(
             "memories_skip",
@@ -727,7 +738,7 @@ def _letters_sync(
             count=invalid,
             member_id=member_id(summary),
         )
-    out.sort()
+    out.sort(key=lambda row: row[:3])
     return out
 
 
@@ -740,8 +751,8 @@ async def letters_of(
     nothing for that room plus ``memories_skip`` (``view=letters``,
     ``reason=invalid``).
     """
-    dated = await asyncio.to_thread(_letters_sync, service, sdir, summary)
-    return [(room, lid, ts.astimezone(JST).date()) for ts, room, lid in dated]
+    rows = await asyncio.to_thread(read_fan_letters, service, sdir, summary)
+    return [(room, lid, ts.astimezone(JST).date()) for ts, room, lid, _ in rows]
 
 
 __all__ = [
@@ -768,6 +779,7 @@ __all__ = [
     "oshi_rooms",
     "output_dir",
     "person_key",
+    "read_fan_letters",
     "resolve_person",
     "person_hashes",
     "room_hashes",

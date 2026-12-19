@@ -10,7 +10,7 @@ vi.mock('../../../shell/openChat', () => ({ openChat: vi.fn() }));
 import { openChat } from '../../../shell/openChat';
 import { clientLog } from '../../../utils/clientLog';
 import { Swimlanes } from './Swimlanes';
-import { dayMessage, dayPayload, MIKU, NAO } from './__fixtures__';
+import { dayMessage, dayPayload, SORANO, UMIBE } from './__fixtures__';
 import { useVoicePlayback } from '../shared/voicePlayback';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
@@ -29,7 +29,7 @@ describe('Swimlanes', () => {
         render(<Swimlanes members={data.members} messages={data.messages} />);
         const lanes = screen.getAllByTestId('day-lane');
         expect(lanes).toHaveLength(2);
-        expect(within(lanes[0]).getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(within(lanes[0]).getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         expect(within(lanes[0]).getAllByTestId('day-lane-card')).toHaveLength(2);
         expect(within(lanes[1]).getAllByTestId('day-lane-card')).toHaveLength(1);
     });
@@ -51,9 +51,9 @@ describe('Swimlanes', () => {
 
         it('shows a 00:30 JST message at 00:30 under its own date, never 23:30', () => {
             // 2024-09-14 00:30 JST = 2024-09-13 15:30 UTC = 23:30 in Taipei.
-            const early = dayMessage(MIKU, { id: 11, ts: '2024-09-13T15:30:00Z', text: 'まだ起きてる' });
-            const late = dayMessage(MIKU, { id: 12, ts: '2024-09-14T14:10:00Z', text: 'おやすみ' });
-            render(<Swimlanes members={[MIKU]} messages={[early, late]} />);
+            const early = dayMessage(SORANO, { id: 11, ts: '2024-09-13T15:30:00Z', text: 'まだ起きてる' });
+            const late = dayMessage(SORANO, { id: 12, ts: '2024-09-14T14:10:00Z', text: 'おやすみ' });
+            render(<Swimlanes members={[SORANO]} messages={[early, late]} />);
             const cards = screen.getAllByTestId('day-lane-card');
             expect(cards[0]).toHaveTextContent('00:30');
             expect(cards[1]).toHaveTextContent('23:10');
@@ -74,19 +74,19 @@ describe('Swimlanes', () => {
     it('expands a card on click with her full words and a jump to the chat', async () => {
         const long = '今日は本当にありがとう。'.repeat(8);
         vi.mocked(clientLog).mockClear();
-        render(<Swimlanes members={[MIKU, NAO]} messages={[dayMessage(MIKU, { id: 5, text: long })]} />);
+        render(<Swimlanes members={[SORANO, UMIBE]} messages={[dayMessage(SORANO, { id: 5, text: long })]} />);
         expect(screen.queryByRole('button', { name: 'View in chat' })).toBeNull();
         await userEvent.click(screen.getByRole('button', { expanded: false }));
         expect(screen.getByRole('button', { expanded: true })).toBeInTheDocument();
         expect(screen.getByTestId('day-lane-card').textContent).toContain(long);
         await userEvent.click(screen.getByRole('button', { name: 'View in chat' }));
-        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 5, name: '金村 美玖' }));
+        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 5, name: '空野 ひかり' }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'lane_card', outcome: 'on' });
     });
 
     it('shows a video as a video still, never in an image, and expands it read-only', async () => {
-        const video = dayMessage(NAO, { id: 6, type: 'video', text: null, media_url: '/api/content/media/v.mp4', media_file: 'messages/1/video/6.mp4' });
-        render(<Swimlanes members={[NAO]} messages={[video]} />);
+        const video = dayMessage(UMIBE, { id: 6, type: 'video', text: null, media_url: '/api/content/media/v.mp4', media_file: 'messages/1/video/6.mp4' });
+        render(<Swimlanes members={[UMIBE]} messages={[video]} />);
         const card = screen.getByTestId('day-lane-card');
         expect(card.querySelector('img')).toBeNull();
         expect(card.querySelector('video')).toBeNull();
@@ -106,14 +106,14 @@ describe('Swimlanes', () => {
 
 describe('Swimlanes voices', () => {
     it('an expanded voice joins the Memories voice coordinator', async () => {
-        const voice = dayMessage(MIKU, {
+        const voice = dayMessage(SORANO, {
             id: 9, type: 'voice', text: null,
             media_file: 'messages/x/voice/9.m4a',
             media_url: '/api/content/media/hinatazaka46/messages/1/voice/9.m4a',
         });
         const radio = { stop: vi.fn(), fadeOut: vi.fn() };
         useVoicePlayback.getState().play('radio', radio);
-        const { container } = render(<Swimlanes members={[MIKU]} messages={[voice]} />);
+        const { container } = render(<Swimlanes members={[SORANO]} messages={[voice]} />);
         await userEvent.click(screen.getByRole('button', { expanded: false }));
         const audio = container.querySelector('audio')!;
         audio.pause = vi.fn();

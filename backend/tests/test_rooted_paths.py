@@ -51,7 +51,7 @@ def test_is_plain_relative_rejects(path):
 
 
 @pytest.mark.parametrize(
-    "path", ["a.jpg", "日向坂46/messages/1 金村 🌸/picture/2.jpg", ".", "a/b/"]
+    "path", ["a.jpg", "日向坂46/messages/1 空野 🌸/picture/2.jpg", ".", "a/b/"]
 )
 def test_is_plain_relative_accepts(path):
     assert archive_urls.is_plain_relative(path) is True

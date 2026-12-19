@@ -20,8 +20,8 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 PROMO = "%%%へお知らせ！写真集の予約が始まったよ https://example.jp " + "あ" * 80
 WORDS = "いつもありがとう🌸 大好きだよ"
@@ -43,8 +43,8 @@ def svc(tmp_path, monkeypatch):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-01-01T03:00:00Z", content=WORDS, fav=True),
             msg(
@@ -53,7 +53,7 @@ def svc(tmp_path, monkeypatch):
                 "picture",
                 content=CAPTION,
                 fav=True,
-                media_file=f"{KANE}/picture/2.jpg".replace("/", "\\"),
+                media_file=f"{SORA}/picture/2.jpg".replace("/", "\\"),
             ),
             msg(3, "2024-03-01T03:00:00Z", content=PROMO, fav=True),
             msg(
@@ -61,7 +61,7 @@ def svc(tmp_path, monkeypatch):
                 "2024-04-01T03:00:00Z",
                 "voice",
                 fav=True,
-                media_file=f"{KANE}/voice/4.m4a",
+                media_file=f"{SORA}/voice/4.m4a",
                 media_duration=12.5,
             ),
             msg(5, "2024-05-01T03:00:00Z", content="ふつうの言葉"),
@@ -70,17 +70,17 @@ def svc(tmp_path, monkeypatch):
     )
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [
-            msg(11, "2025-01-01T03:00:00Z", content="松田の言葉", fav=True),
+            msg(11, "2025-01-01T03:00:00Z", content="雲井の言葉", fav=True),
             msg(12, "2023-05-01T03:00:00Z", content="昔の言葉", fav=True),
         ],
     )
     write_room(
         sdir,
-        "50 二部 ひな",
-        "51 二部 ひな",
+        "50 白浜 なぎ",
+        "51 白浜 なぎ",
         [msg(21, "2024-06-01T03:00:00Z", content="おはよう")],
     )
     app_state.record_favorite(
@@ -154,8 +154,8 @@ async def test_board_is_cached_text_free_and_follows_new_stars(svc):
     assert not contains_text(json.loads(row[0])) and WORDS not in row[0]
     write_room(
         svc,
-        "50 二部 ひな",
-        "51 二部 ひな",
+        "50 白浜 なぎ",
+        "51 白浜 なぎ",
         [msg(21, "2024-06-01T03:00:00Z", content="おはよう", fav=True)],
     )
     with capture_logs() as logs:
@@ -169,12 +169,12 @@ async def test_board_is_cached_text_free_and_follows_new_stars(svc):
 @pytest.mark.asyncio
 async def test_items_are_full_message_objects_with_texts(svc):
     items = {i["id"]: i for i in (await board(svc))["items"]}
-    assert items[1]["text"] == WORDS and items[1]["member_path"] == f"{SVC_NAME}/{KANE}"
+    assert items[1]["text"] == WORDS and items[1]["member_path"] == f"{SVC_NAME}/{SORA}"
     assert items[1]["favorited"] is True and items[1]["service"] == SERVICE
     assert items[1]["avatar_url"].startswith("/api/content/media/")
     assert items[11]["avatar_url"] is None  # no archived icon
     assert items[2]["type"] == "picture" and items[2]["text"] == CAPTION
-    assert items[2]["media_file"] == f"{KANE}/picture/2.jpg"
+    assert items[2]["media_file"] == f"{SORA}/picture/2.jpg"
     assert items[3]["text"] == PROMO  # promo favourites are kept: it is her chat
     assert items[4]["type"] == "voice" and items[4]["duration_s"] == 12.5
 
@@ -182,20 +182,20 @@ async def test_items_are_full_message_objects_with_texts(svc):
 @pytest.mark.asyncio
 async def test_items_name_her_and_key_the_person(svc):
     items = {i["id"]: i for i in (await board(svc))["items"]}
-    assert items[1]["name"] == "金村 美玖"
-    assert items[1]["person_key"] == f"{SERVICE}|{KANE}"
-    assert items[11]["name"] == "松田 好花"
-    assert items[11]["person_key"] == f"{SERVICE}|{MATSU}"
+    assert items[1]["name"] == "空野 ひかり"
+    assert items[1]["person_key"] == f"{SERVICE}|{SORA}"
+    assert items[11]["name"] == "雲井 つばさ"
+    assert items[11]["person_key"] == f"{SERVICE}|{KUMO}"
 
 
 @pytest.mark.asyncio
 async def test_members_by_count_without_oshi_and_never_zero(svc):
     members = (await board(svc))["members"]
     assert [(m["member_path"], m["count"]) for m in members] == [
-        (f"{SVC_NAME}/{KANE}", 4),
-        (f"{SVC_NAME}/{MATSU}", 2),
-    ]  # 二部 has no favourites: not listed, so no "0"
-    assert members[0]["member_id"] == "58" and members[0]["name"] == "金村 美玖"
+        (f"{SVC_NAME}/{SORA}", 4),
+        (f"{SVC_NAME}/{KUMO}", 2),
+    ]  # 白浜 has no favourites: not listed, so no "0"
+    assert members[0]["member_id"] == "58" and members[0]["name"] == "空野 ひかり"
     assert members[0]["avatar_url"].startswith("/api/content/media/")
     assert members[1]["avatar_url"] is None
     assert [m["oshi"] for m in members] == [False, False]
@@ -203,7 +203,7 @@ async def test_members_by_count_without_oshi_and_never_zero(svc):
 
 @pytest.mark.asyncio
 async def test_oshi_is_listed_first(svc, monkeypatch):
-    set_oshi(monkeypatch, {"松田好花"})
+    set_oshi(monkeypatch, {"雲井つばさ"})
     members = (await board(svc))["members"]
     assert [m["count"] for m in members] == [2, 4]
     assert [m["oshi"] for m in members] == [True, False]  # only the oshi is flagged
@@ -211,16 +211,16 @@ async def test_oshi_is_listed_first(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_member_filter_limits_items_but_not_the_list(svc):
-    matsu = await person(svc, MATSU)
-    payload = await board(svc, member=matsu)
+    kumo = await person(svc, KUMO)
+    payload = await board(svc, member=kumo)
     assert [i["id"] for i in payload["items"]] == [11, 12]
     assert len(payload["members"]) == 2 and payload["total"] == 6
 
 
 @pytest.mark.asyncio
 async def test_member_without_favourites_is_empty(svc):
-    nibu = await person(svc, "messages/50 二部 ひな/51 二部 ひな")
-    payload = await board(svc, member=nibu)
+    shirahama = await person(svc, "messages/50 白浜 なぎ/51 白浜 なぎ")
+    payload = await board(svc, member=shirahama)
     assert payload["items"] == [] and payload["total"] == 6
 
 
@@ -231,7 +231,7 @@ async def test_breadcrumb_has_counts_only(svc):
     (event,) = [e for e in logs if e["event"] == "memories_favorites"]
     assert event["count"] == 6 and event["members"] == 2 and event["with_time"] == 2
     flat = repr(logs)
-    for secret in (WORDS, PROMO, "金村", str(svc)):
+    for secret in (WORDS, PROMO, "空野", str(svc)):
         assert secret not in flat
 
 

@@ -20,13 +20,13 @@ from backend.tests.memories_archive import msg, write_room, write_side_inputs
 client = TestClient(app)
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 WELCOME = "%%%さん、ご登録ありがとうございます！これからよろしくね"
 OHAYO = "おはよう☀️ 今日は少し寒いね"
 OYASUMI = "おやすみなさい🌙 また明日ね"
-PIC = "messages\\34 金村 美玖\\58 金村 美玖\\picture\\{}.jpg"
+PIC = "messages\\34 空野 ひかり\\58 空野 ひかり\\picture\\{}.jpg"
 
 
 @pytest.fixture
@@ -35,8 +35,8 @@ def out(tmp_path, monkeypatch):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             # 2024-11-01 00:04 JST: the subscription welcome opens the room
             msg(1, "2024-10-31T15:04:00Z", content=WELCOME),
@@ -51,14 +51,14 @@ def out(tmp_path, monkeypatch):
     )
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2025-11-01T03:00:00Z", content="お昼はうどん")],
     )
     write_side_inputs(sdir, sub_starts={"34": "2024-11-01"})
 
     async def fake_oshi(service):
-        return {"松田好花"}
+        return {"雲井つばさ"}
 
     monkeypatch.setattr(oshi_mod, "oshi_names", fake_oshi)
     return sdir
@@ -85,17 +85,17 @@ async def test_every_year_of_the_month_day_without_the_welcome(out):
     assert y2024["messages"][0]["text"] == "楽屋のおやつ🍪"
     rows = [(m["room"], m["id"], m["kind"]) for m in y2025["messages"]]
     assert rows == [
-        (KANE, 4, "ohayo"),
-        (MATSU, 1, None),
-        (KANE, 5, "photo"),
-        (KANE, 6, "voice"),
-        (KANE, 7, "oyasumi"),
+        (SORA, 4, "ohayo"),
+        (KUMO, 1, None),
+        (SORA, 5, "photo"),
+        (SORA, 6, "voice"),
+        (SORA, 7, "oyasumi"),
     ]
     assert y2025["messages"][0]["text"] == OHAYO
     assert all(m["person_key"] for m in y2025["messages"])
     assert [m["id"] for m in y2026["messages"]] == [8]
     # oshi first
-    assert [m["name"] for m in payload["members"]][0] == "松田 好花"
+    assert [m["name"] for m in payload["members"]][0] == "雲井 つばさ"
     (ev,) = [e for e in logs if e["event"] == "memories_day_years"]
     assert ev == {
         "event": "memories_day_years",
@@ -109,10 +109,10 @@ async def test_every_year_of_the_month_day_without_the_welcome(out):
 
 @pytest.mark.asyncio
 async def test_one_person_only(out):
-    s = await person(out, MATSU)
+    s = await person(out, KUMO)
     payload = await dv.day_years(SERVICE, out, "11-01", member=s, now=NOW)
     assert [y["year"] for y in payload["years"]] == [2025]
-    assert [m["name"] for m in payload["members"]] == ["松田 好花"]
+    assert [m["name"] for m in payload["members"]] == ["雲井 つばさ"]
 
 
 @pytest.mark.asyncio
@@ -166,7 +166,7 @@ def test_route_returns_the_years(api):
     r = get(
         f"/api/memories/{SERVICE}/day/years",
         month_day="11-01",
-        member=f"{SVC_NAME}/{MATSU}",
+        member=f"{SVC_NAME}/{KUMO}",
     )
     assert [y["year"] for y in r.json()["years"]] == [2025]
 

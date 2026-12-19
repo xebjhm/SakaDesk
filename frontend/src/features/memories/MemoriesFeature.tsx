@@ -3,14 +3,13 @@ import { MemoriesHome, type RecapCardState } from './MemoriesHome';
 import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
-import { logMemoriesOpen, logMemoriesPage, logRecapLoad } from './memoriesLog';
+import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
 import { OnThisDayPage } from './onThisDay/OnThisDayPage';
 import { AlbumPage } from './album/AlbumPage';
 import { FavoritesPage } from './favorites/FavoritesPage';
 import { MemoirPage } from './memoir/MemoirPage';
 import { NicknameProvider } from './shared/useNickname';
 import { RadioPage } from './radio/RadioPage';
-import { GachaPage } from './gacha/GachaPage';
 import { CalendarAlbumPage } from './calendar/CalendarAlbumPage';
 import { DayPage } from './calendar/DayPage';
 import { useAppStore } from '../../store/appStore';
@@ -19,7 +18,8 @@ import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 /** Pages of the Memories router (the core pages, then the fun wave's). */
 export type MemoriesRoute =
     | { page: 'home' }
-    | { page: 'recap'; year: number; memberPath?: string }
+    /** `personal`: open the personal year poster directly (only the home's "My year" sets it). */
+    | { page: 'recap'; year: number; memberPath?: string; personal?: true }
     /** `monthDay` is `MM-DD`; `year` set = the detail (A) of that year. */
     | { page: 'onThisDay'; monthDay?: string; year?: number }
     | { page: 'album'; memberPath?: string }
@@ -27,6 +27,7 @@ export type MemoriesRoute =
     | { page: 'memoir'; memberPath?: string; tab?: 'binder' | 'timeline' | 'names' | 'day24'; cardKey?: string }
     | { page: 'favorites'; memberPath?: string }
     | { page: 'radio'; memberPath?: string }
+    /** Parked: kept as a type so old callers compile; `openRoute` sends it to the hub. */
     | { page: 'gacha' }
     /** `month` is `YYYY-MM` (JST). */
     | { page: 'calendar'; month?: string; memberPath?: string }
@@ -52,7 +53,21 @@ export interface CorePageProps {
     go: (next: MemoriesRoute) => void;
 }
 
-const HOME: MemoriesRoute = { page: 'home' };
+/** The routes that have a page today. The gacha is parked (its hub card says "Coming soon"). */
+type OpenRoute = Exclude<MemoriesRoute, { page: 'gacha' }>;
+
+const HOME: OpenRoute = { page: 'home' };
+
+/** A parked page's route (an old caller, a stored link) opens the hub instead. */
+function openRoute(route: MemoriesRoute): OpenRoute {
+    return route.page === 'gacha' ? HOME : route;
+}
+
+/** The breadcrumb of a page that was asked for: the page, or the skip of a parked one. */
+function logOpened(page: MemoriesRoute['page']): void {
+    if (page === 'gacha') logMemoriesSkip('gacha', 'page_parked');
+    else logMemoriesPage(page);
+}
 
 type ShelfState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; years: number[] };
 const LOADING: ShelfState = { status: 'loading' };
@@ -77,19 +92,20 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // The route is tagged with its service so a service change falls back to home on the same
     // render (no flash of the old service's page), and with the nonce of the deep link it came
     // from (null for any other route).
-    const [state, setState] = useState<{ service: string; route: MemoriesRoute; linkNonce: number | null }>(() => (
+    // Only a route that has a page is ever stored: a parked one is mapped on every write.
+    const [state, setState] = useState<{ service: string; route: OpenRoute; linkNonce: number | null }>(() => (
         deepLink?.service === service
-            ? { service, route: deepLink.route, linkNonce: deepLink.nonce }
-            : { service, route: initialRoute ?? HOME, linkNonce: null }
+            ? { service, route: openRoute(deepLink.route), linkNonce: deepLink.nonce }
+            : { service, route: openRoute(initialRoute ?? HOME), linkNonce: null }
     ));
     // A deep link for this service not applied yet wins on this very render (React's
     // set-state-during-render pattern), so neither the old page nor home is ever committed
     // before the linked page. Otherwise re-tag on a service change, so switching back to the
     // earlier service does not restore its old page.
     const pending = deepLink && deepLink.service === service && deepLink.nonce !== state.linkNonce ? deepLink : null;
-    if (pending) setState({ service, route: pending.route, linkNonce: pending.nonce });
+    if (pending) setState({ service, route: openRoute(pending.route), linkNonce: pending.nonce });
     else if (state.service !== service) setState({ service, route: HOME, linkNonce: null });
-    const route = pending ? pending.route : state.service === service ? state.route : HOME;
+    const route = pending ? openRoute(pending.route) : state.service === service ? state.route : HOME;
 
     // A route given on mount opens without a `go`: log it like one (once, also under StrictMode).
     // A deep link present on mount is logged by the effect below instead.
@@ -97,7 +113,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     useEffect(() => {
         const page = initialPage.current;
         initialPage.current = undefined;
-        if (page && page !== 'home') logMemoriesPage(page);
+        if (page && page !== 'home') logOpened(page);
     }, []);
 
     // Log and consume the deep link once its page is committed. The store is read again so a
@@ -105,14 +121,14 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     useEffect(() => {
         if (!deepLink || deepLink.service !== service) return;
         if (useAppStore.getState().memoriesDeepLink?.nonce !== deepLink.nonce) return;
-        logMemoriesPage(deepLink.route.page);
+        logOpened(deepLink.route.page);
         clearMemoriesDeepLink(deepLink.nonce);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- a link is consumed once per nonce (or service change)
     }, [deepLink?.nonce, service]);
 
     const go = (next: MemoriesRoute) => {
-        setState((s) => ({ ...s, service, route: next }));
-        logMemoriesPage(next.page);
+        setState((s) => ({ ...s, service, route: openRoute(next) }));
+        logOpened(next.page);
     };
 
     // The shelf of yearbooks (years with a recap), tagged with its service. Loading,
@@ -159,6 +175,10 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     else if (openYear === null) card = { kind: 'closed' };
     else card = { kind: 'open', year: openYear, partial: avail.currentOpen && openYear === avail.year };
 
+    // The season's hero leads only with the season's own year (the year just ended in January, this
+    // year in December): an older shelf year, or a load still running or failed, keeps the quiet card.
+    const seasonLeads = avail.season && card.kind === 'open' && card.year === avail.maxYear;
+
     let page: React.ReactNode;
     if (route.page === 'recap') {
         page = (
@@ -166,6 +186,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 service={service}
                 year={route.year}
                 memberPath={route.memberPath}
+                openPersonal={route.personal === true}
                 nickname={nickname}
                 years={offered}
                 onBack={() => go(HOME)}
@@ -176,6 +197,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             <MemoriesHome
                 service={service}
                 recap={card}
+                recapFirst={seasonLeads}
                 onOpenRecap={(year) => go({ page: 'recap', year })}
                 onRetry={() => setAttempt((n) => n + 1)}
                 go={go}
@@ -189,8 +211,6 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         page = <FavoritesPage service={service} route={route} go={go} />;
     } else if (route.page === 'radio') {
         page = <RadioPage service={service} route={route} go={go} />;
-    } else if (route.page === 'gacha') {
-        page = <GachaPage service={service} go={go} />;
     } else if (route.page === 'calendar') {
         page = <CalendarAlbumPage service={service} route={route} go={go} />;
     } else if (route.page === 'day') {

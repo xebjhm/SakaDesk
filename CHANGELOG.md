@@ -15,23 +15,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   board with a moment from this day in past years and leads to On This Day
   with that whole day's messages, a photo album by month, your favorites on a
   cork board, and a memoir for each member. A memoir collects cards for her
-  milestones, a month-by-month timeline and the times she called you by name.
+  milestones, a month-by-month timeline and the times she called you by name,
+  and shows how long you have walked together. Memories' pages lie on warm paper
+  touched with your group's colour.
 - **Look back on your year with each member.** Memories also has a year
   recap: a short story of her messages, photos and voice from the year,
-  a poster you can save, and a share image or video that blurs her photos.
-  It opens on December 1 with the year so far, and past years stay on the
-  shelf; with several members it starts with all of them together.
-- **Listen, draw and leave notes in Memories.** A late-night voice radio with
-  a sleep timer, a memory gacha with three draws a day, and a photo calendar
-  that opens any day. Set an old day beside this year, see her day pieced
-  together from different years, or pick a month's album cover; notes you
-  leave on a day or a card come back a year later and stay on this PC.
+  and a poster you can save with your choice of photo and sentence, with
+  your nickname hidden if you like. It opens on
+  December 1 with the year so far and leads the Memories cards through
+  January; past years stay on the shelf. With several members it starts
+  with all of them together.
+- **A poster of your own year.** The year recap now draws your year with
+  every member as one rising line: the first message of the year,
+  anniversaries, your letters and the milestones you reached, in date
+  order. In December and January, once your year is ready, My year on the
+  Memories home opens it straight away; save it as an image, with or
+  without your nickname.
+- **Four ways to keep her year.** The year poster comes as a single line
+  of hers, a title page, a map of the year or twelve months of photos. Pick
+  the one you like, and soften her photos if you wish.
+- **Listen and leave notes in Memories.** A late-night voice radio with
+  a sleep timer and a photo calendar that opens any day. Set an old day
+  beside this year, see her day pieced together from different years, or
+  pick a month's album cover; notes you leave on a day or a card come back
+  a year later and stay on this PC.
 - **Memories can now remind you.** SakaDesk can send a Windows notification
   for On This Day, members' birthdays, your membership anniversaries and the
   year recap, and, if you turn it on, when a foil card joins a binder.
   Clicking one opens that page in Memories, and nothing is shown while you
   are already in Memories. Each kind has its own switch in Settings, along
   with the time of day they arrive (Japan time).
+- **Open-source licences are included.** The installed app carries the
+  licence text of every bundled component.
 
 ### Changed
 - **Long messages are easier to read on a wide screen.** A message no longer
@@ -143,6 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows High Contrast now shows what is on and what is selected.**
   Switches, the selected group, conversation, tab or filter, the current sync
   step and the edges of dialogs and cards stay visible with every contrast
+  theme.
+- **High Contrast shows borderless buttons.** Buttons without a border of
+  their own now get an outline, so they stay visible with every contrast
   theme.
 - **Translations look like the language they are in.** Chinese and Cantonese
   translations now use Chinese characters' own shapes instead of Japanese ones,

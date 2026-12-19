@@ -47,7 +47,7 @@ Cross-cutting: warm presentations §14, notifications §15, data layer §3
 | Voice transcripts | `transcriptions.json` sidecars | Optional (user-enabled Gemini). Every feature must work without them. |
 | Member avatar history | `profile_images` index (pysaka 0.4.5) | Changes are rare. |
 | **Member birthday** | **NEW — pysaka** scrapes the official member profile (per group's official site) and stores `birthday` (month-day, optional year) in the member record / a `members_profile.json` | Required for birthday cards, the recap's special days and M4 reminders. Missing birthday → those features skip silently. |
-| **Subscription start** | **NEW — archived** from `Client.get_subscription_streak()` (`current_start_at_date`) on each sync, per member, storing the **earliest** start ever seen | The API only reports the current streak; a lapse resets it, so keep the earliest. Used for anniversaries, "first week", `W(Y)`. |
+| **Subscription start** | **NEW — archived** from `Client.get_subscription_streak()` (`current_start_at_date`) on each sync, per member, storing the **earliest** start ever seen | The API only reports the current streak; a lapse resets it, so keep the earliest. Used for anniversaries, "first week", `W(Y)`. The streak sightings kept beside it (`streaks`, recap 2.0 §4.1) are recorded only while the server reports the subscription active, and a check that finds it not active (`inactive_seen`) closes the last one. |
 | Graduation | group `state == 'closed'` (pysaka `get_groups` keeps closed groups) | Prefer missing a graduation over a false one. |
 | Favourites (★) | `is_favorite` in messages / favourites API | **NEW:** record `favorited_at` from now on (backend stores it beside `is_favorite`). For 2026 the message time stands in. |
 | 推 (oshi) | existing frontend `favorites: Record<service, string[]>` (the blogs "我的推") | **NEW:** mirrored to backend settings so the recap and notifications can use it. |
@@ -110,7 +110,7 @@ A photo is promo when its paired text (±3 min) is promo. Promo items still coun
 
 ## 5. Member memoir
 
-Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Right: a header with her current avatar, name and chips — **訂閱 N 天**, **她叫了你 N 次** (click → §5.2), **語音 Xh Ym** — and two tabs: **卡冊** and **時光軸**.
+Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Right: a header with her current avatar, name and chips — **訂閱 N 天** (counted up to the same last day as the 記念日 cards), **她叫了你 N 次** (click → §5.2), **語音 Xh Ym** — and two tabs: **卡冊** and **時光軸**.
 
 ### 5.1 Common header
 Subscription days use the archived earliest start (§3.1). Chips hide when their data is missing.
@@ -126,7 +126,7 @@ Shelves of cards. Earned cards face up (photo or her words, Japanese original, w
 | Shelf | Cards (rule) |
 |---|---|
 | 初めて | first message; first photo; first video; first voice; **first nickname** (foil); |
-| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day) |
+| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day). Earned when the date is not after the last day the fan was still receiving her messages: today while the server reports the subscription running and she has not graduated, else her last own message (a break in between is not subtracted, a quiet stretch never locks a card); the day count of an unearned card stops on that day |
 | 数字 | 100 / 1,000 / 5,000 / 10,000 (foil) messages; 100 / 1,000 photos; 1 h total voice; 100 nicknames |
 | 特別な日 (yearly stacks) | 元旦 (her message on 1/1 JST, the first one before 00:30 preferred; a year with no 1/1 message has no entry); バレンタイン; クリスマス; **her birthday** (foil); 加入紀念日 (the fan's first day = the date of the room's subscription welcome, else the stored subscription start; single card: her own words that day, or the label alone); your subscription anniversary day |
 | 記録 (updates over time) | longest message; busiest day; most-nickname day; longest voice; **earliest おはよう vs latest おやすみ** (pair card) (the daily streak cards were removed by the user) |
@@ -203,7 +203,7 @@ Layout (private version): year + member + "with <nickname>"; a large polaroid be
 
 ### 9.5 Share export
 - Outputs: **GIF** (≈8 s loop, Pillow-assembled from canvas frames) and an optional **MP4/WebM** (≈12 s, `canvas.captureStream` + `MediaRecorder`); a share-version poster PNG. No music, no voice.
-- Images: **frosted collage** (small, rotated, overlapping, blurred thumbnails; each ≤ 18% of stage width) — not mosaic — and/or the **colour record** (monthly dominant-colour rings of the year's photos). No raw member photos or avatars.
+- Images: **frosted collage** (small, rotated, overlapping, blurred thumbnails; each ≤ 18% of stage width) — not mosaic — and/or the **colour record** (monthly dominant-colour rings of the year's photos). No raw member photos or avatars. The year poster's photo styles are the fan's own keepsake, saved with a line that says the image holds her original photo; the Year map style holds none.
 - Text: numbers, times ("00:00:07", "21時台"), whitelisted greetings, and **up to two of her sentences** (user decision). Defaults chosen by rule; the user can swap or remove them before exporting.
 - Identity: the fan's nickname, own avatar (user-chosen image) and "N年目" are **opt-in, off by default**; nickname masked as 『＊＊＊』 when off. A "SakaDesk" footer toggle (default on).
 - Export writes only to a folder the user picks.
@@ -217,7 +217,7 @@ A **cork board**: text favourites as notes, photo favourites as pinned prints, v
 
 ## 11. Voice radio
 
-- **A — 深夜ラジオ station:** ON AIR lamp, a station title ("美玖の深夜放送局"), program cards, now-playing with her avatar at the time and a waveform, lyrics-style transcript when available, controls, and a **sleep timer** that fades out and stops.
+- **A — 深夜ラジオ station:** ON AIR lamp, a station title ("ひかりの深夜放送局"), program cards, now-playing with her avatar at the time and a waveform, lyrics-style transcript when available, controls, and a **sleep timer** that fades out and stops.
 - Programs (verified, §3.4): **おやすみ放送 (21–24h)**, **おはよう放送 (5–10h)**, **おつかれチャージ (other hours)**, **あの頃から順番に** (chronological; the year is chosen via B), **★ favourited voices**, and **精選・おやすみだけ** (keyword clips from transcripts, crossfaded — only when transcripts exist).
 - **B — cassettes:** one tape per year (label colour from that year's photos) to pick the year for the chronological program.
 - Left list: 全員 + members with voice counts / total length.
@@ -244,8 +244,8 @@ A new "回憶" notification category in Settings with a toggle per kind; same de
 
 | Kind | When | Content / click |
 |---|---|---|
-| Daily On This Day | **12:00** (configurable; avoids the 20–23h message peak); skipped when no past messages that date; one per day (oshi first) | "3 年前的今天，美玖說了……" + best photo → On This Day |
-| Birthday | 00:00 on the day; reminders 7 days and 1 day before | "今天是美玖的生日" / "再 7 天" → member memoir |
+| Daily On This Day | **12:00** (configurable; avoids the 20–23h message peak); skipped when no past messages that date; one per day (oshi first) | "3 年前的今天，ひかり說了……" + best photo → On This Day |
+| Birthday | 00:00 on the day; reminders 7 days and 1 day before | "今天是ひかり的生日" / "再 7 天" → member memoir |
 | Subscription anniversary / milestones | on the day (1年, 2年…; 100日, 500日, 1000日) | → the binder card |
 | Year recap | 12/1 opens; 12/25 Christmas stub; first launch after 1/1 completes | → year recap |
 | Card unlock | **off by default**; when on, foil cards only | → the card |

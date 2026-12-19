@@ -7,8 +7,8 @@ import { resetStreakCache } from './useMemberStreak';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
-const HINATA_ROOM = '日向坂46/messages/90 高井 俐香/142 高井 俐香';
-const SAKURA_ROOM = '櫻坂46/messages/79 中川 智尋/134 中川 智尋';
+const HINATA_ROOM = '日向坂46/messages/90 風間 花音/142 風間 花音';
+const SAKURA_ROOM = '櫻坂46/messages/79 花園 美紀/134 花園 美紀';
 
 /** Records every letters / streak request as `service|path` and `service|groupId`. */
 function serveExtras() {

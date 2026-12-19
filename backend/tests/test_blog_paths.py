@@ -34,8 +34,8 @@ def _events(logs, name):
 
 class TestBlogFolder:
     def test_a_normal_blog_folder(self, tmp_path):
-        assert _blog_folder(tmp_path, " 金村 美玖 ", "102345", "20260101") == (
-            tmp_path / "金村 美玖" / "20260101_102345"
+        assert _blog_folder(tmp_path, " 空野 ひかり ", "102345", "20260101") == (
+            tmp_path / "空野 ひかり" / "20260101_102345"
         )
 
     def test_a_slash_in_a_name_still_becomes_an_underscore(self, tmp_path):
@@ -46,7 +46,7 @@ class TestBlogFolder:
     )
     def test_an_unsafe_blog_id_is_refused(self, tmp_path, blog_id):
         with pytest.raises(UnsafePath) as exc:
-            _blog_folder(tmp_path, "金村 美玖", blog_id, "20260101")
+            _blog_folder(tmp_path, "空野 ひかり", blog_id, "20260101")
         assert exc.value.reason == "blog_id"
 
     @pytest.mark.parametrize(
@@ -59,10 +59,11 @@ class TestBlogFolder:
 
     def test_a_date_that_leaves_is_refused(self, tmp_path):
         with pytest.raises(UnsafePath):
-            _blog_folder(tmp_path, "金村 美玖", "1", "../../x")
+            _blog_folder(tmp_path, "空野 ひかり", "1", "../../x")
 
     @pytest.mark.parametrize(
-        "name", ["長濱 ねる", "ゆっかー・みくにん", "ポカ：ねる", "ＫＡＮＡ　ＭＩＫＵ"]
+        "name",
+        ["磯辺 ゆず", "なぎっこ・ひかりん", "ポカ：ゆず", "ＫＡＮＡ　ＨＩＫＡＲＩ"],
     )
     def test_real_member_name_forms_are_kept_as_folders(self, tmp_path, name):
         assert _blog_folder(tmp_path, name, "1", "20260101") == (
@@ -88,7 +89,7 @@ class TestSafeBlogMembers:
         ]
 
     def test_real_member_name_forms_are_kept_without_a_log(self):
-        members = {"1": "長濱 ねる", "2": "ゆっかー・みくにん", "3": "ポカ：ねる"}
+        members = {"1": "磯辺 ゆず", "2": "なぎっこ・ひかりん", "3": "ポカ：ゆず"}
         with capture_logs() as logs:
             assert _safe_blog_members("nogizaka46", members) == members
         assert not _events(logs, "blog_remote_rejected")
@@ -111,7 +112,7 @@ async def test_metadata_sync_stores_only_safe_members_and_blogs():
     scraper = MagicMock()
     scraper.get_members = AsyncMock(
         return_value={
-            "55401": "金村 美玖",
+            "55401": "空野 ひかり",
             ESCAPE_MEMBER: "Evil Member",
             "55402": "..\\..\\AppData\\Roaming\\x",
             "55403": "CON",
@@ -145,7 +146,7 @@ def _index():
     return {
         "members": {
             "58": {
-                "name": "金村 美玖",
+                "name": "空野 ひかり",
                 "blogs": [
                     {
                         "id": "1",
@@ -184,7 +185,7 @@ def test_download_queue_skips_unsafe_entries_and_logs_a_count(tmp_path):
     ):
         queue = svc.build_download_queue("nogizaka46", _index())
     assert [i.blog_id for i in queue] == ["1"]
-    assert queue[0].cache_path == tmp_path / "金村 美玖" / "20260101_1"
+    assert queue[0].cache_path == tmp_path / "空野 ひかり" / "20260101_1"
     (event,) = _events(logs, "blog_path_rejected")
     assert (event["where"], event["count"]) == ("download_queue", 2)
 

@@ -134,7 +134,7 @@ def test_menu_callbacks_run_log_the_click_and_ignore_pystray_args(fake_pystray):
 
 def test_a_failing_callback_is_logged_and_never_raises(fake_pystray):
     def boom():
-        raise ValueError("金村 secret")
+        raise ValueError("空野 secret")
 
     controller, _ = make(on_sync_now=boom)
     controller.start()
@@ -360,7 +360,7 @@ def test_menu_labels_follow_a_language_change(fake_pystray):
 
 def test_a_failing_strings_provider_falls_back_to_the_key(fake_pystray):
     def boom():
-        raise OSError("settings 金村")
+        raise OSError("settings 空野")
 
     controller, _ = make(strings=boom)
     with capture_logs() as logs:
@@ -370,7 +370,7 @@ def test_a_failing_strings_provider_falls_back_to_the_key(fake_pystray):
     assert controller.available
     failed = [e for e in logs if e["event"] == "tray_label_failed"]
     assert failed and failed[0]["error_type"] == "OSError"
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 def _started_with_real_image(fake_pystray):

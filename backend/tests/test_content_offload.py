@@ -35,7 +35,7 @@ def _write_member(member_dir: Path, messages: list) -> None:
 
 def test_get_groups_offloads_to_thread(tmp_path):
     """The whole library scan + per-file json.load in /groups runs off-loop."""
-    svc = tmp_path / "日向坂46" / "messages" / "34 金村 美玖" / "58 金村 美玖"
+    svc = tmp_path / "日向坂46" / "messages" / "34 空野 ひかり" / "58 空野 ひかり"
     _write_member(svc, [{"id": 1}, {"id": 2}])
 
     with patch("backend.api.content.get_output_dir", return_value=tmp_path):

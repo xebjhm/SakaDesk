@@ -12,15 +12,15 @@ Windows (half-open, aware UTC):
   missed notification catches up later the same JST day and never on a later
   day ("today" copy is only true that day);
 - the birthday day-of fires at 00:00; every other date kind (On This Day, the
-  7-day and 1-day reminders, anniversaries and milestones, recap open on Dec 1
-  and the Christmas stub on Dec 25) at the configurable daily slot;
+  7-day and 1-day reminders, anniversaries and milestones, recap open on Dec 1)
+  at the configurable daily slot;
 - the exception is the recap ``ready`` notice: Jan 1 00:00 to Feb 1 00:00 JST,
   so the first launch after Jan 1 sends it.
 
 Date maths is reused, never re-implemented: birthdays go through
 ``cards.parse_birthday`` and ``cards.on_year`` (Feb 29 becomes Feb 28 in a
 non-leap year, the same rule as the hub countdown); the recap days are
-``selection.RECAP_OPEN_MD`` / ``RECAP_CHRISTMAS_MD``; anniversaries and day
+``selection.RECAP_OPEN_MD``; anniversaries and day
 milestones use ``cards.anniversary_date`` / ``cards.subscription_day_date``,
 so they match the binder and the hub countdown. Card unlocks diff
 ``cards.earned_keys`` keys (``key@year`` per stacked year), never dates.
@@ -42,7 +42,6 @@ from backend.services.memories.cards import (
 )
 from backend.services.memories.selection import (
     JST,
-    RECAP_CHRISTMAS_MD,
     RECAP_OPEN_MD,
     jst,
 )
@@ -216,16 +215,14 @@ def anniversary_occasions(
 
 
 def recap_occasions(service: str, today: date, slot: time) -> list[Occasion]:
-    """Dec 1: ``open`` (this year); Dec 25: ``christmas`` (this year); Jan 1-31:
-    ``ready`` (last year, window Jan 1 00:00 to Feb 1 00:00 JST)."""
-    md = (today.month, today.day)
-    if md in (RECAP_OPEN_MD, RECAP_CHRISTMAS_MD):
-        subject = "open" if md == RECAP_OPEN_MD else "christmas"
+    """Dec 1: ``open`` (this year); Jan 1-31: ``ready`` (last year, window
+    Jan 1 00:00 to Feb 1 00:00 JST)."""
+    if (today.month, today.day) == RECAP_OPEN_MD:
         return [
             Occasion(
                 "recap",
                 service,
-                subject,
+                "open",
                 str(today.year),
                 day_window(today, slot),
                 today,

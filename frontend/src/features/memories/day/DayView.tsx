@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Heart } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../utils/classnames';
@@ -27,6 +27,16 @@ interface DayViewProps {
     memberPath?: string;
     /** The day's 時光膠囊 strip under the header (default true); the film strip and card contexts pass false. */
     showCapsule?: boolean;
+    /**
+     * The date line (the date, the holiday, the count) above the mode pills (default true). The day
+     * page passes false: its page header already says the date, and shows the count it gets from
+     * `onCount`.
+     */
+    showDate?: boolean;
+    /** The number the date line would show (the messages shown), or null when it shows none. */
+    onCount?: (count: number | null) => void;
+    /** Whether 歷年同一天 is on (the day page names the month-day alone in its header then). */
+    onYearsMode?: (on: boolean) => void;
 }
 
 type DayMode = 'merged' | 'lanes' | 'years';
@@ -45,9 +55,11 @@ const CHIP_AVATAR_PX = 20;
  * that date, also on a one-person day), left out only when the host passes `showCapsule={false}`.
  * While another day (or the switch) loads, the previous day stays on screen (`keepPrevious`,
  * `BusyContent`: `aria-busy` and inert, dimmed after the reveal delay) unless it was empty; the
- * first load, a step from an empty day and an error show the Memories load state.
+ * first load, a step from an empty day and an error show the Memories load state. A host whose
+ * own header names the day (the day page) leaves the date line out (`showDate={false}`) and gets
+ * its number through `onCount`.
  */
-export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, showCapsule = true }) => {
+export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, showCapsule = true, showDate = true, onCount, onYearsMode }) => {
     const { t, i18n } = useTranslation();
     const chipAvatar = useAvatarWidth(CHIP_AVATAR_PX);
     const [mode, setMode] = useState<DayMode>('merged');
@@ -103,6 +115,10 @@ export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, sho
     }, [yearsData, active]);
 
     const holiday = holidayName(date);
+    // The one number of the date line: the messages shown (not in 歷年同一天, never 0).
+    const shownCount = !yearsMode && messages.length > 0 ? messages.length : null;
+    useEffect(() => { onCount?.(shownCount); }, [shownCount, onCount]);
+    useEffect(() => { onYearsMode?.(yearsMode); }, [yearsMode, onYearsMode]);
     const switchMode = (next: DayMode) => {
         if (next === mode) return;
         setMode(next);
@@ -137,12 +153,16 @@ export const DayView: React.FC<DayViewProps> = ({ service, date, memberPath, sho
     return (
         <section data-testid="day-view" className="flex min-h-0 min-w-0 flex-1 flex-col">
             <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
-                <h2 className="font-display text-heading text-primary">
-                    {yearsMode ? formatMonthDayLabel(monthDay, i18n.language) : formatDayHeading(date, i18n.language)}
-                </h2>
-                {holiday && !yearsMode && <span lang="ja" className="text-small text-calendar-holiday">{holiday}</span>}
-                {!yearsMode && messages.length > 0 && (
-                    <span className="text-small tabular-nums text-muted">{t('memories.day.count', { count: messages.length })}</span>
+                {showDate && (
+                    <>
+                        <h2 className="font-display text-heading text-primary">
+                            {yearsMode ? formatMonthDayLabel(monthDay, i18n.language) : formatDayHeading(date, i18n.language)}
+                        </h2>
+                        {holiday && !yearsMode && <span lang="ja" className="text-small text-calendar-holiday">{holiday}</span>}
+                        {shownCount !== null && (
+                            <span className="text-small tabular-nums text-muted">{t('memories.day.count', { count: shownCount })}</span>
+                        )}
+                    </>
                 )}
                 <div className="ml-auto flex items-center gap-2">
                     <Pill selected={mode === 'merged'} onClick={() => switchMode('merged')}>{t('memories.day.modeMerged')}</Pill>

@@ -13,8 +13,8 @@ from backend.main import app
 
 client = TestClient(app)
 
-MEMBER = "日向坂46/messages/90 高井 俐香/142 高井 俐香"
-SAKURA_MEMBER = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
+MEMBER = "日向坂46/messages/90 風間 花音/142 風間 花音"
+SAKURA_MEMBER = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
 TEXT = "いつもありがとう🌸 応援してます"
 
 
@@ -82,7 +82,7 @@ def test_found_letters_oldest_first_with_media_urls(root):
     assert letters[0]["text"] == TEXT
     expected = "/api/content/media/hinatazaka46/" + "/".join(
         quote(p, safe="")
-        for p in ["messages", "90 高井 俐香", "142 高井 俐香", "letters", "1.jpg"]
+        for p in ["messages", "90 風間 花音", "142 風間 花音", "letters", "1.jpg"]
     )
     assert letters[0]["image_url"] == expected
     assert letters[1]["image_url"] is None
@@ -91,7 +91,7 @@ def test_found_letters_oldest_first_with_media_urls(root):
     assert event["outcome"] == "found"
     assert event["count"] == 2 and event["skipped"] == 0
     assert event["log_level"] == "info"
-    assert TEXT not in str(logs) and "高井" not in str(logs)
+    assert TEXT not in str(logs) and "風間" not in str(logs)
 
 
 def test_image_url_is_served_by_the_media_route(root):
@@ -209,7 +209,7 @@ DEEP = "[" * 200000 + "]" * 200000
 
 def _no_paths_logged(logs: list[dict]) -> None:
     text = str(logs)
-    for needle in ("高井", "中川", "日向坂46", "secret", "outside", "etc", "/"):
+    for needle in ("風間", "花園", "日向坂46", "secret", "outside", "etc", "/"):
         assert needle not in text, needle
 
 

@@ -39,7 +39,7 @@ export type ClientLogEvent =
     | 'memories_open' | 'memories_page' | 'memories_load' | 'memories_jump' | 'memories_toggle' | 'memories_skip'
     | 'memories_radio' | 'memories_gacha' | 'memories_capsule'
     | 'recap_load' | 'recap_play'
-    | 'recap_poster' | 'recap_share' | 'recap_opening'
+    | 'recap_poster' | 'recap_opening' | 'recap_personal'
     | 'ui_wait'
     | 'media_grid' | 'media_poster' | 'external_link' | 'csp_violation'
     | 'output_folder_pick_failed' | 'output_folder_pick_ignored' | 'setup_save_failed'
@@ -52,8 +52,9 @@ export type ClientLogFieldKey =
     | 'theme' | 'size'
     | 'target' | 'index' | 'corrections' | 'outcome' | 'jump_ms' | 'path' | 'count' | 'history' | 'fallback' | 'dppx_pct'
     | 'ready_state' | 'network_state' | 'error_code' | 'aborted' | 'key' | 'timeout_ms' | 'caller' | 'written' | 'dropped'
-    | 'kind' | 'style' | 'wait_ms'
-    | 'grid' | 'first_tile_ms' | 'visible';
+    | 'kind' | 'wait_ms'
+    | 'grid' | 'first_tile_ms' | 'visible'
+    | 'soft' | 'nickname_shown' | 'style';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
 

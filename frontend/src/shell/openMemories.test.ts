@@ -5,7 +5,7 @@ import { clientLog } from '../utils/clientLog'
 import { useAppStore } from '../store/appStore'
 import { openMemoriesFromToast, parseMemoriesLink } from './openMemories'
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖'
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり'
 const notOnboarding = () => false
 
 describe('parseMemoriesLink', () => {
@@ -115,7 +115,7 @@ describe('openMemoriesFromToast', () => {
     expect(clientLog).toHaveBeenCalledWith('notify_open_memories', {
       delivered: true, service: 'sakurazaka46', target: 'memoir',
     })
-    expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('金村')
+    expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('空野')
     expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toContain('anniv')
   })
 

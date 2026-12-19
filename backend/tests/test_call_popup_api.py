@@ -8,7 +8,7 @@ from backend.main import app
 from backend.services.call_popup import CallEvent, CallInfo
 
 client = TestClient(app)
-PATH = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+PATH = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
 
 class FakeController:
@@ -184,7 +184,7 @@ def test_known_skip_reasons_pass_through(fake, reason):
 def test_unknown_but_well_formed_reason_becomes_other(fake):
     res = client.post(
         "/api/call-popup/calls/1/events",
-        json={"event": "skipped", "reason": "kanemura_miku_58"},
+        json={"event": "skipped", "reason": "sorano_hikari_58"},
     )
     assert res.status_code == 204
     assert fake.events == [(1, CallEvent("skipped", "other", None, None))]
