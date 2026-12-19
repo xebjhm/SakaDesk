@@ -62,7 +62,7 @@ Unchanged from D1.5 (10-step OKLCH scales, official layer kept verbatim, role ma
 (2026-11-08: Nogizaka's shelters are unverified approximations; Hinatazaka's were replaced by official-app values `#b2caed` / `#ceadec` / `#b7acec` / `#85badd`.)
 
 **Yodel is re-based on its logo periwinkle `#6060E0`.** The old green (`#5a8a6a`) was the colour of
-one OG (松田好花). The official Yodel app switches colours per OG page.
+one OG (雲井つばさ). The official Yodel app switches colours per OG page.
 
 - Scale (h 278, logo snapped into 600): 50 `#f3f6ff` · 100 `#e7ecff` · 200 `#d2daff` · 300 `#b5c0ff` ·
   400 `#98a2ff` · 500 `#7e85ff` · **600 `#6060e0`** · 700 `#4c4bbb` · 800 `#393992` · 900 `#28286b`.

@@ -96,7 +96,7 @@ import { getSyncDetail } from './syncFormatters';
 describe('getSyncDetail', () => {
     const t = (k: string) => (k === 'sync.scanningHistory' ? 'SCAN' : k);
     it('returns detail or fallback without a code', () => {
-        expect(getSyncDetail({ state: 'running', detail: '高井 俐香 (3)' }, t, 'FALLBACK')).toBe('高井 俐香 (3)');
+        expect(getSyncDetail({ state: 'running', detail: '風間 花音 (3)' }, t, 'FALLBACK')).toBe('風間 花音 (3)');
         expect(getSyncDetail({ state: 'running' }, t, 'FALLBACK')).toBe('FALLBACK');
     });
     it('prefixes the localized scanning text', () => {
@@ -189,7 +189,7 @@ from backend.tests.test_sync_service_core import _make_message, _run_start_sync
 
 GROUP = {"id": 43, "name": "日向坂46", "state": "open", "subscription": {"state": "active"}}
 API_MEMBERS = [{"id": 79, "name": "日向坂46", "thumbnail": None, "portrait": None}]
-EXTRA = [{"id": 22, "name": "潮 紗理菜"}, {"id": 0, "name": "日向坂46", "thumbnail": None}]
+EXTRA = [{"id": 22, "name": "月丘 みのり"}, {"id": 0, "name": "日向坂46", "thumbnail": None}]
 
 
 def _manager(*, scanned: bool, complete: bool = True, extra=EXTRA, sync_counts=None):

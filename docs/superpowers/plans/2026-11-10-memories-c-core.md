@@ -55,15 +55,15 @@
 
 **People and paths.**
 - A *person* is an `index.MemberSummary`: one member across her 1:1 rooms. Communal rooms are already excluded.
-- A *room* is a relative POSIX `member_dir` from `summary.member_dirs`, e.g. `messages/34 金村 美玖/58 金村 美玖`.
+- A *room* is a relative POSIX `member_dir` from `summary.member_dirs`, e.g. `messages/34 空野 ひかり/58 空野 ひかり`.
 - `member_path` is the path the chat uses: `<service display name>/<room>`. The frontend sends the path of any of the person's rooms. The backend resolves it to the person and answers for the whole person.
 - `person_key` = `"|".join(sorted(summary.member_dirs))`. It is used only as a cache key and is never logged.
 
 **Message object.** Every payload that shows a message uses this shape. It extends the recap's message object, so the R4 components can render it too.
 
 ```json
-{"id": 123, "room": "messages/34 金村 美玖/58 金村 美玖",
- "member_path": "日向坂46/messages/34 金村 美玖/58 金村 美玖", "service": "hinatazaka46",
+{"id": 123, "room": "messages/34 空野 ひかり/58 空野 ひかり",
+ "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", "service": "hinatazaka46",
  "ts": "2024-09-14T12:52:00Z", "type": "text|picture|video|voice",
  "text": "raw text with %%% kept" | null, "caption": "paired text" | null,
  "media_url": "/api/content/media/..." | null, "media_file": "messages/.../picture/123.jpg" | null,
