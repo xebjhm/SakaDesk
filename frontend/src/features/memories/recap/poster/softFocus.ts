@@ -14,7 +14,8 @@
  * picture, never the transparency outside the canvas. Where the canvas `filter` is unsupported
  * ({@link canvasFilterSupported}, probed once per canvas factory) the bitmap is box-blurred by
  * downscale / upscale instead ({@link boxBlurByRescale}), by a factor equal to the same radius in
- * bitmap px (never below 1, where a rescale does nothing). The caller encodes it as a JPEG data URL:
+ * bitmap px (never below 1, where a rescale does nothing); a box blur that wide blurs less than
+ * the Gaussian, so this fallback stays visibly weaker. The caller encodes it as a JPEG data URL:
  * the export can read a `data:` image, never a `blob:` one (`connect-src 'self'`).
  */
 import { POSTER_EXPORT_WIDTH } from '../posterImage';
@@ -146,8 +147,10 @@ export function softImage(src: CanvasImageSource, box: SoftBox, env: CanvasEnv =
         return canvas;
     }
     ctx.drawImage(src, 0, 0, nw, nh, 0, 0, g.w, g.h);
-    // The rescale factor is the filter path's radius itself, fractional at the floor (1.6), so both
-    // paths soften a photo by the same proportional radius; below 1 a rescale would not blur at all.
+    // The rescale factor equals the filter path's radius (fractional at the floor, 1.6), so it scales
+    // with each photo as that radius does. The look is weaker: a rescale by r is a box blur about r
+    // wide (sigma near 0.29 r), where `blur(r)` is a Gaussian with sigma r. Below 1 a rescale would
+    // not blur at all.
     return boxBlurByRescale(canvas, ctx, env, [Math.max(1, g.radius)]) ? canvas : null;
 }
 
