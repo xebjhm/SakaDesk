@@ -706,6 +706,23 @@ def test_the_build_stops_on_the_mypy_folder(tmp_path, capsys):
     )
 
 
+def test_the_lean_gate_names_every_finding_before_it_stops(tmp_path, capsys):
+    """Two findings at once: the mypy folder does not hide the unused numpy part,
+    and neither hides the module table's finding."""
+    app = _lean_bundle(tmp_path, "mypy/typeshed", "numpy/f2py")
+    with pytest.raises(SystemExit) as exc:
+        _lean(app, _module_table(tmp_path, *_CLEAN_MODULES, "pytest"))
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the bundle compiles modules the app must not ship: "
+        "pytest; check the excludes in the PyInstaller spec.\n"
+        "ERROR: the bundle holds unused parts of numpy or OpenCV: "
+        "numpy/f2py; check the filters in the PyInstaller spec.\n"
+        "ERROR: the bundle holds the mypy type checker's folder (_internal/mypy); "
+        "check the excludes in the PyInstaller spec.\n"
+    )
+
+
 def test_the_spec_passes_hidden_imports_sorted_and_once(monkeypatch):
     canned = {
         "fastapi": ([], [], ["zeta.mod", "alpha.mod", "mid.mod"]),
