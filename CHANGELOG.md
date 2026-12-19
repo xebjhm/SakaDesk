@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   December 1 with the year so far and leads the Memories cards through
   January; past years stay on the shelf. With several members it starts
   with all of them together.
-- **A poster of your own year.** The year recap now draws your year with
+- **A poster of your own year.** The year recap draws your year with
   every member as one rising line: the first message of the year,
   anniversaries, your letters and the milestones you reached, in date
   order. In December and January, once your year is ready, My year on the
@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Four ways to keep her year.** The year poster comes as a single line
   of hers, a title page, a map of the year or twelve months of photos. Pick
   the one you like, and soften her photos if you wish.
+- **The recap is made on your PC.** SakaDesk picks the photos and sentences
+  by its own rules and finds faces in photos with two small models that come
+  with the app. Nothing from your messages leaves your PC for it.
 - **Listen and leave notes in Memories.** A late-night voice radio with
   a sleep timer and a photo calendar that opens any day. Set an old day
   beside this year, see her day pieced together from different years, or
@@ -111,7 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SakaDesk reopens at the size and place you left it.** With Windows display
   scaling above 100 %, the window always opened at the same large size, or
   grew each time. It now comes back at the size and position you closed it
-  at, maximized if it was, and moves back onto a screen that was unplugged.
+  at, maximized if it was. If the screen it was on has been unplugged, it
+  opens on a screen that is still connected.
 - **Bug reports hide your nickname for every group.** Previously the
   nickname you use in each group's app could appear in a bug report's logs;
   it is now replaced, along with your Windows user name (also its shortened
@@ -208,9 +212,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Network locations, whole drives, system folders and your user folder itself
   are refused (a mapped drive letter works), and the folder you already use
   keeps working.
-- **Toast and call-popup clicks no longer need script evaluation**, so the app's
-  content security policy now refuses all evaluated code. A page that slipped
-  past the other defences can no longer turn text into running script.
+- **SakaDesk no longer runs text as code anywhere.** Clicks on notifications
+  and the call window used to need that; they now work without it. Content
+  that slipped past the other defences can no longer turn text into a running
+  script.
 - **Bug reports and the diagnostics panel hide your Windows user folder**,
   including the escaped paths that appear in error messages, and hide
   translation API keys.
