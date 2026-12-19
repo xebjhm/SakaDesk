@@ -166,12 +166,17 @@ function covers(face: ParsedFace, cp: number): boolean {
 /**
  * The `@font-face` blocks the browser itself uses to draw the runs, per stylesheet in
  * stylesheet order, each once. For each code point of a run the family stack is walked down to
- * the first family that has a face covering it; only that family's covering faces are taken. A family with no face (a system or
- * generic family) is passed over; a code point no face covers needs none. Among faces of the
+ * the first family that has a face covering it; only that family's covering faces are taken. A
+ * family with no face (a system or generic family) is passed over; a code point no face covers
+ * needs none. Among faces of the
  * same family covering the same code point, those whose weight range holds the run's weight and
  * whose style matches are kept; when none matches, all are kept. A face present in several
  * sheets (the same family, weight, style, `unicode-range` and source, each `url()` resolved
  * against its sheet's entry of `bases` when given) is taken from the first of them only.
+ *
+ * A face without `unicode-range` covers every code point, as CSS says. A browser still falls
+ * through to the next family for a character such a font has no glyph for, so a range-less face
+ * would be embedded for characters it does not draw; every face the app ships has a range.
  */
 export function pickFontFaces(cssTexts: string[], runs: TextRun[], bases?: string[]): string[][] {
     const sheets = cssTexts.map((css, i) => parseFaces(css, i, bases?.[i]));
