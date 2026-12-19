@@ -20,7 +20,9 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   year that contains today it is "not running" (running: subscribed now per
   the server and not graduated). For a past year with no own message of
   hers after the period's end: ended when the fan no longer receives her
-  messages (the same answer the year gave on its Dec 31); open when the
+  messages now (the answer the year gave on its Dec 31 when the
+  subscription had ended by then; a cancel after the year also closes a
+  past year that was open until then, the stricter direction); open when the
   server explicitly states the subscription active now and no subscription
   start after the end is known (that would prove a break); otherwise the
   silence rule. With an own message after the end, the silence rule.
@@ -164,14 +166,16 @@ def period_ended(
     receives her messages: ``running``, else ``graduated`` or
     ``server_ended``. For a past year whose ``period.end`` is her last own
     message (none after it in the archive): ended (``graduated`` /
-    ``server_ended``) when the fan no longer receives her messages, the
-    answer the year gave on its Dec 31; open (``quiet_still_running``) when
+    ``server_ended``) when the fan no longer receives her messages now --
+    the answer the year gave on its Dec 31 when the subscription had ended
+    by then, and also when it ended only after the year, which closes a past
+    year that was open until then; open (``quiet_still_running``) when
     she is running now, the server explicitly states it
     (``standing.known_active``), and no known subscription start of hers
-    (``starts``: the streak starts and the archived earliest start,
-    ``recap_inputs.streak_inputs``) lies after ``period.end`` -- such a start
-    proves a break; otherwise the silence rule (``silence``). With an own
-    message after ``period.end``, the silence rule.
+    (``starts``: the streak starts, observed ones included, and the archived
+    earliest start, ``recap_inputs.StreakInputs.decision_starts``) lies after
+    ``period.end`` -- such a start proves a break; otherwise the silence rule
+    (``silence``). With an own message after ``period.end``, the silence rule.
     """
     ended = _ended_reason(standing)
     if period.start.year == today.year:
@@ -180,6 +184,9 @@ def period_ended(
     if last is None or last <= period.end:  # she never wrote again
         if ended is not None:
             return True, ended
+        # Limit: only the breaks still in subscriptions.json are known. When
+        # that file was lost (corrupt, moved aside), a break it had recorded
+        # is no longer in ``starts``, so a past year can be kept open again.
         if standing.known_active and all(d <= period.end for d in starts):
             return False, QUIET_STILL_RUNNING
     return period.ended, SILENCE
