@@ -856,3 +856,197 @@ async def test_a_lapse_then_a_new_streak_gives_recorded_off_days(tmp_path):
     span = (period.end - period.start).days + 1
     assert period.days_subscribed == span - len(period.off)
     assert not lapse & set(missing_days(period, days))
+
+
+# --- a "not active" check closes the streak (``inactive_seen``) -------------------
+
+
+async def _checks(tmp_path, client, plan) -> None:
+    """One archive run per ``(day, state, api_start)`` of ``plan``."""
+    for day, state, start in plan:
+        client.get_subscription_streak.return_value = {"current_start_at_date": start}
+        await archive_subscription_starts(
+            client,
+            None,
+            [34],
+            tmp_path,
+            active={} if state is None else {"34": state},
+            today=day,
+        )
+
+
+def _stored_group(tmp_path) -> dict:
+    raw = (tmp_path / "memories" / "subscriptions.json").read_text(encoding="utf-8")
+    return json.loads(raw)["groups"]["34"]
+
+
+@pytest.mark.asyncio
+async def test_a_not_active_check_closes_the_streak_with_the_same_start(tmp_path):
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories.recap_period import build_period
+
+    client = _streak_client("2026-01-01")
+    s = "2026-01-01"  # the API answers the same start throughout
+    await _checks(
+        tmp_path,
+        client,
+        [
+            (date(2026, 1, 1), True, s),
+            (date(2026, 1, 10), True, s),
+            (date(2026, 1, 15), False, s),
+            (date(2026, 1, 20), False, s),
+            (date(2026, 1, 25), True, s),
+        ],
+    )
+    assert _stored_group(tmp_path)["inactive_seen"] == "2026-01-20"
+    assert load_streaks(tmp_path)["34"] == [
+        {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-10"},
+        {"start": "2026-01-25", "seen_from": "2026-01-25", "seen_to": "2026-01-25"},
+    ]
+    summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
+    # she wrote Jan 1-5, on Jan 18 (a message the fan still has) and from Jan 25
+    days = {date(2026, 1, d): 1 for d in (1, 2, 3, 4, 5, 18, 25, 26, 27)}
+    period = build_period(
+        2026,
+        date(2026, 1, 27),
+        days,
+        subscription_start=None,
+        streaks=si.streaks,
+        known_starts=si.known_starts,
+    )
+    assert period is not None
+    gap = {date(2026, 1, d) for d in range(11, 25)} - {date(2026, 1, 18)}
+    assert period.off == frozenset(gap)
+    assert period.off_by_rule["recorded"] == len(gap)
+    assert date(2026, 1, 18) not in period.off  # a message day stays
+
+
+@pytest.mark.asyncio
+async def test_a_closed_streak_is_never_extended(tmp_path):
+    client = _streak_client("2026-01-01")
+    s = "2026-01-01"
+    await _checks(
+        tmp_path,
+        client,
+        [
+            (date(2026, 1, 1), True, s),
+            (date(2026, 1, 2), False, s),
+            (date(2026, 1, 3), True, s),
+            (date(2026, 1, 4), True, s),
+            (date(2026, 1, 5), True, "2025-12-01"),  # an earlier start still extends
+        ],
+    )
+    assert load_streaks(tmp_path)["34"] == [
+        {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-01"},
+        # the entry after the closed one moves on the following active days
+        {"start": "2026-01-03", "seen_from": "2026-01-03", "seen_to": "2026-01-05"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_state_between_two_active_checks_closes_nothing(tmp_path):
+    client = _streak_client("2026-01-01")
+    s = "2026-01-01"
+    await _checks(
+        tmp_path,
+        client,
+        [
+            (date(2026, 1, 1), True, s),
+            (date(2026, 1, 2), None, s),
+            (date(2026, 1, 3), True, s),
+        ],
+    )
+    assert "inactive_seen" not in _stored_group(tmp_path)
+    assert load_streaks(tmp_path)["34"] == [
+        {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-03"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_new_start_after_a_lapse_is_the_new_entrys_start(tmp_path):
+    client = _streak_client("2026-01-01")
+    await _checks(
+        tmp_path,
+        client,
+        [
+            (date(2026, 1, 1), True, "2026-01-01"),
+            (date(2026, 1, 5), False, "2026-01-01"),
+            (date(2026, 1, 9), True, "2026-01-08"),
+            (date(2026, 1, 10), True, "2026-01-08"),
+        ],
+    )
+    assert load_streaks(tmp_path)["34"] == [
+        {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-01"},
+        {"start": "2026-01-08", "seen_from": "2026-01-09", "seen_to": "2026-01-10"},
+    ]
+    assert load_subscription_starts(tmp_path) == {"34": "2026-01-01"}
+
+
+@pytest.mark.asyncio
+async def test_a_start_not_after_the_lapse_is_never_trusted(tmp_path):
+    # the API reports a start on the very day the app saw the group not active
+    client = _streak_client("2026-01-01")
+    await _checks(
+        tmp_path,
+        client,
+        [
+            (date(2026, 1, 1), True, "2026-01-01"),
+            (date(2026, 1, 5), False, "2026-01-01"),
+            (date(2026, 1, 9), True, "2026-01-05"),
+        ],
+    )
+    assert load_streaks(tmp_path)["34"][-1] == {
+        "start": "2026-01-09",
+        "seen_from": "2026-01-09",
+        "seen_to": "2026-01-09",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_inactive_seen_is_treated_as_absent(tmp_path):
+    client = _streak_client("2026-01-01")
+    await _checks(tmp_path, client, [(date(2026, 1, 1), True, "2026-01-01")])
+    path = tmp_path / "memories" / "subscriptions.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["groups"]["34"]["inactive_seen"] = "not-a-day"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    with capture_logs() as logs:
+        await _checks(
+            tmp_path,
+            client,
+            [
+                (date(2026, 1, 2), True, "2026-01-01"),
+                (date(2026, 1, 3), True, "2026-01-01"),
+            ],
+        )
+    assert load_streaks(tmp_path)["34"] == [
+        {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-03"},
+    ]
+    assert "inactive_seen" not in _stored_group(tmp_path)
+    dropped = [e for e in logs if e["event"] == "subscription_inactive_seen_dropped"]
+    # logged once: the dropped value is not written back
+    assert [(e["group_id"], e["reason"]) for e in dropped] == [("34", "malformed")]
+
+
+@pytest.mark.asyncio
+async def test_an_old_file_without_inactive_seen_counts_as_never_seen_inactive(
+    tmp_path,
+):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir(parents=True)
+    old = {
+        "start": "2026-01-01",
+        "seen_from": "2026-01-01",
+        "seen_to": "2026-01-04",
+    }
+    path.write_text(
+        json.dumps(
+            {"groups": {"34": {"earliest_start": "2026-01-01", "streaks": [old]}}}
+        ),
+        encoding="utf-8",
+    )
+    client = _streak_client("2026-01-01")
+    await _checks(tmp_path, client, [(date(2026, 1, 6), True, "2026-01-01")])
+    assert load_streaks(tmp_path)["34"] == [{**old, "seen_to": "2026-01-06"}]
