@@ -3,7 +3,8 @@
 Stored at ``<service_data_dir>/memories/subscriptions.json`` as
 ``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked":
 "YYYY-MM-DD", "inactive_seen": "YYYY-MM-DD", "streaks": [{"start",
-"seen_from", "seen_to"}]}}}`` (all dates ``YYYY-MM-DD``).
+"seen_from", "seen_to", "start_observed"}]}}}`` (all dates ``YYYY-MM-DD``;
+``start_observed`` is ``true`` or absent).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
 ``streaks`` records every streak the app saw *while the server reported the
@@ -22,7 +23,13 @@ active sighting on day ``D`` with the API's start ``S``:
 - last entry open and ``S > start``: a new entry with ``start = S``;
 - no entry, or the last one closed: a new entry whose ``start`` is ``S``
   when ``S`` is later than ``inactive_seen`` (or the group was never seen
-  inactive), else ``D`` (the API's start is the old streak's).
+  inactive), else ``D`` (the API's start is the old streak's). Such an entry
+  is stored with ``start_observed: true``: its ``start`` is only the first day
+  the app saw the group active again, not a start the service reported. It
+  keeps the mark while it is extended; an entry opened with a real API start
+  has none (absent means false, so old files read as before). A marked start
+  still proves ``[start, seen_to]`` and still bounds the recorded rule, but
+  ``recap_period.build_period`` never hands it to the evidence rule.
 
 So ``[start, seen_to]`` of an entry holds no day the app saw not active, and
 proves the days subscribed. Files written before ``streaks`` existed have
@@ -185,11 +192,14 @@ def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
     return out
 
 
-def _valid_streak(raw: Any) -> dict[str, str] | None:
-    """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``."""
+def _valid_streak(raw: Any) -> dict[str, Any] | None:
+    """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``.
+
+    ``start_observed`` is kept only when it is ``True``.
+    """
     if not isinstance(raw, dict):
         return None
-    out: dict[str, str] = {}
+    out: dict[str, Any] = {}
     for key in ("start", "seen_from", "seen_to"):
         value = raw.get(key)
         if not isinstance(value, str):
@@ -198,6 +208,8 @@ def _valid_streak(raw: Any) -> dict[str, str] | None:
             out[key] = date.fromisoformat(value).isoformat()
         except ValueError:
             return None
+    if raw.get("start_observed") is True:
+        out["start_observed"] = True
     return out
 
 
@@ -214,15 +226,15 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
     return []
 
 
-def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, str]]]:
-    """Return ``{group_id: [{start, seen_from, seen_to}, ...]}`` sorted by start.
+def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    """Return ``{group_id: [{start, seen_from, seen_to[, start_observed]}, ...]}`` by start.
 
     A missing or unreadable file gives ``{}``; malformed entries are dropped
     (one ``subscription_streaks_dropped`` event per group, with the count) and
     groups left without a valid entry are omitted. Dates are normalised to
     ``YYYY-MM-DD``.
     """
-    out: dict[str, list[dict[str, str]]] = {}
+    out: dict[str, list[dict[str, Any]]] = {}
     for gid, entry in _read_groups(_path(service_data_dir)).items():
         stored = _stored_streaks(entry, str(gid))
         rows = [r for r in map(_valid_streak, stored) if r]
@@ -277,8 +289,17 @@ def _sighting(
         if not closed:
             streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
             return True
-    fresh = start if inactive is None or start > inactive else today_s
-    streaks.append({"start": fresh, "seen_from": today_s, "seen_to": today_s})
+    if inactive is None or start > inactive:
+        streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
+    else:  # the API's start is the old streak's: only the day itself is known
+        streaks.append(
+            {
+                "start": today_s,
+                "seen_from": today_s,
+                "seen_to": today_s,
+                "start_observed": True,
+            }
+        )
     return True
 
 

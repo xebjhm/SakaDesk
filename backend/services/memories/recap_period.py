@@ -45,11 +45,17 @@ _ONE_DAY = timedelta(days=1)
 
 @dataclass(frozen=True)
 class Streak:
-    """One sighting range of a streak start (``subscriptions.json`` ``streaks``)."""
+    """One sighting range of a streak start (``subscriptions.json`` ``streaks``).
+
+    ``start_observed``: ``start`` is only the first day the app saw the group
+    active again after a lapse, not a start the service reported; it proves
+    and bounds like any start but is never evidence of a lapse before it.
+    """
 
     start: date
     seen_from: date
     seen_to: date
+    start_observed: bool = False
 
 
 @dataclass(frozen=True)
@@ -114,7 +120,8 @@ def build_period(
     dates of ``year`` up to ``min(today, Dec 31)`` count). ``known_starts`` are
     streak starts known without sighting ranges (e.g. the archived
     ``earliest_start``) and prove nothing; the starts of ``streaks`` are used
-    the same way, and each streak also proves ``[start, seen_to]`` subscribed
+    the same way (except a ``start_observed`` one, which the evidence rule
+    never takes), and each streak also proves ``[start, seen_to]`` subscribed
     (a streak is only seen while the server reports the subscription active).
     ``ended`` here is only the *silence rule*, judged on ``min(today, Dec
     31)``: more than ``ENDED_AFTER_DAYS`` days between ``end`` and that day,
@@ -170,7 +177,7 @@ def build_period(
         )
 
     # 2. evidence
-    for s in sorted({s.start for s in streaks} | set(known_starts)):
+    for s in sorted(_evidence_starts(streaks, known_starts)):
         if not start < s <= end:
             continue
         if not any(d < s for d in message_dates):
@@ -208,6 +215,13 @@ def build_period(
     )
 
 
+def _evidence_starts(
+    streaks: Sequence[Streak], known_starts: Sequence[date]
+) -> set[date]:
+    """The starts the evidence rule may use: never a ``start_observed`` one."""
+    return {s.start for s in streaks if not s.start_observed} | set(known_starts)
+
+
 def _tail_off(
     end: date,
     limit: date,
@@ -240,7 +254,7 @@ def _tail_off(
     ordered = sorted(streaks, key=lambda s: s.start)
     for a, b in zip(ordered, ordered[1:]):
         claim("recorded", [d for d in tail if a.seen_to < d < b.start])
-    for s in sorted({s.start for s in streaks} | set(known_starts)):
+    for s in sorted(_evidence_starts(streaks, known_starts)):
         if not end < s <= limit:
             continue
         claim("evidence", [d for d in tail if d < s and d not in message_dates])

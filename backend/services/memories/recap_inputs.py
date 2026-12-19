@@ -149,11 +149,22 @@ VIDEO_POOL = 6  # newest ★ videos of the period scanned for the cover (§6.4)
 
 @dataclass(frozen=True)
 class StreakInputs:
-    """The subscription history of one person, as ``build_period`` takes it."""
+    """The subscription history of one person, as ``build_period`` takes it.
+
+    ``known_starts`` are the starts the service reported; an observed start
+    (``Streak.start_observed``) is only in ``streaks``.
+    """
 
     subscription_start: date | None
     streaks: tuple[Streak, ...]
     known_starts: tuple[date, ...]
+
+    @property
+    def decision_starts(self) -> tuple[date, ...]:
+        """Every start that shows a subscription began: ``known_starts`` and the
+        streaks' starts, observed ones included (a break did happen). The
+        past-year decision (``reach.period_ended``) reads these."""
+        return tuple(sorted(set(self.known_starts) | {s.start for s in self.streaks}))
 
 
 @dataclass(frozen=True)
@@ -233,7 +244,8 @@ def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInput
     """Streaks and known starts of the person's groups.
 
     ``known_starts`` holds each group's stored ``earliest_start`` and every
-    streak's ``start``; malformed dates are dropped.
+    streak's ``start`` the service reported (not a ``start_observed`` one);
+    malformed dates are dropped.
     """
     groups = set(summary.group_ids)
     streaks: list[Streak] = []
@@ -244,11 +256,12 @@ def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInput
                     start=date.fromisoformat(row["start"]),
                     seen_from=date.fromisoformat(row["seen_from"]),
                     seen_to=date.fromisoformat(row["seen_to"]),
+                    start_observed=row.get("start_observed") is True,
                 )
             )
     starts = subs.starts
     known = [d for g in sorted(groups & set(starts)) if (d := parse_day(starts[g]))]
-    known += [s.start for s in streaks]
+    known += [s.start for s in streaks if not s.start_observed]
     return StreakInputs(
         subscription_start=parse_day(summary.subscription_start),
         streaks=tuple(sorted(streaks, key=lambda s: (s.start, s.seen_from))),
@@ -266,7 +279,8 @@ def decided_period(
 ) -> Period | None:
     """``period`` with ``ended`` replaced by ``reach.period_ended``.
 
-    ``starts`` are her known subscription starts (``StreakInputs.known_starts``).
+    ``starts`` are her known subscription starts, observed ones included
+    (``StreakInputs.decision_starts``).
 
     One ``recap_period_ended_by_state`` debug line (member id, year, the
     silence rule's and the decided value, the reason code) when the decision
@@ -315,7 +329,7 @@ def member_period(
     )
     if standing is None:
         return period
-    return decided_period(period, today, standing, member_id, starts=si.known_starts)
+    return decided_period(period, today, standing, member_id, starts=si.decision_starts)
 
 
 def room_loader(service_data_dir: Path) -> TextLoader:
