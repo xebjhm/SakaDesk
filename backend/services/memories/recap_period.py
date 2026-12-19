@@ -128,8 +128,9 @@ def build_period(
     so a past year does not end later just because it is viewed later. It is
     not the final word: ``recap_inputs.member_period`` (given her standing)
     replaces it with ``reach.period_ended``, which the server's subscription
-    state and graduation decide (``recap_inputs.decided_period``). Returns
-    ``None`` when no counted date has a message.
+    state and graduation decide (``recap_inputs.decided_period``) and which
+    keeps this silence rule only for a past year that state cannot settle.
+    Returns ``None`` when no counted date has a message.
     """
     jan_1 = date(year, 1, 1)
     limit = min(today, date(year, 12, 31))

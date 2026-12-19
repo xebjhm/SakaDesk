@@ -302,7 +302,10 @@ def pick_cover(photos: Sequence[Photo], hero: Photo | None) -> Photo | None:
 
 
 def month_best(photos: Sequence[Photo]) -> dict[int, Photo]:
-    """Per month of ``Photo.date`` the best base: bright "her" photos, else ``lit`` of all."""
+    """Per month of ``Photo.date`` the best base among ``_floor(photos of the month, True)``.
+
+    That is bright "her" photos, else bright ones, else dim "her" ones, else all.
+    """
     by_month: dict[int, list[Photo]] = defaultdict(list)
     for p in photos:
         by_month[p.date.month].append(p)

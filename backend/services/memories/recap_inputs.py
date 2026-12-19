@@ -15,8 +15,9 @@ one year. Blocking: it runs in the recap's worker thread.
   ``subscription_start`` and the recorded streaks of her groups
   (``streak_inputs``). Its ``ended`` is then the shared decision
   (``decided_period``: ``reach.period_ended`` over her standing with the
-  server and her last own message), never the bare silence rule, whenever
-  ``member_period`` is given a ``standing``.
+  server and her last own message) whenever ``member_period`` is given a
+  ``standing``; that decision keeps the silence rule only for a past year the
+  server's state cannot settle (see ``reach.period_ended``).
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and

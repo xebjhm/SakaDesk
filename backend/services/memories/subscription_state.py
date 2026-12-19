@@ -5,7 +5,10 @@ sync from the group's subscription state (``active`` / ``cancelled`` = still
 readable); the chat uses the same flag to mark rooms the fan can no longer
 read. The hub countdown, the anniversary notifications, the binder's
 anniversary cards, the memoir header and the personal poster all decide "has
-her subscription ended" here, never from a silence.
+her subscription ended" here, from the server's flag and not from a silence.
+The one exception is a past year's recap period: its ``ended``
+(``reach.period_ended``, which the recap and the personal poster read) falls
+back to the silence rule when the server's state cannot settle that year.
 
 :func:`active_states` is the one per-group reading of that flag: ``True`` /
 ``False`` when the server stated it, no entry otherwise. :func:`server_states`
