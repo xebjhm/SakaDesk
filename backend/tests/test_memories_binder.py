@@ -7,6 +7,7 @@ import dataclasses
 import json
 import threading
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from structlog.testing import capture_logs
@@ -821,3 +822,33 @@ def test_avatar_digest_never_reads_outside_the_icon_folder(tmp_path):
     for rel in ("../../../secret.png", "..%2F..%2F..%2Fsecret.png", "C:/secret.png"):
         assert _avatar_digest(sdir, "room", f"x{marker}{rel}") is None
     assert _avatar_digest(sdir, "../..", f"x{marker}secret.png") is None
+
+
+# --- Japan's date: 00:00-08:59 JST is the day before on the UTC calendar -------------
+
+JST = ZoneInfo("Asia/Tokyo")
+Y1_AFTER_MIDNIGHT = datetime(2025, 7, 24, 0, 30, tzinfo=JST)  # 15:30 UTC, Jul 23
+
+
+@pytest.mark.asyncio
+async def test_an_anniversary_is_earned_from_midnight_in_japan(svc):
+    s = await kumoi(svc)  # subscribed since 2024-07-24
+    assert Y1_AFTER_MIDNIGHT.astimezone(timezone.utc).date() == date(2025, 7, 23)
+    cards = {
+        card.key: card
+        for card in await binder.evaluate_person(SERVICE, svc, s, now=Y1_AFTER_MIDNIGHT)
+    }
+    assert cards["anniv.y1"].earned and cards["anniv.y1"].date == date(2025, 7, 24)
+
+
+@pytest.mark.asyncio
+async def test_the_binder_hash_turns_over_at_midnight_in_japan(svc):
+    s = await kumoi(svc)
+    before = datetime(2025, 7, 23, 23, 30, tzinfo=JST)  # 14:30 UTC, Jul 23
+    morning = datetime(2025, 7, 24, 8, 30, tzinfo=JST)  # 23:30 UTC, Jul 23
+    later = datetime(2025, 7, 24, 9, 30, tzinfo=JST)  # 00:30 UTC, Jul 24
+    first = await binder.binder_hash(svc, s, now=before)
+    after = await binder.binder_hash(svc, s, now=Y1_AFTER_MIDNIGHT)
+    assert after != first
+    assert await binder.binder_hash(svc, s, now=morning) == after
+    assert await binder.binder_hash(svc, s, now=later) == after
