@@ -4,7 +4,9 @@ Pure date arithmetic on plain data: no I/O, no model, no randomness. A day
 without a message is either the member's own silence or a day the fan was not
 subscribed. Every date in ``[start, seen_to]`` of a recorded streak is *proven*
 subscribed (the API reported a streak that began on ``start`` and the app still
-saw it on ``seen_to``) and no rule ever claims it; starts known without
+saw it on ``seen_to``, both while the server reported the subscription active:
+``subscriptions.archive_subscription_starts`` records no sighting otherwise)
+and no rule ever claims it; starts known without
 sighting ranges prove nothing. Three rules tell the rest apart, applied in this
 order and each date counted once under the first rule that claimed it:
 
@@ -100,7 +102,8 @@ def build_period(
     dates of ``year`` up to ``min(today, Dec 31)`` count). ``known_starts`` are
     streak starts known without sighting ranges (e.g. the archived
     ``earliest_start``) and prove nothing; the starts of ``streaks`` are used
-    the same way, and each streak also proves ``[start, seen_to]`` subscribed.
+    the same way, and each streak also proves ``[start, seen_to]`` subscribed
+    (a streak is only seen while the server reports the subscription active).
     ``ended`` here is only the *silence rule*, judged on ``min(today, Dec
     31)``: more than ``ENDED_AFTER_DAYS`` days between ``end`` and that day,
     so a past year does not end later just because it is viewed later. It is

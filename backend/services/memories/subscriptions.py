@@ -6,10 +6,15 @@ Stored at ``<service_data_dir>/memories/subscriptions.json`` as
 ``YYYY-MM-DD``).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
-``streaks`` records every streak the app saw: ``start`` is the streak start the
-API reported, ``seen_from`` / ``seen_to`` the first and last day the app saw
-it. A new ``start`` opens a new entry. Files written before ``streaks``
-existed have none; they are upgraded on the next sighting.
+``streaks`` records every streak the app saw *while the server reported the
+subscription active*: ``start`` is the streak start the API reported,
+``seen_from`` / ``seen_to`` the first and last day the app saw it so. A new
+``start`` opens a new entry. The API keeps answering with the old streak's
+start after a subscription ended, so a sighting is recorded only for a group
+whose ``server_groups`` ``is_active`` is explicitly ``True``
+(``subscription_state.active_states``); then ``[start, seen_to]`` proves the
+days subscribed. Files written before ``streaks`` existed have none; they are
+upgraded on the next sighting.
 
 The history cannot be fetched again, so a failed read never erases it: an
 ``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
@@ -23,6 +28,7 @@ import asyncio
 import json
 import os
 import tempfile
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -235,14 +241,21 @@ async def archive_subscription_starts(
     group_ids: list[int],
     service_data_dir: Path,
     *,
+    active: Mapping[str, bool],
     today: date,
 ) -> int:
     """Record the earliest subscription start and the streak sightings per group.
 
-    Returns the number of groups checked. When the API answers with a streak
-    start, the group's last ``streaks`` entry with that ``start`` gets
-    ``seen_to = today``; otherwise a new entry is appended. The stored
-    ``streaks`` are carried over on every path.
+    Returns the number of groups checked. ``active`` is the server's stated
+    subscription state per group id (``subscription_state.active_states`` of
+    the metadata the sync has just saved). When the API answers with a streak
+    start for a group whose state is ``True``, the group's last ``streaks``
+    entry with that ``start`` gets ``seen_to = today``; otherwise a new entry
+    is appended. For a group stated not active, or with no stated state, no
+    sighting is recorded (one ``subscription_sighting_skipped``, ``group_id``,
+    reason ``not_active`` / ``unknown``): its ``earliest_start`` and
+    ``last_checked`` are still recorded, its streaks carried over unchanged.
+    The stored ``streaks`` are carried over on every path.
 
     One attempt per group per ``today``: ``last_checked`` is recorded for
     successes, per-group failures and empty answers alike. Never raises:
@@ -318,6 +331,17 @@ async def archive_subscription_starts(
         earliest = min(start, previous) if isinstance(previous, str) else start
         if earliest != previous:
             updated += 1
+        state = active.get(key)
+        if state is not True:
+            # Only a stated active subscription proves the day. Unreleased dev
+            # builds may have written one such false sighting; no release did.
+            logger.info(
+                "subscription_sighting_skipped",
+                group_id=gid,
+                reason="unknown" if state is None else "not_active",
+            )
+            mark(key, earliest, streaks)
+            continue
         last = streaks[-1] if streaks else None
         if isinstance(last, dict) and last.get("start") == start:
             repaired = {**last, "seen_to": today_s}
