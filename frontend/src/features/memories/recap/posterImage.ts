@@ -116,9 +116,11 @@ interface ParsedFace {
     spans: [number, number][] | null;
     weight: [number, number];
     style: 'italic' | 'normal';
+    /** The `src` value, each `url()` resolved against the sheet's base when one is known. */
+    src: string;
 }
 
-function parseFaces(cssText: string, sheet: number): ParsedFace[] {
+function parseFaces(cssText: string, sheet: number, base?: string): ParsedFace[] {
     const out: ParsedFace[] = [];
     for (const block of cssText.match(/@font-face\s*\{[^}]*\}/gi) ?? []) {
         const family = /font-family\s*:\s*([^;}]+)/i.exec(block)?.[1];
@@ -133,9 +135,28 @@ function parseFaces(cssText: string, sheet: number): ParsedFace[] {
             spans: range ? parseUnicodeRange(range) : null,
             weight: [Math.min(...weights), Math.max(...weights)],
             style: styleValue(/font-style\s*:\s*([^;}]+)/i.exec(block)?.[1]),
+            src: resolveUrls((/src\s*:\s*([^;}]+)/i.exec(block)?.[1] ?? '').trim(), base),
         });
     }
     return out;
+}
+
+/** `src` with each `url()` made absolute against `base` (unchanged without one, or for a data URL). */
+function resolveUrls(src: string, base: string | undefined): string {
+    if (!base) return src;
+    return src.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (whole, _q: string, url: string) => {
+        if (url.startsWith('data:')) return whole;
+        try {
+            return `url(${new URL(url, base).href})`;
+        } catch {
+            return whole;
+        }
+    });
+}
+
+/** What makes two blocks the same face: family, weight, style, `unicode-range` and source. */
+function faceKey(face: ParsedFace): string {
+    return JSON.stringify([face.family, face.weight, face.style, face.spans, face.src]);
 }
 
 function covers(face: ParsedFace, cp: number): boolean {
@@ -145,16 +166,21 @@ function covers(face: ParsedFace, cp: number): boolean {
 /**
  * The `@font-face` blocks the browser itself uses to draw the runs, per stylesheet in
  * stylesheet order, each once. For each code point of a run the family stack is walked down to
- * the first family that has a face covering it (a face without `unicode-range` covers every
- * code point); only that family's covering faces are taken. A family with no face (a system or
+ * the first family that has a face covering it; only that family's covering faces are taken. A family with no face (a system or
  * generic family) is passed over; a code point no face covers needs none. Among faces of the
  * same family covering the same code point, those whose weight range holds the run's weight and
- * whose style matches are kept; when none matches, all are kept.
+ * whose style matches are kept; when none matches, all are kept. A face present in several
+ * sheets (the same family, weight, style, `unicode-range` and source, each `url()` resolved
+ * against its sheet's entry of `bases` when given) is taken from the first of them only.
  */
-export function pickFontFaces(cssTexts: string[], runs: TextRun[]): string[][] {
-    const sheets = cssTexts.map((css, i) => parseFaces(css, i));
+export function pickFontFaces(cssTexts: string[], runs: TextRun[], bases?: string[]): string[][] {
+    const sheets = cssTexts.map((css, i) => parseFaces(css, i, bases?.[i]));
     const byFamily = new Map<string, ParsedFace[]>();
+    const seen = new Set<string>();
     for (const face of sheets.flat()) {
+        const key = faceKey(face);
+        if (seen.has(key)) continue;
+        seen.add(key);
         const list = byFamily.get(face.family);
         if (list) list.push(face);
         else byFamily.set(face.family, [face]);
@@ -366,7 +392,7 @@ export async function buildFontEmbedCSS(node: HTMLElement, opts: FontFetchOption
             if (res.ok) sources.push({ css: await res.text(), base });
         }
     }
-    const perSheet = pickFontFaces(sources.map((src) => src.css), runs);
+    const perSheet = pickFontFaces(sources.map((src) => src.css), runs, sources.map((src) => src.base));
     const picked = sources.map((src, i) => ({ base: src.base, faces: perSheet[i] }));
     const needed = picked.reduce((n, p) => n + p.faces.length, 0);
     const parts: string[] = [];

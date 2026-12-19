@@ -74,6 +74,23 @@ describe('pickFontFaces', () => {
         expect(pickFontFaces([css], [run(['s'], 'A', 300)])[0]).toHaveLength(3);
     });
 
+    it('takes a face present in two stylesheets from the first one only', () => {
+        const a = "@font-face { font-family: 'JP'; font-weight: 100 900; src: url(/assets/jp-0.woff2); unicode-range: U+4E00; }";
+        const b = `${a}\n@font-face { font-family: 'JP'; font-weight: 100 900; src: url(/assets/jp-0.woff2); unicode-range: U+4E00, U+4E01; }`;
+        const bases = ['http://app.local/assets/a.css', 'http://app.local/assets/b.css'];
+        // The second sheet's copy is the same face; its block with another range is not.
+        expect(pickFontFaces([a, b], [run(['jp'], '一丁')], bases)).toEqual([
+            [expect.stringContaining('jp-0.woff2')],
+            [expect.stringContaining('U+4E00, U+4E01')],
+        ]);
+    });
+
+    it('keeps two faces whose same relative source resolves to two files', () => {
+        const css = "@font-face { font-family: 'JP'; src: url(jp-0.woff2); unicode-range: U+4E00; }";
+        const picked = pickFontFaces([css, css], [run(['jp'], '一')], ['http://app.local/a/x.css', 'http://app.local/b/x.css']);
+        expect(picked.map((sheet) => sheet.length)).toEqual([1, 1]);
+    });
+
     it('looks across every stylesheet for the first covering family and keeps each sheet in order', () => {
         const a = "@font-face { font-family: 'JP'; src: url(/jp.woff2); unicode-range: U+4E00; }";
         const b = "@font-face { font-family: 'TC'; src: url(/tc.woff2); unicode-range: U+4E00; }";
