@@ -3,9 +3,13 @@
  *
  * Rendering goes through `html-to-image` (DOM → SVG `foreignObject` → canvas). It clones the
  * node with its computed styles (so the design tokens resolve), inlines every `<img>` as a data
- * URL and draws the SVG on a canvas. Recap media is served same-origin by the local server
- * (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is never
- * tainted. Web fonts are embedded by this module rather than by the library: the Noto families
+ * URL and draws the SVG on a canvas. The clone is laid out again inside the SVG, so it must carry
+ * everything the layout depends on: the library writes each font size 0.1 px under its
+ * whole-pixel floor, and {@link withExactFontSizes} sets the exact sizes back, so the image
+ * breaks every line where the node does (`scripts/check-poster-breaks.mjs` checks it in real
+ * Chromium against {@link renderToSvg}, the same SVG). Recap media is served same-origin by the
+ * local server (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is
+ * never tainted. Web fonts are embedded by this module rather than by the library: the Noto families
  * are self-hosted (design/fonts.ts) in about a hundred `unicode-range` slices each, and only
  * the slices the browser itself draws the node's text with are inlined (at most
  * {@link MAX_FONT_FACES}): for each text node, each code point takes the first family of its
@@ -440,7 +444,7 @@ function layoutBox(node: HTMLElement): { width: number; height: number } {
 
 /**
  * Draws the node on a canvas exactly `width` pixels wide (the height follows its layout box's
- * aspect, rounded to a whole pixel). Children
+ * aspect, rounded to a whole pixel), at its exact font sizes ({@link withExactFontSizes}). Children
  * marked {@link EXCLUDE_ATTR} are left out; those marked {@link NOWRAP_ATTR} stay on one line
  * ({@link EXPORT_FIT_CSS}). Font embedding never blocks past its budget; it
  * degrades to system fonts instead. Rejects when the node cannot be drawn, and with
@@ -450,7 +454,7 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
     const { options, fontFallbacks, fontTruncation } = await exportOptions(node, opts);
     // Loaded at export time: the library is only needed when the user saves a poster.
     const { toCanvas } = await import('html-to-image');
-    const canvas = await toCanvas(node, options);
+    const canvas = await withExactFontSizes(node, (css) => toCanvas(node, { ...options, fontEmbedCSS: `${options.fontEmbedCSS}\n${css}` }));
     return { canvas, fontFallbacks, fontTruncation };
 }
 
@@ -461,7 +465,44 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
 export async function renderToSvg(node: HTMLElement, opts: RenderOptions = {}): Promise<string> {
     const { options } = await exportOptions(node, opts);
     const { toSvg } = await import('html-to-image');
-    return toSvg(node, options);
+    return withExactFontSizes(node, (css) => toSvg(node, { ...options, fontEmbedCSS: `${options.fontEmbedCSS}\n${css}` }));
+}
+
+/** While an export is drawn, each element of the node carries its computed font size here. */
+export const FONT_SIZE_ATTR = 'data-image-font-size';
+
+/**
+ * Runs `draw` with every element of `node` (itself included) marked with its own computed font
+ * size ({@link FONT_SIZE_ATTR}), giving it the rules (`!important`, one per size) that set each
+ * marked element of the clone back to that size; the marks are removed in a `finally`, so the
+ * page never keeps them.
+ *
+ * Why: html-to-image 1.11.13 copies each computed style onto its clone inline, but writes every
+ * font size as `floor(px) - 0.1` (`clone-node.js`, `cloneCSSStyle`): 13 px becomes 12.9 px and a
+ * fitted 16.25 px becomes 15.9 px. The clone's text is then narrower than the poster's, so a line
+ * the poster breaks can fit whole in the image, and a balanced or phrase-broken line can break at
+ * another place. With the exact size back, the clone lays its text out as the poster does (the
+ * other inlined values, the inherited `-webkit-locale` among them, are copied as computed).
+ */
+export async function withExactFontSizes<T>(node: HTMLElement, draw: (css: string) => Promise<T>): Promise<T> {
+    const marked: { el: Element; before: string | null }[] = [];
+    const sizes = new Set<string>();
+    for (const el of [node, ...Array.from(node.querySelectorAll('*'))]) {
+        const size = getComputedStyle(el).fontSize;
+        // Only a plain px length is written into a selector (never anything else from the page).
+        if (!/^\d+(?:\.\d+)?px$/.test(size)) continue;
+        marked.push({ el, before: el.getAttribute(FONT_SIZE_ATTR) });
+        el.setAttribute(FONT_SIZE_ATTR, size);
+        sizes.add(size);
+    }
+    try {
+        return await draw(Array.from(sizes, (s) => `[${FONT_SIZE_ATTR}="${s}"] { font-size: ${s} !important; }`).join('\n'));
+    } finally {
+        for (const { el, before } of marked) {
+            if (before === null) el.removeAttribute(FONT_SIZE_ATTR);
+            else el.setAttribute(FONT_SIZE_ATTR, before);
+        }
+    }
 }
 
 /** The `html-to-image` options of an export, with the font fallbacks met while building them. */

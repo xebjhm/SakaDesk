@@ -5,7 +5,7 @@ vi.mock('../../../utils/download', () => ({ openDownloadUrl: vi.fn() }));
 import { toCanvas } from 'html-to-image';
 import { openDownloadUrl } from '../../../utils/download';
 import {
-    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
+    buildFontEmbedCSS, embedFontFaces, EXPORT_FIT_CSS, FONT_SIZE_ATTR, withExactFontSizes, ImageUnreadableError, MAX_FONT_FACES, NOWRAP_ATTR, pickFontFaces, renderToCanvas, saveBlob, SaveError, savePng,
 } from './posterImage';
 import type { TextRun } from './posterImage';
 
@@ -266,7 +266,31 @@ describe('renderToCanvas', () => {
         const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
         const out = await renderToCanvas(node, { fetchImpl: fetchImpl as unknown as typeof fetch, requestTimeoutMs: 10000, fontBudgetMs: 5 });
         expect(out.fontFallbacks).toEqual(['font_embed_timeout']);
-        expect(vi.mocked(toCanvas).mock.calls[0][1]).toEqual(expect.objectContaining({ fontEmbedCSS: EXPORT_FIT_CSS }));
+        const css = vi.mocked(toCanvas).mock.calls[0][1]!.fontEmbedCSS!;
+        expect(css.startsWith(EXPORT_FIT_CSS)).toBe(true);
+        expect(css).not.toContain('@font-face');
+    });
+
+    it('draws the clone at the exact font sizes and leaves no mark on the page', async () => {
+        const node = stage('', []);
+        node.style.fontSize = '16.25px';
+        const label = document.createElement('span');
+        label.style.fontSize = '13px';
+        label.setAttribute(FONT_SIZE_ATTR, 'kept');
+        label.textContent = 'いちばん多く届いた日';
+        node.appendChild(label);
+        let seen: (string | null)[] = [];
+        vi.mocked(toCanvas).mockImplementationOnce(async (n) => {
+            seen = [n.getAttribute(FONT_SIZE_ATTR), label.getAttribute(FONT_SIZE_ATTR)];
+            return document.createElement('canvas');
+        });
+        await renderToCanvas(node, { fetchImpl: vi.fn() as unknown as typeof fetch });
+        expect(seen).toEqual(['16.25px', '13px']);
+        const css = vi.mocked(toCanvas).mock.calls[0][1]!.fontEmbedCSS!;
+        expect(css).toContain(`[${FONT_SIZE_ATTR}="16.25px"] { font-size: 16.25px !important; }`);
+        expect(css).toContain(`[${FONT_SIZE_ATTR}="13px"] { font-size: 13px !important; }`);
+        expect(node.hasAttribute(FONT_SIZE_ATTR)).toBe(false);
+        expect(label.getAttribute(FONT_SIZE_ATTR)).toBe('kept');
     });
 
     it('always adds the single-line fit rules, which beat the clone\'s copied inline widths', async () => {
@@ -448,5 +472,31 @@ describe('saveBlob', () => {
         expect(err).toBeInstanceOf(SaveError);
         expect((err as SaveError).code).toBe('export_cancelled');
         expect(openDownloadUrl).not.toHaveBeenCalled();
+    });
+});
+
+describe('withExactFontSizes', () => {
+    afterEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    it('gives one rule per size, marks only px sizes, and removes the marks when the drawing fails', async () => {
+        const node = document.createElement('div');
+        node.style.fontSize = '13px';
+        const a = document.createElement('span');
+        a.style.fontSize = '13px';
+        const b = document.createElement('span');
+        b.style.fontSize = 'calc(1em + 1px)';
+        node.append(a, b);
+        document.body.appendChild(node);
+        let css = '';
+        await expect(withExactFontSizes(node, async (c) => {
+            css = c;
+            expect([node, a].map((el) => el.getAttribute(FONT_SIZE_ATTR))).toEqual(['13px', '13px']);
+            expect(b.hasAttribute(FONT_SIZE_ATTR)).toBe(false);
+            throw new Error('draw_failed');
+        })).rejects.toThrow('draw_failed');
+        expect(css).toBe(`[${FONT_SIZE_ATTR}="13px"] { font-size: 13px !important; }`);
+        expect([node, a, b].some((el) => el.hasAttribute(FONT_SIZE_ATTR))).toBe(false);
     });
 });
