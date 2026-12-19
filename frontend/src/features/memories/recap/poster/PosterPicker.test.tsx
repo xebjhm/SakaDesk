@@ -179,6 +179,22 @@ describe('PosterPicker', () => {
         expect(sent).toBe(`%%%${'あ'.repeat(37)}`);
     });
 
+    it('a filter whose cut would split an emoji is sent without it, and the dialog stays', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const asked = serve(() => HttpResponse.json(page(PHOTOS)), () => HttpResponse.json(page(SENTENCES)));
+        renderPicker({ filterNickname: 'ゆ' });
+        await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('tab', { name: 'ひとこと' }));
+        await sentenceRows();
+        // 39 units typed; the placeholder makes it 41, so the cut falls inside the emoji
+        const typed = `ゆ${'あ'.repeat(36)}🌸`;
+        fireEvent.change(within(panel()).getByRole('searchbox'), { target: { value: typed } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(FILTER_DEBOUNCE_MS); });
+        await waitFor(() => expect(asked.sentences).toHaveLength(2));
+        expect(asked.sentences[1].searchParams.get('q')).toBe(`%%%${'あ'.repeat(36)}`);
+        expect(dialog()).toBeInTheDocument();
+        expect(await sentenceRows()).not.toHaveLength(0);
+    });
+
     it('filters sentences 250 ms after the last key, from the top, and says when nothing matches', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
