@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import subprocess
@@ -12,6 +13,14 @@ DIST_DIR = PROJECT_ROOT / "dist"
 BUILD_DIR = PROJECT_ROOT / "build"
 ISS_SCRIPT = PROJECT_ROOT / "tooling" / "windows" / "setup.iss"
 PYPROJECT_TOML = PROJECT_ROOT / "pyproject.toml"
+# The table of the modules PyInstaller compiles into the app's PYZ archive, written
+# beside the build (its work folder is named after the spec): a Python literal.
+PYZ_TOC = BUILD_DIR / "build_windows" / "PYZ-00.toc"
+# Modules the app must never ship, matched as a name or a dotted prefix: the packager
+# itself and numpy's packaging hook, which imports it. playwright's own
+# `playwright._impl.__pyinstaller` hook package is another name: harmless (never imported
+# at run time) and not matched.
+FORBIDDEN_MODULES = ("PyInstaller", "numpy._pyinstaller")
 
 # Everything in frontend/dist is bundled into the installer and served by the app
 # (a real paid-message export once shipped this way; security audit 2026-11-13).
@@ -248,17 +257,74 @@ def verify_licenses_bundled(app_dir: Path) -> None:
         sys.exit(1)
 
 
-def verify_bundle_is_lean(app_dir: Path) -> None:
+def _module_names(table: object) -> list[str]:
+    """Every module name of a PyInstaller table: the first item of each
+    ``(name, source, type)`` entry, at any depth of the literal."""
+    if (
+        isinstance(table, tuple)
+        and len(table) == 3
+        and all(isinstance(item, str) for item in table)
+    ):
+        return [table[0]]
+    if isinstance(table, (list, tuple)):
+        return [name for item in table for name in _module_names(item)]
+    return []
+
+
+def _forbidden_modules(names: list[str]) -> list[str]:
+    """The names that are, or lie below, one of ``FORBIDDEN_MODULES``."""
+    return sorted(
+        name
+        for name in set(names)
+        if any(name == top or name.startswith(f"{top}.") for top in FORBIDDEN_MODULES)
+    )
+
+
+def verify_pyz_is_lean(module_table: Path = PYZ_TOC) -> None:
+    """Stop the build when the PYZ archive holds a module the app must not ship.
+
+    ``module_table`` is the archive's table that PyInstaller writes beside the
+    build (a Python literal, read with ``ast.literal_eval``, never run). A
+    module named in ``FORBIDDEN_MODULES``, or below one, ends the build with
+    exit code 1, and so does a table that is missing, unreadable or lists no
+    module: an unchecked table is not a pass.
+    """
+    try:
+        table = ast.literal_eval(module_table.read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
+        sys.stdout.write(
+            f"ERROR: the module table {module_table.name} is missing or unreadable; "
+            "the bundle's modules cannot be checked.\n"
+        )
+        sys.exit(1)
+    names = _module_names(table)
+    if not names:
+        sys.stdout.write(
+            f"ERROR: the module table {module_table.name} lists no module; "
+            "the bundle's modules cannot be checked.\n"
+        )
+        sys.exit(1)
+    found = _forbidden_modules(names)
+    if found:
+        sys.stdout.write(
+            "ERROR: the bundle compiles modules the app must not ship: "
+            f"{', '.join(found)}; check the excludes in the PyInstaller spec.\n"
+        )
+        sys.exit(1)
+
+
+def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
     """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
 
     OpenCV's cascade files (``cv2/data/*.xml``), numpy's test-suite folders (a
     ``tests`` folder anywhere under ``numpy``), the ``numpy/f2py`` folder and
     the ``numpy/_pyinstaller`` folder (numpy's packaging hook): the PyInstaller
     spec filters them out. A PyInstaller, hook or wheel change
-    that brings one back is named here, with exit code 1. Only folders and files
-    on disk under ``_internal`` are checked: Python modules compiled into the
-    PYZ archive are kept out by the spec's ``excludes``, not by this gate.
+    that brings one back is named here, with exit code 1. These are folders and
+    files on disk under ``_internal``; the modules compiled into the PYZ archive
+    are checked from its table by ``verify_pyz_is_lean``, run first.
     """
+    verify_pyz_is_lean(module_table)
     internal = app_dir / "_internal"
     found: list[str] = []
     if any((internal / "cv2" / "data").glob("*.xml")):
