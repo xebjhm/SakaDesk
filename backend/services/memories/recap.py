@@ -122,12 +122,14 @@ and texts with a ``facts.ReadHealth``: when a fact query failed or a
 :func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
 (the route answers 503); when a room's index is stale (its rows could not be
 written, so the table holds older rows) the build is returned once and not
-stored. The in-process scans (the quiet days, the members overview, the
+stored; and when the quiet-days scan it used was not whole, it takes no quiet
+day from that scan and is not stored either (``quiet_days_incomplete``). The in-process scans (the quiet days, the members overview, the
 years shelf, the personal poster) answer from what they could read and
 store nothing when any of their room reads was not whole
 (:func:`members_overview_checked` and :func:`recap_years_checked` say so to
 their callers). Each such build logs ``recap.read_incomplete`` once per
-reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable``) with
+reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
+``quiet_days_incomplete``) with
 the number of rooms and its ``member_id`` and ``year``, or its ``scan``.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
@@ -724,7 +726,16 @@ def _member_quiet_days(
 async def _quiet_days(
     service_data_dir: Path, year: int, now: datetime
 ) -> frozenset[date]:
-    """The service's collective quiet days of ``year`` (see the module docstring).
+    """The service's collective quiet days of ``year`` (:func:`_quiet_days_checked`)."""
+    days, _ = await _quiet_days_checked(service_data_dir, year, now)
+    return days
+
+
+async def _quiet_days_checked(
+    service_data_dir: Path, year: int, now: datetime
+) -> tuple[frozenset[date], mf.ReadHealth]:
+    """The service's collective quiet days of ``year`` (see the module docstring),
+    and the scan's read health (empty for an answer from the cache).
 
     One scan per ``(service, year)`` at a time (a lock; the second caller
     reads the cache). Each member's candidate days come from her facts; only
@@ -738,7 +749,7 @@ async def _quiet_days(
 
 async def _quiet_days_locked(
     service_data_dir: Path, year: int, now: datetime
-) -> frozenset[date]:
+) -> tuple[frozenset[date], mf.ReadHealth]:
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
     stat = await asyncio.to_thread(_subscriptions_stat, service_data_dir)
@@ -746,7 +757,7 @@ async def _quiet_days_locked(
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.quiet_days", outcome="hit", year=year, days=len(hit))
-        return frozenset(hit)
+        return frozenset(hit), mf.ReadHealth()
     candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
     health = mf.ReadHealth()
@@ -785,7 +796,7 @@ async def _quiet_days_locked(
         days=len(out),
         ms=round((time.perf_counter() - started) * 1000),
     )
-    return out
+    return out, health
 
 
 # --- public API -----------------------------------------------------------------
@@ -891,7 +902,10 @@ async def build_member_recap(
     ``partial``, a face step failed, the choice row could not be read or one
     of her rooms' index is stale (a failed import of the face modules is
     faces off, and cached). :class:`RecapUnreadable` when a fact query or a
-    text read of one of her rooms failed (nothing is stored).
+    text read of one of her rooms failed (nothing is stored). When the
+    quiet-days scan it used was not whole, the build takes no quiet day from
+    it and is not stored (``recap.read_incomplete``
+    ``reason=quiet_days_incomplete``).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -963,8 +977,20 @@ async def build_member_recap(
             faces_failed = fw is None
     quiet: frozenset[date] = frozenset()
     letters: tuple[date, ...] = ()
+    quiet_whole = True
     if recap_tier:
-        quiet = await _quiet_days(service_data_dir, year, now)
+        quiet, scan = await _quiet_days_checked(service_data_dir, year, now)
+        if not scan.whole:
+            # a day another member's unread room hid (or showed) is not known:
+            # take none, and do not store this build
+            quiet, quiet_whole = frozenset(), False
+            logger.warning(
+                "recap.read_incomplete",
+                reason="quiet_days_incomplete",
+                rooms=sum(scan.rooms.values()),
+                member_id=member_id,
+                year=year,
+            )
         letters = await _letter_days(service, service_data_dir, summary)
     settled = False
     if fw is not None and recap_tier:
@@ -1027,7 +1053,7 @@ async def build_member_recap(
             member_id=member_id,
             year=year,
         )
-    elif cacheable and health.whole:
+    elif cacheable and health.whole and quiet_whole:
         data_hash = await asyncio.to_thread(
             _data_hash, service_data_dir, rooms, phase, now, token, ctoken, stoken
         )
