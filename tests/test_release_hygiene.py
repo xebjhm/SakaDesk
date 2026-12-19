@@ -77,7 +77,10 @@ def test_the_spec_ships_no_tests_and_no_debug_bootloader():
     """report-hardening #7 and #74 (audit 2026-11-13)."""
     spec = (ROOT / "tooling" / "build_windows.spec").read_text(encoding="utf-8")
     assert "debug=False" in spec and "debug=True" not in spec
-    assert "excludes=['backend.tests', 'PyInstaller'] + unused_modules" in spec
+    assert (
+        "excludes=['backend.tests', 'PyInstaller'] + DEV_TOOL_MODULES + unused_modules"
+        in spec
+    )
     assert "exclude_datas=['tests/**']" in spec
 
 
@@ -669,6 +672,40 @@ def test_the_spec_excludes_the_hook_folder_and_the_packager_by_default(monkeypat
     assert "backend.tests" in excludes
 
 
+def test_the_spec_excludes_the_developer_tools_and_what_pulled_them_in(monkeypatch):
+    excludes = _spec_analysis(monkeypatch)["excludes"]
+    tools = {
+        "mypy",
+        "pytest",
+        "_pytest",
+        "numpy.typing.mypy_plugin",
+        "pydantic.mypy",
+        "pydantic.v1.mypy",
+        "keyring.testing",
+    }
+    assert tools <= set(excludes)
+    # Run-time packages that only look like the tools stay in.
+    assert not {"mypy_extensions", "setuptools", "keyring", "pydantic"} & set(excludes)
+
+
+def test_the_module_table_gate_names_every_tool_the_spec_excludes(monkeypatch):
+    build = _build_windows()
+    excludes = set(_spec_analysis(monkeypatch)["excludes"])
+    assert {"mypy", "pytest", "_pytest", "PyInstaller"} <= set(build.FORBIDDEN_MODULES)
+    assert set(build.FORBIDDEN_MODULES) <= excludes
+
+
+def test_the_build_stops_on_the_mypy_folder(tmp_path, capsys):
+    app = _lean_bundle(tmp_path, "mypy/typeshed")
+    with pytest.raises(SystemExit) as exc:
+        _lean(app)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the bundle holds the mypy type checker's folder (_internal/mypy); "
+        "check the excludes in the PyInstaller spec.\n"
+    )
+
+
 def test_the_spec_passes_hidden_imports_sorted_and_once(monkeypatch):
     canned = {
         "fastapi": ([], [], ["zeta.mod", "alpha.mod", "mid.mod"]),
@@ -754,6 +791,8 @@ _CLEAN_MODULES = (
     "playwright._impl.__pyinstaller.hook-playwright.sync_api",
     "PyInstallerLike",
     "numpy._pyinstaller_like",
+    "mypy_extensions",
+    "pytest_like",
 )
 
 
@@ -800,6 +839,10 @@ def test_the_module_table_gate_accepts_a_clean_table(tmp_path):
         "PyInstaller.building.api",
         "numpy._pyinstaller",
         "numpy._pyinstaller.hook-numpy",
+        "mypy",
+        "mypy.plugins.default",
+        "pytest",
+        "_pytest.config",
     ],
 )
 def test_the_module_table_gate_stops_on_a_module_the_app_must_not_ship(

@@ -17,10 +17,11 @@ PYPROJECT_TOML = PROJECT_ROOT / "pyproject.toml"
 # beside the build (its work folder is named after the spec): a Python literal.
 PYZ_TOC = BUILD_DIR / "build_windows" / "PYZ-00.toc"
 # Modules the app must never ship, matched as a name or a dotted prefix: the packager
-# itself and numpy's packaging hook, which imports it. playwright's own
+# itself and numpy's packaging hook, which imports it, and the developer tools the spec
+# excludes (the mypy type checker, the pytest test runner). playwright's own
 # `playwright._impl.__pyinstaller` hook package is another name: harmless (never imported
-# at run time) and not matched.
-FORBIDDEN_MODULES = ("PyInstaller", "numpy._pyinstaller")
+# at run time) and not matched; so is `mypy_extensions`, a run-time package.
+FORBIDDEN_MODULES = ("PyInstaller", "numpy._pyinstaller", "mypy", "pytest", "_pytest")
 
 # Everything in frontend/dist is bundled into the installer and served by the app
 # (a real paid-message export once shipped this way; security audit 2026-11-13).
@@ -335,7 +336,8 @@ def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
     files on disk under ``_internal``; the modules compiled into the PYZ archive
     are checked from its table by ``verify_pyz_is_lean``, run first. The app
     needs both ``_internal/numpy`` and ``_internal/cv2``: a bundle without
-    either is a failure too, never a lean bundle with nothing to check.
+    either is a failure too, never a lean bundle with nothing to check. The
+    ``_internal/mypy`` folder (the type checker's data) must not be there.
     """
     verify_pyz_is_lean(module_table)
     internal = app_dir / "_internal"
@@ -360,6 +362,12 @@ def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
         found.append("numpy/f2py")
     if (numpy_dir / "_pyinstaller").is_dir():
         found.append("numpy/_pyinstaller")
+    if (internal / "mypy").is_dir():
+        sys.stdout.write(
+            "ERROR: the bundle holds the mypy type checker's folder (_internal/mypy); "
+            "check the excludes in the PyInstaller spec.\n"
+        )
+        sys.exit(1)
     if found:
         sys.stdout.write(
             "ERROR: the bundle holds unused parts of numpy or OpenCV: "
