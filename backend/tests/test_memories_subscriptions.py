@@ -902,7 +902,12 @@ async def test_a_not_active_check_closes_the_streak_with_the_same_start(tmp_path
     assert _stored_group(tmp_path)["inactive_seen"] == "2026-01-20"
     assert load_streaks(tmp_path)["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-10"},
-        {"start": "2026-01-25", "seen_from": "2026-01-25", "seen_to": "2026-01-25"},
+        {
+            "start": "2026-01-25",
+            "seen_from": "2026-01-25",
+            "seen_to": "2026-01-25",
+            "start_observed": True,
+        },
     ]
     summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
     si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
@@ -941,7 +946,12 @@ async def test_a_closed_streak_is_never_extended(tmp_path):
     assert load_streaks(tmp_path)["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-01"},
         # the entry after the closed one moves on the following active days
-        {"start": "2026-01-03", "seen_from": "2026-01-03", "seen_to": "2026-01-05"},
+        {
+            "start": "2026-01-03",
+            "seen_from": "2026-01-03",
+            "seen_to": "2026-01-05",
+            "start_observed": True,
+        },
     ]
 
 
@@ -1001,6 +1011,7 @@ async def test_a_start_not_after_the_lapse_is_never_trusted(tmp_path):
         "start": "2026-01-09",
         "seen_from": "2026-01-09",
         "seen_to": "2026-01-09",
+        "start_observed": True,
     }
 
 
@@ -1109,3 +1120,163 @@ def test_server_states_reads_lapsed_and_stated_active(tmp_path):
     assert states == ss.ServerStates(lapsed=frozenset({"40"}), active=frozenset({"34"}))
     assert not [e for e in logs if e["event"] == "memories_skip"]
     assert ss.server_states(tmp_path / "missing", view="recap") == ss.NO_STATES
+
+
+# --- a start the app only observed (``start_observed``) ---------------------------
+
+
+def _period_of(tmp_path, days, today):
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories.recap_period import build_period
+
+    summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
+    p = build_period(
+        today.year,
+        today,
+        days,
+        subscription_start=date(2024, 1, 1),
+        streaks=si.streaks,
+        known_starts=si.known_starts,
+    )
+    assert p is not None
+    return p, si
+
+
+def _daily(first: date, last: date) -> dict[date, int]:
+    from datetime import timedelta
+
+    out, d = {}, first
+    while d <= last:
+        out[d] = 1
+        d += timedelta(days=1)
+    return out
+
+
+OBSERVED_PLAN = [(date(2026, 12, 5), False, "2024-01-01")] + [
+    (date(2026, 12, d), True, "2024-01-01") for d in range(6, 20)
+]
+
+
+@pytest.mark.asyncio
+async def test_an_observed_start_is_marked_and_stays_marked(tmp_path):
+    await _checks(tmp_path, _streak_client("2024-01-01"), OBSERVED_PLAN)
+    assert load_streaks(tmp_path)["34"] == [
+        {
+            "start": "2026-12-06",
+            "seen_from": "2026-12-06",
+            "seen_to": "2026-12-19",
+            "start_observed": True,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_observed_start_claims_no_evidence_in_the_tail(tmp_path):
+    # subscribed since 2024, silent since Oct 31, one not-active check on Dec 5
+    await _checks(tmp_path, _streak_client("2024-01-01"), OBSERVED_PLAN)
+    p, _ = _period_of(
+        tmp_path, _daily(date(2026, 1, 1), date(2026, 10, 31)), date(2026, 12, 19)
+    )
+    assert p.off == frozenset() and p.tail_off == frozenset()
+    assert p.tail_off_by_rule == {"recorded": 0, "evidence": 0}
+
+
+@pytest.mark.asyncio
+async def test_an_observed_start_claims_no_evidence_in_the_period(tmp_path):
+    await _checks(tmp_path, _streak_client("2024-01-01"), OBSERVED_PLAN)
+    # a sparse writer (one day in six: no run of 7 but the gap), so her rhythm
+    # explains the gap and the inferred rule stays out
+    days = {
+        d: 1
+        for d in _daily(date(2026, 1, 1), date(2026, 10, 31))
+        if d.toordinal() % 6 == date(2026, 1, 1).toordinal() % 6
+    }
+    days.update({date(2026, 12, 6): 1, date(2026, 12, 12): 1})  # she writes again
+    p, _ = _period_of(tmp_path, days, date(2026, 12, 19))
+    assert p.off == frozenset()
+    assert p.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 0}
+    assert p.days_subscribed == (p.end - p.start).days + 1
+    # a daily writer's 35 silent days are still inferred from her rhythm alone
+    daily = _daily(date(2026, 1, 1), date(2026, 10, 31))
+    daily.update(_daily(date(2026, 12, 6), date(2026, 12, 18)))
+    q, _ = _period_of(tmp_path, daily, date(2026, 12, 19))
+    assert q.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 35}
+
+
+@pytest.mark.asyncio
+async def test_an_observed_start_still_bounds_the_recorded_rule(tmp_path):
+    s = "2024-01-01"
+    plan = [
+        (date(2026, 11, 1), True, s),
+        (date(2026, 11, 10), True, s),
+        (date(2026, 11, 20), False, s),
+        (date(2026, 12, 1), True, s),
+    ]
+    await _checks(tmp_path, _streak_client(s), plan)
+    days = _daily(date(2026, 1, 1), date(2026, 11, 5))
+    days.update(_daily(date(2026, 12, 1), date(2026, 12, 3)))
+    p, si = _period_of(tmp_path, days, date(2026, 12, 3))
+    gap = set(_daily(date(2026, 11, 11), date(2026, 11, 30)))
+    assert p.off == frozenset(gap)
+    assert p.off_by_rule == {"recorded": len(gap), "evidence": 0, "inferred": 0}
+    # the observed start is no service start, but it still shows a break
+    assert date(2026, 12, 1) not in si.known_starts
+    assert date(2026, 12, 1) in si.decision_starts
+
+
+@pytest.mark.asyncio
+async def test_a_real_api_start_after_a_lapse_is_unmarked_and_feeds_evidence(tmp_path):
+    plan = [
+        (date(2026, 11, 1), True, "2024-01-01"),
+        (date(2026, 11, 5), False, "2024-01-01"),
+        (date(2026, 11, 20), True, "2026-11-18"),
+    ]
+    await _checks(tmp_path, _streak_client("2024-01-01"), plan)
+    rows = load_streaks(tmp_path)["34"]
+    assert [r.get("start_observed", False) for r in rows] == [False, False]
+    days = _daily(date(2026, 1, 1), date(2026, 11, 1))
+    days[date(2026, 11, 20)] = 1
+    p, si = _period_of(tmp_path, days, date(2026, 11, 20))
+    assert date(2026, 11, 18) in si.known_starts
+    # Nov 2-4 recorded (seen_to Nov 1 < d < Nov 18), the rest before Nov 18 too
+    assert set(_daily(date(2026, 11, 2), date(2026, 11, 17))) <= p.off
+
+
+@pytest.mark.asyncio
+async def test_a_file_without_start_observed_reads_as_before(tmp_path):
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir(parents=True)
+    row = {"start": "2026-12-06", "seen_from": "2026-12-06", "seen_to": "2026-12-19"}
+    path.write_text(
+        json.dumps({"groups": {"34": {"streaks": [row]}}}), encoding="utf-8"
+    )
+    assert load_streaks(tmp_path)["34"] == [row]
+    p, si = _period_of(
+        tmp_path, _daily(date(2026, 1, 1), date(2026, 10, 31)), date(2026, 12, 19)
+    )
+    assert date(2026, 12, 6) in si.known_starts
+    assert p.tail_off_by_rule["evidence"] == 35  # Nov 1 .. Dec 5, as before
+
+
+@pytest.mark.asyncio
+async def test_an_observed_start_still_shows_the_break_for_a_past_year(tmp_path):
+    from datetime import datetime, timezone
+
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories.reach import Standing
+
+    s = "2024-01-01"
+    plan = [(date(2027, 1, 5), False, s), (date(2027, 1, 6), True, s)]
+    await _checks(tmp_path, _streak_client(s), plan)
+    summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
+    assert si.known_starts == (date(2024, 1, 1),)  # the archived earliest start
+    assert si.decision_starts == (date(2024, 1, 1), date(2027, 1, 6))
+    days = _daily(date(2026, 1, 1), date(2026, 12, 3))
+    standing = Standing(None, date(2026, 12, 3), known_active=True)
+    now = datetime(2027, 1, 20, 3, tzinfo=timezone.utc)
+    p = ri.member_period(2026, now, days, si, standing=standing)
+    assert p is not None and p.ended is True  # the break keeps the silence rule
