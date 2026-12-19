@@ -12,6 +12,7 @@ import type { RecapPeriod, YearMapData } from '../../api';
  * - `outside`: before the period, or after the end of a period that ended (drawn as a faint dot,
  *   so it never reads as a date that does not exist).
  * - `future`: after the end of a period still running: the day has not come yet.
+ *   (`period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.)
  * - `heat`: she wrote that day (`level` 1–4).
  * - `off`: the fan was not subscribed that day.
  * - `none`: subscribed, and no message from her.

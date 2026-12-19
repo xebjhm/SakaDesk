@@ -13,7 +13,10 @@ one year. Blocking: it runs in the recap's worker thread.
 - **Period**: ``recap_period.build_period`` on her messages per JST date
   (``message_days`` of ``own_items``), today's JST date, the person's
   ``subscription_start`` and the recorded streaks of her groups
-  (``streak_inputs``).
+  (``streak_inputs``). Its ``ended`` is then the shared decision
+  (``decided_period``: ``reach.period_ended`` over her standing with the
+  server and her last own message), never the bare silence rule, whenever
+  ``member_period`` is given a ``standing``.
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
@@ -108,6 +111,7 @@ from backend.services.memories import selection as sel
 from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_lexicon import QUIET_CAUSE
+from backend.services.memories.reach import Standing, period_ended
 from backend.services.memories.recap_period import (
     Period,
     Streak,
@@ -252,18 +256,59 @@ def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInput
     )
 
 
-def member_period(
-    year: int, now: datetime, days: dict[date, int], si: StreakInputs
+def decided_period(
+    period: Period | None, today: date, standing: Standing, member_id: str | None
 ) -> Period | None:
-    """Her period of ``year`` as of ``now`` (``None`` without a message)."""
-    return build_period(
+    """``period`` with ``ended`` replaced by ``reach.period_ended``.
+
+    One ``recap_period_ended_by_state`` debug line (member id, year, the
+    silence rule's and the decided value, the reason code) when the decision
+    differs from the silence rule.
+    """
+    if period is None:
+        return None
+    decided, reason = period_ended(period, today, standing)
+    if decided == period.ended:
+        return period
+    logger.debug(
+        "recap_period_ended_by_state",
+        member_id=member_id,
+        year=period.start.year,
+        silence_rule=period.ended,
+        decided=decided,
+        reason=reason,
+    )
+    return replace(period, ended=decided)
+
+
+def member_period(
+    year: int,
+    now: datetime,
+    days: dict[date, int],
+    si: StreakInputs,
+    *,
+    standing: Standing | None,
+    member_id: str | None = None,
+) -> Period | None:
+    """Her period of ``year`` as of ``now`` (``None`` without a message).
+
+    With a ``standing`` its ``ended`` is the shared decision
+    (:func:`decided_period`); every caller that reads ``ended`` passes one.
+    ``None`` keeps the silence rule, for callers that read only the period's
+    days (the quiet-day scan, the face jobs, the picker lists).
+    """
+    today = now.astimezone(JST).date()
+    period = build_period(
         year,
-        now.astimezone(JST).date(),
+        today,
         days,
         subscription_start=si.subscription_start,
         streaks=si.streaks,
         known_starts=si.known_starts,
     )
+    if standing is None:
+        return period
+    return decided_period(period, today, standing, member_id)
 
 
 def room_loader(service_data_dir: Path) -> TextLoader:
@@ -458,6 +503,7 @@ def face_jobs_for(
         now,
         message_days(own),
         streak_inputs(load_subscriptions(service_data_dir), summary),
+        standing=None,  # the period's days only
     )
     if period is None:
         return []

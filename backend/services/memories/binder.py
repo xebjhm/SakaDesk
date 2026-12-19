@@ -62,7 +62,7 @@ from backend.services.memories import people
 from backend.services.memories import subscription_state as subs_state
 from backend.services.memories.facts import Fact, get_person_facts, load_texts
 from backend.services.memories.lexicon import CHRISTMAS_RE, VALENTINE_RE
-from backend.services.memories.reach import Ended, ended_of, last_own_day
+from backend.services.memories import reach
 from backend.services.memories.selection import JST, normalize
 from backend.services.memories.view_cache import cached_view, view_hash
 
@@ -334,21 +334,9 @@ async def read_lapsed(sdir: Path) -> frozenset[str]:
     return await asyncio.to_thread(subs_state.lapsed_groups, sdir, view=VIEW)
 
 
-def person_ended(
-    summary: mi.MemberSummary,
-    tagged: Sequence[tuple[str, Fact]],
-    lapsed: frozenset[str],
-) -> Ended | None:
-    """``reach.ended_of`` for her: graduation, the server's state, her last own day.
-
-    ``None`` while the fan still receives her messages. The binder's
-    anniversary cards and the memoir header both read it.
-    """
-    return ended_of(
-        summary.graduated,
-        subs_state.still_subscribed(summary, lapsed),
-        last_own_day(f for _, f in tagged),
-    )
+# The shared rule lives in ``reach`` (a pinned recap rule module); the binder,
+# the memoir header and the personal poster all read it under this name.
+person_ended = reach.person_ended
 
 
 async def _gather(

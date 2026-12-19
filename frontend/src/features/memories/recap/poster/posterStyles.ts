@@ -98,7 +98,10 @@ export function filmOf(recap: RecapPayload): { month: number; photo: RecapPhoto 
     return slide && slide.key === 'cover' ? slide.data.film : [];
 }
 
-/** The months of the period: the year map's, else from the period (to December while it runs), else the year. */
+/**
+ * The months of the period: the year map's, else from the period (to December while it runs, i.e.
+ * while the backend's shared `period.ended` is false), else the year.
+ */
 export function monthRange(recap: RecapPayload): { from: number; to: number } {
     const map = yearMapOf(recap);
     if (map) return { from: map.month_from, to: map.month_to };

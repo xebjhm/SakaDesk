@@ -79,6 +79,12 @@ def reach(
     )
 
 
+def decided(r: rp.Reach, ended: bool) -> rp.Reach:
+    """``r`` with its period's ``ended`` as the shared decision gave it."""
+    assert r.period is not None
+    return dataclasses.replace(r, period=dataclasses.replace(r.period, ended=ended))
+
+
 def all_year(year=2026) -> rp.Reach:
     """Subscribed every day of the year, still receiving (a message every day)."""
     first = date(year, 1, 1)
@@ -230,7 +236,7 @@ def test_a_member_without_a_reach_has_no_anniversary():
     assert rp.unreached_anniversaries(inp) == {"anniv_no_period": 1}
 
 
-# --- the year that contains today: the server's state decides "ended" ----------------
+# --- the poster reads the decided "ended" (reach.period_ended) ------------------------
 
 
 def test_this_year_subscribed_now_keeps_an_anniversary_in_a_long_silence():
@@ -239,8 +245,8 @@ def test_this_year_subscribed_now_keeps_an_anniversary_in_a_long_silence():
     silent = reach(every("2026-01-01", "2026-03-31"), today=today)
     assert silent.period is not None and silent.period.ended
     inp = anniv_on("2026-07-24", silent)
-    assert rp.collect_events(inp) == []  # a past year's rule: dropped
-    running = anniv_on("2026-07-24", dataclasses.replace(silent, running=True))
+    assert rp.collect_events(inp) == []  # the silence rule alone: dropped
+    running = anniv_on("2026-07-24", decided(silent, False))
     assert [e.day for e in rp.collect_events(running)] == [date(2026, 7, 24)] * 2
     assert rp.unreached_anniversaries(running) == {}
 
@@ -254,20 +260,17 @@ def test_this_year_ended_per_the_server_drops_the_days_after_her_last_message():
         "anniv",
         "anniv",
     ]
-    ended = anniv_on("2026-07-27", dataclasses.replace(recent, running=False))
+    ended = anniv_on("2026-07-27", decided(recent, True))
     assert rp.collect_events(ended) == []
     assert rp.unreached_anniversaries(ended) == {"anniv_unsubscribed": 2}
 
 
-def test_the_running_state_is_set_for_the_year_of_today_only():
+def test_a_reach_without_a_message_has_no_period():
     s = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
     subs = rp.ri.Subscriptions({}, {})
     now = datetime(2026, 7, 30, 3, 0, tzinfo=timezone.utc)
-    assert rp._reach(subs, s, [], 2026, now, True).running is True
-    assert rp._reach(subs, s, [], 2026, now, False).running is False
-    assert rp._reach(subs, s, [], 2025, now, True).running is None  # past: period
-    graduated = dataclasses.replace(s, graduated=True)
-    assert rp._reach(subs, graduated, [], 2026, now, True).running is False
+    r = rp._reach(subs, s, [], 2026, now, frozenset())
+    assert r.period is None and r.last_own is None
 
 
 def test_every_poster_anniversary_is_an_earned_card_of_the_binder():
@@ -293,9 +296,7 @@ def test_every_poster_anniversary_is_an_earned_card_of_the_binder():
     assert earned[date(2026, 5, 15)] == "anniv.d500"
     days = sorted({f.jst_date for f in facts if f.jst_date.year == 2026})
     r = reach(days, today=today, start=start, streaks=streaks)
-    inp = inputs(
-        cards={"58": cards}, reaches={"58": dataclasses.replace(r, running=True)}
-    )
+    inp = inputs(cards={"58": cards}, reaches={"58": decided(r, False)})
     poster = [e for e in rp.collect_events(inp) if e.kind == "anniv"]
     assert all(earned.get(e.day) is not None for e in poster)  # a subset
     # the recorded not-subscribed May leaves d500 off the poster only

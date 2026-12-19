@@ -101,10 +101,13 @@ def build_period(
     streak starts known without sighting ranges (e.g. the archived
     ``earliest_start``) and prove nothing; the starts of ``streaks`` are used
     the same way, and each streak also proves ``[start, seen_to]`` subscribed.
-    ``ended`` is judged on ``min(today, Dec 31)``: more than
-    ``ENDED_AFTER_DAYS`` days between ``end`` and that day, so a past year does
-    not end later just because it is viewed later. Returns ``None`` when no
-    counted date has a message.
+    ``ended`` here is only the *silence rule*, judged on ``min(today, Dec
+    31)``: more than ``ENDED_AFTER_DAYS`` days between ``end`` and that day,
+    so a past year does not end later just because it is viewed later. It is
+    not the final word: ``recap_inputs.member_period`` (given her standing)
+    replaces it with ``reach.period_ended``, which the server's subscription
+    state and graduation decide (``recap_inputs.decided_period``). Returns
+    ``None`` when no counted date has a message.
     """
     jan_1 = date(year, 1, 1)
     limit = min(today, date(year, 12, 31))

@@ -11,25 +11,46 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   per-day check: a break in between is not subtracted. The binder's
   anniversary cards (:mod:`cards`) and the memoir header's "together" days
   (:mod:`memoir`) count up to it.
+- :func:`period_ended` -- whether her recap period of a year has *ended*:
+  the one decision the recap's payload (``period.ended``), its months
+  range, its year grid, the poster styles and the personal poster's
+  :func:`unreached` all read. ``recap_period.build_period`` gives the
+  silence rule (more than 21 days without her message);
+  ``recap_inputs.decided_period`` replaces it with this decision. For the
+  year that contains today it is "not running" (running: subscribed now per
+  the server and not graduated). For a past year a running subscription
+  keeps the period open while she has no own message after its end;
+  otherwise the silence rule stands.
 - :class:`Reach` / :func:`unreached` -- the personal year poster's stricter
   per-day check (:mod:`recap_personal`), on top of the earned cards: the day
-  must lie in her recap period of that year and not on one of its
-  not-subscribed days. For the year that contains today the server's state
-  decides whether the period has ended (``Reach.running``).
+  must lie in her recap period of that year (the decided one) and not on
+  one of its not-subscribed days.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_period import Period
+from backend.services.memories.subscription_state import still_subscribed
+
+if TYPE_CHECKING:
+    from backend.services.memories.index import MemberSummary
 
 NO_PERIOD = "anniv_no_period"
 AFTER_GRADUATION = "anniv_after_graduation"
 UNSUBSCRIBED = "anniv_unsubscribed"
+
+# why ``period_ended`` decided as it did (the ``recap_period_ended_by_state`` reason)
+RUNNING = "running"
+SERVER_ENDED = "server_ended"
+GRADUATED = "graduated"
+QUIET_STILL_RUNNING = "quiet_still_running"
+SILENCE = "silence"
 
 
 @dataclass(frozen=True)
@@ -59,6 +80,40 @@ def ended_of(graduated: bool, subscribed: bool, last_own: date | None) -> Ended 
     return None
 
 
+def person_ended(
+    summary: MemberSummary,
+    tagged: Sequence[tuple[str, Fact]],
+    lapsed: frozenset[str],
+) -> Ended | None:
+    """:func:`ended_of` for her: graduation, the server's state, her last own day.
+
+    ``lapsed`` holds the groups the server reports as no longer subscribed
+    (``subscription_state.lapsed_groups``). ``None`` while the fan still
+    receives her messages. The binder's anniversary cards, the memoir
+    header and the personal poster read it (as ``binder.person_ended``).
+    """
+    return ended_of(
+        summary.graduated,
+        still_subscribed(summary, lapsed),
+        last_own_day(f for _, f in tagged),
+    )
+
+
+def person_standing(
+    summary: MemberSummary,
+    tagged: Sequence[tuple[str, Fact]],
+    lapsed: frozenset[str],
+) -> Standing:
+    """Her :class:`Standing`: :func:`person_ended` and her last own day.
+
+    The recap's period of a year decides its ``ended`` from it
+    (``recap_inputs.decided_period``).
+    """
+    return Standing(
+        person_ended(summary, tagged, lapsed), last_own_day(f for _, f in tagged)
+    )
+
+
 def reached_until(ended: Ended | None, today: date) -> date | None:
     """The last day the fan was still receiving her messages, at most ``today``.
 
@@ -72,6 +127,43 @@ def reached_until(ended: Ended | None, today: date) -> date | None:
 
 
 @dataclass(frozen=True)
+class Standing:
+    """Where the fan stands with her now: the inputs of :func:`period_ended`.
+
+    ``ended`` is :func:`person_ended` for her (``None`` while subscribed
+    now and not graduated); ``last_own`` the JST date of her
+    last own message in the whole archive (:func:`last_own_day`).
+    """
+
+    ended: Ended | None
+    last_own: date | None
+
+
+def period_ended(period: Period, today: date, standing: Standing) -> tuple[bool, str]:
+    """The shared "ended" of her period of a year, and why.
+
+    ``period.ended`` is the silence rule. For the year that contains
+    ``today`` (JST) the period has ended exactly when the fan no longer
+    receives her messages: ``running``, else ``graduated`` or
+    ``server_ended``. For a past year a running subscription keeps it open
+    while her last own message is on or before ``period.end``
+    (``quiet_still_running``); otherwise the silence rule stands
+    (``silence``).
+    """
+    running = standing.ended is None
+    if period.start.year == today.year:
+        if standing.ended is None:
+            return False, RUNNING
+        if standing.ended.reason == AFTER_GRADUATION:
+            return True, GRADUATED
+        return True, SERVER_ENDED
+    last = standing.last_own
+    if running and (last is None or last <= period.end):
+        return False, QUIET_STILL_RUNNING
+    return period.ended, SILENCE
+
+
+@dataclass(frozen=True)
 class Reach:
     """When the fan was receiving one member's messages in one year (the poster).
 
@@ -79,18 +171,16 @@ class Reach:
     (:func:`recap_inputs.member_period`; ``None`` without a message): its
     ``off`` days are the days the fan was not subscribed. While the period
     has not ended it runs on to ``open_to``, the year's last day so far
-    (``min(today, Dec 31)``). ``running`` is the server's state for the year
-    that contains today (subscribed now and not graduated); it decides
-    whether that year's period has ended, whatever her silence. ``None`` for
-    a past year, where ``period.ended`` decides. ``last_own`` is the JST date
-    of her last own message in the archive; it bounds a ``graduated`` member.
+    (``min(today, Dec 31)``); ``period.ended`` is the shared decision
+    (:func:`period_ended`, applied by ``recap_inputs.decided_period``).
+    ``last_own`` is the JST date of her last own message in the archive; it
+    bounds a ``graduated`` member.
     """
 
     period: Period | None
     open_to: date
     graduated: bool
     last_own: date | None
-    running: bool | None = None
 
 
 def unreached(reach: Reach | None, day: date) -> str | None:
@@ -107,8 +197,7 @@ def unreached(reach: Reach | None, day: date) -> str | None:
     if reach.graduated and (reach.last_own is None or day > reach.last_own):
         return AFTER_GRADUATION
     period = reach.period
-    ended = period.ended if reach.running is None else not reach.running
-    end = period.end if ended else reach.open_to
+    end = period.end if period.ended else reach.open_to
     if not period.start <= day <= end or day in period.off:
         return UNSUBSCRIBED
     return None
@@ -116,12 +205,21 @@ def unreached(reach: Reach | None, day: date) -> str | None:
 
 __all__ = [
     "AFTER_GRADUATION",
+    "GRADUATED",
     "NO_PERIOD",
+    "QUIET_STILL_RUNNING",
+    "RUNNING",
+    "SERVER_ENDED",
+    "SILENCE",
     "UNSUBSCRIBED",
     "Ended",
     "Reach",
+    "Standing",
     "ended_of",
     "last_own_day",
+    "period_ended",
+    "person_ended",
+    "person_standing",
     "reached_until",
     "unreached",
 ]
