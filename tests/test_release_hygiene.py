@@ -882,8 +882,17 @@ def test_the_module_table_gate_stops_on_a_module_the_app_must_not_ship(
         ("('/build/PYZ-00.pyz', [('x', ", "is missing or unreadable"),
         ("__import__('os').getcwd()", "is missing or unreadable"),
         ("('/build/PYZ-00.pyz', [])", "lists no module"),
+        (
+            "('/build/PYZ-00.pyz', [('ok', '/s/ok.py', 'PYMODULE'),"
+            " (None, '/s/x.py', 'PYMODULE')])",
+            "has 1 entry whose module name is not a string",
+        ),
+        (
+            "('/build/PYZ-00.pyz', [(7, None, 'PYMODULE'), (b'x', '/s/x.py', None)])",
+            "has 2 entries whose module name is not a string",
+        ),
     ],
-    ids=["missing", "truncated", "not-a-literal", "empty"],
+    ids=["missing", "truncated", "not-a-literal", "empty", "bad-name", "bad-names"],
 )
 def test_the_module_table_gate_stops_when_the_table_cannot_be_checked(
     tmp_path, capsys, text, why
@@ -896,6 +905,18 @@ def test_the_module_table_gate_stops_when_the_table_cannot_be_checked(
     assert exc.value.code == 1
     out = capsys.readouterr().out
     assert out.startswith(f"ERROR: the module table PYZ-00.toc {why}")
+
+
+def test_the_module_table_gate_names_an_entry_whose_source_is_not_a_string(
+    tmp_path, capsys
+):
+    # PyInstaller writes strings, but an entry with a None source still names a module.
+    table = tmp_path / "PYZ-00.toc"
+    entries = [("backend.main", "/s/main.py", "PYMODULE"), ("pytest", None, None)]
+    table.write_text(repr(("/build/PYZ-00.pyz", entries)), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        _build_windows().verify_pyz_is_lean(table)
+    assert "must not ship: pytest;" in capsys.readouterr().out
 
 
 def test_the_lean_gate_checks_the_module_table_too(tmp_path):
