@@ -282,28 +282,41 @@ export async function embedFontFaces(
 const ELLIPSIS = 0x2026;
 
 /**
- * Whether the browser may cut `el`'s text with an ellipsis: `el` or an ancestor up to `root`
- * (inclusive) has computed `text-overflow: ellipsis` or a line clamp other than `none`.
+ * The element that may cut `el`'s text with an ellipsis, or `null`: the nearest of `el` and its
+ * ancestors up to `root` (inclusive) with computed `text-overflow: ellipsis` or a line clamp
+ * other than `none`.
  */
-function cutWithEllipsis(el: Element, root: HTMLElement): boolean {
+function ellipsisOwner(el: Element, root: HTMLElement): Element | null {
     for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
         const style = getComputedStyle(at);
-        if (style.textOverflow === 'ellipsis') return true;
+        if (style.textOverflow === 'ellipsis') return at;
         const clamp = style.getPropertyValue('-webkit-line-clamp') || style.getPropertyValue('line-clamp');
-        if (clamp && clamp !== 'none') return true;
+        if (clamp && clamp !== 'none') return at;
     }
-    return false;
+    return null;
+}
+
+/** A run of `el`'s computed family stack, weight and style for `codePoints`. */
+function runOf(style: CSSStyleDeclaration, codePoints: Set<number>): TextRun {
+    return {
+        families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
+        codePoints,
+        weight: weightValue(style.fontWeight || 'normal'),
+        style: style.fontStyle || 'normal',
+    };
 }
 
 /**
  * The node's text, one run per text node: its parent element's computed family stack, weight
  * and style, and its code points (with the upper- and lower-case forms when the element
- * transforms its text, since the drawn form is the one that needs a face; and with U+2026 when
- * the line can be cut with an ellipsis, {@link cutWithEllipsis}, which the browser draws in the
- * run's own stack).
+ * transforms its text, since the drawn form is the one that needs a face). Each element that can
+ * cut a line of that text with an ellipsis ({@link ellipsisOwner}) adds one run of U+2026 in its
+ * own stack, weight and style, once: CSS draws the ellipsis with the font of the block that cuts,
+ * not with that of the text inside it.
  */
 function textRuns(node: HTMLElement): TextRun[] {
     const runs: TextRun[] = [];
+    const owners = new Set<Element>();
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
         const value = text.nodeValue ?? '';
@@ -314,14 +327,11 @@ function textRuns(node: HTMLElement): TextRun[] {
         const shown = transform && transform !== 'none' ? `${value}${value.toUpperCase()}${value.toLowerCase()}` : value;
         const codePoints = new Set<number>();
         for (const ch of shown) codePoints.add(ch.codePointAt(0) as number);
-        if (cutWithEllipsis(el, node)) codePoints.add(ELLIPSIS);
-        runs.push({
-            families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
-            codePoints,
-            weight: weightValue(style.fontWeight || 'normal'),
-            style: style.fontStyle || 'normal',
-        });
+        runs.push(runOf(style, codePoints));
+        const owner = ellipsisOwner(el, node);
+        if (owner) owners.add(owner);
     }
+    for (const owner of owners) runs.push(runOf(getComputedStyle(owner), new Set([ELLIPSIS])));
     return runs;
 }
 
