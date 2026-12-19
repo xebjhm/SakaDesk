@@ -16,6 +16,11 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
 - ``period`` is :func:`recap_period.build_period` on her own (non-welcome)
   messages per JST date, with the streaks and stored starts of her groups
   from ``subscriptions.json``; ``None`` when she has no message in the window.
+  Its ``ended`` is the shared decision (``reach.period_ended`` through
+  ``recap_inputs.member_period``): graduation and the server's subscription
+  state (``sync_metadata.json``, read once per request) correct the
+  silence rule, so the payload's ``period.ended``, the months range, the
+  year grid and the poster styles all read one value.
 - ``full`` and ``standard`` with a period get slides: the archive half
   (:mod:`recap_inputs`: items, texts, the text pass, the photo pool with file
   sizes) feeds :func:`recap_slides.build_slides`, with the service's
@@ -172,12 +177,15 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from backend.services.memories import reach
 from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import subscription_state
+from backend.services.memories.reach import Standing
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
     quiet_threshold,
@@ -380,6 +388,7 @@ def _data_hash(
     now: datetime,
     faces_token: str,
     choice_token: str,
+    standing_token: str,
 ) -> str:
     parts = [
         str(PAYLOAD_VERSION),
@@ -395,7 +404,18 @@ def _data_hash(
         parts += [rel, rooms[rel].data_hash]
     parts.append(faces_token)
     parts.append(choice_token)
+    parts.append(standing_token)
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _standing_token(summary: mi.MemberSummary, lapsed: frozenset[str]) -> str:
+    """What the period's decided ``ended`` reads besides her facts.
+
+    Graduated and subscribed now (``subscription_state.still_subscribed``);
+    her last own message is covered by the rooms' index hashes.
+    """
+    subscribed = subscription_state.still_subscribed(summary, lapsed)
+    return f"graduated={summary.graduated}:subscribed={subscribed}"
 
 
 def _cache_get(service: str, person: str, year: int, data_hash: str) -> dict | None:
@@ -517,6 +537,7 @@ def _build_sync(
     faces_settled: bool,
     choice: RecapChoice | None,
     letter_days: tuple[date, ...],
+    standing: Standing,
 ) -> tuple[dict, bool]:
     """Blocking: the v8 payload of one member-year and whether a face step failed.
 
@@ -525,14 +546,24 @@ def _build_sync(
     ``faces_settled`` whether the worker finished with every job the request
     queued (see the module docstring); ``choice`` the fan's poster choice row
     (``None`` without one); ``letter_days`` the JST dates of the fan's letters
-    (:func:`_letter_days`).
+    (:func:`_letter_days`); ``standing`` her :class:`reach.Standing`
+    (``reach.person_standing``), from which the period's ``ended`` is
+    decided (``recap_inputs.decided_period``).
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
     own = ri.own_items(window)
     days = ri.message_days(own)
     subs = ri.load_subscriptions(service_data_dir)
-    period = ri.member_period(year, now, days, ri.streak_inputs(subs, summary))
+    member_id = summary.member_ids[0] if summary.member_ids else None
+    period = ri.member_period(
+        year,
+        now,
+        days,
+        ri.streak_inputs(subs, summary),
+        standing=standing,
+        member_id=member_id,
+    )
     slides: list[dict[str, Any]] = []
     poster: dict[str, Any] | None = None
     stats: ri.InputStats | None = None
@@ -553,7 +584,6 @@ def _build_sync(
         inp = replace(inp, letter_days=letter_days)
         slides, poster = build_slides(inp)
     off = period.off_by_rule if period is not None else {}
-    member_id = summary.member_ids[0] if summary.member_ids else None
     faces = stats.faces if stats else ("ready" if faces_model else "unavailable")
     if stats:
         logger.info(
@@ -628,7 +658,9 @@ def _member_quiet_days(
         return False, None
     own = ri.own_items(window)
     days = ri.message_days(own)
-    period = ri.member_period(year, now, days, ri.streak_inputs(subs, summary))
+    period = ri.member_period(
+        year, now, days, ri.streak_inputs(subs, summary), standing=None
+    )
     # a recap tier always has a message, hence a period; guard all the same
     return True, None if period is None else ri.quiet_candidates(period, days, own)
 
@@ -808,6 +840,10 @@ async def build_member_recap(
     choice, choice_ok = await _read_choice(service, person, year, member_id)
     ctoken = recap_choice.token(choice)
     cacheable = cacheable and choice_ok
+    lapsed = await asyncio.to_thread(
+        subscription_state.lapsed_groups, service_data_dir, view="recap"
+    )
+    stoken = _standing_token(summary, lapsed)
     faces_failed = False
     try:
         fw = _face_worker()
@@ -823,7 +859,7 @@ async def build_member_recap(
         faces_failed, fw = True, None  # no faces for this build
     if cacheable:
         data_hash = await asyncio.to_thread(
-            _data_hash, service_data_dir, rooms, phase, now, token, ctoken
+            _data_hash, service_data_dir, rooms, phase, now, token, ctoken, stoken
         )
         hit = await asyncio.to_thread(_cache_get, service, person, year, data_hash)
         if hit is not None:
@@ -837,6 +873,7 @@ async def build_member_recap(
     )
     tagged = await mf.get_person_facts(service_data_dir, summary)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
+    standing = await asyncio.to_thread(reach.person_standing, summary, tagged, lapsed)
     recap_tier = tier_for(len(window)) in RECAP_TIERS
     pool = 0
     todo: list[FaceJob] = []
@@ -907,6 +944,7 @@ async def build_member_recap(
         settled,
         choice,
         letters,
+        standing,
     )
     faces_failed = faces_failed or build_failed
     reason = "faces_partial" if payload["faces"] == "partial" else None
@@ -920,7 +958,7 @@ async def build_member_recap(
         )
     elif cacheable:
         data_hash = await asyncio.to_thread(
-            _data_hash, service_data_dir, rooms, phase, now, token, ctoken
+            _data_hash, service_data_dir, rooms, phase, now, token, ctoken, stoken
         )
         await asyncio.to_thread(_cache_put, service, person, year, data_hash, payload)
     logger.info(
@@ -1163,7 +1201,11 @@ def _picker_sync(
     own = ri.own_items(ri.window_items(tagged, year, now))
     subs = ri.load_subscriptions(service_data_dir)
     period = ri.member_period(
-        year, now, ri.message_days(own), ri.streak_inputs(subs, summary)
+        year,
+        now,
+        ri.message_days(own),
+        ri.streak_inputs(subs, summary),
+        standing=None,  # the lists read the period's days, never its "ended"
     )
     if period is None:
         member_id = summary.member_ids[0] if summary.member_ids else None
@@ -1241,6 +1283,7 @@ async def build_picker_lists(
             now,
             token,
             recap_choice.token(None),
+            "-",  # the lists do not read the period's "ended"
         )
         hit = _PICKER_CACHE.get(key)
         if hit is not None and hit[0] == data_hash:

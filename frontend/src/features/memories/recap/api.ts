@@ -32,7 +32,10 @@ export interface RecapMemberBlock {
     graduated: boolean;
 }
 
-/** The fan's subscribed span inside the year. `ended`: the subscription ended before Dec 31. */
+/**
+ * The fan's subscribed span inside the year. `ended`: the backend's shared decision
+ * (`reach.period_ended`; see `coverTailCopy`) that the span stopped at `end`.
+ */
 export interface RecapPeriod {
     start: string;
     end: string;

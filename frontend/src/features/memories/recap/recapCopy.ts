@@ -102,8 +102,12 @@ export function coverPeriodCopy(period: RecapPeriod, t: TFunction): CopyLine & {
 }
 
 /**
- * The cover's closing line: "until" when the subscription ended in the year; "keeps growing"
- * while the recap is still partial; nothing on a final recap whose period ran to its end.
+ * The cover's closing line: "until" when `period.ended`; "keeps growing" while the recap is still
+ * partial; nothing on a final recap whose period ran to its end. `period.ended` is the backend's
+ * shared decision (`reach.period_ended`): in the year that contains today it means the fan no longer
+ * receives her messages (the server reports the subscription ended, or she graduated), whatever
+ * her silence; for a past year, more than 21 days of silence before Dec 31, unless the subscription
+ * still runs and she has not written since.
  */
 export function coverTailCopy(period: RecapPeriod, phase: RecapPhase, year: number, t: TFunction): CopyLine | null {
     if (period.ended) return { key: 'recap.cover.tailEnded', params: { end: monthDay(period.end, t) } };

@@ -978,7 +978,7 @@ def test_streak_inputs_and_period(svc):
     assert si.subscription_start is None
     assert si.known_starts == (date(2025, 2, 1), date(2026, 7, 20))
     assert [s.start for s in si.streaks] == [date(2026, 7, 20)]
-    assert recap_inputs.member_period(2026, PARTIAL, {}, si) is None
+    assert recap_inputs.member_period(2026, PARTIAL, {}, si, standing=None) is None
 
 
 def test_window_and_own_items():

@@ -48,7 +48,10 @@ Binding principles (in addition to §1 of the Memories spec):
 **Period.** All dates are JST.
 
 - `start = max(Jan 1, subscription_start)`; if her first non-promo message in the year is earlier, or more than 21 days later, `start` = the date of that first message. (A lapse at the start of the year is not her silence.)
-- `end` = the date of her last message in the window. `ended` = min(today, Dec 31 of the year) − `end` > 21 days (a graduated member, or a subscription that was not renewed). The cover says "until M/D" when ended; when not ended it says "this recap keeps growing until Dec 31" only in the `partial` phase, and neither in the `final` phase.
+- `end` = the date of her last message in the window. `ended` is one shared decision (`reach.period_ended`, applied where the recap's inputs are built for a member and year, so the payload, the months range, the year grid, the poster styles and the personal poster all read it). `build_period` gives the *silence rule*: min(today, Dec 31 of the year) − `end` > 21 days. The decision corrects it with the fan's standing now — *running* = subscribed now per the server (`sync_metadata.json`; a group without an entry, or an unreadable file, counts as subscribed) and not graduated:
+  - the year that contains today (JST): `ended` = not running (a quiet but subscribed fan's year has not ended; a cancel or a graduation ends it even five days after her last message);
+  - a past year: not ended when she has no own message after `end` and the subscription is running now (a quiet December of a subscription that still runs); otherwise the silence rule.
+  One `recap_period_ended_by_state` debug line (member id, year, `silence_rule`, `decided`, reason `running` / `server_ended` / `graduated` / `quiet_still_running`) when the decision differs from the silence rule. The cover says "until M/D" when ended; when not ended it says "this recap keeps growing until Dec 31" only in the `partial` phase, and neither in the `final` phase.
 
 **Unsubscribed days.** A day without a message is either her silence or a day the fan was not subscribed, and only the first is hers. The app tells them apart in three ways, in this order.
 
