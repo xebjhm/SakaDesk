@@ -3,7 +3,7 @@ import { Pause, Play, X } from 'lucide-react';
 import { Trans, useTranslation } from '../../../i18n';
 import { Atmosphere, IconButton } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
-import { logRecapPlay, type RecapHoldReason } from '../memoriesLog';
+import { logRecapPlay, type RecapHoldReason, type RecapStepReason } from '../memoriesLog';
 import { useReducedMotion } from '../shared/useReducedMotion';
 import type { RecapPayload } from './api';
 import { keyIsOurs } from './recapKeys';
@@ -11,8 +11,8 @@ import { RecapStage } from './RecapStage';
 import { SLIDE_REGISTRY, entryOf, showDurationMs, slideDarkSpan, slideDurationMs, slideIsDark, type PlayerSlide, type SlideRegistry } from './slideRegistry';
 import { BAR_INSET, STAGE_W } from './slides/kit/stage';
 
-/** `start`: a gate's own ▶. `error`: a slide threw and was skipped. */
-type StepReason = 'auto' | 'key' | 'click' | 'media' | 'start' | 'error';
+/** Why the player stepped (`RECAP_STEP_REASONS`): `start` a gate's own ▶, `error` a slide threw and was skipped. */
+type StepReason = RecapStepReason;
 
 interface SegmentProps {
     state: 'done' | 'todo' | 'current';

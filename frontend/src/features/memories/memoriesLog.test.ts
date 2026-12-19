@@ -7,7 +7,7 @@ import { clientLog } from '../../utils/clientLog';
 import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_LOAD_SURFACES, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
     RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_LOAD_SURFACES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
-    RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
+    RECAP_STEP_REASONS, RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
     RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_OUTCOMES,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
@@ -53,9 +53,10 @@ function emitted(): Record<string, string[]> {
         'recap_load.surface': [...RECAP_LOAD_SURFACES],
         'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
-        // The reasons kept as `as const` lists (the hold, the cover clip, the sentence's side); other recap_play reasons are free codes.
-        // So this key is not the whole set: the player and the slides also emit not_built, gate, declined, left and the step and fallback reasons.
-        'recap_play.reason': [...RECAP_HOLD_REASONS, ...RECAP_COVER_VIDEO_REASONS, ...RECAP_LAYOUT_REASONS],
+        // The reasons kept as `as const` lists (the hold, the step, the cover clip, the sentence's side; `media` is both a
+        // hold and a step reason, listed once); other recap_play reasons are free codes. So this key is not the whole set:
+        // the player and the slides also emit not_built, gate, declined, left and the fallback reasons.
+        'recap_play.reason': [...new Set([...RECAP_HOLD_REASONS, ...RECAP_STEP_REASONS, ...RECAP_COVER_VIDEO_REASONS, ...RECAP_LAYOUT_REASONS])],
         // Why the side rule did not decide (`layout`); the other recap_play fallbacks are free codes.
         'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
@@ -85,6 +86,11 @@ describe('memoriesLog codes', () => {
         // In the fixture (`recap_play.reason`), and each must pass the code pattern.
         expect([...RECAP_HOLD_REASONS]).toEqual(['media', 'scroll']);
         for (const reason of RECAP_HOLD_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names why the player stepped by a code (phase step)', () => {
+        expect([...RECAP_STEP_REASONS]).toEqual(['auto', 'key', 'click', 'media', 'start', 'error']);
+        for (const reason of RECAP_STEP_REASONS) expect(CODE.test(reason)).toBe(true);
     });
 
     it('names the cover clip\'s reason by a code (phase cover_video)', () => {
