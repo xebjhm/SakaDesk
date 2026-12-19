@@ -32,9 +32,10 @@ while she is subscribed and the member has not graduated, else the
 member's last own message). A slot is earned when its date is not after
 that day; a break in between is not subtracted and a quiet stretch never
 locks a card. Its face is the best of that day, else the nearest
-(``nearest``). An unearned slot's progress counts the days up to that day
-(``None`` when it is unknown: an ended subscription without an own
-message); a slot whose date has passed but lies after it keeps
+(``nearest``). An unearned slot's progress counts the days up to today
+while she is still reaching the fan, and is ``None`` once ``CardInputs.ended``
+is set (graduated or subscription ended: the slot can no longer be earned,
+so there is no countdown); a slot whose date has passed but lies after it keeps
 ``Card.unreached`` = ``(Ended.reason, date)`` (``anniv_after_graduation`` or
 ``anniv_unsubscribed``; not in the payload). The open-ended yearly slots (``anniv.y6`` on,
 shown once year 5 is reached) run to the next year after that day. The
@@ -101,7 +102,7 @@ SHELVES = (
 
 # Bump on any rule or payload change: the binder's cache hash includes it, so
 # a shipped rule change never keeps serving binders built by the old rules.
-CARDS_VERSION = 9
+CARDS_VERSION = 10
 
 FALLBACK_NEAREST = "nearest"
 FALLBACK_FIRST_AFTER = "first_after"
@@ -408,7 +409,10 @@ def _anniversary_cards(
                     key,
                     "anniversary",
                     False,
-                    progress=_progress(min(day_no, target), target),
+                    # an ended person never reaches it: no countdown
+                    progress=None
+                    if inp.ended is not None
+                    else _progress(min(day_no, target), target),
                     unreached=why,
                 )
             )

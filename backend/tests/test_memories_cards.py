@@ -260,10 +260,11 @@ def test_an_ended_subscription_stops_at_her_last_message():
     y1 = k["anniv.y1"]
     assert not y1.earned and y1.date is None and y1.message is None
     assert y1.unreached == ("anniv_unsubscribed", date(2026, 11, 1))
-    stopped = (last - start).days + 1
-    assert y1.progress == (stopped, 366)
-    assert k["anniv.d500"].progress == (stopped, 500)
+    # she can no longer be reached: no countdown on any unearned slot
+    assert y1.progress is None
+    assert k["anniv.d500"].progress is None
     assert k["anniv.d500"].unreached is None  # not passed yet: no reason
+    assert all(card.progress is None for card in k.values() if not card.earned)
     # her messages reach past y1: ended, but y1 was reached
     late = ended(rc.UNSUBSCRIBED, date(2026, 11, 5))
     k = anniv_of(c.evaluate(inputs(fs, subscription_start=start, ended=late)))
@@ -280,7 +281,8 @@ def test_a_graduated_member_stops_at_her_last_message():
     assert k["anniv.d100"].earned
     assert not k["anniv.y1"].earned
     assert k["anniv.y1"].unreached == ("anniv_after_graduation", date(2026, 10, 25))
-    assert k["anniv.y1"].progress == ((last - start).days + 1, 366)
+    assert k["anniv.y1"].progress is None
+    assert all(card.progress is None for card in k.values() if not card.earned)
 
 
 def test_without_her_messages_an_ended_subscription_earns_and_counts_nothing():

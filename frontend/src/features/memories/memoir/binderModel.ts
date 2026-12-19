@@ -38,9 +38,11 @@ export function voiceChip(seconds: number | null): CopyRef | null {
 /**
  * Days left until a locked anniversary card is earned (spec 3.2 "days to go"): the card's own
  * day progress (`backend/services/memories/cards.py` `_anniversary_cards`: `current` = today's
- * day number, `target` = the anniversary's, both in days for `anniv.dN` and `anniv.yN`). Null
- * for any other card, an earned one, or one already at its target. Only the anniversaries have a
- * date known in advance.
+ * day number while she is still reaching the fan, `target` = the anniversary's, both in days for
+ * `anniv.dN` and `anniv.yN`; `progress` is null once she has graduated or the subscription has
+ * ended, as the card can no longer be earned). Null for any other card, an earned one, one
+ * without progress, or one already at its target. Only the anniversaries have a date known in
+ * advance.
  */
 export function daysToGo(card: BinderCard): number | null {
     if (card.earned || !card.progress || !card.key.startsWith('anniv.')) return null;

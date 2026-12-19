@@ -87,7 +87,9 @@ interface CardTileProps {
  *   the serif title; a change card adds her new icon. Clicking opens the card.
  * - Unearned: a locked `PaperTile` (dashed `border-memories-silhouette`, transparent) with the
  *   condition, for an anniversary the quiet days-to-go line ({@link daysToGo}; never 0) and,
- *   when the payload has `progress` (never at 0), a thin neutral bar without digits.
+ *   when the payload has `progress` (never at 0), a thin neutral bar without digits. An
+ *   anniversary of a person who has graduated or whose subscription has ended has no
+ *   `progress`: neither line nor bar.
  * - Foil (earned only): a still `bg-memories-foil` sheen under the face and one
  *   `animate-shimmer` sweep over it, removed under reduced motion (only the still sheen stays);
  *   the graduation card's memorial foil never sweeps.

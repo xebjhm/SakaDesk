@@ -664,8 +664,10 @@ async def test_an_ended_subscription_stops_at_her_last_message(svc):
     assert cards["anniv.y1"].earned  # 2025-07-24, before 2025-12-03
     y2 = cards["anniv.y2"]
     assert not y2.earned and y2.unreached == ("anniv_unsubscribed", date(2026, 7, 24))
-    days = (date(2025, 12, 3) - date(2024, 7, 24)).days + 1
-    assert y2.progress == (days, (date(2026, 7, 24) - date(2024, 7, 24)).days + 1)
+    # it can no longer be earned: no countdown on any unearned slot
+    assert y2.progress is None
+    anniv = [v for k, v in cards.items() if k.startswith("anniv.")]
+    assert all(card.progress is None for card in anniv if not card.earned)
     skips = [
         e
         for e in logs
@@ -692,7 +694,7 @@ async def test_binder_hash_follows_the_subscription_state(svc):
     assert await binder.binder_hash(svc, s, now=NOW) == running
     server_groups(svc, {"40": {"is_active": False}, "94": {"is_active": False}})
     assert await binder.binder_hash(svc, s, now=NOW) != running
-    assert c.CARDS_VERSION == 9  # binders cached by the calendar-only rule expire
+    assert c.CARDS_VERSION == 10  # binders that counted down an ended slot expire
 
 
 def test_score_prefers_importance_then_photo_score():
