@@ -6,8 +6,8 @@ pysaka directory structure:
   output_dir/
     {service_name}/                    <- e.g., "日向坂46"
       messages/
-        {group_id} {group_name}/       <- e.g., "34 金村 美玖"
-          {member_id} {member_name}/   <- e.g., "58 金村 美玖"
+        {group_id} {group_name}/       <- e.g., "34 空野 ひかり"
+          {member_id} {member_name}/   <- e.g., "58 空野 ひかり"
             messages.json
             picture/
             video/
@@ -278,7 +278,7 @@ def _list_group_refs(
             continue
         matched_service = True
 
-        # Iterate over group directories (e.g., "34 金村 美玖")
+        # Iterate over group directories (e.g., "34 空野 ひかり")
         for group_dir in messages_dir.iterdir():
             if not group_dir.is_dir():
                 continue
@@ -549,7 +549,7 @@ async def get_messages_by_path(
     Get messages using the relative path from output dir.
     Path should point to the member directory containing messages.json.
 
-    Example path: "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+    Example path: "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
     Parameters:
     - limit: Maximum number of messages to return (returns latest messages)

@@ -182,7 +182,7 @@ def resolve_service_path(service: str) -> Path:
 def find_folder_by_id(base_path: Path, folder_id: int) -> Path:
     """
     Find a folder that starts with the given ID.
-    Folder names are in format "{id} {name}", e.g., "40 松田 好花".
+    Folder names are in format "{id} {name}", e.g., "40 雲井 つばさ".
     """
     if not base_path.exists():
         raise FileNotFoundError(f"Base path does not exist: {base_path}")

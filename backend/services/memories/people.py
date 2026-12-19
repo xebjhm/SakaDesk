@@ -10,7 +10,7 @@ Vocabulary:
 - A *person* is an :class:`index.MemberSummary`: one member across her 1:1
   rooms (communal rooms are excluded).
 - A *room* is a relative POSIX ``member_dir`` from ``summary.member_dirs``,
-  e.g. ``messages/34 金村 美玖/58 金村 美玖``.
+  e.g. ``messages/34 空野 ひかり/58 空野 ひかり``.
 - ``chat_path`` is the path the chat uses: ``<service display name>/<room>``.
 - ``person_key`` = the person's sorted rooms joined by ``|``. It is a cache key
   only and is never logged.
