@@ -104,6 +104,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shifts sideways when you switch tabs.
 
 ### Fixed
+- **Syncing no longer re-downloads a whole chat each time.** A chat that
+  lists a member who has not posted there was read again from its very first
+  message on every sync, which was slow and could make the service ask
+  SakaDesk to wait. SakaDesk now only looks for new messages in such a chat.
 - **SakaDesk reopens at the size and place you left it.** With Windows display
   scaling above 100 %, the window always opened at the same large size, or
   grew each time. It now comes back at the size and position you closed it
