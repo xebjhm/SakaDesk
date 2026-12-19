@@ -73,7 +73,7 @@ export const YearMapPoster = forwardRef<HTMLDivElement, YearMapPosterProps>(({
                         <span className="shrink-0 font-sans text-stage-11 leading-none text-secondary" style={{ width: MAP.LABEL_W }}>{yearMapMonth(row.month, year, t)}</span>
                         <div className="flex" style={{ marginLeft: MAP.GAP, gap: MAP.GAP }}>
                             {row.days.map((day) => (
-                                <span key={day.date} data-testid="poster-map-cell" data-state={day.state} className={cn('relative shrink-0 rounded-xs', cellLook(day))} style={{ width: MAP.CELL, height: MAP.CELL }}>
+                                <span key={day.date} data-testid="poster-map-cell" data-date={day.date} data-state={day.state} className={cn('relative shrink-0 rounded-xs', cellLook(day))} style={{ width: MAP.CELL, height: MAP.CELL }}>
                                     {day.star && <Star aria-hidden="true" strokeWidth={0} className="absolute -right-0.5 -top-0.5 h-[6px] w-[6px] fill-current text-semantic-star" />}
                                 </span>
                             ))}

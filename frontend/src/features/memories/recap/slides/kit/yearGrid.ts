@@ -14,10 +14,12 @@ import type { RecapPeriod, YearMapData } from '../../api';
  * - `future`: after the end of a period still running and later than the year's last day so far
  *   (`period.open_to`, served: the grid never computes "today"): the day has not come yet. A day
  *   that has passed is never `future`, nor any day after an ended period (nothing more is to
- *   come). After the end of a period still running, a day up to `open_to` is `none` (she has been
- *   quiet since). `period.ended` is the backend's shared decision, read as is; see `coverTailCopy`.
+ *   come). After the end of a period still running, a day up to `open_to` is `off` when the served
+ *   `off` list holds it (a lapse the backend recorded after her last message), else `none` (she has
+ *   been quiet since). `period.ended` is the backend's shared decision, read as is; see
+ *   `coverTailCopy`.
  * - `heat`: she wrote that day (`level` 1–4).
- * - `off`: the fan was not subscribed that day.
+ * - `off`: the fan was not subscribed that day (inside the period, or in a running period's tail).
  * - `none`: subscribed, and no message from her.
  */
 export type DayState = 'missing' | 'outside' | 'future' | 'heat' | 'off' | 'none';
@@ -124,6 +126,7 @@ export function yearGrid(
         if (period && date > period.end) {
             if (period.ended || openTo === null) return { state: 'outside', level: null };
             if (date > openTo) return { state: 'future', level: null };
+            if (off.has(date)) return { state: 'off', level: null };
             return { state: 'none', level: null };
         }
         const n = data.counts[date];

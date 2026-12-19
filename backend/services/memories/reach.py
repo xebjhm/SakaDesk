@@ -195,7 +195,8 @@ def unreached(reach: Reach | None, day: date) -> str | None:
     ``reach`` is the member's :class:`Reach` of ``day``'s year.
     ``anniv_no_period`` without a period, ``anniv_after_graduation`` after a
     graduated member's last own message, ``anniv_unsubscribed`` outside her
-    period or on one of its not-subscribed days. A quiet day inside the
+    period or on one of its not-subscribed days (``off``, or ``tail_off``
+    after her last message while the period runs). A quiet day inside the
     period is kept.
     """
     if reach is None or reach.period is None:
@@ -204,7 +205,7 @@ def unreached(reach: Reach | None, day: date) -> str | None:
         return AFTER_GRADUATION
     period = reach.period
     end = period.end if period.ended else reach.open_to
-    if not period.start <= day <= end or day in period.off:
+    if not period.start <= day <= end or day in period.off or day in period.tail_off:
         return UNSUBSCRIBED
     return None
 

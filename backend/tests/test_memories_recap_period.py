@@ -488,3 +488,48 @@ def test_known_starts_without_sightings_prove_nothing():
     msgs = days(D(2026, 1, 1), D(2026, 10, 27), skip=hole)
     p = period(msgs, subscription_start=None, known_starts=[D(2026, 1, 1)])
     assert p.off_by_rule["inferred"] == 10
+
+
+# --- the tail after her last message (``tail_off``) -------------------------------
+
+
+def test_a_recorded_lapse_after_her_last_message_is_tail_off():
+    # She last wrote Sep 30; the fan lapsed Oct 16 .. Nov 19 (recorded), then came back.
+    msgs = days(D(2026, 1, 1), D(2026, 9, 30))
+    streaks = [
+        Streak(D(2025, 1, 1), D(2026, 1, 1), D(2026, 10, 15)),
+        Streak(D(2026, 11, 20), D(2026, 11, 20), D(2026, 12, 19)),
+    ]
+    p = period(msgs, D(2026, 12, 19), subscription_start=D(2025, 1, 1), streaks=streaks)
+    assert p.end == D(2026, 9, 30)
+    assert p.tail_off == frozenset(span(D(2026, 10, 16), D(2026, 11, 19)))
+    assert p.tail_off_by_rule == {"recorded": 35, "evidence": 0}
+    # the cover's numbers stay over [start, end]
+    assert p.off == frozenset()
+    assert p.off_by_rule == {"recorded": 0, "evidence": 0, "inferred": 0}
+    assert p.days_subscribed == (p.end - p.start).days + 1
+
+
+def test_a_tail_without_a_lapse_has_no_off_day():
+    msgs = days(D(2026, 1, 1), D(2026, 9, 30))
+    p = period(msgs, D(2026, 12, 19), subscription_start=None)
+    assert p.tail_off == frozenset()  # the inferred rule never applies in the tail
+    assert p.tail_off_by_rule == {"recorded": 0, "evidence": 0}
+
+
+def test_a_known_start_in_the_tail_claims_the_run_before_it_by_evidence():
+    msgs = days(D(2026, 1, 1), D(2026, 9, 30))
+    p = period(
+        msgs, D(2026, 12, 19), subscription_start=None, known_starts=[D(2026, 11, 20)]
+    )
+    assert p.tail_off == frozenset(span(D(2026, 10, 1), D(2026, 11, 19)))
+    assert p.tail_off_by_rule == {"recorded": 0, "evidence": 50}
+
+
+def test_a_proven_tail_day_is_never_off():
+    msgs = days(D(2026, 1, 1), D(2026, 9, 30))
+    streaks = [Streak(D(2026, 10, 10), D(2026, 10, 10), D(2026, 12, 19))]
+    p = period(msgs, D(2026, 12, 19), subscription_start=None, streaks=streaks)
+    # the evidence run before Oct 10 is off; the streak's proven days are not
+    assert p.tail_off == frozenset(span(D(2026, 10, 1), D(2026, 10, 9)))
+    assert not p.tail_off & set(span(D(2026, 10, 10), D(2026, 12, 19)))
