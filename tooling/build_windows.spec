@@ -106,17 +106,16 @@ for pkg in packages_to_collect:
     binaries += tmp_ret[1]
     hiddenimports += tmp_ret[2]
 
+# numpy's folders the app never loads, as path parts below `numpy`.
+_UNUSED_NUMPY_DIRS = (('f2py',), ('_pyinstaller',))
+
+
 # Parts of numpy and OpenCV the app never loads: OpenCV's cascade files (detection uses the
 # bundled YuNet model), numpy's own test suites, f2py (numpy reaches it only on attribute
 # access) and numpy._pyinstaller (numpy's packaging hook, which imports PyInstaller).
 # `numpy.testing` and `numpy._core._multiarray_tests` are not tests and stay.
 # Analysis' excludes also hold PyInstaller itself: the packager never belongs in the app,
 # whichever library's hook asks for it.
-# The hidden imports reach Analysis sorted, so every build analyses them in the same order.
-# numpy's folders the app never loads, as path parts below `numpy`.
-_UNUSED_NUMPY_DIRS = (('f2py',), ('_pyinstaller',))
-
-
 def _dest_parts(dest):
     return PurePosixPath(str(dest).replace('\\', '/')).parts
 
@@ -141,7 +140,8 @@ datas = [d for d in datas if not _is_unused_data(d[1])]
 binaries = [b for b in binaries if not _is_unused_data(b[1])]
 hiddenimports = [m for m in hiddenimports if not _is_unused_module(m)]
 
-# No duplicates, in a fixed order.
+# No duplicates, in a fixed order: the hidden imports reach Analysis sorted, so every build
+# analyses them in the same order.
 hiddenimports = sorted(set(hiddenimports))
 
 # Developer tools the app never runs, kept out of the bundle whatever names them (each is
