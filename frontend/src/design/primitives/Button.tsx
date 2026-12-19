@@ -92,7 +92,10 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
      */
     loading?: boolean;
     /**
-     * Translated reason the action is unavailable. Alone (without `disabled`) it blocks the button: aria-disabled, focusable, clicks swallowed.
+     * Translated reason the action is unavailable. It blocks the button whether or not `disabled` is
+     * set: `aria-disabled`, still focusable, clicks swallowed, the reason as its description and
+     * title. With it, a native `disabled` is not applied (so the button stays focusable and its
+     * reason can be read); `disabled` without a reason is applied as usual, with a dev warning.
      * A caller's own `aria-describedby` is kept in front of the reason.
      */
     disabledReason?: string;
