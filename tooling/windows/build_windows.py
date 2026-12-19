@@ -269,18 +269,25 @@ def verify_licenses_bundled(app_dir: Path) -> None:
         sys.exit(1)
 
 
-def _module_names(table: object) -> list[str]:
-    """Every module name of a PyInstaller table: the first item of each
-    ``(name, source, type)`` entry, at any depth of the literal."""
-    if (
-        isinstance(table, tuple)
-        and len(table) == 3
-        and all(isinstance(item, str) for item in table)
-    ):
-        return [table[0]]
+def _module_entries(table: object) -> tuple[list[str], int]:
+    """Every module name of a PyInstaller table and how many entries have none.
+
+    An entry is a ``(name, source, type)`` tuple holding no list or tuple, at
+    any depth of the literal; its name is its first item whatever the other
+    two hold. An entry whose name is not a string is counted, never passed
+    over, so the gate can stop on it.
+    """
+    if isinstance(table, tuple) and len(table) == 3:
+        if not any(isinstance(item, (list, tuple)) for item in table):
+            return ([table[0]], 0) if isinstance(table[0], str) else ([], 1)
+    names: list[str] = []
+    bad = 0
     if isinstance(table, (list, tuple)):
-        return [name for item in table for name in _module_names(item)]
-    return []
+        for item in table:
+            found, unnamed = _module_entries(item)
+            names += found
+            bad += unnamed
+    return names, bad
 
 
 def _forbidden_modules(names: list[str]) -> list[str]:
@@ -294,8 +301,9 @@ def _forbidden_modules(names: list[str]) -> list[str]:
 
 def _pyz_findings(module_table: Path) -> list[str]:
     """The module table gate's error lines (none for a clean table): a table
-    that is missing, unreadable or lists no module, or the modules it names
-    that are, or lie below, one of ``FORBIDDEN_MODULES``."""
+    that is missing, unreadable, has an entry whose module name is not a
+    string or lists no module, or the modules it names that are, or lie
+    below, one of ``FORBIDDEN_MODULES``."""
     try:
         table = ast.literal_eval(module_table.read_text(encoding="utf-8"))
     except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
@@ -303,7 +311,14 @@ def _pyz_findings(module_table: Path) -> list[str]:
             f"ERROR: the module table {module_table.name} is missing or unreadable; "
             "the bundle's modules cannot be checked.\n"
         ]
-    names = _module_names(table)
+    names, unnamed = _module_entries(table)
+    if unnamed:
+        plural = "entry" if unnamed == 1 else "entries"
+        return [
+            f"ERROR: the module table {module_table.name} has {unnamed} {plural} "
+            "whose module name is not a string; the bundle's modules cannot be "
+            "checked.\n"
+        ]
     if not names:
         return [
             f"ERROR: the module table {module_table.name} lists no module; "
