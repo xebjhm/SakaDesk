@@ -10,11 +10,11 @@ import { clientLog } from '../../utils/clientLog';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
-const DIR = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member: MemberInfo = { id: 58, name: '金村 美玖', thumbnail_local: '/img/thumb.jpg' };
+const DIR = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member: MemberInfo = { id: 58, name: '空野 ひかり', thumbnail_local: '/img/thumb.jpg' };
 const voice: Message = {
     id: 10, timestamp: '2026-11-01T10:00:00Z', type: 'voice', is_favorite: false, content: null,
-    media_file: 'messages/34 金村 美玖/58 金村 美玖/voice/10.m4a',
+    media_file: 'messages/34 空野 ひかり/58 空野 ひかり/voice/10.m4a',
 };
 
 function Harness({
@@ -23,7 +23,7 @@ function Harness({
     const call = useIncomingCall(
         {
             service: 'hinatazaka46', chatDir: DIR, isGroupChat, messages: [voice],
-            member: isGroupChat ? undefined : member, name: '金村 美玖',
+            member: isGroupChat ? undefined : member, name: '空野 ひかり',
             enabled, isUnread: () => true, freshFetch,
             revealMessage: () => {}, scrollToMessage: () => {},
             logContext: { service: 'hinatazaka46', groupId: 34, memberId: 58 },

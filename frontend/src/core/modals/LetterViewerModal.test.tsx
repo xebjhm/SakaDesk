@@ -25,7 +25,7 @@ vi.mock('../../utils/clipboard', () => ({ copyImageToClipboard: vi.fn(() => Prom
 const letter = (id: number, created_at: string, image_url: string | null, text = ''): Letter =>
     ({ id, text, created_at, image_url, width: 341, height: 512 });
 
-const LONG_TEXT = '高井さんへ\nいつもありがとう🌸\n\n画像に入りきらない続きの文章です。💌';
+const LONG_TEXT = '風間さんへ\nいつもありがとう🌸\n\n画像に入りきらない続きの文章です。💌';
 const letters = [
     letter(1, '2024-01-01T03:00:00Z', '/l/1.jpg', 'ひとつめ'),
     letter(2, '2024-06-01T03:00:00Z', '/l/2.jpg', LONG_TEXT),

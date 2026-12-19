@@ -25,7 +25,7 @@ function renderMenu(memberAvatar: string) {
             conversationPath="p"
             isGroupChat={false}
             messages={[]}
-            memberName="金村 美玖"
+            memberName="空野 ひかり"
             memberAvatar={memberAvatar}
             onOpenCalendar={vi.fn()}
             letters={[]}
@@ -45,7 +45,7 @@ describe('ConversationMenu media gallery list state', () => {
                 messages={[]}
                 messagesStatus="loading"
                 onRetryMessages={retry}
-                memberName="金村 美玖"
+                memberName="空野 ひかり"
                 onOpenCalendar={vi.fn()}
                 letters={[]}
                 lettersStatus="ready"

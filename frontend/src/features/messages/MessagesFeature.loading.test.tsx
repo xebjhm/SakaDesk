@@ -44,14 +44,14 @@ import { CHAT_LOAD_TIMEOUT_MS } from './chatLoadState';
 
 const SERVICE = 'hinatazaka46';
 const ROOMS = [
-    { id: 'A', dir: '日向坂46/messages/34 金村 美玖/58 金村 美玖', name: '金村 美玖', text: 'A のメッセージ 🌸' },
-    { id: 'B', dir: '日向坂46/messages/12 小坂 菜緒/20 小坂 菜緒', name: '小坂 菜緒 🍓', text: 'B のメッセージ 🎀' },
-    { id: 'C', dir: '日向坂46/messages/40 正源司 陽子/90 正源司 陽子', name: '正源司 陽子', text: 'C のメッセージ ☀️' },
+    { id: 'A', dir: '日向坂46/messages/34 空野 ひかり/58 空野 ひかり', name: '空野 ひかり', text: 'A のメッセージ 🌸' },
+    { id: 'B', dir: '日向坂46/messages/12 海辺 しずく/20 海辺 しずく', name: '海辺 しずく 🍓', text: 'B のメッセージ 🎀' },
+    { id: 'C', dir: '日向坂46/messages/40 小鳥遊 真琴/90 小鳥遊 真琴', name: '小鳥遊 真琴', text: 'C のメッセージ ☀️' },
     // Letters are cached per room for the module's life: each letters test uses its own room.
-    { id: 'D', dir: '日向坂46/messages/41 藤嶌 果歩/91 藤嶌 果歩', name: '藤嶌 果歩', text: 'D のメッセージ 🐬' },
-    { id: 'E', dir: '日向坂46/messages/42 渡辺 莉奈/92 渡辺 莉奈', name: '渡辺 莉奈', text: 'E のメッセージ 🍰' },
-    { id: 'F', dir: '日向坂46/messages/43 山下 葉留花/93 山下 葉留花', name: '山下 葉留花', text: 'F のメッセージ 🌷' },
-    { id: 'G', dir: '日向坂46/messages/44 石塚 瑶季/94 石塚 瑶季', name: '石塚 瑶季', text: 'G のメッセージ 🍙' },
+    { id: 'D', dir: '日向坂46/messages/41 若葉 杏奈/91 若葉 杏奈', name: '若葉 杏奈', text: 'D のメッセージ 🐬' },
+    { id: 'E', dir: '日向坂46/messages/42 波岡 小雪/92 波岡 小雪', name: '波岡 小雪', text: 'E のメッセージ 🍰' },
+    { id: 'F', dir: '日向坂46/messages/43 川瀬 由香里/93 川瀬 由香里', name: '川瀬 由香里', text: 'F のメッセージ 🌷' },
+    { id: 'G', dir: '日向坂46/messages/44 森川 つむぎ/94 森川 つむぎ', name: '森川 つむぎ', text: 'G のメッセージ 🍙' },
 ] as const;
 type RoomId = (typeof ROOMS)[number]['id'];
 const room = (id: RoomId) => ROOMS.find((r) => r.id === id)!;

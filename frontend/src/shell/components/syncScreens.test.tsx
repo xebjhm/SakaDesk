@@ -54,7 +54,7 @@ const VERIFIED: SyncProgress = {
     elapsed_seconds: 12, eta_seconds: 0, speed: 3, speed_unit: 'files',
     result: {
         members: 2, checked: 40, missing: 3, repaired: 1, failed: 0, still_missing: 2, unresolved: 1,
-        unresolved_items: [{ member: '金村 美玖', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' }],
+        unresolved_items: [{ member: '空野 ひかり', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' }],
     },
 };
 
@@ -102,7 +102,7 @@ describe('sync dialog (R-d, pending decision D5)', () => {
         const panel = screen.getByTestId('sync-unresolved');
         expect(panel).toHaveClass('border', 'border-semantic-warning');
         expect(panel.firstElementChild).toHaveClass('bg-semantic-warning-subtle', 'text-semantic-warning');
-        expect(within(panel).getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(within(panel).getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
     });
 });
 

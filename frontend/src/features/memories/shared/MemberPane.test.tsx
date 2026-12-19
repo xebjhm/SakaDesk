@@ -24,7 +24,7 @@ describe('MemberPane', () => {
     it('keeps the name on its own line and puts the trailing detail below it (D1, N2)', () => {
         render(
             <MemberPane
-                items={[{ key: 'c', name: '高井 俐香', oshi: true, trailing: '1 hour 1 min' }]}
+                items={[{ key: 'c', name: '風間 花音', oshi: true, trailing: '1 hour 1 min' }]}
                 selectedKey={null}
                 onSelect={() => {}}
             />,
@@ -40,7 +40,7 @@ describe('MemberPane', () => {
         expect(line.parentElement).toBe(trailing.parentElement);
         expect(line.parentElement).toHaveClass('flex-col', 'min-w-0', 'flex-1');
         expect(name).toHaveClass('min-w-0', 'truncate');
-        expect(name).toHaveAttribute('title', '高井 俐香');
+        expect(name).toHaveAttribute('title', '風間 花音');
         // The detail line is the point of the row: it wraps, never ends in an ellipsis.
         expect(trailing).toHaveClass('min-w-0', 'break-words', 'break-keep');
         expect(trailing).not.toHaveClass('truncate');
@@ -91,7 +91,7 @@ describe('MemberPane', () => {
         const pane = MEMBER_PANE_MIN_REM * rem;
         // nav p-2 (2 x 8), a scrollbar (8), row px-3 (2 x 12), avatar (32), gap-3 (12).
         const nameLine = pane - 16 - 8 - 24 - 32 - 12;
-        // 「正源司 陽子」: five CJK glyphs and a space, then gap-1 (4) and the 14 px heart.
+        // 「小鳥遊 真琴」: five CJK glyphs and a space, then gap-1 (4) and the 14 px heart.
         const longName = 5 * body + body / 3 + 4 + 14;
         expect(nameLine).toBeGreaterThanOrEqual(longName);
     });
@@ -127,14 +127,14 @@ describe('MemberPane', () => {
     it('never shows a trailing 0 (a person or the all row without items shows no number)', () => {
         render(
             <MemberPane
-                items={[{ key: 'z', name: '二部 ひな', trailing: 0 }, { key: 'y', name: '海辺 しずく', trailing: 3 }]}
+                items={[{ key: 'z', name: '白浜 なぎ', trailing: 0 }, { key: 'y', name: '海辺 しずく', trailing: 3 }]}
                 selectedKey={null}
                 onSelect={() => {}}
                 allLabel="All"
                 allTrailing={0}
             />,
         );
-        expect(screen.getByRole('button', { name: /二部 ひな/ }).textContent).not.toContain('0');
+        expect(screen.getByRole('button', { name: /白浜 なぎ/ }).textContent).not.toContain('0');
         expect(screen.getByRole('button', { name: /All/ }).textContent).not.toContain('0');
         expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveTextContent('3');
     });

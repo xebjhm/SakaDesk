@@ -169,7 +169,7 @@ describe('mediaMeta', () => {
     });
 
     it('encodes CJK and emoji paths unchanged in the batch', async () => {
-        const cjk = `/api/content/media/hinatazaka46/${encodeURIComponent('62 石森 璃花')}/${encodeURIComponent('🌸.jpg')}`;
+        const cjk = `/api/content/media/hinatazaka46/${encodeURIComponent('62 谷川 紗良')}/${encodeURIComponent('🌸.jpg')}`;
         primeMediaMeta([cjk]);
         await flush();
         expect(posted()[0]).toEqual([cjk]);

@@ -91,14 +91,14 @@ describe('SyncModal', () => {
                 members: 45, checked: 100, missing: 0, repaired: 0, failed: 0, still_missing: 0,
                 unresolved: 2,
                 unresolved_items: [
-                    { member: '金村 美玖', timestamp: '2020-06-04T10:56:36Z', media_type: 'video' },
-                    { member: '山口 陽世', timestamp: '2022-07-30T08:18:01Z', media_type: 'video' },
+                    { member: '空野 ひかり', timestamp: '2020-06-04T10:56:36Z', media_type: 'video' },
+                    { member: '花井 美咲', timestamp: '2022-07-30T08:18:01Z', media_type: 'video' },
                 ],
             },
         };
         render(<SyncModal syncProgress={withUnresolved} />);
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
-        expect(screen.getByText('山口 陽世')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
+        expect(screen.getByText('花井 美咲')).toBeInTheDocument();
         // A human date is shown (YYYY/MM/DD HH:mm), not the message id.
         expect(screen.getAllByText(/\d{4}\/\d{2}\/\d{2}/).length).toBeGreaterThanOrEqual(2);
     });

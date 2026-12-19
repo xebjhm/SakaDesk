@@ -30,11 +30,11 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
 }));
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const OTHER = 'sakurazaka46';
-const OTHER_ROOM = '櫻坂46/messages/40 森田 ひかる/60 森田 ひかる';
-const SECOND_ROOM = '日向坂46/messages/35 小坂 菜緒/59 小坂 菜緒';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const OTHER_ROOM = '櫻坂46/messages/40 天野 ゆずは/60 天野 ゆずは';
+const SECOND_ROOM = '日向坂46/messages/35 海辺 しずく/59 海辺 しずく';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 let archived = false;
 let roomFetches = 0;
 /** The `path` of every room fetch, in order. */
@@ -110,7 +110,7 @@ describe('MessagesFeature hidden behind another feature (UI health #11)', () => 
         vi.mocked(useIncomingCall).mockClear();
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });
@@ -191,8 +191,8 @@ describe('MessagesFeature hidden behind another feature (UI health #11)', () => 
             useAppStore.setState({
                 activeService: OTHER,
                 selectedConversations: {
-                    [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false },
-                    [OTHER]: { path: OTHER_ROOM, name: '森田 ひかる', isGroupChat: false },
+                    [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false },
+                    [OTHER]: { path: OTHER_ROOM, name: '天野 ゆずは', isGroupChat: false },
                 },
             });
         });
@@ -216,7 +216,7 @@ describe('MessagesFeature hidden behind another feature (UI health #11)', () => 
 
         // openChat shows Messages and selects the other room in one batch (one render).
         const fetchedBefore = roomPaths.length;
-        act(() => { openChat({ service: SERVICE, path: SECOND_ROOM, name: '小坂 菜緒', is_group_chat: false }); });
+        act(() => { openChat({ service: SERVICE, path: SECOND_ROOM, name: '海辺 しずく', is_group_chat: false }); });
         await waitFor(() => expect(readSyncGroups).toEqual([34, 35]));
         await new Promise((r) => setTimeout(r, 50));
         expect(readSyncGroups).toEqual([34, 35]);

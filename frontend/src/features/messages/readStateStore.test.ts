@@ -13,7 +13,7 @@ import {
 } from './readStateStore';
 import type { ReadState } from './readStateStore';
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 describe('parseReadState', () => {
     const stored: ReadState = { lastReadId: 4, readCount: 2, revealedIds: [7] };
@@ -215,17 +215,17 @@ describe('saveReadState', () => {
         expect(clientLog).toHaveBeenCalledWith('read_state_save_deferred', {
             reason: 'not_ready', service: 'hinatazaka46', group_id: 34, member_id: 58,
         });
-        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/金村|messages/);
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/空野|messages/);
     });
 
     it('logs a skipped save once per chat', () => {
         vi.spyOn(persisted, 'conversationsReady').mockReturnValue(false);
-        const other = '日向坂46/messages/35 小坂 菜緒/59 小坂 菜緒';
+        const other = '日向坂46/messages/35 海辺 しずく/59 海辺 しずく';
         saveReadState(other, state);
         saveReadState(other, state);
         const skips = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'read_state_save_deferred');
         expect(skips()).toHaveLength(1);
-        saveReadState('日向坂46/messages/36 正源司 陽子/60 正源司 陽子', state);
+        saveReadState('日向坂46/messages/36 小鳥遊 真琴/60 小鳥遊 真琴', state);
         expect(skips()).toHaveLength(2);
     });
 

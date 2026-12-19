@@ -14,7 +14,7 @@ const picture: Message = {
     media_file: 'messages/1/picture/7.jpg', width: 800, height: 600,
 };
 const video: Message = { ...picture, id: 8, type: 'video', media_file: 'messages/1/video/8.mp4' };
-const props = { member_name: '金村 美玖 🌸', member_avatar: '/avatar.jpg', service: 'hinatazaka46' };
+const props = { member_name: '空野 ひかり 🌸', member_avatar: '/avatar.jpg', service: 'hinatazaka46' };
 
 const box = () => screen.getByTestId('bubble-media-box');
 const photo = () => screen.getByAltText('添付ファイル') as HTMLImageElement;

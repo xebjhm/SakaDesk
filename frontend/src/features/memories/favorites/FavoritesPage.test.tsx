@@ -128,13 +128,13 @@ describe('FavoritesPage', () => {
         });
         vi.mocked(fetchFavorites).mockResolvedValue(favoritesPayload({
             total: 8,
-            members: [member('p/b', '松尾', 2, true), member('p/a', '上村', 4, false), member('p/c', '空野', 2, false)],
+            members: [member('p/b', '夕凪', 2, true), member('p/a', '春野', 4, false), member('p/c', '空野', 2, false)],
         }));
         renderPage();
         await screen.findByTestId('cork-board');
         expect(screen.getAllByTestId('member-pane-oshi')).toHaveLength(1);
         const rows = screen.getAllByTestId('member-pane-name-line');
-        expect(rows.map((r) => r.textContent)).toEqual(['松尾', '上村', '空野']);
+        expect(rows.map((r) => r.textContent)).toEqual(['夕凪', '春野', '空野']);
         expect(within(rows[0] as HTMLElement).getByTestId('member-pane-oshi')).toBeInTheDocument();
     });
 

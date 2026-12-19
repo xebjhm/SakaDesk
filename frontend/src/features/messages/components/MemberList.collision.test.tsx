@@ -11,32 +11,32 @@ import { MemberList } from './MemberList';
 // Under the old id-keyed map, the LIVE card would render "39".
 describe('MemberList unread badge — cross-service id collision', () => {
     const LIVE_PATH = '日向坂46/messages/79 17th Single LIVE';
-    const NAKAGAWA_PATH = '櫻坂46/messages/79 中川 智尋/134 中川 智尋';
-    const ISHIZUKA_PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+    const HANAZONO_PATH = '櫻坂46/messages/79 花園 美紀/134 花園 美紀';
+    const MORIKAWA_PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 
     const groups = [
         {
             // Sakurazaka member DM — same id 79, real unread. Filtered from the
             // hinatazaka display, but still present in the counts computation.
-            id: '79', name: '中川 智尋', service: 'sakurazaka46',
-            dir_name: '79 中川 智尋', group_path: '櫻坂46/messages/79 中川 智尋',
+            id: '79', name: '花園 美紀', service: 'sakurazaka46',
+            dir_name: '79 花園 美紀', group_path: '櫻坂46/messages/79 花園 美紀',
             member_count: 1, is_group_chat: false, is_active: true, server_unread_count: 39,
-            members: [{ id: '134', name: '中川 智尋', path: NAKAGAWA_PATH }],
+            members: [{ id: '134', name: '花園 美紀', path: HANAZONO_PATH }],
         },
         {
             // Hinatazaka group chat — same id 79, phone says 0 unread.
             id: '79', name: '17th Single LIVE', service: 'hinatazaka46',
             dir_name: '79 17th Single LIVE', group_path: LIVE_PATH,
             member_count: 13, is_group_chat: true, is_active: true, server_unread_count: 0,
-            members: [{ id: '120', name: '石塚 瑶季', path: `${LIVE_PATH}/120 石塚 瑶季` }],
+            members: [{ id: '120', name: '森川 つむぎ', path: `${LIVE_PATH}/120 森川 つむぎ` }],
         },
         {
             // Positive control: a hinatazaka member with genuine unread (5) must
             // still show its badge, proving badges render at all.
-            id: '66', name: '石塚 瑶季', service: 'hinatazaka46',
-            dir_name: '66 石塚 瑶季', group_path: '日向坂46/messages/66 石塚 瑶季',
+            id: '66', name: '森川 つむぎ', service: 'hinatazaka46',
+            dir_name: '66 森川 つむぎ', group_path: '日向坂46/messages/66 森川 つむぎ',
             member_count: 1, is_group_chat: false, is_active: true, server_unread_count: 5,
-            members: [{ id: '120', name: '石塚 瑶季', path: ISHIZUKA_PATH }],
+            members: [{ id: '120', name: '森川 つむぎ', path: MORIKAWA_PATH }],
         },
     ];
 

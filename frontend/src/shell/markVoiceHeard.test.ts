@@ -7,7 +7,7 @@ import { persisted, CONV_HYDRATE_RETRY_DELAYS_MS } from '../core/persistence/per
 import * as appStateApi from '../core/persistence/appStateApi';
 import { markVoiceHeard } from './markVoiceHeard';
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 describe('markVoiceHeard', () => {
     let row: Record<string, unknown>;
@@ -62,11 +62,11 @@ describe('markVoiceHeard', () => {
     });
 
     it('catches any failure, logs reason=error and still returns true (final, no retry)', () => {
-        vi.spyOn(persisted, 'getConv').mockImplementation((() => { throw new Error('boom 金村'); }) as never);
+        vi.spyOn(persisted, 'getConv').mockImplementation((() => { throw new Error('boom 空野'); }) as never);
         expect(markVoiceHeard({ service: 'hinatazaka46', path: PATH, message_id: 10 })).toBe(true);
         expect(clientLog).toHaveBeenCalledTimes(1);
         expect(clientLog).toHaveBeenCalledWith('call_popup_heard_ignored', { reason: 'error' });
-        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/金村|boom/);
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/空野|boom/);
     });
 
     it('returns null (not_ready) and leaves the row untouched until the cache has loaded', () => {
@@ -108,6 +108,6 @@ describe('markVoiceHeard', () => {
     it('never logs the path or a name', () => {
         markVoiceHeard({ service: 'hinatazaka46', path: PATH, message_id: 10 });
         markVoiceHeard(null);
-        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/金村|messages/);
+        expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/空野|messages/);
     });
 });
