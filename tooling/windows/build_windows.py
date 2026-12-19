@@ -337,18 +337,26 @@ def verify_pyz_is_lean(module_table: Path = PYZ_TOC) -> None:
     _stop_on(_pyz_findings(module_table))
 
 
+# What stops working when the bundle lacks the folder, said in its missing-folder line.
+MISSING_BREAKS = {
+    "cv2": "without OpenCV the app cannot detect faces in photos.",
+    "numpy": (
+        "without numpy OpenCV cannot load and the face data cannot be read or "
+        "written, so faces are neither detected nor matched."
+    ),
+}
+
+
 def _bundle_findings(app_dir: Path) -> list[str]:
     """The folder gate's error lines (none for a lean bundle), in the order
     ``verify_bundle_is_lean`` describes them."""
     internal = app_dir / "_internal"
     findings: list[str] = []
-    missing = [name for name in ("cv2", "numpy") if not (internal / name).is_dir()]
-    if missing:
-        findings.append(
-            "ERROR: the bundle has no "
-            f"{' or '.join(f'_internal/{name}' for name in missing)} folder; "
-            "the app cannot detect faces without it.\n"
-        )
+    for name, breaks in MISSING_BREAKS.items():
+        if not (internal / name).is_dir():
+            findings.append(
+                f"ERROR: the bundle has no _internal/{name} folder; {breaks}\n"
+            )
     found: list[str] = []
     if any((internal / "cv2" / "data").glob("*.xml")):
         found.append("cv2/data/*.xml")

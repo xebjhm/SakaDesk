@@ -929,27 +929,36 @@ def test_the_build_stops_on_unused_parts_of_numpy_or_opencv(
     assert named in out
 
 
+_NO_CV2 = (
+    "ERROR: the bundle has no _internal/cv2 folder; "
+    "without OpenCV the app cannot detect faces in photos.\n"
+)
+_NO_NUMPY = (
+    "ERROR: the bundle has no _internal/numpy folder; "
+    "without numpy OpenCV cannot load and the face data cannot be read or "
+    "written, so faces are neither detected nor matched.\n"
+)
+
+
 @pytest.mark.parametrize(
-    "gone, named",
+    "gone, out",
     [
-        ("cv2", "_internal/cv2"),
-        ("numpy", "_internal/numpy"),
-        ("both", "_internal/cv2 or _internal/numpy"),
+        ("cv2", _NO_CV2),
+        ("numpy", _NO_NUMPY),
+        ("both", _NO_CV2 + _NO_NUMPY),
     ],
 )
 def test_the_build_stops_when_the_bundle_lacks_numpy_or_opencv(
-    tmp_path, capsys, gone, named
+    tmp_path, capsys, gone, out
 ):
+    """Each missing folder has its own line, saying what breaks without it."""
     app = _lean_bundle(tmp_path)
     for name in ("cv2", "numpy") if gone == "both" else (gone,):
         shutil.rmtree(app / "_internal" / name)
     with pytest.raises(SystemExit) as exc:
         _lean(app)
     assert exc.value.code == 1
-    assert capsys.readouterr().out == (
-        f"ERROR: the bundle has no {named} folder; "
-        "the app cannot detect faces without it.\n"
-    )
+    assert capsys.readouterr().out == out
 
 
 def test_the_build_stops_when_the_ui_build_holds_the_dev_gallery(tmp_path, capsys):
