@@ -615,7 +615,15 @@ async def binder_payload(
     ``data_hash`` is :func:`binder_hash` and ``lapsed`` :func:`read_lapsed`
     when the caller already has them (computed here otherwise; the lapsed
     set is read once for both). A hit evaluates nothing.
+
+    Raises ``ValueError`` when ``data_hash`` is given without ``lapsed``: the
+    hash was computed from one read of the lapsed set, and a second read here
+    could differ, so the cache would be keyed by one and built from the other.
     """
+    if data_hash is not None and lapsed is None:
+        raise ValueError(
+            "binder_payload: data_hash needs the lapsed set it was computed from"
+        )
     if lapsed is None:
         lapsed = await read_lapsed(sdir)
     if data_hash is None:
