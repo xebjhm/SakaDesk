@@ -15,7 +15,7 @@
  *   so a capture of the dialog gives nothing away), each with its date and ★; 50 a page. Her lines
  *   are stored with the placeholder `%%%` where the dialog shows the nickname, so a filter holding
  *   the fan's own nickname (`filterNickname`) is sent with the placeholder in its place (cut to
- *   the route's 40 characters).
+ *   the route's 40 characters, never inside an emoji: `pickerFilter.storedFilter`).
  *
  * The routes order both lists (★ first). Every open loads from the top (the dialog's content
  * mounts with it); a page appended by Load more drops the items already shown (`samePhoto` /
@@ -37,25 +37,11 @@ import { MemoryThumb } from '../../shared/MemoryThumb';
 import type { RecapPhoto, RecapPickerPage, RecapSentence } from '../api';
 import { monthDay } from '../recapCopy';
 import { HerText } from '../slides/kit/HerText';
+import { FILTER_MAX, storedFilter } from './pickerFilter';
 import { samePhoto, sameSentence } from './posterSelect';
-
-/** The placeholder her stored lines hold where the fan's nickname is shown. */
-const NICKNAME_PLACEHOLDER = '%%%';
 
 /** The filter is sent this long after the last key. */
 export const FILTER_DEBOUNCE_MS = 250;
-/** The longest filter the sentences route accepts (after trimming). */
-const FILTER_MAX = 40;
-
-/**
- * The filter as the route matches it: the fan's own (non-empty) nickname replaced by the
- * placeholder, cut to {@link FILTER_MAX} (a short nickname grows into `%%%`). A cut filter is a
- * prefix of the intended one, so it finds more, never an error.
- */
-function storedFilter(query: string, nickname: string): string {
-    const nick = nickname.trim();
-    return nick === '' ? query : query.split(nick).join(NICKNAME_PLACEHOLDER).slice(0, FILTER_MAX);
-}
 /** A grid tile's drawn edge in CSS px: the dialog's 464 px body in four columns with 8 px gaps. */
 const TILE_PX = 110;
 
