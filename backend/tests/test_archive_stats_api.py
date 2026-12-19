@@ -17,9 +17,9 @@ from backend.services.archive_stats import (
 
 client = TestClient(app)
 
-HINATA = "日向坂46/messages/58 金村 美玖/58 金村 美玖"
-SAKURA = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
-GROUP_CHAT_MEMBER = "日向坂46/messages/1 日向坂46/58 金村 美玖"
+HINATA = "日向坂46/messages/58 空野 ひかり/58 空野 ひかり"
+SAKURA = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
+GROUP_CHAT_MEMBER = "日向坂46/messages/1 日向坂46/58 空野 ひかり"
 
 
 def _msg(msg_id: int, timestamp: object, kind: str = "text", **extra: object) -> dict:
@@ -38,7 +38,7 @@ def _write(root: Path, member: str, messages: object) -> Path:
     path = member_dir / "messages.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(
-            {"member": {"id": 58, "name": "金村 美玖"}, "messages": messages},
+            {"member": {"id": 58, "name": "空野 ひかり"}, "messages": messages},
             f,
             ensure_ascii=False,
         )
@@ -115,7 +115,7 @@ def test_collect_skips_a_broken_file_and_logs_only_its_error_type(tmp_path):
     assert (stats.messages, stats.files, stats.skipped) == (1, 1, 1)
     (entry,) = [e for e in logs if e["event"] == "archive_stats_file_skipped"]
     assert (entry["log_level"], entry["error_type"]) == ("warning", "JSONDecodeError")
-    assert "中川" not in json.dumps(entry, ensure_ascii=False)
+    assert "花園" not in json.dumps(entry, ensure_ascii=False)
 
 
 def test_endpoint_returns_the_totals_and_logs_counts_only(tmp_path):
@@ -142,7 +142,7 @@ def test_endpoint_returns_the_totals_and_logs_counts_only(tmp_path):
         1,
         0,
     )
-    assert "金村" not in json.dumps(entry, ensure_ascii=False)
+    assert "空野" not in json.dumps(entry, ensure_ascii=False)
 
 
 def test_endpoint_on_an_empty_archive(tmp_path):

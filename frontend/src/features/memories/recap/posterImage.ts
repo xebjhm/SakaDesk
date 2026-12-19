@@ -3,11 +3,18 @@
  *
  * Rendering goes through `html-to-image` (DOM → SVG `foreignObject` → canvas). It clones the
  * node with its computed styles (so the design tokens resolve), inlines every `<img>` as a data
- * URL and draws the SVG on a canvas. Recap media is served same-origin by the local server
- * (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is never
- * tainted. Web fonts are embedded by this module rather than by the library: the Noto families
+ * URL and draws the SVG on a canvas. The clone is laid out again inside the SVG, so it must carry
+ * everything the layout depends on: the library writes each font size 0.1 px under its
+ * whole-pixel floor, and {@link withExactFontSizes} sets the exact sizes back, so the image
+ * breaks every line where the node does (`scripts/check-poster-breaks.mjs` checks it in real
+ * Chromium against {@link renderToSvg}, the same SVG). Recap media is served same-origin by the
+ * local server (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is
+ * never tainted. Web fonts are embedded by this module rather than by the library: the Noto families
  * are self-hosted (design/fonts.ts) in about a hundred `unicode-range` slices each, and only
- * the slices that cover the node's text (at most {@link MAX_FONT_FACES}) are inlined. Each
+ * the slices the browser itself draws the node's text with are inlined (at most
+ * {@link MAX_FONT_FACES}): for each text node, each code point takes the first family of its
+ * element's stack that has a face covering it ({@link pickFontFaces}), so a zh-TW line takes
+ * the TC slices and a `lang="ja"` name the JP ones, never both for the same character. Each
  * slice is fetched again from the app (`/assets`; a slice Vite inlined is already a data URL),
  * and the browser may or may not answer it from its HTTP cache. Each request has a
  * {@link FONT_FETCH_TIMEOUT_MS} timeout and the whole embed a {@link FONT_BUDGET_MS} budget.
@@ -22,7 +29,7 @@
  */
 import { openDownloadUrl } from '../../../utils/download';
 
-/** Width in pixels of an exported poster (a 9:16 stage gives 1080 × 1920). */
+/** The export's width in px: the 448 × 560 poster (4:5) gives 1080 × 1350. */
 export const POSTER_EXPORT_WIDTH = 1080;
 /** Upper bound of embedded font slices (a poster's text needs far fewer). */
 export const MAX_FONT_FACES = 64;
@@ -48,13 +55,8 @@ export const EXPORT_FIT_CSS =
     `[${NOWRAP_ATTR}], [${NOWRAP_ATTR}] * { white-space: nowrap !important; width: max-content !important; `
     + 'min-width: max-content !important; max-width: none !important; flex-shrink: 0 !important; }';
 
-/** A CSS custom property's computed value (canvas renderers read the tokens this way, never literals). */
-export function readCssVar(name: string, el: Element = document.documentElement): string {
-    return getComputedStyle(el).getPropertyValue(name).trim();
-}
-
-/** Whether a CSS `unicode-range` value covers at least one of the code points. */
-export function unicodeRangeMatches(range: string, codePoints: Set<number>): boolean {
+/** The code point spans of a CSS `unicode-range` value. */
+function parseUnicodeRange(range: string): [number, number][] {
     const spans: [number, number][] = [];
     for (const raw of range.split(',')) {
         const token = raw.trim().replace(/^u\+/i, '');
@@ -73,30 +75,135 @@ export function unicodeRangeMatches(range: string, codePoints: Set<number>): boo
         }
         if (Number.isFinite(lo) && Number.isFinite(hi)) spans.push([lo, hi]);
     }
-    for (const cp of codePoints) {
-        if (spans.some(([lo, hi]) => cp >= lo && cp <= hi)) return true;
-    }
-    return false;
+    return spans;
 }
 
 function normalizeFamily(family: string): string {
     return family.trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
 }
 
+/** A CSS weight keyword or number as a number (`normal` 400, `bold` 700). */
+function weightValue(token: string): number {
+    const t = token.trim().toLowerCase();
+    if (t === 'bold' || t === 'bolder') return 700;
+    const n = parseFloat(t);
+    return Number.isFinite(n) ? n : 400;
+}
+
+/** A style keyword reduced to what face matching tells apart: `italic` (italic or oblique) or `normal`. */
+function styleValue(token: string | undefined): 'italic' | 'normal' {
+    return /italic|oblique/i.test(token ?? '') ? 'italic' : 'normal';
+}
+
 /**
- * The `@font-face` blocks of a stylesheet text whose family is used and whose `unicode-range`
- * (when it has one) covers the text.
+ * One text node as the browser draws it: the family stack of its element (normalised, in
+ * order), the code points it shows, and the element's computed weight and style.
  */
-export function pickFontFaces(cssText: string, families: Set<string>, codePoints: Set<number>): string[] {
-    const out: string[] = [];
+export interface TextRun {
+    families: string[];
+    codePoints: Set<number>;
+    weight: number;
+    style: string;
+}
+
+/** One `@font-face` block, parsed. */
+interface ParsedFace {
+    block: string;
+    sheet: number;
+    index: number;
+    family: string;
+    /** `null`: no `unicode-range`, so the face covers every code point. */
+    spans: [number, number][] | null;
+    weight: [number, number];
+    style: 'italic' | 'normal';
+    /** The `src` value, each `url()` resolved against the sheet's base when one is known. */
+    src: string;
+}
+
+function parseFaces(cssText: string, sheet: number, base?: string): ParsedFace[] {
+    const out: ParsedFace[] = [];
     for (const block of cssText.match(/@font-face\s*\{[^}]*\}/gi) ?? []) {
         const family = /font-family\s*:\s*([^;}]+)/i.exec(block)?.[1];
-        if (!family || !families.has(normalizeFamily(family))) continue;
+        if (!family) continue;
         const range = /unicode-range\s*:\s*([^;}]+)/i.exec(block)?.[1];
-        if (range && !unicodeRangeMatches(range, codePoints)) continue;
-        out.push(block);
+        const weights = (/font-weight\s*:\s*([^;}]+)/i.exec(block)?.[1] ?? 'normal').trim().split(/\s+/).map(weightValue);
+        out.push({
+            block,
+            sheet,
+            index: out.length,
+            family: normalizeFamily(family),
+            spans: range ? parseUnicodeRange(range) : null,
+            weight: [Math.min(...weights), Math.max(...weights)],
+            style: styleValue(/font-style\s*:\s*([^;}]+)/i.exec(block)?.[1]),
+            src: resolveUrls((/src\s*:\s*([^;}]+)/i.exec(block)?.[1] ?? '').trim(), base),
+        });
     }
     return out;
+}
+
+/** `src` with each `url()` made absolute against `base` (unchanged without one, or for a data URL). */
+function resolveUrls(src: string, base: string | undefined): string {
+    if (!base) return src;
+    return src.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (whole, _q: string, url: string) => {
+        if (url.startsWith('data:')) return whole;
+        try {
+            return `url(${new URL(url, base).href})`;
+        } catch {
+            return whole;
+        }
+    });
+}
+
+/** What makes two blocks the same face: family, weight, style, `unicode-range` and source. */
+function faceKey(face: ParsedFace): string {
+    return JSON.stringify([face.family, face.weight, face.style, face.spans, face.src]);
+}
+
+function covers(face: ParsedFace, cp: number): boolean {
+    return face.spans === null || face.spans.some(([lo, hi]) => cp >= lo && cp <= hi);
+}
+
+/**
+ * The `@font-face` blocks the browser itself uses to draw the runs, per stylesheet in
+ * stylesheet order, each once. For each code point of a run the family stack is walked down to
+ * the first family that has a face covering it; only that family's covering faces are taken. A
+ * family with no face (a system or generic family) is passed over; a code point no face covers
+ * needs none. Among faces of the same family covering the same code point, those whose weight
+ * range holds the run's weight and whose style matches are kept; when none matches, all are
+ * kept. A face present in several sheets (the same family, weight, style, `unicode-range` and
+ * source, each `url()` resolved against its sheet's entry of `bases` when given) is taken from
+ * the first of them only.
+ *
+ * A face without `unicode-range` covers every code point, as CSS says. A browser still falls
+ * through to the next family for a character such a font has no glyph for, so a range-less face
+ * would be embedded for characters it does not draw; every face the app ships has a range.
+ */
+export function pickFontFaces(cssTexts: string[], runs: TextRun[], bases?: string[]): string[][] {
+    const sheets = cssTexts.map((css, i) => parseFaces(css, i, bases?.[i]));
+    const byFamily = new Map<string, ParsedFace[]>();
+    const seen = new Set<string>();
+    for (const face of sheets.flat()) {
+        const key = faceKey(face);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const list = byFamily.get(face.family);
+        if (list) list.push(face);
+        else byFamily.set(face.family, [face]);
+    }
+    const chosen = new Set<ParsedFace>();
+    for (const run of runs) {
+        const style = styleValue(run.style);
+        for (const cp of run.codePoints) {
+            for (const family of run.families) {
+                const covering = (byFamily.get(family) ?? []).filter((f) => covers(f, cp));
+                if (!covering.length) continue;
+                const matching = covering.filter((f) => f.weight[0] <= run.weight && run.weight <= f.weight[1] && f.style === style);
+                for (const f of matching.length ? matching : covering) chosen.add(f);
+                break;
+            }
+        }
+    }
+    return sheets.map((faces) => faces.filter((f) => chosen.has(f)).map((f) => f.block));
 }
 
 const FONT_MIME: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
@@ -202,18 +309,61 @@ export async function embedFontFaces(
     return { css: embedded.filter((f): f is string => f !== null).join('\n'), dropped: reasons.length, reasons };
 }
 
-/** The font families and the code points the node's text uses. */
-function usedText(node: HTMLElement): { families: Set<string>; codePoints: Set<number> } {
-    const families = new Set<string>();
-    for (const el of [node, ...Array.from(node.querySelectorAll('*'))]) {
-        for (const f of getComputedStyle(el).fontFamily.split(',')) {
-            const name = normalizeFamily(f);
-            if (name) families.add(name);
-        }
+/** The ellipsis a cut line draws (not in its text). */
+const ELLIPSIS = 0x2026;
+
+/**
+ * The element that may cut `el`'s text with an ellipsis, or `null`: the nearest of `el` and its
+ * ancestors up to `root` (inclusive) with computed `text-overflow: ellipsis` or a line clamp
+ * other than `none`.
+ */
+function ellipsisOwner(el: Element, root: HTMLElement): Element | null {
+    for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.textOverflow === 'ellipsis') return at;
+        const clamp = style.getPropertyValue('-webkit-line-clamp') || style.getPropertyValue('line-clamp');
+        if (clamp && clamp !== 'none') return at;
     }
-    const codePoints = new Set<number>();
-    for (const ch of node.textContent ?? '') codePoints.add(ch.codePointAt(0) as number);
-    return { families, codePoints };
+    return null;
+}
+
+/** A run of `el`'s computed family stack, weight and style for `codePoints`. */
+function runOf(style: CSSStyleDeclaration, codePoints: Set<number>): TextRun {
+    return {
+        families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),
+        codePoints,
+        weight: weightValue(style.fontWeight || 'normal'),
+        style: style.fontStyle || 'normal',
+    };
+}
+
+/**
+ * The node's text, one run per text node: its parent element's computed family stack, weight
+ * and style, and its code points (with the upper- and lower-case forms when the element
+ * transforms its text, since the drawn form is the one that needs a face). Each element that can
+ * cut a line of that text with an ellipsis ({@link ellipsisOwner}) adds one run of U+2026 in its
+ * own stack, weight and style, once: CSS draws the ellipsis with the font of the block that cuts,
+ * not with that of the text inside it.
+ */
+function textRuns(node: HTMLElement): TextRun[] {
+    const runs: TextRun[] = [];
+    const owners = new Set<Element>();
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const value = text.nodeValue ?? '';
+        const el = text.parentElement;
+        if (!value || !el) continue;
+        const style = getComputedStyle(el);
+        const transform = style.textTransform;
+        const shown = transform && transform !== 'none' ? `${value}${value.toUpperCase()}${value.toLowerCase()}` : value;
+        const codePoints = new Set<number>();
+        for (const ch of shown) codePoints.add(ch.codePointAt(0) as number);
+        runs.push(runOf(style, codePoints));
+        const owner = ellipsisOwner(el, node);
+        if (owner) owners.add(owner);
+    }
+    for (const owner of owners) runs.push(runOf(getComputedStyle(owner), new Set([ELLIPSIS])));
+    return runs;
 }
 
 export interface FontEmbedResult {
@@ -233,7 +383,7 @@ export interface FontEmbedResult {
  * {@link FontTimeoutError} when a stylesheet request times out.
  */
 export async function buildFontEmbedCSS(node: HTMLElement, opts: FontFetchOptions = {}): Promise<FontEmbedResult> {
-    const { families, codePoints } = usedText(node);
+    const runs = textRuns(node);
     const sources: { css: string; base: string }[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
         const base = sheet.href ?? window.location.href;
@@ -247,7 +397,8 @@ export async function buildFontEmbedCSS(node: HTMLElement, opts: FontFetchOption
             if (res.ok) sources.push({ css: await res.text(), base });
         }
     }
-    const picked = sources.map((src) => ({ base: src.base, faces: pickFontFaces(src.css, families, codePoints) }));
+    const perSheet = pickFontFaces(sources.map((src) => src.css), runs, sources.map((src) => src.base));
+    const picked = sources.map((src, i) => ({ base: src.base, faces: perSheet[i] }));
     const needed = picked.reduce((n, p) => n + p.faces.length, 0);
     const parts: string[] = [];
     const reasons: FaceDropReason[] = [];
@@ -276,6 +427,38 @@ export interface RenderOptions extends Omit<FontFetchOptions, 'signal'> {
     width?: number;
     /** Budget of the whole font embed (default {@link FONT_BUDGET_MS}). */
     fontBudgetMs?: number;
+    /**
+     * Refuse to draw (reject with {@link ImageUnreadableError}) when an `<img>` of the node cannot
+     * be decoded or its file cannot be read, instead of drawing the transparent placeholder.
+     */
+    requireImages?: boolean;
+}
+
+/** An `<img>` of the node could not be decoded or read: the image is not drawn (`requireImages`). */
+export class ImageUnreadableError extends Error {
+    constructor() {
+        super('image_unreadable');
+        this.name = 'ImageUnreadableError';
+    }
+}
+
+/**
+ * Every `<img>` of the node decodes, and its file (unless a data URL) can be read: the request
+ * html-to-image makes to inline it. Rejects with {@link ImageUnreadableError} otherwise. A runtime
+ * without `decode` (jsdom) skips that step.
+ */
+async function checkImages(node: HTMLElement, opts: FontFetchOptions): Promise<void> {
+    for (const img of Array.from(node.querySelectorAll('img'))) {
+        try {
+            if (typeof img.decode === 'function') await img.decode();
+            const src = img.currentSrc || img.src;
+            if (!src || src.startsWith('data:')) continue;
+            const res = await fetchWithTimeout(src, opts);
+            if (!res.ok) throw new Error('image_status');
+        } catch {
+            throw new ImageUnreadableError();
+        }
+    }
 }
 
 export interface RenderResult {
@@ -286,14 +469,100 @@ export interface RenderResult {
     fontTruncation: { needed: number; truncated: number } | null;
 }
 
+/** A border width in px from the computed style (0 when unset). */
+function borderPx(style: CSSStyleDeclaration, side: 'left' | 'right' | 'top' | 'bottom'): number {
+    return parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0;
+}
+
+/** The node's layout box as html-to-image 1.11.13 measures it (`util.js` `getNodeWidth` / `getNodeHeight`). */
+function layoutBox(node: HTMLElement): { width: number; height: number } {
+    const style = getComputedStyle(node);
+    return {
+        width: node.clientWidth + borderPx(style, 'left') + borderPx(style, 'right'),
+        height: node.clientHeight + borderPx(style, 'top') + borderPx(style, 'bottom'),
+    };
+}
+
 /**
- * Draws the node on a canvas `width` pixels wide (the height follows its aspect). Children
+ * Draws the node on a canvas exactly `width` pixels wide (the height follows its layout box's
+ * aspect, rounded to a whole pixel), at its exact font sizes ({@link withExactFontSizes}). Children
  * marked {@link EXCLUDE_ATTR} are left out; those marked {@link NOWRAP_ATTR} stay on one line
  * ({@link EXPORT_FIT_CSS}). Font embedding never blocks past its budget; it
- * degrades to system fonts instead. Rejects when the node cannot be drawn.
+ * degrades to system fonts instead. Rejects when the node cannot be drawn, and with
+ * {@link ImageUnreadableError} when `requireImages` is set and one of its images cannot be read.
  */
 export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}): Promise<RenderResult> {
+    const { options, fontFallbacks, fontTruncation } = await exportOptions(node, opts);
+    // Loaded at export time: the library is only needed when the user saves a poster.
+    const { toCanvas } = await import('html-to-image');
+    const canvas = await withExactFontSizes(node, (css) => toCanvas(node, { ...options, fontEmbedCSS: `${options.fontEmbedCSS}\n${css}` }));
+    return { canvas, fontFallbacks, fontTruncation };
+}
+
+/**
+ * The SVG document (a `data:` URL) that {@link renderToCanvas} draws on its canvas, made with the
+ * same options. The real-browser check `scripts/check-poster-breaks.mjs` reads its line boxes.
+ */
+export async function renderToSvg(node: HTMLElement, opts: RenderOptions = {}): Promise<string> {
+    const { options } = await exportOptions(node, opts);
+    const { toSvg } = await import('html-to-image');
+    return withExactFontSizes(node, (css) => toSvg(node, { ...options, fontEmbedCSS: `${options.fontEmbedCSS}\n${css}` }));
+}
+
+/** While an export is drawn, each element of the node carries its computed font size here. */
+export const FONT_SIZE_ATTR = 'data-image-font-size';
+
+/**
+ * Runs `draw` with every element of `node` (itself included) marked with its own computed font
+ * size ({@link FONT_SIZE_ATTR}), giving it the rules (`!important`, one per size) that set each
+ * marked element of the clone back to that size; the marks are removed in a `finally`, so the
+ * page never keeps them.
+ *
+ * Why: html-to-image 1.11.13 copies each computed style onto its clone inline, but writes every
+ * font size as `floor(px) - 0.1` (`clone-node.js`, `cloneCSSStyle`): 13 px becomes 12.9 px and a
+ * fitted 16.25 px becomes 15.9 px. The clone's text is then narrower than the poster's, so a line
+ * the poster breaks can fit whole in the image, and a balanced or phrase-broken line can break at
+ * another place. With the exact size back, the clone lays its text out as the poster does (the
+ * other inlined values, the inherited `-webkit-locale` among them, are copied as computed).
+ *
+ * The marks sit on React-owned nodes (the export copy) for the whole asynchronous draw. That is
+ * safe because the copy does not change while it is drawn: both poster pages hold every control
+ * that changes it while Save runs (`saving` → `disabledReason`), and the year poster's Save is
+ * itself held while anything the copy draws is still on its way (a soft bitmap, a picked photo,
+ * her phrase's count). A re-render that keeps the nodes keeps the marks too (React writes only
+ * the attributes it renders). Only a node React replaced mid-draw would lose its mark and be
+ * drawn at the floored size. The one way left: a choice write still in flight when Save is
+ * pressed, whose refetched payload, adopted during the draw, carries other content than shown.
+ */
+export async function withExactFontSizes<T>(node: HTMLElement, draw: (css: string) => Promise<T>): Promise<T> {
+    const marked: { el: Element; before: string | null }[] = [];
+    const sizes = new Set<string>();
+    for (const el of [node, ...Array.from(node.querySelectorAll('*'))]) {
+        const size = getComputedStyle(el).fontSize;
+        // Only a plain px length is written into a selector (never anything else from the page).
+        if (!/^\d+(?:\.\d+)?px$/.test(size)) continue;
+        marked.push({ el, before: el.getAttribute(FONT_SIZE_ATTR) });
+        el.setAttribute(FONT_SIZE_ATTR, size);
+        sizes.add(size);
+    }
+    try {
+        return await draw(Array.from(sizes, (s) => `[${FONT_SIZE_ATTR}="${s}"] { font-size: ${s} !important; }`).join('\n'));
+    } finally {
+        for (const { el, before } of marked) {
+            if (before === null) el.removeAttribute(FONT_SIZE_ATTR);
+            else el.setAttribute(FONT_SIZE_ATTR, before);
+        }
+    }
+}
+
+/** The `html-to-image` options of an export, with the font fallbacks met while building them. */
+async function exportOptions(node: HTMLElement, opts: RenderOptions): Promise<{
+    options: NonNullable<Parameters<typeof import('html-to-image').toCanvas>[1]>;
+    fontFallbacks: FontFallback[];
+    fontTruncation: RenderResult['fontTruncation'];
+}> {
     const width = opts.width ?? POSTER_EXPORT_WIDTH;
+    if (opts.requireImages) await checkImages(node, opts);
     const budget = new AbortController();
     const fallbacks = new Set<FontFallback>();
     let fontEmbedCSS = '';
@@ -316,21 +585,27 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
     } finally {
         budget.abort();
     }
-    const shown = node.getBoundingClientRect().width || node.offsetWidth;
+    // The canvas is sized exactly: html-to-image draws the node's layout box (`clientWidth` plus the
+    // borders, never the client rect, which is fractional under display scaling) and assigns
+    // `canvasWidth * pixelRatio` to `canvas.width`, which truncates. So the ratio is 1 and the
+    // integer size is given outright: `width`, and the height that follows the box's aspect.
+    const box = layoutBox(node);
+    const size = box.width > 0 && box.height > 0
+        ? { canvasWidth: width, canvasHeight: Math.round((width * box.height) / box.width) }
+        : {};
     // CSP dependency: html-to-image must always get a non-empty `fontEmbedCSS` (EXPORT_FIT_CSS at the
     // least). Without it the library adds a <base> (refused by `base-uri 'none'`) and fetches
     // stylesheets through `connect-src`.
-    // Loaded at export time: the library is only needed when the user saves a poster or a share image.
-    const { toCanvas } = await import('html-to-image');
-    const canvas = await toCanvas(node, {
-        pixelRatio: shown > 0 ? width / shown : 1,
+    const options = {
+        pixelRatio: 1,
+        ...size,
         fontEmbedCSS: fontEmbedCSS ? `${fontEmbedCSS}\n${EXPORT_FIT_CSS}` : EXPORT_FIT_CSS,
         cacheBust: false,
         imagePlaceholder: IMAGE_PLACEHOLDER,
-        filter: (n) => !(n instanceof Element && n.hasAttribute(EXCLUDE_ATTR)),
-    });
+        filter: (n: HTMLElement) => !(n instanceof Element && n.hasAttribute(EXCLUDE_ATTR)),
+    };
     const order: FontFallback[] = ['font_embed_failed', 'font_embed_timeout', 'font_partial', 'font_truncated'];
-    return { canvas, fontFallbacks: order.filter((c) => fallbacks.has(c)), fontTruncation };
+    return { options, fontFallbacks: order.filter((c) => fallbacks.has(c)), fontTruncation };
 }
 
 /** The canvas as a PNG blob. */
@@ -341,9 +616,9 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** The export kinds the local handoff accepts (`backend/services/memories/exports.py`). */
-export type ExportKind = 'png' | 'gif' | 'webm' | 'mp4';
+export type ExportKind = 'png';
 
-const EXPORT_MIME: Record<ExportKind, string> = { png: 'image/png', gif: 'image/gif', webm: 'video/webm', mp4: 'video/mp4' };
+const EXPORT_MIME: Record<ExportKind, string> = { png: 'image/png' };
 
 /** Why a handoff failed (a log code). */
 export type SaveErrorCode = 'export_rejected' | 'export_too_large' | 'export_timeout' | 'export_network' | 'export_cancelled';
@@ -400,7 +675,7 @@ export async function saveBlob(
     return { outcome: 'handed_off' };
 }
 
-/** {@link saveBlob} for a PNG. */
-export function savePng(blob: Blob, filename: string, fetchImpl?: typeof fetch): Promise<{ outcome: SaveOutcome }> {
-    return saveBlob(blob, 'png', filename, fetchImpl);
+/** {@link saveBlob} for a PNG; `signal` cancels it as there. */
+export function savePng(blob: Blob, filename: string, fetchImpl?: typeof fetch, signal?: AbortSignal): Promise<{ outcome: SaveOutcome }> {
+    return saveBlob(blob, 'png', filename, fetchImpl, signal);
 }

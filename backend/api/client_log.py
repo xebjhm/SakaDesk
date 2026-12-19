@@ -106,8 +106,8 @@ ClientEvent = Literal[
     "recap_load",
     "recap_play",
     "recap_poster",
-    "recap_share",
     "recap_opening",
+    "recap_personal",
     "ui_wait",
     "media_grid",
     "media_poster",
@@ -158,11 +158,15 @@ ALLOWED_FIELDS = frozenset(
         "written",
         "dropped",
         "kind",
-        "style",
         "wait_ms",
         "grid",
         "first_tile_ms",
         "visible",
+        # recap_poster `save` / `save_failed`: the variant saved, as booleans
+        "soft",
+        "nickname_shown",
+        # recap_poster: the member poster style shown or chosen
+        "style",
     }
 )
 WARNING_EVENTS = frozenset(

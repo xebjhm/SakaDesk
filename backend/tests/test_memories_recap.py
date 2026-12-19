@@ -1,28 +1,61 @@
-"""Year recap payload builder (``backend/services/memories/recap.py``)."""
+"""Year recap: tiers, titles, overview, years, cache and the v8 composition.
+
+``backend/services/memories/recap.py`` (window, tiers, phase, cache, overview,
+years) and ``recap_inputs.py`` (the archive half of the composition). Every
+text here is synthetic Japanese written for these tests (``%%%`` stands for the
+fan's name); member names and folders are made up.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import dataclasses
+import itertools
 import json
-from datetime import datetime, timezone
+import sqlite3
+import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+import pytest_asyncio
 import time_machine
+from PIL import Image
 from structlog.testing import capture_logs
 
 from backend.services import app_state
+from backend.services.memories import facts as mf
+from backend.services.memories import heart, people, user_store
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
-from backend.services.memories import recap
-from backend.services.memories.selection import raw_sentences
+from backend.services.memories import recap, recap_inputs, recap_lexicon
+from backend.services.memories import recap_inputs as ri
+from backend.services.memories import recap_slides
+from backend.services.memories.faces import identity as face_identity
+from backend.services.memories.faces import store as face_store
+from backend.services.memories.faces import worker as face_worker
+from backend.services.memories.faces.detector import VideoFrame
+from backend.services.memories.recap_period import Period
 from backend.tests import memories_archive as arch
+from backend.tests.faces_fakes import (
+    FakeEngine,
+    face_at,
+    photo_result,
+    unit_vec,
+    video_result,
+)
 
 JST = ZoneInfo("Asia/Tokyo")
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANEMURA = ("34 金村 美玖", "58 金村 美玖")
-PARTIAL = datetime(2026, 12, 10, 12, 0, tzinfo=JST)  # Christmas sealed
+HIKARI = ("34 空野 ひかり", "58 空野 ひかり")
+SHIZUKU = ("40 海辺 しずく", "64 海辺 しずく")
+TSUMUGI = ("50 森川 つむぎ", "70 森川 つむぎ")
+AKARI = ("60 雲井 あかり", "80 雲井 あかり")
+MIZUKI = ("66 星野 みずき", "86 星野 みずき")
+PARTIAL = datetime(2026, 12, 10, 12, 0, tzinfo=JST)
 FINAL = datetime(2027, 1, 2, 9, 0, tzinfo=JST)
 
 
@@ -36,96 +69,181 @@ def utc(jst: str) -> str:
     return local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def m(i, jst, type_="text", content="", fav=False, **extra):
+def m(i, jst, content="", fav=False, type_="text", **extra):
     return arch.msg(i, utc(jst), type_, content, fav, **extra)
 
 
-def pic(i, jst, room=KANEMURA, fav=False, ext="jpg", type_="picture"):
-    folder = "picture" if type_ == "picture" else type_
+def media_path(room, folder, name):
     # pysaka on Windows writes backslashes; the builder must normalise them.
-    media = f"messages\\{room[0]}\\{room[1]}\\{folder}\\{i}.{ext}"
-    return m(i, jst, type_, fav=fav, media_file=media)
+    return f"messages\\{room[0]}\\{room[1]}\\{folder}\\{name}"
 
 
-def voice(i, jst, seconds, room=KANEMURA):
-    media = f"messages/{room[0]}/{room[1]}/voice/{i}.m4a"
-    return m(i, jst, "voice", media_file=media, media_duration=seconds)
+def pic(i, jst, room=HIKARI, fav=False):
+    return m(
+        i,
+        jst,
+        fav=fav,
+        type_="picture",
+        media_file=media_path(room, "picture", f"{i}.jpg"),
+    )
 
 
-def filler(start_id, n, month=2, hour=12):
-    out = []
-    for k in range(n):
-        day = 1 + k % 28
-        mon = month + k // 28
-        out.append(
-            m(
-                start_id + k,
-                f"2026-{mon:02d}-{day:02d} {hour:02d}:{k % 60:02d}",
-                content=f"レッスン{k}回目、がんばったよ",
-            )
-        )
-    return out
+def voice(i, jst, seconds, room=HIKARI, fav=False):
+    return m(
+        i,
+        jst,
+        fav=fav,
+        type_="voice",
+        media_file=media_path(room, "voice", f"{i}.m4a"),
+        media_duration=seconds,
+    )
 
 
 def write_room(svc, room, msgs, letters=None):
     return arch.write_room(svc, room[0], room[1], msgs, letters=letters)
 
 
-def write_subs(svc, starts):
-    arch.write_side_inputs(svc, sub_starts=starts)
+def write_images(svc, room, sizes):
+    """Real JPEG headers for the pictures ``{id: (w, h)}`` of ``room``."""
+    folder = svc / "messages" / room[0] / room[1] / "picture"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, (w, h) in sizes.items():
+        Image.new("RGB", (w, h), (200, 180, 160)).save(folder / f"{i}.jpg")
 
 
-def write_closed(svc, gids):
-    arch.write_side_inputs(svc, closed_groups=list(gids))
+def write_subs(svc, starts=None, streaks=None):
+    arch.write_side_inputs(svc, sub_starts=starts, streaks=streaks)
 
 
-LONG = (
-    "今日は" + "とても長い日記のような文章が続きます。" * 20 + "本当に嬉しい一日でした"
+CHATTER_TOPICS = (
+    "レッスン",
+    "撮影",
+    "リハーサル",
+    "お散歩",
+    "読書",
+    "料理",
+    "カフェ",
+    "ストレッチ",
 )
-STAR = "ずっと応援してくれて本当にありがとう。これからも一緒に歩いていこうね"
+CHATTER_MARKS = ("😊", "🌸", "✨", "🍰", "🎵", "🌙", "☕", "🐱")
 
-FULL_ROWS = [
-    m(1, "2025-08-10 20:00", content="花火きれいだったね、また見たいな"),
-    m(2, "2025-03-01 12:00", content="春が来たね"),
-    m(10, "2026-01-01 00:00:07", content="あけましておめでとう！今年もよろしくね"),
-    m(11, "2026-01-05 21:00", content="%%%、今日もお疲れさま。明日も頑張ろうね"),
-    m(12, "2026-01-10 07:00", content="おはよう☀️今日も一日がんばろう"),
-    m(13, "2026-01-20 22:00", content="%%%大好きだよ、いつもありがとう"),
-    m(14, "2026-03-03 20:00", content="ありがとう、ほんとうに感謝してます"),
-    pic(15, "2026-05-03 18:00"),
-    m(16, "2026-05-03 18:01", content="今日の景色、見せたかったんだ"),
-    pic(17, "2026-05-03 18:02"),
-    pic(18, "2026-05-03 18:04"),
-    m(19, "2026-06-01 20:00", content=STAR, fav=True),
-    m(20, "2026-06-15 19:00", content=LONG),
-    voice(21, "2026-07-20 22:30", 30.0),
-    voice(22, "2026-02-14 21:00", 8.0),
-    voice(23, "2026-11-01 23:00", 5.0),
-    m(24, "2026-08-11 20:30", content="今年も花火を見たよ、きれいだった"),
-    m(25, "2026-11-20 21:00", content="%%%に会えて嬉しかった！また会おうね"),
-    m(26, "2026-04-01 23:00", content="おやすみ〜"),
-    m(27, "2026-09-01 23:10", content="おやすみなさい"),
-    m(28, "2026-12-05 23:30", content="今日もありがとう、おやすみ"),
-    m(29, "2026-04-10 12:00", content="詳細はコチラ https://example.jp"),
-    m(30, "2026-12-24 20:00", content="メリークリスマス🎄%%%"),
-    m(31, "2026-12-31 23:50", content="今年もありがとう、おやすみ"),
-    m(32, "2026-12-25 10:00", content="メリクリ！素敵な一日を"),
-    pic(40, "2026-02-02 21:00"),
-    pic(41, "2026-03-09 21:00"),
-    pic(42, "2026-04-12 21:00"),
-    pic(43, "2026-07-07 21:00"),
-    pic(44, "2026-10-10 21:00"),
-    *filler(100, 160),
-]
-FULL_TEXTS = [r["content"] for r in FULL_ROWS if r["content"]]
-LETTERS = [
-    {
-        "id": 1,
-        "text": "はじめてのお手紙です\n二行目",
-        "created_at": "2026-03-01T10:00:00+09:00",
-    },
-    {"id": 2, "text": "去年の手紙", "created_at": "2025-05-01T10:00:00+09:00"},
-]
+
+def chatter(k: int) -> str:
+    return f"今日は{CHATTER_TOPICS[k % 8]}の日だったよ{CHATTER_MARKS[(k // 8) % 8]}"
+
+
+def every(step, first, last, start_id, hour=21, skip=(), text=chatter):
+    """One message every ``step`` days from ``first`` to ``last`` (JST dates)."""
+    rows, d, k = [], first, 0
+    while d <= last:
+        if d not in skip:
+            rows.append(
+                m(start_id + k, f"{d.isoformat()} {hour:02d}:{k % 60:02d}", text(k))
+            )
+            k += 1
+        d += timedelta(days=step)
+    return rows
+
+
+WELCOME = "%%%さん、登録ありがとう！これからよろしくね🌱"
+NEW_YEAR = "あけましておめでとう🎍%%%、今年もよろしくね！"
+HABIT = "今日もいちにち頑張ろうね☀️"
+BEST = "%%%がいてくれたから、わたしは最後まで頑張れたよ💐"
+LETTER = (
+    "%%%へ。今年も一年、本当にありがとう。春に不安で泣いた夜も、%%%がくれた言葉に救われて、"
+    "また頑張れたよ。正直に言うと、ステージに立つのが怖い日もあったけど、%%%がそばにいてくれると"
+    "思うと勇気が出たの。これからもずっと一緒に歩いていこうね。わたしは%%%を幸せにしたいし、"
+    "もっと笑顔にしたいって思ってる。寒くなるから体調に気をつけてね。大好きだよ💌"
+)
+LETTER_SENTENCE = "%%%へ。"  # the first sentence heart.sentence_spans makes of LETTER
+QUESTIONS = (
+    "%%%は今日なに食べた？🍙",
+    "%%%は週末なにしてた？",
+    "%%%は昨日ちゃんと寝れた？😴",
+    "%%%はいちごとチョコどっち派？🍓",
+    "%%%は今日どんな一日だった？",
+    "%%%は配信みてくれた？📺",
+    "%%%はお昼ごはん何にした？",
+    "%%%は明日なにする予定？",
+    "%%%は元気にしてる？",
+    "%%%は朝ちゃんと起きれた？⏰",
+    "%%%は好きな季節ある？🍁",
+    "%%%は最近なに読んだ？📖",
+)
+REMINDERS = (
+    "%%%、明日は雨だから傘を持って行ってね☔",
+    "%%%も折りたたみ傘を忘れないでね☂️",
+    "%%%、夕方から雨だよ、傘を持ってね🌂",
+    "%%%、今夜は冷えるから暖かくしてね🧣",
+    "%%%も風邪ひかないように温かくしてね",
+    "%%%、寒いからあったかくして寝てね⛄",
+    "%%%、暑いから水分しっかりとってね🥤",
+    "%%%も熱中症に気をつけてね🌻",
+    "%%%、こまめに水分補給してね💧",
+)
+GIFT_A = "%%%にだけ見せちゃう📸"
+GIFT_B = "%%%に見せたかった夕焼け🌅"
+STAR_TEXTS = (
+    "%%%と話せる時間がいちばん好き🫶",
+    "%%%のおかげで今日も笑えたよ😊",
+    "%%%、いつも見つけてくれてありがとう🌟",
+)
+PHOTO_IDS = (3500, 3501, 3502, 3503, 3504, 3505, 3506, 3507, 3508, 3509)
+
+
+def full_rows(room=HIKARI):
+    """A full-tier year: a habit, a best line, a letter, questions, reminders,
+    two gift photos, six long voices, six ★ and photos in five months."""
+    rows = [m(1, "2026-01-01 00:00:07", NEW_YEAR)]
+    rows += every(2, date(2026, 1, 2), date(2026, 12, 8), 1000)
+    rows += [m(2000 + j, f"2026-{2 + j:02d}-03 07:30", HABIT) for j in range(6)]
+    rows.append(m(3000, "2026-06-01 22:00", BEST, fav=True))
+    rows.append(m(3001, "2026-09-15 23:00", LETTER))
+    rows += [
+        m(3100 + j, f"2026-{1 + j:02d}-05 20:00", q) for j, q in enumerate(QUESTIONS)
+    ]
+    rows += [
+        m(3200 + j, f"2026-{3 + 2 * (j // 2):02d}-{13 + j:02d} 19:00", t)
+        for j, t in enumerate(REMINDERS)
+    ]
+    rows += [
+        pic(3300, "2026-05-05 18:00", room),
+        m(3301, "2026-05-05 18:01", GIFT_A),
+        pic(3302, "2026-08-08 18:00", room),
+        m(3303, "2026-08-08 18:01", GIFT_B),
+    ]
+    rows += [
+        voice(3400 + j, f"2026-{3 + j:02d}-20 23:30", 65.0, room) for j in range(6)
+    ]
+    rows += [
+        m(3600 + j, f"2026-{4 + 2 * j:02d}-25 21:30", t, fav=True)
+        for j, t in enumerate(STAR_TEXTS)
+    ]
+    months = (2, 2, 3, 3, 4, 4, 7, 7, 10, 10)
+    rows += [
+        pic(pid, f"2026-{mon:02d}-{6 + k:02d} 12:00", room, fav=k in (0, 2, 6, 8))
+        for k, (pid, mon) in enumerate(zip(PHOTO_IDS, months))
+    ]
+    return rows
+
+
+FULL_TEXTS = (
+    NEW_YEAR,
+    HABIT,
+    BEST,
+    LETTER,
+    *QUESTIONS,
+    *REMINDERS,
+    GIFT_A,
+    GIFT_B,
+    *STAR_TEXTS,
+    *(chatter(k) for k in range(64)),
+)
+IMAGE_SIZES = {
+    3300: (40, 30),
+    3302: (30, 40),
+    **{pid: (40, 30) for pid in PHOTO_IDS[:8]},
+}
 
 
 @pytest.fixture
@@ -140,7 +258,8 @@ def svc(tmp_path):
 
 @pytest.fixture
 def full(svc):
-    write_room(svc, KANEMURA, FULL_ROWS, letters=LETTERS)
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
     write_subs(svc, {"34": "2024-07-24"})
     return svc
 
@@ -159,50 +278,7 @@ async def build(svc, name_norm, when, year=2026):
 
 
 def slides_of(payload):
-    return {s["key"]: s for s in payload["slides"]}
-
-
-def hero_keys(payload):
-    """(member_path, id) of every message that is a slide's hero."""
-    out = []
-    s = slides_of(payload)
-
-    def add(msg):
-        if msg:
-            out.append((msg["member_path"], msg["id"]))
-
-    if "s01_first" in s:
-        add(s["s01_first"]["data"]["message"])
-    if "s02_name" in s:
-        add(s["s02_name"]["data"]["first"])
-        add(s["s02_name"]["data"]["last"])
-    if "s03_clock" in s:
-        add(s["s03_clock"]["data"]["representative"])
-    if "s04_greetings" in s:
-        add(s["s04_greetings"]["data"]["first_ohayo"])
-        add(s["s04_greetings"]["data"]["latest_oyasumi"])
-    if "s05_photos" in s:
-        for b in s["s05_photos"]["data"]["burst"]:
-            add(b)
-        add(s["s05_photos"]["data"].get("best_photo"))
-    if "s06_voice" in s:
-        for c in s["s06_voice"]["data"]["clips"]:
-            add(c["message"])
-    if "s07_letter" in s:
-        add(s["s07_letter"]["data"]["message"])
-    if "s08_echo" in s:
-        add(s["s08_echo"]["data"]["now"])
-    if "s09_special" in s:
-        for st in s["s09_special"]["data"]["stubs"]:
-            add(st["message"])
-    if "s11_daisuki" in s:
-        add(s["s11_daisuki"]["data"]["final"])
-    if "s12_sentence" in s:
-        d = s["s12_sentence"]["data"]
-        out.append((d["member_path"], d["message_id"]))
-    if "s13_oyasumi" in s:
-        add(s["s13_oyasumi"]["data"]["message"])
-    return out
+    return {s["key"]: s["data"] for s in payload["slides"]}
 
 
 # --- pure rules -----------------------------------------------------------------
@@ -225,19 +301,18 @@ def test_tier_thresholds(count, tier):
 
 
 @pytest.mark.parametrize(
-    ("when", "phase", "xmas"),
+    ("when", "phase"),
     [
-        (PARTIAL, "partial", False),
-        (datetime(2026, 12, 24, 23, 59, 59, tzinfo=JST), "partial", False),
-        (datetime(2026, 12, 25, 0, 0, tzinfo=JST), "partial", True),
-        (datetime(2026, 12, 31, 23, 59, 59, tzinfo=JST), "partial", True),
-        (datetime(2027, 1, 1, 0, 0, tzinfo=JST), "final", True),
-        (FINAL, "final", True),
+        (PARTIAL, "partial"),
+        (datetime(2026, 12, 25, 0, 0, tzinfo=JST), "partial"),
+        (datetime(2026, 12, 31, 23, 59, 59, tzinfo=JST), "partial"),
+        (datetime(2027, 1, 1, 0, 0, tzinfo=JST), "final"),
+        (FINAL, "final"),
     ],
 )
-def test_phase_flags(when, phase, xmas):
+def test_phase_flags(when, phase):
     with time_machine.travel(when, tick=False):
-        assert recap.phase_flags(2026, datetime.now(timezone.utc)) == (phase, xmas)
+        assert recap.phase_flags(2026, datetime.now(timezone.utc)) == phase
 
 
 def _metrics(**vals):
@@ -262,56 +337,38 @@ def _max_matching(metrics):
     import itertools
 
     members = list(metrics)
-    best = 0
     for r in range(len(members), 0, -1):
         for group in itertools.combinations(members, r):
             for perm in itertools.permutations(recap.TITLE_ORDER, r):
                 if all(k in _leaders(metrics, t) for k, t in zip(group, perm)):
                     return r
-    return best
+    return 0
 
 
 def _check_titles(metrics, order):
     titles = recap.assign_titles(metrics, order)
     assigned = {k: t for k, t in titles.items() if t}
-    # each title at most once, each member at most one title
     assert len(set(assigned.values())) == len(assigned)
-    # only true leaders (ties count) hold a title
     for k, t in assigned.items():
         assert k in _leaders(metrics, t), (k, t)
-    # the leader of a title holds it or another title they lead, unless a
-    # tied co-leader holds it
     for t in recap.TITLE_ORDER:
         leaders = _leaders(metrics, t)
         if leaders and t not in assigned.values():
             assert leaders <= set(assigned), t
-    # as many members as possible are titled
     assert len(assigned) == _max_matching(metrics)
-    # deterministic, whatever the dict order
     shuffled = dict(reversed(list(metrics.items())))
     assert recap.assign_titles(shuffled, order) == titles
     return titles
 
 
 def test_titles_go_only_to_the_true_leader():
-    # a leads morning and nickname; b is only second in nickname. The old
-    # greedy gave b "called your name most" although a did more often.
-    metrics = {
-        "a": _metrics(morning=9, nickname=9),
-        "b": _metrics(nickname=8),
-    }
-    titles = _check_titles(metrics, ["a", "b"])
-    assert titles == {"a": "morning", "b": None}
+    metrics = {"a": _metrics(morning=9, nickname=9), "b": _metrics(nickname=8)}
+    assert _check_titles(metrics, ["a", "b"]) == {"a": "morning", "b": None}
 
 
 def test_titles_maximise_titled_members_by_star_order():
-    # a leads morning and night; b leads only morning (tie). Both get one.
-    metrics = {
-        "a": _metrics(morning=5, night=3),
-        "b": _metrics(morning=5),
-    }
+    metrics = {"a": _metrics(morning=5, night=3), "b": _metrics(morning=5)}
     assert _check_titles(metrics, ["a", "b"]) == {"a": "night", "b": "morning"}
-    # c and d tie on the only title: star order decides.
     metrics = {"c": _metrics(voice=2), "d": _metrics(voice=2)}
     assert _check_titles(metrics, ["d", "c"]) == {"d": "voice", "c": None}
     assert _check_titles(metrics, ["c", "d"]) == {"c": "voice", "d": None}
@@ -319,8 +376,7 @@ def test_titles_maximise_titled_members_by_star_order():
 
 def test_titles_never_for_zero_and_no_streak_title():
     metrics = {"a": _metrics(longest=10), "b": _metrics(voice=0)}
-    titles = _check_titles(metrics, ["a", "b"])
-    assert titles == {"a": "longest", "b": None}
+    assert _check_titles(metrics, ["a", "b"]) == {"a": "longest", "b": None}
     assert "steady" not in recap.TITLE_ORDER
 
 
@@ -351,371 +407,668 @@ def test_titles_properties_on_random_rosters():
         _check_titles(metrics, list(metrics))
 
 
-# --- the full member, partial phase --------------------------------------------
+# --- composition (payload v8) ---------------------------------------------------
+
+PAYLOAD_KEYS = {
+    "year",
+    "phase",
+    "tier",
+    "version",
+    "member",
+    "period",
+    "faces",
+    "slides",
+    "poster",
+}
+FULL_SLIDES = [
+    "cover",
+    "first_words",
+    "her_day",
+    "year_map",
+    "months",
+    "you",
+    "reminders",
+    "for_you",
+    "voice",
+    "letter",
+    "stars",
+    "sentence",
+]
 
 
 @pytest.mark.asyncio
-async def test_full_member_partial(full):
-    p = await build(full, "金村美玖", PARTIAL)
-    assert p["year"] == 2026 and p["phase"] == "partial" and p["tier"] == "full"
-    assert p["member"]["id"] == "58" and p["member"]["name"] == "金村 美玖"
-    assert p["member"]["subscription_start"] == "2024-07-24"
-    assert p["member"]["years_together"] == 3 and p["member"]["graduated"] is False
+async def test_full_member_payload_v8(full):
+    p = await build(full, "空野ひかり", PARTIAL)
+    assert set(p) == PAYLOAD_KEYS
+    assert p["version"] == recap.PAYLOAD_VERSION == 8
+    assert not hasattr(recap, "RECAP_VERSION")
+    assert (p["year"], p["phase"], p["tier"]) == (2026, "partial", "full")
+    assert p["faces"] == "unavailable"
+    assert p["member"] == {
+        "id": "58",
+        "name": "空野 ひかり",
+        "avatar_url": None,
+        "graduated": False,
+    }
+    period = p["period"]
+    assert set(period) == {
+        "start",
+        "end",
+        "ended",
+        "open_to",
+        "days_subscribed",
+        "days_with_messages",
+        "messages",
+    }
+    assert period["start"] == "2026-01-01" and period["end"] == "2026-12-08"
+    assert period["ended"] is False
+    keys = [s["key"] for s in p["slides"]]
+    assert keys == [k for k in recap_slides.SLIDE_KEYS if k in keys]
+    assert keys == FULL_SLIDES
+    assert set(p["poster"]) == {
+        "sentences",
+        "photos",
+        "weekly",
+        "chosen",
+        "facts",
+        "phrase",
+        "styles",
+        "counts",
+    }
+    assert p["poster"]["styles"] == [
+        "sentence",
+        "title_page",
+        "year_map",
+        "twelve_months",
+    ]
+    assert 2 <= len(p["poster"]["facts"]) <= 3
+    assert p["poster"]["facts"][-1]["key"] in {
+        "messages",
+        "photos",
+        "stars",
+        "letters",
+        "oyasumi",
+        "voice",
+    }
+    assert p["poster"]["counts"]["messages"] == p["period"]["messages"]
     s = slides_of(p)
-    keys = [x["key"] for x in p["slides"]]
-    assert keys == [k for k in recap.SLIDE_KEYS if k in s]  # contract order
+    assert s["first_words"]["text"] == NEW_YEAR and s["first_words"]["new_year"]
+    assert s["sentence"]["mode"] == "sentence"
+    assert s["sentence"]["sentence"]["text"] in (BEST, *STAR_TEXTS)
+    assert s["sentence"]["sentence"]["favorited"] is True
+    assert s["letter"]["mode"] == "letter"
+    assert s["voice"]["count"] == 6
+    assert len(s["for_you"]["items"]) == 2
+    member_path = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    assert s["sentence"]["sentence"]["member_path"] == member_path
+    # sizes come from the file headers; a missing file reads as unknown
+    photos = {ph["message_id"]: ph for ph in p["poster"]["photos"]}
+    assert photos, "the poster has photos"
+    for mid, ph in photos.items():
+        expected = IMAGE_SIZES.get(mid)
+        assert (ph["w"], ph["h"]) == (expected if expected else (None, None))
+    blob = json.dumps(p, ensure_ascii=False)
+    assert "\\" not in blob and str(full) not in blob
 
-    s01 = s["s01_first"]["data"]
-    assert s01["message"]["id"] == 10 and s01["new_year_midnight"] is True
-    assert s01["joined_this_year"] is False
-    assert s01["message"]["text"] == "あけましておめでとう！今年もよろしくね"
-    assert s01["message"]["ts"] == "2025-12-31T15:00:07Z"
 
-    s02 = s["s02_name"]["data"]
-    assert s02["mode"] == "nickname" and s02["count"] == 3
-    assert s02["first"]["id"] == 11 and s02["last"]["id"] == 25
-    assert s02["first"]["text"].startswith("%%%")  # raw, %%% kept
-    assert 0 < len(s02["fragments"]) <= 24
-    assert all("%%%" in f for f in s02["fragments"])
+@pytest.mark.asyncio
+async def test_final_phase(full):
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["phase"] == "final" and p["tier"] == "full"
+    assert p["period"]["end"] == "2026-12-08"
 
-    s03 = s["s03_clock"]["data"]
-    assert s03["peak_hour"] == 12 and 0 < len(s03["stars"]) <= 600
-    assert s03["representative"]["text"].startswith("レッスン")
 
-    s04 = s["s04_greetings"]["data"]
-    assert s04["first_ohayo"]["id"] == 12 and s04["oyasumi_count"] == 3
-    assert s04["variant"] == "oyasumi"
-    # s13 holds 28 (the latest おやすみ); s04 shows the latest-at-night free one.
-    assert s04["latest_oyasumi"]["id"] == 27
+@pytest.mark.asyncio
+async def test_window_is_not_cut_by_a_later_subscription_start(svc):
+    write_room(svc, HIKARI, full_rows())
+    write_subs(svc, {"34": "2026-04-01"})  # stored later than her first message
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "full"
+    assert p["period"]["start"] == "2026-01-01"
+    assert slides_of(p)["first_words"]["date"] == "2026-01-01"
 
-    s05 = s["s05_photos"]["data"]
-    assert [b["id"] for b in s05["burst"]] == [15, 17, 18]
-    assert s05["burst_caption"] == "今日の景色、見せたかったんだ"
-    assert len(s05["wall"]) >= 5 and s05.get("best_photo") is None
-    assert s05["burst"][0]["media_url"] == (
-        "/api/content/media/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96"
-        "/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/picture/15.jpg"
+
+@pytest.mark.asyncio
+async def test_a_streak_hole_is_off_and_not_subscribed(svc):
+    write_room(svc, HIKARI, full_rows())
+    write_subs(svc, {"34": "2025-01-01"})
+    base = await build(svc, "空野ひかり", PARTIAL)
+    write_subs(
+        svc,
+        {"34": "2025-01-01"},
+        streaks={
+            "34": [
+                {
+                    "start": "2025-01-01",
+                    "seen_from": "2026-01-01",
+                    "seen_to": "2026-06-30",
+                },
+                {
+                    "start": "2026-07-20",
+                    "seen_from": "2026-07-20",
+                    "seen_to": "2026-12-10",
+                },
+            ]
+        },
+    )
+    p = await build(svc, "空野ひかり", PARTIAL)
+    off = set(slides_of(p)["year_map"]["off"])
+    hole = {(date(2026, 7, 1) + timedelta(days=k)).isoformat() for k in range(19)}
+    counts = slides_of(p)["year_map"]["counts"]
+    assert {d for d in hole if d not in counts} <= off
+    assert off, "the recorded hole is not subscribed"
+    assert p["period"]["days_subscribed"] == base["period"]["days_subscribed"] - len(
+        off - set(slides_of(base)["year_map"]["off"])
+    )
+    assert p["period"]["days_subscribed"] < base["period"]["days_subscribed"]
+
+
+QUIET_DAY = date(2026, 3, 20)
+SAFE = "地震大丈夫だった？%%%も無事でいてね🙏"
+CALM = "昨日はゆっくりできたよ🍵"
+
+
+def daily_until_june(after_quiet):
+    """Every day of Jan 1 - Jun 30 at 20:00 except ``QUIET_DAY``; the next
+    day's message is ``after_quiet``."""
+    rows, d, k = [], date(2026, 1, 1), 0
+    while d <= date(2026, 6, 30):
+        if d != QUIET_DAY:
+            text = after_quiet if d == QUIET_DAY + timedelta(days=1) else chatter(k)
+            rows.append(m(1 + k, f"{d.isoformat()} 20:00", text))
+            k += 1
+        d += timedelta(days=1)
+    rows += [
+        m(500 + j, f"2026-{1 + j % 6:02d}-{2 + j:02d} 08:00", q)
+        for j, q in enumerate(QUESTIONS)
+    ]
+    rows += [
+        m(600 + j, f"2026-{1 + j % 6:02d}-{14 + j:02d} 09:00", r)
+        for j, r in enumerate(REMINDERS)
+    ]
+    rows += [
+        m(700, "2026-05-15 23:00", LETTER),
+        m(701, "2026-06-01 22:00", BEST, fav=True),
+    ]
+    return rows
+
+
+def write_quiet_service(svc, safe_flags):
+    for room, safe in zip((HIKARI, SHIZUKU, TSUMUGI), safe_flags):
+        write_room(svc, room, daily_until_june(SAFE if safe else CALM))
+    # a short member: never eligible, never counted
+    write_room(
+        svc, AKARI, [m(k, f"2026-02-{1 + k:02d} 20:00", chatter(k)) for k in range(12)]
     )
 
-    s06 = s["s06_voice"]["data"]
-    assert [c["message"]["id"] for c in s06["clips"]] == [22, 21, 23]
-    assert s06["voice_count"] == 3
-    assert all(c["start"] == 0 and c["end"] <= 6 for c in s06["clips"])
-
-    s07 = s["s07_letter"]["data"]
-    assert s07["message"]["id"] == 20 and s07["char_count"] == len(LONG)
-
-    s08 = s["s08_echo"]["data"]
-    assert s08["mode"] == "echo" and s08["then"]["id"] == 1 and s08["now"]["id"] == 24
-    assert s08["shared_keyword"] == "花火" and s08["years_apart"] == 1
-
-    stubs = s["s09_special"]["data"]["stubs"]
-    xmas = [st for st in stubs if st["kind"] == "christmas"]
-    assert xmas == [
-        {
-            "kind": "christmas",
-            "message": None,
-            "seconds_after_midnight": None,
-            "sealed": True,
-        }
-    ]
-
-    s10 = s["s10_you"]["data"]
-    assert s10["favorites_count"] == 1 and s10["letters_count"] == 1
-    assert s10["first_favorite"]["id"] == 19 and s10["first_favorite"]["text"] is None
-    assert s10["letters"] == [
-        {"date": "2026-03-01", "first_line": "はじめてのお手紙です"}
-    ]
-
-    s11 = s["s11_daisuki"]["data"]
-    assert s11["final"]["id"] == 13 and 3 <= len(s11["petals"]) <= 15
-
-    s12 = s["s12_sentence"]["data"]
-    assert s12["message_id"] == 19  # the fan's ★ wins over the longer message
-    assert s12["sentence"] in STAR and 8 <= len(s12["sentence"]) <= 60
-
-    s13 = s["s13_oyasumi"]["data"]
-    assert s13["message"]["id"] == 28 and s13["final"] is False
-    assert s13["graduated"] is False
-
-    poster = p["poster"]
-    assert [n["key"] for n in poster["numbers"]] == ["photos"]  # sparse skipped
-    assert poster["best_photo"]["id"] in {15, 17, 18, 40, 41, 42, 43, 44}
-    assert poster["sentence"]["message_id"] == 19
-    assert len(poster["start_mid_recent"]) == 3
-    assert poster["favorites_count"] == 1 and poster["letters_count"] == 1
-    assert poster["years_together"] == 3 and poster["avatar_changed"] is False
-
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("logged", "expected"),
-    [
-        (None, None),  # never logged: the message time is not the star time
-        ("not-a-time", None),  # unparseable log: still no star time
-        ("2026-06-01T20:00:00", None),  # naive: not a trustworthy instant
-        ("2026-06-03T10:30:00+09:00", "2026-06-03T01:30:00Z"),
-    ],
-)
-async def test_first_favorite_time_only_when_recorded(
-    full, monkeypatch, logged, expected
-):
-    def fake_favorited_at(service, ids):
-        return {19: logged} if logged is not None else {}
-
-    monkeypatch.setattr(app_state, "favorited_at", fake_favorited_at)
+async def test_collective_quiet_day_is_pinned(svc):
+    write_quiet_service(svc, (True, True, True))
     with capture_logs() as logs:
-        p = await build(full, "金村美玖", PARTIAL)
-    first = slides_of(p)["s10_you"]["data"]["first_favorite"]
-    assert first["id"] == 19
-    assert first["favorited_at"] == expected
-    unparsed = [e for e in logs if e.get("rule") == "fav_at_unparsed"]
-    if logged in ("not-a-time", "2026-06-01T20:00:00"):
-        assert [e["message_id"] for e in unparsed] == [19]
-    else:
-        assert unparsed == []
+        p = await build(svc, "空野ひかり", PARTIAL)
+    pins = slides_of(p)["year_map"]["pins"]
+    assert {"date": QUIET_DAY.isoformat(), "kind": "quiet", "quote": None} in pins
+    [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
+    assert (crumb["members"], crumb["eligible"], crumb["days"]) == (4, 3, 1)
+    assert isinstance(crumb["ms"], int)
 
 
 @pytest.mark.asyncio
-async def test_messages_are_the_hero_of_one_slide_only(full):
-    for when in (PARTIAL, FINAL):
-        p = await build(full, "金村美玖", when)
-        keys = hero_keys(p)
-        assert len(keys) == len(set(keys)), when
+async def test_two_of_three_is_not_a_collective_quiet_day(svc):
+    write_quiet_service(svc, (True, True, False))
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert all(pin["kind"] != "quiet" for pin in slides_of(p)["year_map"]["pins"])
 
 
 @pytest.mark.asyncio
-async def test_full_member_final(full):
-    p = await build(full, "金村美玖", FINAL)
-    assert p["phase"] == "final"
-    s = slides_of(p)
-    s13 = s["s13_oyasumi"]["data"]
-    assert s13["message"]["id"] == 31 and s13["final"] is True
-    assert s["s04_greetings"]["data"]["latest_oyasumi"]["id"] == 28
-    xmas = [st for st in s["s09_special"]["data"]["stubs"] if st["kind"] == "christmas"]
-    assert len(xmas) == 1 and xmas[0]["sealed"] is False
-    assert xmas[0]["message"]["id"] == 32  # 30 is the latest nickname sentence
-    assert s["s02_name"]["data"]["last"]["id"] == 30
+async def test_quiet_days_scan_is_shared_between_members(svc, monkeypatch):
+    write_quiet_service(svc, (True, True, True))
+    reads = _count_fact_reads(monkeypatch)
+    await build(svc, "空野ひかり", PARTIAL)
+    n = reads["n"]
+    with capture_logs() as logs:
+        await build(svc, "海辺しずく", PARTIAL)
+    assert reads["n"] == n + 1  # only her own facts
+    assert any(e["event"] == "recap.quiet_days" and e["outcome"] == "hit" for e in logs)
 
 
-# --- fallbacks -------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_joined_this_year_and_first_week_echo(svc):
-    rows = [
-        m(1, "2026-09-30 12:00", content="まえのメッセージ"),  # before W(Y)
-        m(2, "2026-10-15 20:00", content="はじめまして、よろしくね"),
-        m(3, "2026-10-16 20:00", content="二日目もよろしくね"),
-        *[
-            m(10 + k, f"2026-11-{1 + k:02d} 19:00", content=f"今日のこと{k}")
-            for k in range(12)
-        ],
-        m(38, "2026-11-20 19:00", content="今日は本当に楽しかった", fav=True),
-        m(39, "2026-12-07 21:00", content="今週のできごと"),
-        m(40, "2026-12-08 21:00", content="またあした"),  # s13's last text
+def standard_rows(n=60, room=HIKARI):
+    rows = [m(1, "2026-01-02 08:00", NEW_YEAR)]
+    rows += [
+        m(10 + j, f"2026-{1 + j:02d}-05 20:00", q) for j, q in enumerate(QUESTIONS)
     ]
-    write_room(svc, KANEMURA, rows)
-    write_subs(svc, {"34": "2026-10-14"})
-    p = await build(svc, "金村美玖", PARTIAL)
-    assert p["tier"] == "short"
-    s = slides_of(p)
-    s01 = s["s01_first"]
-    assert s01["data"]["message"]["id"] == 2 and s01["data"]["joined_this_year"]
-    assert s01["fallback"] == "joined_this_year"
-    s08 = s["s08_echo"]["data"]
-    assert s08["mode"] == "first_week" and s08["then"]["id"] == 3
-    assert s08["now"]["id"] == 39 and s08["shared_keyword"] is None
-    assert s08["years_apart"] is None  # never "0"
-    s10 = s["s10_you"]["data"]
-    assert s10["favorites_count"] == 1 and s10["letters_count"] is None
-    assert p["member"]["years_together"] == 1
+    rows += [
+        m(30 + j, f"2026-{3 + j:02d}-13 19:00", t) for j, t in enumerate(REMINDERS)
+    ]
+    rows.append(m(40, "2026-06-01 22:00", BEST, fav=True))
+    rows += every(5, date(2026, 1, 4), date(2026, 12, 1), 100)[: n - len(rows)]
+    return rows
 
 
 @pytest.mark.asyncio
-async def test_daisuki_mode_and_best_photo(svc):
-    rows = [
-        *[
-            m(k, f"2026-03-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-            for k in range(10)
-        ],
-        m(20, "2026-04-01 21:00", content="みんな大好きだよ"),
-        m(21, "2026-06-01 21:00", content="今日も大好き！"),
-        pic(30, "2026-05-01 12:00"),
-        pic(31, "2026-07-01 12:00", fav=True),
-    ]
-    write_room(svc, KANEMURA, rows)
-    p = await build(svc, "金村美玖", PARTIAL)
-    s = slides_of(p)
-    s02 = s["s02_name"]
-    assert s02["data"]["mode"] == "daisuki" and s02["fallback"] == "daisuki"
-    assert s02["data"]["count"] == 2
-    s05 = s["s05_photos"]["data"]
-    assert s05["burst"] == [] and s05["best_photo"]["id"] == 31
-    assert "wall" not in s05 or s05["wall"] == []  # < 5 photos: no wall
-    assert p["member"]["subscription_start"] is None
-    assert p["member"]["years_together"] is None
+async def test_standard_tier_builds(svc):
+    write_room(svc, HIKARI, standard_rows())
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "standard"
+    assert p["period"]["messages"] == 60
+    keys = [s["key"] for s in p["slides"]]
+    assert keys[0] == "cover" and len(keys) - 1 >= recap_slides.MIN_SLIDES
 
 
 @pytest.mark.asyncio
-async def test_single_nickname(svc):
-    rows = [
-        *[
-            m(k, f"2026-03-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-            for k in range(10)
-        ],
-        m(20, "2026-04-01 21:00", content="%%%、元気？"),
-        m(21, "2026-04-02 21:00", content="またあした"),  # s13's last text
-    ]
-    write_room(svc, KANEMURA, rows)
-    p = await build(svc, "金村美玖", PARTIAL)
-    s02 = slides_of(p)["s02_name"]["data"]
-    assert s02["mode"] == "nickname" and s02["count"] == 1 and s02["single"] is True
-    assert s02["first"]["id"] == 20 and s02["last"] is None
+async def test_short_tier_has_no_slides(svc):
+    write_room(
+        svc, HIKARI, [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(12)]
+    )
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "short" and p["slides"] == [] and p["poster"] is None
+    assert p["period"]["messages"] == 12
 
 
 @pytest.mark.asyncio
 async def test_tier_none_has_no_slides(svc):
-    rows = [m(k, f"2026-03-{1 + k:02d} 20:00", content=f"話{k}") for k in range(9)]
-    rows += [
-        m(50 + k, f"2026-04-{1 + k:02d} 20:00", content="詳細はコチラ https://x.jp")
-        for k in range(5)
-    ]  # promo never counts toward the tier
-    write_room(svc, KANEMURA, rows)
-    p = await build(svc, "金村美玖", PARTIAL)
-    assert p["tier"] == "none" and p["slides"] == [] and p["poster"] is None
+    write_room(
+        svc, HIKARI, [m(k, f"2025-03-{1 + k:02d} 20:00", chatter(k)) for k in range(3)]
+    )
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "none" and p["period"] is None
+    assert p["slides"] == [] and p["poster"] is None
 
 
 @pytest.mark.asyncio
-async def test_graduated_in_year_shows_her_last_message(svc):
-    room = ("20 潮 紗理菜", "22 潮 紗理菜")
-    rows = [
-        *[
-            m(k, f"2026-01-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-            for k in range(12)
-        ],
-        m(30, "2026-03-01 23:00", content="おやすみ"),
-        m(31, "2026-03-31 20:00", content="今まで本当にありがとう、ずっと大好きです"),
-    ]
-    write_room(svc, room, rows)
-    write_closed(svc, ["20"])
-    p = await build(svc, "潮紗理菜", PARTIAL)
-    assert p["member"]["graduated"] is True
-    s13 = slides_of(p)["s13_oyasumi"]["data"]
-    assert s13["graduated"] is True and s13["message"]["id"] == 31
+async def test_thin_standard_member_under_the_floor(svc):
+    rows = [m(k, f"2026-04-{1 + k % 28:02d} 12:{k:02d}", "はい") for k in range(35)]
+    write_room(svc, HIKARI, rows)
+    with capture_logs() as logs:
+        p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "standard" and p["period"] is not None
+    assert p["slides"] == [] and p["poster"] is None
+    assert any(e["event"] == "recap.slide_floor" for e in logs)
 
 
 @pytest.mark.asyncio
-async def test_graduated_in_2026_is_not_graduated_in_her_2025_recap(svc):
-    room = ("20 潮 紗理菜", "22 潮 紗理菜")
+async def test_promo_and_welcome_stay_out_of_the_slides(svc):
     rows = [
-        *[
-            m(k, f"2025-02-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-            for k in range(12)
-        ],
-        m(30, "2025-11-01 23:00", content="おやすみ"),
-        m(31, "2025-12-20 20:00", content="今年もありがとう"),
-        *[
-            m(20 + k, f"2026-01-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-            for k in range(10)
-        ],
-        m(40, "2026-03-31 20:00", content="今まで本当にありがとう、ずっと大好きです"),
+        m(1, "2026-01-01 00:04", WELCOME),
+        *standard_rows(),
+        m(900, "2026-05-01 12:00", "詳細はコチラ https://example.jp"),
     ]
-    write_room(svc, room, rows)
-    write_closed(svc, ["20"])
-    p = await build(svc, "潮紗理菜", PARTIAL, year=2025)
-    assert p["phase"] == "final"
-    s13 = slides_of(p)["s13_oyasumi"]["data"]
-    assert s13["graduated"] is False and s13["message"]["id"] == 30
-    p26 = await build(svc, "潮紗理菜", PARTIAL)
-    s13_26 = slides_of(p26)["s13_oyasumi"]["data"]
-    assert s13_26["graduated"] is True and s13_26["message"]["id"] == 40
-
-
-def _plain(n, month=3):
-    return [
-        m(100 + k, f"2026-{month:02d}-{1 + k:02d} 20:00", content=f"きょうの話{k}")
-        for k in range(n)
-    ]
-
-
-@pytest.mark.asyncio
-async def test_s12_skips_the_first_message_so_s01_stays_true(svc):
-    rows = [
-        m(1, "2026-01-02 20:00", content=STAR, fav=True),  # ★, and the first
-        *_plain(10),
-        m(50, "2026-05-01 20:00", content="今日は楽しいレッスンでした"),
-        m(60, "2026-06-01 20:00", content="またあした"),
-    ]
-    write_room(svc, KANEMURA, rows)
-    s = slides_of(await build(svc, "金村美玖", PARTIAL))
-    assert s["s01_first"]["data"]["message"]["id"] == 1
-    assert s["s12_sentence"]["data"]["message_id"] == 50
-
-
-@pytest.mark.asyncio
-async def test_s12_skips_the_last_oyasumi_so_s13_stays_true(svc):
-    rows = [
-        m(1, "2026-01-02 20:00", content="はじめの一歩"),
-        *_plain(10),
-        m(50, "2026-05-01 20:00", content="今日は楽しいレッスンでした"),
-        m(60, "2026-11-30 23:00", content=STAR + "、おやすみ", fav=True),
-    ]
-    write_room(svc, KANEMURA, rows)
-    s = slides_of(await build(svc, "金村美玖", PARTIAL))
-    assert s["s13_oyasumi"]["data"]["message"]["id"] == 60
-    assert s["s12_sentence"]["data"]["message_id"] == 50
-
-
-@pytest.mark.asyncio
-async def test_s04_latest_oyasumi_is_latest_clock_time_of_night(svc):
-    rows = [
-        *_plain(10),
-        m(1, "2026-02-01 01:30", content="おやすみ"),
-        m(2, "2026-03-15 23:59", content="おやすみ"),
-        m(3, "2026-04-01 01:30", content="おやすみなさい"),  # ties 1, more recent
-        m(4, "2026-11-30 22:00", content="おやすみ〜"),  # s13's latest
-    ]
-    write_room(svc, KANEMURA, rows)
-    s = slides_of(await build(svc, "金村美玖", PARTIAL))
-    assert s["s13_oyasumi"]["data"]["message"]["id"] == 4
-    s04 = s["s04_greetings"]
-    assert s04["data"]["latest_oyasumi"]["id"] == 3
-    assert s04["data"]["first_ohayo"] is None and s04["fallback"] == "morning"
+    rows[1] = m(2, "2026-01-02 08:00", NEW_YEAR)
+    write_room(svc, HIKARI, rows)
+    write_subs(svc, {"34": "2026-01-01"})
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "standard"
+    first = slides_of(p)["first_words"]
+    assert first["text"] == NEW_YEAR  # never the welcome
+    blob = json.dumps(p, ensure_ascii=False)
+    assert "登録ありがとう" not in blob and "コチラ" not in blob
 
 
 @pytest.mark.asyncio
 async def test_person_split_across_two_rooms_is_one_recap(svc):
-    a = ("40 松田 好花", "64 松田 好花")
-    b = ("94 松田 好花", "64 松田 好花")
-    write_room(
-        svc,
-        a,
-        [m(k, f"2026-01-{1 + k:02d} 20:00", content=f"Aの話{k}") for k in range(1, 9)],
+    old = ("33 空野 ひかり", "58 空野 ひかり")
+    write_room(svc, old, full_rows(old)[:80])
+    write_room(svc, HIKARI, full_rows()[80:])
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "full"
+    paths = {ph["member_path"] for ph in p["poster"]["photos"]}
+    paths |= {x["member_path"] for x in [slides_of(p)["sentence"]["sentence"]]}
+    assert paths <= {
+        f"{SVC_NAME}/messages/{old[0]}/{old[1]}",
+        f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}",
+    }
+    assert slides_of(p)["first_words"]["text"] == NEW_YEAR
+
+
+# --- logs and cache --------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_logs_carry_counts_only(full):
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    events = {e["event"] for e in logs}
+    assert {"recap.select", "recap.build", "recap.cache", "recap.built"} <= events
+    [b] = [e for e in logs if e["event"] == "recap.build"]
+    for k in (
+        "period_days",
+        "off_days",
+        "off_recorded",
+        "off_evidence",
+        "off_inferred",
+        "sentences",
+        "candidates",
+        "qa_skipped",
+        "text_ms",
+        "photos",
+        "sizes_unreadable",
+    ):
+        assert isinstance(b[k], int), k
+    assert b["tier"] == "full" and b["slides"] == len(FULL_SLIDES)
+    assert b["photos"] >= 10 and b["sizes_unreadable"] == b["photos"] - len(IMAGE_SIZES)
+    blob = json.dumps(logs, ensure_ascii=False, default=str)
+    for text in FULL_TEXTS:
+        assert text not in blob, text
+    for frag in ("%%%", "空野", "ひかり", "messages/", "messages\\", str(full)):
+        assert frag not in blob, frag
+
+
+@pytest.mark.asyncio
+async def test_payload_is_cached_per_day(full):
+    first = await build(full, "空野ひかり", PARTIAL)
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    assert again == first
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", datetime(2026, 12, 11, 12, 0, tzinfo=JST))
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_subscriptions_change_misses_the_cache(full):
+    await build(full, "空野ひかり", PARTIAL)
+    write_subs(full, {"34": "2024-07-25"})
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_lexicon_change_misses_the_cache(full, monkeypatch):
+    await build(full, "空野ひかり", PARTIAL)
+    monkeypatch.setattr(recap_lexicon, "fingerprint", lambda: "another-lexicon")
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_broken_recap_cache_rows_are_rebuilt(full):
+    first = await build(full, "空野ひかり", PARTIAL)
+    with contextlib.closing(mi._connect()) as c, c:
+        c.execute("UPDATE recap_cache SET payload = '{broken'")
+        c.execute(
+            "CREATE TRIGGER no_cache BEFORE INSERT ON recap_cache "
+            "BEGIN SELECT RAISE(ABORT, 'read-only'); END"
+        )
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    assert again == first
+    events = {e["event"]: e for e in logs}
+    assert events["recap.cache_read_failed"]["error_type"] == "JSONDecodeError"
+    assert events["recap.cache_write_failed"]["error_type"] == "IntegrityError"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["PAYLOAD_VERSION", "RULES_VERSION"])
+async def test_both_versions_are_part_of_the_cache_key(full, monkeypatch, name):
+    monkeypatch.setattr(recap, name, getattr(recap, name) + 100)
+    await build(full, "空野ひかり", PARTIAL)
+    monkeypatch.undo()
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_letters_change_the_cache_key_and_transcriptions_do_not(full):
+    await build(full, "空野ひかり", PARTIAL)
+    room = full / "messages" / HIKARI[0] / HIKARI[1]
+    (room / "transcriptions.json").write_text("{}", encoding="utf-8")
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["hit"]
+    (room / "letters.json").write_text('{"letters": []}', encoding="utf-8")
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+
+
+LETTERS = [
+    {"id": 1, "text": "いつもありがとう", "created_at": "2026-03-14T03:00:00Z"},
+    {"id": 2, "text": "おつかれさまでした", "created_at": "2026-11-02T03:00:00Z"},
+    {"id": 3, "text": "あけましておめでとう", "created_at": "2025-12-31T14:59:00Z"},
+]
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_letters_file_still_gives_a_recap_without_the_fact(svc):
+    write_room(svc, HIKARI, full_rows())
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    room = svc / "messages" / HIKARI[0] / HIKARI[1]
+    (room / "letters.json").write_text("{", encoding="utf-8")
+    with capture_logs() as logs:
+        p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "full" and p["poster"] is not None
+    assert "letters" not in [f["key"] for f in p["poster"]["facts"]]
+    skips = [
+        e for e in logs if e["event"] == "memories_skip" and e.get("view") == "letters"
+    ]
+    assert skips and all(e["reason"] == "invalid" for e in skips)
+
+
+@pytest.mark.asyncio
+async def test_the_letters_fact_counts_the_fans_letters_in_the_period(svc):
+    rows = full_rows()
+    write_room(svc, HIKARI, rows, letters=LETTERS)
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    p = await build(svc, "空野ひかり", PARTIAL)
+    facts = {f["key"]: f for f in p["poster"]["facts"]}
+    keys = [f["key"] for f in p["poster"]["facts"]]
+    # letters comes before stars, photos and messages; 2025-12-31 14:59 UTC is 2025-12-31 23:59 JST
+    assert "letters" in keys and facts["letters"]["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_recap_without_a_room_index_hash_is_not_cached(full, monkeypatch):
+    real = mi.get_member_index
+
+    async def no_hash(service_data_dir, member_dir):
+        return dataclasses.replace(
+            await real(service_data_dir, member_dir), data_hash=""
+        )
+
+    monkeypatch.setattr(mi, "get_member_index", no_hash)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", PARTIAL)
+        await build(full, "空野ひかり", PARTIAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.cache"]
+    assert outcomes == ["uncacheable", "uncacheable"]
+
+
+# --- recap_inputs ------------------------------------------------------------------
+
+
+def _period(start, end, off=()):
+    span = (end - start).days + 1
+    return Period(
+        start=start,
+        end=end,
+        ended=False,
+        off=frozenset(off),
+        off_by_rule={},
+        days_subscribed=span - len(off),
+        days_with_messages=0,
+        messages=0,
     )
-    write_room(
-        svc,
-        b,
-        [m(k, f"2026-05-{1 + k:02d} 20:00", content=f"Bの話{k}") for k in range(1, 9)],
+
+
+def _fact(i, day, chars=10, welcome=False, promo=False, **kw):
+    ts = datetime(day.year, day.month, day.day, 20, tzinfo=JST).astimezone(timezone.utc)
+    base = dict(
+        id=i,
+        ts=ts,
+        jst_date=day,
+        hour=20,
+        minute=0,
+        type="text",
+        is_promo=promo,
+        has_nickname=False,
+        greeting_mask=0,
+        chars=chars,
+        importance=None,
+        photo_score=None,
+        burst_id=None,
+        caption_id=None,
+        favorited=False,
+        media_file=None,
+        duration_s=None,
+        is_welcome=welcome,
     )
-    write_subs(svc, {"40": "2021-05-01", "94": "2024-01-10"})
-    write_closed(svc, ["40"])
-    p = await build(svc, "松田好花", PARTIAL)
-    assert p["tier"] == "short"  # 8 + 8 non-promo messages
-    assert p["member"]["subscription_start"] == "2021-05-01"
-    assert p["member"]["years_together"] == 6
-    s = slides_of(p)
-    first = s["s01_first"]["data"]["message"]
-    last = s["s13_oyasumi"]["data"]["message"]
-    assert first["member_path"] == f"{SVC_NAME}/messages/{a[0]}/{a[1]}"
-    assert first["id"] == 1 and first["text"] == "Aの話1"
-    assert last["member_path"] == f"{SVC_NAME}/messages/{b[0]}/{b[1]}"
-    assert last["text"] == "Bの話8"
-    keys = hero_keys(p)
-    assert len(keys) == len(set(keys))
+    base.update(kw)
+    return mf.Fact(**base)
+
+
+def test_quiet_days_of_rules():
+    d0 = date(2026, 3, 1)
+    days = {d0 + timedelta(days=k): 1 for k in range(10) if k not in (3, 6)}
+    own = [
+        ("r", _fact(k, d0 + timedelta(days=k))) for k in range(10) if k not in (3, 6)
+    ]
+    own.append(("r", _fact(99, d0 + timedelta(days=9), chars=0)))
+    texts = {4: "台風すごかったね🌀", 7: "昨日は寝てたよ😴"}
+    loads = []
+
+    def load(member_dir, ids):
+        loads.append((member_dir, sorted(ids)))
+        return {i: texts.get(i, "") for i in ids}
+
+    period = _period(d0, d0 + timedelta(days=9))
+    assert recap_inputs.quiet_days_of(period, days, own, load) == {
+        d0 + timedelta(days=3)
+    }
+    assert loads == [("r", [4, 7])]  # only the candidates' texts
+    # a day whose next text is more than two days later does not count
+    sparse = [i for i in own if i[1].id not in (4, 5)]
+    sparse_days = {f.jst_date: 1 for _, f in sparse}
+    assert recap_inputs.quiet_days_of(period, sparse_days, sparse, load) == set()
+    # more than six missing days: not considered
+    thin = {d0: 1, d0 + timedelta(days=9): 1}
+    assert recap_inputs.quiet_days_of(period, thin, own[:1], load) is None
+
+
+def test_streak_inputs_and_period(svc):
+    write_subs(
+        svc,
+        {"34": "2025-02-01", "99": "2020-01-01", "35": "bad"},
+        streaks={
+            "34": [
+                {
+                    "start": "2026-07-20",
+                    "seen_from": "2026-07-20",
+                    "seen_to": "2026-12-01",
+                }
+            ]
+        },
+    )
+    summary = mi.MemberSummary(
+        name_norm="空野ひかり",
+        name="空野 ひかり",
+        member_dirs=("messages/34 空野 ひかり/58 空野 ひかり",),
+        member_ids=("58",),
+        group_ids=("34", "35"),
+        subscription_start="nope",
+        birthday=None,
+        graduated=False,
+    )
+    si = recap_inputs.streak_inputs(recap_inputs.load_subscriptions(svc), summary)
+    assert si.subscription_start is None
+    assert si.known_starts == (date(2025, 2, 1), date(2026, 7, 20))
+    assert [s.start for s in si.streaks] == [date(2026, 7, 20)]
+    assert recap_inputs.member_period(2026, PARTIAL, {}, si, standing=None) is None
+
+
+def test_window_and_own_items():
+    d = date(2026, 5, 1)
+    tagged = [
+        ("r", _fact(1, d, welcome=True)),
+        ("r", _fact(2, d, promo=True)),
+        ("r", _fact(3, d)),
+        ("r", _fact(4, date(2025, 12, 31))),
+        ("r", _fact(5, date(2026, 12, 20))),
+    ]
+    window = recap_inputs.window_items(tagged, 2026, PARTIAL)
+    assert [f.id for _, f in window] == [1, 3]
+    assert [f.id for _, f in recap_inputs.own_items(window)] == [3]
+    assert recap_inputs.message_days(recap_inputs.own_items(window)) == {d: 1}
+
+
+def _inputs(svc, items, birthday=None, texts=None):
+    summary = mi.MemberSummary(
+        name_norm="空野ひかり",
+        name="空野 ひかり",
+        member_dirs=("r",),
+        member_ids=("58",),
+        group_ids=("34",),
+        subscription_start=None,
+        birthday=birthday,
+        graduated=False,
+    )
+    return recap_inputs.build_inputs(
+        service=SERVICE,
+        service_data_dir=svc,
+        summary=summary,
+        year=2026,
+        period=_period(date(2026, 1, 1), date(2026, 12, 31)),
+        own=items,
+        quiet_days=frozenset(),
+        load=lambda rel, ids: {i: (texts or {}).get(i, "") for i in ids},
+    )
+
+
+def test_build_inputs_photos_and_birthday(svc):
+    d = date(2026, 5, 1)
+    items = [
+        (
+            "r",
+            _fact(
+                1, d, chars=0, type="picture", media_file="pics\\1.jpg", caption_id=2
+            ),
+        ),
+        ("r", _fact(2, d, chars=8)),
+        ("r", _fact(3, d, chars=0, type="picture", media_file="../outside.jpg")),
+        ("r", _fact(4, d, chars=0, type="picture")),  # no media file
+    ]
+    (svc / "pics").mkdir()
+    Image.new("RGB", (12, 9)).save(svc / "pics" / "1.jpg")
+    inp, stats = _inputs(svc, items, "2004-02-29", {2: GIFT_A})
+    assert inp.birthday == date(2026, 2, 28)  # Feb 29 in a common year
+    sizes = {p.key[1]: (p.w, p.h) for p in inp.photos}
+    assert sizes == {1: (12, 9), 3: (None, None)}
+    assert (stats.photos, stats.sizes_unreadable) == (2, 1)
+    assert inp.texts("r", 2) == GIFT_A and inp.texts("r", 77) == ""
+    assert inp.texts("elsewhere", 2) == ""
+    inp, _ = _inputs(svc, items, "2004-03-10")
+    assert inp.birthday == date(2026, 3, 10)
+    inp, _ = _inputs(svc, items, "garbage")
+    assert inp.birthday is None
+
+
+def test_gift_photo_joins_the_pool_outside_the_face_pool(svc, monkeypatch):
+    d = date(2026, 5, 1)
+    items = [
+        ("r", _fact(1, d, chars=0, type="picture", media_file="p/1.jpg", caption_id=2)),
+        ("r", _fact(2, d, chars=8)),
+        ("r", _fact(3, d, chars=0, type="picture", media_file="p/3.jpg", caption_id=4)),
+        ("r", _fact(4, d, chars=8)),
+    ]
+    monkeypatch.setattr(recap_inputs, "face_pool", lambda photos: [])
+    inp, _ = _inputs(svc, items, None, {2: GIFT_A, 4: CALM})
+    assert [p.key[1] for p in inp.photos] == [1]
 
 
 # --- overview -------------------------------------------------------------------
+
+
+def _no_oshi(monkeypatch):
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
 
 
 @pytest.mark.asyncio
@@ -723,49 +1076,41 @@ async def test_members_overview(full, monkeypatch):
     svc = full
     write_room(
         svc,
-        ("40 松田 好花", "64 松田 好花"),
-        [
-            m(k, f"2026-01-{1 + k:02d} 06:00", content=f"おはよう{k}")
-            for k in range(1, 13)
-        ],
+        SHIZUKU,
+        [m(k, f"2026-01-{1 + k:02d} 06:00", f"おはよう{k}☀️") for k in range(1, 13)],
     )
-    write_room(
-        svc,
-        ("50 河田 陽菜", "70 河田 陽菜"),
-        [m(1, "2026-02-01 20:00", content="ひとこと")],
-    )
+    write_room(svc, TSUMUGI, [m(1, "2026-02-01 20:00", "ひとこと🌱")])
 
     async def fake_oshi(service):
         assert service == SERVICE
-        return {"金村美玖"}
+        return {"空野ひかり"}
 
     monkeypatch.setattr(oshi_mod, "oshi_names", fake_oshi)
     with time_machine.travel(PARTIAL, tick=False):
         o = await recap.build_members_overview(
             SERVICE, svc, 2026, now=datetime.now(timezone.utc)
         )
-    assert (
-        o["year"] == 2026 and o["phase"] == "partial" and o["christmas_open"] is False
-    )
+    assert set(o) == {"year", "phase", "members", "opening"}
+    assert o["year"] == 2026 and o["phase"] == "partial"
     by_name = {x["name"]: x for x in o["members"]}
-    kane = by_name["金村 美玖"]
-    assert kane["member_path"] == f"{SVC_NAME}/messages/34 金村 美玖/58 金村 美玖"
-    assert kane["member_id"] == "58" and kane["oshi"] is True and kane["tier"] == "full"
-    assert (
-        by_name["松田 好花"]["tier"] == "short"
-        and by_name["松田 好花"]["oshi"] is False
-    )
-    assert by_name["河田 陽菜"]["tier"] == "none"
-    assert by_name["河田 陽菜"]["title_key"] is None
+    hikari = by_name["空野 ひかり"]
+    assert hikari["member_path"] == f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    assert hikari["member_id"] == "58" and hikari["oshi"] is True
+    assert hikari["tier"] == "full"
+    assert by_name["海辺 しずく"]["tier"] == "short"
+    assert by_name["海辺 しずく"]["oshi"] is False
+    assert by_name["森川 つむぎ"]["tier"] == "none"
+    assert by_name["森川 つむぎ"]["title_key"] is None
     titles = [x["title_key"] for x in o["members"] if x["title_key"]]
     assert len(titles) == len(set(titles)) == 2
     assert all(t.startswith("recap.titles.") for t in titles)
-    assert by_name["松田 好花"]["title_key"] == "recap.titles.morning"
+    assert by_name["海辺 しずく"]["title_key"] == "recap.titles.morning"
     assert o["opening"]["star_order"][0] == "58"
-    assert o["opening"]["first_message"]["member_id"] == "58"
-    assert o["opening"]["first_message"]["ts"] == "2025-12-31T15:00:07Z"
-    assert o["opening"]["oyasumi_total"] == 3
-    for x in o["members"]:  # titles only: no ranks or values leak
+    assert o["opening"]["first_message"] == {
+        "member_id": "58",
+        "ts": "2025-12-31T15:00:07Z",
+    }
+    for x in o["members"]:
         assert set(x) == {
             "member_path",
             "member_id",
@@ -776,68 +1121,47 @@ async def test_members_overview(full, monkeypatch):
         }
 
 
-# --- logs and cache --------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_members_overview_is_cached(full, monkeypatch):
+    _no_oshi(monkeypatch)
+    reads = _count_fact_reads(monkeypatch)
+    with time_machine.travel(PARTIAL, tick=False):
+        now = datetime.now(timezone.utc)
+        first = await recap.build_members_overview(SERVICE, full, 2026, now=now)
+        n = reads["n"]
+        first["members"].clear()  # callers may mutate their copy
+        again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
+        assert reads["n"] == n
+        assert again["members"]
+        await recap.build_members_overview(SERVICE, full, 2025, now=now)
+        assert reads["n"] > n  # another year is another key
 
 
 @pytest.mark.asyncio
-async def test_logs_carry_no_text_names_or_paths(full):
-    with capture_logs() as logs:
-        await build(full, "金村美玖", FINAL)
-    selects = [e for e in logs if e["event"] == "recap.select"]
-    assert selects, "every selection writes a breadcrumb"
-    for e in selects:
-        assert {"slide", "rule", "score", "fallback", "message_id"} <= set(e)
-    blob = json.dumps(logs, ensure_ascii=False, default=str)
-    for text in FULL_TEXTS:
-        assert text not in blob
-    for frag in ("%%%", "金村", "美玖", "messages/", "messages\\", "手紙", "花火"):
-        assert frag not in blob, frag
-
-
-@pytest.mark.asyncio
-async def test_fallback_and_skip_paths_leave_breadcrumbs(svc):
-    rows = [
-        m(1, "2026-01-02 20:00", content="いつもありがとう"),  # s01's first
-        *_plain(10),
-        m(30, "2026-04-01 21:00", content="%%%、元気？"),  # single nickname
-        m(40, "2026-05-01 20:00", content="またあした"),  # s13's last text
-    ]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", PARTIAL)
-    s = slides_of(p)
-    assert s["s02_name"]["data"]["last"] is None
-    assert s["s11_daisuki"]["data"]["final"] is None
-    assert "s04_greetings" not in s
-    selects = [e for e in logs if e["event"] == "recap.select"]
-    for e in selects:
-        assert {"slide", "rule", "score", "fallback", "message_id"} <= set(e)
-    nones = {(e["slide"], e["rule"]) for e in selects if e["fallback"] == "none"}
-    assert {
-        ("s02_name", "nickname_last"),
-        ("s04_greetings", "first_morning"),
-        ("s04_greetings", "latest_arigato"),
-        ("s11_daisuki", "final"),
-        ("s09_special", "newyear_none"),
-    } <= nones
-    assert ("s04_greetings", "skip") in {
-        (e["slide"], e["rule"]) for e in selects if e["fallback"] == "skip"
-    }
-    blob = json.dumps(logs, ensure_ascii=False, default=str)
-    for r in rows:
-        assert r["content"] not in blob
-
-
-@pytest.mark.asyncio
-async def test_payload_is_cached_per_day(full):
-    first = await build(full, "金村美玖", PARTIAL)
-    with capture_logs() as logs:
-        again = await build(full, "金村美玖", PARTIAL)
-    assert again == first
-    assert any(e["event"] == "recap.cache" and e["outcome"] == "hit" for e in logs)
-    with capture_logs() as logs:
-        await build(full, "金村美玖", datetime(2026, 12, 11, 12, 0, tzinfo=JST))
-    assert any(e["event"] == "recap.cache" and e["outcome"] == "miss" for e in logs)
+async def test_night_title_counts_nights_not_messages(svc, monkeypatch):
+    _no_oshi(monkeypatch)
+    write_room(
+        svc,
+        HIKARI,
+        [m(k, f"2026-03-01 22:{k:02d}", f"夜{k}🌙") for k in range(5)]
+        + [
+            m(10 + k, f"2026-04-{1 + 2 * k:02d} 12:00", "とても長いお話📚" * 5)
+            for k in range(7)
+        ],
+    )
+    write_room(
+        svc,
+        SHIZUKU,
+        [m(k, f"2026-05-{1 + 2 * k:02d} 22:00", "夜🌙") for k in range(3)]
+        + [m(10 + k, f"2026-06-{1 + 2 * k:02d} 12:00", "昼🌞") for k in range(9)],
+    )
+    with time_machine.travel(PARTIAL, tick=False):
+        o = await recap.build_members_overview(
+            SERVICE, svc, 2026, now=datetime.now(timezone.utc)
+        )
+    by_name = {x["name"]: x["title_key"] for x in o["members"]}
+    assert by_name["海辺 しずく"] == "recap.titles.night"
+    assert by_name["空野 ひかり"] == "recap.titles.longest"
 
 
 # --- years shelf ------------------------------------------------------------------
@@ -846,39 +1170,41 @@ async def test_payload_is_cached_per_day(full):
 @pytest.mark.asyncio
 async def test_recap_years_lists_years_with_a_recap(full):
     svc = full
-    # 12 messages in 2024 after her room's subscription start: a short-tier year.
+    # 12 messages in 2024 after the room's subscription start: a short year
+    # has no recap (the quiet-member card only), so it stays off the shelf.
     write_room(
         svc,
-        ("40 松田 好花", "64 松田 好花"),
-        [m(k, f"2024-02-{1 + k:02d} 20:00", content=f"話{k}") for k in range(1, 13)],
+        SHIZUKU,
+        [m(k, f"2024-02-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 13)],
     )
-    # 12 messages in 2023, all before the subscription start: outside W(2023).
+    # 30 messages in 2023, all before the stored subscription start: the
+    # window is not cut by it, so 2023 is a standard year on the shelf.
     write_room(
         svc,
-        ("50 河田 陽菜", "70 河田 陽菜"),
-        [m(k, f"2023-03-{1 + k:02d} 20:00", content=f"話{k}") for k in range(1, 13)],
+        TSUMUGI,
+        [
+            m(k, f"2023-{1 + k // 28:02d}-{1 + k % 28:02d} 20:00", f"話{k}🌷")
+            for k in range(30)
+        ],
     )
     # 9 messages in 2022: below the short tier.
     write_room(
         svc,
-        ("60 佐々木 美玲", "80 佐々木 美玲"),
-        [m(k, f"2022-03-{1 + k:02d} 20:00", content=f"話{k}") for k in range(1, 10)],
+        AKARI,
+        [m(k, f"2022-03-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 10)],
     )
     write_subs(svc, {"34": "2024-07-24", "40": "2024-01-10", "50": "2024-03-01"})
     with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
         years = await recap.recap_years(svc, now=datetime.now(timezone.utc))
-    # 2025 holds only two of 金村's messages (tier none); 2026 is full.
-    assert years == [2024, 2026]
+    assert years == [2023, 2026]
     crumb = next(e for e in logs if e["event"] == "recap.years")
     assert crumb["count"] == 2
 
 
 @pytest.mark.asyncio
 async def test_recap_years_ignores_messages_after_now(full):
-    # On 2026-01-10 JST the 2026 window holds three messages: no 2026 recap yet.
     with time_machine.travel(datetime(2026, 1, 10, 12, 0, tzinfo=JST), tick=False):
-        years = await recap.recap_years(full, now=datetime.now(timezone.utc))
-    assert years == []
+        assert await recap.recap_years(full, now=datetime.now(timezone.utc)) == []
 
 
 @pytest.mark.asyncio
@@ -887,9 +1213,19 @@ async def test_recap_years_empty_service(svc):
         assert await recap.recap_years(svc, now=datetime.now(timezone.utc)) == []
 
 
-def _count_fact_reads(monkeypatch):
-    from backend.services.memories import facts as mf
+@pytest.mark.asyncio
+async def test_recap_years_does_not_count_promo(svc):
+    rows = [m(k, f"2024-03-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(9)]
+    rows += [
+        m(50 + k, f"2024-04-{1 + k:02d} 20:00", "詳細はコチラ https://x.jp")
+        for k in range(5)
+    ]
+    write_room(svc, HIKARI, rows)
+    with time_machine.travel(PARTIAL, tick=False):
+        assert await recap.recap_years(svc, now=datetime.now(timezone.utc)) == []
 
+
+def _count_fact_reads(monkeypatch):
     reads = {"n": 0}
     real = mf.get_person_facts
 
@@ -910,586 +1246,23 @@ async def test_recap_years_is_cached_until_the_data_or_day_changes(full, monkeyp
         assert n > 0
         with capture_logs() as logs:
             again = await recap.recap_years(full, now=datetime.now(timezone.utc))
-        assert again == first and reads["n"] == n  # no facts re-read
+        assert again == first and reads["n"] == n
         assert any(e.get("outcome") == "hit" for e in logs)
-        # a new room changes the member-index data hashes: rescanned
         write_room(
             full,
-            ("40 松田 好花", "64 松田 好花"),
-            [
-                m(k, f"2026-02-{1 + k:02d} 20:00", content=f"話{k}")
-                for k in range(1, 13)
-            ],
+            SHIZUKU,
+            [m(k, f"2026-02-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(1, 13)],
         )
         await recap.recap_years(full, now=datetime.now(timezone.utc))
         assert reads["n"] > n
     n = reads["n"]
-    # the next JST day is a new key (a partial year grows daily)
     with time_machine.travel(datetime(2026, 12, 11, 12, 0, tzinfo=JST), tick=False):
         await recap.recap_years(full, now=datetime.now(timezone.utc))
     assert reads["n"] > n
 
 
 @pytest.mark.asyncio
-async def test_members_overview_is_cached(full, monkeypatch):
-    async def no_oshi(service):
-        return set()
-
-    monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
-    reads = _count_fact_reads(monkeypatch)
-    with time_machine.travel(PARTIAL, tick=False):
-        now = datetime.now(timezone.utc)
-        first = await recap.build_members_overview(SERVICE, full, 2026, now=now)
-        n = reads["n"]
-        first["members"].clear()  # callers may mutate their copy
-        again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
-        assert reads["n"] == n
-        assert again["members"]
-        await recap.build_members_overview(SERVICE, full, 2025, now=now)
-        assert reads["n"] > n  # another year is another key
-
-
-@pytest.mark.asyncio
-async def test_person_facts_sort_runs_off_the_event_loop(full, monkeypatch):
-    import threading
-
-    from backend.services.memories import facts as mf
-
-    threads = []
-    real = mf._sorted_tagged
-
-    def spy(tagged):
-        threads.append(threading.current_thread() is threading.main_thread())
-        return real(tagged)
-
-    monkeypatch.setattr(mf, "_sorted_tagged", spy)
-    summary = await summary_of(full, "金村美玖")
-    tagged = await mf.get_person_facts(full, summary)
-    assert threads == [False]
-    assert tagged == sorted(tagged, key=lambda t: (t[1].ts, t[1].id, t[0]))
-
-
-@pytest.mark.asyncio
-async def test_recap_years_does_not_count_promo(svc):
-    # 9 real messages plus 5 promo ones in 2024: below the short tier.
-    rows = [m(k, f"2024-03-{1 + k:02d} 20:00", content=f"話{k}") for k in range(9)]
-    rows += [
-        m(50 + k, f"2024-04-{1 + k:02d} 20:00", content="詳細はコチラ https://x.jp")
-        for k in range(5)
-    ]
-    write_room(svc, KANEMURA, rows)
-    with time_machine.travel(PARTIAL, tick=False):
-        assert await recap.recap_years(svc, now=datetime.now(timezone.utc)) == []
-
-
-@pytest.mark.asyncio
-async def test_night_title_counts_nights_not_messages(svc, monkeypatch):
-    async def no_oshi(service):
-        return set()
-
-    monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
-    # 金村: five late messages on ONE night, and the longest words.
-    write_room(
-        svc,
-        KANEMURA,
-        [m(k, f"2026-03-01 22:{k:02d}", content=f"夜{k}") for k in range(5)]
-        + [
-            m(10 + k, f"2026-04-{1 + 2 * k:02d} 12:00", content="とても長いお話" * 5)
-            for k in range(7)
-        ],
-    )
-    # 松田: one late message on each of three nights, short words.
-    write_room(
-        svc,
-        ("40 松田 好花", "64 松田 好花"),
-        [m(k, f"2026-05-{1 + 2 * k:02d} 22:00", content="夜") for k in range(3)]
-        + [m(10 + k, f"2026-06-{1 + 2 * k:02d} 12:00", content="昼") for k in range(9)],
-    )
-    with time_machine.travel(PARTIAL, tick=False):
-        o = await recap.build_members_overview(
-            SERVICE, svc, 2026, now=datetime.now(timezone.utc)
-        )
-    by_name = {x["name"]: x["title_key"] for x in o["members"]}
-    assert by_name["松田 好花"] == "recap.titles.night"
-    assert by_name["金村 美玖"] == "recap.titles.longest"
-
-
-# --- wave review: builder branches (I2) -------------------------------------------
-
-MESSAGE_KEYS = {
-    "id",
-    "ts",
-    "type",
-    "text",
-    "media_url",
-    "caption",
-    "avatar_url",
-    "member_path",
-}
-STUB_KEYS = {"kind", "message", "seconds_after_midnight", "sealed"}
-KANE_MEDIA = (
-    "/api/content/media/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96"
-    "/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96"
-)
-
-
-def write_birthdays(svc, birthdays):
-    arch.write_side_inputs(svc, birthdays=birthdays)
-
-
-def selects_of(logs):
-    return [e for e in logs if e["event"] == "recap.select"]
-
-
-def rules_of(logs, slide):
-    return [(e["rule"], e["fallback"]) for e in selects_of(logs) if e["slide"] == slide]
-
-
-def _soak_s12():
-    """A starred sentence: s12 takes it, so it never steals a stub's message."""
-    return m(90, "2026-10-01 20:00", content=STAR, fav=True)
-
-
-def _closing_text():
-    """The year's last text: s13's fallback pick."""
-    return m(99, "2026-12-08 21:00", content="またあした")
-
-
-@pytest.mark.asyncio
-async def test_s09_stubs_never_imply_she_knew_the_fan(svc):
-    write_birthdays(svc, {"金村美玖": "2003-03-10"})
-    write_subs(svc, {"34": "2024-07-24"})
-    rows = [
-        m(1, "2026-01-01 00:00:03", content="あけおめ！"),  # s01 (new year)
-        m(2, "2026-01-01 00:05:00", content="今年もいっぱい話そうね"),  # newyear stub
-        m(3, "2026-03-10 00:00:07", content="お誕生日を迎えました！"),
-        m(4, "2026-03-10 20:00", content="たくさんのお祝いをもらった一日でした"),
-        # The anniversary is the fan's day, not hers: even a message seconds after
-        # midnight is never framed as "sent at midnight".
-        m(5, "2026-07-24 00:00:05", content="撮影が終わったよ"),
-        m(6, "2026-07-24 20:00", content="今日の撮影はとても楽しかったです"),
-        *_plain(10, month=4),
-        _soak_s12(),
-        _closing_text(),
-    ]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    stubs = {st["kind"]: st for st in slides_of(p)["s09_special"]["data"]["stubs"]}
-    assert set(stubs) == {"birthday", "newyear", "anniversary"}
-    for st in stubs.values():
-        # Nothing about the fan (no favourite time, no nickname, no "for you").
-        assert set(st) == STUB_KEYS
-        if st["message"] is not None:
-            assert set(st["message"]) == MESSAGE_KEYS
-    bday = stubs["birthday"]
-    assert bday["message"]["id"] == 3 and bday["seconds_after_midnight"] == 7
-    assert bday["sealed"] is False
-    assert bday["message"]["text"] == "お誕生日を迎えました！"
-    ny = stubs["newyear"]
-    assert ny["message"]["id"] == 2 and ny["seconds_after_midnight"] == 300
-    ann = stubs["anniversary"]
-    assert ann["message"]["id"] in {5, 6}
-    assert ann["seconds_after_midnight"] is None
-    rules = rules_of(logs, "s09_special")
-    assert ("birthday_midnight", None) in rules
-    assert ("anniversary_importance", None) in rules
-    assert ("christmas_none", "none") in rules
-    poster = p["poster"]
-    assert [st["kind"] for st in poster["stubs"]] == [
-        "birthday",
-        "newyear",
-        "anniversary",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_s09_birthday_without_midnight_and_no_anniversary_in_the_first_year(svc):
-    write_birthdays(svc, {"金村美玖": "2003-05-05"})
-    write_subs(svc, {"34": "2026-01-03"})  # joined in Y: no anniversary yet
-    rows = [
-        m(1, "2026-01-04 20:00", content="はじめまして"),
-        pic(2, "2026-05-05 12:00"),  # her birthday: only a picture
-        *_plain(10, month=6),
-        _soak_s12(),
-        _closing_text(),
-    ]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    stubs = {st["kind"]: st for st in slides_of(p)["s09_special"]["data"]["stubs"]}
-    assert "anniversary" not in stubs
-    assert stubs["birthday"]["message"]["id"] == 2
-    assert stubs["birthday"]["seconds_after_midnight"] is None
-    rules = rules_of(logs, "s09_special")
-    assert ("birthday_first", None) in rules
-    assert not any(r.startswith("anniversary") for r, _ in rules)
-
-
-@pytest.mark.asyncio
-async def test_s09_birthday_and_anniversary_none_when_she_was_quiet(svc):
-    write_birthdays(svc, {"金村美玖": "2003-08-08"})
-    write_subs(svc, {"34": "2024-09-09"})
-    rows = [*_plain(12, month=3), _closing_text()]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", PARTIAL)
-    stubs = slides_of(p)["s09_special"]["data"]["stubs"]
-    assert [st["kind"] for st in stubs] == ["christmas"]  # sealed, never hers
-    rules = rules_of(logs, "s09_special")
-    assert ("birthday_none", "none") in rules
-    assert ("anniversary_none", "none") in rules
-
-
-@pytest.mark.asyncio
-async def test_unparseable_birthday_is_ignored(svc):
-    write_birthdays(svc, {"金村美玖": "unknown"})
-    write_room(svc, KANEMURA, [*_plain(12), _closing_text()])
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    assert p["tier"] == "short"
-    assert not any(r.startswith("birthday") for r, _ in rules_of(logs, "s09_special"))
-
-
-def write_avatars(room_dir, entries, current_file):
-    root = room_dir / "profile_images"
-    (root / "thumbnail").mkdir(parents=True)
-    (root / current_file).write_bytes(b"\xff\xd8\xff")
-    (root / "index.json").write_text(
-        json.dumps(
-            {
-                "images": entries,
-                "current": {
-                    "thumbnail": "https://cdn.example.jp/icons/"
-                    + current_file.split("/")[-1]
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-
-
-AVATARS = [
-    {"kind": "thumbnail", "file": "thumbnail/u1.jpg", "first_seen": None},
-    {"kind": "thumbnail", "file": "thumbnail/u2.jpg", "first_seen": None},
-    {
-        "kind": "thumbnail",
-        "file": "thumbnail/a.jpg",
-        "first_seen": "2024-08-01T00:00:00Z",
-    },
-    {
-        "kind": "thumbnail",
-        "file": "thumbnail/b.jpg",
-        "first_seen": "2026-06-01T03:00:00Z",
-    },
-    {"kind": "thumbnail", "file": "thumbnail/z.jpg", "first_seen": "garbage"},
-    {
-        "kind": "phone_image",
-        "file": "phone_image/p.jpg",
-        "first_seen": "2026-07-01T00:00:00Z",
-    },
-]
-
-
-@pytest.mark.asyncio
-async def test_poster_avatar_change_urls(svc):
-    d = write_room(svc, KANEMURA, [*_plain(12), _closing_text()])
-    write_avatars(d, AVATARS, "thumbnail/b.jpg")
-    p = await build(svc, "金村美玖", FINAL)
-    poster = p["poster"]
-    assert poster["avatar_changed"] is True
-    assert poster["avatar_old_url"] == f"{KANE_MEDIA}/profile_images/thumbnail/a.jpg"
-    assert poster["avatar_new_url"] == f"{KANE_MEDIA}/profile_images/thumbnail/b.jpg"
-    # The hand-built URL is exactly what the profile-image service serves.
-    assert poster["avatar_new_url"] == p["member"]["avatar_url"]
-
-
-@pytest.mark.asyncio
-async def test_avatar_change_before_the_subscription_start_is_not_on_the_poster(svc):
-    # She changed her icon on 06-01; the fan subscribed on 08-01.
-    rows = [
-        m(k, f"2026-09-{1 + k:02d} 20:00", content=f"きょうの話{k}") for k in range(12)
-    ]
-    d = write_room(svc, KANEMURA, rows)
-    write_subs(svc, {"34": "2026-08-01"})
-    write_avatars(d, AVATARS, "thumbnail/b.jpg")
-    p = await build(svc, "金村美玖", FINAL)
-    assert p["tier"] == "short"
-    poster = p["poster"]
-    assert poster["avatar_changed"] is False
-    assert poster["avatar_old_url"] is None and poster["avatar_new_url"] is None
-
-
-@pytest.mark.asyncio
-async def test_avatar_change_after_now_is_not_on_the_poster(svc):
-    d = write_room(svc, KANEMURA, [*_plain(12), _closing_text()])
-    write_avatars(d, AVATARS, "thumbnail/b.jpg")
-    p = await build(svc, "金村美玖", datetime(2026, 5, 20, 12, 0, tzinfo=JST))
-    assert p["poster"]["avatar_changed"] is False
-
-
-@pytest.mark.asyncio
-async def test_s03_flat_day_shows_a_band(svc):
-    rows = [
-        m(k, f"2026-{2 + k // 28:02d}-{1 + k % 28:02d} {k:02d}:15", content=f"話{k}")
-        for k in range(24)
-    ]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    s03 = slides_of(p)["s03_clock"]
-    assert s03["fallback"] == "flat" and s03["data"]["band"] == "night"
-    assert s03["data"]["peak_hour"] == 23  # ties go to the later hour
-    assert ("band", "flat") in rules_of(logs, "s03_clock")
-
-
-@pytest.mark.asyncio
-async def test_s03_a_peak_hour_has_no_band(full):
-    s03 = slides_of(await build(full, "金村美玖", FINAL))["s03_clock"]
-    assert s03["fallback"] is None and "band" not in s03["data"]
-
-
-def write_transcripts(room_dir, entries):
-    (room_dir / "transcriptions.json").write_text(
-        json.dumps({"transcriptions": entries}, ensure_ascii=False), encoding="utf-8"
-    )
-
-
-def transcript(mid, segments, media="voice", no_speech=False):
-    return {
-        "message_id": mid,
-        "media_type": media,
-        "language": "ja",
-        "model": "test",
-        "duration_seconds": 20.0,
-        "full_text": "".join(s[2] for s in segments),
-        "no_speech": no_speech,
-        "segments": [{"start": a, "end": b, "text": t} for a, b, t in segments],
-    }
-
-
-@pytest.mark.asyncio
-async def test_s06_single_voice_clip_with_transcript_segments(svc):
-    rows = [
-        *_plain(10),
-        voice(50, "2026-05-01 22:00", 2.0),  # too short to be "long"
-        voice(51, "2026-06-01 22:00", 20.0),
-        _closing_text(),
-    ]
-    d = write_room(svc, KANEMURA, rows)
-    write_transcripts(
-        d,
-        [
-            transcript(
-                51,
-                [
-                    (0.0, 3.0, "%%%、聞こえる？"),
-                    (5.0, 9.0, "今日もありがとう"),
-                    (13.0, 15.0, "その先"),
-                ],
-            )
-        ],
-    )
-    p = await build(svc, "金村美玖", FINAL)
-    s06 = slides_of(p)["s06_voice"]
-    assert s06["fallback"] == "single"
-    assert s06["data"]["voice_count"] == 2
-    [clip] = s06["data"]["clips"]
-    assert clip["message"]["id"] == 51
-    assert clip["start"] == 0 and clip["end"] == recap.SINGLE_CLIP_SECONDS
-    # Only the segments inside the opening are sent.
-    assert clip["transcript_segments"] == [
-        {"start": 0.0, "end": 3.0, "text": "%%%、聞こえる？"},
-        {"start": 5.0, "end": 9.0, "text": "今日もありがとう"},
-    ]
-
-
-@pytest.mark.asyncio
-async def test_s06_short_single_voice_ends_at_its_duration(svc):
-    rows = [*_plain(10), voice(50, "2026-05-01 22:00", 2.5), _closing_text()]
-    write_room(svc, KANEMURA, rows)
-    [clip] = slides_of(await build(svc, "金村美玖", FINAL))["s06_voice"]["data"][
-        "clips"
-    ]
-    assert clip["message"]["id"] == 50 and clip["end"] == 2.5
-    assert clip["transcript_segments"] is None  # no sidecar
-
-
-def video(i, jst, seconds=None):
-    media = f"messages/{KANEMURA[0]}/{KANEMURA[1]}/video/{i}.mp4"
-    extra = {"media_duration": seconds} if seconds is not None else {}
-    return m(i, jst, "video", media_file=media, **extra)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("sidecar", "segments"),
-    [
-        ("no_speech", None),  # a silent video: no fabricated words
-        ("unreadable", None),  # a broken entry is logged and skipped
-    ],
-)
-async def test_s06_video_audio_fallback(svc, sidecar, segments):
-    rows = [*_plain(10), video(60, "2026-07-01 21:00", 40.0), _closing_text()]
-    d = write_room(svc, KANEMURA, rows)
-    if sidecar == "no_speech":
-        write_transcripts(d, [transcript(60, [], media="video", no_speech=True)])
-    else:
-        write_transcripts(d, [{"message_id": 60}])  # missing required keys
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    s06 = slides_of(p)["s06_voice"]
-    assert s06["fallback"] == "video"  # video audio, never called a voice
-    assert s06["data"]["voice_count"] is None
-    [clip] = s06["data"]["clips"]
-    assert clip["message"]["id"] == 60 and clip["message"]["type"] == "video"
-    assert clip["end"] == recap.SINGLE_CLIP_SECONDS
-    assert clip["transcript_segments"] is segments
-    assert ("video_latest_single", None) in rules_of(logs, "s06_voice")
-    unreadable = [e for e in logs if e["event"] == "recap.transcript_unreadable"]
-    if sidecar == "unreadable":
-        assert [e["error_type"] for e in unreadable] == ["KeyError"]
-        assert set(unreadable[0]) == {"event", "log_level", "error_type"}
-    else:
-        assert unreadable == []
-
-
-@pytest.mark.asyncio
-async def test_media_only_member_skips_the_word_slides(svc):
-    rows = [pic(k, f"2026-{1 + k:02d}-10 12:00") for k in range(1, 12)]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    assert p["tier"] == "short"
-    s = slides_of(p)
-    for key in ("s02_name", "s12_sentence", "s13_oyasumi", "s07_letter", "s11_daisuki"):
-        assert key not in s, key
-    assert s["s01_first"]["data"]["message"]["id"] == 1
-    assert s["s01_first"]["data"]["message"]["text"] is None
-    for slide in ("s02_name", "s12_sentence", "s13_oyasumi"):
-        assert ("skip", "skip") in rules_of(logs, slide), slide
-    assert ("last_text", "none") in rules_of(logs, "s13_oyasumi")
-    assert p["poster"]["sentence"] is None
-
-
-@pytest.mark.asyncio
-async def test_s05_never_reuses_a_photo_shown_as_a_stub(svc):
-    write_birthdays(svc, {"金村美玖": "2003-05-05"})
-    rows = [
-        *_plain(10),
-        # A birthday burst: s09 takes the midnight picture first.
-        pic(70, "2026-05-05 00:00:05"),
-        pic(71, "2026-05-05 00:00:30"),
-        pic(72, "2026-05-05 00:01:00"),
-        _closing_text(),
-    ]
-    write_room(svc, KANEMURA, rows)
-    p = await build(svc, "金村美玖", FINAL)
-    s = slides_of(p)
-    bday = next(
-        st for st in s["s09_special"]["data"]["stubs"] if st["kind"] == "birthday"
-    )
-    assert bday["message"]["id"] == 70 and bday["seconds_after_midnight"] == 5
-    s05 = s["s05_photos"]
-    # The burst holds a taken photo, so it is not shown; the best free one is.
-    assert s05["data"]["burst"] == [] and s05["fallback"] == "best_photo"
-    assert s05["data"]["best_photo"]["id"] in {71, 72}
-    keys = hero_keys(p)
-    assert len(keys) == len(set(keys))
-
-
-@pytest.mark.asyncio
-async def test_s05_skips_when_its_only_photo_is_a_stub(svc):
-    write_birthdays(svc, {"金村美玖": "2003-05-05"})
-    rows = [*_plain(10), pic(70, "2026-05-05 00:00:05"), _closing_text()]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    assert "s05_photos" not in slides_of(p)
-    assert ("skip", "skip") in rules_of(logs, "s05_photos")
-
-
-@pytest.mark.asyncio
-async def test_photos_near_the_letter_and_on_the_sentence_day(svc):
-    rows = [
-        *FULL_ROWS,
-        pic(45, "2026-06-15 19:03"),  # three minutes after the letter (id 20)
-        pic(46, "2026-06-01 08:00"),  # the morning of the starred sentence (id 19)
-    ]
-    write_room(svc, KANEMURA, rows)
-    s = slides_of(await build(svc, "金村美玖", FINAL))
-    assert s["s07_letter"]["data"]["message"]["id"] == 20
-    assert s["s07_letter"]["data"]["photo_url"] == f"{KANE_MEDIA}/picture/45.jpg"
-    assert s["s12_sentence"]["data"]["message_id"] == 19
-    assert s["s12_sentence"]["data"]["photo_url"] == f"{KANE_MEDIA}/picture/46.jpg"
-
-
-@pytest.mark.asyncio
-async def test_unreadable_letters_are_logged_without_paths(svc):
-    d = write_room(svc, KANEMURA, [*_plain(12), _closing_text()])
-    (d / "letters.json").write_text("{not json", encoding="utf-8")
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    assert slides_of(p)["s10_you"]["data"] == {"invite": True}
-    [warn] = [e for e in logs if e["event"] == "recap.letters_invalid"]
-    assert warn["member_id"] == "58" and warn["room_index"] == 0
-    assert set(warn) == {"event", "log_level", "member_id", "room_index"}
-
-
-@pytest.mark.asyncio
-async def test_unreadable_favorite_log_keeps_the_recap(full, monkeypatch):
-    import sqlite3
-
-    def broken(service, ids):
-        raise sqlite3.OperationalError("disk I/O error")
-
-    monkeypatch.setattr(app_state, "favorited_at", broken)
-    with capture_logs() as logs:
-        p = await build(full, "金村美玖", PARTIAL)
-    first = slides_of(p)["s10_you"]["data"]["first_favorite"]
-    assert first["id"] == 19 and first["favorited_at"] is None
-    [warn] = [e for e in logs if e.get("reason") == "favorite_log_unreadable"]
-    assert warn["event"] == "memories_skip" and warn["view"] == "recap"
-    assert warn["error_type"] == "OperationalError"
-
-
-@pytest.mark.asyncio
-async def test_broken_recap_cache_rows_are_rebuilt(full):
-    import contextlib
-
-    first = await build(full, "金村美玖", PARTIAL)
-    with contextlib.closing(mi._connect()) as c, c:
-        c.execute("UPDATE recap_cache SET payload = '{broken'")
-        c.execute(
-            "CREATE TRIGGER no_cache BEFORE INSERT ON recap_cache "
-            "BEGIN SELECT RAISE(ABORT, 'read-only'); END"
-        )
-    with capture_logs() as logs:
-        again = await build(full, "金村美玖", PARTIAL)
-    assert again == first
-    events = {e["event"]: e for e in logs}
-    assert events["recap.cache_read_failed"]["error_type"] == "JSONDecodeError"
-    assert events["recap.cache_write_failed"]["error_type"] == "IntegrityError"
-
-
-@pytest.mark.asyncio
-async def test_recap_version_is_part_of_the_cache_key(full, monkeypatch):
-    # Bumped for the recap wave's payload changes: rows cached by an earlier
-    # dev build must not be served.
-    assert recap.RECAP_VERSION == "6"
-    monkeypatch.setattr(recap, "RECAP_VERSION", "1")
-    await build(full, "金村美玖", PARTIAL)
-    monkeypatch.undo()
-    with capture_logs() as logs:
-        await build(full, "金村美玖", PARTIAL)
-    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.cache"]
-    assert outcomes == ["miss"]
-
-
-@pytest.mark.asyncio
 async def test_scans_without_a_room_index_are_not_cached(full, monkeypatch):
-    import dataclasses
-
     real = mi.get_member_index
 
     async def no_hash(service_data_dir, member_dir):
@@ -1505,7 +1278,7 @@ async def test_scans_without_a_room_index_are_not_cached(full, monkeypatch):
             await recap.recap_years(full, now=now)
             n = reads["n"]
             await recap.recap_years(full, now=now)
-    assert reads["n"] == 2 * n  # nothing was cached
+    assert reads["n"] == 2 * n
     outcomes = [e["outcome"] for e in logs if e["event"] == "recap.years"]
     assert outcomes == ["uncacheable", "uncacheable"]
 
@@ -1516,80 +1289,405 @@ def test_scan_cache_keeps_the_most_recently_used(monkeypatch):
     monkeypatch.setattr(recap, "_scan_cache", OrderedDict())
     for k in range(recap._SCAN_CACHE_MAX):
         recap._scan_put(f"k{k}", k)
-    assert recap._scan_get("k0") == 0  # touched: now the newest
+    assert recap._scan_get("k0") == 0
     recap._scan_put("new", "x")
     assert len(recap._scan_cache) == recap._SCAN_CACHE_MAX
-    assert recap._scan_get("k1") is None  # the least recently used went
+    assert recap._scan_get("k1") is None
     assert recap._scan_get("k0") == 0 and recap._scan_get("new") == "x"
     recap._scan_put(None, "ignored")
     assert recap._scan_get(None) is None
 
 
 @pytest.mark.asyncio
-async def test_s06_skips_when_its_only_voice_is_the_first_message(svc):
-    rows = [voice(1, "2026-01-03 21:00", 9.0), *_plain(10), _closing_text()]
-    write_room(svc, KANEMURA, rows)
-    with capture_logs() as logs:
-        p = await build(svc, "金村美玖", FINAL)
-    s = slides_of(p)
-    assert s["s01_first"]["data"]["message"]["id"] == 1
-    assert "s06_voice" not in s  # never a second slide for the same voice
-    assert rules_of(logs, "s06_voice") == [
-        ("voice_latest_single", "taken"),
-        ("skip", "skip"),
+async def test_person_facts_sort_runs_off_the_event_loop(full, monkeypatch):
+    import threading
+
+    threads = []
+    real = mf._sorted_tagged
+
+    def spy(tagged):
+        threads.append(threading.current_thread() is threading.main_thread())
+        return real(tagged)
+
+    monkeypatch.setattr(mf, "_sorted_tagged", spy)
+    summary = await summary_of(full, "空野ひかり")
+    tagged = await mf.get_person_facts(full, summary)
+    assert threads == [False]
+    assert tagged == sorted(tagged, key=lambda t: (t[1].ts, t[1].id, t[0]))
+
+
+# --- cross-layer contract -----------------------------------------------------------
+
+
+def test_letter_sentence_constant_is_a_sentence_of_letter():
+    sens = [
+        s.strip() for s, _ in heart.sentence_spans(heart.normalise_newlines(LETTER))
     ]
+    assert LETTER_SENTENCE in sens
 
-
-@pytest.mark.asyncio
-async def test_s11_petals_are_spread_evenly_over_the_year(svc):
-    rows = [
-        m(
-            k,
-            f"2026-{1 + k // 2:02d}-{1 + 10 * (k % 2):02d} 20:00",
-            content=f"大好き{k}号",
-        )
-        for k in range(20)
-    ]
-    write_room(svc, KANEMURA, [*rows, _closing_text()])
-    s11 = slides_of(await build(svc, "金村美玖", FINAL))["s11_daisuki"]["data"]
-    petals = [x["text"] for x in s11["petals"]]
-    assert len(petals) == recap.MAX_PETALS
-    # The first and the last of the year are kept; the rest are even picks.
-    assert petals[0] == "大好き0号" and petals[-1] == "大好き19号"
-    assert petals == sorted(petals, key=lambda t: int(t[3:-1]))
-    assert all(len(raw_sentences(x)) == 1 for x in petals)  # one sentence each
-
-
-@pytest.mark.asyncio
-async def test_sentence_fields_are_one_sentence_each(full):
-    # The share export counts these as one sentence each (spec 9.5: at most two).
-    s = slides_of(await build(full, "金村美玖", FINAL))
-    one = [s["s12_sentence"]["data"]["sentence"]]
-    one += s["s02_name"]["data"]["fragments"]
-    one += [x["text"] for x in s["s11_daisuki"]["data"]["petals"]]
-    assert len(one) > 3
-    for text in one:
-        assert raw_sentences(text) == [text], text
-
-
-# --- cross-layer contract (wave review can-wait 3) ---------------------------------
 
 CONTRACT = (
     Path(__file__).resolve().parents[2]
-    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_payloads.json"
+    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v8.json"
 )
+PHRASE = "今日もおつかれさまでした🌙"
+
+
+def phrase_rows():
+    """Standard tier without a strong sentence: the sentence falls back to her phrase."""
+    rows = [m(1, "2026-01-02 08:00", "今年もよろしくお願いします")]
+    rows += [
+        m(10 + k, f"2026-{1 + k // 4:02d}-{3 + 5 * (k % 4):02d} 22:00", PHRASE)
+        for k in range(36)
+    ]
+    rows += [pic(100 + k, f"2026-{2 + k:02d}-09 12:00") for k in range(4)]
+    return rows
+
+
+def notes_rows():
+    """Full tier without a letter: short notes to the fan instead."""
+    notes = (
+        "%%%、いつもそばにいてくれてありがとう🌷",
+        "%%%に会えて本当に嬉しかったよ🎀",
+        "%%%のおかげで頑張れる気がする✨",
+        "%%%がいるから毎日楽しいよ🎈",
+        "%%%、応援してくれて本当にありがとう🍀",
+        "%%%の言葉にいつも救われてるよ🕊️",
+        "%%%と出会えて幸せだなって思う🌼",
+        "%%%がいてくれて心強いよ🌈",
+        "%%%に会えて幸せ✨",
+        "%%%がいて心強い🌈",
+        "%%%に届けたい歌がまだまだあるよ🎶",
+        "%%%、ずっと一緒にいてね🫧",
+    )
+    rows = [m(1, "2026-01-01 00:00:09", NEW_YEAR)]
+    rows += every(2, date(2026, 1, 2), date(2026, 11, 30), 1000)
+    rows += [
+        m(3000 + j, f"2026-{1 + j % 11:02d}-{15 + j // 11:02d} 22:30", t)
+        for j, t in enumerate(notes)
+    ]
+    rows += [pic(3500 + k, f"2026-{2 + 2 * k:02d}-16 12:00") for k in range(5)]
+    return rows
+
+
+# A re-subscriber (lapsed May 11-31, recorded streaks) who writes きみ until
+# April and あなた from June: shift mode, a hatched hole, a thousandth message.
+SHIFT_START, SHIFT_END = date(2026, 2, 1), date(2026, 12, 8)
+SHIFT_HOLE = (date(2026, 5, 11), date(2026, 5, 31))
+SHIFT_QUIET = date(2026, 7, 28)
+SHIFT_STREAKS = [
+    {"start": "2026-02-01", "seen_from": "2026-02-01", "seen_to": "2026-05-10"},
+    {"start": "2026-06-01", "seen_from": "2026-06-01", "seen_to": "2026-12-08"},
+]
+KIMI_LINES = (
+    "きみと散歩するのが楽しみ🐾",
+    "料理を作ったらきみに食べてほしい",
+    "きみの好きな本を読み始めたよ📚",
+    "映画館できみを思い出した🎬",
+    "旅行の写真をきみに見せたい",
+    "きみの毎日が楽しいものでありますように",
+    "きみと同じ空を見てる気がする",
+    "きみに会える日が待ち遠しいな",
+    "きみの声が聞けたら元気が出るのに",
+    "きみが笑ってくれるとうれしい😊",
+)
+ANATA_LINES = (
+    "あなたと海に行きたいな🌊",
+    "山登りはあなたも好き？ううん、きっと好き",
+    "街の灯りがあなたみたいに優しい",
+    "あなたの毎日が穏やかでありますように",
+    "あなたに届けたい歌がたくさんある🎶",
+    "あなたと見た夕焼けを覚えてる🌇",
+    "あなたがいるから頑張れるよ",
+    "あなたの好きな季節はもうすぐだね🍂",
+    "あなたに会えて本当によかった💐",
+    "あなたの笑顔を思い浮かべてる",
+    "あなたと過ごす時間が宝物です",
+    "あなたにも見せたい景色がある🏞️",
+)
+KIMI_ASKS = (
+    "きみは今日なに食べた？🍙",
+    "きみはお昼ごはん何にした？",
+    "きみは夜ご飯なに食べた？",
+    "きみは昨日ちゃんと寝れた？😴",
+    "きみは朝ちゃんと起きれた？⏰",
+)
+ANATA_ASKS = (
+    "あなたはランチどこで食べた？",
+    "あなたは今日ちゃんと寝れそう？",
+    "あなたは週末なにしてた？",
+    "あなたは明日なにする予定？",
+    "あなたは最近なに読んだ？📖",
+    "あなたは元気にしてる？",
+)
+SHIFT_STARRED = (
+    "新しいカフェで季節のケーキを食べたよ🍰",
+    "今日は雲がとってもきれいだった☁️",
+    "レッスンで新しい振りを覚えたよ💃",
+)
+SHIFT_LETTER = "\n\n".join(
+    [
+        "%%%へ🌸",
+        "今年はいろんなことがあって、春から夏にかけては毎日がとても忙しくて、"
+        "朝早くからレッスンに通って夜遅くまで練習をして、帰り道に見上げた月がきれいで、"
+        "また明日も頑張ろうって思える日がたくさんありました。" * 2,
+        "秋になってからは少しずつ気持ちに余裕ができて、好きな本を読んだり、"
+        "新しいお店を探したりする時間も増えて、季節の移り変わりを感じながら"
+        "毎日を過ごしていました。" * 2,
+        "冬が近づいてきて、寒い日が続くようになったけれど、温かい飲み物を片手に"
+        "今年一年のことを思い返していると、本当にたくさんの思い出があったなって"
+        "しみじみ感じています。" * 2,
+        "季節がめぐるたびに、あなたと過ごした日々を思い出して胸が温かくなるの。"
+        "あなたが見つけてくれて、わたしは本当に救われたよ。"
+        "あなたが応援してくれたから、毎日が本当に幸せで、心からありがとうって思っています🫶",
+    ]
+)
+
+
+def shift_rows():
+    """Full tier, 1,000+ messages: shift, recorded hole, quiet day, letter."""
+    rows: list[dict] = []
+    k = 0
+    d = SHIFT_START
+    hole = {SHIFT_HOLE[0] + timedelta(days=i) for i in range(21)}
+    while d <= SHIFT_END:
+        if d not in hole and d != SHIFT_QUIET:
+            day = d.isoformat()
+            rows += [
+                m(10000 + 4 * k, f"{day} 07:10", f"おはよう☀️{chatter(k)}"),
+                m(10001 + 4 * k, f"{day} 13:00", chatter(k + 3)),
+                m(10002 + 4 * k, f"{day} 19:00", chatter(k + 5)),
+                m(10003 + 4 * k, f"{day} 23:40", "おやすみ🌙またあした"),
+            ]
+            k += 1
+        d += timedelta(days=1)
+    rows.append(
+        m(9000, "2026-07-29 06:00", "地震があったけど大丈夫だった？無事でいてね")
+    )
+    rows += [
+        m(9100 + j, f"2026-{2 + j % 3:02d}-{10 + j:02d} 20:30", t)
+        for j, t in enumerate(KIMI_LINES)
+    ]
+    rows += [
+        m(9200 + j, f"2026-{6 + j % 6:02d}-{10 + j:02d} 20:30", t)
+        for j, t in enumerate(ANATA_LINES)
+    ]
+    rows += [
+        m(9300 + j, f"2026-{2 + j % 3:02d}-{3 + j:02d} 18:30", t)
+        for j, t in enumerate(KIMI_ASKS)
+    ]
+    rows += [
+        m(9400 + j, f"2026-{6 + j:02d}-04 18:30", t) for j, t in enumerate(ANATA_ASKS)
+    ]
+    rows += [
+        m(9500, "2026-03-03 21:00", "%%%ー！"),
+        m(9501, "2026-09-09 21:00", "ねぇ%%%"),
+        m(9502, "2026-10-20 22:00", SHIFT_LETTER),
+    ]
+    rows += [
+        m(9600 + j, f"2026-08-08 1{j}:20", f"夏祭りの準備{j + 1}日目だよ🏮")
+        for j in range(5)
+    ]
+    rows.append(
+        m(9610, "2026-08-08 20:45", "浴衣で花火を見たよ、夜空がとってもきれいだった🎆")
+    )
+    rows += [
+        m(9700 + j, f"2026-{4 + 3 * j:02d}-21 16:00", t, fav=True)
+        for j, t in enumerate(SHIFT_STARRED)
+    ]
+    rows += [
+        voice(
+            9800 + j,
+            # May's call before the recorded hole (May 11 - 31), not inside it
+            f"2026-{2 + j:02d}-{(25, 25, 25, 8, 25)[j]:02d} "
+            f"{(12, 23, 12, 23, 12)[j]}:00",
+            70.0,
+            fav=j == 2,
+        )
+        for j in range(5)
+    ]
+    rows += [
+        pic(
+            9900 + j,
+            f"2026-{(2, 3, 4, 6, 7, 9, 10, 11)[j]:02d}-12 12:00",
+            fav=j in (1, 4),
+        )
+        for j in range(8)
+    ]
+    return rows
+
+
+SHIFT_IMAGES = {9900 + j: (30, 40) for j in range(8)}  # portrait only
+
+
+def pronoun_rows():
+    """Standard tier: きみ only, and notes that name the fan instead."""
+    rows = [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
+    rows += [  # five messages: the floor for stating a pronoun
+        m(20 + j, f"2026-{2 + 2 * j:02d}-08 20:00", t)
+        for j, t in enumerate(KIMI_LINES[:5])
+    ]
+    rows += [
+        m(30, "2026-03-15 21:00", "%%%に会えて幸せな一年でした✨"),
+        m(31, "2026-06-15 21:00", "%%%がいてくれて心強いよ🌈"),
+        m(32, "2026-09-15 21:00", "%%%のおかげで毎日笑顔🌻"),
+    ]
+    rows += every(9, date(2026, 1, 5), date(2026, 11, 30), 100)[:30]
+    rows += [pic(200 + j, f"2026-{2 + 2 * j:02d}-11 12:00") for j in range(5)]
+    return rows
+
+
+def two_forms_rows():
+    """Standard tier: きみ and あなた all year, a birthday, notes, the name alone.
+
+    Her first words are the name alone, and so is every other name-only
+    message: the name-only example has nothing left to show.
+    """
+    rows = [m(2, "2026-01-02 08:00", "%%%ー！")]
+    rows += [m(1, "2026-01-03 09:00", "今年もたくさんお話ししようね🎍")]
+    rows += [
+        m(20 + j, f"2026-{1 + j:02d}-08 20:00", t) for j, t in enumerate(KIMI_LINES)
+    ]
+    rows += [
+        m(40 + j, f"2026-{1 + j:02d}-18 20:00", t)
+        for j, t in enumerate(ANATA_LINES[:6])
+    ]
+    rows += [
+        m(60, "2026-02-02 21:00", "%%%ー！"),
+        m(61, "2026-04-04 21:00", "%%%〜！"),
+        m(62, "2026-06-06 21:00", "%%%に会えて幸せな一年でした✨"),
+        m(63, "2026-04-15 12:00", "今日は誕生日！ケーキでお祝いしてもらったよ🎂"),
+        m(64, "2026-04-15 20:00", "誕生日を一緒にお祝いしてくれてうれしい🎉"),
+        m(65, "2026-09-03 03:15", "眠れなくて星を数えてたよ🌌"),
+    ]
+    rows += every(9, date(2026, 1, 5), date(2026, 11, 30), 100)[:30]
+    rows += [pic(200 + j, f"2026-{2 + 2 * j:02d}-11 12:00") for j in range(5)]
+    return rows
+
+
+CONTRACT_VARIANTS = {
+    # every variant the frontend wave needs a real example of (brief 4.8)
+    "you:nickname",
+    "you:two",
+    "you:shift",
+    "you:pronoun",
+    "asks:two_topics",
+    "only_name",
+    "only_name:text_null",
+    "bubble:form",
+    "bubble:ask",
+    "bubble:note",
+    "year_map:off_and_month_from",
+    "pin:top_day",
+    "pin:birthday",
+    "pin:letter",
+    "pin:latest",
+    "pin:quiet",
+    "pin:thousandth",
+    "pin:first",
+    "pins:two_quotes",
+    "stars:texts",
+    "voice:star",
+    "voice:longest",
+    "voice:night",
+    "voice:night_null",
+    "her_day:greetings",
+    "her_day:greetings_null",
+    "letter:emoji_before_highlight",
+    "letter:elided",
+    "months:photo_null",
+    "months:line_null",
+    "hero:landscape",
+    "hero:portrait",
+    "cover:photo_null",
+    "cover:final_open",
+    "poster:year_map_only",
+    "poster:every_style",
+    "poster:facts_with_letters",
+    "tier:short",
+    "tier:none",
+}
+
+
+def contract_variants(recaps: dict) -> set[str]:
+    """The variants of ``CONTRACT_VARIANTS`` that the cases carry."""
+    out: set[str] = set()
+    quotes = 0
+    for rec in recaps.values():
+        if not rec["slides"] and rec["tier"] in ("short", "none"):
+            out.add("tier:" + rec["tier"])
+        sl = slides_of(rec)
+        po = rec["poster"]
+        if sl and po is not None and po["styles"] == ["year_map"]:
+            out.add("poster:year_map_only")
+        if po is not None and po["styles"] == [
+            "sentence",
+            "title_page",
+            "year_map",
+            "twelve_months",
+        ]:
+            out.add("poster:every_style")
+        if po is not None and any(f["key"] == "letters" for f in po["facts"]):
+            out.add("poster:facts_with_letters")
+        if sl and rec["phase"] == "final" and not rec["period"]["ended"]:
+            out.add("cover:final_open")
+        if "cover" in sl and sl["cover"]["photo"] is None:
+            out.add("cover:photo_null")
+        if you := sl.get("you"):
+            out.add("you:" + you["mode"])
+            if you["asks"] and len(you["asks"]["topics"]) >= 2:
+                out.add("asks:two_topics")
+            if you["only_name"]:
+                out.add("only_name")
+                if you["only_name"]["text"] is None:
+                    out.add("only_name:text_null")
+            out |= {"bubble:" + b["kind"] for b in you["bubbles"]}
+        if ym := sl.get("year_map"):
+            if ym["off"] and ym["month_from"] > 1:
+                out.add("year_map:off_and_month_from")
+            out |= {"pin:" + p["kind"] for p in ym["pins"]}
+            quotes += sum(1 for p in ym["pins"] if p["quote"] is not None)
+        if (st := sl.get("stars")) and st["texts"]:
+            out.add("stars:texts")
+        if v := sl.get("voice"):
+            out.add("voice:" + v["pick"]["why"])
+            out.add("voice:night" + ("_null" if v["night_count"] is None else ""))
+        if hd := sl.get("her_day"):
+            greet = (hd["ohayo_days"], hd["oyasumi_days"], hd["mata_ashita_days"])
+            if all(g is not None for g in greet):
+                out.add("her_day:greetings")
+            if all(g is None for g in greet):
+                out.add("her_day:greetings_null")
+        if (lt := sl.get("letter")) and lt["mode"] == "letter":
+            units = lt["text"].encode("utf-16-le")
+            for a, _ in lt["highlights"]:
+                before = units[: 2 * a].decode("utf-16-le")
+                if any(ord(c) > 0xFFFF for c in before):
+                    out.add("letter:emoji_before_highlight")
+            if "（中略）" in lt["text"]:
+                out.add("letter:elided")
+        if mo := sl.get("months"):
+            out |= {"months:photo_null" for c in mo["cells"] if c["photo"] is None}
+            out |= {"months:line_null" for c in mo["cells"] if c["line"] is None}
+        if se := sl.get("sentence"):
+            w, h = se["photo"]["w"], se["photo"]["h"]
+            if w and h and w != h:
+                out.add("hero:landscape" if w > h else "hero:portrait")
+    if quotes >= 2:
+        out.add("pins:two_quotes")
+    return out
 
 
 @pytest.mark.asyncio
 async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
-    """Real backend payloads, checked against the TS types by ``contract.test.ts``.
+    """Real v8 payloads for the frontend's next wave (``recap_v8.json``).
 
     The JSON is committed. When the payload changes, this test rewrites it and
-    fails once so the change is reviewed (and the vitest re-run) before commit.
+    fails once so the change is reviewed before commit.
     """
 
     async def oshi(service):
-        return {"金村美玖"}
+        return {"空野ひかり"}
 
     monkeypatch.setattr(oshi_mod, "oshi_names", oshi)
     mi.set_db_path(tmp_path / "idx.db")
@@ -1601,100 +1699,1245 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
         d.mkdir(parents=True)
         return d
 
-    full = service("full")
-    write_room(full, KANEMURA, FULL_ROWS, letters=LETTERS)
-    write_subs(full, {"34": "2024-07-24"})
+    full_svc = service("full")
+    write_room(full_svc, HIKARI, full_rows(), letters=LETTERS)
+    write_images(full_svc, HIKARI, IMAGE_SIZES)
+    write_subs(full_svc, {"34": "2024-07-24"})
     write_room(
-        full,
-        ("40 松田 好花", "64 松田 好花"),
+        full_svc,
+        SHIZUKU,
+        [m(k, f"2026-01-{1 + k:02d} 06:00", f"おはよう{k}☀️") for k in range(1, 13)],
+    )
+    standard = service("standard")
+    write_room(standard, HIKARI, standard_rows())
+    final_open = service("final_open")  # final phase, still writing at year end
+    write_room(
+        final_open,
+        HIKARI,
+        [*standard_rows(), m(990, "2026-12-20 20:00", chatter(3))],
+    )
+    phrase = service("phrase")
+    write_room(phrase, HIKARI, phrase_rows())
+    notes = service("notes")
+    write_room(notes, HIKARI, notes_rows())
+    shift = service("shift")
+    write_room(shift, HIKARI, shift_rows())
+    write_images(shift, HIKARI, SHIFT_IMAGES)
+    write_subs(shift, {"34": "2026-02-01"}, {"34": SHIFT_STREAKS})
+    # a second member silent on the same day: a quiet day needs two members
+    quiet = date(2026, 7, 28)
+    write_room(
+        shift,
+        SHIZUKU,
         [
-            m(k, f"2026-01-{1 + k:02d} 06:00", content=f"おはよう{k}")
-            for k in range(1, 13)
+            *every(1, date(2026, 1, 1), date(2026, 12, 1), 50000, 20, skip={quiet}),
+            m(59000, "2026-07-29 07:00", "台風で大変だったね、みんな無事でいてね"),
         ],
     )
-
-    stubs = service("stubs")
-    write_birthdays(stubs, {"金村美玖": "2003-03-10"})
-    write_subs(stubs, {"34": "2024-07-24"})
-    d = write_room(
-        stubs,
-        KANEMURA,
-        [
-            m(1, "2026-01-01 00:00:03", content="あけおめ！"),
-            m(2, "2026-01-01 00:05:00", content="今年もいっぱい話そうね"),
-            m(3, "2026-03-10 00:00:07", content="お誕生日を迎えました！"),
-            m(6, "2026-07-24 20:00", content="今日の撮影はとても楽しかったです"),
-            *_plain(10, month=4),
-            _soak_s12(),
-            _closing_text(),
-        ],
-    )
-    write_avatars(d, AVATARS, "thumbnail/b.jpg")
-
-    voices = service("voices")
-    d = write_room(
-        voices,
-        KANEMURA,
-        [*_plain(10), voice(51, "2026-06-01 22:00", 20.0), _closing_text()],
-    )
-    write_transcripts(d, [transcript(51, [(0.0, 3.0, "%%%、聞こえる？")])])
-
-    videos = service("videos")
+    two = service("two")
+    write_room(two, HIKARI, two_forms_rows())
+    write_images(two, HIKARI, {200 + j: (40, 30) for j in range(5)})
+    arch.write_side_inputs(two, birthdays={"空野ひかり": "2004-04-15"})
+    pronoun = service("pronoun")
+    write_room(pronoun, HIKARI, pronoun_rows())
+    write_images(pronoun, HIKARI, {200 + j: (40, 30) for j in range(5)})
+    short = service("short")
     write_room(
-        videos,
-        KANEMURA,
-        [*_plain(10), video(60, "2026-07-01 21:00", 40.0), _closing_text()],
+        short,
+        HIKARI,
+        [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(12)],
     )
-
-    flat = service("flat")
-    write_room(
-        flat,
-        KANEMURA,
-        [
-            m(
-                k,
-                f"2026-{2 + k // 28:02d}-{1 + k % 28:02d} {k:02d}:15",
-                content=f"話{k}",
-            )
-            for k in range(24)
-        ],
-    )
-
-    media_only = service("media_only")
-    write_room(
-        media_only,
-        KANEMURA,
-        [pic(k, f"2026-{1 + k:02d}-10 12:00") for k in range(1, 12)],
-    )
-
     none = service("none")
     write_room(
-        none,
-        KANEMURA,
-        [m(k, f"2026-03-{1 + k:02d} 20:00", content=f"話{k}") for k in range(3)],
+        none, HIKARI, [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(3)]
     )
+    faces_svc = service("faces")
+    write_room(faces_svc, HIKARI, [*full_rows(), starred_video()])
+    write_images(faces_svc, HIKARI, IMAGE_SIZES)
+    write_subs(faces_svc, {"34": "2024-07-24"})
+    write_video(faces_svc)
 
+    full_partial = await build(full_svc, "空野ひかり", PARTIAL)
+    # Then the fan let every subscription lapse (reach.period_ended: the final
+    # recaps end, as a cover's "until" needs), except for final_open: the
+    # server states it active, so its quiet tail after Dec 20 stays open
+    # (quiet_still_running, a final case decided by the server's state).
+    for d in tmp_path.glob(f"*/{SVC_NAME}"):
+        on = d == final_open
+        (d / "sync_metadata.json").write_text(
+            json.dumps({"server_groups": {"34": {"is_active": on}}}),
+            encoding="utf-8",
+        )
     recaps = {
-        "full_partial": await build(full, "金村美玖", PARTIAL),
-        "full_final": await build(full, "金村美玖", FINAL),
-        "stubs_avatar": await build(stubs, "金村美玖", FINAL),
-        "voice_single": await build(voices, "金村美玖", FINAL),
-        "video_fallback": await build(videos, "金村美玖", FINAL),
-        "flat_band": await build(flat, "金村美玖", FINAL),
-        "media_only": await build(media_only, "金村美玖", FINAL),
-        "tier_none": await build(none, "金村美玖", FINAL),
+        "full_partial": full_partial,
+        "full_final": await build(full_svc, "空野ひかり", FINAL),
+        "standard": await build(standard, "空野ひかり", FINAL),
+        "final_open": await build(final_open, "空野ひかり", FINAL),
+        "phrase_fallback": await build(phrase, "空野ひかり", FINAL),
+        "notes_mode": await build(notes, "空野ひかり", FINAL),
+        "shift_resubscribed": await build(shift, "空野ひかり", FINAL),
+        "two_forms": await build(two, "空野ひかり", FINAL),
+        "pronoun_notes": await build(pronoun, "空野ひかり", FINAL),
+        "tier_short": await build(short, "空野ひかり", FINAL),
+        "tier_none": await build(none, "空野ひかり", FINAL),
     }
+    person = people.person_key(await summary_of(full_svc, "空野ひかり"))
+    hero = slides_of(recaps["full_final"])["sentence"]["photo"]
+    other = next(i for i in PHOTO_IDS if i != hero["message_id"])
+    user_store.set_recap_choice(
+        SERVICE,
+        person,
+        2026,
+        photo=(hero["member_path"], other),
+        sentence=(hero["member_path"], 3001, LETTER_SENTENCE),
+        now=datetime(2026, 12, 20, tzinfo=timezone.utc),
+    )
+    recaps["full_chosen"] = await build(full_svc, "空野ひかり", FINAL)
+    user_store.clear_recap_choice(SERVICE, person, 2026)
+    assert recaps["full_chosen"]["poster"]["chosen"] == {
+        "sentence": True,
+        "photo": True,
+    }
+    engine = faces_engine(videos={"4000.mp4": video_result(her_run())})
+    start_faces(EngineFactory(engine))
+    try:
+        recaps["faces_ready"] = await build(faces_svc, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    assert recaps["faces_ready"]["faces"] == "ready"
+    assert slides_of(recaps["faces_ready"])["cover"]["video"] is not None
+    assert all(
+        r["faces"] == "unavailable" for k, r in recaps.items() if k != "faces_ready"
+    )
+    assert recaps["standard"]["tier"] == "standard"
+    assert slides_of(recaps["phrase_fallback"])["sentence"]["mode"] == "phrase"
+    assert slides_of(recaps["notes_mode"])["letter"]["mode"] == "notes"
+    assert recaps["tier_none"]["slides"] == []
+    assert CONTRACT_VARIANTS - contract_variants(recaps) == set()
     with time_machine.travel(PARTIAL, tick=False):
         now = datetime.now(timezone.utc)
-        overview = await recap.build_members_overview(SERVICE, full, 2026, now=now)
-        years = {"years": await recap.recap_years(full, now=now)}
+        overview = await recap.build_members_overview(SERVICE, full_svc, 2026, now=now)
+        years = {"years": await recap.recap_years(full_svc, now=now)}
     doc = {"member_recaps": recaps, "overview": overview, "years": years}
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    assert str(tmp_path) not in text
+    assert len(text.encode("utf-8")) < 500_000
     old = CONTRACT.read_text(encoding="utf-8") if CONTRACT.exists() else None
     if old != text:
         CONTRACT.parent.mkdir(parents=True, exist_ok=True)
         CONTRACT.write_text(text, encoding="utf-8")
         pytest.fail(
-            "recap contract fixture regenerated: review the diff, run the vitest "
-            "contract test and commit it"
+            "recap v8 contract fixture regenerated: review the diff and commit it"
         )
+
+
+# --- one tier window everywhere (fix round 1) ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_tier_is_the_same_in_the_recap_overview_and_years(svc, monkeypatch):
+    _no_oshi(monkeypatch)
+    # 40 messages in Jan-Mar 2026; the stored start is later than all of them
+    write_room(
+        svc,
+        HIKARI,
+        [
+            m(k, f"2026-{1 + k // 14:02d}-{1 + k % 14:02d} 20:00", chatter(k))
+            for k in range(40)
+        ],
+    )
+    # 12 messages in 2025, all before her stored start
+    write_room(
+        svc,
+        SHIZUKU,
+        [m(k, f"2025-05-{1 + k:02d} 20:00", f"話{k}🌷") for k in range(12)],
+    )
+    write_subs(svc, {"34": "2026-06-01", "40": "2026-01-01"})
+    p = await build(svc, "空野ひかり", PARTIAL)
+    with time_machine.travel(PARTIAL, tick=False):
+        now = datetime.now(timezone.utc)
+        o26 = await recap.build_members_overview(SERVICE, svc, 2026, now=now)
+        o25 = await recap.build_members_overview(SERVICE, svc, 2025, now=now)
+        years = await recap.recap_years(svc, now=now)
+    tiers26 = {x["name"]: x["tier"] for x in o26["members"]}
+    tiers25 = {x["name"]: x["tier"] for x in o25["members"]}
+    assert p["tier"] == tiers26["空野 ひかり"] == "standard"
+    assert tiers25 == {"海辺 しずく": "short"}  # counted although before her start
+    assert years == [2026]  # a year of only short members has no recap
+
+
+def test_facts_window_edges():
+    def at(i, jst):
+        ts = datetime.strptime(jst, "%Y-%m-%d %H:%M").replace(tzinfo=JST)
+        return (
+            "r",
+            _fact(
+                i,
+                ts.date(),
+                ts=ts.astimezone(timezone.utc),
+                hour=ts.hour,
+                minute=ts.minute,
+            ),
+        )
+
+    tagged = [
+        at(1, "2026-01-01 00:00"),
+        at(2, "2026-12-31 23:59"),
+        at(3, "2027-01-01 00:10"),
+    ]
+    window = recap_inputs.window_items(tagged, 2026, FINAL)
+    assert [f.id for _, f in window] == [1, 2]
+    assert [f.id for _, f in recap_inputs.window_items(tagged, 2027, FINAL)] == [3]
+
+
+@pytest.mark.asyncio
+async def test_short_member_reads_no_texts_and_no_image_sizes(svc, monkeypatch):
+    rows = [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(11)]
+    rows.append(pic(50, "2026-03-20 12:00"))
+    write_room(svc, HIKARI, rows)
+    write_images(svc, HIKARI, {50: (40, 30)})
+    calls = {"texts": 0, "sizes": 0}
+    real_texts, real_size = mf.load_texts, recap_inputs.image_size
+
+    def texts(*a, **k):
+        calls["texts"] += 1
+        return real_texts(*a, **k)
+
+    def size(*a, **k):
+        calls["sizes"] += 1
+        return real_size(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    monkeypatch.setattr(recap_inputs, "image_size", size)
+    p = await build(svc, "空野ひかり", PARTIAL)
+    assert p["tier"] == "short" and p["slides"] == []
+    assert calls == {"texts": 0, "sizes": 0}
+
+
+@pytest.mark.parametrize(
+    ("rooms", "expected"),
+    [
+        (((HIKARI, True),), set()),  # one eligible: her own day off is not shared
+        (((HIKARI, True), (SHIZUKU, True)), {QUIET_DAY}),  # two: both needed
+        (((HIKARI, True), (SHIZUKU, False)), set()),
+    ],
+)
+@pytest.mark.asyncio
+async def test_quiet_day_threshold_follows_the_eligible_count(svc, rooms, expected):
+    for room, safe in rooms:
+        write_room(svc, room, daily_until_june(SAFE if safe else CALM))
+    write_room(
+        svc, AKARI, [m(k, f"2026-02-{1 + k:02d} 20:00", chatter(k)) for k in range(12)]
+    )
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == expected
+    [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
+    assert crumb["eligible"] == len(rooms)
+
+
+# --- quiet-day scan: texts only for candidate days, one scan at a time ----------
+
+
+@pytest.mark.asyncio
+async def test_quiet_scan_reads_texts_only_for_days_that_can_reach_the_threshold(
+    svc, monkeypatch
+):
+    # Two eligible members (threshold 2): HIKARI misses QUIET_DAY, SHIZUKU
+    # misses the day before it, so no day can reach two members.
+    write_room(svc, HIKARI, daily_until_june(SAFE))
+    other = [
+        r
+        for r in daily_until_june(CALM)
+        if not r["timestamp"].startswith(
+            utc(f"{QUIET_DAY - timedelta(days=1)} 20:00")[:10]
+        )
+    ]
+    other.append(m(900, f"{QUIET_DAY} 20:00", chatter(1)))  # she posted that day
+    write_room(svc, SHIZUKU, other)
+    calls = []
+    real = mf.load_texts
+
+    def texts(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    with time_machine.travel(PARTIAL, tick=False):
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == frozenset() and calls == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_quiet_scans_run_once(svc):
+    write_room(svc, HIKARI, daily_until_june(SAFE))
+    write_room(svc, SHIZUKU, daily_until_june(SAFE))
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        now = datetime.now(timezone.utc)
+        a, b = await asyncio.gather(
+            recap._quiet_days(svc, 2026, now), recap._quiet_days(svc, 2026, now)
+        )
+    assert a == b == {QUIET_DAY}
+    outcomes = sorted(e["outcome"] for e in logs if e["event"] == "recap.quiet_days")
+    assert outcomes == ["hit", "miss"]
+
+
+@pytest.mark.asyncio
+async def test_a_day_two_of_five_members_share_is_neither_read_nor_returned(
+    svc, monkeypatch
+):
+    rooms = (HIKARI, SHIZUKU, TSUMUGI, AKARI, MIZUKI)
+    for j, room in enumerate(rooms):
+        rows = daily_until_june(SAFE)
+        if j >= 2:  # three members posted on the quiet day
+            rows.append(m(900 + j, f"{QUIET_DAY} 20:00", chatter(j)))
+        write_room(svc, room, rows)
+    calls = []
+    real = mf.load_texts
+
+    def texts(*a, **k):
+        calls.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(mf, "load_texts", texts)
+    with time_machine.travel(PARTIAL, tick=False), capture_logs() as logs:
+        days = await recap._quiet_days(svc, 2026, datetime.now(timezone.utc))
+    assert days == frozenset() and calls == []
+    [crumb] = [e for e in logs if e["event"] == "recap.quiet_days"]
+    assert crumb["eligible"] == 5 and crumb["candidate_days"] == 0
+
+
+@pytest.mark.parametrize(
+    "after", ["悲しい訃報が届きました", "昨日は更新を自粛していました"]
+)
+def test_a_quiet_day_is_confirmed_by_mourning_or_restraint(after):
+    d0 = date(2026, 3, 1)
+    days = {d0 + timedelta(days=k): 1 for k in range(10) if k != 3}
+    own = [("r", _fact(k, d0 + timedelta(days=k))) for k in range(10) if k != 3]
+
+    def load(member_dir, ids):
+        return {i: after if i == 4 else "" for i in ids}
+
+    period = _period(d0, d0 + timedelta(days=9))
+    assert recap_inputs.quiet_days_of(period, days, own, load) == {
+        d0 + timedelta(days=3)
+    }
+
+
+# --- faces (R3) ----------------------------------------------------------------
+
+HER_DIR = unit_vec(100)
+OTHER_DIR = unit_vec(200)
+STRANGER = PHOTO_IDS[0]  # a ★ picture whose only face is someone else
+VIDEO_ID = 4000
+SHORT_ROWS = [m(k, f"2026-03-{1 + k:02d} 20:00", chatter(k)) for k in range(12)]
+
+
+def her_face(seed):
+    return face_at(10, 5, 16, 16, emb=unit_vec(seed, near=HER_DIR, noise=0.04))
+
+
+def faces_engine(**extra) -> FakeEngine:
+    photos = {
+        f"{pid}.jpg": photo_result(w=w, h=h, faces=[her_face(pid)])
+        for pid, (w, h) in IMAGE_SIZES.items()
+    }
+    other = face_at(10, 5, 16, 16, emb=unit_vec(7, near=OTHER_DIR, noise=0.04))
+    photos[f"{STRANGER}.jpg"] = photo_result(w=40, h=30, faces=[other])
+    return FakeEngine(photos=photos, **extra)
+
+
+def starred_video():
+    return m(
+        VIDEO_ID,
+        "2026-11-03 20:00",
+        fav=True,
+        type_="video",
+        media_file=media_path(HIKARI, "video", f"{VIDEO_ID}.mp4"),
+    )
+
+
+def write_video(svc):
+    folder = svc / "messages" / HIKARI[0] / HIKARI[1] / "video"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{VIDEO_ID}.mp4").write_bytes(b"invented clip bytes")
+
+
+def her_run():
+    """Eight frames, one every 0.5 s, of her face centred at (0.5, 0.375)."""
+    return [
+        VideoFrame(
+            k * 0.5,
+            1,
+            face_at(
+                150, 100, 100, 100, emb=unit_vec(600 + k, near=HER_DIR, noise=0.04)
+            ),
+        )
+        for k in range(8)
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _fast_face_polls(monkeypatch):
+    """No real waiting: the worker's wait polls and the recap's budget shrink."""
+    monkeypatch.setattr(face_worker, "WAIT_POLL_S", 0.005)
+    monkeypatch.setattr(recap, "FACE_WAIT_S", 5.0)
+    yield
+    face_worker._reset_for_tests()
+    face_store._reset_for_tests()
+
+
+class EngineFactory:
+    """An engine factory carrying ``model_id``, as ``OpenCVEngine`` does in production."""
+
+    def __init__(self, engine: FakeEngine) -> None:
+        self.engine = engine
+        self.model_id = engine.model_id
+
+    def __call__(self) -> FakeEngine:
+        return self.engine
+
+
+def start_faces(engine_factory, busy=None):
+    face_store._reset_for_tests()
+    return face_worker.start(
+        engine_factory=engine_factory, is_busy=lambda: busy, poll_s=0.01
+    )
+
+
+async def stop_faces():
+    w = face_worker.active()
+    await face_worker.stop()
+    face_worker._reset_for_tests()
+    if w is not None and w.thread is not None:
+        w.thread.join(1.0)
+        assert not w.thread.is_alive()
+
+
+@pytest_asyncio.fixture
+async def faces_on():
+    w = start_faces(EngineFactory(faces_engine()))
+    assert w.model_id == "fake-model:1"  # the first token already names the model
+    yield w
+    await stop_faces()
+
+
+def every_photo(payload):
+    out = []
+    for s in payload["slides"]:
+        d = s["data"]
+        out += [d["photo"]] if s["key"] == "cover" and d["photo"] else []
+        out += [c["photo"] for c in d.get("film", [])]
+        out += [c["photo"] for c in d.get("cells", []) if c.get("photo")]
+    out += (payload["poster"] or {}).get("photos", [])
+    return out
+
+
+@pytest.mark.asyncio
+async def test_faces_ready_fill_face_boxes_and_keep_a_stranger_out(full, faces_on):
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "ready"
+    picked = every_photo(p)
+    assert picked and all(ph["message_id"] != STRANGER for ph in picked)
+    her = [ph for ph in picked if ph["is_her"]]
+    assert her and her[0]["face"] == {"x": 0.25, "y": 0.1667, "w": 0.4, "h": 0.5333}
+    stars = slides_of(p)["stars"]["photos"]
+    stranger = next(ph for ph in stars if ph["message_id"] == STRANGER)
+    assert stranger["is_her"] is False  # a ★ tile is the fan's own pick: shown, marked
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    assert {
+        "faces": "ready",
+        "faces_missing": 0,
+        "identity": "raw",
+        "her_photos": 9,
+        "not_her_photos": 1,
+        "dim_photos": 0,
+        "videos_scored": 0,
+    }.items() <= built.items()
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    assert {k: ident[k] for k in ("mode", "faces", "her", "not_her")} == {
+        "mode": "raw",
+        "faces": 10,
+        "her": 9,
+        "not_her": 1,
+    }
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    # the two pool pictures without a file are never queued
+    assert wait["ready"] is True and (wait["pool"], wait["jobs"]) == (12, 10)
+    assert set(wait) == {
+        "event",
+        "log_level",
+        "member_id",
+        "year",
+        "pool",
+        "jobs",
+        "ready",
+        "waited_ms",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_member_the_feed_analysed_needs_no_recap_job(
+    full, faces_on, monkeypatch
+):
+    """The seam: the feed and the recap agree on job keys and freshness."""
+    from backend.services.memories.faces import feed
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(feed.people, "service_data_dir", lambda service: full)
+    monkeypatch.setattr(feed.oshi_mod, "oshi_names", no_oshi)
+    with time_machine.travel(FINAL, tick=False):
+        queued = await feed.feed_service(SERVICE, now=FINAL, year=2026)
+    assert queued == 10
+    assert await until_drained(faces_on)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    assert (wait["pool"], wait["jobs"], wait["ready"]) == (12, 0, True)
+    assert p["faces"] == "ready"
+
+
+async def until_drained(w, timeout: float = 5.0) -> bool:
+    for _ in range(int(timeout / 0.005)):
+        snap = w.snapshot()
+        if snap["pending"] == 0 and snap["done"] >= snap["queued"]:
+            return True
+        await asyncio.sleep(0.005)
+    return False
+
+
+@pytest.mark.asyncio
+async def test_ready_faces_are_cached_until_the_store_changes(full, faces_on):
+    await build(full, "空野ひかり", FINAL)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert {"event": "recap.cache", "outcome": "hit"}.items() <= next(
+        e for e in logs if e["event"] == "recap.cache"
+    ).items()
+    await asyncio.to_thread(
+        face_store.put_photo,
+        "elsewhere",
+        "room",
+        "room/x.jpg",
+        (1, 1),
+        faces_on.model_id,
+        None,
+    )
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+
+
+@pytest.mark.asyncio
+async def test_a_paused_worker_gives_a_partial_uncached_payload_within_the_budget(
+    full, monkeypatch
+):
+    monkeypatch.setattr(recap, "FACE_WAIT_S", 0.3)
+    start_faces(faces_engine, busy="shutdown")
+    try:
+        started = time.perf_counter()
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert time.perf_counter() - started < 5.0
+        assert p["faces"] == "partial"
+        assert any(
+            e["event"] == "recap.cache_skipped" and e["reason"] == "faces_partial"
+            for e in logs
+        )
+        (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+        assert wait["ready"] is False and (wait["pool"], wait["jobs"]) == (12, 10)
+        (built,) = [e for e in logs if e["event"] == "recap.build"]
+        assert built["faces_missing"] == 10  # files without a fresh row
+        with capture_logs() as logs:
+            await build(full, "空野ひかり", FINAL)
+        assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+    finally:
+        await stop_faces()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait_s, given", [(5.0, 3.5), (1.0, 0.0)])
+async def test_the_budget_counts_from_the_request_start(
+    full, monkeypatch, wait_s, given
+):
+    """A stepping clock: 1.5 s pass between the request's start and the wait."""
+    monkeypatch.setattr(recap, "FACE_WAIT_S", wait_s)
+    ticks = itertools.chain([100.0], itertools.repeat(101.5))
+    monkeypatch.setattr(recap, "_clock", lambda: next(ticks))
+    start_faces(EngineFactory(faces_engine()), busy="shutdown")
+    seen = []
+
+    async def spy(self, jobs, timeout_s):
+        seen.append(timeout_s)
+        return False
+
+    monkeypatch.setattr(face_worker.FaceWorker, "wait_for", spy)
+    try:
+        p = await build(full, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    assert p["faces"] == "partial"
+    assert seen == [given]
+
+
+@pytest.mark.asyncio
+async def test_unavailable_faces_fall_back_to_the_quality_picks(full):
+    plain = await build(full, "空野ひかり", FINAL)
+    start_faces(lambda: FakeEngine(fail_load="model_missing"))
+    try:
+        with capture_logs() as logs:
+            off = await build(full, "空野ひかり", PARTIAL)
+            again = await build(full, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    assert off["faces"] == again["faces"] == "unavailable"
+    assert [s["key"] for s in again["slides"]] == [s["key"] for s in plain["slides"]]
+    assert every_photo(again) == every_photo(plain)
+    assert any(e["event"] == "faces.unavailable" for e in logs)
+    idents = [e for e in logs if e["event"] == "recap.identity"]
+    assert idents and all(e["mode"] == "off" for e in idents)
+
+
+@pytest.mark.asyncio
+async def test_a_starred_video_of_her_becomes_the_cover_video(svc):
+    write_room(svc, HIKARI, [*full_rows(), starred_video()])
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    write_video(svc)
+    engine = faces_engine(videos={f"{VIDEO_ID}.mp4": video_result(her_run())})
+    start_faces(lambda: engine)
+    try:
+        with capture_logs() as logs:
+            p = await build(svc, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    video = slides_of(p)["cover"]["video"]
+    assert video["start"] == 0.0 and video["end"] == 4.0
+    assert video["focus"] == {"x": 0.5, "y": 0.375}
+    assert video["media_url"].endswith(f"{VIDEO_ID}.mp4")
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    assert (wait["pool"], wait["jobs"]) == (13, 11)
+    (built,) = [e for e in logs if e["event"] == "recap.build"]
+    assert built["videos_scored"] == 1
+
+
+@pytest.mark.asyncio
+async def test_without_a_known_identity_there_is_no_cover_video(svc):
+    """No one-face photo: picks by quality only, and no cover video (§6.4)."""
+    write_room(svc, HIKARI, [*full_rows(), starred_video()])
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    write_video(svc)
+    engine = FakeEngine(
+        photos={f"{pid}.jpg": photo_result(w=40, h=30) for pid in IMAGE_SIZES},
+        videos={f"{VIDEO_ID}.mp4": video_result(her_run())},
+    )
+    start_faces(lambda: engine)
+    try:
+        with capture_logs() as logs:
+            p = await build(svc, "空野ひかり", FINAL)
+    finally:
+        await stop_faces()
+    assert p["faces"] == "ready"
+    assert slides_of(p)["cover"]["video"] is None
+    assert all(ph["is_her"] is None and ph["face"] is None for ph in every_photo(p))
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    assert ident["mode"] == "unknown" and ident["faces"] == 0
+
+
+def _pool(svc):
+    async def go():
+        summary = await summary_of(svc, "空野ひかり")
+        return await mf.get_person_facts(svc, summary)
+
+    tagged = asyncio.run(go())
+    own = ri.own_items(ri.window_items(tagged, 2026, FINAL))
+    items = ri.period_items(own, _period(date(2026, 1, 1), date(2026, 12, 31)))
+    return items, ri.pool_photos(items, lambda rel, mid: "")
+
+
+def test_attach_faces_off_reads_nothing(full, monkeypatch):
+    items, photos = _pool(full)
+
+    def boom(*a, **k):
+        raise AssertionError("read")
+
+    for name in ("stamp", "photo_rows", "video_rows", "embeddings", "generation"):
+        monkeypatch.setattr(face_store, name, boom)
+    fd = ri.attach_faces(full, photos, ri.pool_videos(items), None)
+    assert fd == ri.FaceData("unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0)
+
+
+def test_a_pool_file_outside_the_service_is_never_read(full, monkeypatch):
+    items, photos = _pool(full)
+    outside = dataclasses.replace(photos[0], media_file="..\\外の写真🌸.jpg")
+    fact = dataclasses.replace(
+        items[0][1], type="video", favorited=True, media_file="C:/動画.mp4"
+    )
+    stamped = []
+    real = face_store.stamp
+    monkeypatch.setattr(
+        face_store, "stamp", lambda path: stamped.append(path) or real(path)
+    )
+    face_store._reset_for_tests()
+    fd = ri.attach_faces(full, [outside], [(items[0][0], fact)], "fake-model:1")
+    assert stamped == [] and fd.photos == (outside,) and fd.videos == ()
+    assert fd.state == "ready" and fd.missing == 0 and fd.identity == "unknown"
+
+
+def test_a_broken_face_store_means_no_faces_for_this_build(full, monkeypatch):
+    items, photos = _pool(full)
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(face_store, "photo_rows", locked)
+    with capture_logs() as logs:
+        fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
+    assert fd == ri.FaceData(
+        "unavailable", tuple(photos), (), 0, "off", 0, 0, 0, 0, True
+    )
+    assert logs == [
+        {
+            "event": "recap.faces_failed",
+            "stage": "read",
+            "error_type": "OperationalError",
+            "log_level": "warning",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_broken_face_store_never_fails_the_recap_and_is_not_cached(
+    full, faces_on, monkeypatch
+):
+    real = face_store.embeddings
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(face_store, "embeddings", locked)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == ["read"]
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+    monkeypatch.setattr(face_store, "embeddings", real)
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    assert again["faces"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_store_generation_skips_faces_and_the_cache(
+    full, faces_on, monkeypatch
+):
+    def broken():
+        raise sqlite3.DatabaseError("file is not a database")
+
+    monkeypatch.setattr(face_store, "generation", broken)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [e for e in logs if e["event"] == "recap.faces_failed"] == [
+        {
+            "event": "recap.faces_failed",
+            "stage": "token",
+            "error_type": "DatabaseError",
+            "log_level": "warning",
+        }
+    ]
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_store_failing_after_the_wait_builds_without_faces(
+    full, faces_on, monkeypatch
+):
+    real_token, real_gen = recap._faces_token, face_store.generation
+    calls = []
+
+    def generation():
+        if len(calls) >= 2:  # the token read after the wait
+            raise sqlite3.OperationalError("database is locked")
+        return real_gen()
+
+    def token(model):
+        calls.append(model)
+        return real_token(model)
+
+    monkeypatch.setattr(face_store, "generation", generation)
+    monkeypatch.setattr(recap, "_faces_token", token)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"] and len(calls) == 2
+    assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == ["token"]
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    assert ident["mode"] == "off"
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_card_is_ready_when_faces_are_on(svc, faces_on):
+    write_room(svc, HIKARI, SHORT_ROWS)
+    with capture_logs() as logs:
+        p = await build(svc, "空野ひかり", FINAL)
+    assert p["tier"] == "short" and p["slides"] == []
+    assert p["faces"] == "ready"
+    assert not any(e["event"] in ("recap.faces_wait", "recap.identity") for e in logs)
+    with capture_logs() as logs:
+        await build(svc, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_card_is_unavailable_when_faces_are_off(svc):
+    write_room(svc, HIKARI, SHORT_ROWS)
+    assert (await build(svc, "空野ひかり", FINAL))["faces"] == "unavailable"
+
+
+def _face_jobs(svc):
+    async def go():
+        summary = await summary_of(svc, "空野ひかり")
+        tagged = await mf.get_person_facts(svc, summary)
+        return ri.face_jobs_for(svc, summary, tagged, 2026, FINAL)
+
+    return asyncio.run(go())
+
+
+def test_face_jobs_cover_the_pool_and_the_starred_videos(full):
+    jobs = _face_jobs(full)
+    assert {j.kind for j in jobs} == {"photo"} and len(jobs) == 12
+    assert all(j.service_dir == str(full) and "\\" not in j.media_file for j in jobs)
+    assert jobs[0].path == full / jobs[0].media_file
+
+
+def test_face_jobs_without_a_period_are_empty(svc):
+    write_room(svc, HIKARI, [m(1, "2025-03-01 20:00", chatter(1))])
+    assert _face_jobs(svc) == []
+
+
+def test_face_jobs_put_the_newest_six_starred_videos_last(svc):
+    vids = [
+        m(
+            4100 + k,
+            f"2026-{1 + k:02d}-02 20:00",
+            fav=True,
+            type_="video",
+            media_file=media_path(HIKARI, "video", f"動画{k}🎬.mp4"),
+        )
+        for k in range(8)
+    ]
+    write_room(svc, HIKARI, [*full_rows(), *vids])
+    jobs = _face_jobs(svc)
+    videos = [j for j in jobs if j.kind == "video"]
+    assert [j.kind for j in jobs[-6:]] == ["video"] * 6 and len(videos) == 6
+    assert [j.media_file.rsplit("/", 1)[1] for j in videos] == [
+        f"動画{k}🎬.mp4" for k in range(2, 8)
+    ]
+
+
+def test_faces_token_is_off_without_a_model():
+    assert recap._faces_token(None) == "faces-off"
+
+
+# --- faces: fixes after review ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_store_write_during_the_build_makes_the_next_request_miss(
+    full, faces_on, monkeypatch
+):
+    real = ri.attach_faces
+
+    def attach_then_write(*a, **k):
+        out = real(*a, **k)
+        face_store.put_photo(
+            "elsewhere", "room", "room/写真.jpg", (1, 1), faces_on.model_id, None
+        )
+        return out
+
+    monkeypatch.setattr(ri, "attach_faces", attach_then_write)
+    await build(full, "空野ひかり", FINAL)
+    monkeypatch.setattr(ri, "attach_faces", real)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_worker_could_not_analyse_does_not_keep_the_recap_partial(
+    full,
+):
+    engine = faces_engine(raise_on={f"{PHOTO_IDS[3]}.jpg"})
+    start_faces(EngineFactory(engine))
+    try:
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+        assert p["faces"] == "ready"
+        (built,) = [e for e in logs if e["event"] == "recap.build"]
+        assert built["faces"] == "ready" and built["faces_missing"] == 1
+        assert not any(e["event"] == "recap.cache_skipped" for e in logs)
+        with capture_logs() as logs:
+            again = await build(full, "空野ひかり", FINAL)
+        assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+        assert again["faces"] == "ready"
+    finally:
+        await stop_faces()
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_pool_queues_nothing_and_does_not_wait(
+    full, faces_on, monkeypatch
+):
+    await build(full, "空野ひかり", FINAL)
+    # a new day: the cache misses, the store has every row
+    queued = []
+    real = face_worker.FaceWorker.enqueue
+    monkeypatch.setattr(
+        face_worker.FaceWorker,
+        "enqueue",
+        lambda self, jobs, priority: queued.append(len(jobs))
+        or real(self, jobs, priority),
+    )
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL + timedelta(days=1))
+    assert p["faces"] == "ready" and queued == []
+    (wait,) = [e for e in logs if e["event"] == "recap.faces_wait"]
+    assert (wait["pool"], wait["jobs"], wait["ready"], wait["waited_ms"]) == (
+        12,
+        0,
+        True,
+        0,
+    )
+
+
+def test_pending_jobs_drop_missing_files_and_fresh_rows(full, monkeypatch):
+    jobs = _face_jobs(full)
+    model = "fake-model:1"
+    assert len(ri.pending_jobs(jobs, model)) == 10  # two pool files do not exist
+    done = next(j for j in jobs if j.path.exists())
+    face_store.put_photo(
+        done.service_dir,
+        done.member_dir,
+        done.media_file,
+        face_store.stamp(done.path),
+        model,
+        photo_result(w=40, h=30),
+    )
+    left = ri.pending_jobs(jobs, model)
+    assert len(left) == 9 and done not in left
+    assert len(ri.pending_jobs(jobs, "another-model:2")) == 10
+    calls = {"photo_rows": 0, "video_rows": 0}
+    for name in calls:
+        real = getattr(face_store, name)
+
+        def counting(*a, _name=name, _real=real, **k):
+            calls[_name] += 1
+            return _real(*a, **k)
+
+        monkeypatch.setattr(face_store, name, counting)
+    ri.pending_jobs(jobs, model)
+    assert calls == {"photo_rows": 1, "video_rows": 0}  # one batched read per kind
+
+
+def test_pending_jobs_keep_a_video_without_a_fresh_row(svc):
+    write_room(svc, HIKARI, [*full_rows(), starred_video()])
+    write_video(svc)
+    jobs = _face_jobs(svc)
+    (video,) = [j for j in ri.pending_jobs(jobs, "fake-model:1") if j.kind == "video"]
+    face_store.put_video(
+        video.service_dir,
+        video.member_dir,
+        video.media_file,
+        face_store.stamp(video.path),
+        "fake-model:1",
+        video_result(her_run()),
+    )
+    assert not [j for j in ri.pending_jobs(jobs, "fake-model:1") if j.kind == "video"]
+
+
+@pytest.mark.asyncio
+async def test_a_store_error_while_listing_the_jobs_builds_without_faces(
+    full, faces_on, monkeypatch
+):
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(face_store, "photo_rows", locked)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [("jobs", "OperationalError")]
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target, stage",
+    [
+        ((face_store, "generation"), "token"),
+        ((ri, "pending_jobs"), "jobs"),
+        ((face_store, "embeddings"), "read"),
+        ((face_identity, "identity_for"), "identity"),
+    ],
+)
+async def test_an_unexpected_error_in_a_face_step_never_fails_the_recap(
+    full, faces_on, monkeypatch, target, stage
+):
+    def boom(*a, **k):
+        raise ValueError("invented failure")
+
+    monkeypatch.setattr(*target, boom)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        {k: e[k] for k in ("stage", "error_type")}
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [{"stage": stage, "error_type": "ValueError"}]
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+
+
+def test_a_failed_attach_is_marked_failed(full, monkeypatch):
+    items, photos = _pool(full)
+    monkeypatch.setattr(face_identity, "identity_for", lambda *a: 1 / 0)
+    with capture_logs() as logs:
+        fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
+    assert fd.failed and fd.state == "unavailable" and fd.photos == tuple(photos)
+    assert [e["stage"] for e in logs] == ["identity"]
+    off = ri.attach_faces(full, photos, ri.pool_videos(items), None)
+    assert not off.failed
+
+
+def test_settled_jobs_make_a_pool_with_missing_rows_ready(full):
+    items, photos = _pool(full)
+    fd = ri.attach_faces(full, photos, ri.pool_videos(items), "fake-model:1")
+    assert fd.state == "partial" and fd.missing == 10
+    settled = ri.attach_faces(
+        full, photos, ri.pool_videos(items), "fake-model:1", settled=True
+    )
+    assert settled.state == "ready" and settled.missing == 10
+
+
+# --- faces: the wave review's fix round ----------------------------------------
+
+
+def seed_room(service_dir, member_dir, n, near, seed0):
+    """``n`` analysed one-face photos of one person under one store key."""
+    for k in range(n):
+        face_store.put_photo(
+            str(service_dir),
+            member_dir,
+            f"{member_dir}/種{k}.jpg",
+            (1, 1),
+            "fake-model:1",
+            photo_result(
+                w=40,
+                h=30,
+                faces=[
+                    face_at(
+                        10, 5, 16, 16, emb=unit_vec(seed0 + k, near=near, noise=0.04)
+                    )
+                ],
+            ),
+        )
+
+
+def identity_log(logs):
+    (ident,) = [e for e in logs if e["event"] == "recap.identity"]
+    return ident
+
+
+@pytest.mark.asyncio
+async def test_rows_under_an_earlier_output_folder_never_steer_the_mode(
+    full, faces_on, tmp_path
+):
+    """One fan, one member, the output folder moved three times: still raw mode."""
+    her_room = (await summary_of(full, "空野ひかり")).member_dirs[0]
+    for k, old in enumerate(("前の出力1", "前の出力2", "前の出力3")):
+        seed_room(tmp_path / old / SVC_NAME, her_room, 25, HER_DIR, 800 + 100 * k)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("raw", 9, 1)
+    # only the current folder's ten analysed faces; her one room is short of 20
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (10, 0)
+    assert sum(1 for ph in every_photo(p) if ph["is_her"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_her_own_rooms_alone_keep_raw_mode(full, faces_on):
+    for k, room in enumerate(
+        (("35 空野 ひかり", "59 空野 ひかり"), ("36 空野 ひかり", "60 空野 ひかり"))
+    ):
+        write_room(full, room, [m(9000 + k, "2026-04-01 20:00", chatter(k))])
+    summary = await summary_of(full, "空野ひかり")
+    assert len(summary.member_dirs) == 3
+    for k, room in enumerate(summary.member_dirs):
+        seed_room(full, room, 20, HER_DIR, 900 + 100 * k)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("raw", 9, 1)
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (70, 1)
+
+
+@pytest.mark.asyncio
+async def test_her_room_and_two_other_members_rooms_give_centred_mode(full, faces_on):
+    her_room = (await summary_of(full, "空野ひかり")).member_dirs[0]
+    seed_room(full, her_room, 20, HER_DIR, 900)
+    seed_room(full, "40 海辺 しずく/64 海辺 しずく", 20, unit_vec(300), 1000)
+    seed_room(full, "50 森川 つむぎ/70 森川 つむぎ", 20, unit_vec(400), 1100)
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    ident = identity_log(logs)
+    assert (ident["mode"], ident["her"], ident["not_her"]) == ("centred", 9, 1)
+    assert (ident["bg_faces"], ident["bg_rooms"]) == (70, 3)
+    assert isinstance(ident["bg_faces"], int) and isinstance(ident["bg_rooms"], int)
+
+
+@pytest.mark.asyncio
+async def test_faces_that_cannot_be_imported_build_with_faces_off(full, monkeypatch):
+    """numpy or the face store cannot be imported: faces off, as without models."""
+    import sys
+
+    import backend.services.memories.faces as faces_pkg
+
+    plain = await build(full, "空野ひかり", PARTIAL - timedelta(days=1))
+    monkeypatch.delattr(faces_pkg, "worker")
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.worker", None)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", PARTIAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [("import", "ModuleNotFoundError")]
+    assert identity_log(logs)["mode"] == "off"
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    # Cached like any faces-off build; the import is still tried, and logged, first.
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+    assert [e["stage"] for e in logs if e["event"] == "recap.faces_failed"] == [
+        "import"
+    ]
+    assert not any(e["event"] == "recap.cache_skipped" for e in logs)
+    assert again == p
+    assert every_photo(again) == every_photo(plain)  # the quality-only picks
+
+
+@pytest.mark.asyncio
+async def test_a_build_cached_under_a_failed_face_import_misses_once_faces_work(
+    full, faces_on, monkeypatch
+):
+    """The cached faces-off build is never served to a start whose faces work."""
+
+    def boom():
+        raise ImportError("numpy")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(recap, "_face_worker", boom)
+        with capture_logs() as logs:
+            off = await build(full, "空野ひかり", PARTIAL)
+            again = await build(full, "空野ひかり", PARTIAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.cache"]
+    assert outcomes == ["miss", "hit"]
+    assert off["faces"] == "unavailable" and again == off
+    with capture_logs() as logs:
+        on = await build(full, "空野ひかり", PARTIAL)
+    assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == ["miss"]
+    assert on["faces"] != "unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target, stage",
+    [
+        ((ri, "face_jobs_for"), "jobs"),
+        ((face_worker.FaceWorker, "enqueue"), "jobs"),
+        ((face_worker.FaceWorker, "wait_for"), "wait"),
+    ],
+)
+async def test_a_failing_job_list_queue_or_wait_builds_without_faces(
+    full, faces_on, monkeypatch, target, stage
+):
+    def boom(*a, **k):
+        raise ValueError("invented failure")
+
+    monkeypatch.setattr(*target, boom)
+    with capture_logs() as logs:
+        p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "unavailable" and p["slides"]
+    assert [
+        (e["stage"], e["error_type"])
+        for e in logs
+        if e["event"] == "recap.faces_failed"
+    ] == [(stage, "ValueError")]
+    assert identity_log(logs)["mode"] == "off"
+    assert not any(e["event"] == "recap.faces_wait" for e in logs)
+    assert any(
+        e["event"] == "recap.cache_skipped" and e["reason"] == "faces_failed"
+        for e in logs
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_jobs_are_queued_before_the_quiet_days_scan(
+    full, faces_on, monkeypatch
+):
+    order: list[str] = []
+    real_enqueue = face_worker.FaceWorker.enqueue
+    real_quiet = recap._quiet_days
+
+    def enqueue(self, jobs, priority):
+        order.append(f"enqueue:{len(jobs)}")
+        return real_enqueue(self, jobs, priority)
+
+    async def quiet(*a):
+        order.append("scan")
+        return await real_quiet(*a)
+
+    real_wait = face_worker.FaceWorker.wait_for
+
+    async def wait_for(self, jobs, timeout_s):
+        order.append("wait")
+        return await real_wait(self, jobs, timeout_s)
+
+    monkeypatch.setattr(face_worker.FaceWorker, "enqueue", enqueue)
+    monkeypatch.setattr(face_worker.FaceWorker, "wait_for", wait_for)
+    monkeypatch.setattr(recap, "_quiet_days", quiet)
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "ready"
+    assert order == ["enqueue:10", "scan", "wait"]

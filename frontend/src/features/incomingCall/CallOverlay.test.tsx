@@ -14,7 +14,7 @@ const theme = { accentColor: '#7cc7e8', answerStyle: 'solid' as const, groupLabe
 const call = (over: Partial<IncomingCall> = {}): IncomingCall => ({
     phase: 'ringing',
     message: { id: 10, timestamp: '2026-11-01T10:00:00Z', type: 'voice', is_favorite: false, content: null },
-    name: '金村 美玖', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
+    name: '空野 ひかり', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
     answer: vi.fn(), decline: vi.fn(), hangUp: vi.fn(), onPlaybackEnded: vi.fn(), onPlaybackError: vi.fn(),
     ...over,
 });
@@ -149,7 +149,7 @@ describe('CallOverlay', () => {
                 rerender(ui(ringing));
                 act(() => { vi.advanceTimersByTime(100); });
                 expect(screen.getByRole('status')).toBe(region);
-                expect(region).toHaveTextContent('金村 美玖');
+                expect(region).toHaveTextContent('空野 ひかり');
                 expect(region).toHaveTextContent('Incoming call…');
 
                 rerender(ui({ ...ringing, phase: 'ended', talkStartedAt: Date.now() }));
@@ -164,7 +164,7 @@ describe('CallOverlay', () => {
 
     it('labels the overlay as a dialog named after the caller', () => {
         render(<CallOverlay call={call()} {...theme} />);
-        const dialog = screen.getByRole('dialog', { name: '金村 美玖' });
+        const dialog = screen.getByRole('dialog', { name: '空野 ひかり' });
         expect(dialog).toBe(screen.getByTestId('call-overlay'));
     });
 

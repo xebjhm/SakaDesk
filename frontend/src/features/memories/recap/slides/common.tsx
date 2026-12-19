@@ -1,76 +1,48 @@
 /**
  * Shared pieces of the recap slides.
  *
- * Three type roles, never mixed up: her words are serif display type marked
- * `lang="ja"` (`Quote`); a slide's title is serif display in the UI language,
- * semibold and unmarked (`Headline`, `data-voice="title"`); the app's narration
- * is the smaller sans UI face (`Narration`), so it is never mistaken for her
- * words. `data-voice` names the role for tests and later renderers (the share canvas).
+ * Three type roles, never mixed up: her words are serif type marked `lang="ja"`; a slide's
+ * title is serif display in the UI language, semibold and unmarked (`SlideTitle` in
+ * `kit/chrome.tsx`, `data-voice="title"`); the app's narration is `SlideSub`
+ * (`data-voice="narration"`), never marked as her words. `data-voice` names the role for tests.
  */
-import React from 'react';
-import { cn } from '../../../../utils/classnames';
-import type { RecapMessage, RecapPayload } from '../api';
-import { withNickname } from '../recapCopy';
-import { QUOTE_CLASS } from '../../shared/typeRoles';
-import { TITLE_CLASS } from './style';
+import type { RecapPayload } from '../api';
+import type { RecapHoldReason } from '../../memoriesLog';
 
 export interface SlideProps<D> {
     data: D;
-    fallback: string | null;
     recap: RecapPayload;
     /** The fan's nickname, already resolved (never empty). */
     nickname: string;
+    /** The service (group) the recap belongs to, e.g. for the eyebrow. Empty for the opening. */
+    serviceId: string;
     reducedMotion: boolean;
     /** The player is paused (Space or its pause button): media and CSS animations on the slide hold until it resumes. */
     paused: boolean;
     /**
-     * A slide that waits for media (the voice slide) calls this when playback ends. While the
-     * player is paused the player holds the step and takes it on resume.
+     * The slide was stepped to while paused: it is shown at its final frame (fully revealed),
+     * and a slide with a played-out form (the months one month at a time) shows its whole view.
      */
-    onMediaEnd: () => void;
+    still: boolean;
+    /** A gate slide's ▶: the player moves to the next slide. Given only to a gate. */
+    onStart?: () => void;
+    /** Given only to a gate, and only when the recap has a poster: opens the poster page. */
+    onPoster?: () => void;
+    /**
+     * Given only to a gate: how long the slides after it will show, in ms (the sum of their
+     * registry durations), so the cover can say about how long the show runs.
+     */
+    showMs?: number;
+    /**
+     * The viewer asked the slide to stay: from now on the player's timer for this visit stops
+     * and the player waits for {@link onMediaEnd} or a step. Until it is called the slide runs
+     * on its own duration like any other. `reason` names why, for the log only: `media` (the
+     * default; the voice call was answered) or `scroll` (a reader scrolled a long letter).
+     */
+    onHoldForMedia?: (reason?: RecapHoldReason) => void;
+    /**
+     * The media ended (or failed): the player moves on. While paused it holds the step and
+     * takes it on resume.
+     */
+    onMediaEnd?: () => void;
 }
-
-interface TextProps {
-    children: React.ReactNode;
-    className?: string;
-    style?: React.CSSProperties;
-}
-
-export const Quote: React.FC<TextProps> = ({ children, className, style }) => (
-    <p lang="ja" data-voice="quote" className={cn(QUOTE_CLASS, 'whitespace-pre-line break-words text-primary', className)} style={style}>
-        {children}
-    </p>
-);
-
-/** A slide's title. `className` may override the colour (the dark s12 stage). */
-export const Headline: React.FC<TextProps> = ({ children, className, style }) => (
-    <p data-voice="title" className={cn(TITLE_CLASS, 'text-primary', className)} style={style}>
-        {children}
-    </p>
-);
-
-interface MessageBodyProps {
-    message: RecapMessage;
-    nickname: string;
-    className?: string;
-    quoteClassName?: string;
-}
-
-/**
- * One of her messages: its text as a quote, a picture or video still with its
- * caption. Absent parts are left out (never "null"). Long text is clamped to
- * six lines so it stays inside the 9:16 stage (the long-letter slide scrolls instead).
- */
-export const MessageBody: React.FC<MessageBodyProps> = ({ message, nickname, className, quoteClassName }) => {
-    const words = message.text ?? message.caption;
-    const showMedia = message.type === 'picture' && message.media_url;
-    if (!words && !showMedia) return null;
-    return (
-        <div className={cn('flex flex-col items-center gap-3', className)}>
-            {showMedia && (
-                <img data-testid="message-media" src={message.media_url ?? undefined} alt="" className="max-h-48 rounded-lg object-cover shadow-card" />
-            )}
-            {words && <Quote className={cn('line-clamp-6', quoteClassName)}>{withNickname(words, nickname)}</Quote>}
-        </div>
-    );
-};

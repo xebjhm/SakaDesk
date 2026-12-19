@@ -5,16 +5,18 @@ import { resolve } from 'node:path';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 import {
-    MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
-    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_SHARE_PHASES,
-    RECAP_OPENING_PHASES, logMemoriesPage,
+    MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_LOAD_SURFACES, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
+    RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_LOAD_SURFACES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
+    RECAP_STEP_REASONS, RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
+    RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_OUTCOMES,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
-    logMemoriesRadio, logMemoriesGacha, logMemoriesCapsule,
+    logMemoriesRadio, logMemoriesGacha, logMemoriesCapsule, logRecapPoster,
     NOTIFY_OPEN_MEMORIES_PAGES, NOTIFY_OPEN_MEMORIES_REASONS,
 } from './memoriesLog';
 import { ALBUM_KINDS, CAPSULE_ANCHOR_KINDS, GACHA_RARITIES, GACHA_REASONS, RADIO_PROGRAMS } from './types';
+import { RECAP_FACES, RECAP_POSTER_STYLES } from './recap/api';
 
 /** The backend posts every value in this fixture (`test_client_log_api.py`). */
 const FIXTURE = resolve(__dirname, '../../../../backend/tests/fixtures/memories_log_codes.json');
@@ -26,6 +28,7 @@ function emitted(): Record<string, string[]> {
         'memories_page.target': MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'memories_load.target': [...MEMORIES_VIEWS],
         'memories_load.outcome': ['ok', 'error', 'timeout'],
+        'memories_load.surface': [...MEMORIES_LOAD_SURFACES],
         'memories_jump.target': [...MEMORIES_VIEWS],
         'memories_toggle.target': [...MEMORIES_TOGGLES],
         'memories_toggle.outcome': ['on', 'off'],
@@ -47,10 +50,25 @@ function emitted(): Record<string, string[]> {
         'memories_capsule.error_code': [...MEMORIES_CAPSULE_ERROR_CODES],
         'recap_load.target': [...RECAP_LOAD_TARGETS],
         'recap_load.outcome': [...RECAP_LOAD_OUTCOMES],
+        'recap_load.surface': [...RECAP_LOAD_SURFACES],
+        'recap_load.kind': [...RECAP_FACES],
         'recap_play.phase': [...RECAP_PLAY_PHASES],
+        // The reasons kept as `as const` lists (the hold, the step, the cover clip, the sentence's side; `media` is both a
+        // hold and a step reason, listed once); other recap_play reasons are free codes. So this key is not the whole set:
+        // the player and the slides also emit not_built, gate, declined, left and the fallback reasons.
+        'recap_play.reason': [...new Set([...RECAP_HOLD_REASONS, ...RECAP_STEP_REASONS, ...RECAP_COVER_VIDEO_REASONS, ...RECAP_LAYOUT_REASONS])],
+        // Why the side rule did not decide (`layout`); the other recap_play fallbacks are free codes.
+        'recap_play.fallback': [...RECAP_LAYOUT_FALLBACKS],
         'recap_poster.phase': [...RECAP_POSTER_PHASES],
-        'recap_share.phase': [...RECAP_SHARE_PHASES],
+        'recap_poster.surface': [...RECAP_POSTER_SURFACES],
+        'recap_poster.style': [...RECAP_POSTER_STYLES],
+        'recap_poster.reason': [...RECAP_POSTER_REASONS],
+        'recap_poster.outcome': [...RECAP_POSTER_OUTCOMES],
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
+        'recap_personal.phase': [...RECAP_PERSONAL_PHASES],
+        'recap_personal.surface': [...RECAP_PERSONAL_SURFACES],
+        'recap_personal.reason': [...RECAP_PERSONAL_REASONS, ...RECAP_PERSONAL_SKIP_REASONS],
+        'recap_personal.outcome': [...RECAP_PERSONAL_OUTCOMES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],
     };
@@ -62,6 +80,71 @@ describe('memoriesLog codes', () => {
     it('matches the fixture the backend allowlist test posts', () => {
         const fixture = JSON.parse(readFileSync(FIXTURE, 'utf-8')) as Record<string, string[]>;
         expect(fixture).toEqual(emitted());
+    });
+
+    it('names a recap hold\'s reason by a code: media (the voice call) or scroll (the letter)', () => {
+        // In the fixture (`recap_play.reason`), and each must pass the code pattern.
+        expect([...RECAP_HOLD_REASONS]).toEqual(['media', 'scroll']);
+        for (const reason of RECAP_HOLD_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names why the player stepped by a code (phase step)', () => {
+        expect([...RECAP_STEP_REASONS]).toEqual(['auto', 'key', 'click', 'media', 'start', 'error']);
+        for (const reason of RECAP_STEP_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names the cover clip\'s reason by a code (phase cover_video)', () => {
+        // In the fixture (`recap_play.reason`), and each must pass the code pattern.
+        expect(RECAP_PLAY_PHASES).toContain('cover_video');
+        expect([...RECAP_COVER_VIDEO_REASONS]).toEqual(['playing', 'media_error', 'play_rejected', 'bad_window', 'reduced_motion', 'still', 'user_pause', 'user_play']);
+        for (const reason of RECAP_COVER_VIDEO_REASONS) expect(CODE.test(reason)).toBe(true);
+    });
+
+    it('names the closing sentence\'s side and why the rule did not decide by codes (phase layout)', () => {
+        expect(RECAP_PLAY_PHASES).toContain('layout');
+        expect([...RECAP_LAYOUT_REASONS]).toEqual(['text_right', 'text_left']);
+        expect([...RECAP_LAYOUT_FALLBACKS]).toEqual(['no_face', 'no_size', 'portrait']);
+        for (const code of [...RECAP_LAYOUT_REASONS, ...RECAP_LAYOUT_FALLBACKS]) expect(CODE.test(code)).toBe(true);
+    });
+
+    it('names the year poster page\'s decisions by codes (R4), without the 1.0 skip and replay', () => {
+        expect([...RECAP_POSTER_PHASES]).toEqual([
+            'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
+            'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
+        ]);
+        logRecapPoster('style', { style: 'year_map', member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'style', style: 'year_map', member_id: '58' });
+        // @ts-expect-error a style outside the vocabulary
+        logRecapPoster('style', { style: 'collage' });
+        logRecapPoster('picker_failed', { reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
+            phase: 'picker_failed', reason: 'sentence', error_code: 'timeout', count: 3, member_id: '58',
+        });
+        expect([...RECAP_POSTER_OUTCOMES]).toEqual(['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown', 'clean', 'failed']);
+        // The saved variant rides on `save` as booleans.
+        logRecapPoster('save', { outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', {
+            phase: 'save', outcome: 'handed_off', soft: true, nickname_shown: false, member_id: '58',
+        });
+        // @ts-expect-error the variant is a boolean, never a value
+        logRecapPoster('save', { nickname_shown: 'ゆき' });
+        // @ts-expect-error an outcome outside the vocabulary
+        logRecapPoster('photo_wait', { outcome: 'something_else' });
+        logRecapPoster('photo_wait', { outcome: 'gave_up', count: 4, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'photo_wait', outcome: 'gave_up', count: 4, member_id: '58' });
+        expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
+        expect([...RECAP_POSTER_REASONS]).toEqual([
+            'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
+            'photo_unreadable', 'paper_unfit', 'text_unfit',
+        ]);
+        logRecapPoster('layout', { reason: 'paper_unfit', member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' });
+        logRecapPoster('layout', { reason: 'vertical_left', size: 24, member_id: '58' });
+        expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'vertical_left', size: 24, member_id: '58' });
+        // @ts-expect-error a reason outside the vocabulary
+        logRecapPoster('swap', { reason: 'something_else' });
+        // @ts-expect-error never a text field
+        logRecapPoster('save', { text: 'x' });
     });
 
     it('only emits values the backend code pattern accepts', () => {

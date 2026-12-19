@@ -147,7 +147,7 @@ uv run git commit -m "feat(blog): read member birthdays from official profiles" 
 **Interfaces:**
 - Consumes: pysaka scraper `get_member_birthdays()` (Task 1). Get scrapers the way `backend/services/blog_service.py` does for `get_members_with_thumbnails`.
 - Produces:
-  - `normalize_member_name(name: str) -> str`: NFKC, drops all whitespace (ASCII and U+3000) and the group suffix in full-width parentheses (e.g. `松田好花（日向坂46）` → `松田好花`).
+  - `normalize_member_name(name: str) -> str`: NFKC, drops all whitespace (ASCII and U+3000) and the group suffix in full-width parentheses (e.g. `雲井つばさ（日向坂46）` → `雲井つばさ`).
   - `async refresh_member_profiles(service: str, service_data_dir: Path, *, now: datetime | None = None, force: bool = False) -> bool`: writes `service_data_dir / "memories" / "member_profiles.json"` = `{"updated_at": iso, "birthdays": {normalized_name: "YYYY-MM-DD"}}`. Skips (`member_profiles_skipped reason=fresh`) when updated less than 7 days ago unless forced. Returns whether it wrote. Unsupported services (Yodel) write nothing and log `reason=unsupported`.
   - `load_birthdays(service_data_dir: Path) -> dict[str, str]`: normalized name → date; `{}` when missing or corrupt (logs `member_profiles_unreadable`).
 
@@ -159,14 +159,14 @@ from backend.services.memories.names import normalize_member_name
 
 
 def test_normalize_spaces_and_width():
-    assert normalize_member_name("金村 美玖") == "金村美玖"
-    assert normalize_member_name("金村　美玖") == "金村美玖"
-    assert normalize_member_name("ＫＡＮＥＭＵＲＡ") == "KANEMURA"
+    assert normalize_member_name("空野 ひかり") == "空野ひかり"
+    assert normalize_member_name("空野　ひかり") == "空野ひかり"
+    assert normalize_member_name("ＳＯＲＡＮＯ") == "SORANO"
 
 
 def test_normalize_group_suffix():
-    assert normalize_member_name("松田好花（日向坂46）") == "松田好花"
-    assert normalize_member_name("松田好花(日向坂46)") == "松田好花"
+    assert normalize_member_name("雲井つばさ（日向坂46）") == "雲井つばさ"
+    assert normalize_member_name("雲井つばさ(日向坂46)") == "雲井つばさ"
 ```
 
 ```python
@@ -185,12 +185,12 @@ NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 @pytest.mark.asyncio
 async def test_refresh_writes_normalized(tmp_path):
     scraper = AsyncMock()
-    scraper.get_member_birthdays = AsyncMock(return_value={"金村 美玖": "2002-09-10"})
+    scraper.get_member_birthdays = AsyncMock(return_value={"空野 ひかり": "2002-09-10"})
     with patch.object(mp, "_scraper_for", return_value=scraper):
         assert await mp.refresh_member_profiles("hinatazaka46", tmp_path, now=NOW) is True
     data = json.loads((tmp_path / "memories" / "member_profiles.json").read_text(encoding="utf-8"))
-    assert data["birthdays"] == {"金村美玖": "2002-09-10"}
-    assert mp.load_birthdays(tmp_path) == {"金村美玖": "2002-09-10"}
+    assert data["birthdays"] == {"空野ひかり": "2002-09-10"}
+    assert mp.load_birthdays(tmp_path) == {"空野ひかり": "2002-09-10"}
 
 
 @pytest.mark.asyncio
@@ -398,8 +398,8 @@ from backend.services.memories import oshi
 @pytest.mark.asyncio
 async def test_resolves_blog_ids_to_normalized_names():
     with patch.object(oshi, "load_config", AsyncMock(return_value={"oshi_members": {"hinatazaka46": ["12", "99"]}})), \
-         patch.object(oshi, "_blog_members", AsyncMock(return_value={"12": "金村 美玖"})):
-        assert await oshi.oshi_names("hinatazaka46") == {"金村美玖"}
+         patch.object(oshi, "_blog_members", AsyncMock(return_value={"12": "空野 ひかり"})):
+        assert await oshi.oshi_names("hinatazaka46") == {"空野ひかり"}
 
 
 @pytest.mark.asyncio
@@ -590,9 +590,9 @@ from backend.services.memories import index as mi
 
 
 def write_member(root, msgs):
-    d = root / "messages" / "34 金村 美玖" / "58 金村 美玖"
+    d = root / "messages" / "34 空野 ひかり" / "58 空野 ひかり"
     d.mkdir(parents=True)
-    (d / "messages.json").write_text(json.dumps({"member": {"id": "58", "name": "金村 美玖"}, "messages": msgs}, ensure_ascii=False), encoding="utf-8")
+    (d / "messages.json").write_text(json.dumps({"member": {"id": "58", "name": "空野 ひかり"}, "messages": msgs}, ensure_ascii=False), encoding="utf-8")
     return d
 
 
@@ -624,7 +624,7 @@ async def test_rebuilds_when_messages_change(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     d = write_member(tmp_path, [msg(1, "2026-09-14T03:00:00Z", content="a")])
     first = await mi.get_member_index(tmp_path, d)
-    (d / "messages.json").write_text(json.dumps({"member": {"id": "58", "name": "金村 美玖"}, "messages": [
+    (d / "messages.json").write_text(json.dumps({"member": {"id": "58", "name": "空野 ひかり"}, "messages": [
         msg(1, "2026-09-14T03:00:00Z", content="a"), msg(2, "2026-09-15T03:00:00Z", content="b")]}), encoding="utf-8")
     second = await mi.get_member_index(tmp_path, d)
     assert second.data_hash != first.data_hash and sum(second.hour_hist) == 2

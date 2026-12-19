@@ -21,7 +21,7 @@ const makePost = (over: Partial<RecentPost>): RecentPost => ({
   url: 'https://example.com/1',
   thumbnail: 'https://example.com/a.jpg',
   member_id: '1',
-  member_name: '佐々木 久美',
+  member_name: '東雲 恵美',
   ...over,
 });
 
@@ -71,7 +71,7 @@ describe('BlogCard e4e4118 tile', () => {
   it('is a button named by the date, title and member; the photo is decorative', () => {
     render(<BlogCard post={makePost({ title: '春の日記 🌸', published_at: '2026-07-07T12:00:00Z' })} onClick={() => {}} />);
     const button = screen.getByRole('button');
-    expect(button).toHaveAccessibleName(/Jul 7.*春の日記 🌸.*佐々木 久美/);
+    expect(button).toHaveAccessibleName(/Jul 7.*春の日記 🌸.*東雲 恵美/);
     expect(button.querySelector('img')).toHaveAttribute('alt', '');
   });
 
@@ -128,14 +128,14 @@ describe('BlogCard e4e4118 tile', () => {
   });
 
   it('sets the date in small caps above a serif Japanese title and the member in the accent', () => {
-    render(<BlogCard post={makePost({ title: '春の日記', member_name: '佐々木 久美' })} onClick={() => {}} />);
+    render(<BlogCard post={makePost({ title: '春の日記', member_name: '東雲 恵美' })} onClick={() => {}} />);
     const date = screen.getByText('Jul 7');
     expect(date).toHaveClass('text-tile-date', 'uppercase', 'tracking-wider', 'text-muted');
     expect(date).not.toHaveAttribute('lang');
     const title = screen.getByText('春の日記');
     expect(title).toHaveAttribute('lang', 'ja');
     expect(title).toHaveClass('font-reading', 'text-tile-title', 'font-semibold', 'line-clamp-2', 'leading-snug', 'text-primary');
-    const name = screen.getByText('佐々木 久美');
+    const name = screen.getByText('東雲 恵美');
     expect(name).toHaveAttribute('lang', 'ja');
     expect(name).toHaveClass('text-tile-name', 'font-semibold', 'text-accent-strong');
   });

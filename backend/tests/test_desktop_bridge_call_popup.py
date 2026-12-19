@@ -79,7 +79,7 @@ def test_host_calls_pass_through():
     asyncio.run(db.call_popup_hide(7))
     asyncio.run(db.call_popup_cancel(7))
     t = db.HeardTarget(
-        "hinatazaka46", "日向坂46/messages/34 金村 美玖/58 金村 美玖", 10
+        "hinatazaka46", "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", 10
     )
     assert asyncio.run(db.call_popup_deliver_heard(t)) == "delivered"
     assert (

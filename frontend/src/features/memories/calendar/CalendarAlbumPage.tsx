@@ -9,11 +9,14 @@ import type { MemoriesRoute } from '../MemoriesFeature';
 import { fetchCalendarMonth, fetchCalendarMonths, fetchMemoirMembers } from '../api';
 import { logMemoriesToggle } from '../memoriesLog';
 import { MemoriesStatus } from '../shared/memoriesStatus';
+import { MonthHeading } from '../shared/MonthHeading';
 import { PageHeader } from '../shared/PageHeader';
-import { jstNow } from '../shared/jst';
+import { PaperGround } from '../shared/PaperGround';
+import { useJstToday } from '../shared/useJstToday';
 import { nameFromRoom } from '../shared/nameFromRoom';
 import { useMemoriesQuery } from '../shared/useMemoriesQuery';
 import type { CalendarDay, CalendarMonthPayload } from '../types';
+import { calendarPhotoDays } from './calendarPhotoDays';
 import { cellThumbPx, DEFAULT_CELL_PX } from './cellSize';
 import { DayCell } from './DayCell';
 
@@ -28,6 +31,10 @@ interface CalendarAlbumPageProps {
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The month row's title box: the page's month `h2` once the month is known, a plain box before. */
+const MonthTitleBox: React.FC<{ known: boolean; children: React.ReactNode }> = ({ known, children }) =>
+    known ? <h2 className="flex min-w-0">{children}</h2> : <div className="flex min-w-0">{children}</div>;
 const parseMonth = (ym: string | undefined) => {
     const m = ym ? MONTH_RE.exec(ym) : null;
     return m ? { year: Number(m[1]), month0: Number(m[2]) - 1 } : null;
@@ -63,15 +70,19 @@ interface MonthGridProps {
     member: string | undefined;
     label: string;
     onOpenDay: (date: string) => void;
+    /** The shown month's photo days (`calendarPhotoDays`), or null while another month loads. */
+    onPhotoDays?: (n: number | null) => void;
 }
 
 /**
  * The weekday header and the 6 × 7 day cells of one month, filling the pane (no page scroll).
  * While the next month (or member) loads, the month already on screen stays (`keepPrevious`,
  * `BusyContent`: `aria-busy`, dimmed after the reveal delay) instead of a loading line; the very
- * first load and an error show the Memories load state.
+ * first load and an error show the Memories load state. It reports the shown month's photo days
+ * up (`onPhotoDays`; null while another month loads, so a stale count never shows) and rings
+ * today in Japan (`useJstToday`: it follows Japan's midnight while the window stays open).
  */
-const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, onOpenDay }) => {
+const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, onOpenDay, onPhotoDays }) => {
     const { t } = useTranslation();
     const query = useMemoriesQuery(
         'calendar',
@@ -82,6 +93,14 @@ const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, on
     );
     const shown: CalendarMonthPayload | null = query.data;
     const busy = query.stale;
+    const photoDays = shown && !busy ? calendarPhotoDays(shown.days) : null;
+    useEffect(() => {
+        onPhotoDays?.(photoDays);
+    }, [onPhotoDays, photoDays]);
+    // Leaving the days (the picker, a month without data) takes the count with it.
+    useEffect(() => () => onPhotoDays?.(null), [onPhotoDays]);
+    // Today in Japan, kept current across midnight and a window that comes back (`useJstToday`).
+    const todayStr = useJstToday();
 
     const shownMonth = shown?.month;
     const cells = useMemo(() => {
@@ -110,7 +129,14 @@ const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, on
                         className="relative grid min-h-0 flex-1 grid-cols-7 grid-rows-6 gap-1"
                     >
                         {cells.map((cell) => (
-                            <DayCell key={cell.dateStr} cell={cell} data={byDate.get(cell.dateStr)} px={cellPx} onOpen={onOpenDay} />
+                            <DayCell
+                                key={cell.dateStr}
+                                cell={cell}
+                                data={byDate.get(cell.dateStr)}
+                                today={cell.dateStr === todayStr}
+                                px={cellPx}
+                                onOpen={onOpenDay}
+                            />
                         ))}
                         {!busy && shown.days.length === 0 && (
                             <p className="pointer-events-none absolute inset-0 m-auto h-fit w-fit rounded-pill bg-frost px-4 py-2 text-small text-secondary backdrop-blur-frost">
@@ -126,19 +152,23 @@ const MonthGrid: React.FC<MonthGridProps> = ({ service, month, member, label, on
 
 /**
  * The calendar album (spec 13): the existing Japanese calendar (Sunday first, Sunday / 祝日 red,
- * Saturday blue, holiday names) with each day's best photo and member dots (`DayCell`). The
- * toolbar steps months with ‹ (older) / › (newer), opens the shared year / month picker from the
- * month title (months without data dimmed; the host side is `useMonthPickerView`, shared with
- * `CalendarModal`) and filters by member (「全員」, then the memoir list, oshi first; a route path
- * of any of her rooms selects her row; logs `memories_toggle` `calendar_member`). The route keeps
- * the month and the member; a day opens 那一天 with both (`{page: 'day', from: 'calendar'}`).
- * Months are JST.
+ * Saturday blue, holiday names) with each day's best photo and member dots (`DayCell`), on the
+ * Memories paper (`PaperGround`). The header says 「打開任何一天」 and holds the member filter at
+ * its right (「全員」, then the memoir list, oshi first; a route path of any of her rooms selects
+ * her row; logs `memories_toggle` `calendar_member`). The month row steps months with ‹ (older) /
+ * › (newer) around the month drawn as a serif figure (`MonthHeading` inside the title button,
+ * which opens the shared year / month picker: months without data dimmed; the host side is
+ * `useMonthPickerView`, shared with `CalendarModal`; the button sits in the page's month `h2`); at its right a quiet line says how many days
+ * of the shown month kept a photo (from `MonthGrid`, absent for 0) and, in this month, today's
+ * date. The route keeps the month and the member; a day opens 那一天 with both
+ * (`{page: 'day', from: 'calendar'}`). Months are JST.
  */
 export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, route, go }) => {
     const { t } = useTranslation();
     const member = route.memberPath;
     const pickerView = useMonthPickerView();
     const { picking, titleRef } = pickerView;
+    const [photoDays, setPhotoDays] = useState<number | null>(null);
 
     const months = useMemoriesQuery('calendar_months', (signal) => fetchCalendarMonths(service, member, signal), [service, member], {
         count: (d) => d.months.length,
@@ -147,12 +177,16 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
         count: (d) => d.members.length,
     });
 
-    const now = jstNow();
-    const thisMonth = `${now.year}-${pad(now.month)}`;
+    const today = useJstToday();
+    const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
+    const now = { year: todayYear, month: todayMonth, day: todayDay };
+    const thisMonth = today.slice(0, 7);
     const dataMonths = months.data?.months;
     const routeMonth = parseMonth(route.month) ? route.month : undefined;
     const shown = routeMonth ?? (dataMonths ? defaultMonth(dataMonths, thisMonth) : undefined);
     const parsed = parseMonth(shown);
+    // `useJstToday` re-renders the page at Japan's midnight and when the window comes back.
+    const todayInMonth = shown === thisMonth;
 
     const monthSet = useMemo(() => new Set(dataMonths ?? []), [dataMonths]);
     const pickerYears = useMemo(
@@ -210,19 +244,43 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
                 member={member}
                 label={monthTitle}
                 onOpenDay={(date) => go({ page: 'day', date, from: 'calendar', memberPath: member })}
+                onPhotoDays={setPhotoDays}
             />
         );
     }
 
+    const memberSelect = (
+        <Select
+            aria-label={t('memories.calendar.memberFilter')}
+            value={selectValue}
+            onChange={(e) => pickMember(e.target.value)}
+            className="w-48"
+        >
+            <option value="">{t('memories.calendar.all')}</option>
+            {people.map((m) => (
+                <option key={m.member_path} value={m.member_path} lang="ja">{m.name}</option>
+            ))}
+            {member !== undefined && !matched && (
+                <option value={member} lang="ja">{nameFromRoom(member)}</option>
+            )}
+        </Select>
+    );
+
     return (
-        <div
+        <PaperGround
             data-testid="memories-page-calendar"
             data-service={service}
             onKeyDown={pickerView.onKeyDown}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-            <PageHeader title={t('memories.calendar.title')} onBack={() => go({ page: 'home' })} />
-            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2">
+            <PageHeader
+                service={service}
+                title={t('memories.calendar.title')}
+                subtitle={t('memories.paper.descCalendar')}
+                onBack={() => go({ page: 'home' })}
+                right={memberSelect}
+            />
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-2">
                 <OlderMonthButton
                     picking={picking}
                     label={t('memories.calendar.prevMonth')}
@@ -230,32 +288,37 @@ export const CalendarAlbumPage: React.FC<CalendarAlbumPageProps> = ({ service, r
                     onClick={() => step(-1)}
                     onBack={() => pickerView.closePicker('button')}
                 />
-                <MonthTitleButton
-                    ref={titleRef}
-                    title={monthTitle}
-                    pickLabel={t('memories.calendar.pickMonth')}
-                    expanded={picking}
-                    disabled={!parsed}
-                    onClick={() => (picking ? pickerView.closePicker('button') : pickerView.openPicker(pickerYears.length))}
-                    className="font-display"
-                />
+                {/* A real heading around the title button (the accordion-header pattern): its name is
+                    the button's, the month phrase once (the figure is aria-hidden). The chevron sits
+                    on the words' baseline (items-baseline), not centred on the big numeral. Until the
+                    month is known the button sits in a plain box: no empty heading. */}
+                <MonthTitleBox known={Boolean(parsed)}>
+                    <MonthTitleButton
+                        ref={titleRef}
+                        title={monthTitle}
+                        pickLabel={t('memories.calendar.pickMonth')}
+                        expanded={picking}
+                        disabled={!parsed}
+                        onClick={() => (picking ? pickerView.closePicker('button') : pickerView.openPicker(pickerYears.length))}
+                        className="items-baseline font-display font-normal"
+                    >
+                        {shown && parsed ? <MonthHeading month={shown} as="span" size="lg" /> : null}
+                    </MonthTitleButton>
+                </MonthTitleBox>
                 <NewerMonthButton picking={picking} label={t('memories.calendar.nextMonth')} disabled={!parsed} onClick={() => step(1)} />
-                <Select
-                    aria-label={t('memories.calendar.memberFilter')}
-                    value={selectValue}
-                    onChange={(e) => pickMember(e.target.value)}
-                    className="ml-auto w-48"
-                >
-                    <option value="">{t('memories.calendar.all')}</option>
-                    {people.map((m) => (
-                        <option key={m.member_path} value={m.member_path} lang="ja">{m.name}</option>
-                    ))}
-                    {member !== undefined && !matched && (
-                        <option value={member} lang="ja">{nameFromRoom(member)}</option>
-                    )}
-                </Select>
+                {photoDays !== null && photoDays > 0 && (
+                    <p data-testid="calendar-quiet-line" className="ml-auto text-small text-secondary">
+                        {t('memories.paper.calendarLine', { count: photoDays })}
+                        {todayInMonth && (
+                            <>
+                                <span aria-hidden="true"> {t('memories.paper.dot')} </span>
+                                {t('memories.paper.calendarToday', { date: `${now.month}.${now.day}` })}
+                            </>
+                        )}
+                    </p>
+                )}
             </div>
             {body}
-        </div>
+        </PaperGround>
     );
 };

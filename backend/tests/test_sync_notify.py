@@ -50,7 +50,7 @@ def _member_dir(root: Path, gid: int, mid: int, name: str) -> Path:
 
 def _collector(root: Path, *, voice: bool = False) -> NewMessageCollector:
     c = NewMessageCollector(SERVICE)
-    for gid, mid, name in ((34, 58, "金村 美玖"), (35, 59, "小坂 菜緒")):
+    for gid, mid, name in ((34, 58, "空野 ひかり"), (35, 59, "海辺 しずく")):
         rows = [
             {
                 "id": 1,
@@ -383,10 +383,10 @@ def test_toast_body_uses_the_services_cached_nickname(tmp_path: Path) -> None:
     c.on_new_messages(
         {
             "group_id": 34,
-            "group_name": "金村 美玖",
+            "group_name": "空野 ひかり",
             "member_id": 58,
-            "member_name": "金村 美玖",
-            "member_dir": _member_dir(tmp_path, 34, 58, "金村 美玖"),
+            "member_name": "空野 ひかり",
+            "member_dir": _member_dir(tmp_path, 34, 58, "空野 ひかり"),
         },
         [
             {

@@ -22,8 +22,8 @@ vi.mock('./components/MessageList', () => ({
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 const body = (content: string) => ({
     member,
     messages: [{ id: 1, timestamp: '2024-01-15T09:00:00Z', type: 'text', content, is_favorite: false, media_file: null, width: null, height: null }],
@@ -64,7 +64,7 @@ describe('MessagesFeature: conditional room refresh (UI health #1)', () => {
         content = 'こんにちは';
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });

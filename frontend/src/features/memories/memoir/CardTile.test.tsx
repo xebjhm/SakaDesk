@@ -72,6 +72,27 @@ describe('CardTile', () => {
         expect(bar).toHaveTextContent('');
     });
 
+    it('a locked anniversary tile says how many days are left, as a quiet line (no figure)', async () => {
+        await i18n.changeLanguage('zh-TW');
+        try {
+            renderTile(card({ key: 'anniv.d500', earned: false, date: null, progress: { current: 376, target: 500 } }));
+            const tile = screen.getByTestId('card-tile');
+            expect(screen.getByTestId('card-days-to-go')).toHaveTextContent('還有 124 天');
+            expect(screen.getByTestId('card-days-to-go')).toHaveClass('text-secondary');
+            expect(tile.querySelector('[data-figure-numeral]')).toBeNull();
+            expect(tile).toHaveClass('border-dashed');
+            // the bar still carries the card's name
+            expect(within(tile).getByRole('progressbar', { name: '第 500 天' })).toBeInTheDocument();
+        } finally {
+            await i18n.changeLanguage('ja');
+        }
+    });
+
+    it('draws no days-to-go line on a locked card that is not an anniversary', () => {
+        renderTile(cardOf('count.messages.1000'));
+        expect(screen.queryByTestId('card-days-to-go')).toBeNull();
+    });
+
     it('shows only the condition for an unearned card without progress', () => {
         renderTile(cardOf('first.picture'));
         const tile = screen.getByTestId('card-tile');
@@ -114,7 +135,7 @@ describe('CardTile', () => {
         const onOpen = vi.fn();
         render(
             <NicknameProvider nickname="みーぱん">
-                <CardTile card={cardOf('special.newyear')} onOpen={onOpen} sender={{ name: '金村 美玖', oshi: true }} />
+                <CardTile card={cardOf('special.newyear')} onOpen={onOpen} sender={{ name: '空野 ひかり', oshi: true }} />
             </NicknameProvider>,
         );
         const tile = screen.getByTestId('card-tile');
@@ -131,7 +152,7 @@ describe('CardTile', () => {
         expect(within(layers[0]).getByTestId('postcard-postmark')).toHaveTextContent('1.1');
         expect(within(layers[0]).getByTestId('memory-text')).toHaveTextContent('あけおめ！');
         expect(layers[0]).toHaveTextContent('謹賀新年');
-        expect(layers[0]).toHaveTextContent('金村 美玖 より');
+        expect(layers[0]).toHaveTextContent('空野 ひかり より');
         // the oshi pink only for the ♥
         expect(within(layers[0]).getByTestId('postcard-oshi')).toHaveClass('text-semantic-oshi-solid');
         expect(within(layers[1]).queryByTestId('memory-text')).toBeNull();
@@ -178,7 +199,7 @@ describe('CardTile', () => {
         expect([...layers[0].classList].some((c) => c.includes('group-hover'))).toBe(false);
         expect(screen.getByTestId('card-tile')).toHaveAttribute('data-postcard', 'anniversary');
         expect(screen.getByTestId('postcard-band')).toHaveClass('bg-accent-subtle');
-        expect(screen.getByRole('button', { name: '加入記念日' })).toHaveAccessibleDescription('はがき 1 枚 ・ 2024');
+        expect(screen.getByRole('button', { name: 'はじまりの日' })).toHaveAccessibleDescription('はがき 1 枚 ・ 2024');
     });
 
     it('themes the birthday as a birthday card with the foil band', () => {

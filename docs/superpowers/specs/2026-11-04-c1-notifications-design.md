@@ -80,7 +80,7 @@ New: `backend/services/notification_planner.py`. It is a pure module with no I/O
 @dataclass(frozen=True)
 class ChatTarget:
     service: str          # e.g. "hinatazaka46"
-    path: str             # chat path as the frontend uses it, e.g. "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+    path: str             # chat path as the frontend uses it, e.g. "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
                           # (room: "日向坂46/messages/43 日向坂46")
     name: str             # member name (1:1) or room name (room)
     is_group_chat: bool

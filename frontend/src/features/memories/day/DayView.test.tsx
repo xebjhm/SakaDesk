@@ -17,7 +17,7 @@ import { fetchCapsule, fetchDay, fetchDayYears } from '../api';
 import { DayView } from './DayView';
 import { useAppStore } from '../../../store/appStore';
 import { NicknameProvider } from '../shared/useNickname';
-import { dayMessage, dayPayload, dayYearsPayload, HIKARU, MIKU, NAO } from './__fixtures__';
+import { dayMessage, dayPayload, dayYearsPayload, YUZUHA, SORANO, UMIBE } from './__fixtures__';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 // MessageBubble asks for cached translations and transcripts of what it shows (and saves a translation).
@@ -37,10 +37,10 @@ beforeEach(() => {
     vi.mocked(fetchDay).mockImplementation(async (_service, query) => (
         query.others
             ? dayPayload({
-                members: [MIKU, NAO, HIKARU],
+                members: [SORANO, UMIBE, YUZUHA],
                 messages: [
                     ...dayPayload().messages,
-                    dayMessage(HIKARU, { id: 9, ts: '2024-09-14T13:00:00Z', text: 'おつかれさま' }),
+                    dayMessage(YUZUHA, { id: 9, ts: '2024-09-14T13:00:00Z', text: 'おつかれさま' }),
                 ],
                 other_services: ['sakurazaka46'],
             })
@@ -75,7 +75,7 @@ describe('DayView', () => {
     it('filters by a member chip', async () => {
         renderDay();
         await screen.findByTestId('day-merged');
-        await userEvent.click(screen.getByRole('button', { name: /小坂 菜緒/ }));
+        await userEvent.click(screen.getByRole('button', { name: /海辺 しずく/ }));
         const list = screen.getByTestId('day-merged');
         expect(list.textContent).not.toContain('リハ終わり！');
         expect(within(list).getAllByRole('img').length).toBeGreaterThan(0);
@@ -107,7 +107,7 @@ describe('DayView', () => {
             await screen.findByTestId('day-merged');
             await userEvent.click(screen.getAllByRole('button', { name: i18n.t('translation.translate') })[0]);
             await waitFor(() => expect(translate).toHaveBeenCalled());
-            expect(translate.mock.calls[0][0]).toMatchObject({ message_id: 1, service: 'hinatazaka46', member_path: MIKU.member_path });
+            expect(translate.mock.calls[0][0]).toMatchObject({ message_id: 1, service: 'hinatazaka46', member_path: SORANO.member_path });
         } finally {
             useAppStore.setState({ translationEnabled: false });
         }
@@ -124,7 +124,7 @@ describe('DayView', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'other_services', outcome: 'on' });
         // Only the other group's chip carries a group marker.
         expect(screen.getAllByTestId('day-chip-group-marker')).toHaveLength(1);
-        expect(screen.getByRole('button', { name: /森田 ひかる/ })).toContainElement(screen.getByTestId('day-chip-group-marker'));
+        expect(screen.getByRole('button', { name: /天野 ゆずは/ })).toContainElement(screen.getByTestId('day-chip-group-marker'));
     });
 
     it('switches to member lanes and logs the mode', async () => {
@@ -145,14 +145,14 @@ describe('DayView', () => {
         await userEvent.click(screen.getAllByAltText(i18n.t('messageList.attachment'))[0]);
         const dialog = await screen.findByRole('dialog');
         await userEvent.click(within(dialog).getByRole('button', { name: 'View in chat' }));
-        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 2, name: '小坂 菜緒', service: 'hinatazaka46' }));
+        expect(vi.mocked(openChat)).toHaveBeenCalledWith(expect.objectContaining({ message_id: 2, name: '海辺 しずく', service: 'hinatazaka46' }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_jump', { target: 'day', has_target: true });
     });
 
     it('asks only for one person and hides the cross-group switch when a member is given', async () => {
-        renderDay({ memberPath: MIKU.member_path });
+        renderDay({ memberPath: SORANO.member_path });
         await screen.findByTestId('day-merged');
-        expect(vi.mocked(fetchDay)).toHaveBeenCalledWith('hinatazaka46', { date: '2024-09-14', member: MIKU.member_path, others: false }, expect.anything());
+        expect(vi.mocked(fetchDay)).toHaveBeenCalledWith('hinatazaka46', { date: '2024-09-14', member: SORANO.member_path, others: false }, expect.anything());
         expect(screen.queryByRole('switch')).toBeNull();
     });
 
@@ -184,9 +184,9 @@ describe('DayView', () => {
 
         // a chip narrows every year to her; a year without her leaves the lanes
         const chip = (name: RegExp) => screen.getAllByRole('button', { name }).find((b) => b.hasAttribute('aria-pressed'))!;
-        await userEvent.click(chip(/金村 美玖/));
+        await userEvent.click(chip(/空野 ひかり/));
         expect(screen.getAllByTestId('day-years-lane')).toHaveLength(2);
-        await userEvent.click(chip(/小坂 菜緒/));
+        await userEvent.click(chip(/海辺 しずく/));
         expect(screen.getAllByTestId('day-years-lane').map((l) => l.getAttribute('data-year'))).toEqual(['2024']);
 
         await userEvent.click(screen.getByRole('button', { name: 'By member' }));
@@ -196,10 +196,10 @@ describe('DayView', () => {
     });
 
     it('asks 歷年同一天 for one person when a member is given', async () => {
-        renderDay({ memberPath: MIKU.member_path });
+        renderDay({ memberPath: SORANO.member_path });
         await screen.findByTestId('day-merged');
         await userEvent.click(screen.getByRole('button', { name: 'Same day, every year' }));
-        expect(vi.mocked(fetchDayYears)).toHaveBeenCalledWith('hinatazaka46', { monthDay: '09-14', member: MIKU.member_path }, expect.anything());
+        expect(vi.mocked(fetchDayYears)).toHaveBeenCalledWith('hinatazaka46', { monthDay: '09-14', member: SORANO.member_path }, expect.anything());
     });
 
     it('shows the gentle copy when no year has this month-day', async () => {
@@ -217,7 +217,7 @@ describe('DayView', () => {
     });
 
     it('keeps the capsule strip on a one-person day (the calendar member filter)', async () => {
-        renderDay({ memberPath: '日向坂46/messages/34 金村 美玖/58 金村 美玖' });
+        renderDay({ memberPath: '日向坂46/messages/34 空野 ひかり/58 空野 ひかり' });
         expect(await screen.findByTestId('capsule-strip')).toBeInTheDocument();
         expect(fetchCapsule).toHaveBeenCalledWith('hinatazaka46', { date: '2024-09-14' }, expect.any(AbortSignal));
     });
@@ -246,7 +246,7 @@ describe('DayView keeps the previous day (F24)', () => {
         expect(kept.textContent).toContain('リハ終わり！');
         expect(kept.closest('[aria-busy="true"]')).not.toBeNull();
         expect(kept.closest('[inert]')).not.toBeNull();
-        finish(dayPayload({ date: '2024-09-15', messages: [dayMessage(MIKU, { id: 77, ts: '2024-09-15T03:00:00Z', text: '次の日 🍜' })] }));
+        finish(dayPayload({ date: '2024-09-15', messages: [dayMessage(SORANO, { id: 77, ts: '2024-09-15T03:00:00Z', text: '次の日 🍜' })] }));
         await waitFor(() => expect(screen.getByTestId('day-merged').textContent).toContain('次の日 🍜'));
         expect(screen.getByTestId('day-merged').closest('[aria-busy="true"]')).toBeNull();
     });

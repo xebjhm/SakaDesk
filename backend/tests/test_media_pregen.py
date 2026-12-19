@@ -26,8 +26,8 @@ from backend.services.media_pregen import Item, ItemResult, MediaPregen, Phase
 
 HINATA = "hinatazaka46"
 SAKURA = "sakurazaka46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
-SECRET = "金村"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
+SECRET = "空野"
 
 
 # --- fixtures -------------------------------------------------------------------------
@@ -525,13 +525,13 @@ def _blog_archive(root: Path, members: dict) -> dict[str, list[Path]]:
 
 TWO_MEMBERS = {
     "58": (
-        SECRET + " 美玖",
+        SECRET + " ひかり",
         [
             ("b1", "2026-01-03T10:00:00+09:00", 1),
             ("b2", "2026-02-05T10:00:00+09:00", 2),
         ],
     ),
-    "60": ("上村 ひなの", [("c1", "2026-01-20T10:00:00Z", 1)]),
+    "60": ("春野 こころ", [("c1", "2026-01-20T10:00:00Z", 1)]),
 }
 
 

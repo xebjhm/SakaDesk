@@ -165,12 +165,12 @@ def test_missing_close_to_tray_key_defaults_to_hiding():
 
 
 def test_unreadable_settings_quit():
-    rec = Recorder(settings_error=ValueError("bad json 金村"))
+    rec = Recorder(settings_error=ValueError("bad json 空野"))
     result, event, logs = run(rec)
     assert result is True and event["reason"] == "settings_unreadable"
     (failed,) = [e for e in logs if e["event"] == "window_close_settings_failed"]
     assert failed["error_type"] == "ValueError"
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 def test_a_failing_hide_quits_instead_of_leaving_a_dead_close_button():
@@ -666,7 +666,7 @@ def test_session_end_guard_only_uncancels_session_end_reasons(reason, cancel_aft
 
 def test_session_end_guard_never_raises_and_logs_the_error_type():
     def boom():
-        raise RuntimeError("tray gone 金村")
+        raise RuntimeError("tray gone 空野")
 
     guard, _ = _guard(stop_tray=boom)
     args = types.SimpleNamespace(
@@ -677,7 +677,7 @@ def test_session_end_guard_never_raises_and_logs_the_error_type():
     assert args.Cancel is False  # the shutdown still goes through
     (failed,) = [e for e in logs if e["event"] == "session_end_guard_failed"]
     assert failed["error_type"] == "RuntimeError"
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 def test_session_end_guard_survives_an_unloadable_close_reason_enum():

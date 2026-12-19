@@ -28,7 +28,7 @@ const ITEMS = [
 
 const renderStack = () => render(
     <NicknameProvider nickname="みーぱん">
-        <BurstStack items={ITEMS} title="September 2024" nameOf={() => '金村 美玖'} sepia="sepia-memories-1" />
+        <BurstStack items={ITEMS} title="September 2024" nameOf={() => '空野 ひかり'} sepia="sepia-memories-1" />
     </NicknameProvider>,
 );
 
@@ -68,7 +68,7 @@ describe('BurstStack', () => {
     it('marks a favourite inside the burst with the yellow star', async () => {
         render(
             <NicknameProvider nickname="みーぱん">
-                <BurstStack items={[ITEMS[0], { ...ITEMS[1], favorited: true }, ITEMS[2]]} title="September 2024" nameOf={() => '金村 美玖'} sepia="" />
+                <BurstStack items={[ITEMS[0], { ...ITEMS[1], favorited: true }, ITEMS[2]]} title="September 2024" nameOf={() => '空野 ひかり'} sepia="" />
             </NicknameProvider>,
         );
         const stack = screen.getByRole('button', { name: /3 photos/ });
@@ -119,7 +119,7 @@ describe('BurstStack', () => {
         render(
             <MediaGridContext.Provider value={reporter}>
                 <NicknameProvider nickname="みーぱん">
-                    <BurstStack items={ITEMS} title="September 2024" nameOf={() => '金村 美玖'} sepia="" />
+                    <BurstStack items={ITEMS} title="September 2024" nameOf={() => '空野 ひかり'} sepia="" />
                 </NicknameProvider>
             </MediaGridContext.Provider>,
         );

@@ -103,9 +103,9 @@ async def transcribe(request: TranscribeRequest):
         raise HTTPException(status_code=400, detail="Message has no media file")
 
     # Resolve media path — media_file is relative to the service directory
-    # (e.g., "messages/34 金村 美玖/.../voice/123.m4a") but the resolver expects
+    # (e.g., "messages/34 空野 ひかり/.../voice/123.m4a") but the resolver expects
     # paths that start with the service folder. Use the first segment of
-    # member_path (e.g., "日向坂46/messages/34 金村 美玖/58 金村 美玖"), which
+    # member_path (e.g., "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"), which
     # the member_dir check above already proved is a service folder. The file
     # must stay inside that folder before it is sent to the AI provider.
     service_dir_name = request.member_path.split("/")[0]
@@ -157,7 +157,7 @@ async def transcribe(request: TranscribeRequest):
         api_key = await asyncio.to_thread(_get_gemini_api_key, provider)
 
         # Extract member/group context from member_path
-        # e.g., "日向坂46/messages/85 片山 紗希/137 片山 紗希"
+        # e.g., "日向坂46/messages/85 朝霧 里穂/137 朝霧 里穂"
         path_parts = request.member_path.rstrip("/").split("/")
         member_name = None
         if path_parts:

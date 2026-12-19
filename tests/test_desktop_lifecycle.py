@@ -325,6 +325,77 @@ class TestUpdaterSelfCheckFlag:
                     func.id if isinstance(func, ast.Name) else ast.unparse(func)
                 )
         assert names.index("_run_updater_self_check") < names.index("webview")
+        assert names.index("_run_faces_self_check") < names.index("webview")
+        assert names.index("_run_updater_self_check") < names.index(
+            "_run_faces_self_check"
+        )
+
+
+class TestFacesSelfCheckFlag:
+    """R3 Task 9: ``--self-check-faces`` runs before anything else and maps to exit codes."""
+
+    @staticmethod
+    def _run(monkeypatch, argv, run):
+        from backend.services.memories.faces import selfcheck
+
+        exits: list[int] = []
+
+        class _Exit(BaseException):
+            pass
+
+        def fake_exit(code):
+            exits.append(code)
+            raise _Exit
+
+        monkeypatch.setattr(desktop.os, "_exit", fake_exit, raising=False)
+        monkeypatch.setattr(selfcheck, "run", run)
+        try:
+            desktop._run_faces_self_check(argv)
+        except _Exit:
+            pass
+        return exits
+
+    def test_no_flag_does_nothing(self, monkeypatch):
+        calls = []
+        exits = self._run(monkeypatch, ["SakaDesk.exe"], lambda: calls.append(1))
+        assert exits == [] and calls == []
+
+    def test_the_updater_flag_does_not_run_the_faces_check(self, monkeypatch):
+        calls = []
+        exits = self._run(
+            monkeypatch,
+            ["SakaDesk.exe", "--self-check-updater"],
+            lambda: calls.append(1),
+        )
+        assert exits == [] and calls == []
+
+    def test_success_exits_zero(self, monkeypatch, capsys):
+        calls = []
+        exits = self._run(
+            monkeypatch,
+            ["SakaDesk.exe", "--self-check-faces"],
+            lambda: calls.append(1),
+        )
+        assert calls == [1]
+        assert exits == [0]
+        assert capsys.readouterr() == ("", "")
+
+    def test_failure_exits_one(self, monkeypatch, capsys):
+        from backend.services.memories.faces import selfcheck
+
+        def broken():
+            raise selfcheck.SelfCheckFailed("video")
+
+        exits = self._run(monkeypatch, ["--self-check-faces"], broken)
+        assert exits == [1]
+        assert capsys.readouterr() == ("", "")
+
+    def test_any_exception_exits_one(self, monkeypatch):
+        def broken():
+            raise RuntimeError("boom")
+
+        exits = self._run(monkeypatch, ["--self-check-faces"], broken)
+        assert exits == [1]
 
 
 class TestWindowDataToSave:

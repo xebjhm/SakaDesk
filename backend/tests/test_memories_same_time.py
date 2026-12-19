@@ -15,8 +15,8 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
 # 2026-11-10 21:03 JST
 NOW = datetime(2026, 11, 10, 12, 3, tzinfo=timezone.utc)
 PROMO = "%%%へお知らせ！写真集の予約が始まったよ https://example.jp " + "あ" * 80
@@ -37,12 +37,12 @@ def svc(tmp_path, monkeypatch):
     return tmp_path / "out" / SVC_NAME
 
 
-def kane(sdir, msgs):
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", msgs)
+def sora(sdir, msgs):
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", msgs)
 
 
-def matsu(sdir, msgs):
-    write_room(sdir, "40 松田 好花", "64 松田 好花", msgs)
+def kumo(sdir, msgs):
+    write_room(sdir, "40 雲井 つばさ", "64 雲井 つばさ", msgs)
 
 
 async def line(sdir, now=NOW):
@@ -52,7 +52,7 @@ async def line(sdir, now=NOW):
 
 @pytest.mark.asyncio
 async def test_window_match_within_two_minutes(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2024-06-02T12:05:00Z", content="21:05の言葉"),  # +2 min: in
@@ -64,14 +64,14 @@ async def test_window_match_within_two_minutes(svc):
     assert got is not None
     assert got["clock"] == "21:03"
     assert got["year"] == 2024 and got["date"] == "2024-06-02"
-    assert got["member_path"] == f"{SVC_NAME}/{KANE}" and got["name"] == "金村 美玖"
+    assert got["member_path"] == f"{SVC_NAME}/{SORA}" and got["name"] == "空野 ひかり"
     assert got["message"]["id"] == 1 and got["message"]["text"] == "21:05の言葉"
     assert got["message"]["ts"] == "2024-06-02T12:05:00Z"
 
 
 @pytest.mark.asyncio
 async def test_earlier_years_beat_this_year(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2026-03-01T12:03:00Z", content=LONG),  # this year, high score
@@ -87,7 +87,7 @@ async def test_earlier_years_beat_this_year(svc):
 
 @pytest.mark.asyncio
 async def test_this_year_only_when_no_earlier_year(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2026-03-01T12:03:00Z", content="今年の言葉"),
@@ -103,14 +103,14 @@ async def test_this_year_only_when_no_earlier_year(svc):
 
 @pytest.mark.asyncio
 async def test_oshi_first(svc, monkeypatch):
-    kane(svc, [msg(1, "2024-06-02T12:03:00Z", content="短い")])
-    matsu(svc, [msg(1, "2024-06-03T12:03:00Z", content=LONG)])
-    set_oshi(monkeypatch, {"金村美玖"})
+    sora(svc, [msg(1, "2024-06-02T12:03:00Z", content="短い")])
+    kumo(svc, [msg(1, "2024-06-03T12:03:00Z", content=LONG)])
+    set_oshi(monkeypatch, {"空野ひかり"})
     got = await line(svc)
-    assert got["member_path"] == f"{SVC_NAME}/{KANE}"
-    set_oshi(monkeypatch, {"松田好花"})
+    assert got["member_path"] == f"{SVC_NAME}/{SORA}"
+    set_oshi(monkeypatch, {"雲井つばさ"})
     got = await line(svc)
-    assert got["member_path"] == f"{SVC_NAME}/{MATSU}"
+    assert got["member_path"] == f"{SVC_NAME}/{KUMO}"
 
 
 @pytest.mark.asyncio
@@ -127,7 +127,7 @@ async def test_stable_within_a_minute_and_seeded_by_the_minute(svc):
                     content=f"言葉{i}{minute}",
                 )
             )
-    kane(svc, rows)
+    sora(svc, rows)
     first = await line(svc)
     again = await line(svc, NOW + timedelta(seconds=40))
     assert first == again
@@ -147,7 +147,7 @@ async def test_seed_is_the_jst_date_and_clock(svc):
 
 @pytest.mark.asyncio
 async def test_promo_is_excluded(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2024-06-02T12:03:00Z", content=PROMO),
@@ -162,7 +162,7 @@ async def test_promo_is_excluded(svc):
 
 @pytest.mark.asyncio
 async def test_picture_with_caption_counts(svc):
-    kane(
+    sora(
         svc,
         [
             msg(
@@ -170,7 +170,7 @@ async def test_picture_with_caption_counts(svc):
                 "2024-06-02T12:03:00Z",
                 "picture",
                 content="夜ごはん",
-                media_file=f"{KANE}/picture/1.jpg".replace("/", "\\"),
+                media_file=f"{SORA}/picture/1.jpg".replace("/", "\\"),
             ),
             # a captionless picture is not words
             msg(2, "2024-06-01T12:03:00Z", "picture", media_file="x\\2.jpg"),
@@ -183,13 +183,13 @@ async def test_picture_with_caption_counts(svc):
 @pytest.mark.asyncio
 async def test_none_without_candidates(svc):
     assert await line(svc) is None  # no rooms at all
-    kane(svc, [msg(1, "2024-06-02T03:00:00Z", content="お昼")])
+    sora(svc, [msg(1, "2024-06-02T03:00:00Z", content="お昼")])
     assert await line(svc) is None
 
 
 @pytest.mark.asyncio
 async def test_midnight_wrap(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2024-06-02T14:58:00Z", content="23:58の言葉"),  # 23:58 JST
@@ -204,7 +204,7 @@ async def test_midnight_wrap(svc):
 @pytest.mark.asyncio
 async def test_payload_carries_her_own_jst_time_not_nows_clock(svc):
     """The line shows her message's real JST time: ``message.ts`` carries it."""
-    kane(
+    sora(
         svc, [msg(1, "2024-06-02T15:01:00Z", content="00:01の言葉")]
     )  # 00:01 JST Jun 3
     # 2026-11-11 00:02 JST: the clock is now's, the time is hers.
@@ -218,31 +218,31 @@ async def test_payload_carries_her_own_jst_time_not_nows_clock(svc):
 @pytest.mark.asyncio
 async def test_yesterday_at_23_59_is_an_earlier_date(svc):
     # 2026-11-10 23:59 JST, then 2026-11-11 00:00 JST
-    kane(svc, [msg(1, "2026-11-10T14:59:00Z", content="昨日の夜")])
+    sora(svc, [msg(1, "2026-11-10T14:59:00Z", content="昨日の夜")])
     got = await line(svc, datetime(2026, 11, 10, 15, 0, tzinfo=timezone.utc))
     assert got["message"]["id"] == 1 and got["date"] == "2026-11-10"
 
 
 @pytest.mark.asyncio
 async def test_feb_29_is_an_ordinary_date(svc):
-    kane(svc, [msg(1, "2024-02-29T12:03:00Z", content="うるう日")])
+    sora(svc, [msg(1, "2024-02-29T12:03:00Z", content="うるう日")])
     got = await line(svc, datetime(2025, 3, 1, 12, 3, tzinfo=timezone.utc))
     assert got["date"] == "2024-02-29" and got["year"] == 2024
 
 
 @pytest.mark.asyncio
 async def test_logs_carry_no_text_or_names(svc):
-    kane(svc, [msg(1, "2024-06-02T12:03:00Z", content="ひみつの言葉")])
+    sora(svc, [msg(1, "2024-06-02T12:03:00Z", content="ひみつの言葉")])
     with capture_logs() as logs:
         await line(svc)
     flat = repr(logs)
-    for secret in ("ひみつの言葉", "金村", str(svc)):
+    for secret in ("ひみつの言葉", "空野", str(svc)):
         assert secret not in flat
 
 
 @pytest.mark.asyncio
 async def test_picture_with_a_paired_caption_counts_by_its_photo_score(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, "2024-06-02T12:00:00Z", content="夜ごはんの写真"),  # 21:00: out
@@ -250,7 +250,7 @@ async def test_picture_with_a_paired_caption_counts_by_its_photo_score(svc):
                 2,
                 "2024-06-02T12:03:00Z",  # 21:03, paired with id 1 (+-3 min)
                 "picture",
-                media_file=f"{KANE}/picture/2.jpg".replace("/", "\\"),
+                media_file=f"{SORA}/picture/2.jpg".replace("/", "\\"),
             ),
         ],
     )

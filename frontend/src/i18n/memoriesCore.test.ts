@@ -26,7 +26,7 @@ export const MEMORIES_CORE_KEYS: string[] = [
     'memories.favorites.all', 'memories.favorites.voice', 'memories.favorites.empty', 'memories.favorites.play',
     'memories.filmStrip.older', 'memories.filmStrip.newer', 'memories.filmStrip.title',
     // C11: the member memoir and the photocard binder
-    'memories.memoir.tabBinder', 'memories.memoir.tabTimeline', 'memories.memoir.progress', 'memories.memoir.chipDays',
+    'memories.memoir.tabBinder', 'memories.memoir.tabTimeline', 'memories.memoir.progress',
     'memories.memoir.chipNames', 'memories.memoir.chipVoice', 'memories.memoir.chipVoiceMinutes',
     'memories.memoir.chipVoiceHours', 'memories.shelves.first.title', 'memories.shelves.first.subtitle',
     'memories.shelves.anniversary.title', 'memories.shelves.anniversary.subtitle', 'memories.shelves.numbers.title',
@@ -125,12 +125,12 @@ describe('memories core strings', () => {
 
     it('uses the hub reference copy (countdown lines carry one number each)', () => {
         const expected: Record<string, string> = {
-            title: '思い出', yearsAgo: '{{count}}年前の今日', thisWeek: '{{count}}年前の、この週', firstMessage: 'はじめのころの一通',
+            title: '思い出', yearsAgo: '{{count}} 年前の今日', thisWeek: '{{count}} 年前の、この週', firstMessage: 'はじめのころの一通',
             open: 'ひらく', album: 'アルバム', memoir: 'メンバーの思い出', favorites: 'お気に入り',
             countAlbum: '{{count, number}} 枚', countMembers: '{{count, number}} 人', countFavorites: '{{count, number}} 件',
-            birthdayIn: '{{name}}の誕生日まで、あと {{count, number}} 日', birthdayToday: '今日は{{name}}の誕生日',
-            anniversaryIn: '{{name}}とのメンバーシップ記念日まで、あと {{count, number}} 日',
-            anniversaryToday: '今日はメンバーシップ {{years}} 年目の記念日', recapCard: '一年の振り返り',
+            birthdayIn: '{{name}}のお誕生日まで、あと {{count, number}} 日', birthdayToday: '今日は{{name}}のお誕生日',
+            anniversaryIn: '{{name}}の購読記念日まで、あと {{count, number}} 日',
+            anniversaryToday: '今日は購読 {{years}} 年目の記念日', recapCard: '一年の振り返り',
         };
         for (const [key, text] of Object.entries(expected)) expect(lookup(ja, `memories.home.${key}`), key).toBe(text);
     });
@@ -168,7 +168,7 @@ describe('memories core strings', () => {
         expect(lookup(ja, 'memories.day.otherGroups')).toBe('ほかのグループも含める');
         expect(lookup(ja, 'memories.day.modeMerged')).toBe('時系列');
         expect(lookup(ja, 'memories.day.modeLanes')).toBe('メンバー別');
-        expect(lookup(ja, 'memories.day.modeYears')).toBe('歴年の同じ日');
+        expect(lookup(ja, 'memories.day.modeYears')).toBe('これまでの同じ日');
         expect(lookup(en, 'memories.day.modeYears')).toBe('Same day, every year');
         expect(lookup(ja, 'memories.day.expand')).toBe('ひらく');
         expect(lookup(ja, 'memories.album.title')).toBe('アルバム');
@@ -190,7 +190,6 @@ describe('memories core strings', () => {
         expect(lookup(ja, 'memories.memoir.tabBinder')).toBe('生写真帳');
         expect(lookup(ja, 'memories.memoir.tabTimeline')).toBe('タイムライン');
         expect(lookup(ja, 'memories.memoir.progress')).toBe('{{earned, number}} / {{total, number}} 枚');
-        expect(lookup(ja, 'memories.memoir.chipDays')).toBe('メンバーシップ {{days, number}} 日');
         expect(lookup(ja, 'memories.memoir.chipNames')).toBe('名前を呼んでくれた {{count, number}} 回');
         expect(lookup(ja, 'memories.memoir.chipVoice')).toBe('ボイス合計 {{h}}時間{{m}}分');
         expect(lookup(ja, 'memories.memoir.chipVoiceMinutes')).toBe('ボイス合計 {{m}}分');
@@ -249,8 +248,8 @@ describe('memories core strings', () => {
         expect(lookup(ja, 'memories.cards.firstVideoCondition')).toBe('最初の動画が届いたら');
         expect(lookup(ja, 'memories.cards.firstVoiceCondition')).toBe('最初のボイスが届いたら');
         expect(lookup(ja, 'memories.cards.firstNicknameCondition')).toBe('はじめて名前を呼んでくれたら');
-        expect(lookup(ja, 'memories.cards.annivDaysCondition')).toBe('メンバーシップ {{days, number}} 日目に');
-        expect(lookup(ja, 'memories.cards.annivYearsCondition')).toBe('メンバーシップ {{years, number}} 年目の記念日に');
+        expect(lookup(ja, 'memories.cards.annivDaysCondition')).toBe('一緒に歩いて {{days, number}} 日目に');
+        expect(lookup(ja, 'memories.cards.annivYearsCondition')).toBe('一緒に歩いて {{years, number}} 年目の記念日に');
         expect(lookup(ja, 'memories.cards.countMessagesCondition')).toBe('{{count, number}}通目が届いたら');
         expect(lookup(ja, 'memories.cards.countPicturesCondition')).toBe('{{count, number}}枚目の写真が届いたら');
         expect(lookup(ja, 'memories.cards.voiceHourCondition')).toBe('ボイスが累計1時間になったら');
@@ -258,9 +257,11 @@ describe('memories core strings', () => {
         expect(lookup(ja, 'memories.cards.newyearCondition')).toBe('新しい年の、最初の一通');
         expect(lookup(ja, 'memories.cards.valentineCondition')).toBe('バレンタインに届いたメッセージ');
         expect(lookup(ja, 'memories.cards.christmasCondition')).toBe('クリスマスに届いたメッセージ');
-        expect(lookup(ja, 'memories.cards.birthdayCondition')).toBe('彼女のお誕生日に届いたメッセージ');
-        expect(lookup(ja, 'memories.cards.subAnniversaryCondition')).toBe('あなたのメンバーシップ記念日に届いたメッセージ');
-        expect(lookup(ja, 'memories.cards.joinDay')).toBe('加入記念日');
+        expect(lookup(ja, 'memories.cards.birthdayCondition')).toBe('お誕生日に届いたメッセージ');
+        expect(lookup(ja, 'memories.cards.subAnniversaryCondition')).toBe('あなたの購読記念日に届いたメッセージ');
+        expect(lookup(ja, 'memories.cards.joinDay')).toBe('はじまりの日');
+        expect(lookup(ja, 'memories.cards.joinDayCondition')).toBe('あなたが購読をはじめた日');
+        expect(lookup(ja, 'memories.shelves.anniversary.subtitle')).toBe('一緒に歩いた節目');
         expect(lookup(ja, 'memories.cards.longestCondition')).toBe('いちばん長く綴られたメッセージ');
         expect(lookup(ja, 'memories.cards.busiestDayCondition')).toBe('メッセージがいちばん多かった日');
         expect(lookup(ja, 'memories.cards.nicknameDayCondition')).toBe('名前をいちばん多く呼んでくれた日');
@@ -303,29 +304,38 @@ describe('memories core strings', () => {
 describe('Memories anniversary wording per locale', () => {
     const WANT: Record<keyof typeof locales, Record<string, string>> = {
         ja: {
-            'memories.home.anniversaryToday': '今日はメンバーシップ {{years}} 年目の記念日',
+            'memories.home.anniversaryToday': '今日は購読 {{years}} 年目の記念日',
             'memories.cards.annivYears': '{{years, number}}年目の記念日',
-            'memories.cards.annivYearsCondition': 'メンバーシップ {{years, number}} 年目の記念日に',
+            'memories.cards.annivYearsCondition': '一緒に歩いて {{years, number}} 年目の記念日に',
         },
         en: {
             'memories.home.anniversaryToday': 'Today is your {{years}}-year membership anniversary',
             'memories.cards.annivYears': '{{years, number}}-year anniversary',
-            'memories.cards.annivYearsCondition': 'On your {{years, number}}-year membership anniversary',
+            'memories.cards.annivYearsCondition': 'On your {{years, number}}-year anniversary together',
         },
         'zh-TW': {
-            'memories.home.anniversaryToday': '今天是會員 {{years}} 週年紀念日',
+            'memories.home.anniversaryToday': '今天是訂閱 {{years}} 週年紀念日',
+            'memories.home.anniversaryIn': '距離和{{name}}的訂閱紀念日，還有 {{count, number}} 天',
+            'memories.home.yearsAgo': '{{count}} 年前的今天',
+            'memories.home.thisWeek': '{{count}} 年前的這一週',
             'memories.cards.annivYears': '{{years, number}} 週年紀念日',
-            'memories.cards.annivYearsCondition': '訂閱 {{years, number}} 週年',
+            'memories.cards.annivYearsCondition': '一起走過 {{years, number}} 週年',
         },
         'zh-CN': {
-            'memories.home.anniversaryToday': '今天是会员 {{years}} 周年纪念日',
+            'memories.home.anniversaryToday': '今天是订阅 {{years}} 周年纪念日',
+            'memories.home.anniversaryIn': '距离和{{name}}的订阅纪念日，还有 {{count, number}} 天',
+            'memories.home.yearsAgo': '{{count}} 年前的今天',
+            'memories.home.thisWeek': '{{count}} 年前的这一周',
             'memories.cards.annivYears': '{{years, number}} 周年纪念日',
-            'memories.cards.annivYearsCondition': '订阅 {{years, number}} 周年',
+            'memories.cards.annivYearsCondition': '一起走过 {{years, number}} 周年',
         },
         yue: {
-            'memories.home.anniversaryToday': '今日係會員 {{years}} 週年紀念日',
+            'memories.home.anniversaryToday': '今日係訂閱 {{years}} 週年紀念日',
+            'memories.home.anniversaryIn': '距離同{{name}}嘅訂閱紀念日，仲有 {{count, number}} 日',
+            'memories.home.yearsAgo': '{{count}} 年前嘅今日',
+            'memories.home.thisWeek': '{{count}} 年前嘅呢個星期',
             'memories.cards.annivYears': '{{years, number}} 週年紀念日',
-            'memories.cards.annivYearsCondition': '訂閱 {{years, number}} 週年',
+            'memories.cards.annivYearsCondition': '一齊行過 {{years, number}} 週年',
         },
     };
     const at = (data: unknown, key: string): unknown =>
@@ -338,21 +348,53 @@ describe('Memories anniversary wording per locale', () => {
     });
 });
 
+describe('Memories anniversaries are worded as walking together (no subscription word)', () => {
+    const SOFT: Record<keyof typeof locales, [string, string, string]> = {
+        'zh-TW': ['一起走過的里程碑', '一起走到第 {{days, number}} 天', '一起走過 {{years, number}} 週年'],
+        'zh-CN': ['一起走过的里程碑', '一起走到第 {{days, number}} 天', '一起走过 {{years, number}} 周年'],
+        yue: ['一齊行過嘅里程碑', '一齊行到第 {{days, number}} 日', '一齊行過 {{years, number}} 週年'],
+        ja: ['一緒に歩いた節目', '一緒に歩いて {{days, number}} 日目に', '一緒に歩いて {{years, number}} 年目の記念日に'],
+        en: ['Milestones along the way', 'On day {{days, number}} together', 'On your {{years, number}}-year anniversary together'],
+    };
+    const KEYS = ['memories.shelves.anniversary.subtitle', 'memories.cards.annivDaysCondition', 'memories.cards.annivYearsCondition'];
+    it.each(Object.entries(SOFT))('%s', (code, want) => {
+        KEYS.forEach((key, i) => expect(lookup(locales[code as keyof typeof locales], key), `${code}.${key}`).toBe(want[i]));
+    });
+});
+
+describe('Japanese Memories copy never calls the member 彼女', () => {
+    // Revised 2026-12-18 (Japanese-sensibility pass): the recap bans it already (recap.test.ts); the
+    // Memories hub, cards and memoir chips follow, and say 購読 (never メンバーシップ) for the fan's side.
+    const leaves = (node: unknown, prefix: string): [string, string][] =>
+        node !== null && typeof node === 'object'
+            ? Object.entries(node as Record<string, unknown>).flatMap(([k, v]) => leaves(v, `${prefix}.${k}`))
+            : [[prefix, String(node)]];
+
+    it('has no 彼女 anywhere under memories.', () => {
+        const found = leaves((ja as Record<string, unknown>).memories, 'memories').filter(([, v]) => v.includes('彼女')).map(([k]) => k);
+        expect(found).toEqual([]);
+    });
+
+    it('says 購読, never メンバーシップ, under memories.', () => {
+        const found = leaves((ja as Record<string, unknown>).memories, 'memories').filter(([, v]) => v.includes('メンバーシップ')).map(([k]) => k);
+        expect(found).toEqual([]);
+    });
+});
+
 describe('Memories score-picked slots make no claim about her feelings', () => {
-    // The timeline's `top` and the recap's best photo are the app's highest-scored picks.
-    const WANT: Record<keyof typeof locales, [string, string]> = {
-        ja: ['この月の一通', '今年の、この一枚。'],
-        en: ["This month's message", 'One picture from this year.'],
-        'zh-TW': ['這個月的一則', '今年的這一張。'],
-        'zh-CN': ['这个月的一条', '今年的这一张。'],
-        yue: ['呢個月嘅一則', '今年嘅呢一張。'],
+    // The timeline's `top` is the app's highest-scored pick.
+    const WANT: Record<keyof typeof locales, string> = {
+        ja: 'この月の一通',
+        en: "This month's message",
+        'zh-TW': '這個月的一則',
+        'zh-CN': '这个月的一条',
+        yue: '呢個月嘅一則',
     };
     const at = (data: unknown, key: string): unknown =>
         key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], data);
 
-    it.each(Object.entries(WANT))('%s uses the neutral copy', (code, [top, photo]) => {
+    it.each(Object.entries(WANT))('%s uses the neutral copy', (code, top) => {
         const data = locales[code as keyof typeof locales];
         expect(at(data, 'memories.timeline.top')).toBe(top);
-        expect(at(data, 'recap.s05.bestPhoto')).toBe(photo);
     });
 });

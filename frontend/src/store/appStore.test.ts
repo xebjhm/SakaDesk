@@ -47,10 +47,10 @@ describe('appStore', () => {
         it('removing a service forgets the chat list snapshots (W3)', () => {
             const root = document.createElement('div')
             root.textContent = '日向坂 🌸'
-            rememberListSnapshot('日向坂46/messages/34 金村 美玖/58 金村 美玖', root, 0)
+            rememberListSnapshot('日向坂46/messages/34 空野 ひかり/58 空野 ひかり', root, 0)
             useAppStore.setState({ selectedServices: ['hinatazaka46', 'sakurazaka46'] })
             useAppStore.getState().removeSelectedService('hinatazaka46')
-            expect(getListSnapshot('日向坂46/messages/34 金村 美玖/58 金村 美玖')).toBeNull()
+            expect(getListSnapshot('日向坂46/messages/34 空野 ひかり/58 空野 ひかり')).toBeNull()
         })
 
         it('should switch active service when removing the active one', () => {

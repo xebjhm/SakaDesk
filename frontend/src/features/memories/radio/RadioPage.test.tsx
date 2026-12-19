@@ -17,7 +17,7 @@ import { fetchRadioMembers, fetchRadioProgram } from '../api';
 import { stopMemoriesVoices } from '../shared/voicePlayback';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { RadioPage } from './RadioPage';
-import { MEMBER_PATH, NAO_PATH, radioMembersPayload, radioProgramPayload } from './__fixtures__';
+import { MEMBER_PATH, UMIBE_PATH, radioMembersPayload, radioProgramPayload } from './__fixtures__';
 
 type RadioRoute = Extract<MemoriesRoute, { page: 'radio' }>;
 
@@ -38,11 +38,11 @@ function renderPage(route: RadioRoute = { page: 'radio' }) {
 describe('RadioPage', () => {
     it('lists 全員 and each member with her total length only (no voice count)', async () => {
         renderPage();
-        const miku = await screen.findByRole('button', { name: /金村 美玖/ });
+        const sorano = await screen.findByRole('button', { name: /空野 ひかり/ });
         expect(screen.getByRole('heading', { name: 'ボイスラジオ' })).toBeInTheDocument();
-        expect(miku).toHaveTextContent('3時間12分');
-        expect(miku.textContent).not.toMatch(/214/);
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).toHaveTextContent('42分');
+        expect(sorano).toHaveTextContent('3時間12分');
+        expect(sorano.textContent).not.toMatch(/214/);
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).toHaveTextContent('42分');
         const all = screen.getByRole('button', { name: /全員/ });
         expect(all).toHaveTextContent('4時間');
         expect(all).toHaveAttribute('aria-current', 'true');
@@ -52,19 +52,19 @@ describe('RadioPage', () => {
 
     it('switching member stops playback, logs and moves the route; the station is named for her', async () => {
         const { go, rerender } = renderPage();
-        await userEvent.click(await screen.findByRole('button', { name: /小坂 菜緒/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'radio', memberPath: NAO_PATH });
+        await userEvent.click(await screen.findByRole('button', { name: /海辺 しずく/ }));
+        expect(go).toHaveBeenCalledWith({ page: 'radio', memberPath: UMIBE_PATH });
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'member_filter', outcome: 'on' });
         vi.mocked(stopMemoriesVoices).mockClear();
         rerender({ page: 'radio', memberPath: MEMBER_PATH });
         expect(stopMemoriesVoices).toHaveBeenCalled();
-        expect(await screen.findByRole('heading', { name: '金村 美玖の深夜放送局' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: '空野 ひかりの深夜放送局' })).toBeInTheDocument();
         await waitFor(() => expect(vi.mocked(fetchRadioProgram).mock.lastCall?.[1]).toMatchObject({ member: MEMBER_PATH }));
     });
 
     it('leaving the page stops playback', async () => {
         const { unmount } = renderPage();
-        await screen.findByRole('button', { name: /金村 美玖/ });
+        await screen.findByRole('button', { name: /空野 ひかり/ });
         vi.mocked(stopMemoriesVoices).mockClear();
         unmount();
         expect(stopMemoriesVoices).toHaveBeenCalled();
@@ -87,5 +87,11 @@ describe('RadioPage', () => {
         rerender({ page: 'radio', memberPath: MEMBER_PATH });
         expect(await screen.findByRole('button', { name: 'あと 30 分' })).toBeInTheDocument();
         expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('memories_toggle', { target: 'sleep_timer', outcome: 'off' });
+    });
+
+    it('wears the night header over its own page', async () => {
+        renderPage();
+        expect(await screen.findByTestId('memories-page-header')).toHaveClass('bg-memories-night-top');
+        expect(screen.getByTestId('memories-page-radio')).toHaveAttribute('data-memories-paper');
     });
 });

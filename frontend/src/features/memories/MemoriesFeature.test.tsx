@@ -17,6 +17,18 @@ vi.mock('./recap/api', async (importOriginal) => {
     return { ...real, fetchRecapYears: vi.fn(real.fetchRecapYears) };
 });
 import { fetchRecapYears } from './recap/api';
+// The real entry, wrapped so a test can read the props the router gives it.
+vi.mock('./recap/RecapEntry', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/RecapEntry')>();
+    return { ...real, RecapEntry: vi.fn(real.RecapEntry) };
+});
+import { RecapEntry } from './recap/RecapEntry';
+// The real hero, wrapped so a test can read the recap state the router computed.
+vi.mock('./home/RecapHero', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./home/RecapHero')>();
+    return { ...real, RecapHero: vi.fn(real.RecapHero) };
+});
+import { RecapHero } from './home/RecapHero';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 let shelf: number[] | null = [2025];
@@ -41,8 +53,6 @@ beforeEach(() => {
         // The radio page (F9) loads its member list and the first program.
         http.get('/api/memories/:service/radio/members', () => HttpResponse.json({ total_seconds: null, members: [] })),
         http.get('/api/memories/:service/radio/program', () => HttpResponse.json({ program: 'oyasumi', programs: [], years: [], tracks: [] })),
-        // The gacha page (F10) loads its state.
-        http.get('/api/memories/:service/gacha', () => HttpResponse.json({ available: false, pulls_left: 3, max_pulls: 3, today: [], history: [] })),
         // The calendar album (F11) loads its months, the month and the member filter; the day page its day.
         http.get('/api/memories/:service/calendar/months', () => HttpResponse.json({ months: ['2024-09'] })),
         http.get('/api/memories/:service/calendar/:month', ({ params }) => HttpResponse.json({
@@ -58,7 +68,7 @@ beforeEach(() => {
         http.get('/api/memories/:service/recap/:year/members', ({ params }) => {
             membersYears.push(Number(params.year));
             return HttpResponse.json({
-                year: Number(params.year), phase: 'partial', christmas_open: false, members: [],
+                year: Number(params.year), phase: 'partial', members: [],
                 opening: { star_order: [], first_message: null, oyasumi_total: null },
             });
         }),
@@ -80,12 +90,16 @@ describe('Memories feature', () => {
     });
 
     it('opens on the home hub with the recap card', async () => {
+        // Out of the recap season: the recap is a card in the grid (in the season the hero replaces it).
+        at('2026-11-10T12:00:00');
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(screen.getByTestId('memories-home')).toBeInTheDocument();
         expect(await screen.findByRole('button', { name: /Year recap/ })).toBeInTheDocument();
     });
 
     it('switches to the recap page when the recap card is clicked', async () => {
+        // Out of the recap season: the recap is a card in the grid (in the season the hero replaces it).
+        at('2026-11-10T12:00:00');
         render(<MemoriesFeature service="hinatazaka46" />);
         await userEvent.click(await screen.findByRole('button', { name: /Year recap/ }));
         expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
@@ -109,7 +123,21 @@ describe('Memories feature', () => {
         expect(screen.getByTestId('memories-page-onThisDay')).toBeInTheDocument();
     });
 
+    it('a recap route with personal opens the entry with openPersonal', async () => {
+        render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, personal: true }} />);
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
+        expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: true });
+    });
+
+    it('a recap route without personal opens the entry without it', async () => {
+        render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
+        expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: false });
+    });
+
     it('resets to home when the service changes', async () => {
+        // Out of the recap season: the recap is a card in the grid (in the season the hero replaces it).
+        at('2026-11-10T12:00:00');
         const { rerender } = render(<MemoriesFeature service="hinatazaka46" />);
         await userEvent.click(await screen.findByRole('button', { name: /Year recap/ }));
         expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
@@ -124,7 +152,6 @@ describe('Memories feature', () => {
             { route: { page: 'memoir', tab: 'binder' }, testId: 'memories-page-memoir', title: 'Member memories' },
             { route: { page: 'favorites' }, testId: 'memories-page-favorites', title: 'Favorites' },
             { route: { page: 'radio' }, testId: 'memories-page-radio', title: 'Voice radio' },
-            { route: { page: 'gacha' }, testId: 'memories-page-gacha', title: 'Memory gacha' },
         ] as const;
 
         it.each(PAGES)('opens the $route.page page with its header and returns home', async ({ route, testId, title }) => {
@@ -143,6 +170,15 @@ describe('Memories feature', () => {
             vi.mocked(clientLog).mockClear();
             render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
             expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_page', { target: 'album' });
+        });
+
+        it('opens the hub for the parked gacha route and logs the skip, never the page', async () => {
+            vi.mocked(clientLog).mockClear();
+            render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'gacha' }} />);
+            expect(await screen.findByTestId('memories-home')).toBeInTheDocument();
+            expect(screen.queryByTestId('memories-page-gacha')).toBeNull();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_skip', expect.objectContaining({ target: 'gacha', reason: 'page_parked' }));
+            expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('memories_page', { target: 'gacha' });
         });
 
         it('stays home after switching service and back', () => {
@@ -239,7 +275,7 @@ describe('Memories feature', () => {
         it('the memoir accepts the day24 tab and draws her day', async () => {
             server.use(
                 http.get('/api/memories/:service/memoir', () => HttpResponse.json({
-                    member_path: 'x', name: '金村 美玖', avatar_url: null, graduated: false,
+                    member_path: 'x', name: '空野 ひかり', avatar_url: null, graduated: false,
                     chips: { subscription_days: null, nickname_count: null, voice_seconds: null },
                 })),
                 http.get('/api/memories/:service/memoir/day24', () => HttpResponse.json({ slots: [] })),
@@ -251,6 +287,35 @@ describe('Memories feature', () => {
     });
 
     describe('year-end unlocks (JST)', () => {
+        it.each([
+            ['2026-11-30T23:59:00', [2024, 2025], false],
+            ['2026-12-01T00:00:00', [2025], true],
+            ['2027-01-31T23:59:00', [2026], true],
+            ['2027-02-01T00:00:00', [2026], false],
+        ] as const)('at %s JST with the shelf %j the recap hero leads the hub: %s', async (instant, years, hero) => {
+            at(instant);
+            shelf = [...years];
+            render(<MemoriesFeature service="hinatazaka46" />);
+            if (hero) {
+                await screen.findByRole('button', { name: 'Start the recap' });
+                expect(screen.getByTestId('memories-recap-hero')).toBeInTheDocument();
+                expect(screen.queryByTestId('memories-recap-card')).toBeNull();
+            } else {
+                await screen.findByRole('button', { name: /Year recap/ });
+                expect(screen.getByTestId('memories-recap-card')).toBeInTheDocument();
+                expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+            }
+        });
+
+        it('in the season with nothing to open, the closed card does not lead', async () => {
+            at('2027-01-10T12:00:00');
+            shelf = [];
+            render(<MemoriesFeature service="hinatazaka46" />);
+            await screen.findByTestId('memories-recap-closed');
+            expect(screen.getByTestId('memories-recap-card')).toBeInTheDocument();
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        });
+
         it('before Dec 1 opens the newest past year on the shelf', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2024, 2025];
@@ -274,24 +339,28 @@ describe('Memories feature', () => {
             expect(screen.getByTestId('memories-home').textContent).not.toMatch(/\b0\b/);
         });
 
-        it('from Dec 1 opens the current year as "so far"', async () => {
+        it('from Dec 1 the router gives the hero the current year as still running (partial), and Start opens it', async () => {
             at('2026-12-01T00:00:00');
             shelf = [];
             render(<MemoriesFeature service="hinatazaka46" />);
-            const card = await screen.findByRole('button', { name: /Year recap/ });
-            expect(card).toHaveTextContent('2026, so far');
-            await userEvent.click(card);
+            // In the season the hero opens it: the year as its figure, the eyebrow says until when.
+            const start = await screen.findByRole('button', { name: 'Start the recap' });
+            const hero = screen.getByTestId('memories-recap-hero');
+            expect(hero.querySelector('[data-figure-numeral]')).toHaveTextContent('2026');
+            expect(hero).toHaveTextContent('Year recap · until January 31');
+            expect(vi.mocked(RecapHero).mock.lastCall?.[0].recap).toEqual({ kind: 'open', year: 2026, partial: true });
+            await userEvent.click(start);
             await waitFor(() => expect(membersYears).toEqual([2026]));
         });
 
-        it('from Jan 1 shows the year just ended first', async () => {
+        it('from Jan 1 the router gives the hero the year just ended as finished (not partial), and Start opens it', async () => {
             at('2027-01-01T00:00:00');
             shelf = [2025, 2026];
             render(<MemoriesFeature service="hinatazaka46" />);
-            const card = await screen.findByRole('button', { name: /Year recap/ });
-            await waitFor(() => expect(card).toHaveTextContent('2026'));
-            expect(card).not.toHaveTextContent('so far');
-            await userEvent.click(card);
+            const start = await screen.findByRole('button', { name: 'Start the recap' });
+            expect(screen.getByTestId('memories-recap-hero').querySelector('[data-figure-numeral]')).toHaveTextContent('2026');
+            expect(vi.mocked(RecapHero).mock.lastCall?.[0].recap).toEqual({ kind: 'open', year: 2026, partial: false });
+            await userEvent.click(start);
             await waitFor(() => expect(membersYears).toEqual([2026]));
         });
 
@@ -362,12 +431,14 @@ describe('Memories feature', () => {
             expect(screen.getByRole('button', { name: 'Next year' }).parentElement).toHaveClass('invisible');
         });
 
-        it('from Jan 1 opens the newest shelf year when the year just ended has none', async () => {
+        it('from Jan 1 opens the newest shelf year when the year just ended has none, on the quiet card, not the season\'s hero', async () => {
             at('2027-01-01T00:00:00');
             shelf = [2024];
             render(<MemoriesFeature service="hinatazaka46" />);
             const card = await screen.findByRole('button', { name: /Year recap/ });
             expect(card).toHaveTextContent('2024');
+            // The season's hero is for the season's year (2026) alone; an older year never leads.
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
         });
     });
 });

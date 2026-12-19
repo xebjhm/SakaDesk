@@ -133,7 +133,7 @@ class TestCheckNewMessages:
                 "100_1": _member_info(
                     100,
                     1,
-                    member_name="金村 美玖",
+                    member_name="空野 ひかり",
                     last_sync_ts="2025-03-19T12:00:00Z",
                 ),
             },
@@ -180,7 +180,7 @@ class TestCheckNewMessages:
             result = await svc.check_new_messages()
 
         assert len(result) == 1
-        assert result[0]["member_name"] == "金村 美玖"
+        assert result[0]["member_name"] == "空野 ひかり"
         assert result[0]["count"] == 1
 
     @pytest.mark.asyncio
@@ -193,7 +193,7 @@ class TestCheckNewMessages:
                 "100_1": _member_info(
                     100,
                     1,
-                    member_name="田村 保乃",
+                    member_name="水野 和花",
                     last_message_id=50,
                 ),
             },
@@ -240,7 +240,7 @@ class TestCheckNewMessages:
             result = await svc.check_new_messages()
 
         assert len(result) == 1
-        assert result[0]["member_name"] == "田村 保乃"
+        assert result[0]["member_name"] == "水野 和花"
         assert result[0]["count"] == 1
 
     @pytest.mark.asyncio
@@ -714,7 +714,7 @@ class TestSaveMetadataCore:
         data = {
             "groups": {
                 "100_1": {
-                    "member_name": "齊藤 京子",
+                    "member_name": "霧島 涼子",
                     "group_name": "日向坂46 テスト",
                 }
             },
@@ -724,7 +724,7 @@ class TestSaveMetadataCore:
 
         raw = svc.metadata_file.read_bytes().decode("utf-8")
         # ensure_ascii=False means CJK stored literally
-        assert "齊藤 京子" in raw
+        assert "霧島 涼子" in raw
         assert "日向坂46" in raw
 
         loaded = json.loads(raw)

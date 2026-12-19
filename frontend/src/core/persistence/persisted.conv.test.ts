@@ -114,10 +114,10 @@ describe('persisted conversation cache', () => {
     vi.spyOn(api, 'getAllConversations').mockResolvedValue({});
     await persisted.hydrateConversations();
     vi.spyOn(api, 'patchConversation').mockRejectedValue(new api.AppStateHttpError(500));
-    persisted.setConv('read_state_日向坂46/messages/34 金村', { value: '{}' });
+    persisted.setConv('read_state_日向坂46/messages/34 空野', { value: '{}' });
     await vi.waitFor(() =>
       expect(clientLog).toHaveBeenCalledWith('conv_write_failed', { error_type: 'appstatehttperror', error_code: 500 })
     );
-    expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/金村|read_state/);
+    expect(JSON.stringify(vi.mocked(clientLog).mock.calls)).not.toMatch(/空野|read_state/);
   });
 });

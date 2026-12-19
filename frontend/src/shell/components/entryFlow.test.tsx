@@ -31,8 +31,8 @@ const VERIFIED: SyncProgress = {
     result: {
         members: 2, checked: 40, missing: 3, repaired: 1, failed: 0, still_missing: 2, unresolved: 2,
         unresolved_items: [
-            { member: '金村 美玖', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' },
-            { member: '小坂 菜緒', timestamp: null, media_type: 'picture' },
+            { member: '空野 ひかり', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' },
+            { member: '海辺 しずく', timestamp: null, media_type: 'picture' },
         ],
     },
 };
@@ -223,8 +223,8 @@ describe('sync dialog', () => {
         expect(screen.getByRole('dialog', { name: 'Complete' })).toBeInTheDocument();
         expect(screen.getByText('Checked 40 files · repaired 1 · 2 still unavailable')).toBeInTheDocument();
         expect(screen.getByText("2 media item(s) have no available source and couldn't be verified.")).toBeInTheDocument();
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
-        expect(screen.getByText('小坂 菜緒')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
+        expect(screen.getByText('海辺 しずく')).toBeInTheDocument();
         expect(screen.queryByText('Fixture detail')).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: 'Done' }));
         expect(onClose).toHaveBeenCalledOnce();

@@ -18,10 +18,10 @@ from backend.tests.test_memories_cards import fact
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 LONG = "本当にありがとう、大好きだよ。夢に向かって一緒に頑張ろうね、感謝しかない"
-NAMES = ("金村", "美玖", "%%%")
+NAMES = ("空野", "ひかり", "%%%")
 
 ICONS = [
     {
@@ -43,7 +43,7 @@ def pic(i, day, fav=False):
         f"2025-03-{day:02d}T03:00:00Z",
         "picture",
         fav=fav,
-        media_file=f"messages/34 金村 美玖/58 金村 美玖/picture/{i}.jpg",
+        media_file=f"messages/34 空野 ひかり/58 空野 ひかり/picture/{i}.jpg",
     )
 
 
@@ -54,8 +54,8 @@ def svc(tmp_path):
     pictures = [pic(20 + k, 10 + k, fav=k in (5, 10)) for k in range(14)]
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             # January: one message that is words, a nickname and late
             msg(1, "2025-01-10T14:30:00Z", content="%%%おやすみ〜まだ起きてるよ"),
@@ -73,7 +73,7 @@ def svc(tmp_path):
     return sdir
 
 
-async def kanemura(sdir):
+async def sorano(sdir):
     return (await mi.list_members(sdir))[0]
 
 
@@ -82,7 +82,7 @@ async def kanemura(sdir):
 
 @pytest.mark.asyncio
 async def test_months_run_continuously_with_zero_gaps(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     payload = await tl.timeline_months(SERVICE, svc, s)
     assert payload == {
         "months": [
@@ -100,15 +100,15 @@ async def test_months_cross_a_year_end(tmp_path):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-11-30T14:59:00Z", content="a"),  # 23:59 JST 11-30
             msg(2, "2024-11-30T15:00:00Z", content="b"),  # 00:00 JST 12-01
             msg(3, "2025-02-01T03:00:00Z", content="c"),
         ],
     )
-    s = await kanemura(sdir)
+    s = await sorano(sdir)
     months = (await tl.timeline_months(SERVICE, sdir, s))["months"]
     assert [(m["month"], m["count"]) for m in months] == [
         ("2024-11", 1),
@@ -122,8 +122,8 @@ async def test_months_cross_a_year_end(tmp_path):
 async def test_months_of_a_person_without_facts(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     sdir = tmp_path / "out" / SVC_NAME
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", [])
-    s = await kanemura(sdir)
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", [])
+    s = await sorano(sdir)
     assert await tl.timeline_months(SERVICE, sdir, s) == {"months": []}
 
 
@@ -131,15 +131,15 @@ async def test_months_of_a_person_without_facts(tmp_path):
 async def test_any_month_of_a_person_without_facts_is_out_of_range(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     sdir = tmp_path / "out" / SVC_NAME
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", [])
-    s = await kanemura(sdir)
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", [])
+    s = await sorano(sdir)
     with pytest.raises(tl.MonthOutOfRange):
         await tl.timeline_month(SERVICE, sdir, s, "2025-01", now=NOW)
 
 
 @pytest.mark.asyncio
 async def test_a_malformed_month_raises_value_error(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     for month in ("2025-13", "2025-1", "x"):
         with pytest.raises(ValueError):
             await tl.timeline_month(SERVICE, svc, s, month, now=NOW)
@@ -147,7 +147,7 @@ async def test_a_malformed_month_raises_value_error(svc):
 
 @pytest.mark.asyncio
 async def test_months_are_cached_by_room_hashes(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     with capture_logs() as logs:
         first = await tl.timeline_months(SERVICE, svc, s)
         again = await tl.timeline_months(SERVICE, svc, s)
@@ -165,7 +165,7 @@ async def test_months_are_cached_by_room_hashes(svc):
 
 @pytest.mark.asyncio
 async def test_month_slots_photos_and_avatar(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     m = await tl.timeline_month(SERVICE, svc, s, "2025-03", now=NOW)
     assert m["month"] == "2025-03" and m["count"] == 19
     slots = m["messages"]
@@ -187,7 +187,7 @@ async def test_month_slots_photos_and_avatar(svc):
 
 @pytest.mark.asyncio
 async def test_month_avatar_is_clamped_to_now(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     early = datetime(2025, 3, 11, 0, 0, tzinfo=timezone.utc)
     m = await tl.timeline_month(SERVICE, svc, s, "2025-03", now=early)
     assert m["avatar_url"].endswith("/a.jpg")
@@ -195,7 +195,7 @@ async def test_month_avatar_is_clamped_to_now(svc):
 
 @pytest.mark.asyncio
 async def test_month_slot_uniqueness_and_skips(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     with capture_logs() as logs:
         m = await tl.timeline_month(SERVICE, svc, s, "2025-01", now=NOW)
     assert m["count"] == 1
@@ -219,7 +219,7 @@ async def test_month_slot_uniqueness_and_skips(svc):
 
 @pytest.mark.asyncio
 async def test_month_inside_the_range_without_messages(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     with capture_logs() as logs:
         m = await tl.timeline_month(SERVICE, svc, s, "2025-02", now=NOW)
     assert m["count"] == 0 and m["photos"] == [] and m["milestones"] == []
@@ -230,7 +230,7 @@ async def test_month_inside_the_range_without_messages(svc):
 
 @pytest.mark.asyncio
 async def test_month_milestones(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     jan = await tl.timeline_month(SERVICE, svc, s, "2025-01", now=NOW)
     keys = {m["key"]: m for m in jan["milestones"]}
     assert keys["first.message"] == {
@@ -247,7 +247,7 @@ async def test_month_milestones(svc):
 
 @pytest.mark.asyncio
 async def test_month_outside_the_range_raises(svc):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     for month in ("2024-12", "2025-05"):
         with pytest.raises(tl.MonthOutOfRange):
             await tl.timeline_month(SERVICE, svc, s, month, now=NOW)
@@ -255,7 +255,7 @@ async def test_month_outside_the_range_raises(svc):
 
 @pytest.mark.asyncio
 async def test_month_is_cached_text_free(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     stored = []
     real = vc._write
 
@@ -325,7 +325,7 @@ def test_late_key_counts_small_hours_after_midnight():
 
 @pytest.mark.asyncio
 async def test_months_hash_carries_a_version(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     with capture_logs() as logs:
         await tl.timeline_months(SERVICE, svc, s)
         monkeypatch.setattr(
@@ -342,7 +342,7 @@ async def test_months_hash_carries_a_version(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_month_counting_runs_off_the_event_loop(svc, monkeypatch):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     loop_thread = threading.get_ident()
     threads: set[int] = set()
     real = tl.month_of
@@ -391,7 +391,7 @@ def test_promo_media_and_words_are_left_out_of_photos_and_slots():
 async def test_month_miss_reads_the_warmed_binder_and_evaluates_nothing(
     svc, monkeypatch
 ):
-    s = await kanemura(svc)
+    s = await sorano(svc)
     await binder.binder_payload(SERVICE, svc, s, now=NOW)  # e.g. the memoir list
     calls = []
     real = binder._evaluate

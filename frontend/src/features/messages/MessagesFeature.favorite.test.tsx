@@ -10,8 +10,8 @@ import { MessagesFeature } from './MessagesFeature';
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 
 /** The archive's star, as `/messages_by_path` reports it (a ★ set elsewhere lands here). */
 let archived = false;
@@ -65,7 +65,7 @@ describe("MessagesFeature's favourite toggle (through /api/favorites)", () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         serve();
     });

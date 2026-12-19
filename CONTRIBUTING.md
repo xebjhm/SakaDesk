@@ -476,10 +476,17 @@ ruleset).
 
 **What CI does on a tag.** The lint and test jobs that `build` needs run the
 tests; `build` then installs the locked build tools (the `build` dependency
-group), builds the installer, runs the built app's updater self-check
+group), fetches and verifies the face models (`scripts/fetch_models.py`),
+builds the app with PyInstaller, checks that the bundle holds the update
+signature checker, runs the built app's updater self-check
 (`SakaDesk.exe --self-check-updater`: a known Ed25519 test vector must
-verify, or the build fails), and reports the installer's SHA-256 and the
-version as job outputs. Later jobs download artifacts by their exact names
+verify, or the build fails), checks that the bundle holds both face models
+with their pinned hashes and `THIRD_PARTY_NOTICES.md`, runs the built app's
+face self-check (`SakaDesk.exe --self-check-faces`: the bundled models must
+load, detect on a generated photo, and write a generated MP4 through
+OpenCV's FFmpeg backend and read it back, or the build fails), then builds
+the installer, and reports the installer's SHA-256 and the version as job
+outputs. Later jobs download artifacts by their exact names
 and attest exactly two files, with no globs.
 
 - `sign` (environment `release`, read-only token) checks that the tag commit is

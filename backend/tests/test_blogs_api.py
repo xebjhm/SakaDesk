@@ -96,7 +96,7 @@ def test_gallery_returns_the_images_for_the_member():
 
 
 def test_gallery_unexpected_failure_is_500_with_codes_only():
-    gallery = AsyncMock(side_effect=RuntimeError("金村 secret"))
+    gallery = AsyncMock(side_effect=RuntimeError("空野 secret"))
     with (
         _backup(True),
         patch("backend.api.blogs.gallery_images", gallery),
@@ -104,7 +104,7 @@ def test_gallery_unexpected_failure_is_500_with_codes_only():
     ):
         r = client.get(GALLERY, params={"service": "hinatazaka46", "member_id": "58"})
     assert r.status_code == 500
-    assert "金村" not in r.text and "金村" not in repr(logs)
+    assert "空野" not in r.text and "空野" not in repr(logs)
     assert {
         "event": "blog_gallery_failed",
         "service": "hinatazaka46",

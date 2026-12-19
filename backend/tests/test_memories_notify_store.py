@@ -61,14 +61,14 @@ def fresh(db):
 # ---------------------------------------------------------------------------
 
 
-def test_schema_version_is_two_and_tables_required():
-    assert app_state.SCHEMA_VERSION == len(app_state._MIGRATIONS) == 2
+def test_schema_version_is_three_and_tables_required():
+    assert app_state.SCHEMA_VERSION == len(app_state._MIGRATIONS) == 3
     assert M4_TABLES <= app_state._REQUIRED_SCHEMA
 
 
 def test_fresh_db_has_m4_tables(fresh):
     assert M4_TABLES <= _tables(fresh)
-    assert _version(fresh) == 2
+    assert _version(fresh) == 3
 
 
 def test_version0_db_with_old_tables_gains_m4_tables(db):
@@ -77,11 +77,11 @@ def test_version0_db_with_old_tables_gains_m4_tables(db):
         c.execute("INSERT INTO favorite_log VALUES('hinatazaka46', 7, 't')")
     app_state.init_db()
     assert M4_TABLES <= _tables(db)
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert app_state.favorited_at("hinatazaka46", [7]) == {7: "t"}
 
 
-def test_version1_db_goes_to_version2_and_keeps_rows(db):
+def test_version1_db_goes_to_version3_and_keeps_rows(db):
     with closing(sqlite3.connect(db)) as c, c:
         c.executescript(_V0_SCHEMA)
         app_state._step1_memories_user_state(c)
@@ -93,7 +93,7 @@ def test_version1_db_goes_to_version2_and_keeps_rows(db):
         c.execute("PRAGMA user_version = 1")
     with capture_logs() as logs:
         app_state.init_db()
-    assert _version(db) == 2
+    assert _version(db) == 3
     assert M4_TABLES <= _tables(db)
     assert app_state.favorited_at("hinatazaka46", [7]) == {7: "t"}
     with closing(sqlite3.connect(db)) as c:
@@ -102,8 +102,8 @@ def test_version1_db_goes_to_version2_and_keeps_rows(db):
     assert (ev["outcome"], ev["from_version"], ev["to_version"], ev["steps"]) == (
         "migrated",
         1,
+        3,
         2,
-        1,
     )
 
 
@@ -133,9 +133,9 @@ def test_dropped_m4_table_heals_and_keeps_other(fresh):
 def test_newer_db_is_left_untouched(db):
     with closing(sqlite3.connect(db)) as c, c:
         c.executescript(_V0_SCHEMA)
-        c.execute("PRAGMA user_version = 3")
+        c.execute("PRAGMA user_version = 4")
     app_state.init_db()
-    assert _version(db) == 3
+    assert _version(db) == 4
     assert not (M4_TABLES & _tables(db))
 
 

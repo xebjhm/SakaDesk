@@ -276,11 +276,11 @@ describe('MediaTile: picture', () => {
     });
 
     it('encodes CJK and emoji paths', () => {
-        const url = buildMediaUrl('hinatazaka46', 'messages/62 石森 璃花/🌸 写真.jpg');
+        const url = buildMediaUrl('hinatazaka46', 'messages/62 谷川 紗良/🌸 写真.jpg');
         metaState.value = meta({ v: 'abc' });
         render(<MediaTile url={url} kind="picture" cssPx={100} />);
         expect(last().src).toBe(
-            `/api/content/thumb/hinatazaka46/messages/62%20${encodeURIComponent('石森')}%20${encodeURIComponent('璃花')}/${encodeURIComponent('🌸')}%20${encodeURIComponent('写真')}.jpg?w=160&v=abc`,
+            `/api/content/thumb/hinatazaka46/messages/62%20${encodeURIComponent('谷川')}%20${encodeURIComponent('紗良')}/${encodeURIComponent('🌸')}%20${encodeURIComponent('写真')}.jpg?w=160&v=abc`,
         );
     });
 

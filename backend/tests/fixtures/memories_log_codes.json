@@ -49,6 +49,9 @@
     "error",
     "timeout"
   ],
+  "memories_load.surface": [
+    "home"
+  ],
   "memories_jump.target": [
     "hub",
     "on_this_day",
@@ -164,7 +167,8 @@
     "card_missing",
     "prefetch_none",
     "prefetch_unused",
-    "prefetch_reveal_held"
+    "prefetch_reveal_held",
+    "page_parked"
   ],
   "memories_radio.phase": [
     "play",
@@ -253,7 +257,8 @@
   "recap_load.target": [
     "members",
     "member",
-    "years"
+    "years",
+    "personal"
   ],
   "recap_load.outcome": [
     "ok",
@@ -261,7 +266,17 @@
     "timeout",
     "rejected",
     "failed",
-    "skipped"
+    "skipped",
+    "aborted",
+    "year_mismatch"
+  ],
+  "recap_load.surface": [
+    "home"
+  ],
+  "recap_load.kind": [
+    "ready",
+    "partial",
+    "unavailable"
   ],
   "recap_play.phase": [
     "open",
@@ -271,41 +286,135 @@
     "end",
     "close",
     "skip",
+    "media_hold",
     "media_held",
     "voice_start",
     "voice_clip",
     "voice_error",
-    "voice_end"
+    "voice_end",
+    "photo_error",
+    "data_fallback",
+    "cover_video",
+    "layout",
+    "slide_error"
+  ],
+  "recap_play.reason": [
+    "media",
+    "scroll",
+    "auto",
+    "key",
+    "click",
+    "start",
+    "error",
+    "playing",
+    "media_error",
+    "play_rejected",
+    "bad_window",
+    "reduced_motion",
+    "still",
+    "user_pause",
+    "user_play",
+    "text_right",
+    "text_left"
+  ],
+  "recap_play.fallback": [
+    "no_face",
+    "no_size",
+    "portrait"
   ],
   "recap_poster.phase": [
     "open",
-    "skip",
-    "replay",
     "close",
-    "font_fallback",
+    "layout",
+    "swap",
+    "pick",
+    "reset",
+    "choice_failed",
     "save",
-    "save_failed"
-  ],
-  "recap_share.phase": [
-    "open",
-    "close",
-    "option",
-    "style",
-    "sentence",
+    "save_failed",
     "font_fallback",
-    "photo_skip",
-    "video_unsupported",
-    "share_blur_fallback",
-    "export_start",
-    "export",
-    "export_failed",
-    "preview_failed"
+    "soft_failed",
+    "photo_wait",
+    "picker_failed",
+    "photo_error",
+    "choice_decided",
+    "choice_unapplied",
+    "style",
+    "no_poster",
+    "save_released",
+    "flush"
+  ],
+  "recap_poster.surface": [
+    "end",
+    "cover"
+  ],
+  "recap_poster.style": [
+    "sentence",
+    "title_page",
+    "year_map",
+    "twelve_months"
+  ],
+  "recap_poster.reason": [
+    "vertical_right",
+    "vertical_left",
+    "horizontal",
+    "covers_face",
+    "paper",
+    "sentence",
+    "photo",
+    "render_failed",
+    "encode_failed",
+    "write_failed",
+    "photo_unreadable",
+    "paper_unfit",
+    "text_unfit"
+  ],
+  "recap_poster.outcome": [
+    "handed_off",
+    "settled",
+    "gave_up",
+    "cancelled",
+    "stored",
+    "not_stored",
+    "unknown",
+    "clean",
+    "failed"
   ],
   "recap_opening.phase": [
     "show",
     "skip",
     "end",
-    "close"
+    "close",
+    "personal"
+  ],
+  "recap_personal.phase": [
+    "open",
+    "close",
+    "layout",
+    "save",
+    "save_failed",
+    "font_fallback",
+    "skip"
+  ],
+  "recap_personal.surface": [
+    "list",
+    "opening",
+    "home"
+  ],
+  "recap_personal.reason": [
+    "render_failed",
+    "encode_failed",
+    "write_failed",
+    "text_unfit",
+    "not_offered",
+    "timeout",
+    "rejected",
+    "failed",
+    "skipped"
+  ],
+  "recap_personal.outcome": [
+    "handed_off",
+    "cancelled"
   ],
   "notify_open_memories.target": [
     "on_this_day",

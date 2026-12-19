@@ -13,7 +13,9 @@
         "test:coverage": "vitest run --coverage",
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
-        "test:e2e:headed": "playwright test --headed"
+        "test:e2e:headed": "playwright test --headed",
+        "shoot:recap": "node scripts/shoot-recap-gallery.mjs",
+        "check:poster-breaks": "node scripts/check-poster-breaks.mjs"
     },
     "dependencies": {
         "@fontsource-variable/noto-sans": "5.3.0",

@@ -80,7 +80,7 @@ describe('PhotoTile still', () => {
         renderTile({ item: photo(1, '2026-10'), tilePx: 260 });
         await waitFor(() => expect(h.requested()).toHaveLength(2));
         // pinned: two tiles and the gap (528 px) → the large 640; ordinary: 260 px → 320
-        expect(h.requested()).toContain('/api/content/media/hinatazaka46/messages/34 金村 美玖/58 金村 美玖/picture/2.jpg'.replace('/media/', '/thumb/') + '?w=640');
+        expect(h.requested()).toContain('/api/content/media/hinatazaka46/messages/34 空野 ひかり/58 空野 ひかり/picture/2.jpg'.replace('/media/', '/thumb/') + '?w=640');
         expect(h.requested().find((s) => s.includes('/1.jpg'))).toMatch(/\?w=320$/);
     });
 

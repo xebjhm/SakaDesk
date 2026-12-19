@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 
 import pytest
@@ -16,7 +17,7 @@ from backend.services.memories.facts import Fact
 from backend.services.memories.selection import JST
 from backend.tests import memories_archive as arch
 
-ROOM = ("90 高井 俐香", "142 高井 俐香")
+ROOM = ("90 風間 花音", "142 風間 花音")
 ROOM_REL = f"messages/{ROOM[0]}/{ROOM[1]}"
 
 QA_PLAIN = "質問第一弾！\nQ 会えない時どう過ごせばいいですか！\nA 私も会えないと寂しい\n\nQ好きな食べ物は？\nAお肉！\nQ最近のマイブームは？\nおそうめん"
@@ -100,8 +101,8 @@ def test_timeline_top_slot_skips_qa():
 
 def test_recap_longest_metric_skips_qa():
     summary = mi.MemberSummary(
-        name_norm="高井俐香",
-        name="高井 俐香",
+        name_norm="風間花音",
+        name="風間 花音",
         member_dirs=(ROOM_REL,),
         member_ids=("142",),
         group_ids=("90",),
@@ -114,8 +115,23 @@ def test_recap_longest_metric_skips_qa():
     assert stats.metrics["longest"] == 400
 
 
+HEARTFELT = (
+    "%%%へ。今年も本当にありがとう。不安で泣いた夜も、%%%の言葉に救われて、また頑張れたよ。"
+    "正直に言うと、ステージが怖い日もあったけど、%%%がそばにいてくれると思うと勇気が出たの。"
+    "これからもずっと一緒に歩いていこうね。わたしは%%%をもっと笑顔にしたいって思ってる。"
+    "寒くなるから体調に気をつけてね。大好きだよ💌"
+)
+NOTES = (
+    "%%%、いつもそばにいてくれてありがとう🌷",
+    "%%%に会えて本当に嬉しかったよ🎀",
+    "%%%と出会えて幸せだなって思う🌼",
+    "%%%に会えて幸せ✨",
+    "%%%がいて心強い🌈",
+)
+
+
 @pytest.mark.asyncio
-async def test_index_flags_qa_and_recap_s07_skips_it(tmp_path):
+async def test_index_flags_qa_and_the_recap_letter_skips_it(tmp_path):
     from backend.services import app_state
     from backend.tests.test_memories_welcome import m
 
@@ -132,7 +148,9 @@ async def test_index_flags_qa_and_recap_s07_skips_it(tmp_path):
         m(4, "2026-03-05 20:00", "ライブ本当に楽しかった。" * 8),
         m(5, "2026-03-06 20:00", "お手紙ありがとう。ずっと大切にするね、" * 6),
         m(6, "2026-03-07 20:00", "今日のレッスンは難しかったけど頑張った。" * 6),
-        *[m(10 + k, f"2026-01-{1 + k:02d} 20:00", f"きょうの話{k}") for k in range(20)],
+        m(7, "2026-04-02 21:00", HEARTFELT),
+        *[m(10 + k, f"2026-01-{1 + k:02d} 20:00", f"きょうの話{k}") for k in range(30)],
+        *[m(50 + k, f"2026-02-{10 + k:02d} 22:00", n) for k, n in enumerate(NOTES)],
     ]
     d = arch.write_room(sdir, *ROOM, rows)
     await mi.get_member_index(sdir, d)
@@ -143,11 +161,21 @@ async def test_index_flags_qa_and_recap_s07_skips_it(tmp_path):
     )  # still scored; only the longest picks skip it
     import time_machine
 
-    with time_machine.travel(datetime(2026, 12, 10, 12, 0, tzinfo=JST), tick=False):
+    from structlog.testing import capture_logs
+
+    with (
+        time_machine.travel(datetime(2026, 12, 10, 12, 0, tzinfo=JST), tick=False),
+        capture_logs() as logs,
+    ):
         summary = (await mi.list_members(sdir))[0]
         payload = await recap.build_member_recap(
             "hinatazaka46", sdir, summary, 2026, now=datetime.now(timezone.utc)
         )
-    slides = {s["key"]: s for s in payload["slides"]}
-    # the Q&A is the longest and best-scored text, yet S07 picks a real letter
-    assert slides["s07_letter"]["data"]["message"]["id"] in (3, 4, 5, 6)
+    assert payload["tier"] == "standard"
+    [build] = [e for e in logs if e["event"] == "recap.build"]
+    assert build["qa_skipped"] == 1
+    slides = {s["key"]: s["data"] for s in payload["slides"]}
+    # the Q&A is the longest text, yet the letter is a real letter
+    letter = slides["letter"]
+    assert letter["mode"] == "letter" and letter["date"] != "2026-05-01"
+    assert "会えない時どう過ごせば" not in json.dumps(payload, ensure_ascii=False)

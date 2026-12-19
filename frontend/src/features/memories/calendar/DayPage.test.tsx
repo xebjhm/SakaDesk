@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../../i18n';
 
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 vi.mock('../api', async (importOriginal) => {
     const real = await importOriginal<typeof import('../api')>();
-    return { ...real, fetchDay: vi.fn(), fetchCapsule: vi.fn() };
+    return { ...real, fetchDay: vi.fn(), fetchDayYears: vi.fn(), fetchCapsule: vi.fn() };
 });
-import { fetchCapsule, fetchDay } from '../api';
+import { fetchCapsule, fetchDay, fetchDayYears } from '../api';
 import { MEMBER_PATH } from '../__fixtures__/memories';
 import { DayPage } from './DayPage';
 
@@ -16,6 +16,7 @@ beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => {
     vi.mocked(fetchCapsule).mockReset().mockResolvedValue({ notes: [] });
     vi.mocked(fetchDay).mockReset().mockResolvedValue({ date: '2024-09-14', members: [], messages: [] } as never);
+    vi.mocked(fetchDayYears).mockReset().mockResolvedValue({ month_day: '09-14', members: [], years: [] } as never);
 });
 
 describe('DayPage', () => {
@@ -60,5 +61,55 @@ describe('DayPage', () => {
         render(<DayPage service="hinatazaka46" route={{ page: 'day', date: '2024-09-14' }} go={go} />);
         await userEvent.click(screen.getByRole('button', { name: 'Back' }));
         expect(go).toHaveBeenCalledWith({ page: 'home' });
+    });
+
+    it('shows the date once: the title is the date, the weekday and the count are its subtitle', async () => {
+        const path = '日向坂46/messages/11 空野 ひかり/11 空野 ひかり';
+        const msg = (id: number, ts: string) => ({
+            id, room: 'messages/11 空野 ひかり/11 空野 ひかり', member_path: path, service: 'hinatazaka46', ts,
+            type: 'text' as const, text: 'おやすみなさい', caption: null, caption_id: null, media_url: null, media_file: null,
+            duration_s: null, favorited: false, avatar_url: null, person_key: 'hinatazaka46|11',
+        });
+        vi.mocked(fetchDay).mockResolvedValue({
+            date: '2024-09-14',
+            members: [{ member_path: path, member_id: '11', name: '空野 ひかり', avatar_url: null, service: 'hinatazaka46', oshi: false, person_key: 'hinatazaka46|11' }],
+            messages: [msg(1, '2024-09-14T01:00:00Z'), msg(2, '2024-09-14T12:00:00Z')],
+            other_services: [],
+        });
+        render(<DayPage service="hinatazaka46" route={{ page: 'day', date: '2024-09-14', from: 'calendar' }} go={vi.fn()} />);
+        const header = screen.getByTestId('memories-page-header');
+        expect(within(header).getByRole('heading', { level: 1, name: 'Sep 14, 2024' })).toBeInTheDocument();
+        await waitFor(() => expect(header).toHaveTextContent('2 messages'));
+        expect(header).toHaveTextContent('Saturday');
+        // The day view draws no date line of its own here, and the count is said once.
+        const view = screen.getByTestId('day-view');
+        expect(within(view).queryByRole('heading')).toBeNull();
+        expect(view).not.toHaveTextContent('2 messages');
+        expect(screen.getAllByText(/2 messages/)).toHaveLength(1);
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+
+    it('in "same day, every year" the title is the month and day only, with no year, weekday, holiday or count', async () => {
+        // 2024-09-16 is a holiday in Japan (敬老の日), a Monday
+        render(<DayPage service="hinatazaka46" route={{ page: 'day', date: '2024-09-16', from: 'calendar' }} go={vi.fn()} />);
+        const header = screen.getByTestId('memories-page-header');
+        expect(within(header).getByRole('heading', { level: 1, name: 'Sep 16, 2024' })).toBeInTheDocument();
+        expect(header).toHaveTextContent('Monday');
+        await userEvent.click(screen.getByRole('button', { name: 'Same day, every year' }));
+        expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent(/^September 16$/);
+        expect(header).not.toHaveTextContent('Monday');
+        expect(header).not.toHaveTextContent('2024');
+        expect(header).not.toHaveTextContent('敬老');
+        // back to a single day: the full date again
+        await userEvent.click(screen.getByRole('button', { name: 'In time order' }));
+        expect(within(header).getByRole('heading', { level: 1, name: 'Sep 16, 2024' })).toBeInTheDocument();
+        expect(header).toHaveTextContent('Monday');
+    });
+
+    it('lies on the paper under the Memories page header', async () => {
+        render(<DayPage service="hinatazaka46" route={{ page: 'day', date: '2024-09-14' }} go={vi.fn()} />);
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-day')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     });
 });

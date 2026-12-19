@@ -19,8 +19,8 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM_A = "messages/34 金村 美玖/58 金村 美玖"
-ROOM_B = "messages/35 小坂 菜緒/60 小坂 菜緒"
+ROOM_A = "messages/34 空野 ひかり/58 空野 ひかり"
+ROOM_B = "messages/35 海辺 しずく/60 海辺 しずく"
 ROOM_C = "messages/36 文字/61 文字"
 CAPTION = "見てね🌻 今日の空"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
@@ -57,8 +57,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-09-14T03:00:00Z", content=CAPTION),
             pic(2, "2024-09-14T03:01:00Z", fav=True),  # ★, no score
@@ -75,8 +75,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     )
     write_room(
         sdir,
-        "35 小坂 菜緒",
-        "60 小坂 菜緒",
+        "35 海辺 しずく",
+        "60 海辺 しずく",
         [
             pic(20, "2024-09-14T05:00:00Z", fav=True, room=ROOM_B),
             msg(21, "2024-09-18T05:00:00Z", content="こんにちは"),

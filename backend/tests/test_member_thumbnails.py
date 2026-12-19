@@ -142,7 +142,7 @@ async def test_members_with_unsafe_codes_are_dropped_before_any_download(tmp_pat
         return_value=[
             SimpleNamespace(
                 id="55401",
-                name="金村 美玖",
+                name="空野 ひかり",
                 thumbnail_url="https://img.nogizaka46.com/a.jpg",
             ),
             SimpleNamespace(
@@ -162,7 +162,7 @@ async def test_members_with_unsafe_codes_are_dropped_before_any_download(tmp_pat
         capture_logs() as logs,
     ):
         members = await svc.get_members_with_thumbnails("nogizaka46")
-    assert members == [{"id": "55401", "name": "金村 美玖", "thumbnail": "55401.jpg"}]
+    assert members == [{"id": "55401", "name": "空野 ひかり", "thumbnail": "55401.jpg"}]
     assert download.await_count == 1
     (event,) = [e for e in logs if e["event"] == "member_thumbnail_rejected"]
     assert (event["reason"], event["count"]) == ("member_id", 1)

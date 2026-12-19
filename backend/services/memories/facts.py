@@ -2,7 +2,7 @@
 
 The memory index (:mod:`backend.services.memories.index`) writes one row per
 message to the ``message_facts`` table. Year-scoped features (the recap's
-``W(Y)``, On This Day, calendar cells) read those rows instead of re-reading
+year window, On This Day, calendar cells) read those rows instead of re-reading
 ``messages.json`` for every slide. The intended pattern is one query, then
 pure helpers on the returned list::
 

@@ -124,7 +124,7 @@ export interface AppSettings {
     memories_notify_on_this_day?: boolean;  // Memories: the daily On This Day toast (default on)
     memories_notify_birthday?: boolean;  // Memories: birthdays plus the 7-day and 1-day reminders (default on)
     memories_notify_anniversary?: boolean;  // Memories: membership anniversaries and milestones (default on)
-    memories_notify_recap?: boolean;  // Memories: recap open / Christmas / ready (default on)
+    memories_notify_recap?: boolean;  // Memories: recap open (Dec 1) / ready (Jan 1) (default on)
     memories_notify_cards?: boolean;  // Memories: foil card unlocks (default off)
     memories_notify_time?: string;  // Memories: the JST daily time, `HH:MM` (default '12:00')
     ui_zoom?: number;  // interface zoom, % (one of UI_ZOOM_STEPS; default 100)

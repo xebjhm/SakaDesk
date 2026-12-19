@@ -30,7 +30,7 @@ vi.mock('./memoir/MemoirPage', () => ({
 import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 import { MemoriesFeature } from './MemoriesFeature';
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 function link(service: string, route: MemoriesRoute) {
     act(() => { useAppStore.getState().openMemoriesAt(service, route); });
@@ -60,6 +60,15 @@ describe('MemoriesFeature deep link', () => {
         expect(JSON.parse(screen.getByTestId('memories-page-memoir').dataset.route!)).toEqual(route);
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
         expect(clientLog).toHaveBeenCalledWith('memories_page', { target: 'memoir' });
+    });
+
+    it('opens the hub for a link to the parked gacha page, clears the link and logs the skip', () => {
+        link('hinatazaka46', { page: 'gacha' });
+        render(<MemoriesFeature service="hinatazaka46" />);
+        expect(screen.getByTestId('memories-home')).toBeInTheDocument();
+        expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+        expect(clientLog).toHaveBeenCalledWith('memories_skip', expect.objectContaining({ target: 'gacha', reason: 'page_parked' }));
+        expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page')).toEqual([]);
     });
 
     it('moves an open Memories to the linked page and logs the page change', () => {

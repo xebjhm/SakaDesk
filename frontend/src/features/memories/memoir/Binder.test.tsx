@@ -31,6 +31,15 @@ describe('Binder', () => {
         expect(within(shelves[0]).getAllByTestId('card-tile')).toHaveLength(3);
     });
 
+    it('heads each shelf with a section heading: a hairline rule, and the section named by its title', () => {
+        renderBinder();
+        for (const shelf of screen.getAllByTestId('binder-shelf')) {
+            expect(within(shelf).getByTestId('section-rule')).toBeInTheDocument();
+        }
+        expect(screen.getAllByRole('region')[0]).toHaveAccessibleName('初めて');
+        expect(screen.getAllByRole('region')[0]).toHaveAttribute('aria-labelledby', 'binder-shelf-first');
+    });
+
     it('opens an earned card', async () => {
         const onOpen = renderBinder();
         await userEvent.click(screen.getByRole('button', { name: /最初のメッセージ/ }));

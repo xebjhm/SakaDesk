@@ -10,6 +10,8 @@ vi.mock('./home/HubSlots', async (importOriginal) => {
     const real = await importOriginal<typeof import('./home/HubSlots')>();
     return { ...real, HubSlots: vi.fn(real.HubSlots) };
 });
+vi.mock('./home/SameTimeLine', () => ({ SameTimeLine: vi.fn(() => <p data-testid="memories-same-time-stub" />) }));
+vi.mock('./home/RecapHero', () => ({ RecapHero: () => <div data-testid="memories-recap-hero" /> }));
 vi.mock('./api', async (importOriginal) => {
     const real = await importOriginal<typeof import('./api')>();
     return { ...real, fetchHub: vi.fn() };
@@ -17,6 +19,7 @@ vi.mock('./api', async (importOriginal) => {
 import { clientLog } from '../../utils/clientLog';
 import { fetchHub, MemoriesFetchError, MemoriesTimeoutError } from './api';
 import { HubSlots } from './home/HubSlots';
+import { SameTimeLine } from './home/SameTimeLine';
 import { MemoriesHome } from './MemoriesHome';
 import type { RecapCardState } from './home/RecapHubCard';
 import type { MemoriesRoute } from './MemoriesFeature';
@@ -46,7 +49,7 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         const card = await screen.findByTestId('memories-hub-otd');
         expect(card).toHaveTextContent('2 years ago today');
-        expect(card).toHaveTextContent('金村 美玖');
+        expect(card).toHaveTextContent('空野 ひかり');
         expect(screen.getByRole('heading', { name: 'Memories' })).toBeInTheDocument();
         expect(vi.mocked(fetchHub)).toHaveBeenCalledWith('hinatazaka46', expect.any(AbortSignal));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'hub', outcome: 'ok', count: 1 });
@@ -110,12 +113,9 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         await screen.findByText('310 voices');
         expect(screen.getByRole('button', { name: /Voice radio/ })).toHaveTextContent('310 voices');
-        expect(screen.getByRole('button', { name: /Memory gacha/ })).toHaveTextContent('2 left today');
         expect(screen.getByRole('button', { name: /Calendar/ })).toHaveTextContent('845 days');
         await userEvent.click(screen.getByRole('button', { name: /Voice radio/ }));
         expect(go).toHaveBeenCalledWith({ page: 'radio' });
-        await userEvent.click(screen.getByRole('button', { name: /Memory gacha/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'gacha' });
         await userEvent.click(screen.getByRole('button', { name: /Calendar/ }));
         expect(go).toHaveBeenCalledWith({ page: 'calendar' });
     });
@@ -127,21 +127,48 @@ describe('MemoriesHome (hub board)', () => {
         expect(screen.getByRole('button', { name: /Calendar/ })).toHaveTextContent('2,048 days');
     });
 
-    it('says "see you tomorrow" on the gacha card when today\'s pulls are used, never 0', async () => {
-        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: 0 }));
-        renderHome();
-        const gacha = await screen.findByText('See you tomorrow');
-        expect(screen.getByRole('button', { name: /Memory gacha/ })).toContainElement(gacha);
-        expect(screen.getByRole('button', { name: /Memory gacha/ }).textContent).not.toMatch(/\d/);
-    });
-
-    it('shows the gacha card without a count when the store failed (null)', async () => {
-        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: null }));
+    it.each([2, 0, null])('parks the gacha card whatever is left today (%s): "Coming soon", nothing to press', async (left) => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ gacha_left: left }));
         renderHome();
         await screen.findByText('310 voices');
-        const gacha = screen.getByRole('button', { name: /Memory gacha/ });
-        expect(gacha.textContent).not.toMatch(/\d/);
-        expect(gacha).not.toHaveTextContent('See you tomorrow');
+        const card = screen.getByTestId('memories-hub-card-gacha');
+        expect(card).toHaveAttribute('data-parked', 'true');
+        expect(card.tagName).toBe('DIV');
+        expect(card).toHaveTextContent('Memory gacha');
+        expect(card).toHaveTextContent('Coming soon');
+        expect(within(card).getAllByText('Coming soon')).toHaveLength(1);
+        const label = screen.getByTestId('memories-hub-card-gacha-label');
+        expect(card.contains(label)).toBe(true);
+        expect(label).toHaveTextContent('Coming soon');
+        expect(label.tagName).toBe('SPAN');
+        expect(label).not.toHaveAttribute('tabindex');
+        expect(label.closest('button')).toBeNull();
+        expect(card.textContent).not.toMatch(/\d/);
+        expect(card).not.toHaveTextContent('See you tomorrow');
+        expect(card.querySelector('button, a, [tabindex]')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Memory gacha/ })).toBeNull();
+        await userEvent.click(card);
+        expect(go).not.toHaveBeenCalled();
+    });
+
+    it('a live card has no corner label', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.queryByTestId('memories-hub-card-album-label')).toBeNull();
+        expect(screen.getAllByTestId(/^memories-hub-card-.*-label$/)).toHaveLength(1);
+    });
+
+    it('Tab never stops on the parked card', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        const parked = screen.getByTestId('memories-hub-card-gacha');
+        const stops = screen.getAllByRole('button').length + screen.queryAllByRole('link').length;
+        for (let i = 0; i < stops + 1; i += 1) {
+            await userEvent.tab();
+            expect(parked.contains(document.activeElement)).toBe(false);
+        }
     });
 
     it('still opens the recap from its card', async () => {
@@ -156,7 +183,7 @@ describe('MemoriesHome (hub board)', () => {
     it('shows the countdown, and hides it for null', async () => {
         vi.mocked(fetchHub).mockResolvedValue(hubPayload());
         const { unmount } = renderHome();
-        expect(await screen.findByTestId('memories-hub-countdown')).toHaveTextContent("12 days until 金村 美玖's birthday");
+        expect(await screen.findByTestId('memories-hub-countdown')).toHaveAccessibleName("12 days until 空野 ひかり's birthday");
         unmount();
         vi.mocked(fetchHub).mockResolvedValue(hubPayload({ countdown: null }));
         renderHome();
@@ -229,7 +256,58 @@ describe('MemoriesHome (hub board)', () => {
         renderHome();
         await screen.findByTestId('memories-hub-countdown');
         expect(vi.mocked(HubSlots)).toHaveBeenCalled();
-        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).toMatchObject({ sameTime: null, capsule: null });
+        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).toMatchObject({ capsule: null });
+        expect(vi.mocked(HubSlots).mock.lastCall?.[0]).not.toHaveProperty('sameTime');
+    });
+
+    it('draws the same-time line inside the page header, given the hub\'s moment', async () => {
+        vi.mocked(SameTimeLine).mockClear();
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload({ on_this_day: null }));
+        renderHome();
+        await screen.findByTestId('memories-hub-countdown');
+        expect(vi.mocked(SameTimeLine).mock.lastCall?.[0]).toMatchObject({ service: 'hinatazaka46', initial: null });
+        expect(screen.getByTestId('memories-page-header')).toContainElement(screen.getByTestId('memories-same-time-stub'));
+    });
+
+    it('heads the board with the PageHeader: eyebrow, one h1, no Back, the same-time line inside', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.getByRole('heading', { level: 1, name: 'Memories' })).toHaveClass('text-memories-home-title');
+        expect(screen.getByTestId('memories-eyebrow')).toHaveTextContent('MEMORIES');
+        expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+        expect(screen.getByTestId('memories-home')).toHaveAttribute('data-memories-paper');
+    });
+
+    it('in the season the hero replaces the recap card; the grid is two columns, three from lg, in the mock’s order', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        render(<MemoriesHome service="hinatazaka46" recap={{ kind: 'open', year: 2026, partial: false }} recapFirst onOpenRecap={vi.fn()} onRetry={vi.fn()} go={vi.fn()} />);
+        await screen.findByText('310 voices');
+        expect(screen.getByTestId('memories-recap-hero')).toBeInTheDocument();
+        expect(screen.queryByTestId('memories-recap-card')).toBeNull();
+        const grid = screen.getByTestId('memories-hub-grid');
+        expect(grid).toHaveClass('grid-cols-2', 'lg:grid-cols-3');
+        expect(grid).not.toHaveClass('md:grid-cols-3');
+        expect(Array.from(grid.querySelectorAll('[data-testid^="memories-hub-card-"]:not([data-testid$="-label"])'), (el) => el.getAttribute('data-testid')))
+            .toEqual(['album', 'memoir', 'favorites', 'radio', 'calendar', 'gacha'].map((id) => `memories-hub-card-${id}`));
+    });
+
+    it('out of season the recap card stays in the grid after the favourites, with no hero', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        await screen.findByText('310 voices');
+        expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toBeInTheDocument();
+    });
+
+    it('puts the On This Day card and the countdown side by side in the today row, above the grid', async () => {
+        vi.mocked(fetchHub).mockResolvedValue(hubPayload());
+        renderHome();
+        const row = await screen.findByTestId('memories-hub-today');
+        expect(row).toHaveClass('lg:grid-cols-9');
+        expect(within(row).getByTestId('memories-hub-otd')).toBeInTheDocument();
+        expect(within(row).getByTestId('memories-hub-countdown')).toBeInTheDocument();
+        expect(within(screen.getByTestId('memories-hub-grid')).queryByTestId('memories-hub-countdown')).toBeNull();
     });
 });
 
@@ -311,8 +389,8 @@ describe('MemoriesHome loading (L4)', () => {
         expect(within(line).queryByRole('status')).toBeNull();
         expect(line.querySelector('[role="status"]')).toBeNull();
         expect(line).toHaveTextContent('思い出を集めています… 新しいカードが順に表示されます。');
-        // Directly under the title, above the board; the board stays on screen.
-        expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line);
+        // In the header, under the title, above the board; the board stays on screen.
+        expect(screen.getByTestId('memories-page-header')).toContainElement(line);
         expect(screen.getByTestId('memories-hub-otd')).toBeInTheDocument();
         await advanceAsync(REFRESH_WHILE_MS);
         expect(line).toBeEmptyDOMElement();

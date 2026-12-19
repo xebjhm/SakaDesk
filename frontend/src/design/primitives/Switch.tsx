@@ -1,39 +1,58 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
+import { joinIds } from './joinIds';
 
 export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'onClick' | 'aria-label' | 'children' | 'role'> {
     checked: boolean;
     onCheckedChange: (next: boolean) => void;
     /** Required: a switch has no visible text of its own. */
     'aria-label': string;
+    /**
+     * Translated reason the switch is held (as `Button`): `aria-disabled`, still focusable, dimmed,
+     * the change ignored, the reason as `title` and as description. A caller's own
+     * `aria-describedby` is kept in front of the reason.
+     */
+    disabledReason?: string;
 }
 
 /** On / off control. On is the group action colour (DESIGN_SYSTEM.md: form control on state). */
 export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
-    ({ checked, onCheckedChange, className, type = 'button', ...rest }, ref) => (
-        <button
-            {...rest}
-            ref={ref}
-            type={type}
-            role="switch"
-            aria-checked={checked}
-            onClick={() => onCheckedChange(!checked)}
-            className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 rounded-pill transition-colors duration-fast ease-standard',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-surface',
-                'disabled:pointer-events-none disabled:opacity-50',
-                checked ? 'bg-accent' : 'bg-control-off',
-                className,
-            )}
-        >
-            <span
-                aria-hidden="true"
+    ({ checked, onCheckedChange, className, type = 'button', disabledReason, disabled, title, ...rest }, ref) => {
+        const reasonId = useId();
+        const reason = disabledReason || undefined;
+        return (
+            <button
+                {...rest}
+                ref={ref}
+                type={type}
+                role="switch"
+                // A reason wins over a native `disabled`: the held switch stays focusable (as `Button`).
+                disabled={disabled && !reason}
+                aria-checked={checked}
+                aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
+                aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
+                title={reason ?? title}
+                onClick={reason !== undefined ? (e) => { e.preventDefault(); e.stopPropagation(); } : () => onCheckedChange(!checked)}
                 className={cn(
-                    'absolute left-1 top-1 h-4 w-4 rounded-pill bg-card shadow-pill transition-transform duration-fast ease-standard motion-reduce:transition-none',
-                    checked && 'translate-x-5',
+                    'relative inline-flex h-6 w-11 shrink-0 rounded-pill transition-colors duration-fast ease-standard',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-surface',
+                    'disabled:pointer-events-none disabled:opacity-50',
+                    // Held (`disabledReason`, or a caller's bare `aria-disabled`): dimmed as when disabled.
+                    'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+                    checked ? 'bg-accent' : 'bg-control-off',
+                    className,
                 )}
-            />
-        </button>
-    ),
+            >
+                <span
+                    aria-hidden="true"
+                    className={cn(
+                        'absolute left-1 top-1 h-4 w-4 rounded-pill bg-card shadow-pill transition-transform duration-fast ease-standard motion-reduce:transition-none',
+                        checked && 'translate-x-5',
+                    )}
+                />
+                {reason !== undefined && <span id={reasonId} aria-hidden="true" className="sr-only">{reason}</span>}
+            </button>
+        );
+    },
 );
 Switch.displayName = 'Switch';

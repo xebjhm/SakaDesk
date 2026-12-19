@@ -1,4 +1,4 @@
-"""In-memory export handoff for Memories images and clips.
+"""In-memory export handoff for Memories images.
 
 The desktop webview (pywebview / WebView2) ignores ``<a download>`` on blob URLs,
 so the frontend cannot save a canvas it rendered. It hands the bytes to the local
@@ -37,15 +37,9 @@ import structlog
 
 logger = structlog.get_logger(__name__)
 
-ExportKind = Literal["png", "gif", "webm", "mp4"]
+ExportKind = Literal["png"]
 
-KINDS: tuple[ExportKind, ...] = ("png", "gif", "webm", "mp4")
-MEDIA_TYPES: dict[str, str] = {
-    "png": "image/png",
-    "gif": "image/gif",
-    "webm": "video/webm",
-    "mp4": "video/mp4",
-}
+MEDIA_TYPES: dict[str, str] = {"png": "image/png"}
 MAX_BYTES = 60 * 1024 * 1024
 TTL_SECONDS = 10 * 60
 MAX_ENTRIES = 8
@@ -71,12 +65,6 @@ def magic_matches(kind: str, data: bytes) -> bool:
     """Whether ``data`` starts with the file signature of ``kind``."""
     if kind == "png":
         return data.startswith(b"\x89PNG\r\n\x1a\n")
-    if kind == "gif":
-        return data.startswith((b"GIF87a", b"GIF89a"))
-    if kind == "webm":
-        return data.startswith(b"\x1a\x45\xdf\xa3")
-    if kind == "mp4":
-        return len(data) >= 12 and data[4:8] == b"ftyp"
     return False
 
 

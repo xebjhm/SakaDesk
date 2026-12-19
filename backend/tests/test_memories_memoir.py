@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import threading
 from datetime import datetime, timezone
 
@@ -18,11 +20,11 @@ from backend.tests.memories_archive import msg, write_room, write_side_inputs
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE_ROOM = "messages/34 金村 美玖/58 金村 美玖"
-OLD_ROOM = "messages/40 松田 好花/64 松田 好花"
-NEW_ROOM = "messages/94 松田 好花/64 松田 好花"
+SORA_ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
+OLD_ROOM = "messages/40 雲井 つばさ/64 雲井 つばさ"
+NEW_ROOM = "messages/94 雲井 つばさ/64 雲井 つばさ"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
-NAMES = ("金村", "美玖", "松田", "好花")
+NAMES = ("空野", "ひかり", "雲井", "つばさ")
 
 ICONS = [
     {
@@ -56,8 +58,8 @@ def svc(tmp_path, oshi):
     sdir = tmp_path / "out" / SVC_NAME
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2026-11-02T03:00:00Z", content="%%%ちゃん、おはよう☀️"),
             msg(2, "2026-11-03T03:00:00Z", content="今日も%%%に会えて嬉しい"),
@@ -66,27 +68,27 @@ def svc(tmp_path, oshi):
                 "2026-11-04T03:00:00Z",
                 "voice",
                 media_duration=12.5,
-                media_file="messages/34 金村 美玖/58 金村 美玖/voice/3.m4a",
+                media_file="messages/34 空野 ひかり/58 空野 ひかり/voice/3.m4a",
             ),
             msg(
                 4,
                 "2026-11-05T03:00:00Z",
                 "voice",
                 media_duration=30.25,
-                media_file="messages/34 金村 美玖/58 金村 美玖/voice/4.m4a",
+                media_file="messages/34 空野 ひかり/58 空野 ひかり/voice/4.m4a",
             ),
         ],
     )
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2024-07-24T03:00:00Z", content="はじめまして！")],
     )
     write_room(
         sdir,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [msg(1, "2025-12-02T03:00:00Z", content="新しいお部屋だよ")],
         avatars=ICONS,
     )
@@ -105,31 +107,31 @@ async def person(sdir, name_norm):
 async def test_members_default_order_and_fields(svc):
     payload = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
     rows = payload["members"]
-    assert [r["name"] for r in rows] == ["金村 美玖", "松田 好花"]
-    matsuda = rows[1]
-    assert matsuda["member_path"] == f"{SVC_NAME}/{NEW_ROOM}"  # newest room
-    assert matsuda["member_paths"] == [
+    assert [r["name"] for r in rows] == ["空野 ひかり", "雲井 つばさ"]
+    kumoi = rows[1]
+    assert kumoi["member_path"] == f"{SVC_NAME}/{NEW_ROOM}"  # newest room
+    assert kumoi["member_paths"] == [
         f"{SVC_NAME}/{OLD_ROOM}",
         f"{SVC_NAME}/{NEW_ROOM}",
     ]
-    assert matsuda["member_id"] == "64"
-    assert matsuda["avatar_url"].endswith("/profile_images/thumbnail/b.jpg")
-    assert matsuda["oshi"] is False and matsuda["graduated"] is False
+    assert kumoi["member_id"] == "64"
+    assert kumoi["avatar_url"].endswith("/profile_images/thumbnail/b.jpg")
+    assert kumoi["oshi"] is False and kumoi["graduated"] is False
     assert rows[0]["avatar_url"] is None  # no archived icon
 
 
 @pytest.mark.asyncio
 async def test_members_put_oshi_first(svc, oshi):
-    oshi.add("松田好花")
+    oshi.add("雲井つばさ")
     rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
-    assert [r["name"] for r in rows] == ["松田 好花", "金村 美玖"]
+    assert [r["name"] for r in rows] == ["雲井 つばさ", "空野 ひかり"]
     assert [r["oshi"] for r in rows] == [True, False]
 
 
 @pytest.mark.asyncio
 async def test_members_progress_matches_the_binder(svc):
     rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
-    for row, name_norm in zip(rows, ("金村美玖", "松田好花")):
+    for row, name_norm in zip(rows, ("空野ひかり", "雲井つばさ")):
         s = await person(svc, name_norm)
         earned, total = c.progress_summary(
             await binder.evaluate_person(SERVICE, svc, s, now=NOW)
@@ -150,7 +152,7 @@ async def test_members_are_cached_until_oshi_or_day_changes(svc, oshi):
     with capture_logs() as logs:
         first = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
         again = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
-        oshi.add("松田好花")
+        oshi.add("雲井つばさ")
         await memoir.list_memoir_members(SERVICE, svc, now=NOW)
         await memoir.list_memoir_members(
             SERVICE, svc, now=datetime(2026, 11, 11, 3, tzinfo=timezone.utc)
@@ -184,18 +186,18 @@ async def test_a_change_in_one_room_reevaluates_only_that_person(svc, monkeypatc
     evaluated: list[str] = []
     real = binder._evaluate
 
-    async def counting(service, sdir, summary, now):
+    async def counting(service, sdir, summary, now, lapsed):
         evaluated.append(summary.name_norm)
-        return await real(service, sdir, summary, now)
+        return await real(service, sdir, summary, now, lapsed)
 
     monkeypatch.setattr(binder, "_evaluate", counting)
     await memoir.list_memoir_members(SERVICE, svc, now=NOW)
-    assert sorted(evaluated) == ["松田好花", "金村美玖"]
+    assert sorted(evaluated) == ["空野ひかり", "雲井つばさ"]
     evaluated.clear()
     write_room(  # a sync adds one message to her newest room
         svc,
-        "94 松田 好花",
-        "64 松田 好花",
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
         [
             msg(1, "2025-12-02T03:00:00Z", content="新しいお部屋だよ"),
             msg(2, "2026-11-09T03:00:00Z", content="また明日"),
@@ -203,10 +205,10 @@ async def test_a_change_in_one_room_reevaluates_only_that_person(svc, monkeypatc
     )
     with capture_logs() as logs:
         rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
-    assert evaluated == ["松田好花"]
+    assert evaluated == ["雲井つばさ"]
     assert _view_outcomes(logs, "memoir_members") == ["miss"]
     assert sorted(_view_outcomes(logs, "binder")) == ["hit", "miss"]
-    assert [r["name"] for r in rows] == ["金村 美玖", "松田 好花"]
+    assert [r["name"] for r in rows] == ["空野 ひかり", "雲井 つばさ"]
 
 
 @pytest.mark.asyncio
@@ -224,7 +226,7 @@ async def test_member_evaluations_run_with_bounded_concurrency(
         )
     active = peak = 0
 
-    async def slow(service, sdir, summary, *, now, data_hash=None):
+    async def slow(service, sdir, summary, *, now, data_hash=None, lapsed=None):
         nonlocal active, peak
         active += 1
         peak = max(peak, active)
@@ -243,8 +245,8 @@ async def test_member_evaluations_run_with_bounded_concurrency(
 async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
     cancelled = []
 
-    async def payload(service, sdir, summary, *, now, data_hash=None):
-        if summary.name_norm == "金村美玖":
+    async def payload(service, sdir, summary, *, now, data_hash=None, lapsed=None):
+        if summary.name_norm == "空野ひかり":
             raise RuntimeError("boom")
         try:
             await asyncio.sleep(10)
@@ -257,7 +259,7 @@ async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
     with pytest.raises(RuntimeError, match="boom"):
         await memoir.list_memoir_members(SERVICE, svc, now=NOW)
     await asyncio.sleep(0)  # let the cancellation land
-    assert cancelled == ["松田好花"]
+    assert cancelled == ["雲井つばさ"]
 
 
 # --- header -----------------------------------------------------------------------
@@ -265,12 +267,12 @@ async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_header_chips(svc):
-    s = await person(svc, "金村美玖")
+    s = await person(svc, "空野ひかり")
     with time_machine.travel(NOW, tick=False):
         now = datetime.now(timezone.utc)
         header = await memoir.memoir_header(SERVICE, svc, s, now=now)
-    assert header["member_path"] == f"{SVC_NAME}/{KANE_ROOM}"
-    assert header["name"] == "金村 美玖" and header["graduated"] is False
+    assert header["member_path"] == f"{SVC_NAME}/{SORA_ROOM}"
+    assert header["name"] == "空野 ひかり" and header["graduated"] is False
     assert header["avatar_url"] is None
     assert header["chips"] == {
         "subscription_days": 10,  # 2026-11-01 .. 2026-11-10 inclusive
@@ -281,7 +283,7 @@ async def test_header_chips(svc):
 
 @pytest.mark.asyncio
 async def test_header_chips_are_null_without_data(svc):
-    s = await person(svc, "松田好花")
+    s = await person(svc, "雲井つばさ")
     with capture_logs() as logs:
         header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
     assert header["chips"] == {
@@ -297,7 +299,7 @@ async def test_header_chips_are_null_without_data(svc):
 
 @pytest.mark.asyncio
 async def test_header_hides_a_start_after_today(svc):
-    s = await person(svc, "金村美玖")
+    s = await person(svc, "空野ひかり")
     before = datetime(2026, 10, 30, 3, tzinfo=timezone.utc)
     header = await memoir.memoir_header(SERVICE, svc, s, now=before)
     assert header["chips"]["subscription_days"] is None  # never 0 or negative
@@ -306,9 +308,60 @@ async def test_header_hides_a_start_after_today(svc):
     assert header["chips"]["subscription_days"] == 1
 
 
+def lapse(sdir, *groups):
+    """The server reports these groups' subscriptions as no longer active."""
+    (sdir / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {g: {"is_active": False} for g in groups}}),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_sync_metadata_logs_once_per_request(svc):
+    (svc / "sync_metadata.json").write_text("{not json", encoding="utf-8")
+    with capture_logs() as logs:
+        payload = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    assert len(payload["members"]) == 2  # unreadable counts as running
+    unreadable = [
+        e
+        for e in logs
+        if e.get("reason") == "sync_metadata_unreadable" and e.get("view") == "binder"
+    ]
+    assert len(unreadable) == 1
+
+
+@pytest.mark.asyncio
+async def test_header_days_stop_at_her_last_message_once_ended(svc):
+    s = await person(svc, "空野ひかり")
+    lapse(svc, "34")
+    header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    # her last own message is 11-05 (JST): 2026-11-01 .. 2026-11-05 inclusive
+    assert header["chips"]["subscription_days"] == 5
+
+
+@pytest.mark.asyncio
+async def test_header_days_stop_at_a_graduated_members_last_message(svc):
+    s = dataclasses.replace(await person(svc, "空野ひかり"), graduated=True)
+    header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert header["chips"]["subscription_days"] == 5
+
+
+@pytest.mark.asyncio
+async def test_header_cache_follows_the_subscription_state(svc):
+    s = await person(svc, "空野ひかり")
+    with capture_logs() as logs:
+        running = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+        lapse(svc, "34")
+        ended = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert running["chips"]["subscription_days"] == 10
+    assert ended["chips"]["subscription_days"] == 5
+    assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
+    assert memoir.HEADER_VERSION == 2
+
+
 @pytest.mark.asyncio
 async def test_header_chips_are_cached_and_aggregated_off_the_loop(svc, monkeypatch):
-    s = await person(svc, "金村美玖")
+    s = await person(svc, "空野ひかり")
     loop_thread = threading.get_ident()
     threads: list[int] = []
     real = memoir.aggregate

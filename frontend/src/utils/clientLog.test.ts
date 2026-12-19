@@ -19,6 +19,19 @@ describe('clientLog', () => {
         expect(received).toEqual({ event: 'call_ring', fields: { service: 'hinatazaka46', message_id: 7 } });
     });
 
+    it('names the poster save\'s variant booleans as field keys (type-checked: the backend accepts them)', async () => {
+        let received: unknown = null;
+        server.use(
+            http.post('/api/client-log', async ({ request }) => {
+                received = await request.json();
+                return new HttpResponse(null, { status: 204 });
+            }),
+        );
+        clientLog('recap_poster', { phase: 'save', soft: true, nickname_shown: false });
+        await vi.waitFor(() => expect(received).not.toBeNull());
+        expect(received).toEqual({ event: 'recap_poster', fields: { phase: 'save', soft: true, nickname_shown: false } });
+    });
+
     it('never throws when the server rejects', async () => {
         const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
         server.use(http.post('/api/client-log', () => new HttpResponse(null, { status: 422 })));

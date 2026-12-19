@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
 import { Spinner } from './Spinner';
+import { joinIds } from './joinIds';
 
 export type ButtonVariant = 'primary' | 'tonal' | 'secondary' | 'ghost' | 'danger' | 'warning' | 'overlay';
 export type IconButtonVariant = 'secondary' | 'ghost' | 'overlay' | 'accent' | 'soft';
@@ -28,10 +29,17 @@ const GLOW = 'shadow-accent-glow hover:shadow-accent-glow-hover active:shadow-pi
 const VARIANT: Record<ButtonVariant, string> = {
     /** L1: logo → accent gradient + glow. At most ONE primary, warning or danger per screen and per dialog. */
     primary: cn('bg-accent-gradient text-inverse', GLOW, LIFT),
-    /** Secondary emphasis (e.g. "mark all read"): soft tonal gradient, dark accent text. */
+    /**
+     * Secondary emphasis (e.g. "mark all read"): soft tonal gradient, dark accent text. Its fill is
+     * its only edge, so it is marked (`data-tonal-button`) for the High Contrast hairline too.
+     */
     tonal: cn('bg-accent-tonal text-accent-tonal', LIFT),
     secondary: 'bg-pill text-primary border border-strong hover:bg-sunken disabled:hover:bg-pill aria-disabled:hover:bg-pill',
-    /** Neutral text action for secondary / tertiary actions; never the group colour. */
+    /**
+     * Neutral text action for secondary / tertiary actions; never the group colour. The ghost
+     * variant has no edge of its own, so it is marked (`data-ghost-button`) for the High Contrast
+     * hairline in `index.css`.
+     */
     ghost: 'bg-transparent text-secondary hover:bg-sunken hover:text-primary',
     /** Destructive confirm (semantic, never follows context). Counts as the screen's one primary. */
     danger: cn('bg-status-danger text-inverse shadow-pill', LIFT),
@@ -83,12 +91,18 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
      * leading edge, so the button never shows an icon alone.
      */
     loading?: boolean;
-    /** Translated reason the action is unavailable. Alone (without `disabled`) it blocks the button: aria-disabled, focusable, clicks swallowed. */
+    /**
+     * Translated reason the action is unavailable. It blocks the button whether or not `disabled` is
+     * set: `aria-disabled`, still focusable, clicks swallowed, the reason as its description and
+     * title. With it, a native `disabled` is not applied (so the button stays focusable and its
+     * reason can be read); `disabled` without a reason is applied as usual, with a dev warning.
+     * A caller's own `aria-describedby` is kept in front of the reason.
+     */
     disabledReason?: string;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, children, ...rest }, ref) => {
+    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, title, children, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         if (disabled && !reason) warnNoReason();
@@ -99,11 +113,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 ref={ref}
                 type={type}
                 disabled={disabled && !reason}
-                aria-disabled={reason !== undefined ? true : undefined}
+                aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-busy={loading || undefined}
-                aria-describedby={reason !== undefined ? reasonId : undefined}
+                aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 data-loading={loading || undefined}
-                title={reason}
+                data-ghost-button={variant === 'ghost' || undefined}
+                data-tonal-button={variant === 'tonal' || undefined}
+                title={reason ?? title}
                 className={cn(BASE, VARIANT[variant], SIZE[size], className)}
                 onClick={blocked ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
             >
@@ -141,7 +157,10 @@ export interface IconButtonProps
     size?: ButtonSize;
     /** Defaults to `circle` for `overlay` / `accent` (floating) and `rounded` otherwise (inline). */
     shape?: IconButtonShape;
-    /** Translated reason the action is unavailable: aria-disabled, focusable, the reason as title and description, clicks swallowed (as `Button`). */
+    /**
+     * Translated reason the action is unavailable: aria-disabled, focusable, the reason as title and description, clicks swallowed (as `Button`).
+     * A caller's own `aria-describedby` is kept in front of the reason.
+     */
     disabledReason?: string;
 }
 
@@ -158,7 +177,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
                 type={type}
                 disabled={disabled && !reason}
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
-                aria-describedby={reason !== undefined ? reasonId : rest['aria-describedby']}
+                aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 title={reason ?? title}
                 data-shape={resolved}
                 className={cn(BASE, ICON_VARIANT[variant], ICON_SIZE[size], SHAPE[resolved], className)}

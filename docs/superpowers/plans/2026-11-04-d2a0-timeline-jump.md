@@ -421,7 +421,7 @@ def test_timeline_jump_is_accepted_with_its_fields():
 def test_timeline_jump_rejects_text_in_its_fields():
     res = client.post(
         "/api/client-log",
-        json={"event": "timeline_jump", "fields": {"target": "高井 俐香"}},
+        json={"event": "timeline_jump", "fields": {"target": "風間 花音"}},
     )
     assert res.status_code == 422
 ```
@@ -1346,7 +1346,7 @@ uv run git commit -m "docs: note instant timeline jumps" -m "Co-Authored-By: Cla
 
 - [ ] **Step 5: Windows check (controller, with the user)**
 
-Build the Windows test build the same way as for D1.5, against the archive copy `C:\D\saka-verify` (never the live `C:\D\SakaDesk Output`). In 高井 俐香's room, open the calendar, go to a 2022 month, and pick a day. It must land instantly on that day, with the highlight. Also try a search result and the media-gallery "jump to message". Ask the user to confirm.
+Build the Windows test build the same way as for D1.5, against the archive copy `C:\D\saka-verify` (never the live `C:\D\SakaDesk Output`). In 風間 花音's room, open the calendar, go to a 2022 month, and pick a day. It must land instantly on that day, with the highlight. Also try a search result and the media-gallery "jump to message". Ask the user to confirm.
 
 - [ ] **Step 6: Push and open the PR**
 

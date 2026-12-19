@@ -13,7 +13,7 @@ vi.mock('../api', async (importOriginal) => {
 import { clientLog } from '../../../utils/clientLog';
 import { fetchDay, fetchNameMoments } from '../api';
 import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
-import { dayMessage, dayPayload, MIKU } from '../day/__fixtures__';
+import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
 import { NicknameProvider } from '../shared/useNickname';
 import type { NameMomentsPayload } from '../types';
 import { NameMoments } from './NameMoments';
@@ -37,8 +37,8 @@ beforeEach(() => {
     vi.mocked(clientLog).mockClear();
     vi.mocked(fetchNameMoments).mockReset().mockImplementation(async (_s, _m, year) => payload(year));
     vi.mocked(fetchDay).mockReset().mockResolvedValue(dayPayload({
-        members: [MIKU],
-        messages: [dayMessage(MIKU, { id: 4, ts: '2024-09-14T12:52:00Z', text: '％％％、おはよう🌸' })],
+        members: [SORANO],
+        messages: [dayMessage(SORANO, { id: 4, ts: '2024-09-14T12:52:00Z', text: '％％％、おはよう🌸' })],
     }));
 });
 
@@ -47,7 +47,7 @@ function renderNames(onBack = vi.fn()) {
         // jsdom has no layout: the real list gets a viewport that fits every row.
         <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 60 }}>
             <NicknameProvider nickname="みーぱん">
-                <NameMoments service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" onBack={onBack} />
+                <NameMoments service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" onBack={onBack} />
             </NicknameProvider>
         </VirtuosoMockContext.Provider>,
     );

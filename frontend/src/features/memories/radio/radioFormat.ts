@@ -5,7 +5,7 @@ import type { RadioProgram, RadioTrack } from '../types';
 /**
  * A total voice length: 「3時間12分」, 「2時間」, 「42分」, or 「1分未満」 under a minute (a tape
  * label). With `total` it names what is counted, for a list row: 「ボイス合計 3時間12分」 /
- * 「語音共 3 小時 12 分」. Null when unknown or zero, so the caller draws nothing (never a 0).
+ * 「語音共 3 小時 12 分鐘」. Null when unknown or zero, so the caller draws nothing (never a 0).
  */
 export function formatVoiceLength(
     t: TFunction,

@@ -2,14 +2,14 @@ import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
 import type { FavoriteItem, FavoritesPayload } from '../types';
 
 export { MEMBER_PATH };
-export const NAO_PATH = '日向坂46/messages/12 小坂 菜緒/40 小坂 菜緒';
-const ROOM = 'messages/34 金村 美玖/58 金村 美玖';
+export const UMIBE_PATH = '日向坂46/messages/12 海辺 しずく/40 海辺 しずく';
+const ROOM = 'messages/34 空野 ひかり/58 空野 ひかり';
 
 /** One of her ★ messages (favourited, star time unknown; overrides win). */
 export function favorite(id: number, over: Partial<FavoriteItem> = {}): FavoriteItem {
     return {
         ...memoryMessage({ id, favorited: true }),
-        name: '金村 美玖',
+        name: '空野 ひかり',
         person_key: `hinatazaka46|${ROOM}`,
         favorited_at: null,
         ...over,
@@ -30,8 +30,8 @@ export function favoritesPayload(over: Partial<FavoritesPayload> = {}): Favorite
     return {
         total: 4,
         members: [
-            { member_path: MEMBER_PATH, member_id: '58', name: '金村 美玖', avatar_url: null, count: 3 },
-            { member_path: NAO_PATH, member_id: '40', name: '小坂 菜緒', avatar_url: null, count: 1 },
+            { member_path: MEMBER_PATH, member_id: '58', name: '空野 ひかり', avatar_url: null, count: 3 },
+            { member_path: UMIBE_PATH, member_id: '40', name: '海辺 しずく', avatar_url: null, count: 1 },
         ],
         items: [NOTE, PRINT, VOICE],
         ...over,

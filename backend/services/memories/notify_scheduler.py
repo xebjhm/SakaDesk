@@ -24,10 +24,7 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
 7. builds the plans (``notify_content``). On This Day with no moment is
    recorded ``empty``; a recap year without a recap ``no_recap``; every other
    explicit :class:`~notify_content.Skipped` ``skipped`` (one row each, so
-   the skip is not re-logged every tick). The 12/25 ``christmas`` occasion
-   before its stub exists gets **no** row; that "no stub yet" answer is kept
-   per service for :data:`CHRISTMAS_RECHECK_S`, so the recaps are not rebuilt
-   on every tick, and the occasion is asked again after that;
+   the skip is not re-logged every tick);
 8. runs the card checks that are due: every service with data on the first
    tick after start, and each service :data:`CARD_CHECK_DELAY_S` after
    :meth:`request_card_check` (a finished sync). They run whatever the
@@ -129,7 +126,6 @@ STOP_TIMEOUT_S = 5.0
 PRUNE_AFTER = timedelta(days=400)
 RETRY_AFTER_FAILURE_S = 60.0  # the wait after a tick that raised
 FAILURE_LOG_INTERVAL = timedelta(hours=1)  # one line per repeating failure
-CHRISTMAS_RECHECK_S = 600.0  # keep a "no Christmas stub yet" answer this long
 APP_STATE_PREF = "sakadesk-app-state"  # the frontend's persisted zustand store
 
 DELIVERY_ORDER = (
@@ -286,8 +282,6 @@ class MemoriesNotifyScheduler:
         self._first_card_check = True
         self._card_pending: dict[str, datetime] = {}
         self._bad_birthdays: set[tuple[str, str]] = set()
-        # service -> when its 12/25 recap last showed no Christmas stub
-        self._christmas_pending: dict[str, datetime] = {}
         # (stage, kind, error_type) -> (last logged at, suppressed since)
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
 
@@ -629,23 +623,11 @@ class MemoriesNotifyScheduler:
         occ: Occasion,
         counts: _Counts,
     ) -> None:
-        christmas = occ.subject == "christmas"
-        if christmas:
-            pending_at = self._christmas_pending.get(service)
-            if pending_at is not None and ctx.now - pending_at < timedelta(
-                seconds=CHRISTMAS_RECHECK_S
-            ):
-                _quiet_skip("recap", service, "christmas_pending_cached", 1)
-                return
         got = await nc.recap_plan(ctx, service, sd.sdir, occ)
         if isinstance(got, nc.Skipped):
             await self._record_skipped([got])
-        elif got is not None:
+        else:
             counts.units.append(_Unit(got, [_key(occ)]))
-        elif christmas:
-            self._christmas_pending[service] = ctx.now
-            return
-        self._christmas_pending.pop(service, None)
 
     async def _check_cards(
         self,

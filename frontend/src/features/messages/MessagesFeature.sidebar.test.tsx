@@ -21,14 +21,14 @@ vi.mock('../../utils/clientLog', async (importOriginal) => ({
 vi.mock('./components/MemberList', () => ({
     MemberList: ({ onSelectGroup }: { onSelectGroup: (d: string, g: boolean, n: string) => void }) => (
         <div>
-            <button onClick={() => onSelectGroup('日向坂46/messages/34 金村 美玖/58 金村 美玖', false, '金村 美玖')}>current room</button>
-            <button onClick={() => onSelectGroup('日向坂46/messages/35 小坂 菜緒/59 小坂 菜緒', false, '小坂 菜緒')}>other room</button>
+            <button onClick={() => onSelectGroup('日向坂46/messages/34 空野 ひかり/58 空野 ひかり', false, '空野 ひかり')}>current room</button>
+            <button onClick={() => onSelectGroup('日向坂46/messages/35 海辺 しずく/59 海辺 しずく', false, '海辺 しずく')}>other room</button>
         </div>
     ),
 }));
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 const narrow = (on: boolean) => vi.stubGlobal('matchMedia', () => ({
     matches: on, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
@@ -43,12 +43,12 @@ describe('MessagesFeature narrow member sidebar, keyboard (UI health A-D6)', () 
         narrow(true);
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
         server.use(
             http.get('/api/content/groups', () => HttpResponse.json({ groups: [], last_sync: {} })),
             http.get('/api/content/messages_by_path', () => HttpResponse.json({
-                member: { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null },
+                member: { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null },
                 messages: [], total_count: 0, max_message_id: 0,
             })),
             http.post('/api/ui-state', () => new HttpResponse(null, { status: 204 })),

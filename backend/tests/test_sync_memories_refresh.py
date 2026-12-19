@@ -164,3 +164,59 @@ async def test_a_failed_pregen_request_never_fails_the_refresh(tmp_path, monkeyp
         "error_type": "RuntimeError",
         "log_level": "warning",
     } in logs
+
+
+@pytest.mark.asyncio
+async def test_refresh_asks_the_face_worker_for_a_feed(tmp_path, monkeypatch):
+    from backend.services.memories.faces import feed
+
+    asked: list[str] = []
+
+    async def noop(*a):
+        return 0
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", noop)
+    monkeypatch.setattr(feed, "request_service_safely", asked.append)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    await svc._refresh_memories()
+    assert asked == ["hinatazaka46"]
+
+
+@pytest.mark.asyncio
+async def test_a_feed_that_cannot_be_imported_still_warms_the_album(
+    tmp_path, monkeypatch
+):
+    """numpy (or the face store) cannot be imported: the album is warmed all the same."""
+    import sys
+
+    from structlog.testing import capture_logs
+
+    import backend.services.memories.faces as faces_pkg
+
+    warmed: list[str] = []
+
+    async def noop(*a):
+        return 0
+
+    async def warm(service, sdir):
+        warmed.append(service)
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", warm)
+    monkeypatch.delattr(faces_pkg, "feed", raising=False)
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.feed", None)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    with capture_logs() as logs:
+        await svc._refresh_memories()
+    assert warmed == ["hinatazaka46"]
+    assert {
+        "event": "faces.feed_failed",
+        "service": "hinatazaka46",
+        "error_type": "ModuleNotFoundError",
+        "log_level": "warning",
+    } in logs

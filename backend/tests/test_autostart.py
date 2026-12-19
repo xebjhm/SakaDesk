@@ -8,7 +8,7 @@ from structlog.testing import capture_logs
 
 from backend.services import autostart
 
-EXE = Path("C:/Users/金村/AppData/Local/SakaDesk/SakaDesk.exe")
+EXE = Path("C:/Users/空野/AppData/Local/SakaDesk/SakaDesk.exe")
 OTHER_EXE = Path("D:/Apps/SakaDesk/SakaDesk.exe")
 
 
@@ -66,7 +66,7 @@ def test_apply_enabled_writes_the_command() -> None:
     assert reg.value == f'"{EXE}" --background'
     (e,) = _events(logs)
     assert e["action"] == "enabled"
-    assert "金村" not in repr(logs) and "AppData" not in repr(logs)
+    assert "空野" not in repr(logs) and "AppData" not in repr(logs)
 
 
 def test_apply_disabled_deletes_the_value() -> None:
@@ -85,7 +85,7 @@ def test_apply_failure_is_logged_without_raising_or_paths(enabled, fail_on) -> N
     (e,) = _events(logs)
     assert e["action"] == "failed"
     assert e["error_type"] == "PermissionError"
-    assert "secret" not in repr(logs) and "金村" not in repr(logs)
+    assert "secret" not in repr(logs) and "空野" not in repr(logs)
 
 
 def test_reconcile_enabled_and_matching_is_ok() -> None:

@@ -20,7 +20,7 @@ from backend.tests.memories_archive import msg, write_room, write_side_inputs
 client = TestClient(app)
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 MEMBER = f"{SVC_NAME}/{ROOM}"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)
 WORDS = "メリークリスマス🎄 ありがとう"
@@ -34,8 +34,8 @@ def out(tmp_path):
     svc = tmp_path / "out" / SVC_NAME
     write_room(
         svc,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-07-24T03:00:00Z", content="はじめまして"),
             msg(2, "2024-12-24T11:00:00Z", content=WORDS),
@@ -340,8 +340,8 @@ def album_out(out, monkeypatch):
     svc = out / SVC_NAME
     write_room(
         svc,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-07-24T03:00:00Z", content="はじめまして"),
             msg(2, "2024-12-24T11:00:00Z", content=WORDS),
@@ -391,8 +391,8 @@ def fav_out(out):
     svc = out / SVC_NAME
     write_room(
         svc,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2024-07-24T03:00:00Z", content="はじめまして"),
             msg(2, "2024-12-24T11:00:00Z", content=WORDS, fav=True),

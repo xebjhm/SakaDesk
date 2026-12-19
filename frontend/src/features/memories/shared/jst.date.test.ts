@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatJstIsoDate, jstDateFormat, jstDateFromIso } from './jst';
+import { formatJstIsoDate, formatMessageDate, jstDateFormat, jstDateFromIso } from './jst';
 
 describe('jstDateFromIso', () => {
     it('is 00:00 in Tokyo on that date (15:00 UTC the day before)', () => {
@@ -24,5 +24,14 @@ describe('formatJstIsoDate', () => {
 
     it('returns a malformed date as is instead of throwing', () => {
         expect(formatJstIsoDate(jstDateFormat('ja'), 'bad')).toBe('bad');
+    });
+});
+
+describe('formatMessageDate', () => {
+    it('formats a message date in JST, with or without the year', () => {
+        // 2025-12-31T15:00:03Z is January 1 in Tokyo.
+        expect(formatMessageDate('2025-12-31T15:00:03Z', 'ja')).toBe('1月1日');
+        expect(formatMessageDate('2025-12-31T15:00:03Z', 'ja', true)).toBe('2026年1月1日');
+        expect(formatMessageDate('nope', 'ja')).toBeNull();
     });
 });

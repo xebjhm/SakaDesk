@@ -3,7 +3,7 @@ import { parseReadStatePath, serviceOfPath } from './readStatePath';
 
 describe('parseReadStatePath', () => {
     it('parses a 1:1 path', () => {
-        expect(parseReadStatePath('日向坂46/messages/34 金村 美玖/58 金村 美玖')).toEqual({
+        expect(parseReadStatePath('日向坂46/messages/34 空野 ひかり/58 空野 ひかり')).toEqual({
             service: 'hinatazaka46', groupId: 34, memberId: 58,
         });
     });
@@ -22,8 +22,8 @@ describe('parseReadStatePath', () => {
 
 describe('serviceOfPath', () => {
     it('maps the service folder (first segment) to its service id', () => {
-        expect(serviceOfPath('日向坂46/messages/34 金村 美玖/58 金村 美玖')).toBe('hinatazaka46');
-        expect(serviceOfPath('櫻坂46/messages/79 中川 智尋/134 中川 智尋')).toBe('sakurazaka46');
+        expect(serviceOfPath('日向坂46/messages/34 空野 ひかり/58 空野 ひかり')).toBe('hinatazaka46');
+        expect(serviceOfPath('櫻坂46/messages/79 花園 美紀/134 花園 美紀')).toBe('sakurazaka46');
     });
 
     it('also takes the service id as the folder, like the backend (case-insensitive)', () => {

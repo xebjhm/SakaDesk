@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Message } from '../../../types';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { applyNickname, replaceNickname } from './nickname';
+import { applyNickname, isNicknamePlaceholder, replaceNickname, splitNickname } from './nickname';
 
 const msg = (id: number, content: string | null): Message => ({ id, timestamp: '2026-01-01T00:00:00Z', type: 'text', is_favorite: false, content });
 
@@ -28,6 +28,48 @@ describe('replaceNickname', () => {
         expect(replaceNickname('%%%、おやすみ ％％％', 'ゆき')).toBe('ゆき、おやすみ ゆき');
         expect(replaceNickname('%%%!', '$&')).toBe('$&!');
         expect(replaceNickname('no placeholder', 'ゆき')).toBe('no placeholder');
+    });
+});
+
+describe('splitNickname', () => {
+    it('splits on both placeholder forms, marking each placeholder and dropping empty parts', () => {
+        expect(splitNickname('%%%ちゃん🌸 ありがとう、％％％！')).toEqual([
+            { text: '%%%', placeholder: true },
+            { text: 'ちゃん🌸 ありがとう、', placeholder: false },
+            { text: '％％％', placeholder: true },
+            { text: '！', placeholder: false },
+        ]);
+    });
+
+    it('keeps adjacent placeholders apart and returns nothing for an empty text', () => {
+        expect(splitNickname('%%%％％％')).toEqual([
+            { text: '%%%', placeholder: true },
+            { text: '％％％', placeholder: true },
+        ]);
+        expect(splitNickname('')).toEqual([]);
+    });
+
+    it('leaves a text without a placeholder whole (two or four percent signs are not one)', () => {
+        expect(splitNickname('100%% 🌙')).toEqual([{ text: '100%% 🌙', placeholder: false }]);
+        expect(splitNickname('%%%%')).toEqual([
+            { text: '%%%', placeholder: true },
+            { text: '%', placeholder: false },
+        ]);
+    });
+});
+
+describe('isNicknamePlaceholder', () => {
+    it('is true for a whole placeholder of either form only', () => {
+        expect(isNicknamePlaceholder('%%%')).toBe(true);
+        expect(isNicknamePlaceholder('％％％')).toBe(true);
+        for (const t of ['%', '%%', '%%%%', '％', '%％％', ' %%%', '']) expect(isNicknamePlaceholder(t), t).toBe(false);
+    });
+
+    it('splits a literal percent sign beside a placeholder off it', () => {
+        expect(splitNickname('100%％％％へ')).toEqual([
+            { text: '100%', placeholder: false }, { text: '％％％', placeholder: true }, { text: 'へ', placeholder: false },
+        ]);
+        expect(splitNickname('％％％%')).toEqual([{ text: '％％％', placeholder: true }, { text: '%', placeholder: false }]);
     });
 });
 

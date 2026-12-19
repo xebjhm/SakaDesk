@@ -30,7 +30,7 @@ HOSTILE = [
     "'",
     "%",
     "🌸",
-    "金村",
+    "空野",
     "${x}",
     "`",
 ]
@@ -292,7 +292,7 @@ def test_error_fields_keep_only_a_plain_error_name():
     assert host_js.error_fields(host_js.HostScriptError("TypeError")) == {
         "js_error": "TypeError"
     }
-    for hostile in ["", "a" * 33, "Type Error", "T\u00e9", "x:金村", "a.b"]:
+    for hostile in ["", "a" * 33, "Type Error", "T\u00e9", "x:空野", "a.b"]:
         assert host_js.error_fields(host_js.HostScriptError(hostile)) == {
             "js_error": "other"
         }

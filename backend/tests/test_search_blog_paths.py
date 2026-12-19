@@ -188,7 +188,7 @@ def test_hostile_index_entries_are_skipped_and_never_read(
 
 @pytest.mark.parametrize("runner", sorted(_RUNNERS))
 @pytest.mark.parametrize(
-    "name", ["長濱 ねる", "ゆっかー・みくにん", "ポカ：ねる", " 金村 美玖 "]
+    "name", ["磯辺 ゆず", "なぎっこ・ひかりん", "ポカ：ゆず", " 空野 ひかり "]
 )
 def test_real_member_name_forms_are_still_indexed(runner, name, tmp_path, service):
     out = _make_archive(tmp_path, {"100": {"name": name, "blogs": [_entry("b1")]}})

@@ -15,7 +15,7 @@ from backend.services import archive_urls, media_meta, photo_thumb
 
 client = TestClient(app)
 META = "/api/media/meta"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 
 
 def _url(*parts: str) -> str:

@@ -23,7 +23,7 @@ export interface TranscriptSegment {
 export interface MemoryMessage {
     /** Per-room message id (ids repeat across rooms: pair it with `room` / `member_path`). */
     id: number;
-    /** Service-relative POSIX room dir, e.g. `messages/34 金村 美玖/58 金村 美玖`. */
+    /** Service-relative POSIX room dir, e.g. `messages/34 空野 ひかり/58 空野 ひかり`. */
     room: string;
     /** The chat's path for `openChat`: `<service display name>/<room>`. */
     member_path: string;

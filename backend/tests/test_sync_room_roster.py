@@ -25,7 +25,7 @@ GROUP = {
 }
 API_MEMBERS = [{"id": 79, "name": "日向坂46", "thumbnail": None, "portrait": None}]
 EXTRA = [
-    {"id": 22, "name": "潮 紗理菜"},
+    {"id": 22, "name": "月丘 みのり"},
     {"id": 0, "name": "日向坂46", "thumbnail": None},
 ]
 
@@ -211,7 +211,7 @@ async def test_scanned_room_extra_totals_follow_cursor(tmp_path):
     messages; one seen for the first time (no cursor: pysaka flags the call
     initial_sync) is recovered history."""
     notify = AsyncMock()
-    extras = [{"id": 22, "name": "潮 紗理菜"}, {"id": 0, "name": "日向坂46"}]
+    extras = [{"id": 22, "name": "月丘 みのり"}, {"id": 0, "name": "日向坂46"}]
     m = _manager(scanned=True, extra=extras)
     m.get_last_ts = MagicMock(
         side_effect=lambda gid, mid: None if mid == 0 else "2026-10-01T00:00:00Z"
@@ -1315,6 +1315,23 @@ async def test_subscription_archive_called_with_synced_group_ids(tmp_path):
         )
     archive.assert_awaited_once()
     assert archive.await_args.args[2] == [43]
+    # the server's stated state of this sync's groups: only these prove a sighting
+    assert archive.await_args.kwargs["active"] == {"43": True}
+
+
+async def test_subscription_archive_gets_a_lapsed_group_as_not_active(tmp_path):
+    m = _manager(scanned=True, extra=[])
+    lapsed = {**GROUP, "subscription": {"state": "expired"}}
+    m.client.get_groups = AsyncMock(return_value=[lapsed])
+    with patch(_ARCHIVE, new=AsyncMock(return_value=1)) as archive:
+        await _run_start_sync(
+            SyncService(),
+            tmp_path,
+            groups=[lapsed],
+            members=API_MEMBERS,
+            mock_manager=m,
+        )
+    assert archive.await_args.kwargs["active"] == {"43": False}
 
 
 async def test_subscription_archive_failure_does_not_fail_sync(tmp_path):

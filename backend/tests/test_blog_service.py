@@ -38,9 +38,9 @@ def test_invalid_service_raises(blog_service):
 def test_get_blog_cache_path(blog_service):
     """get_blog_cache_path returns correct path structure."""
     path = blog_service.get_blog_cache_path(
-        "hinatazaka46", "金村 美玖", "12345", "20240101"
+        "hinatazaka46", "空野 ひかり", "12345", "20240101"
     )
-    assert "金村 美玖" in str(path)
+    assert "空野 ひかり" in str(path)
     assert "20240101_12345" in str(path)
 
 
@@ -265,7 +265,7 @@ def test_get_blog_list_marks_cached_blogs(blog_service, tmp_path):
 
 # --- gallery_images (media pipeline M7) ------------------------------------------------
 
-MEMBER = "金村 美玖"
+MEMBER = "空野 ひかり"
 TITLE_NEW = "🌸 春のおさんぽ"
 TITLE_OLD = "冬の日記 ❄️"
 
@@ -330,7 +330,7 @@ def gallery_archive(tmp_path):
                 "blogs": [{"id": "../up", "published_at": "2026-01-01T00:00:00Z"}],
             },
             "60": {
-                "name": "上村 ひなの",
+                "name": "春野 こころ",
                 "blogs": [
                     {
                         "id": "c1",
@@ -347,7 +347,7 @@ def gallery_archive(tmp_path):
     )
     b1 = base / MEMBER / "20260103_b1"
     b2 = base / MEMBER / "20260205_b2"
-    c1 = base / "上村 ひなの" / "20251201_c1"
+    c1 = base / "春野 こころ" / "20251201_c1"
     _blog_json(
         b1,
         [
@@ -642,7 +642,7 @@ def test_gallery_persisted_listing_holds_no_path_or_title(gallery_archive):
     rows = media_meta.kv_get_prefix(bs.GALLERY_STORE_PREFIX)
     assert len(rows) == 2  # one per member folder
     blob = json.dumps(rows, ensure_ascii=False)
-    for needle in (MEMBER, "上村", TITLE_NEW, TITLE_OLD, str(gallery_archive)):
+    for needle in (MEMBER, "春野", TITLE_NEW, TITLE_OLD, str(gallery_archive)):
         assert needle not in blob
     assert all(len(k) == len(bs.GALLERY_STORE_PREFIX) + 16 for k in rows)
 
@@ -733,7 +733,7 @@ def test_gallery_memo_is_bounded(gallery_archive):
 def test_gallery_skips_an_unreadable_blog_json_and_logs_codes_only(gallery_archive):
     bad = gallery_archive / "日向坂46" / "blogs" / MEMBER / "20260103_b1"
     _blog_json(bad, [], raw="{not json")
-    not_a_dict = gallery_archive / "日向坂46" / "blogs" / "上村 ひなの" / "20251201_c1"
+    not_a_dict = gallery_archive / "日向坂46" / "blogs" / "春野 こころ" / "20251201_c1"
     _blog_json(not_a_dict, [], raw="[1, 2]")
     with capture_logs() as logs:
         images = _gallery(member_id=None)
@@ -752,9 +752,9 @@ def test_gallery_cjk_and_emoji_survive_in_the_response_but_never_in_logs(
     with capture_logs() as logs:
         images = _gallery()
     assert images[0]["title"] == TITLE_NEW
-    assert "%E9%87%91%E6%9D%91" in images[0]["media_url"]  # 金村, percent-encoded
+    assert "%E7%A9%BA%E9%87%8E" in images[0]["media_url"]  # 空野, percent-encoded
     text = repr(logs)
-    for secret in (MEMBER, "金村", TITLE_NEW, TITLE_OLD, "🌸", "img_0", "blogs/"):
+    for secret in (MEMBER, "空野", TITLE_NEW, TITLE_OLD, "🌸", "img_0", "blogs/"):
         assert secret not in text
 
 
@@ -1072,7 +1072,7 @@ def test_a_folder_name_with_a_colon_is_not_a_plain_segment():
     assert plain_segment("C:x") is False
     assert plain_segment("a:b") is False
     assert plain_segment("20260205_b1") is True
-    assert plain_segment("金村 美玖 🌸") is True
+    assert plain_segment("空野 ひかり 🌸") is True
 
 
 def test_a_blog_write_moves_its_folder_mtime_even_where_the_fs_does_not(tmp_path):

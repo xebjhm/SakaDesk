@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { deriveChatLoad, type ChatLoadInput } from './chatLoadState';
 
-const A = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const B = '日向坂46/messages/12 小坂 菜緒/20 小坂 菜緒 🌸';
+const A = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const B = '日向坂46/messages/12 海辺 しずく/20 海辺 しずく 🌸';
 const base: ChatLoadInput = { selectedGroupDir: B, messagesForDir: B, messageCount: 3, lettersReady: true, failure: null };
 
 describe('deriveChatLoad', () => {

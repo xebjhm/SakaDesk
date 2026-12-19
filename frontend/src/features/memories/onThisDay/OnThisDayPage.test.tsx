@@ -36,13 +36,13 @@ const PAYLOAD: OnThisDayPayload = {
         { year: 2021, has_messages: false },
         {
             year: 2022, has_messages: true, message_count: 7, member_count: 2,
-            preview: [{ ...memoryMessage({ id: 21, ts: '2022-09-14T12:00:00Z', text: '初めての握手会', room: 'messages/12 金村美玖（ひらがな）/3 金村美玖' }), name: '金村 美玖' }], more: 6,
+            preview: [{ ...memoryMessage({ id: 21, ts: '2022-09-14T12:00:00Z', text: '初めての握手会', room: 'messages/12 空野ひかり（ひらがな）/3 空野ひかり' }), name: '空野 ひかり' }], more: 6,
             thumb: memoryMessage({ id: 22, type: 'video', text: null, media_url: '/api/content/media/hinatazaka46/v.mp4' }),
         },
         { year: 2023, has_messages: false },
         {
             year: 2024, has_messages: true, message_count: 1, member_count: 1,
-            preview: [{ ...memoryMessage({ id: 41, ts: '2024-09-14T03:41:00Z', text: 'お昼はラーメン🍜' }), name: '金村 美玖' }], more: null,
+            preview: [{ ...memoryMessage({ id: 41, ts: '2024-09-14T03:41:00Z', text: 'お昼はラーメン🍜' }), name: '空野 ひかり' }], more: null,
             thumb: memoryMessage({ id: 42, type: 'picture', text: null, media_url: '/api/content/media/hinatazaka46/p.jpg' }),
         },
     ],
@@ -69,7 +69,7 @@ describe('OnThisDayPage overview', () => {
         expect(within(columns[0]).getByText('初めての握手会')).toHaveAttribute('lang', 'ja');
         expect(within(columns[0]).getByText('+6 more')).toBeInTheDocument();
         // Her display name from the payload, never the older room's suffixed folder name.
-        expect(within(columns[0]).getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(within(columns[0]).getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         expect(columns[0].textContent).not.toContain('ひらがな');
         expect(within(columns[1]).queryByText(/more/)).toBeNull();
         expect(vi.mocked(fetchOnThisDay)).toHaveBeenCalledWith('hinatazaka46', '09-14', expect.anything());
@@ -118,6 +118,13 @@ describe('OnThisDayPage overview', () => {
         expect(screen.getAllByRole('button', { name: /Choose a date/ }).length).toBeGreaterThan(0);
         expect(screen.queryByTestId('otd-column')).toBeNull();
         expect(document.body.textContent).not.toMatch(/\b0\b/);
+    });
+
+    it('lies on the paper under the Memories page header', async () => {
+        renderPage({ page: 'onThisDay', monthDay: '09-14' });
+        expect(await screen.findByTestId('memories-page-header')).toBeInTheDocument();
+        expect(screen.getByTestId('memories-page-onThisDay')).toHaveAttribute('data-memories-paper');
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     });
 });
 
@@ -263,7 +270,7 @@ describe('OnThisDayPage keeps the previous step (F24)', () => {
         // The kept day is inert: its year columns cannot open a year of the new date.
         expect(kept.closest('[inert]')).not.toBeNull();
         expect(screen.queryByRole('status')).toBeNull();
-        finish({ month_day: '09-15', years: [{ year: 2023, has_messages: true, message_count: 1, member_count: 1, preview: [{ ...memoryMessage({ id: 51, text: '新しい日 🌸' }), name: '金村 美玖' }], more: null, thumb: null }] });
+        finish({ month_day: '09-15', years: [{ year: 2023, has_messages: true, message_count: 1, member_count: 1, preview: [{ ...memoryMessage({ id: 51, text: '新しい日 🌸' }), name: '空野 ひかり' }], more: null, thumb: null }] });
         expect(await screen.findByText('新しい日 🌸')).toBeInTheDocument();
         expect(screen.queryByText('初めての握手会')).toBeNull();
         expect(screen.getByText('新しい日 🌸').closest('[aria-busy="true"]')).toBeNull();

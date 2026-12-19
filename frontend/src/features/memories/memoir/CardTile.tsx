@@ -7,9 +7,10 @@ import { resizedAvatarUrl } from '../../messages/mediaUrl';
 import { useAvatarWidth } from '../../messages/hooks/useAvatarWidth';
 import { MemoryText } from '../shared/MemoryText';
 import { MemoryThumb } from '../shared/MemoryThumb';
+import { PaperTile } from '../shared/PaperTile';
 import type { BinderCard, MemoryMessage } from '../types';
 import { cardCopy } from './cardCopy';
-import { formatCardDate, useCopy } from './binderModel';
+import { daysToGo, formatCardDate, useCopy } from './binderModel';
 import { isPostcardCard } from './postcardModel';
 import { PostcardStack, type PostcardSender } from './Postcard';
 
@@ -84,8 +85,9 @@ interface CardTileProps {
  *
  * - Earned: face up on paper: her photo or her words (`MemoryText`, four lines), the date and
  *   the serif title; a change card adds her new icon. Clicking opens the card.
- * - Unearned: a dashed `border-memories-silhouette` outline with the condition and, when the
- *   payload has `progress` (never at 0), a thin neutral bar without digits.
+ * - Unearned: a locked `PaperTile` (dashed `border-memories-silhouette`, transparent) with the
+ *   condition, for an anniversary the quiet days-to-go line ({@link daysToGo}; never 0) and,
+ *   when the payload has `progress` (never at 0), a thin neutral bar without digits.
  * - Foil (earned only): a still `bg-memories-foil` sheen under the face and one
  *   `animate-shimmer` sweep over it, removed under reduced motion (only the still sheen stays);
  *   the graduation card's memorial foil never sweeps.
@@ -106,15 +108,23 @@ export const CardTile: React.FC<CardTileProps> = ({ card, onOpen, large = false,
     if (!card.earned) {
         const p = card.progress;
         const pct = p && p.target > 0 ? Math.min(100, Math.max(0, (p.current / p.target) * 100)) : 0;
+        const left = daysToGo(card);
         return (
-            <div
+            <PaperTile
+                locked
                 data-testid="card-tile"
                 data-earned="false"
                 data-card-key={card.key}
-                className={cn(size, 'relative flex shrink-0 flex-col justify-end gap-2 rounded-md border-2 border-dashed border-memories-silhouette p-3')}
+                className={cn(size, 'relative flex shrink-0 flex-col justify-end gap-2 p-3')}
             >
                 <span className="sr-only">{t('memories.cards.notYet')}</span>
                 <p className="font-display text-small text-secondary">{copyText(copy.condition)}</p>
+                {/* a quiet line, not a Figure: a shelf would otherwise hold several accent figures */}
+                {left !== null && (
+                    <p data-testid="card-days-to-go" className="text-caption tabular-nums text-secondary">
+                        {t('memories.paper.daysToGo', { count: left })}
+                    </p>
+                )}
                 {p && (
                     <div
                         role="progressbar"
@@ -128,7 +138,7 @@ export const CardTile: React.FC<CardTileProps> = ({ card, onOpen, large = false,
                         <div data-testid="card-progress-fill" className="h-full rounded-pill bg-skeleton" style={{ width: `${pct}%` }} />
                     </div>
                 )}
-            </div>
+            </PaperTile>
         );
     }
 

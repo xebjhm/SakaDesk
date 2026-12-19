@@ -90,7 +90,7 @@ def test_non_error_event_logs_at_info():
         {"event": "not_an_event"},
         {"event": "call_ring", "fields": {"member_name": "x"}},
         {"event": "call_ring", "fields": {"reason": "has space"}},
-        {"event": "call_ring", "fields": {"reason": "金村"}},
+        {"event": "call_ring", "fields": {"reason": "空野"}},
         {"event": "call_ring", "fields": {"reason": "Upper"}},
         {"event": "call_ring", "fields": {"reason": "a" * 41}},
         {"event": "call_ring", "fields": {"reason": ""}},
@@ -408,7 +408,7 @@ def test_timeline_jump_accepts_the_path_field():
 def test_timeline_jump_rejects_text_in_its_fields():
     res = client.post(
         "/api/client-log",
-        json={"event": "timeline_jump", "fields": {"target": "高井 俐香"}},
+        json={"event": "timeline_jump", "fields": {"target": "風間 花音"}},
     )
     assert res.status_code == 422
 
@@ -946,7 +946,7 @@ def test_chat_load_rejects_a_path_as_a_field_value():
             "event": "chat_load",
             "fields": {
                 "outcome": "kept_room",
-                "reason": "日向坂46/messages/58 金村 美玖",
+                "reason": "日向坂46/messages/58 空野 ひかり",
             },
         },
     )
@@ -994,7 +994,10 @@ def test_memories_jump_rejects_a_member_path():
         "/api/client-log",
         json={
             "event": "memories_jump",
-            "fields": {"target": "日向坂46/messages/34 金村 美玖", "has_target": True},
+            "fields": {
+                "target": "日向坂46/messages/34 空野 ひかり",
+                "has_target": True,
+            },
         },
     )
     assert r.status_code == 422
@@ -1048,15 +1051,19 @@ def test_recap_years_load_is_allowlisted():
 
 
 def test_recap_poster_events_are_allowlisted():
+    """The R4 poster page's vocabulary: ids, codes and counts only."""
     for fields in (
-        {"phase": "open", "count": 3, "member_id": "58", "surface": "list"},
-        {"phase": "skip", "reason": "no_poster", "member_id": "58"},
-        {"phase": "font_fallback", "fallback": "font_embed_timeout"},
+        {"phase": "open", "surface": "end", "member_id": "58"},
+        {"phase": "open", "surface": "cover", "member_id": "58"},
+        {"phase": "close", "member_id": "58"},
+        {"phase": "layout", "reason": "vertical_left", "size": 24, "member_id": "58"},
+        {"phase": "layout", "reason": "paper", "size": 18},
+        {"phase": "swap", "reason": "photo", "member_id": "58"},
+        {"phase": "pick", "reason": "sentence", "member_id": "58"},
+        {"phase": "reset", "member_id": "58"},
         {
-            "phase": "font_fallback",
-            "fallback": "font_truncated",
-            "count": 70,
-            "dropped": 6,
+            "phase": "choice_failed",
+            "error_code": "store_unavailable",
             "member_id": "58",
         },
         {"phase": "save", "outcome": "handed_off", "member_id": "58"},
@@ -1067,11 +1074,128 @@ def test_recap_poster_events_are_allowlisted():
             "error_code": "export_too_large",
             "member_id": "58",
         },
+        {"phase": "font_fallback", "fallback": "font_embed_timeout"},
+        {
+            "phase": "font_fallback",
+            "fallback": "font_truncated",
+            "count": 70,
+            "dropped": 6,
+            "member_id": "58",
+        },
+        {"phase": "soft_failed", "member_id": "58"},
+        {"phase": "choice_failed", "error_code": "timeout", "member_id": "58"},
+        {
+            "phase": "save_failed",
+            "reason": "render_failed",
+            "error_code": "no_node",
+            "member_id": "58",
+        },
+        {"phase": "photo_wait", "outcome": "settled", "count": 1, "member_id": "58"},
+        {"phase": "photo_wait", "outcome": "gave_up", "count": 4, "member_id": "58"},
+        {
+            "phase": "photo_wait",
+            "outcome": "cancelled",
+            "count": 0,
+            "member_id": "58",
+        },
+        {"phase": "picker_failed", "reason": "photo", "error_code": "404"},
+        {
+            "phase": "picker_failed",
+            "reason": "sentence",
+            "error_code": "timeout",
+            "count": 3,
+            "member_id": "58",
+        },
     ):
         r = client.post(
             "/api/client-log", json={"event": "recap_poster", "fields": fields}
         )
-        assert r.status_code == 204
+        assert r.status_code == 204, fields
+
+
+def test_recap_poster_fixture_has_the_r4_vocabulary():
+    """The fixture the frontend keeps equal to ``memoriesLog.ts`` (no 1.0 phases)."""
+    fixture = Path(__file__).parent / "fixtures" / "memories_log_codes.json"
+    codes = json.loads(fixture.read_text(encoding="utf-8"))
+    assert codes["recap_poster.phase"] == [
+        "open",
+        "close",
+        "layout",
+        "swap",
+        "pick",
+        "reset",
+        "choice_failed",
+        "save",
+        "save_failed",
+        "font_fallback",
+        "soft_failed",
+        "photo_wait",
+        "picker_failed",
+        "photo_error",
+        "choice_decided",
+        "choice_unapplied",
+        "style",
+        "no_poster",
+        "save_released",
+        "flush",
+    ]
+    assert codes["recap_poster.surface"] == ["end", "cover"]
+    assert codes["recap_poster.style"] == [
+        "sentence",
+        "title_page",
+        "year_map",
+        "twelve_months",
+    ]
+    assert "paper" in codes["recap_poster.reason"]
+    assert "photo_unreadable" in codes["recap_poster.reason"]
+    assert codes["recap_poster.outcome"] == [
+        "handed_off",
+        "settled",
+        "gave_up",
+        "cancelled",
+        "stored",
+        "not_stored",
+        "unknown",
+        "clean",
+        "failed",
+    ]
+
+
+def test_recap_poster_save_carries_the_variant_as_booleans():
+    """``save`` names what was saved (soft focus, nickname shown) as booleans only."""
+    r = client.post(
+        "/api/client-log",
+        json={
+            "event": "recap_poster",
+            "fields": {
+                "phase": "save",
+                "outcome": "handed_off",
+                "soft": True,
+                "nickname_shown": False,
+                "member_id": "58",
+            },
+        },
+    )
+    assert r.status_code == 204
+
+
+def test_recap_poster_carries_the_style():
+    r = client.post(
+        "/api/client-log",
+        json={
+            "event": "recap_poster",
+            "fields": {"phase": "style", "style": "year_map", "member_id": "58"},
+        },
+    )
+    assert r.status_code == 204
+
+
+def test_recap_poster_no_longer_takes_blur():
+    r = client.post(
+        "/api/client-log",
+        json={"event": "recap_poster", "fields": {"phase": "save", "blur": True}},
+    )
+    assert r.status_code == 422
 
 
 def test_recap_poster_rejects_file_names():
@@ -1085,35 +1209,9 @@ def test_recap_poster_rejects_file_names():
     assert r.status_code == 422
 
 
-def test_recap_share_events_are_allowlisted():
-    for fields in (
-        {"phase": "open", "member_id": "58", "count": 4},
-        {"phase": "close", "member_id": "58"},
-        {"phase": "option", "key": "nickname", "outcome": "on"},
-        {"phase": "style", "style": "colour"},
-        {"phase": "sentence", "outcome": "removed", "count": 1},
-        {"phase": "font_fallback", "fallback": "font_timeout"},
-        {"phase": "photo_skip", "reason": "load_failed", "count": 2},
-        {"phase": "video_unsupported", "reason": "no_media_recorder"},
-        {"phase": "export_start", "kind": "gif", "style": "collage", "count": 30},
-        {"phase": "export", "kind": "webm", "outcome": "handed_off"},
-        {
-            "phase": "export_failed",
-            "kind": "gif",
-            "reason": "assemble_failed",
-            "error_code": "too_many_frames",
-        },
-    ):
-        r = client.post(
-            "/api/client-log", json={"event": "recap_share", "fields": fields}
-        )
-        assert r.status_code == 204, fields
-
-
-def test_recap_share_rejects_free_text():
+def test_recap_share_is_no_longer_an_event():
     r = client.post(
-        "/api/client-log",
-        json={"event": "recap_share", "fields": {"phase": "sentence", "key": "大好き"}},
+        "/api/client-log", json={"event": "recap_share", "fields": {"phase": "open"}}
     )
     assert r.status_code == 422
 

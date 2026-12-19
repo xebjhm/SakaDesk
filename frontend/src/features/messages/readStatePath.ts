@@ -7,7 +7,7 @@ export interface ReadStatePath {
 }
 
 // Parse path into API params. Handles both:
-//   Individual: "日向坂46/messages/34 金村 美玖/58 金村 美玖" → memberId=58
+//   Individual: "日向坂46/messages/34 空野 ひかり/58 空野 ひかり" → memberId=58
 //   Group chat: "日向坂46/messages/43 日向坂46"               → memberId=0
 export function parseReadStatePath(path: string): ReadStatePath | null {
     // Try individual path first (has member subdirectory)

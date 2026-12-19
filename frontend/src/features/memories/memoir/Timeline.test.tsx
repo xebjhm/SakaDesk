@@ -67,7 +67,7 @@ beforeEach(() => {
 function renderTimeline() {
     return render(
         <NicknameProvider nickname="みーぱん">
-            <Timeline service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" />
+            <Timeline service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" />
         </NicknameProvider>,
     );
 }
@@ -79,7 +79,7 @@ describe('Timeline', () => {
         const heading = await screen.findByRole('heading', { name: '2024年12月' });
         expect(heading).toHaveClass('font-display');
         expect(await screen.findByText('37 件')).toBeInTheDocument();
-        expect(screen.getByRole('img', { name: '金村 美玖' })).toHaveAttribute('src', '/api/content/avatar/avatar-dec.jpg?w=64');
+        expect(screen.getByRole('img', { name: '空野 ひかり' })).toHaveAttribute('src', '/api/content/avatar/avatar-dec.jpg?w=64');
         expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '2024年12月');
     });
 
@@ -209,7 +209,7 @@ describe('Timeline 初見と今', () => {
         await screen.findByText('37 件');
         // the old side-by-side toggle and its arbitrary-day comparison are gone
         expect(screen.queryByRole('button', { name: 'ほかの年とならべる' })).toBeNull();
-        const pill = within(header).getByRole('button', { name: '初見と今' });
+        const pill = within(header).getByRole('button', { name: 'あの頃と今' });
         expect(pill).toHaveAttribute('aria-pressed', 'false');
         await userEvent.click(pill);
         expect(pill).toHaveAttribute('aria-pressed', 'true');
@@ -225,7 +225,7 @@ describe('Timeline 初見と今', () => {
     it('coming back to the month the comparison was opened on starts untoggled', async () => {
         renderTimeline();
         await screen.findByText('37 件');
-        await userEvent.click(screen.getByRole('button', { name: '初見と今' }));
+        await userEvent.click(screen.getByRole('button', { name: 'あの頃と今' }));
         await screen.findAllByTestId('first-meet-row');
         const rail = screen.getByRole('slider');
         fireEvent.keyDown(rail, { key: 'ArrowLeft' });
@@ -234,6 +234,6 @@ describe('Timeline 初見と今', () => {
         expect(await screen.findByRole('heading', { name: '2024年12月' })).toBeInTheDocument();
         expect(await screen.findByTestId('timeline-month-body')).toBeInTheDocument();
         expect(screen.queryByTestId('first-meet-panel')).toBeNull();
-        expect(screen.getByRole('button', { name: '初見と今' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'あの頃と今' })).toHaveAttribute('aria-pressed', 'false');
     });
 });

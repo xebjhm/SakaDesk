@@ -147,8 +147,9 @@ describe('accent and expressive utilities', () => {
 
 describe('year recap slide motion', () => {
     it('eases every recap animation with the design system easing token', () => {
-        for (const name of ['star-fall', 'fan-in', 'petal-fall']) {
-            const line = config.match(new RegExp(`'${name}': '([^']+)'`))?.[1];
+        for (const name of ['fan-in', 'recap-ring', 'recap-pulse', 'recap-grow', 'recap-mark']) {
+            // The animation entry (its value starts with the keyframes name), not a same-named shadow.
+            const line = config.match(new RegExp(`'${name}': '(${name} [^']+)'`))?.[1];
             expect(line, name).toBeDefined();
             expect(line, name).toContain('var(--ds-ease-standard)');
             expect(line, name).not.toMatch(/\bease-in-out\b|\bease-out\b|\blinear\b/);

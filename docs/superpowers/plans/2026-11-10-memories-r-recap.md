@@ -27,8 +27,8 @@
 
 ```json
 {"year": 2026, "phase": "partial|final", "christmas_open": false,
- "members": [{"member_path": "日向坂46/messages/34 金村 美玖/58 金村 美玖", "member_id": "58",
-   "name": "金村 美玖", "tier": "full|standard|short|none", "oshi": true,
+ "members": [{"member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", "member_id": "58",
+   "name": "空野 ひかり", "tier": "full|standard|short|none", "oshi": true,
    "title_key": "recap.titles.morning|nickname|longest|voice|night|photos|steady|first"}],
  "opening": {"star_order": ["58", "..."], "first_message": {"member_id": "58", "ts": "..."} | null,
    "oyasumi_total": 812}}

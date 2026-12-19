@@ -15,8 +15,8 @@ vi.mock('./components/MemberList', () => ({
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: null, thumbnail: null, portrait: null, phone_image: null };
 
 describe('MessagesFeature during a sync (UI health #2)', () => {
     beforeAll(async () => { await i18n.changeLanguage('en'); });

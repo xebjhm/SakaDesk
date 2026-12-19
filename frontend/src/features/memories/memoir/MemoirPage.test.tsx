@@ -26,7 +26,7 @@ import type { MemoriesRoute } from '../MemoriesFeature';
 import { NicknameProvider } from '../shared/useNickname';
 import { clientLog } from '../../../utils/clientLog';
 import { MemoirPage } from './MemoirPage';
-import { binderPayload, card, face, headerPayload, membersPayload, NAO_PATH } from './__fixtures__';
+import { binderPayload, card, face, headerPayload, membersPayload, UMIBE_PATH } from './__fixtures__';
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 // MessageBubble asks for cached translations and transcripts of what it shows.
@@ -70,33 +70,49 @@ describe('MemoirPage', () => {
     it('lists the members oshi first with binder progress and selects the first one', async () => {
         renderPage();
         expect(screen.getByRole('heading', { name: 'メンバーの思い出' })).toBeInTheDocument();
-        const miku = await screen.findByRole('button', { name: /金村 美玖/ });
-        expect(miku).toHaveTextContent('18 / 30 枚');
-        expect(within(miku).getByTestId('member-pane-oshi')).toBeInTheDocument();
-        expect(miku).toHaveAttribute('aria-current', 'true');
+        const sorano = await screen.findByRole('button', { name: /空野 ひかり/ });
+        expect(sorano).toHaveTextContent('18 / 30');
+        // the rail's count has no unit (`memories.paper.railProgress`)
+        expect(sorano).not.toHaveTextContent('枚');
+        expect(within(sorano).getByTestId('member-pane-oshi')).toBeInTheDocument();
+        expect(sorano).toHaveAttribute('aria-current', 'true');
         // N2: the same pane width as album, favorites and radio (no fixed w-64).
-        const pane = miku.closest('nav');
+        const pane = sorano.closest('nav');
         expect(pane).toHaveClass(MEMBER_PANE_WIDTH);
         expect(pane).not.toHaveClass('w-64');
         // never "0 / 24 枚"
-        expect(screen.getByRole('button', { name: /小坂 菜緒/ })).not.toHaveTextContent('枚');
+        expect(screen.getByRole('button', { name: /海辺 しずく/ })).not.toHaveTextContent('枚');
         // a graduated member wears a quiet memorial marker
-        expect(within(screen.getByRole('button', { name: /潮 紗理菜/ })).getByTestId('memoir-graduated')).toHaveClass('text-muted');
+        expect(within(screen.getByRole('button', { name: /月丘 みのり/ })).getByTestId('memoir-graduated')).toHaveClass('text-muted');
 
         await waitFor(() => expect(vi.mocked(fetchMemoirHeader).mock.calls[0]?.[1]).toBe(MEMBER_PATH));
         expect(vi.mocked(fetchMemoirCards).mock.calls[0]?.[1]).toBe(MEMBER_PATH);
-        expect(await screen.findByRole('heading', { name: '金村 美玖' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: '空野 ひかり' })).toBeInTheDocument();
         expect(await screen.findAllByTestId('binder-shelf')).not.toHaveLength(0);
         expect(screen.getByRole('button', { name: '生写真帳' })).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('heads the page with the member count as the subtitle and uses the paper rail', async () => {
+        renderPage();
+        await screen.findByRole('heading', { level: 1 });
+        await screen.findByRole('button', { name: /空野 ひかり/ });
+        expect(screen.getByTestId('memories-page-header')).toHaveTextContent(/\d+ 人 ・ ひとりずつの生写真帳とタイムライン/);
+        expect(screen.getByTestId('memories-page-memoir')).toHaveAttribute('data-memories-paper');
+        expect(screen.getByRole('group', { name: '生写真帳とタイムライン' })).toBeInTheDocument();
+        // one h1 on the page; her name is the h2 under it
+        expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+        expect(await screen.findByRole('heading', { level: 2, name: '空野 ひかり' })).toBeInTheDocument();
+        // the rail variant: the selected row carries the accent bar
+        expect(screen.getByRole('button', { name: /空野 ひかり/ }).querySelector('[data-rail-bar]')).not.toBeNull();
+    });
+
     it('routes to a picked member and loads her header and binder', async () => {
         const { go, rerender } = renderPage();
-        await userEvent.click(await screen.findByRole('button', { name: /小坂 菜緒/ }));
-        expect(go).toHaveBeenCalledWith({ page: 'memoir', memberPath: NAO_PATH });
-        rerender({ page: 'memoir', memberPath: NAO_PATH });
-        await waitFor(() => expect(vi.mocked(fetchMemoirHeader).mock.lastCall?.[1]).toBe(NAO_PATH));
-        await waitFor(() => expect(vi.mocked(fetchMemoirCards).mock.lastCall?.[1]).toBe(NAO_PATH));
+        await userEvent.click(await screen.findByRole('button', { name: /海辺 しずく/ }));
+        expect(go).toHaveBeenCalledWith({ page: 'memoir', memberPath: UMIBE_PATH });
+        rerender({ page: 'memoir', memberPath: UMIBE_PATH });
+        await waitFor(() => expect(vi.mocked(fetchMemoirHeader).mock.lastCall?.[1]).toBe(UMIBE_PATH));
+        await waitFor(() => expect(vi.mocked(fetchMemoirCards).mock.lastCall?.[1]).toBe(UMIBE_PATH));
     });
 
     it('switches tabs through the route and the names chip opens the names tab', async () => {
@@ -113,7 +129,7 @@ describe('MemoirPage', () => {
         expect(screen.getByTestId('memoir-header-loading')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '生写真帳' })).toBeInTheDocument();
         // let the member list and the binder settle inside the test
-        expect(await screen.findByRole('button', { name: /小坂 菜緒/ })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /海辺 しずく/ })).toBeInTheDocument();
         expect(await screen.findAllByTestId('binder-shelf')).not.toHaveLength(0);
     });
 
@@ -143,15 +159,15 @@ describe('MemoirPage', () => {
         await waitFor(() => expect(vi.mocked(fetchTimelineMonth).mock.calls[0]?.[2]).toBe('2024-09'));
     });
 
-    it('the 彼女の24時間 chip routes to the day24 tab', async () => {
+    it('the とある一日 chip routes to the day24 tab', async () => {
         const { go } = renderPage({ page: 'memoir', memberPath: MEMBER_PATH });
-        await userEvent.click(await screen.findByRole('button', { name: '彼女の24時間' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'とある一日' }));
         expect(go).toHaveBeenCalledWith({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'day24' });
     });
 
     it('draws her 24 hours on the day24 tab with neither tab pill selected', async () => {
         renderPage({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'day24' });
-        expect(await screen.findByText('もう少しメッセージが届いたら、ここに一日ができます。')).toBeInTheDocument();
+        expect(await screen.findByText('メッセージが集まると、ここに一日ができます。')).toBeInTheDocument();
         expect(vi.mocked(fetchDay24).mock.calls[0]?.slice(0, 2)).toEqual(['hinatazaka46', MEMBER_PATH]);
         expect(screen.getByRole('button', { name: '生写真帳' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'タイムライン' })).toHaveAttribute('aria-pressed', 'false');
@@ -241,8 +257,8 @@ describe('MemoirPage', () => {
             const { go } = renderPage({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'binder', cardKey: 'anniv.y9' });
             await userEvent.click(screen.getByRole('button', { name: 'タイムライン' }));
             expect(go).toHaveBeenLastCalledWith({ page: 'memoir', memberPath: MEMBER_PATH, tab: 'timeline' });
-            await userEvent.click(await screen.findByRole('button', { name: /小坂 菜緒/ }));
-            expect(go).toHaveBeenLastCalledWith({ page: 'memoir', memberPath: NAO_PATH });
+            await userEvent.click(await screen.findByRole('button', { name: /海辺 しずく/ }));
+            expect(go).toHaveBeenLastCalledWith({ page: 'memoir', memberPath: UMIBE_PATH });
         });
     });
 });

@@ -10,7 +10,7 @@ vi.mock('../api', async (importOriginal) => {
 });
 import { clientLog } from '../../../utils/clientLog';
 import { fetchDay, fetchDay24 } from '../api';
-import { dayMessage, dayPayload, MIKU } from '../day/__fixtures__';
+import { dayMessage, dayPayload, SORANO } from '../day/__fixtures__';
 import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
 import type { Day24Full } from '../types';
 import { Day24View, RECENT_MAX } from './Day24View';
@@ -38,13 +38,13 @@ beforeEach(() => {
     vi.mocked(fetchDay24).mockReset().mockResolvedValue(day());
 });
 
-const renderView = () => render(<Day24View service="hinatazaka46" memberPath={MEMBER_PATH} name="金村 美玖" />);
+const renderView = () => render(<Day24View service="hinatazaka46" memberPath={MEMBER_PATH} name="空野 ひかり" />);
 
 describe('Day24View', () => {
     it('titles her day and draws the slots in order with their JST time and year', async () => {
         renderView();
         const slots = await screen.findAllByTestId('day24-slot');
-        expect(screen.getByRole('heading', { name: '金村 美玖の一日' })).toHaveClass('font-display');
+        expect(screen.getByRole('heading', { name: '空野 ひかりの一日' })).toHaveClass('font-display');
         expect(screen.getByText('3年分のメッセージから')).toBeInTheDocument();
         expect(slots.map((s) => within(s).getByTestId('day24-time').textContent)).toEqual(['07:30', '12:30', '15:10', '18:30', '22:30']);
         expect(slots.map((s) => within(s).getByTestId('day24-year').textContent)).toEqual(['2022年', '2024年', '2023年', '2024年', '2022年']);
@@ -79,7 +79,7 @@ describe('Day24View', () => {
     it('a thin day shows the gentle card, no number, and logs day24_thin', async () => {
         vi.mocked(fetchDay24).mockResolvedValue({ slots: [] });
         renderView();
-        expect(await screen.findByText('もう少しメッセージが届いたら、ここに一日ができます。')).toBeInTheDocument();
+        expect(await screen.findByText('メッセージが集まると、ここに一日ができます。')).toBeInTheDocument();
         expect(screen.queryByTestId('day24-slot')).toBeNull();
         expect(screen.queryByText(/年分|ある年/)).toBeNull();
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_skip', { target: 'day24', reason: 'day24_thin' });
@@ -88,10 +88,10 @@ describe('Day24View', () => {
     it('a slot opens a dialog with only her messages of that JST day, the slot message focused', async () => {
         vi.mocked(fetchDay).mockResolvedValue(dayPayload({
             date: '2022-05-02',
-            members: [MIKU],
+            members: [SORANO],
             messages: [
-                dayMessage(MIKU, { id: 1, ts: '2022-05-01T22:30:00Z', text: 'おはよう☀️' }),
-                dayMessage(MIKU, { id: 7, ts: '2022-05-02T03:00:00Z', text: 'お昼だよ' }),
+                dayMessage(SORANO, { id: 1, ts: '2022-05-01T22:30:00Z', text: 'おはよう☀️' }),
+                dayMessage(SORANO, { id: 7, ts: '2022-05-02T03:00:00Z', text: 'お昼だよ' }),
             ],
         }));
         renderView();
@@ -111,7 +111,7 @@ describe('Day24View', () => {
     });
 
     it('closing the dialog returns to the same 24h day, with no refetch', async () => {
-        vi.mocked(fetchDay).mockResolvedValue(dayPayload({ members: [MIKU], messages: [] }));
+        vi.mocked(fetchDay).mockResolvedValue(dayPayload({ members: [SORANO], messages: [] }));
         renderView();
         const slots = await screen.findAllByTestId('day24-slot');
         await userEvent.click(within(slots[2]).getByRole('button'));
@@ -140,7 +140,7 @@ describe('Day24View', () => {
         await userEvent.click(dice);
         expect(dice).toBeInTheDocument();
         expect(dice).toHaveFocus();
-        expect(screen.getByRole('heading', { name: '金村 美玖の一日' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '空野 ひかりの一日' })).toBeInTheDocument();
         expect(screen.getByTestId('day24-slots')).toHaveAttribute('aria-busy', 'true');
         expect(screen.getAllByTestId('day24-slot')).toHaveLength(5);
         resolve(day({ seed: 7, years: 2 }));
@@ -155,7 +155,7 @@ describe('Day24View', () => {
         vi.mocked(fetchDay24).mockRejectedValueOnce(new Error('boom'));
         await userEvent.click(screen.getByRole('button', { name: 'ほかの一日をつくる' }));
         const retry = await screen.findByRole('button', { name: 'もう一度' });
-        expect(screen.getByRole('heading', { name: '金村 美玖の一日' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: '空野 ひかりの一日' })).toBeInTheDocument();
         expect(screen.queryByTestId('day24-slot')).toBeNull();
         await userEvent.click(retry);
         expect(await screen.findAllByTestId('day24-slot')).toHaveLength(5);
