@@ -743,6 +743,26 @@ def test_the_spec_filter_keeps_a_tests_path_that_is_not_numpys(monkeypatch):
     assert [e[0] for e in binaries] == ["otherpkg\\tests\\z.pyd"]
 
 
+# The PYZ module table as PyInstaller writes it: (archive path, [(name, source, type), ...]).
+_CLEAN_MODULES = (
+    "backend.main",
+    "numpy",
+    "numpy.testing",
+    "cv2",
+    "playwright._impl.__pyinstaller",
+    "playwright._impl.__pyinstaller.hook-playwright.sync_api",
+    "PyInstallerLike",
+    "numpy._pyinstaller_like",
+)
+
+
+def _module_table(tmp_path: Path, *names: str) -> Path:
+    toc = tmp_path / "PYZ-00.toc"
+    entries = [(n, f"/site/{n.replace('.', '/')}.py", "PYMODULE") for n in names]
+    toc.write_text(repr(("/build/PYZ-00.pyz", entries)), encoding="utf-8")
+    return toc
+
+
 def _lean_bundle(tmp_path: Path, *extra: str) -> Path:
     app = tmp_path / "SakaDesk"
     for rel in ("cv2", "numpy/_core", "numpy/testing", *extra):
@@ -751,10 +771,76 @@ def _lean_bundle(tmp_path: Path, *extra: str) -> Path:
     return app
 
 
+def _lean(app: Path, table: Path | None = None) -> None:
+    """``verify_bundle_is_lean`` with a clean module table beside the bundle unless given."""
+    table = table or _module_table(app.parent, *_CLEAN_MODULES)
+    _build_windows().verify_bundle_is_lean(app, table)
+
+
 def test_the_build_accepts_a_lean_bundle(tmp_path):
-    _build_windows().verify_bundle_is_lean(_lean_bundle(tmp_path))
+    _lean(_lean_bundle(tmp_path))
     # An empty cv2/data (a hook may put its __init__.py there) holds no cascade file.
-    _build_windows().verify_bundle_is_lean(_lean_bundle(tmp_path / "b", "cv2/data"))
+    _lean(_lean_bundle(tmp_path / "b", "cv2/data"))
+
+
+def test_the_module_table_gate_reads_the_table_pyinstaller_writes_for_the_spec():
+    build = _build_windows()
+    assert build.PYZ_TOC == ROOT / "build" / "build_windows" / "PYZ-00.toc"
+
+
+def test_the_module_table_gate_accepts_a_clean_table(tmp_path):
+    _build_windows().verify_pyz_is_lean(_module_table(tmp_path, *_CLEAN_MODULES))
+
+
+@pytest.mark.parametrize(
+    "forbidden",
+    [
+        "PyInstaller",
+        "PyInstaller.building.api",
+        "numpy._pyinstaller",
+        "numpy._pyinstaller.hook-numpy",
+    ],
+)
+def test_the_module_table_gate_stops_on_a_module_the_app_must_not_ship(
+    tmp_path, capsys, forbidden
+):
+    table = _module_table(tmp_path, *_CLEAN_MODULES, forbidden)
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_pyz_is_lean(table)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the bundle compiles modules the app must not ship: "
+        f"{forbidden}; check the excludes in the PyInstaller spec.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "text, why",
+    [
+        (None, "is missing or unreadable"),
+        ("('/build/PYZ-00.pyz', [('x', ", "is missing or unreadable"),
+        ("__import__('os').getcwd()", "is missing or unreadable"),
+        ("('/build/PYZ-00.pyz', [])", "lists no module"),
+    ],
+    ids=["missing", "truncated", "not-a-literal", "empty"],
+)
+def test_the_module_table_gate_stops_when_the_table_cannot_be_checked(
+    tmp_path, capsys, text, why
+):
+    table = tmp_path / "PYZ-00.toc"
+    if text is not None:
+        table.write_text(text, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_pyz_is_lean(table)
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert out.startswith(f"ERROR: the module table PYZ-00.toc {why}")
+
+
+def test_the_lean_gate_checks_the_module_table_too(tmp_path):
+    app = _lean_bundle(tmp_path)
+    with pytest.raises(SystemExit):
+        _lean(app, _module_table(tmp_path, *_CLEAN_MODULES, "PyInstaller.utils"))
 
 
 @pytest.mark.parametrize(
@@ -775,7 +861,7 @@ def test_the_build_stops_on_unused_parts_of_numpy_or_opencv(
             "<x/>", encoding="utf-8"
         )
     with pytest.raises(SystemExit) as exc:
-        _build_windows().verify_bundle_is_lean(app)
+        _lean(app)
     assert exc.value.code == 1
     out = capsys.readouterr().out
     assert out.startswith("ERROR: the bundle holds unused parts of numpy or OpenCV: ")
