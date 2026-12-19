@@ -910,6 +910,24 @@ def test_the_build_accepts_a_ui_build_without_the_dev_gallery(tmp_path):
     _build_windows().verify_no_dev_gallery(_ui_build(tmp_path / "dist"))
 
 
+@pytest.mark.parametrize("assets", ["missing", "no-scripts"])
+def test_the_dev_gallery_gate_stops_when_there_is_no_script_to_search(
+    tmp_path, capsys, assets
+):
+    dist = _ui_build(tmp_path / "dist")
+    shutil.rmtree(dist / "assets")
+    if assets == "no-scripts":
+        (dist / "assets").mkdir()
+        (dist / "assets" / "index-abc123.css").write_text("x", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_no_dev_gallery(dist)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        "ERROR: the UI build has no scripts in assets/; "
+        "the dev gallery check cannot run.\n"
+    )
+
+
 def test_the_dev_gallery_marker_is_in_the_page_it_guards():
     """The gate greps the UI build for a string: it must exist in the gallery's source."""
     gallery = ROOT / "frontend/src/features/memories/recap/SlideGallery.tsx"

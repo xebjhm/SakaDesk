@@ -93,10 +93,21 @@ DEV_GALLERY_MARKER = "recap-gallery-single"
 
 
 def verify_no_dev_gallery(dist: Path) -> None:
-    """Stop the build when the UI build contains the dev-only recap gallery."""
+    """Stop the build when the UI build contains the dev-only recap gallery.
+
+    A UI build whose ``assets`` folder is missing or holds no ``.js`` file
+    stops the build too: there is nothing to search, so it is not a pass.
+    """
+    scripts = sorted((dist / "assets").glob("*.js"))
+    if not scripts:
+        sys.stdout.write(
+            "ERROR: the UI build has no scripts in assets/; "
+            "the dev gallery check cannot run.\n"
+        )
+        sys.exit(1)
     hits = sorted(
         script.name
-        for script in (dist / "assets").glob("*.js")
+        for script in scripts
         if DEV_GALLERY_MARKER in script.read_text(encoding="utf-8", errors="replace")
     )
     if hits:
