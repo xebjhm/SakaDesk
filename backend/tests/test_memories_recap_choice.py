@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sqlite3
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -36,9 +37,11 @@ from backend.tests.test_memories_recap import (
     EngineFactory,
     _fast_face_polls,  # noqa: F401 - an autouse fixture: importing it applies it here
     build,
+    fail_facts,
     faces_engine,
     full_rows,
     her_face,
+    lock_texts,
     m,
     phrase_rows,
     pic,
@@ -1530,3 +1533,101 @@ async def test_a_damaged_set_at_builds_without_the_choice_uncached(full):
         assert [e["outcome"] for e in logs if e["event"] == "recap.cache"] == [
             "uncacheable"
         ]
+
+
+# --- the picker never remembers a failed read ------------------------------------
+
+
+def _incomplete(logs):
+    return [
+        {k: v for k, v in e.items() if k not in ("event", "log_level")}
+        for e in logs
+        if e["event"] == "recap.read_incomplete"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [("facts", "facts_read_failed"), ("texts", "texts_unreadable")],
+)
+async def test_a_failed_picker_read_is_an_error_and_never_stored(
+    full, monkeypatch, failure, reason
+):
+    monkeypatch.setattr(recap, "_PICKER_CACHE", OrderedDict())
+    with monkeypatch.context() as mp:
+        (fail_facts if failure == "facts" else lock_texts)(mp)
+        with capture_logs() as logs, pytest.raises(recap.RecapUnreadable) as err:
+            await picker(full)
+    assert err.value.reason == reason
+    assert len(recap._PICKER_CACHE) == 0
+    assert _incomplete(logs) == [
+        {
+            "reason": reason,
+            "rooms": 1,
+            "scan": "picker",
+            "member_id": "58",
+            "year": 2026,
+        }
+    ]
+    with capture_logs() as logs:
+        lists = await picker(full)
+    assert _picker_outcomes(logs) == ["miss"]
+    assert set(_ids(lists)) == FULL_PICTURES and lists.sentences
+    with capture_logs() as logs:
+        assert await picker(full) == lists
+    assert _picker_outcomes(logs) == ["hit"]
+
+
+@pytest.mark.asyncio
+async def test_a_stale_picker_read_is_shown_once_and_never_stored(svc, monkeypatch):
+    monkeypatch.setattr(recap, "_PICKER_CACHE", OrderedDict())
+    rows = full_rows()
+    write_room(svc, HIKARI, rows[:-40])
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    write_subs(svc, {"34": "2024-07-24"})
+    before = await picker(svc)
+    write_room(svc, HIKARI, rows)  # 40 more messages arrive
+    with monkeypatch.context() as mp:
+        mp.setattr(mi, "_cache_put", lambda *a, **k: False)  # the rows stay old
+        with capture_logs() as logs:
+            stale = await picker(svc)
+    assert stale.sentences == before.sentences  # the older rows, shown once
+    assert [e for e in _incomplete(logs) if e.get("scan") == "picker"] == [
+        {
+            "reason": "index_stale",
+            "rooms": 1,
+            "scan": "picker",
+            "member_id": "58",
+            "year": 2026,
+        }
+    ]
+    with capture_logs() as logs:
+        again = await picker(svc)
+    assert _picker_outcomes(logs) == ["miss"]  # not the stale lists
+    assert len(again.sentences) > len(stale.sentences)
+    with capture_logs() as logs:
+        assert await picker(svc) == again
+    assert _picker_outcomes(logs) == ["hit"]
+
+
+@pytest.mark.parametrize("kind", ["photos", "sentences"])
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [("facts", "facts_read_failed"), ("texts", "texts_unreadable")],
+)
+def test_the_picker_routes_answer_503_for_a_failed_read(
+    api_full, monkeypatch, kind, failure, reason
+):
+    client, svc = api_full
+    monkeypatch.setattr(recap, "_PICKER_CACHE", OrderedDict())
+    member = chat(svc)
+    with monkeypatch.context() as mp:
+        (fail_facts if failure == "facts" else lock_texts)(mp)
+        with capture_logs() as logs:
+            r = client.get(_pick_url(kind), params={"member": member})
+    assert r.status_code == 503 and r.json()["detail"] == "recap_unreadable"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [(reason, "picker")]
+    r = client.get(_pick_url(kind), params={"member": member})  # Retry
+    assert r.status_code == 200 and r.json()["total"] > 0
