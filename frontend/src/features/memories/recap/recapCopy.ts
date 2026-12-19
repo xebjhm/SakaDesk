@@ -600,7 +600,7 @@ export interface YouBubbleFit {
      * a bubble that wraps is as wide as the column, so an indent would push it out of the column.
      */
     indent: boolean[];
-    /** True only in the last resort (one line each), which the backend's widths never need. */
+    /** True only in the last resort (one line each): six lines from the backend's 40-column retry need it. */
     tight: boolean;
 }
 

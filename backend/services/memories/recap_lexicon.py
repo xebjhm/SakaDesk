@@ -1,9 +1,12 @@
 """Word lists and patterns for the Recap 2.0 text engine (spec Appendix A).
 
-Pure data: no matching logic lives here. Patterns are matched against
-NFKC-normalised text, so the full-width ``％％％`` needs no extra entries.
-``%%%`` stands for the owner's nickname and is substituted by the caller before
-matching; the real nickname never appears in this module.
+Pure data: no matching logic lives here. Most patterns are matched against
+NFKC-normalised text (``heart.nfkc``), where the full-width ``％％％`` is
+already ``%%%``. ``SPLIT``, ``WORDY``, ``QUOTE_BLOCK`` and ``MATA_ASHITA`` run
+on the text as written, so ``SPLIT`` and ``WORDY`` list the full-width ``％``
+beside ``%``. ``%%%`` is the service's placeholder
+for the owner's nickname and is matched literally (``NICK``,
+``ONLY_NAME_NICK``); the real nickname never reaches this module.
 
 These lists are deliberately separate from ``lexicon``: that module feeds
 ``index.INDEX_VERSION``, so editing it would rebuild every cached index row.
