@@ -447,6 +447,29 @@ function layoutBox(node: HTMLElement): { width: number; height: number } {
  * {@link ImageUnreadableError} when `requireImages` is set and one of its images cannot be read.
  */
 export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}): Promise<RenderResult> {
+    const { options, fontFallbacks, fontTruncation } = await exportOptions(node, opts);
+    // Loaded at export time: the library is only needed when the user saves a poster.
+    const { toCanvas } = await import('html-to-image');
+    const canvas = await toCanvas(node, options);
+    return { canvas, fontFallbacks, fontTruncation };
+}
+
+/**
+ * The SVG document (a `data:` URL) that {@link renderToCanvas} draws on its canvas, made with the
+ * same options. The real-browser check `scripts/check-poster-breaks.mjs` reads its line boxes.
+ */
+export async function renderToSvg(node: HTMLElement, opts: RenderOptions = {}): Promise<string> {
+    const { options } = await exportOptions(node, opts);
+    const { toSvg } = await import('html-to-image');
+    return toSvg(node, options);
+}
+
+/** The `html-to-image` options of an export, with the font fallbacks met while building them. */
+async function exportOptions(node: HTMLElement, opts: RenderOptions): Promise<{
+    options: NonNullable<Parameters<typeof import('html-to-image').toCanvas>[1]>;
+    fontFallbacks: FontFallback[];
+    fontTruncation: RenderResult['fontTruncation'];
+}> {
     const width = opts.width ?? POSTER_EXPORT_WIDTH;
     if (opts.requireImages) await checkImages(node, opts);
     const budget = new AbortController();
@@ -482,18 +505,16 @@ export async function renderToCanvas(node: HTMLElement, opts: RenderOptions = {}
     // CSP dependency: html-to-image must always get a non-empty `fontEmbedCSS` (EXPORT_FIT_CSS at the
     // least). Without it the library adds a <base> (refused by `base-uri 'none'`) and fetches
     // stylesheets through `connect-src`.
-    // Loaded at export time: the library is only needed when the user saves a poster.
-    const { toCanvas } = await import('html-to-image');
-    const canvas = await toCanvas(node, {
+    const options = {
         pixelRatio: 1,
         ...size,
         fontEmbedCSS: fontEmbedCSS ? `${fontEmbedCSS}\n${EXPORT_FIT_CSS}` : EXPORT_FIT_CSS,
         cacheBust: false,
         imagePlaceholder: IMAGE_PLACEHOLDER,
-        filter: (n) => !(n instanceof Element && n.hasAttribute(EXCLUDE_ATTR)),
-    });
+        filter: (n: HTMLElement) => !(n instanceof Element && n.hasAttribute(EXCLUDE_ATTR)),
+    };
     const order: FontFallback[] = ['font_embed_failed', 'font_embed_timeout', 'font_partial', 'font_truncated'];
-    return { canvas, fontFallbacks: order.filter((c) => fallbacks.has(c)), fontTruncation };
+    return { options, fontFallbacks: order.filter((c) => fallbacks.has(c)), fontTruncation };
 }
 
 /** The canvas as a PNG blob. */
