@@ -1355,7 +1355,11 @@ the owner liked). The pieces live in `features/memories/shared/` (plus `Figure` 
   the timeline keeps room above its month rail; the rail's counts move under the names. The hero's
   facts line wraps without a row that begins or ends with its dot: each dot sits in a `w-5` slot
   leading its fact (`pl-5`, one flex item per fact), and the row (`-ml-5`) reaches one slot past an
-  `overflow-hidden` wrapper, so the first fact of every row has its slot cut off.
+  `overflow-hidden` wrapper, so the first fact of every row has its slot cut off. The recap's Year
+  map pin cards wrap their date line the same way: the number and its date are one item, each
+  detail leads with its joiner in a `w-7` slot (`pl-7`), and the row (`-ml-7`) reaches one slot
+  past the clip, so no row begins with a joiner (nothing there takes focus, so the clip keeps no
+  room for a focus mark).
 - **Where it is used**: every Memories page has the `PageHeader` and the `PaperGround`, except the
   recap's opening, its player and its poster pages, which are full-screen pieces of their own:
   - the home (`titleSize="home"`, no Back);

@@ -240,19 +240,50 @@ describe('YearMap', () => {
         expect(detail.textContent).toBe('2 則');
         expect(detail).toHaveClass('whitespace-nowrap');
         // Date and detail share the date line, in reading order number, date, detail, label; the joiner
-        // between them is decorative and trimmed, with the same gap on both sides (the row's gap).
-        const line = date.parentElement!;
+        // between them is decorative and trimmed, centred in the detail's leading slot.
+        const line = date.closest('p')!;
         expect(detail.closest('p')).toBe(line);
         expect(line).toHaveClass('flex-wrap');
         const joiner = within(top).getByTestId('map-pin-joiner');
         expect(joiner).toHaveAttribute('aria-hidden', 'true');
         expect(joiner.textContent).toBe('・');
-        expect(date.nextElementSibling).toBe(joiner.parentElement);
+        expect(date.parentElement!.nextElementSibling).toBe(joiner.parentElement);
         expect(within(top).getByTestId('map-pin-label').textContent).toBe('話最多的一天');
         expect(within(latest).getByTestId('map-pin-detail').textContent).toBe('3:15');
         expect(within(latest).getByTestId('map-pin-label').textContent).toBe('最晚的一則');
         // A pin without a detail kind has no detail element.
         expect(within(birthday).queryByTestId('map-pin-detail')).toBeNull();
+    });
+
+    it('never starts a wrapped date line with a joiner: each joiner leads its detail in a slot the row edge clips', () => {
+        mapWith({
+            pins: [
+                { date: '2026-05-05', kind: 'top_day', quote: null, n: 3 },
+                { date: '2026-05-05', kind: 'latest', quote: null, time: '03:15' },
+            ],
+        });
+        const card = cards()[0];
+        const line = within(card).getByTestId('map-pin-date').closest('p')!;
+        // The row reaches one slot past the clip's left edge: the first item of any row loses its slot.
+        const clip = within(card).getByTestId('map-pin-line-clip');
+        expect(line.parentElement).toBe(clip);
+        expect(clip).toHaveClass('overflow-hidden', 'min-w-0');
+        expect(line).toHaveClass('-ml-7');
+        // Every item of the row leads with the same 28 px slot, so whichever item starts a row hides its slot.
+        const items = [...line.children];
+        expect(items).toHaveLength(3);
+        items.forEach((item) => expect(item).toHaveClass('pl-7', 'whitespace-nowrap'));
+        // The number and its date are one item (no joiner); each detail item holds its joiner in the slot.
+        expect(within(items[0] as HTMLElement).queryByTestId('map-pin-joiner')).toBeNull();
+        within(card).getAllByTestId('map-pin-unit').forEach((unit, i) => {
+            expect(unit).toBe(items[i + 1]);
+            const joiner = within(unit).getByTestId('map-pin-joiner');
+            expect(joiner.parentElement).toBe(unit);
+            expect(unit.firstElementChild).toBe(joiner);
+            expect(joiner).toHaveClass('absolute', 'left-0', 'w-7');
+        });
+        // Nothing on the line takes focus, so the clip needs no room for a focus mark.
+        expect(clip.querySelector('a, button, [tabindex]')).toBeNull();
     });
 
     it('shows both details, in label order, when the busiest day is also the latest', () => {
@@ -268,7 +299,7 @@ describe('YearMap', () => {
         // One nowrap per detail; the date line may wrap between them, never inside one.
         details.forEach((d) => expect(d).toHaveClass('whitespace-nowrap'));
         expect(within(card).getAllByTestId('map-pin-joiner').map((j) => j.textContent)).toEqual(['・', '・']);
-        expect(within(card).getByTestId('map-pin-date').parentElement).toHaveClass('flex-wrap');
+        expect(within(card).getByTestId('map-pin-date').closest('p')).toHaveClass('flex-wrap');
         // Each label is a block of its own, no joiner between them: a line breaks between labels,
         // never inside a word of one (ja broke 「いちばん遅い」 across two lines when they shared one).
         const labels = within(card).getAllByTestId('map-pin-label');
