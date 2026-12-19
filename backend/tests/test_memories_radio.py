@@ -23,8 +23,8 @@ from backend.tests.test_memories_transcripts import entry, seg, write_transcript
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM_A = "messages/34 金村 美玖/58 金村 美玖"
-ROOM_B = "messages/35 小坂 菜緒/60 小坂 菜緒"
+ROOM_A = "messages/34 空野 ひかり/58 空野 ひかり"
+ROOM_B = "messages/35 海辺 しずく/60 海辺 しずく"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # JST 2026-11-10 12:00
 GOODNIGHT = "おやすみ🌙"
 
@@ -55,8 +55,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     monkeypatch.setattr(people, "output_dir", lambda: out)
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [
             msg(1, "2023-05-01T12:00:00Z", content="今日もありがとう"),
             voice(101, "2023-05-01T13:00:00Z", 30.0),  # JST 22:00 night
@@ -69,8 +69,8 @@ def svc(tmp_path, oshi_names, monkeypatch):
     )
     write_room(
         sdir,
-        "35 小坂 菜緒",
-        "60 小坂 菜緒",
+        "35 海辺 しずく",
+        "60 海辺 しずく",
         [
             voice(201, "2025-02-02T13:15:00Z", 100.0, room=ROOM_B),  # JST 22:15
             voice(202, "2025-02-02T21:00:00Z", 50.0, room=ROOM_B),  # JST 02-03 06:00
@@ -370,7 +370,7 @@ async def test_program_logs_carry_no_text_or_names(svc):
     }
     assert events[1]["year"] == 2023 and events[1]["scoped"] is False
     blob = repr(logs)
-    for bad in ("金村", "おやすみ", "ありがとう", str(svc), "58 "):
+    for bad in ("空野", "おやすみ", "ありがとう", str(svc), "58 "):
         assert bad not in blob
 
 
@@ -399,7 +399,9 @@ async def test_members_unknown_lengths_are_null(tmp_path, oshi_names, monkeypatc
     out = tmp_path / "out"
     sdir = out / SVC_NAME
     monkeypatch.setattr(people, "output_dir", lambda: out)
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", [voice(1, "2024-01-01T03:00:00Z")])
+    write_room(
+        sdir, "34 空野 ひかり", "58 空野 ひかり", [voice(1, "2024-01-01T03:00:00Z")]
+    )
     body = await radio.radio_members(SERVICE, sdir)
     assert body["total_seconds"] is None
     assert body["members"][0]["seconds"] is None
@@ -507,8 +509,8 @@ async def test_cassettes_from_transient_colours_are_not_cached(svc, monkeypatch)
 def clip_room(sdir, segments, dur=30.0):
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
+        "34 空野 ひかり",
+        "58 空野 ひかり",
         [voice(101, "2023-05-01T13:00:00Z", dur)],
     )
     write_transcripts(sdir, ROOM_A, [entry(101, segments)])
@@ -605,10 +607,10 @@ async def test_each_sidecar_is_read_once_per_miss(svc, monkeypatch):
 
     monkeypatch.setattr(TranscriptionStorage, "load_all", counting)
     await program(svc, "oyasumi_clips")  # miss
-    assert sorted(calls) == ["58 金村 美玖", "60 小坂 菜緒"]
+    assert sorted(calls) == ["58 空野 ひかり", "60 海辺 しずく"]
     calls.clear()
     await program(svc, "oyasumi_clips")  # hit: only the attach reads
-    assert sorted(calls) == ["58 金村 美玖", "60 小坂 菜緒"]
+    assert sorted(calls) == ["58 空野 ひかり", "60 海辺 しずく"]
     calls.clear()
     await program(svc, "oyasumi")  # a miss on another program: once per room
-    assert sorted(calls) == ["58 金村 美玖", "60 小坂 菜緒"]
+    assert sorted(calls) == ["58 空野 ひかり", "60 海辺 しずく"]

@@ -12,8 +12,8 @@ from backend.services.memories.facts import Fact
 from backend.services.memories.lexicon import GREETING_BITS
 from backend.services.memories.selection import JST
 
-R = "messages/34 金村 美玖/58 金村 美玖"
-R2 = "messages/94 金村 美玖/58 金村 美玖"
+R = "messages/34 空野 ひかり/58 空野 ひかり"
+R2 = "messages/94 空野 ひかり/58 空野 ひかり"
 TODAY = date(2026, 11, 10)
 
 

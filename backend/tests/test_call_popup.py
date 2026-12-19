@@ -54,7 +54,7 @@ def chat(
     mid: str,
     *,
     newest_voice: dict | None,
-    name: str = "金村 美玖",
+    name: str = "空野 ひかり",
     count: int = 1,
 ) -> CollectedChat:
     newest = newest_voice or {
@@ -249,7 +249,7 @@ def plan_with(chats, root, divert, *, enabled=True, ui=IDLE):
 
 def two_chats():
     a = chat(ROOT, "34", "58", newest_voice=voice(10, T))
-    b = chat(ROOT, "35", "59", newest_voice=None, name="齊藤 京子")
+    b = chat(ROOT, "35", "59", newest_voice=None, name="霧島 涼子")
     cand = select_call_candidate([a, b], service=SERVICE, member_count_for=one)
     assert cand is not None
     return [a, b], cand
@@ -399,10 +399,10 @@ STR = {
 
 def _plan(count: int) -> ToastPlan:
     return ToastPlan(
-        target=ChatTarget(SERVICE, "p", "金村 美玖", False),
+        target=ChatTarget(SERVICE, "p", "空野 ひかり", False),
         group_id="34",
         member_id="58",
-        title="金村 美玖",
+        title="空野 ひかり",
         body="Sent a voice message",
         avatar=Path("/a.jpg"),
         count=count,
@@ -415,11 +415,11 @@ def test_missed_plan_single():
     p = _plan(1)
     out = build_missed_plan(p, STR)
     assert out == replace(
-        p, title="Missed call: 金村 美玖", body="Click to open the chat"
+        p, title="Missed call: 空野 ひかり", body="Click to open the chat"
     )
 
 
 def test_missed_plan_with_more():
     p = _plan(4)
     out = build_missed_plan(p, STR)
-    assert out == replace(p, title="Missed call: 金村 美玖", body="+3 more messages")
+    assert out == replace(p, title="Missed call: 空野 ひかり", body="+3 more messages")

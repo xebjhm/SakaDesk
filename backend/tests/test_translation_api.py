@@ -135,7 +135,7 @@ class TestBatchMissing:
     """translate-batch reports message IDs the model silently dropped."""
 
     def test_missing_ids_surfaced(self, tmp_path, monkeypatch):
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         (member_dir / "messages.json").write_text(
@@ -224,7 +224,7 @@ class TestBatchPlaceholders:
     def test_batch_tokenizes_and_restores_nickname(self, tmp_path, monkeypatch):
         from backend.api import translation as translation_api
 
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         # Message content carries the raw %%% placeholder.
@@ -273,7 +273,7 @@ class TestBatchPlaceholders:
         translation instead of the original placeholder."""
         from backend.api import translation as translation_api
 
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         (member_dir / "messages.json").write_text(
@@ -513,7 +513,7 @@ def test_translate_rejects_unconfigured_provider():
             "type": "message",
             "message_id": 1,
             "service": "hinatazaka46",
-            "member_path": "日向坂46/messages/34 金村 美玖/58 金村 美玖",
+            "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
             "target_language": "en",
         },
     )

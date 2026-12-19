@@ -37,7 +37,7 @@ def test_the_renderer_really_escapes_windows_paths():
 @pytest.mark.parametrize(
     "fields",
     [
-        {"path": HOME + r"\Documents\SakaDesk\日向坂46\messages\34 金村 美玖"},
+        {"path": HOME + r"\Documents\SakaDesk\日向坂46\messages\34 空野 ひかり"},
         {"error": str(OSError(2, "No such file or directory", HOME + r"\x y.jpg"))},
         {"path": OUT + r"\日向坂46\messages\34 a b"},
         {"error": str(OSError(13, "Permission denied", OUT + r"\x y.jpg"))},

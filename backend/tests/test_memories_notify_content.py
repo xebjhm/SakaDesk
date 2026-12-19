@@ -27,16 +27,16 @@ SAKURA = "sakurazaka46"
 NOGI = "nogizaka46"
 HINATA_NAME = "日向坂46"
 SAKURA_NAME = "櫻坂46"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
-SASAKI = "messages/41 佐々木 久美/65 佐々木 久美"
-FUJI = "messages/43 藤吉 夏鈴/67 藤吉 夏鈴"
-NAMES = ("金村", "松田", "佐々木", "藤吉")
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
+SHINONOME = "messages/41 東雲 恵美/65 東雲 恵美"
+HAYA = "messages/43 葉山 千里/67 葉山 千里"
+NAMES = ("空野", "雲井", "東雲", "葉山")
 SLOT = time(12, 0)
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # 12:00 JST
 TODAY = date(2026, 11, 10)
-KANE_WORDS = "ありがとう、またね"
-MATSU_WORDS = (
+SORA_WORDS = "ありがとう、またね"
+KUMO_WORDS = (
     "今日は本当に楽しかった、みんなに会えて嬉しい、ずっと応援してくれてありがとう！"
 )
 NICKNAME = "みく推し"
@@ -80,7 +80,7 @@ def out(tmp_path, monkeypatch):
     app_state.init_db()
     root = tmp_path / "out"
     monkeypatch.setattr(people, "output_dir", lambda: root)
-    set_oshi(monkeypatch, {HINATA: {"金村美玖"}})
+    set_oshi(monkeypatch, {HINATA: {"空野ひかり"}})
     return root
 
 
@@ -186,8 +186,8 @@ def test_quote_masks_or_fills_the_nickname_and_clips():
 def test_plural_picks_the_english_form():
     assert nc.plural(ctx("en"), "otd_title", 1) == "1 year ago today"
     assert nc.plural(ctx("en"), "otd_title", 3) == "3 years ago today"
-    assert nc.plural(ctx("en"), "birthday_soon_title", 7, name="Miku") == (
-        "7 days until Miku's birthday"
+    assert nc.plural(ctx("en"), "birthday_soon_title", 7, name="Hikari") == (
+        "7 days until Hikari's birthday"
     )
 
 
@@ -197,39 +197,39 @@ def test_plural_picks_the_english_form():
 @pytest.mark.asyncio
 async def test_otd_oshi_wins_over_higher_importance(svc):
     room(
-        svc, KANE, [msg(1, "2023-11-10T03:00:00Z", content=KANE_WORDS)], avatars=AVATAR
+        svc, SORA, [msg(1, "2023-11-10T03:00:00Z", content=SORA_WORDS)], avatars=AVATAR
     )
-    room(svc, MATSU, [msg(1, "2024-11-10T03:00:00Z", content=MATSU_WORDS)])
+    room(svc, KUMO, [msg(1, "2024-11-10T03:00:00Z", content=KUMO_WORDS)])
     with time_machine.travel(NOW, tick=False):
         plan = one_number(await nc.on_this_day_plan(ctx(), [HINATA], otd()))
     assert plan.title == "3年前の今日"
-    assert plan.body == f"金村 美玖「{KANE_WORDS}」"
+    assert plan.body == f"空野 ひかり「{SORA_WORDS}」"
     assert plan.kind == "on_this_day" and plan.service == HINATA
     assert plan.subject == "" and plan.occasion == "2026-11-10"
     assert plan.route == {"page": "onThisDay", "monthDay": "11-10", "year": 2023}
     assert plan.member_id == "58" and plan.hero is None
-    assert plan.avatar == svc / KANE / "profile_images" / "thumbnail" / "a.jpg"
+    assert plan.avatar == svc / SORA / "profile_images" / "thumbnail" / "a.jpg"
 
 
 @pytest.mark.asyncio
 async def test_otd_without_oshi_takes_the_higher_score(svc, monkeypatch):
     set_oshi(monkeypatch, {})
-    room(svc, KANE, [msg(1, "2023-11-10T03:00:00Z", content=KANE_WORDS)])
-    room(svc, MATSU, [msg(1, "2024-11-10T03:00:00Z", content=MATSU_WORDS)])
+    room(svc, SORA, [msg(1, "2023-11-10T03:00:00Z", content=SORA_WORDS)])
+    room(svc, KUMO, [msg(1, "2024-11-10T03:00:00Z", content=KUMO_WORDS)])
     plan = one_number(await nc.on_this_day_plan(ctx("en"), [HINATA], otd()))
     assert plan.title == "2 years ago today" and plan.member_id == "64"
-    assert plan.body.startswith('松田 好花: "') and plan.avatar is None
+    assert plan.body.startswith('雲井 つばさ: "') and plan.avatar is None
 
 
 @pytest.mark.asyncio
 async def test_otd_oshi_in_another_service_wins(out, monkeypatch):
-    set_oshi(monkeypatch, {SAKURA: {"藤吉夏鈴"}})
+    set_oshi(monkeypatch, {SAKURA: {"葉山千里"}})
     room(
         out / HINATA_NAME,
-        MATSU,
-        [msg(1, "2024-11-10T03:00:00Z", content=MATSU_WORDS)],
+        KUMO,
+        [msg(1, "2024-11-10T03:00:00Z", content=KUMO_WORDS)],
     )
-    room(out / SAKURA_NAME, FUJI, [msg(1, "2025-11-10T03:00:00Z", content=KANE_WORDS)])
+    room(out / SAKURA_NAME, HAYA, [msg(1, "2025-11-10T03:00:00Z", content=SORA_WORDS)])
     services = ["bogus", NOGI, HINATA, SAKURA]
     plan = one_number(await nc.on_this_day_plan(ctx("en"), services, otd()))
     assert plan.service == SAKURA and plan.title == "1 year ago today"
@@ -239,8 +239,8 @@ async def test_otd_oshi_in_another_service_wins(out, monkeypatch):
 @pytest.mark.asyncio
 async def test_otd_ties_go_to_the_earlier_service(out, monkeypatch):
     set_oshi(monkeypatch, {})
-    room(out / HINATA_NAME, MATSU, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
-    room(out / SAKURA_NAME, FUJI, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
+    room(out / HINATA_NAME, KUMO, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
+    room(out / SAKURA_NAME, HAYA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
     plan = await nc.on_this_day_plan(ctx(), [SAKURA, HINATA], otd())
     assert plan.service == SAKURA
 
@@ -249,10 +249,10 @@ async def test_otd_ties_go_to_the_earlier_service(out, monkeypatch):
 async def test_otd_near_dates_only_is_none(svc):
     room(
         svc,
-        KANE,
+        SORA,
         [
-            msg(1, "2024-11-08T03:00:00Z", content=KANE_WORDS),
-            msg(2, "2025-11-12T03:00:00Z", content=MATSU_WORDS),
+            msg(1, "2024-11-08T03:00:00Z", content=SORA_WORDS),
+            msg(2, "2025-11-12T03:00:00Z", content=KUMO_WORDS),
         ],
     )
     assert await nc.on_this_day_plan(ctx(), [HINATA], otd()) is None
@@ -260,61 +260,61 @@ async def test_otd_near_dates_only_is_none(svc):
 
 @pytest.mark.asyncio
 async def test_otd_photo_only_day_has_the_photo_body_and_hero(svc):
-    room(svc, KANE, [pic(KANE, 1, "2024-11-10T12:00:00Z")])
-    photo = jpeg(svc / KANE / "picture" / "1.jpg")
+    room(svc, SORA, [pic(SORA, 1, "2024-11-10T12:00:00Z")])
+    photo = jpeg(svc / SORA / "picture" / "1.jpg")
     plan = one_number(await nc.on_this_day_plan(ctx(), [HINATA], otd()))
-    assert plan.body == "金村 美玖の写真が届いた日"
+    assert plan.body == "空野 ひかりの写真が届いた日"
     assert is_toast_copy(plan.hero, photo)
     photo.unlink()  # a missing file never becomes the hero
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.hero is None and plan.body == "金村 美玖の写真が届いた日"
+    assert plan.hero is None and plan.body == "空野 ひかりの写真が届いた日"
 
 
 @pytest.mark.asyncio
 async def test_otd_words_with_her_photo_of_the_day_as_hero(svc):
     room(
         svc,
-        KANE,
+        SORA,
         [
-            msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS),
-            pic(KANE, 2, "2024-11-10T12:00:00Z", fav=True),
+            msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS),
+            pic(SORA, 2, "2024-11-10T12:00:00Z", fav=True),
         ],
     )
-    photo = jpeg(svc / KANE / "picture" / "2.jpg")
+    photo = jpeg(svc / SORA / "picture" / "2.jpg")
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.body == f"金村 美玖「{KANE_WORDS}」"
+    assert plan.body == f"空野 ひかり「{SORA_WORDS}」"
     assert is_toast_copy(plan.hero, photo)
     hidden = one_number(await nc.on_this_day_plan(ctx(hide=True), [HINATA], otd()))
-    assert hidden.body == "金村 美玖のメッセージを振り返る"
+    assert hidden.body == "空野 ひかりのメッセージを振り返る"
     assert hidden.hero is None and hidden.title == "2年前の今日"
 
 
 @pytest.mark.asyncio
 async def test_otd_hide_content_keeps_the_name_and_avatar(svc):
     room(
-        svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)], avatars=AVATAR
+        svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)], avatars=AVATAR
     )
     plan = one_number(await nc.on_this_day_plan(ctx("en", hide=True), [HINATA], otd()))
-    assert plan.body == "Look back at 金村 美玖's messages"
+    assert plan.body == "Look back at 空野 ひかり's messages"
     assert plan.hero is None and plan.avatar is not None
-    assert KANE_WORDS not in plan.title + plan.body
+    assert SORA_WORDS not in plan.title + plan.body
 
 
 @pytest.mark.asyncio
 async def test_otd_nickname_is_filled_or_masked(svc):
-    room(svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content="%%%、今日もありがとう！")])
+    room(svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content="%%%、今日もありがとう！")])
     plan = await nc.on_this_day_plan(ctx(nickname=NICKNAME), [HINATA], otd())
-    assert plan.body == f"金村 美玖「{NICKNAME}、今日もありがとう！」"
+    assert plan.body == f"空野 ひかり「{NICKNAME}、今日もありがとう！」"
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.body == "金村 美玖「『＊＊＊』、今日もありがとう！」"
+    assert plan.body == "空野 ひかり「『＊＊＊』、今日もありがとう！」"
 
 
 @pytest.mark.asyncio
 async def test_otd_long_quote_is_clipped_and_emoji_cjk_survive(svc):
     long = "🌸今日は楽しかった😊" * 20  # 200 characters
-    room(svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=long)])
+    room(svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=long)])
     plan = one_number(await nc.on_this_day_plan(ctx(), [HINATA], otd()))
-    quoted = plan.body.removeprefix("金村 美玖「").removesuffix("」")
+    quoted = plan.body.removeprefix("空野 ひかり「").removesuffix("」")
     assert quoted == long[: nc.QUOTE_MAX_CHARS] + "…"
     assert "🌸" in quoted and "😊" in quoted
 
@@ -323,21 +323,21 @@ async def test_otd_long_quote_is_clipped_and_emoji_cjk_survive(svc):
 async def test_otd_feb_29_uses_leap_years_only(svc):
     room(
         svc,
-        KANE,
+        SORA,
         [
-            msg(1, "2024-02-29T03:00:00Z", content=KANE_WORDS),
-            msg(2, "2027-02-28T03:00:00Z", content=MATSU_WORDS),
+            msg(1, "2024-02-29T03:00:00Z", content=SORA_WORDS),
+            msg(2, "2027-02-28T03:00:00Z", content=KUMO_WORDS),
         ],
     )
     leap = date(2028, 2, 29)
     plan = one_number(await nc.on_this_day_plan(ctx(), [HINATA], otd(leap)))
     assert plan.title == "4年前の今日" and plan.route["monthDay"] == "02-29"
-    assert plan.route["year"] == 2024 and KANE_WORDS in plan.body
+    assert plan.route["year"] == 2024 and SORA_WORDS in plan.body
 
 
 @pytest.mark.asyncio
 async def test_otd_voice_moment_never_claims_a_photo(svc, monkeypatch):
-    room(svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
     real = hub.today_moment
 
     async def voice(*args):
@@ -347,7 +347,7 @@ async def test_otd_voice_moment_never_claims_a_photo(svc, monkeypatch):
 
     monkeypatch.setattr(hub, "today_moment", voice)
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.body == "金村 美玖のメッセージを振り返る" and plan.hero is None
+    assert plan.body == "空野 ひかりのメッセージを振り返る" and plan.hero is None
 
 
 # --- fix wave 1: on this day -----------------------------------------------------------
@@ -357,18 +357,18 @@ async def test_otd_voice_moment_never_claims_a_photo(svc, monkeypatch):
 async def test_otd_video_only_day_makes_no_photo_claim(svc):
     room(
         svc,
-        KANE,
+        SORA,
         [
             msg(
                 1,
                 "2024-11-10T12:00:00Z",
                 "video",
-                media_file=f"{KANE}/video/1.mp4".replace("/", "\\"),
+                media_file=f"{SORA}/video/1.mp4".replace("/", "\\"),
             )
         ],
     )
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.body == "金村 美玖のメッセージを振り返る"
+    assert plan.body == "空野 ひかりのメッセージを振り返る"
     assert plan.hero is None
 
 
@@ -377,16 +377,16 @@ async def test_otd_words_beat_a_higher_scored_photo_in_another_service(
     out, monkeypatch
 ):
     set_oshi(monkeypatch, {})
-    room(out / HINATA_NAME, MATSU, [msg(1, "2024-11-10T03:00:00Z", content="またね")])
+    room(out / HINATA_NAME, KUMO, [msg(1, "2024-11-10T03:00:00Z", content="またね")])
     room(
         out / SAKURA_NAME,
-        FUJI,
-        [pic(FUJI, 1, "2024-11-10T12:00:00Z", fav=True)],
+        HAYA,
+        [pic(HAYA, 1, "2024-11-10T12:00:00Z", fav=True)],
     )
     sakura = await nc.on_this_day_plan(ctx(), [SAKURA], otd())
     assert sakura.service == SAKURA  # the photo alone is a moment
     plan = await nc.on_this_day_plan(ctx(), [SAKURA, HINATA], otd())
-    assert plan.service == HINATA and plan.body == "松田 好花「またね」"
+    assert plan.service == HINATA and plan.body == "雲井 つばさ「またね」"
 
 
 def test_rank_orders_oshi_words_score_then_service():
@@ -417,8 +417,8 @@ def test_rank_orders_oshi_words_score_then_service():
 async def test_otd_hero_is_absolute_with_a_relative_output_dir(
     svc, tmp_path, monkeypatch
 ):
-    room(svc, KANE, [pic(KANE, 1, "2024-11-10T12:00:00Z")], avatars=AVATAR)
-    photo = jpeg(svc / KANE / "picture" / "1.jpg")
+    room(svc, SORA, [pic(SORA, 1, "2024-11-10T12:00:00Z")], avatars=AVATAR)
+    photo = jpeg(svc / SORA / "picture" / "1.jpg")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(people, "output_dir", lambda: Path("out"))
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
@@ -430,15 +430,15 @@ async def test_otd_hero_is_absolute_with_a_relative_output_dir(
 async def test_otd_hero_falls_back_to_the_message_picture(svc):
     room(
         svc,
-        KANE,
+        SORA,
         [
-            pic(KANE, 1, "2024-11-10T03:00:00Z"),
-            pic(KANE, 2, "2024-11-10T12:00:00Z", fav=True),
+            pic(SORA, 1, "2024-11-10T03:00:00Z"),
+            pic(SORA, 2, "2024-11-10T12:00:00Z", fav=True),
         ],
     )
     from PIL import Image
 
-    folder = svc / KANE / "picture"
+    folder = svc / SORA / "picture"
     sizes = {1: (40, 30), 2: (80, 60)}
     for i, size in sizes.items():
         jpeg(folder / f"{i}.jpg", size)
@@ -458,8 +458,8 @@ async def test_otd_hero_is_downscaled_within_the_toast_limits(svc):
 
     from backend.services import photo_thumb
 
-    room(svc, KANE, [pic(KANE, 1, "2024-11-10T12:00:00Z")])
-    photo = jpeg(svc / KANE / "picture" / "1.jpg", (3000, 2000))
+    room(svc, SORA, [pic(SORA, 1, "2024-11-10T12:00:00Z")])
+    photo = jpeg(svc / SORA / "picture" / "1.jpg", (3000, 2000))
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
     assert is_toast_copy(plan.hero, photo)
     with Image.open(plan.hero) as img:
@@ -468,20 +468,20 @@ async def test_otd_hero_is_downscaled_within_the_toast_limits(svc):
 
 @pytest.mark.asyncio
 async def test_otd_undecodable_photo_gives_no_hero_never_the_original(svc):
-    room(svc, KANE, [pic(KANE, 1, "2024-11-10T12:00:00Z")])
-    photo = svc / KANE / "picture" / "1.jpg"
+    room(svc, SORA, [pic(SORA, 1, "2024-11-10T12:00:00Z")])
+    photo = svc / SORA / "picture" / "1.jpg"
     photo.parent.mkdir(parents=True)
     photo.write_bytes(b"\xff\xd8\xff")  # not a decodable JPEG
     plan = await nc.on_this_day_plan(ctx(), [HINATA], otd())
-    assert plan.hero is None and plan.body == "金村 美玖の写真が届いた日"
+    assert plan.hero is None and plan.body == "空野 ひかりの写真が届いた日"
 
 
 @pytest.mark.asyncio
 async def test_otd_hero_failure_is_isolated(svc, monkeypatch, no_text_in_logs):
     from backend.services import photo_thumb
 
-    room(svc, KANE, [pic(KANE, 1, "2024-11-10T12:00:00Z")])
-    jpeg(svc / KANE / "picture" / "1.jpg")
+    room(svc, SORA, [pic(SORA, 1, "2024-11-10T12:00:00Z")])
+    jpeg(svc / SORA / "picture" / "1.jpg")
 
     async def boom(source, *a, **kw):
         raise OSError("disk")
@@ -495,7 +495,7 @@ async def test_otd_hero_failure_is_isolated(svc, monkeypatch, no_text_in_logs):
 
 @pytest.mark.asyncio
 async def test_otd_reuses_the_listing_it_is_given(svc, monkeypatch):
-    room(svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
     summaries = await mi.list_members(svc)
 
     async def no_listing(sdir):
@@ -519,12 +519,12 @@ def test_quote_of_only_placeholders_is_not_her_words():
 @pytest_asyncio.fixture
 async def birthday_svc(svc):
     room(
-        svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)], avatars=AVATAR
+        svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)], avatars=AVATAR
     )
-    room(svc, MATSU, [msg(1, "2024-11-10T03:00:00Z", content=MATSU_WORDS)])
+    room(svc, KUMO, [msg(1, "2024-11-10T03:00:00Z", content=KUMO_WORDS)])
     write_side_inputs(
         svc,
-        birthdays={"金村美玖": "2002-09-10", "松田好花": "1999-04-27"},
+        birthdays={"空野ひかり": "2002-09-10", "雲井つばさ": "1999-04-27"},
         closed_groups=["40"],
     )
     return svc, await summaries_of(svc)
@@ -545,9 +545,9 @@ async def test_birthday_day_of_and_reminders(birthday_svc):
     plans, skipped = await nc.birthday_plans(ctx("en"), HINATA, svc, summaries, occs)
     assert skipped == []
     assert [one_number(p).title for p in plans] == [
-        "Today is 金村 美玖's birthday",
-        "7 days until 金村 美玖's birthday",
-        "1 day until 金村 美玖's birthday",
+        "Today is 空野 ひかり's birthday",
+        "7 days until 空野 ひかり's birthday",
+        "1 day until 空野 ひかり's birthday",
     ]
     assert [p.kind for p in plans] == ["birthday", "birthday_soon", "birthday_soon"]
     assert [p.occasion for p in plans] == [
@@ -555,26 +555,26 @@ async def test_birthday_day_of_and_reminders(birthday_svc):
         "2026-09-10:7",
         "2026-09-10:1",
     ]
-    assert plans[0].body == "Look back on 金村 美玖 in Memories"
+    assert plans[0].body == "Look back on 空野 ひかり in Memories"
     assert plans[0].route == {
         "page": "memoir",
-        "memberPath": f"{HINATA_NAME}/{KANE}",
+        "memberPath": f"{HINATA_NAME}/{SORA}",
         "tab": "binder",
     }
     assert plans[0].avatar is not None and plans[0].hero is None
     assert plans[0].member_id == "58" and plans[0].subject == "58"
     ja, _ = await nc.birthday_plans(ctx(), HINATA, svc, summaries, occs[1:2])
-    assert ja[0].title == "金村 美玖の誕生日まで、あと7日"
+    assert ja[0].title == "空野 ひかりの誕生日まで、あと7日"
 
 
 @pytest.mark.asyncio
 async def test_birthday_route_is_her_newest_room(svc):
-    room(svc, KANE, [msg(1, "2023-11-10T03:00:00Z", content=KANE_WORDS)])
-    newer = "messages/50 金村 美玖/90 金村 美玖"
-    room(svc, newer, [msg(1, "2025-11-10T03:00:00Z", content=MATSU_WORDS)])
+    room(svc, SORA, [msg(1, "2023-11-10T03:00:00Z", content=SORA_WORDS)])
+    newer = "messages/50 空野 ひかり/90 空野 ひかり"
+    room(svc, newer, [msg(1, "2025-11-10T03:00:00Z", content=KUMO_WORDS)])
     summaries = await summaries_of(svc)
-    kane = by_name(summaries, "金村")
-    occs = birthday_occasions(kane.member_ids[0], "09-10", date(2026, 9, 10))
+    sora = by_name(summaries, "空野")
+    occs = birthday_occasions(sora.member_ids[0], "09-10", date(2026, 9, 10))
     (plan,), _ = await nc.birthday_plans(ctx(), HINATA, svc, summaries, occs)
     assert plan.route["memberPath"] == f"{HINATA_NAME}/{newer}"
 
@@ -582,7 +582,7 @@ async def test_birthday_route_is_her_newest_room(svc):
 @pytest.mark.asyncio
 async def test_birthday_skips_graduated_and_unknown(birthday_svc, no_text_in_logs):
     svc, summaries = birthday_svc
-    nameless = dataclasses.replace(by_name(summaries, "金村"), member_ids=())
+    nameless = dataclasses.replace(by_name(summaries, "空野"), member_ids=())
     occs = [
         *birthday_occasions("64", "1999-04-27", date(2026, 4, 27)),
         *birthday_occasions("999", "1999-04-27", date(2026, 4, 27)),
@@ -608,10 +608,10 @@ async def test_birthday_skips_graduated_and_unknown(birthday_svc, no_text_in_log
 
 @pytest_asyncio.fixture
 async def anniv_svc(svc, monkeypatch):
-    set_oshi(monkeypatch, {HINATA: {"松田好花"}})
-    room(svc, KANE, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
-    room(svc, MATSU, [msg(1, "2024-11-10T03:00:00Z", content=MATSU_WORDS)])
-    room(svc, SASAKI, [msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS)])
+    set_oshi(monkeypatch, {HINATA: {"雲井つばさ"}})
+    room(svc, SORA, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
+    room(svc, KUMO, [msg(1, "2024-11-10T03:00:00Z", content=KUMO_WORDS)])
+    room(svc, SHINONOME, [msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS)])
     write_side_inputs(
         svc, sub_starts={"34": "2025-11-10", "40": "2025-11-10", "41": "2025-11-10"}
     )
@@ -639,7 +639,7 @@ async def test_anniversary_same_start_coalesces_oshi_first(anniv_svc):
     assert skipped == []
     one_number(plan)
     assert plan.title == "今日はメンバーシップ1年目の記念日"
-    assert plan.body.startswith("松田 好花・") and plan.body.endswith(
+    assert plan.body.startswith("雲井 つばさ・") and plan.body.endswith(
         "とのメンバーシップ"
     )
     assert plan.subject == "64" and plan.occasion == "y1@2026-11-10"
@@ -647,13 +647,13 @@ async def test_anniversary_same_start_coalesces_oshi_first(anniv_svc):
     assert covered[0].subject == "64"
     assert plan.route == {
         "page": "memoir",
-        "memberPath": f"{HINATA_NAME}/{MATSU}",
+        "memberPath": f"{HINATA_NAME}/{KUMO}",
         "tab": "binder",
         "cardKey": "anniv.y1",
     }
     en = (await nc.anniversary_plans(ctx("en"), HINATA, svc, ordered, occs))[0][0][0]
     assert en.title == "Today is your 1-year membership anniversary"
-    assert en.body.startswith("Your membership with 松田 好花, ")
+    assert en.body.startswith("Your membership with 雲井 つばさ, ")
     # Per-locale anniversary wording: ja N年目, zh N 週年 / N 周年, en N-year.
     titles = {
         lang: (await nc.anniversary_plans(ctx(lang), HINATA, svc, ordered, occs))[0][0][
@@ -699,7 +699,7 @@ async def test_anniversary_skips_lapsed_graduated_and_unknown(
     summaries = await summaries_of(svc)
     oshi = await people.oshi_rooms(HINATA, summaries)
     ordered = people.sort_people(summaries, oshi)
-    assert by_name(ordered, "佐々木").graduated
+    assert by_name(ordered, "東雲").graduated
     occs = anniv_occasions(ordered)
     unknown = dataclasses.replace(occs[0], subject="999")
     result, skipped = await nc.anniversary_plans(
@@ -712,7 +712,7 @@ async def test_anniversary_skips_lapsed_graduated_and_unknown(
         ("999", "unavailable"),
     }
     assert [o.subject for o in covered] == ["64"]
-    assert plan.body == "松田 好花とのメンバーシップ"
+    assert plan.body == "雲井 つばさとのメンバーシップ"
     skips = {
         (e["reason"], e["member_id"])
         for e in no_text_in_logs
@@ -799,7 +799,7 @@ def year_of_messages(year, count=12):
 
 @pytest.mark.asyncio
 async def test_recap_open_gate_reads_the_real_recap_years(svc):
-    room(svc, KANE, year_of_messages(2026, count=30))  # standard: a recap
+    room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     with time_machine.travel(dec1, tick=False):
@@ -809,7 +809,7 @@ async def test_recap_open_gate_reads_the_real_recap_years(svc):
 
 @pytest.mark.asyncio
 async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
-    room(svc, KANE, year_of_messages(2026, count=9))  # below the short tier
+    room(svc, SORA, year_of_messages(2026, count=9))  # below the short tier
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     with time_machine.travel(dec1, tick=False):
@@ -821,7 +821,7 @@ async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
 
 @pytest.mark.asyncio
 async def test_recap_gate_skips_a_year_of_only_short_members(svc):
-    room(svc, KANE, year_of_messages(2026, count=20))  # short: no recap
+    room(svc, SORA, year_of_messages(2026, count=20))  # short: no recap
     for today, now in (
         (date(2026, 12, 1), datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)),
         (date(2027, 1, 1), datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc)),
@@ -848,13 +848,13 @@ async def check_cards(svc, now=NOW, summaries=None):
 
 @pytest.mark.asyncio
 async def test_card_plans_never_write_a_baseline(svc):
-    room(svc, KANE, KANE_DAYS)
+    room(svc, SORA, SORA_DAYS)
     summaries = await summaries_of(svc)
     check = await nc.card_plans(ctx(), HINATA, svc, summaries, set())
     assert app_state.get_card_baseline(HINATA, "58") is None
     (seed,) = check.silent
     assert check.toasts == [] and seed.member_id == "58"
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=SORA_WORDS)])
     await seed.apply()
     check = await nc.card_plans(ctx(), HINATA, svc, summaries, set())
     (toast,) = check.toasts
@@ -862,15 +862,15 @@ async def test_card_plans_never_write_a_baseline(svc):
     assert "moment.midnight" in toast.advance.keys and seed.keys <= toast.advance.keys
 
 
-KANE_DAYS = [
-    msg(1, "2024-11-10T03:00:00Z", content=KANE_WORDS),
-    msg(2, "2025-06-01T03:00:00Z", content=MATSU_WORDS),
+SORA_DAYS = [
+    msg(1, "2024-11-10T03:00:00Z", content=SORA_WORDS),
+    msg(2, "2025-06-01T03:00:00Z", content=KUMO_WORDS),
 ]
 
 
 @pytest.mark.asyncio
 async def test_cards_seed_then_notify_a_new_midnight_card(svc, no_text_in_logs):
-    room(svc, KANE, KANE_DAYS, avatars=AVATAR)
+    room(svc, SORA, SORA_DAYS, avatars=AVATAR)
     plans, counts = await check_cards(svc)
     assert plans == []
     assert counts == {"persons": 1, "evaluated": 1, "seeded": 1, "new_foil": 0}
@@ -880,8 +880,8 @@ async def test_cards_seed_then_notify_a_new_midnight_card(svc, no_text_in_logs):
     # 00:03 JST on 2026-11-10 (15:03 UTC the day before)
     room(
         svc,
-        KANE,
-        [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=KANE_WORDS)],
+        SORA,
+        [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=SORA_WORDS)],
         avatars=AVATAR,
     )
     plans, counts = await check_cards(svc)
@@ -890,12 +890,12 @@ async def test_cards_seed_then_notify_a_new_midnight_card(svc, no_text_in_logs):
     assert keys == ["moment.midnight"] and plan.occasion == "moment.midnight"
     assert plan.route == {
         "page": "memoir",
-        "memberPath": f"{HINATA_NAME}/{KANE}",
+        "memberPath": f"{HINATA_NAME}/{SORA}",
         "tab": "binder",
         "cardKey": "moment.midnight",
     }
     assert one_number(plan).title == "生写真帳に、きらめくカード"
-    assert plan.body == "金村 美玖の生写真帳" and plan.subject == "58"
+    assert plan.body == "空野 ひかりの生写真帳" and plan.subject == "58"
     assert plan.kind == "card" and plan.avatar is not None
     # unchanged data: not evaluated again
     plans, counts = await check_cards(svc)
@@ -904,7 +904,7 @@ async def test_cards_seed_then_notify_a_new_midnight_card(svc, no_text_in_logs):
 
 @pytest.mark.asyncio
 async def test_cards_no_facts_leaves_the_baseline(svc, monkeypatch, no_text_in_logs):
-    room(svc, KANE, KANE_DAYS)
+    room(svc, SORA, SORA_DAYS)
     await check_cards(svc)
     before = app_state.get_card_baseline(HINATA, "58")
 
@@ -912,7 +912,7 @@ async def test_cards_no_facts_leaves_the_baseline(svc, monkeypatch, no_text_in_l
         return []
 
     monkeypatch.setattr(binder, "evaluate_person", empty)
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=SORA_WORDS)])
     plans, counts = await check_cards(svc)
     assert plans == [] and counts["evaluated"] == 1 and counts["seeded"] == 0
     assert app_state.get_card_baseline(HINATA, "58") == before
@@ -921,12 +921,12 @@ async def test_cards_no_facts_leaves_the_baseline(svc, monkeypatch, no_text_in_l
 
 @pytest.mark.asyncio
 async def test_cards_new_birthday_year_and_union_baseline(svc):
-    write_side_inputs(svc, birthdays={"金村美玖": "2002-11-10"})
-    room(svc, KANE, KANE_DAYS)
+    write_side_inputs(svc, birthdays={"空野ひかり": "2002-11-10"})
+    room(svc, SORA, SORA_DAYS)
     _, counts = await check_cards(svc)
     assert counts["seeded"] == 1
     later = datetime(2027, 11, 10, 6, 0, tzinfo=timezone.utc)
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2027-11-10T03:00:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2027-11-10T03:00:00Z", content=SORA_WORDS)])
     plans, counts = await check_cards(svc, later)
     ((plan, keys),) = plans
     assert keys == ["special.birthday@2027"]
@@ -938,9 +938,9 @@ async def test_cards_new_birthday_year_and_union_baseline(svc):
 
 @pytest.mark.asyncio
 async def test_cards_new_data_without_new_foil_sends_nothing(svc):
-    room(svc, KANE, KANE_DAYS)
+    room(svc, SORA, SORA_DAYS)
     await check_cards(svc)
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2026-11-01T03:00:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2026-11-01T03:00:00Z", content=SORA_WORDS)])
     plans, counts = await check_cards(svc)
     assert plans == [] and counts["evaluated"] == 1 and counts["new_foil"] == 0
     keys, _ = app_state.get_card_baseline(HINATA, "58")
@@ -949,7 +949,7 @@ async def test_cards_new_data_without_new_foil_sends_nothing(svc):
 
 @pytest.mark.asyncio
 async def test_cards_skip_a_person_without_member_id(svc):
-    room(svc, KANE, KANE_DAYS)
+    room(svc, SORA, SORA_DAYS)
     nameless = dataclasses.replace((await summaries_of(svc))[0], member_ids=())
     plans, counts = await check_cards(svc, summaries=[nameless])
     assert plans == [] and counts["persons"] == 0
@@ -957,11 +957,11 @@ async def test_cards_skip_a_person_without_member_id(svc):
 
 @pytest.mark.asyncio
 async def test_cards_several_new_foil_cards_share_one_toast(svc):
-    write_side_inputs(svc, birthdays={"金村美玖": "2002-11-10"})
-    room(svc, KANE, KANE_DAYS)
+    write_side_inputs(svc, birthdays={"空野ひかり": "2002-11-10"})
+    room(svc, SORA, SORA_DAYS)
     await check_cards(svc)
     # 00:03 JST on her birthday: the midnight card and this year's birthday
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=SORA_WORDS)])
     ((plan, keys),), counts = await check_cards(svc)
     assert keys == ["special.birthday@2026", "moment.midnight"]
     assert counts["new_foil"] == 2
@@ -974,9 +974,9 @@ async def test_cards_of_a_graduated_member_update_the_baseline_silently(
     svc, no_text_in_logs
 ):
     write_side_inputs(svc, closed_groups=["34"])
-    room(svc, KANE, KANE_DAYS)
+    room(svc, SORA, SORA_DAYS)
     await check_cards(svc)
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2026-11-09T15:03:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=SORA_WORDS)])
     plans, counts = await check_cards(svc)
     assert plans == [] and counts["new_foil"] == 0
     keys, _ = app_state.get_card_baseline(HINATA, "58")
@@ -1038,12 +1038,12 @@ def test_japanese_reference_wording():
     ],
 )
 async def test_card_toast_covering_two_cards_has_a_plural_title(svc, lang, title):
-    write_side_inputs(svc, birthdays={"金村美玖": "2002-11-10"})
-    room(svc, KANE, KANE_DAYS)
+    write_side_inputs(svc, birthdays={"空野ひかり": "2002-11-10"})
+    room(svc, SORA, SORA_DAYS)
     await check_cards(svc)
     later = datetime(2027, 11, 10, 6, 0, tzinfo=timezone.utc)
     # 00:03 JST on her birthday: the birthday card and the midnight card at once
-    room(svc, KANE, [*KANE_DAYS, msg(3, "2027-11-09T15:03:00Z", content=KANE_WORDS)])
+    room(svc, SORA, [*SORA_DAYS, msg(3, "2027-11-09T15:03:00Z", content=SORA_WORDS)])
     summaries = await summaries_of(svc)
     with time_machine.travel(later, tick=False):
         check = await nc.card_plans(ctx(lang, now=later), HINATA, svc, summaries, set())

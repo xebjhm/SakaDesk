@@ -51,7 +51,7 @@ def test_read_state_conversation_write_schedules_a_debounced_refresh(
     client = TestClient(app)
     r = client.patch(
         "/api/app-state/conversation",
-        params={"path": "read_state_日向坂46/messages/34 金村 美玖/58 金村 美玖"},
+        params={"path": "read_state_日向坂46/messages/34 空野 ひかり/58 空野 ひかり"},
         json={"value": '{"lastReadId": 3, "readCount": 0, "revealedIds": []}'},
     )
     assert r.status_code == 200

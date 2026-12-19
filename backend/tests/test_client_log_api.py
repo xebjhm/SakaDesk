@@ -90,7 +90,7 @@ def test_non_error_event_logs_at_info():
         {"event": "not_an_event"},
         {"event": "call_ring", "fields": {"member_name": "x"}},
         {"event": "call_ring", "fields": {"reason": "has space"}},
-        {"event": "call_ring", "fields": {"reason": "金村"}},
+        {"event": "call_ring", "fields": {"reason": "空野"}},
         {"event": "call_ring", "fields": {"reason": "Upper"}},
         {"event": "call_ring", "fields": {"reason": "a" * 41}},
         {"event": "call_ring", "fields": {"reason": ""}},
@@ -408,7 +408,7 @@ def test_timeline_jump_accepts_the_path_field():
 def test_timeline_jump_rejects_text_in_its_fields():
     res = client.post(
         "/api/client-log",
-        json={"event": "timeline_jump", "fields": {"target": "高井 俐香"}},
+        json={"event": "timeline_jump", "fields": {"target": "風間 花音"}},
     )
     assert res.status_code == 422
 
@@ -946,7 +946,7 @@ def test_chat_load_rejects_a_path_as_a_field_value():
             "event": "chat_load",
             "fields": {
                 "outcome": "kept_room",
-                "reason": "日向坂46/messages/58 金村 美玖",
+                "reason": "日向坂46/messages/58 空野 ひかり",
             },
         },
     )
@@ -994,7 +994,10 @@ def test_memories_jump_rejects_a_member_path():
         "/api/client-log",
         json={
             "event": "memories_jump",
-            "fields": {"target": "日向坂46/messages/34 金村 美玖", "has_target": True},
+            "fields": {
+                "target": "日向坂46/messages/34 空野 ひかり",
+                "has_target": True,
+            },
         },
     )
     assert r.status_code == 422

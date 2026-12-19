@@ -16,14 +16,14 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-KANE_OLD = "messages/20 金村 美玖/30 金村 美玖"
-KANE = "messages/34 金村 美玖/58 金村 美玖"
-MATSU = "messages/40 松田 好花/64 松田 好花"
+SORA_OLD = "messages/20 空野 ひかり/30 空野 ひかり"
+SORA = "messages/34 空野 ひかり/58 空野 ひかり"
+KUMO = "messages/40 雲井 つばさ/64 雲井 つばさ"
 # 2025-11-10 12:00 JST
 WRITTEN = datetime(2025, 11, 10, 3, 0, tzinfo=timezone.utc)
 ANCHOR = date(2024, 6, 2)
-KANE_WORDS = "あの日の金村のことば、ありがとう"
-MATSU_WORDS = (
+SORA_WORDS = "あの日の空野のことば、ありがとう"
+KUMO_WORDS = (
     "今日は本当に楽しかった、みんなに会えて嬉しい、ずっと応援してくれてありがとう！"
 )
 SECRET = "わたしだけのひみつのメモ"
@@ -41,25 +41,25 @@ def svc(tmp_path, monkeypatch):
     mi.set_db_path(tmp_path / "idx.db")
     app_state.set_db_path(tmp_path / "app.db")
     app_state.init_db()
-    set_oshi(monkeypatch, {"松田好花"})
+    set_oshi(monkeypatch, {"雲井つばさ"})
     sdir = tmp_path / "out" / SVC_NAME
-    write_room(sdir, "20 金村 美玖", "30 金村 美玖", [])
+    write_room(sdir, "20 空野 ひかり", "30 空野 ひかり", [])
     write_room(
         sdir,
-        "34 金村 美玖",
-        "58 金村 美玖",
-        [msg(1, "2024-06-02T03:00:00Z", content=KANE_WORDS)],
+        "34 空野 ひかり",
+        "58 空野 ひかり",
+        [msg(1, "2024-06-02T03:00:00Z", content=SORA_WORDS)],
     )
     write_room(
         sdir,
-        "40 松田 好花",
-        "64 松田 好花",
-        [msg(1, "2024-06-02T04:00:00Z", content=MATSU_WORDS)],
+        "40 雲井 つばさ",
+        "64 雲井 つばさ",
+        [msg(1, "2024-06-02T04:00:00Z", content=KUMO_WORDS)],
     )
     return sdir
 
 
-async def kane(sdir, room=KANE):
+async def sora(sdir, room=SORA):
     return await people.resolve_person(sdir, f"{SVC_NAME}/{room}")
 
 
@@ -73,7 +73,7 @@ async def write_day(sdir, body=SECRET, day=ANCHOR, when=WRITTEN):
     return await at(when, capsule.create_note, SERVICE, sdir, anchor=anchor, body=body)
 
 
-async def write_card(sdir, room=KANE, key="moment.midnight", when=WRITTEN):
+async def write_card(sdir, room=SORA, key="moment.midnight", when=WRITTEN):
     anchor = {
         "kind": "card",
         "member": f"{SVC_NAME}/{room}",
@@ -170,22 +170,22 @@ async def test_body_of_exactly_max_chars_is_kept(svc):
         {"kind": "day", "date": "2024-6-2"},
         {"kind": "day", "date": "2024-06-02\n"},
         {"kind": "day", "date": 20240602},
-        {"kind": "card", "member": f"{SVC_NAME}/{KANE}", "card_key": "x", "date": "x"},
+        {"kind": "card", "member": f"{SVC_NAME}/{SORA}", "card_key": "x", "date": "x"},
         {
             "kind": "card",
-            "member": f"{SVC_NAME}/{KANE}",
+            "member": f"{SVC_NAME}/{SORA}",
             "card_key": "Bad Key",
             "date": "2024-06-02",
         },
         {
             "kind": "card",
-            "member": f"{SVC_NAME}/{KANE}",
+            "member": f"{SVC_NAME}/{SORA}",
             "card_key": "a" * 81,
             "date": "2024-06-02",
         },
         {
             "kind": "card",
-            "member": f"{SVC_NAME}/{KANE}",
+            "member": f"{SVC_NAME}/{SORA}",
             "card_key": "ok\n",
             "date": "2024-06-02",
         },
@@ -209,13 +209,13 @@ async def test_card_anchor_for_an_unknown_member(svc):
 
 @pytest.mark.asyncio
 async def test_card_anchor_resolves_through_another_room_path(svc):
-    note = await write_card(svc, room=KANE_OLD)
+    note = await write_card(svc, room=SORA_OLD)
     assert note["anchor"] == {
         "kind": "card",
         "date": "2024-06-02",
         "card_key": "moment.midnight",
     }
-    person = await kane(svc, room=KANE)  # her other room
+    person = await sora(svc, room=SORA)  # her other room
     listed = await capsule.notes_for_anchor(
         SERVICE, svc, day=None, member=person, card_key="moment.midnight"
     )
@@ -234,7 +234,7 @@ async def test_card_anchor_resolves_through_another_room_path(svc):
 
 @pytest.mark.asyncio
 async def test_notes_for_anchor_needs_exactly_one_anchor(svc):
-    person = await kane(svc)
+    person = await sora(svc)
     for kwargs in (
         {"day": None, "member": None, "card_key": None},
         {"day": ANCHOR, "member": person, "card_key": "x"},
@@ -261,8 +261,8 @@ async def test_resurfaces_one_year_later_not_before(svc):
     (item,) = first["notes"]
     assert item["note"] == note and item["years_ago"] == 1
     # oshi first on a day anchor
-    assert item["message"]["text"] == MATSU_WORDS
-    assert item["member_path"] == f"{SVC_NAME}/{MATSU}" and item["name"] == "松田 好花"
+    assert item["message"]["text"] == KUMO_WORDS
+    assert item["member_path"] == f"{SVC_NAME}/{KUMO}" and item["name"] == "雲井 つばさ"
     # second anniversary
     second = await resurface(svc, datetime(2027, 11, 10, 3, 0, tzinfo=timezone.utc))
     assert second["notes"][0]["years_ago"] == 2
@@ -334,19 +334,19 @@ async def test_a_later_month_day_never_says_a_year_too_early(svc):
 
 @pytest.mark.asyncio
 async def test_card_anchor_resurfaces_with_the_cards_person(svc):
-    await write_card(svc, room=KANE_OLD)
+    await write_card(svc, room=SORA_OLD)
     got = await resurface(svc, datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc))
     (item,) = got["notes"]
-    # oshi is 松田, but the card is 金村's
-    assert item["message"]["text"] == KANE_WORDS
-    assert item["member_path"] == f"{SVC_NAME}/{KANE}" and item["name"] == "金村 美玖"
+    # oshi is 雲井, but the card is 空野's
+    assert item["message"]["text"] == SORA_WORDS
+    assert item["member_path"] == f"{SVC_NAME}/{SORA}" and item["name"] == "空野 ひかり"
 
 
 @pytest.mark.asyncio
 async def test_card_anchor_without_her_message_keeps_her_name(svc):
     anchor = {
         "kind": "card",
-        "member": f"{SVC_NAME}/{KANE}",
+        "member": f"{SVC_NAME}/{SORA}",
         "card_key": "special.birthday",
         "date": "2023-01-01",
     }
@@ -354,7 +354,7 @@ async def test_card_anchor_without_her_message_keeps_her_name(svc):
     got = await resurface(svc, datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc))
     (item,) = got["notes"]
     assert item["message"] is None
-    assert item["member_path"] == f"{SVC_NAME}/{KANE}" and item["name"] == "金村 美玖"
+    assert item["member_path"] == f"{SVC_NAME}/{SORA}" and item["name"] == "空野 ひかり"
 
 
 @pytest.mark.asyncio
@@ -465,7 +465,7 @@ async def test_logs_never_carry_the_body(svc):
         await resurface(svc, datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc))
         await capsule.delete_note(SERVICE, svc, note_id=note["id"])
     flat = repr(logs)
-    for secret in (SECRET, KANE_WORDS, MATSU_WORDS, "金村", str(svc)):
+    for secret in (SECRET, SORA_WORDS, KUMO_WORDS, "空野", str(svc)):
         assert secret not in flat
     ops = [e["op"] for e in logs if e["event"] == "memories_capsule"]
     assert ops == ["create", "list", "update", "resurface", "delete"]

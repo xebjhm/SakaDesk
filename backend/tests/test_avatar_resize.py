@@ -17,7 +17,7 @@ from backend.services import avatar_resize
 
 client = TestClient(app)
 
-MEMBER_REL = "messages/34 金村 美玖/58 金村 美玖/profile_images/group_thumbnail"
+MEMBER_REL = "messages/34 空野 ひかり/58 空野 ひかり/profile_images/group_thumbnail"
 URL = "/api/content/avatar/hinatazaka46/" + MEMBER_REL
 
 

@@ -21,7 +21,7 @@ def _write_member(root: Path, rel: str, messages: list[dict]) -> None:
     member_dir = root / rel
     member_dir.mkdir(parents=True, exist_ok=True)
     (member_dir / "messages.json").write_text(
-        json.dumps({"member": {"name": "金村 美玖"}, "messages": messages}),
+        json.dumps({"member": {"name": "空野 ひかり"}, "messages": messages}),
         encoding="utf-8",
     )
 
@@ -58,7 +58,7 @@ def _server_unread(root: Path, display: str, counts: dict[str, int | None]) -> N
     )
 
 
-REL = f"{DISPLAY}/messages/34 金村 美玖/58 金村 美玖"
+REL = f"{DISPLAY}/messages/34 空野 ひかり/58 空野 ひかり"
 ROOM = f"{DISPLAY}/messages/43 {DISPLAY}"
 
 
@@ -206,7 +206,7 @@ async def test_a_state_stored_under_a_member_folder_does_not_apply_to_a_group_ch
 
 @pytest.mark.asyncio
 async def test_sums_across_conversations_and_services(env) -> None:
-    second = f"{DISPLAY}/messages/35 小坂 菜緒/59 小坂 菜緒"
+    second = f"{DISPLAY}/messages/35 海辺 しずく/59 海辺 しずく"
     third = "櫻坂46/messages/12 X/7 X"
     _write_member(env, REL, [{"id": 1}, {"id": 2}])
     _write_member(env, second, [{"id": 5}])
@@ -299,7 +299,7 @@ async def test_non_object_json_counts_from_zero_like_the_sidebar(env, legacy) ->
 
 @pytest.mark.asyncio
 async def test_json_null_row_is_skipped_like_the_sidebar_and_logged(env) -> None:
-    other = f"{DISPLAY}/messages/35 小坂 菜緒/59 小坂 菜緒"
+    other = f"{DISPLAY}/messages/35 海辺 しずく/59 海辺 しずく"
     _write_member(env, REL, [{"id": 1}, {"id": 2}])
     _write_member(env, other, [{"id": 5}])
     app_state.set_conversation(f"read_state_{REL}", {"value": "null"})
@@ -319,15 +319,15 @@ async def test_falsy_or_null_fields_default_like_the_sidebar(env) -> None:
 
 @pytest.mark.asyncio
 async def test_an_unparsable_row_is_skipped_like_the_sidebar_and_logged(env) -> None:
-    other = f"{DISPLAY}/messages/35 小坂 菜緒/59 小坂 菜緒"
+    other = f"{DISPLAY}/messages/35 海辺 しずく/59 海辺 しずく"
     _write_member(env, REL, [{"id": 1}, {"id": 2}])
     _write_member(env, other, [{"id": 5}])
-    app_state.set_conversation(f"read_state_{REL}", {"value": "{not json 金村"})
+    app_state.set_conversation(f"read_state_{REL}", {"value": "{not json 空野"})
     with capture_logs() as logs:
         assert await unread_total() == 1  # only the readable conversation counts
     (event,) = [e for e in logs if e["event"] == "tray_tooltip_state_skipped"]
     assert event["count"] == 1
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 @pytest.mark.asyncio
@@ -342,14 +342,14 @@ async def test_store_failure_returns_none_and_logs_the_error_type(
     env, monkeypatch
 ) -> None:
     def boom():
-        raise RuntimeError("secret 金村")
+        raise RuntimeError("secret 空野")
 
     monkeypatch.setattr(app_state, "get_all_conversations", boom)
     with capture_logs() as logs:
         assert await unread_total() is None  # unknown, never "nothing unread"
     (event,) = [e for e in logs if e["event"] == "tray_tooltip_failed"]
     assert event["error_type"] == "RuntimeError"
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 @pytest.mark.asyncio
@@ -359,14 +359,14 @@ async def test_scan_failure_returns_none_and_logs_the_error_type(
     _write_member(env, REL, [{"id": 1}])
 
     def boom(*_a, **_k):
-        raise OSError("disk 金村")
+        raise OSError("disk 空野")
 
     monkeypatch.setattr("backend.api.content._list_group_refs", boom)
     with capture_logs() as logs:
         assert await unread_total() is None
     (event,) = [e for e in logs if e["event"] == "tray_tooltip_failed"]
     assert event["error_type"] == "OSError"
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 # ------------------------------------------------------------- tooltip_text

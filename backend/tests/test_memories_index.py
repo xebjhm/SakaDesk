@@ -6,11 +6,11 @@ from backend.services.memories import index as mi
 
 
 def write_member(root, msgs):
-    d = root / "messages" / "34 金村 美玖" / "58 金村 美玖"
+    d = root / "messages" / "34 空野 ひかり" / "58 空野 ひかり"
     d.mkdir(parents=True)
     (d / "messages.json").write_text(
         json.dumps(
-            {"member": {"id": "58", "name": "金村 美玖"}, "messages": msgs},
+            {"member": {"id": "58", "name": "空野 ひかり"}, "messages": msgs},
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -69,7 +69,7 @@ async def test_rebuilds_when_messages_change(tmp_path):
     (d / "messages.json").write_text(
         json.dumps(
             {
-                "member": {"id": "58", "name": "金村 美玖"},
+                "member": {"id": "58", "name": "空野 ひかり"},
                 "messages": [
                     msg(1, "2026-09-14T03:00:00Z", content="a"),
                     msg(2, "2026-09-15T03:00:00Z", content="b"),
@@ -110,7 +110,7 @@ async def test_profile_inputs_birthday_subscription_graduated(tmp_path):
         json.dumps(
             {
                 "updated_at": "2026-11-01T00:00:00+00:00",
-                "birthdays": {"金村美玖": "2002-09-10"},
+                "birthdays": {"空野ひかり": "2002-09-10"},
             },
             ensure_ascii=False,
         ),
@@ -127,8 +127,8 @@ async def test_profile_inputs_birthday_subscription_graduated(tmp_path):
     assert idx.birthday == "2002-09-10"
     assert idx.subscription_start == "2020-03-01"
     assert idx.graduated is True
-    assert idx.name_norm == "金村美玖" and idx.member_id == "58"
-    assert idx.member_dir == "messages/34 金村 美玖/58 金村 美玖"
+    assert idx.name_norm == "空野ひかり" and idx.member_id == "58"
+    assert idx.member_dir == "messages/34 空野 ひかり/58 空野 ひかり"
 
 
 @pytest.mark.asyncio
@@ -308,14 +308,14 @@ def _room(service_dir, group, member, msgs=None):
 
 def _hinata(tmp_path):
     svc = tmp_path / "日向坂46"
-    solo = _room(svc, "34 金村 美玖", "58 金村 美玖")
-    old_room = _room(svc, "40 松田 好花", "64 松田 好花")
-    new_room = _room(svc, "94 松田 好花", "64 松田 好花")
-    grad = _room(svc, "20 潮 紗理菜", "22 潮 紗理菜")
+    solo = _room(svc, "34 空野 ひかり", "58 空野 ひかり")
+    old_room = _room(svc, "40 雲井 つばさ", "64 雲井 つばさ")
+    new_room = _room(svc, "94 雲井 つばさ", "64 雲井 つばさ")
+    grad = _room(svc, "20 月丘 みのり", "22 月丘 みのり")
     communal = _room(svc, "43 日向坂46", "0 日向坂46")
-    in_communal = _room(svc, "43 日向坂46", "22 潮 紗理菜")
-    event_a = _room(svc, "70 新参者 四期生", "120 石塚 瑶季")
-    event_b = _room(svc, "70 新参者 四期生", "124 正源司 陽子")
+    in_communal = _room(svc, "43 日向坂46", "22 月丘 みのり")
+    event_a = _room(svc, "70 新参者 四期生", "120 森川 つむぎ")
+    event_b = _room(svc, "70 新参者 四期生", "124 小鳥遊 真琴")
     (svc / "sync_metadata.json").write_text(
         json.dumps(
             {
@@ -371,18 +371,22 @@ async def test_list_members_merges_rooms_and_skips_communal(tmp_path):
     svc, _ = _hinata(tmp_path)
     members = await mi.list_members(svc)
     by_name = {m.name_norm: m for m in members}
-    assert set(by_name) == {"金村美玖", "松田好花", "潮紗理菜"}  # no 日向坂46 / 4期生
-    matsuda = by_name["松田好花"]
-    assert matsuda.member_dirs == (
-        "messages/40 松田 好花/64 松田 好花",
-        "messages/94 松田 好花/64 松田 好花",
+    assert set(by_name) == {
+        "空野ひかり",
+        "雲井つばさ",
+        "月丘みのり",
+    }  # no 日向坂46 / 4期生
+    kumoi = by_name["雲井つばさ"]
+    assert kumoi.member_dirs == (
+        "messages/40 雲井 つばさ/64 雲井 つばさ",
+        "messages/94 雲井 つばさ/64 雲井 つばさ",
     )
-    assert matsuda.group_ids == ("40", "94") and matsuda.member_ids == ("64", "64")
-    assert matsuda.subscription_start == "2021-05-01"  # earliest across rooms
-    assert matsuda.graduated is False and matsuda.name == "松田 好花"
-    sari = by_name["潮紗理菜"]
-    assert sari.graduated is True
-    assert sari.member_dirs == ("messages/20 潮 紗理菜/22 潮 紗理菜",)
+    assert kumoi.group_ids == ("40", "94") and kumoi.member_ids == ("64", "64")
+    assert kumoi.subscription_start == "2021-05-01"  # earliest across rooms
+    assert kumoi.graduated is False and kumoi.name == "雲井 つばさ"
+    mino = by_name["月丘みのり"]
+    assert mino.graduated is True
+    assert mino.member_dirs == ("messages/20 月丘 みのり/22 月丘 みのり",)
 
 
 @pytest.mark.asyncio
@@ -457,14 +461,14 @@ async def test_build_all_logs_birthday_match(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     svc, _ = _hinata(tmp_path)
     (svc / "memories" / "member_profiles.json").write_text(
-        json.dumps({"birthdays": {"金村美玖": "2002-09-10"}}, ensure_ascii=False),
+        json.dumps({"birthdays": {"空野ひかり": "2002-09-10"}}, ensure_ascii=False),
         encoding="utf-8",
     )
     with capture_logs() as logs:
         await mi.build_all(svc)
     (ev,) = [e for e in logs if e["event"] == "memory_index_birthdays"]
     assert ev["matched"] == 1 and ev["members"] == 3  # 1:1 people only
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 @pytest.mark.asyncio
@@ -516,21 +520,21 @@ async def test_single_member_reads_reuse_recent_room_scan(tmp_path, monkeypatch)
 async def test_official_account_folder_does_not_make_room_a_group(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     svc = tmp_path / "櫻坂46"
-    own = _room(svc, "79 中川 智尋", "134 中川 智尋")
-    official = _room(svc, "79 中川 智尋", "33 櫻坂46")
+    own = _room(svc, "79 花園 美紀", "134 花園 美紀")
+    official = _room(svc, "79 花園 美紀", "33 櫻坂46")
     a = await mi.get_member_index(svc, own)
     b = await mi.get_member_index(svc, official)
     assert a.is_group_chat is False and a.member_id == "134"
     assert b.is_group_chat is True  # official account, never a member
     (m,) = await mi.list_members(svc)
-    assert m.name_norm == "中川智尋"
-    assert m.member_dirs == ("messages/79 中川 智尋/134 中川 智尋",)
+    assert m.name_norm == "花園美紀"
+    assert m.member_dirs == ("messages/79 花園 美紀/134 花園 美紀",)
 
 
 def test_real_group_room_still_counts_members(tmp_path):
     svc = tmp_path / "日向坂46"
-    _room(svc, "70 新参者 四期生", "120 石塚 瑶季")
-    _room(svc, "70 新参者 四期生", "124 正源司 陽子")
+    _room(svc, "70 新参者 四期生", "120 森川 つむぎ")
+    _room(svc, "70 新参者 四期生", "124 小鳥遊 真琴")
     _room(svc, "70 新参者 四期生", "43 日向坂46")  # official: not counted
     inputs = mi._load_inputs(svc)
     assert inputs.room_sizes == {"70": 2}
@@ -569,7 +573,7 @@ async def test_failed_cache_write_marks_index_stale(tmp_path, monkeypatch):
 def _rewrite(d, msgs):
     (d / "messages.json").write_text(
         json.dumps(
-            {"member": {"id": "58", "name": "金村 美玖"}, "messages": msgs},
+            {"member": {"id": "58", "name": "空野 ひかり"}, "messages": msgs},
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -698,7 +702,7 @@ async def test_media_rows_are_media_with_files_starred_then_newest(tmp_path):
         ("a/video/2.mp4", "video", False),
         ("a\\picture\\1.jpg", "picture", False),
     ]
-    assert rows[0].member_dir == "messages/34 金村 美玖/58 金村 美玖"
+    assert rows[0].member_dir == "messages/34 空野 ひかり/58 空野 ひかり"
     assert rows[1].ts_utc.startswith("2026-09-15")
     assert mi.media_rows(tmp_path / "other") == []
 
@@ -735,7 +739,7 @@ def test_any_refresh_pending(tmp_path):
 
 
 def _second_room(root, msgs):
-    d = root / "messages" / "35 小坂 菜緒" / "60 小坂 菜緒"
+    d = root / "messages" / "35 海辺 しずく" / "60 海辺 しずく"
     d.mkdir(parents=True)
     (d / "messages.json").write_text(
         json.dumps({"member": {}, "messages": msgs}, ensure_ascii=False),

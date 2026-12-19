@@ -388,7 +388,7 @@ class TestSystemInstruction:
 
     def test_instruction_forbids_inventing_words(self):
         instr = _build_transcription_system_instruction(
-            member_name="高井俐香", group_name="日向坂46"
+            member_name="風間花音", group_name="日向坂46"
         )
         lowered = instr.lower()
         # The old prompt said "transcribe your best guess" — that invited
@@ -427,7 +427,7 @@ class TestLoadRawLogsNoPath:
     ) -> None:
         from structlog.testing import capture_logs
 
-        room = tmp_path / "34 金村 美玖"
+        room = tmp_path / "34 空野 ひかり"
         room.mkdir()
         (room / TranscriptionStorage.FILENAME).write_text(content, encoding="utf-8")
         with capture_logs() as logs:

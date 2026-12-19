@@ -15,7 +15,7 @@ from backend.tests.memories_archive import msg, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
-ROOM = "messages/34 金村 美玖/58 金村 美玖"
+ROOM = "messages/34 空野 ひかり/58 空野 ひかり"
 NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # 12:00 JST
 PROMO = "%%%へお知らせ！写真集の予約が始まったよ https://example.jp " + "あ" * 80
 
@@ -42,8 +42,8 @@ def svc(tmp_path):
     return tmp_path / "out" / SVC_NAME
 
 
-def kane(sdir, msgs):
-    write_room(sdir, "34 金村 美玖", "58 金村 美玖", msgs)
+def sora(sdir, msgs):
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", msgs)
 
 
 async def person(sdir):
@@ -148,7 +148,7 @@ def full_day(start_id: int = 1, years=(2023, 2024, 2025)) -> list[dict]:
 
 @pytest.mark.asyncio
 async def test_build_fills_slots_in_time_order(svc):
-    kane(svc, full_day())
+    sora(svc, full_day())
     with capture_logs() as logs:
         got = await build(svc)
     assert [s["code"] for s in got["slots"]] == [
@@ -178,7 +178,7 @@ async def test_build_fills_slots_in_time_order(svc):
 
 @pytest.mark.asyncio
 async def test_same_seed_same_day_other_seed_other_day(svc):
-    kane(svc, full_day())
+    sora(svc, full_day())
     a = await build(svc, seed=7)
     b = await build(svc, seed=7)
     ids = lambda p: [s["message"]["id"] for s in p["slots"]]  # noqa: E731
@@ -193,7 +193,7 @@ async def test_same_seed_same_day_other_seed_other_day(svc):
 
 @pytest.mark.asyncio
 async def test_same_jst_date_same_day(svc):
-    kane(svc, full_day())
+    sora(svc, full_day())
     morning = datetime(2026, 11, 9, 15, 30, tzinfo=timezone.utc)  # 11-10 00:30 JST
     night = datetime(2026, 11, 10, 14, 30, tzinfo=timezone.utc)  # 11-10 23:30 JST
     a = await build(svc, now=morning)
@@ -216,7 +216,7 @@ async def test_years_vary_when_possible(svc):
         msg(31, at(2025, 1, 1, 18, 0), content="b"),
         msg(32, at(2025, 1, 1, 22, 0), content="c"),
     ]
-    kane(svc, msgs)
+    sora(svc, msgs)
     drawn = set()
     for seed in range(20):
         got = await build(svc, seed=seed)
@@ -243,7 +243,7 @@ async def test_years_vary_through_the_weights(svc):
         msg(31, at(2025, 1, 1, 18, 0), content="b"),
         msg(32, at(2025, 1, 1, 22, 0), content="c"),
     ]
-    kane(svc, msgs)
+    sora(svc, msgs)
     summary = await person(svc)
     tagged = await day24.get_person_facts(svc, summary)
     runs = 300
@@ -311,7 +311,7 @@ async def test_promo_is_never_picked(svc):
     msgs.append(msg(90, at(2024, 5, 1, 8, 20), content=PROMO, fav=True))
     # A promo-only hour never becomes a slot.
     msgs += [msg(91 + k, at(2024, 5, 2 + k, 3, 0), content=PROMO) for k in range(3)]
-    kane(svc, msgs)
+    sora(svc, msgs)
     for seed in range(10):
         got = await build(svc, seed=seed)
         assert 90 not in [s["message"]["id"] for s in got["slots"]]
@@ -320,14 +320,14 @@ async def test_promo_is_never_picked(svc):
 
 @pytest.mark.asyncio
 async def test_one_year_counts_one(svc):
-    kane(svc, full_day(years=(2025,)))
+    sora(svc, full_day(years=(2025,)))
     got = await build(svc)
     assert got["years"] == 1 and len(got["slots"]) == 5
 
 
 @pytest.mark.asyncio
 async def test_thin_day_is_empty(svc):
-    kane(
+    sora(
         svc,
         [
             msg(1, at(2025, 1, 1, 8), content="おはよう"),
@@ -345,7 +345,7 @@ async def test_thin_day_is_empty(svc):
 
 @pytest.mark.asyncio
 async def test_a_person_with_no_messages_is_empty(svc):
-    kane(svc, [])
+    sora(svc, [])
     assert await build(svc) == {"slots": []}
 
 
@@ -362,7 +362,7 @@ async def test_late_slot_window_crosses_midnight_end_to_end(svc):
         msg(6, at(2023, 1, 2, 0, 0), content="日付変わった"),
         msg(7, at(2022, 1, 2, 0, 10), content="寝るね", fav=True),
     ]
-    kane(svc, msgs)
+    sora(svc, msgs)
     late = set()
     for seed in range(30):
         got = await build(svc, seed=seed)
@@ -399,7 +399,7 @@ def ids_of(payload) -> list[int]:
 
 @pytest.mark.asyncio
 async def test_ten_rerolls_give_eight_distinct_picks_per_slot(svc):
-    kane(svc, rich_day())
+    sora(svc, rich_day())
     summary = await person(svc)
     tagged = await day24.get_person_facts(svc, summary)
 
@@ -427,14 +427,14 @@ async def test_plain_texts_no_longer_tie_on_the_oldest(svc):
         msg(100 + k, at(2025, 4, 1 + k, 15, 10), content=f"レッスン終わった{k}")
         for k in range(12)
     ]
-    kane(svc, msgs)
+    sora(svc, msgs)
     drawn = {(await build(svc, seed=s))["slots"][2]["message"]["id"] for s in range(40)}
     assert any(i >= 106 for i in drawn)  # newer than the five oldest
 
 
 @pytest.mark.asyncio
 async def test_recent_ids_are_avoided_and_sent_through_build(svc):
-    kane(svc, rich_day(per_slot=10))
+    sora(svc, rich_day(per_slot=10))
     first = await build(svc, seed=3)
     summary = await person(svc)
     with time_machine.travel(NOW, tick=False):
@@ -456,6 +456,6 @@ async def test_welcome_messages_are_never_picked(svc):
     msgs.insert(
         0, msg(0, at(2024, 6, 1, 8, 5), content="ご登録ありがとうございます！おはよう☀️")
     )
-    kane(svc, msgs)
+    sora(svc, msgs)
     for seed in range(15):
         assert 0 not in ids_of(await build(svc, seed=seed))

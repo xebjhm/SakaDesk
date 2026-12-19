@@ -25,7 +25,7 @@ GROUP = {
 }
 API_MEMBERS = [{"id": 79, "name": "日向坂46", "thumbnail": None, "portrait": None}]
 EXTRA = [
-    {"id": 22, "name": "潮 紗理菜"},
+    {"id": 22, "name": "月丘 みのり"},
     {"id": 0, "name": "日向坂46", "thumbnail": None},
 ]
 
@@ -211,7 +211,7 @@ async def test_scanned_room_extra_totals_follow_cursor(tmp_path):
     messages; one seen for the first time (no cursor: pysaka flags the call
     initial_sync) is recovered history."""
     notify = AsyncMock()
-    extras = [{"id": 22, "name": "潮 紗理菜"}, {"id": 0, "name": "日向坂46"}]
+    extras = [{"id": 22, "name": "月丘 みのり"}, {"id": 0, "name": "日向坂46"}]
     m = _manager(scanned=True, extra=extras)
     m.get_last_ts = MagicMock(
         side_effect=lambda gid, mid: None if mid == 0 else "2026-10-01T00:00:00Z"

@@ -5,8 +5,8 @@ pysaka directory structure:
   output_dir/
     {service_name}/                    <- e.g., "日向坂46"
       messages/
-        {group_id} {group_name}/       <- e.g., "34 金村 美玖"
-          {member_id} {member_name}/   <- e.g., "58 金村 美玖"
+        {group_id} {group_name}/       <- e.g., "34 空野 ひかり"
+          {member_id} {member_name}/   <- e.g., "58 空野 ひかり"
             messages.json
 """
 
@@ -40,7 +40,7 @@ async def test_get_groups(client):
             lambda self, x: messages_dir if x == "messages" else MagicMock()
         )
 
-        # Group directories inside messages/ (e.g., "34 金村 美玖")
+        # Group directories inside messages/ (e.g., "34 空野 ひかり")
         group1 = MagicMock()
         group1.name = "34 MemberA"
         group1.is_dir.return_value = True
@@ -51,7 +51,7 @@ async def test_get_groups(client):
 
         messages_dir.iterdir.return_value = [group1, group2]
 
-        # Member directories inside each group (e.g., "58 金村 美玖")
+        # Member directories inside each group (e.g., "58 空野 ひかり")
         member1 = MagicMock()
         member1.name = "58 MemberA"
         member1.is_dir.return_value = True
@@ -266,9 +266,9 @@ async def test_parse_id_name():
     from backend.api.content import parse_id_name
 
     # Standard format
-    id_, name = parse_id_name("34 金村 美玖")
+    id_, name = parse_id_name("34 空野 ひかり")
     assert id_ == "34"
-    assert name == "金村 美玖"
+    assert name == "空野 ひかり"
 
     # With spaces in name
     id_, name = parse_id_name("58 Member Name With Spaces")

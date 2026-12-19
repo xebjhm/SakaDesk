@@ -195,7 +195,7 @@ async def test_focused_response_does_not_wait_for_the_popup_cancel(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_failing_popup_foreground_is_logged_with_its_type_only(monkeypatch):
     fake = _fake_popup_controller(monkeypatch)
-    fake.on_foreground.side_effect = RuntimeError("boom 金村")
+    fake.on_foreground.side_effect = RuntimeError("boom 空野")
     with capture_logs() as logs:
         res = await _post(FOCUSED)
         for _ in range(3):
@@ -207,7 +207,7 @@ async def test_a_failing_popup_foreground_is_logged_with_its_type_only(monkeypat
         "log_level": "warning",
         "error_type": "RuntimeError",
     }
-    assert "金村" not in repr(logs)
+    assert "空野" not in repr(logs)
 
 
 @pytest.mark.asyncio

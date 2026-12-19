@@ -784,7 +784,7 @@ class TestPrepareUpgradeLogs:
 
         import backend.api.version as v
 
-        account = "金村美玖"
+        account = "空野ひかり"
         installer = tmp_path / "Users" / account / "SakaDesk-1.0.0-Setup.exe"
 
         async def info(_version):

@@ -10,7 +10,7 @@ from backend.tests.memories_archive import write_room
 
 
 def _member(root, msgs, *, avatars=None):
-    d = write_room(root, "34 金村 美玖", "58 金村 美玖", msgs)
+    d = write_room(root, "34 空野 ひかり", "58 空野 ひかり", msgs)
     if avatars is not None:
         (d / "profile_images").mkdir()
         (d / "profile_images" / "index.json").write_text(
@@ -30,7 +30,7 @@ ROWS = [
         "picture",
         content="今日のお昼ごはん",
         fav=True,
-        media_file="messages\\34 金村 美玖\\58 金村 美玖\\picture\\3.jpg",
+        media_file="messages\\34 空野 ひかり\\58 空野 ひかり\\picture\\3.jpg",
     ),
     m(4, "2026-01-02T12:01:00Z", "picture"),
     m(5, "2026-01-02T12:02:00Z", "picture"),
@@ -39,7 +39,7 @@ ROWS = [
         "2026-01-03T12:00:00Z",
         "voice",
         media_duration=12.5,
-        media_file="messages\\34 金村 美玖\\58 金村 美玖\\voice\\6.m4a",
+        media_file="messages\\34 空野 ひかり\\58 空野 ひかり\\voice\\6.m4a",
     ),
     m(7, "2026-01-04T12:00:00Z", "voice", media_duration=2.0),
     m(8, "2026-01-05T12:00:00Z", content="詳細はコチラ https://x.jp"),
@@ -220,10 +220,16 @@ async def test_get_person_facts_merges_rooms_sorted(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
     svc = tmp_path / "日向坂46"
     for room, msgs in (
-        ("40 松田 好花", [m(1, "2026-01-01T03:00:00Z"), m(2, "2026-03-01T03:00:00Z")]),
-        ("94 松田 好花", [m(1, "2026-02-01T03:00:00Z"), m(2, "2026-03-01T03:00:00Z")]),
+        (
+            "40 雲井 つばさ",
+            [m(1, "2026-01-01T03:00:00Z"), m(2, "2026-03-01T03:00:00Z")],
+        ),
+        (
+            "94 雲井 つばさ",
+            [m(1, "2026-02-01T03:00:00Z"), m(2, "2026-03-01T03:00:00Z")],
+        ),
     ):
-        d = svc / "messages" / room / "64 松田 好花"
+        d = svc / "messages" / room / "64 雲井 つばさ"
         d.mkdir(parents=True)
         (d / "messages.json").write_text(
             json.dumps({"member": {}, "messages": msgs}), encoding="utf-8"
@@ -251,7 +257,7 @@ ON_THIS_DAY_ROWS = [
 @pytest.fixture
 def on_this_day(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
-    d = write_room(tmp_path, "34 金村 美玖", "58 金村 美玖", ON_THIS_DAY_ROWS)
+    d = write_room(tmp_path, "34 空野 ひかり", "58 空野 ひかり", ON_THIS_DAY_ROWS)
     return tmp_path, d
 
 

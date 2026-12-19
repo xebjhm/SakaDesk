@@ -26,7 +26,7 @@ from backend.services.call_popup import (
 from backend.services.desktop_bridge import HeardTarget
 from backend.services.notification_planner import ChatTarget, ToastPlan, UiState
 
-PATH = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+PATH = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 STRINGS = {
     "missed_title": "Missed call: {name}",
     "missed_body": "Click to open the chat",
@@ -39,10 +39,10 @@ ELSEWHERE_UI = UiState("hinatazaka46", "34", "99", True)
 
 def plan(count: int = 1) -> ToastPlan:
     return ToastPlan(
-        target=ChatTarget("hinatazaka46", PATH, "金村 美玖", False),
+        target=ChatTarget("hinatazaka46", PATH, "空野 ひかり", False),
         group_id="34",
         member_id="58",
-        title="金村 美玖",
+        title="空野 ひかり",
         body="Sent a voice message",
         avatar=None,
         count=count,
@@ -453,7 +453,7 @@ async def test_event_phase_matrix(event, before, after, hide, toast):
             event.reason or event.kind
         )
     else:
-        assert len(env.sent) == 1 and env.sent[0].title == "Missed call: 金村 美玖"
+        assert len(env.sent) == 1 and env.sent[0].title == "Missed call: 空野 ひかり"
         assert events(logs, "call_popup_toast")[0]["reason"] == event.kind
     await env.ctrl.shutdown()
 
@@ -655,7 +655,7 @@ async def test_missed_toast_text(count, body):
     await env.ctrl.on_event(cid, CallEvent("declined"))
     await env.settle()
     (sent,) = env.sent
-    assert sent.title == "Missed call: 金村 美玖" and sent.body == body
+    assert sent.title == "Missed call: 空野 ひかり" and sent.body == body
     assert sent.target == plan().target
 
 
@@ -725,7 +725,7 @@ async def test_toast_failure_is_logged_with_error_type_only():
     env = Env()
 
     async def boom(_plans):
-        raise RuntimeError("secret 金村")
+        raise RuntimeError("secret 空野")
 
     env.ctrl._send_toasts = boom  # type: ignore[assignment]
     with capture_logs() as logs:
@@ -1060,7 +1060,7 @@ async def test_no_log_carries_names_text_or_paths():
     assert logs
     for e in logs:
         for v in e.values():
-            assert "金村" not in str(v) and "messages/" not in str(v), e
+            assert "空野" not in str(v) and "messages/" not in str(v), e
 
 
 # 20
