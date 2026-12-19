@@ -2,7 +2,8 @@
 
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
-``reason=store_unavailable``, ``op``), never a bare 500.
+``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
+facts or texts could not be read is 503 ``recap_unreadable``.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from backend.services.memories import (
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
     PickerLists,
+    RecapUnreadable,
     build_member_recap,
     build_members_overview,
     build_picker_lists,
@@ -190,12 +192,21 @@ async def recap_personal(service: str, year: int) -> dict:
 async def recap_member(service: str, year: int, member: str = Query(...)) -> dict:
     """One member's year recap, payload v8 (``recap.build_member_recap``):
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
-    ``faces``, ``slides`` and ``poster``."""
+    ``faces``, ``slides`` and ``poster``. 503 ``recap_unreadable``
+    (``memories.api.reject``, ``reason`` ``facts_read_failed`` /
+    ``texts_unreadable``) when her facts or texts could not be read
+    (``recap.RecapUnreadable``; nothing was cached, so Retry builds again)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
     summary = await _person(service_data_dir, member, year=year)
-    return await build_member_recap(service, service_data_dir, summary, year, now=now)
+    try:
+        return await build_member_recap(
+            service, service_data_dir, summary, year, now=now
+        )
+    except RecapUnreadable as e:
+        logger.warning("memories.api.reject", reason=e.reason, op="recap")
+        raise HTTPException(status_code=503, detail="recap_unreadable") from None
 
 
 CHOICE_BODY_MAX = 4096

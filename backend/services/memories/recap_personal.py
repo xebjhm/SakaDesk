@@ -51,7 +51,10 @@ caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
 room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
 stated groups, lapsed and active (``subscription_state.server_states``, read
-once per call). Each call logs
+once per call). A payload built while a room read was not whole (in the
+overview, ``recap.members_overview_checked``, or a person's facts read with
+a ``facts.ReadHealth``) is returned but not cached (``recap.read_incomplete``
+``scan=personal`` for the person reads). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
 ``uncacheable``), year, people, entries, offered and elapsed_ms; a built
 poster that left anniversaries out logs one ``memories_skip`` line per
@@ -572,9 +575,10 @@ async def build_personal_poster(
             elapsed_ms=_ms(started),
         )
         return copy.deepcopy(hit)
-    overview = await recap.build_members_overview(
+    overview, whole = await recap.members_overview_checked(
         service, service_data_dir, year, now=now
     )
+    health = mf.ReadHealth()
     by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}
     today = now.astimezone(JST).date()
     members: list[Member] = []
@@ -598,7 +602,7 @@ async def build_personal_poster(
             _fan_letters, service, service_data_dir, summary, mid
         )
         start = binder.subscription_start(summary)
-        facts = await mf.get_person_facts(service_data_dir, summary)
+        facts = await mf.get_person_facts(service_data_dir, summary, health=health)
         inputs = cards_mod.CardInputs(
             facts=facts,
             today=today,
@@ -636,10 +640,14 @@ async def build_personal_poster(
     dropped = unreached_anniversaries(personal_inputs)
     for reason, count in sorted(dropped.items()):
         logger.info("memories_skip", view="personal", reason=reason, count=count)
-    recap._scan_put(key, copy.deepcopy(payload))
+    whole = whole and health.whole
+    if whole:
+        recap._scan_put(key, copy.deepcopy(payload))
+    else:
+        recap._read_incomplete(health, scan="personal", year=year)
     logger.info(
         "recap.personal",
-        outcome="miss" if key else "uncacheable",
+        outcome="miss" if key and whole else "uncacheable",
         year=year,
         people=payload["people"],
         entries=len(payload["entries"]),

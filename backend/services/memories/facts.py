@@ -87,12 +87,21 @@ see ``index._ROW_READS``):
   ``first_last``, ``by_year``, ``aggregate`` -> :class:`Aggregate`,
   ``year_aggregates``, ``bursts``, ``voice_durations``,
   ``is_new_year_midnight``.
-- ``get_person_facts(sdir, summary, start=None, end=None, *, types=None) ->
-  [(member_dir, Fact)]`` -- the facts of all of a person's 1:1 rooms (``MemberSummary.member_dirs``) merged and
+- ``get_person_facts(sdir, summary, start=None, end=None, *, types=None,
+  health=None) -> [(member_dir, Fact)]`` -- the facts of all of a person's 1:1 rooms (``MemberSummary.member_dirs``) merged and
   sorted by ``(ts, id)``; each fact is tagged with its room's ``member_dir``
   (relative POSIX string) so ``load_texts`` can be called per room.
-- ``load_texts(sdir, mdir, ids=None) -> {id: text}`` -- one read of
-  ``messages.json`` for the message text, which the table does not store.
+- ``load_texts(sdir, mdir, ids=None, *, health=None) -> {id: text}`` -- one
+  read of ``messages.json`` for the message text, which the table does not
+  store.
+
+Failed against empty: a failed fact query reads as ``[]``, a stale index
+(``MemberIndex.cache_stale``) still answers from the table and an unreadable
+``messages.json`` reads as ``{}``, each logged; the views use that as is. A
+caller that must not remember such an answer (the recap's caches) passes a
+:class:`ReadHealth` as ``health=`` to ``get_facts`` / ``get_person_facts`` /
+``load_texts``, which counts the rooms per reason (:data:`FACTS_READ_FAILED`,
+:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`); what it returns is the same.
 
 Text is deliberately not stored: the cache stays small and the archive stays
 the only copy of her words. A feature that needs text (fragments, keyword
@@ -119,6 +128,29 @@ from backend.services.memories.lexicon import GREETING_BITS
 from backend.services.memories.selection import JST, classes_from_mask
 
 logger = structlog.get_logger(__name__)
+
+FACTS_READ_FAILED = "facts_read_failed"
+INDEX_STALE = "index_stale"
+TEXTS_UNREADABLE = "texts_unreadable"
+
+
+@dataclass
+class ReadHealth:
+    """The rooms whose reads were not whole, counted per reason code.
+
+    ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
+    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it. Empty
+    when every read was whole.
+    """
+
+    rooms: Counter[str] = field(default_factory=Counter)
+
+    def note(self, reason: str) -> None:
+        self.rooms[reason] += 1
+
+    @property
+    def whole(self) -> bool:
+        return not self.rooms
 
 
 @dataclass(frozen=True)
@@ -341,22 +373,35 @@ def facts_at_clock_rooms(
 
 
 async def _fresh_index(
-    service_data_dir: Path, member_dir: Path
+    service_data_dir: Path, member_dir: Path, health: ReadHealth | None = None
 ) -> mi.MemberIndex | None:
-    """The room's index after the freshness check, or ``None`` when unavailable."""
+    """The room's index after the freshness check, or ``None`` when unavailable.
+
+    A stale index (its rows could not be written) is still returned; it
+    counts as :data:`INDEX_STALE` in ``health``.
+    """
     idx = await mi.get_member_index(service_data_dir, member_dir)
     if not idx.data_hash:  # the index could not be built (already logged)
         logger.info("memory_facts_unavailable", member_id=idx.member_id)
         return None
     if idx.cache_stale:
         logger.warning("memory_facts_stale", member_id=idx.member_id)
+        if health is not None:
+            health.note(INDEX_STALE)
     return idx
 
 
 async def _read(
-    idx: mi.MemberIndex, fn: Callable[..., list[Fact]], *args: Any, **kwargs: Any
+    idx: mi.MemberIndex,
+    fn: Callable[..., list[Fact]],
+    *args: Any,
+    health: ReadHealth | None = None,
+    **kwargs: Any,
 ) -> list[Fact]:
-    """Run a blocking fact query in a worker; ``[]`` (logged) when it fails."""
+    """Run a blocking fact query in a worker; ``[]`` (logged) when it fails.
+
+    A failure counts as :data:`FACTS_READ_FAILED` in ``health``.
+    """
     try:
         facts = await asyncio.to_thread(fn, *args, **kwargs)
     except Exception as e:  # noqa: BLE001 - a cache read must never raise
@@ -365,6 +410,8 @@ async def _read(
             member_id=idx.member_id,
             error_type=type(e).__name__,
         )
+        if health is not None:
+            health.note(FACTS_READ_FAILED)
         return []
     logger.debug("memory_facts_read", member_id=idx.member_id, count=len(facts))
     return facts
@@ -379,9 +426,14 @@ async def get_facts(
     types: Iterable[str] | None = None,
     include_promo: bool = True,
     until: datetime | None = None,
+    health: ReadHealth | None = None,
 ) -> list[Fact]:
-    """Fresh facts for one room: rebuilds the index when stale, then queries."""
-    idx = await _fresh_index(service_data_dir, member_dir)
+    """Fresh facts for one room: rebuilds the index when stale, then queries.
+
+    ``health`` counts a stale index or a failed query (see the module
+    docstring); the result is the same with or without it.
+    """
+    idx = await _fresh_index(service_data_dir, member_dir, health)
     if idx is None:
         return []
     type_list = list(types) if types is not None else None
@@ -392,6 +444,7 @@ async def get_facts(
         member_dir,
         start,
         end,
+        health=health,
         types=type_list,
         include_promo=include_promo,
         until=until,
@@ -519,6 +572,7 @@ async def get_person_facts(
     end: date | None = None,
     *,
     types: Iterable[str] | None = None,
+    health: ReadHealth | None = None,
 ) -> list[tuple[str, Fact]]:
     """Facts of every 1:1 room of one person, ``(member_dir, fact)``, by ``(ts, id)``.
 
@@ -531,12 +585,18 @@ async def get_person_facts(
     by id (e.g. ``app_state.favorited_at``) is valid.
     The rows are read and sorted off the event loop. ``start`` / ``end`` /
     ``types`` narrow the query as in :func:`get_facts` (a view that needs one
-    month or only media reads only those rows).
+    month or only media reads only those rows). ``health`` counts each room
+    whose index was stale or whose query failed (see the module docstring).
     """
     tagged: list[tuple[str, Fact]] = []
     for rel in summary.member_dirs:
         facts = await get_facts(
-            service_data_dir, service_data_dir / rel, start, end, types=types
+            service_data_dir,
+            service_data_dir / rel,
+            start,
+            end,
+            types=types,
+            health=health,
         )
         tagged.extend((rel, f) for f in facts)
     return await asyncio.to_thread(_sorted_tagged, tagged)
@@ -764,12 +824,18 @@ def year_aggregates(facts: Iterable[Fact]) -> dict[int, Aggregate]:
 
 
 def load_texts(
-    service_data_dir: Path, member_dir: Path, ids: Iterable[int] | None = None
+    service_data_dir: Path,
+    member_dir: Path,
+    ids: Iterable[int] | None = None,
+    *,
+    health: ReadHealth | None = None,
 ) -> dict[int, str]:
     """``{id: content}`` from one read of ``messages.json``. Blocking.
 
     ``ids`` limits the result; ``None`` returns every message's text. A
-    missing or unreadable file yields ``{}`` (logged).
+    missing or unreadable file yields ``{}`` (``memory_texts_unreadable``,
+    with the room's ``member_id``) and counts as :data:`TEXTS_UNREADABLE` in
+    ``health``.
     """
     wanted = set(ids) if ids is not None else None
     path = member_dir / "messages.json"
@@ -784,6 +850,12 @@ def load_texts(
             if wanted is None or mid in wanted:
                 out[mid] = str(m.get("content") or "")
     except (OSError, ValueError, KeyError, TypeError) as e:
-        logger.warning("memory_texts_unreadable", error_type=type(e).__name__)
+        logger.warning(
+            "memory_texts_unreadable",
+            member_id=mi._leading_id(member_dir.name),
+            error_type=type(e).__name__,
+        )
+        if health is not None:
+            health.note(TEXTS_UNREADABLE)
         return {}
     return out

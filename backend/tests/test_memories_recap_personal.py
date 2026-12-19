@@ -29,6 +29,7 @@ from backend.tests.test_memories_recap import (
     PARTIAL,
     SERVICE,
     SVC_NAME,
+    fail_facts,
     m,
     write_room,
     write_subs,
@@ -935,6 +936,15 @@ def two(tmp_path, monkeypatch):
     return svc
 
 
+def checked(fake):
+    """``fake`` (an overview builder) as ``recap.members_overview_checked``."""
+
+    async def run(*a, **k):
+        return await fake(*a, **k), True
+
+    return run
+
+
 async def personal(svc, when):
     with time_machine.travel(when, tick=False):
         return await rp.build_personal_poster(
@@ -1204,7 +1214,7 @@ async def test_a_member_the_index_does_not_know_or_a_repeated_one_is_skipped(
             ]
         )
 
-    monkeypatch.setattr(recap, "build_members_overview", fake)
+    monkeypatch.setattr(recap, "members_overview_checked", checked(fake))
     payload = await personal(two, FINAL)
     assert payload["people"] == 1
     assert payload["single"] == {"member_id": "58", "name": "空野 ひかり"}
@@ -1279,7 +1289,7 @@ async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
             ]
         )
 
-    monkeypatch.setattr(recap, "build_members_overview", fake)
+    monkeypatch.setattr(recap, "members_overview_checked", checked(fake))
     with capture_logs() as logs:
         await personal(two, FINAL)
     skips = [e for e in logs if e["event"] == "memories_skip"]
@@ -1310,3 +1320,49 @@ async def test_this_year_the_poster_keeps_an_anniversary_after_her_last_message(
         e["event"] == "memories_skip" and e.get("reason") == "anniv_unsubscribed"
         for e in logs
     )
+
+
+# --- a read that failed is never remembered ------------------------------------------
+
+
+def _outcomes(logs):
+    return [e["outcome"] for e in logs if e["event"] == "recap.personal"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_overview_read_is_never_remembered(two, monkeypatch):
+    with monkeypatch.context() as mp:
+        fail_facts(mp, rooms=[SHIZUKU_ROOM])
+        with capture_logs() as logs:
+            bad = await personal(two, FINAL)
+    assert bad["people"] == 1  # one damaged room does not block the others
+    assert _outcomes(logs) == ["uncacheable"]
+    with capture_logs() as logs:
+        again = await personal(two, FINAL)
+    assert again["people"] == 2
+    assert _outcomes(logs) == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_person_read_is_never_remembered(two, monkeypatch):
+    now = FINAL.astimezone(timezone.utc)
+    healthy = await recap.build_members_overview(SERVICE, two, 2026, now=now)
+
+    async def overview(*a, **k):
+        return healthy, True  # the overview read every room
+
+    with monkeypatch.context() as mp:
+        mp.setattr(recap, "members_overview_checked", overview)
+        fail_facts(mp, rooms=[SHIZUKU_ROOM])
+        with capture_logs() as logs:
+            bad = await personal(two, FINAL)
+    assert _outcomes(logs) == ["uncacheable"]
+    assert [
+        (e["reason"], e["rooms"], e["scan"])
+        for e in logs
+        if e["event"] == "recap.read_incomplete"
+    ] == [("facts_read_failed", 1, "personal")]
+    with capture_logs() as logs:
+        again = await personal(two, FINAL)
+    assert _outcomes(logs) == ["miss"]
+    assert again != bad  # her cards are back

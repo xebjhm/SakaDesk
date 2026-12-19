@@ -116,6 +116,20 @@ hash (its stat): the Title page counts the fan's letters.
 poster's scan key adds the same stat (``recap_personal``).
 The in-process scan caches fold the same two versions.
 
+A read that failed is never remembered as a fact. The recap reads her facts
+and texts with a ``facts.ReadHealth``: when a fact query failed or a
+``messages.json`` could not be read for one of her rooms,
+:func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
+(the route answers 503); when a room's index is stale (its rows could not be
+written, so the table holds older rows) the build is returned once and not
+stored. The in-process scans (the quiet days, the members overview, the
+years shelf, the personal poster) answer from what they could read and
+store nothing when any of their room reads was not whole
+(:func:`members_overview_checked` and :func:`recap_years_checked` say so to
+their callers). Each such build logs ``recap.read_incomplete`` once per
+reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable``) with
+the number of rooms and its ``member_id`` and ``year``, or its ``scan``.
+
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
 as the recap. The subscription start only feeds the ``first`` title metric
@@ -132,7 +146,8 @@ paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 ``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
 background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
 ``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
-``recap.years``, ``recap.choice_unreadable`` (``error_type``), the
+``recap.years``, ``recap.choice_unreadable`` (``error_type``),
+``recap.read_incomplete`` (``reason``, ``rooms``), the
 choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``,
 ``reason``) / ``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
 (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
@@ -209,7 +224,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the fourteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 33
+RULES_VERSION = 34
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -232,6 +247,24 @@ TITLE_ORDER = (
     "photos",
     "first",
 )
+
+
+class RecapUnreadable(RuntimeError):
+    """A member recap whose facts or texts could not be read; nothing was stored.
+
+    ``reason`` is ``facts.FACTS_READ_FAILED`` or ``facts.TEXTS_UNREADABLE``.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _read_incomplete(health: mf.ReadHealth, **ids: object) -> None:
+    """One ``recap.read_incomplete`` per reason of a build whose reads were not whole."""
+    for reason, rooms in sorted(health.rooms.items()):
+        logger.warning("recap.read_incomplete", reason=reason, rooms=rooms, **ids)
+
 
 # --- pure rules -----------------------------------------------------------------
 
@@ -552,6 +585,7 @@ def _build_sync(
     choice: RecapChoice | None,
     letter_days: tuple[date, ...],
     standing: Standing,
+    health: mf.ReadHealth | None = None,
 ) -> tuple[dict, bool]:
     """Blocking: the v8 payload of one member-year and whether a face step failed.
 
@@ -562,7 +596,8 @@ def _build_sync(
     (``None`` without one); ``letter_days`` the JST dates of the fan's letters
     (:func:`_letter_days`); ``standing`` her :class:`reach.Standing`
     (``reach.person_standing``), from which the period's ``ended`` is
-    decided (``recap_inputs.decided_period``).
+    decided (``recap_inputs.decided_period``); ``health`` counts a room whose
+    texts could not be read.
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
@@ -590,7 +625,7 @@ def _build_sync(
             period=period,
             own=own,
             quiet_days=quiet_days,
-            load=ri.room_loader(service_data_dir),
+            load=ri.room_loader(service_data_dir, health),
             faces_model=faces_model,
             faces_settled=faces_settled,
             choice=choice,
@@ -712,9 +747,10 @@ async def _quiet_days_locked(
         return frozenset(hit)
     candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
+    health = mf.ReadHealth()
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     for s in summaries:
-        tagged = await mf.get_person_facts(service_data_dir, s)
+        tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         ok, found = await asyncio.to_thread(
             _member_quiet_days, subs, s, tagged, year, now
         )
@@ -726,16 +762,19 @@ async def _quiet_days_locked(
     shared = (
         set() if threshold is None else {d for d, n in tally.items() if n >= threshold}
     )
-    load = ri.room_loader(service_data_dir)
+    load = ri.room_loader(service_data_dir, health)
     per_member: dict[str, set[date]] = {}
     for person, found in candidates.items():
         wanted = {d: it for d, it in found.items() if d in shared}
         per_member[person] = await asyncio.to_thread(ri.confirm_quiet, wanted, load)
     out = frozenset(collective_quiet_days(per_member, eligible))
-    _scan_put(key, out)
+    if health.whole:
+        _scan_put(key, out)
+    else:
+        _read_incomplete(health, scan="quiet", year=year)
     logger.info(
         "recap.quiet_days",
-        outcome="miss" if key else "uncacheable",
+        outcome="miss" if key and health.whole else "uncacheable",
         year=year,
         members=len(summaries),
         eligible=eligible,
@@ -847,8 +886,10 @@ async def build_member_recap(
     Facts come only from :func:`facts.get_person_facts`; the composition runs
     in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
     the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial``, a face step failed or the choice row could not be read (a
-    failed import of the face modules is faces off, and cached).
+    ``partial``, a face step failed, the choice row could not be read or one
+    of her rooms' index is stale (a failed import of the face modules is
+    faces off, and cached). :class:`RecapUnreadable` when a fact query or a
+    text read of one of her rooms failed (nothing is stored).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -890,7 +931,11 @@ async def build_member_recap(
         member_id=member_id,
         year=year,
     )
-    tagged = await mf.get_person_facts(service_data_dir, summary)
+    health = mf.ReadHealth()
+    tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
+    if mf.FACTS_READ_FAILED in health.rooms:
+        _read_incomplete(health, member_id=member_id, year=year)
+        raise RecapUnreadable(mf.FACTS_READ_FAILED)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
     standing = await asyncio.to_thread(reach.person_standing, summary, tagged, states)
     recap_tier = tier_for(len(window)) in RECAP_TIERS
@@ -964,7 +1009,12 @@ async def build_member_recap(
         choice,
         letters,
         standing,
+        health,
     )
+    if not health.whole:
+        _read_incomplete(health, member_id=member_id, year=year)
+        if mf.TEXTS_UNREADABLE in health.rooms:
+            raise RecapUnreadable(mf.TEXTS_UNREADABLE)
     faces_failed = faces_failed or build_failed
     reason = "faces_partial" if payload["faces"] == "partial" else None
     reason = reason or ("faces_failed" if faces_failed else None)
@@ -975,7 +1025,7 @@ async def build_member_recap(
             member_id=member_id,
             year=year,
         )
-    elif cacheable:
+    elif cacheable and health.whole:
         data_hash = await asyncio.to_thread(
             _data_hash, service_data_dir, rooms, phase, now, token, ctoken, stoken
         )
@@ -1030,6 +1080,14 @@ def _member_stats(
 async def build_members_overview(
     service: str, service_data_dir: Path, year: int, *, now: datetime
 ) -> dict:
+    """The multi-member opening payload (:func:`members_overview_checked`)."""
+    out, _ = await members_overview_checked(service, service_data_dir, year, now=now)
+    return out
+
+
+async def members_overview_checked(
+    service: str, service_data_dir: Path, year: int, *, now: datetime
+) -> tuple[dict, bool]:
     """The multi-member opening payload: tiers, oshi, distinct role titles.
 
     Lists every person with at least one own non-promo message in the facts
@@ -1040,7 +1098,8 @@ async def build_members_overview(
     member has no recap of her own but is titled) who truly lead the title
     (:func:`assign_titles`, tie-break by star order); only title keys are
     returned, never ranks or values. Cached in process (see the module
-    docstring).
+    docstring). Also returns whether every room read was whole: when not, a
+    member whose facts could not be read is left out and nothing is stored.
     """
     phase = phase_flags(year, now)
     summaries = await mi.list_members(service_data_dir)
@@ -1051,23 +1110,27 @@ async def build_members_overview(
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)
-        return copy.deepcopy(hit)
+        return copy.deepcopy(hit), True
     logger.info(
         "recap.overview_cache",
         outcome="miss" if key else "uncacheable",
         year=year,
     )
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
+    health = mf.ReadHealth()
     for s in summaries:
-        tagged = await mf.get_person_facts(service_data_dir, s)
+        tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         st = await asyncio.to_thread(_member_stats, s, tagged, year, now)
         if st.first is not None:
             stats.append((s, st))
     out = await asyncio.to_thread(
         _overview_sync, service, service_data_dir, year, phase, oshi, stats
     )
-    _scan_put(key, copy.deepcopy(out))
-    return out
+    if health.whole:
+        _scan_put(key, copy.deepcopy(out))
+    else:
+        _read_incomplete(health, scan="overview", year=year)
+    return out, health.whole
 
 
 def _overview_sync(
@@ -1149,13 +1212,23 @@ def _recap_years_of(
 
 
 async def recap_years(service_data_dir: Path, *, now: datetime) -> list[int]:
+    """The shelf of yearbooks (:func:`recap_years_checked`)."""
+    years, _ = await recap_years_checked(service_data_dir, now=now)
+    return years
+
+
+async def recap_years_checked(
+    service_data_dir: Path, *, now: datetime
+) -> tuple[list[int], bool]:
     """The shelf of yearbooks: JST years in which at least one member has a recap.
 
     A year is listed when some member's tier for it is ``full`` or ``standard``
     (a ``short`` member gets the quiet-member card, not a recap; the same
     window and count as the recap and :func:`build_members_overview`).
     Ascending; the current year is included once it qualifies (the frontend
-    decides when it opens). The recap notifications gate on this list.
+    decides when it opens). The recap notifications gate on this list. Also
+    returns whether every room read was whole: when not, the list may lack a
+    year and nothing is stored.
     """
     summaries = await mi.list_members(service_data_dir)
     key = await _scan_key("years", service_data_dir, summaries, now)
@@ -1164,20 +1237,24 @@ async def recap_years(service_data_dir: Path, *, now: datetime) -> list[int]:
         logger.info(
             "recap.years", outcome="hit", members=len(summaries), count=len(hit)
         )
-        return list(hit)
+        return list(hit), True
     years: set[int] = set()
+    health = mf.ReadHealth()
     for s in summaries:
-        tagged = await mf.get_person_facts(service_data_dir, s)
+        tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         years |= await asyncio.to_thread(_recap_years_of, s, tagged, now)
     out = sorted(years)
-    _scan_put(key, tuple(out))
+    if health.whole:
+        _scan_put(key, tuple(out))
+    else:
+        _read_incomplete(health, scan="years")
     logger.info(
         "recap.years",
-        outcome="miss" if key else "uncacheable",
+        outcome="miss" if key and health.whole else "uncacheable",
         members=len(summaries),
         count=len(out),
     )
-    return out
+    return out, health.whole
 
 
 # --- the poster picker's lists ----------------------------------------------------
@@ -1346,11 +1423,14 @@ async def build_picker_lists(
 
 
 __all__ = [
+    "RecapUnreadable",
     "assign_titles",
     "build_member_recap",
     "build_members_overview",
     "build_picker_lists",
+    "members_overview_checked",
     "phase_flags",
     "recap_years",
+    "recap_years_checked",
     "tier_for",
 ]
