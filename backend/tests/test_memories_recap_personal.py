@@ -1290,3 +1290,23 @@ async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
     assert all(
         set(e) <= {"event", "log_level", "view", "reason", "count"} for e in skips
     )
+
+
+@pytest.mark.asyncio
+async def test_this_year_the_poster_keeps_an_anniversary_after_her_last_message(two):
+    """End to end: the current year, quiet since Aug 1, decided from the archive."""
+    write_subs(two, {"34": "2024-09-15", "40": "2026-03-01"})
+    y2 = (cards_mod.anniversary_date(date(2024, 9, 15), 2).isoformat(), "anniv.years")
+    assert y2[0] == "2026-09-15"  # after her last message, 2026-08-01
+    running = await personal(two, PARTIAL)  # no stated state: still subscribed
+    assert y2 in {(e["date"], e["key"]) for e in running["entries"]}
+    (two / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {"34": {"is_active": False}}}), encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        ended = await personal(two, PARTIAL)
+    assert y2 not in {(e["date"], e["key"]) for e in ended["entries"]}
+    assert any(
+        e["event"] == "memories_skip" and e.get("reason") == "anniv_unsubscribed"
+        for e in logs
+    )

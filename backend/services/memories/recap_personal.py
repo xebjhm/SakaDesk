@@ -15,12 +15,16 @@ The rules run in four steps:
   her messages on that very date (:func:`reach.unreached`): the date lies
   in her recap period (:func:`recap_inputs.member_period`, running on to
   the year's last day so far while the period has not ended) and is not one
-  of its not-subscribed days, and, for a graduated member, it is not after
-  her last own message. Whether the period has ended is the recap's own
-  decision (:func:`reach.period_ended`): for the year that contains today,
-  subscribed now it runs on whatever her silence, ended it stops at her last
-  message of the year; for a past year a still running subscription keeps a
-  quiet tail while nothing came after it. So every anniversary here is an
+  of its not-subscribed days (``off``, or ``tail_off`` after her last
+  message), and, for a graduated member, it is not after her last own
+  message. Whether the period has ended is the recap's own decision, and
+  :func:`reach.period_ended` is its one full description: for the year that
+  contains today, subscribed now it runs on whatever her silence, ended it
+  stops at her last message of the year; for a past year in which she never
+  wrote again it has ended when the fan no longer receives her messages,
+  stays open only while the server explicitly states the subscription
+  active and no later subscription start is known, and otherwise (or when
+  she wrote again) the silence rule decides. So every anniversary here is an
   earned card of the binder, and the binder may hold one the poster leaves
   out.
   ``unreached_anniversaries`` counts the dropped ones by reason, with the
