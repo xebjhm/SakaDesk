@@ -7,7 +7,7 @@ Every builder reuses the views' own rules: the hub's ``today`` pick
 (:func:`hub.today_moment`), the hub's subscription-ended check
 (:func:`hub.lapsed_groups` / :func:`hub.still_subscribed`), the binder's card
 evaluation (``binder.evaluate_person`` / ``cards.earned_keys``) and
-``recap.recap_years``.
+``recap.recap_years_checked``.
 
 Copy rules (spec 1, binding):
 
@@ -32,7 +32,11 @@ Contract with the scheduler (M4 Task 5):
   every occasion they will never send: ``graduated``, ``subscription_ended``,
   ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``.
   The scheduler records one ledger row per skipped occasion (outcome
-  ``skipped``), so the next tick neither rebuilds nor re-logs it.
+  ``skipped``), so the next tick neither rebuilds nor re-logs it. A recap
+  year that may only look empty (a failed or stale room read in
+  ``recap.recap_years_checked``) is never a skip: :func:`recap_plan` raises
+  :class:`RecapYearsIncomplete`, which the scheduler logs as a failed build
+  and does not record, so the next tick asks again.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty``.
 - **Card baselines advance after the claim.** :func:`card_plans` never
@@ -95,6 +99,10 @@ SECTION = "memories_notify"
 QUOTE_MAX_CHARS = 60
 NAMES_MAX_CHARS = 40
 PICTURE = "picture"
+
+
+class RecapYearsIncomplete(RuntimeError):
+    """The years shelf could not read every room: not now, ask again next tick."""
 
 
 @dataclass(frozen=True)
@@ -490,10 +498,17 @@ async def recap_plan(
     """The recap toast (``open`` / ``ready``).
 
     :class:`Skipped` (``no_recap``) when that year has no recap
-    (``recap.recap_years``).
+    (``recap.recap_years_checked``). :class:`RecapYearsIncomplete` instead
+    when the year is not listed but a room read of the scan was not whole:
+    the scheduler records nothing for an error, so the next tick asks again.
     """
     year = occasion.number
-    if year is None or year not in await recap.recap_years(sdir, now=ctx.now):
+    if year is None:
+        return _skipped(service, occasion, "no_recap")
+    years, whole = await recap.recap_years_checked(sdir, now=ctx.now)
+    if year not in years:
+        if not whole:
+            raise RecapYearsIncomplete
         return _skipped(service, occasion, "no_recap")
     which = occasion.subject
     return MemoryToastPlan(
@@ -641,6 +656,7 @@ async def card_plans(
 __all__ = [
     "NAMES_MAX_CHARS",
     "QUOTE_MAX_CHARS",
+    "RecapYearsIncomplete",
     "BaselineAdvance",
     "CardCheck",
     "CardToast",

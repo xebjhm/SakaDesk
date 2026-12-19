@@ -332,11 +332,19 @@ def member_period(
     return decided_period(period, today, standing, member_id, starts=si.decision_starts)
 
 
-def room_loader(service_data_dir: Path) -> TextLoader:
-    """A ``TextLoader`` reading ``messages.json`` of a room under the service."""
+def room_loader(
+    service_data_dir: Path, health: mf.ReadHealth | None = None
+) -> TextLoader:
+    """A ``TextLoader`` reading ``messages.json`` of a room under the service.
+
+    A room whose file cannot be read gives ``{}`` and counts in ``health``
+    (``facts.load_texts``).
+    """
 
     def load(member_dir: str, ids: set[int]) -> dict[int, str]:
-        return mf.load_texts(service_data_dir, service_data_dir / member_dir, ids)
+        return mf.load_texts(
+            service_data_dir, service_data_dir / member_dir, ids, health=health
+        )
 
     return load
 

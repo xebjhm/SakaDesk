@@ -369,11 +369,31 @@ async def test_anniversary_coalesces_and_claims_every_member(out, clock):
 # --- recap ---------------------------------------------------------------------------------
 
 
-def stub_recap_years(monkeypatch, years):
+def stub_recap_years(monkeypatch, years, whole=True):
     async def fake(sdir, *, now):
-        return list(years)
+        return list(years), whole
 
-    monkeypatch.setattr(recap, "recap_years", fake)
+    monkeypatch.setattr(recap, "recap_years_checked", fake)
+
+
+@pytest.mark.asyncio
+async def test_a_recap_year_from_an_incomplete_scan_is_asked_again(h, monkeypatch):
+    stub_recap_years(monkeypatch, [], whole=False)  # a room could not be read
+    h.settings["memories_notify_on_this_day"] = False
+    h.clock.move(jst(2027, 1, 9, 8))
+    with capture_logs() as logs:
+        await h.make().tick()
+    assert h.sent == []
+    failed = [e for e in logs if e["event"] == "memories_notify_failed"]
+    assert [(e["stage"], e["kind"], e["error_type"]) for e in failed] == [
+        ("build", "recap", "RecapYearsIncomplete")
+    ]
+    stub_recap_years(monkeypatch, [2026])  # the read works again
+    h.clock.move(jst(2027, 1, 9, 9))
+    await h.make().tick()
+    assert [(p.kind, p.subject, p.occasion) for p in h.sent] == [
+        ("recap", "ready", "2026")
+    ]
 
 
 @pytest.mark.asyncio

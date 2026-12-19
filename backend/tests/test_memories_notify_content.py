@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import sqlite3
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 
@@ -16,10 +17,12 @@ from structlog.testing import capture_logs
 from backend.services import app_state
 from backend.services.i18n import SUPPORTED, get_strings
 from backend.services.memories import binder, hub, people, recap
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
 from backend.services.memories import notify_rules as nr
 from backend.services.memories import oshi as oshi_mod
+from backend.services.notification_planner import MemoryToastPlan
 from backend.tests.memories_archive import msg, write_room, write_side_inputs
 
 HINATA = "hinatazaka46"
@@ -748,11 +751,11 @@ async def test_anniversary_day_milestone_and_separate_milestones(anniv_svc):
 # --- recap -------------------------------------------------------------------------------
 
 
-def stub_recap_years(monkeypatch, years):
+def stub_recap_years(monkeypatch, years, whole=True):
     async def fake(sdir, *, now):
-        return list(years)
+        return list(years), whole
 
-    monkeypatch.setattr(recap, "recap_years", fake)
+    monkeypatch.setattr(recap, "recap_years_checked", fake)
 
 
 @pytest.mark.asyncio
@@ -767,6 +770,37 @@ async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
     assert plan.route == {"page": "recap", "year": 2026}
     assert plan.subject == "open" and plan.occasion == "2026"
     assert plan.avatar is None and plan.hero is None and plan.member_id is None
+
+
+@pytest.mark.asyncio
+async def test_recap_open_is_never_skipped_from_an_incomplete_scan(svc, monkeypatch):
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    stub_recap_years(monkeypatch, [2025], whole=False)
+    # not a Skipped (the scheduler would record it for good): ask again
+    with pytest.raises(nc.RecapYearsIncomplete):
+        await nc.recap_plan(ctx(), HINATA, svc, occ)
+    # a listed year is sent even when another room could not be read
+    stub_recap_years(monkeypatch, [2026], whole=False)
+    plan = await nc.recap_plan(ctx(), HINATA, svc, occ)
+    assert isinstance(plan, MemoryToastPlan) and plan.route["year"] == 2026
+
+
+@pytest.mark.asyncio
+async def test_recap_open_waits_out_a_failed_facts_read(svc, monkeypatch):
+    room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+
+    def boom(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with time_machine.travel(dec1, tick=False):
+        with monkeypatch.context() as mp:
+            mp.setattr(mf, "facts_in_range", boom)
+            with pytest.raises(nc.RecapYearsIncomplete):
+                await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+        plan = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+    assert plan.title == "2026年の、ここまで"
 
 
 @pytest.mark.asyncio

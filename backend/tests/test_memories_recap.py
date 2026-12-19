@@ -1229,9 +1229,9 @@ def _count_fact_reads(monkeypatch):
     reads = {"n": 0}
     real = mf.get_person_facts
 
-    async def counting(service_data_dir, summary):
+    async def counting(service_data_dir, summary, **kw):
         reads["n"] += 1
-        return await real(service_data_dir, summary)
+        return await real(service_data_dir, summary, **kw)
 
     monkeypatch.setattr(mf, "get_person_facts", counting)
     return reads
@@ -2941,3 +2941,188 @@ async def test_the_jobs_are_queued_before_the_quiet_days_scan(
     p = await build(full, "空野ひかり", FINAL)
     assert p["faces"] == "ready"
     assert order == ["enqueue:10", "scan", "wait"]
+
+
+# --- a read that failed is never remembered ----------------------------------------
+
+
+def fail_facts(monkeypatch, rooms=None):
+    """Make the fact query of ``rooms`` (all when ``None``) raise, as a locked DB would."""
+    real = mf.facts_in_range
+    names = None if rooms is None else {r[1] for r in rooms}
+
+    def query(sdir, mdir, *a, **k):
+        if names is None or Path(mdir).name in names:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(sdir, mdir, *a, **k)
+
+    monkeypatch.setattr(mf, "facts_in_range", query)
+
+
+def lock_texts(monkeypatch):
+    """Make every ``messages.json`` unreadable while the recap loads her texts."""
+    real_load = mf.load_texts
+    real_read = Path.read_text
+
+    def locked(self, *a, **k):
+        if self.name == "messages.json":
+            raise PermissionError(13, "locked")
+        return real_read(self, *a, **k)
+
+    def load(sdir, mdir, ids=None, **kw):
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "read_text", locked)
+            return real_load(sdir, mdir, ids, **kw)
+
+    monkeypatch.setattr(mf, "load_texts", load)
+
+
+def incomplete(logs):
+    return [
+        {k: v for k, v in e.items() if k not in ("event", "log_level")}
+        for e in logs
+        if e["event"] == "recap.read_incomplete"
+    ]
+
+
+def cached_rows():
+    with contextlib.closing(mi._connect()) as c:
+        c.execute(recap._CACHE_SCHEMA)
+        return c.execute("SELECT COUNT(*) FROM recap_cache").fetchone()[0]
+
+
+def cache_outcomes(logs):
+    return [e["outcome"] for e in logs if e["event"] == "recap.cache"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_facts_read_is_an_error_and_never_cached(full, monkeypatch):
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs, pytest.raises(recap.RecapUnreadable) as err:
+            await build(full, "空野ひかり", PARTIAL)
+    assert err.value.reason == "facts_read_failed"
+    assert cached_rows() == 0
+    assert incomplete(logs) == [
+        {"reason": "facts_read_failed", "rooms": 1, "member_id": "58", "year": 2026}
+    ]
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    assert cache_outcomes(logs) == ["miss"]  # the failure was not remembered
+    assert again["tier"] == "full"
+    assert [s["key"] for s in again["slides"]] == FULL_SLIDES
+    assert incomplete(logs) == []
+
+
+@pytest.mark.asyncio
+async def test_unreadable_texts_are_an_error_and_never_cached(full, monkeypatch):
+    with monkeypatch.context() as mp:
+        lock_texts(mp)
+        with capture_logs() as logs, pytest.raises(recap.RecapUnreadable) as err:
+            await build(full, "空野ひかり", PARTIAL)
+    assert err.value.reason == "texts_unreadable"
+    assert cached_rows() == 0
+    assert incomplete(logs) == [
+        {"reason": "texts_unreadable", "rooms": 1, "member_id": "58", "year": 2026}
+    ]
+    unreadable = [e for e in logs if e["event"] == "memory_texts_unreadable"]
+    assert unreadable and {e["member_id"] for e in unreadable} == {"58"}
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", PARTIAL)
+    assert cache_outcomes(logs) == ["miss"]
+    assert [s["key"] for s in again["slides"]] == FULL_SLIDES
+
+
+@pytest.mark.asyncio
+async def test_a_stale_index_is_shown_once_and_never_cached(svc, monkeypatch):
+    rows = full_rows()
+    write_room(svc, HIKARI, rows[:-40])
+    write_subs(svc, {"34": "2024-07-24"})
+    before = await build(svc, "空野ひかり", PARTIAL)
+    write_room(svc, HIKARI, rows)  # 40 more messages arrive
+    with monkeypatch.context() as mp:
+        mp.setattr(mi, "_cache_put", lambda *a, **k: False)  # the rows stay old
+        with capture_logs() as logs:
+            stale = await build(svc, "空野ひかり", PARTIAL)
+    assert stale["period"]["messages"] == before["period"]["messages"]
+    assert [e for e in incomplete(logs) if "member_id" in e] == [
+        {"reason": "index_stale", "rooms": 1, "member_id": "58", "year": 2026}
+    ]
+    with capture_logs() as logs:
+        again = await build(svc, "空野ひかり", PARTIAL)
+    assert cache_outcomes(logs) == ["miss"]  # not the stale build
+    assert again["period"]["messages"] > stale["period"]["messages"]
+    with capture_logs() as logs:
+        assert await build(svc, "空野ひかり", PARTIAL) == again
+    assert cache_outcomes(logs) == ["hit"]
+
+
+@pytest.mark.asyncio
+async def test_the_overview_never_remembers_a_failed_read(full, monkeypatch):
+    now = PARTIAL.astimezone(timezone.utc)
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs:
+            bad, whole = await recap.members_overview_checked(
+                SERVICE, full, 2026, now=now
+            )
+    assert bad["members"] == [] and whole is False
+    assert incomplete(logs) == [
+        {"reason": "facts_read_failed", "rooms": 1, "scan": "overview", "year": 2026}
+    ]
+    with capture_logs() as logs:
+        again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
+    assert [m["member_id"] for m in again["members"]] == ["58"]
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"]
+    assert outcomes == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_the_years_shelf_never_remembers_a_failed_read(full, monkeypatch):
+    now = PARTIAL.astimezone(timezone.utc)
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs:
+            assert await recap.recap_years_checked(full, now=now) == ([], False)
+    assert incomplete(logs) == [
+        {"reason": "facts_read_failed", "rooms": 1, "scan": "years"}
+    ]
+    assert [e["outcome"] for e in logs if e["event"] == "recap.years"] == [
+        "uncacheable"
+    ]
+    with capture_logs() as logs:
+        assert await recap.recap_years(full, now=now) == [2026]
+    assert [e["outcome"] for e in logs if e["event"] == "recap.years"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_the_quiet_days_never_remember_a_failed_read(svc, monkeypatch):
+    write_quiet_service(svc, (True, True, True))
+    now = PARTIAL.astimezone(timezone.utc)
+    with monkeypatch.context() as mp:
+        fail_facts(mp, rooms=[SHIZUKU, TSUMUGI])
+        with capture_logs() as logs:
+            # one eligible member left: no collective quiet day
+            assert await recap._quiet_days(svc, 2026, now) == frozenset()
+    assert incomplete(logs) == [
+        {"reason": "facts_read_failed", "rooms": 2, "scan": "quiet", "year": 2026}
+    ]
+    assert [e["outcome"] for e in logs if e["event"] == "recap.quiet_days"] == [
+        "uncacheable"
+    ]
+    with capture_logs() as logs:
+        assert await recap._quiet_days(svc, 2026, now) == frozenset({QUIET_DAY})
+    assert [e["outcome"] for e in logs if e["event"] == "recap.quiet_days"] == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_the_quiet_days_never_remember_unreadable_texts(svc, monkeypatch):
+    write_quiet_service(svc, (True, True, True))
+    now = PARTIAL.astimezone(timezone.utc)
+    with monkeypatch.context() as mp:
+        lock_texts(mp)
+        with capture_logs() as logs:
+            assert await recap._quiet_days(svc, 2026, now) == frozenset()
+    [crumb] = incomplete(logs)
+    assert crumb["reason"] == "texts_unreadable" and crumb["scan"] == "quiet"
+    assert await recap._quiet_days(svc, 2026, now) == frozenset({QUIET_DAY})

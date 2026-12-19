@@ -12,6 +12,7 @@ import httpx
 import pytest
 import time_machine
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from backend.api import memories as api
 from backend.main import app
@@ -23,7 +24,9 @@ from backend.tests.test_memories_recap import (
     HIKARI,
     SERVICE,
     SVC_NAME,
+    fail_facts,
     full_rows,
+    lock_texts,
     write_room,
     write_subs,
 )
@@ -59,6 +62,28 @@ def test_member_recap_happy_path(out):
     assert body["version"] == 8 and body["tier"] == "full"
     assert [s["key"] for s in body["slides"]][0] == "cover"
     assert body["poster"] is not None
+
+
+@pytest.mark.parametrize("failure", ["facts", "texts"])
+def test_member_recap_from_a_failed_read_is_503_and_retry_builds(
+    out, monkeypatch, failure
+):
+    with monkeypatch.context() as mp:
+        if failure == "facts":
+            fail_facts(mp)
+        else:
+            lock_texts(mp)
+        with capture_logs() as logs:
+            r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 503
+    assert r.json()["detail"] == "recap_unreadable"
+    reason = {"facts": "facts_read_failed", "texts": "texts_unreadable"}[failure]
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [(reason, "recap")]
+    # Retry: the read works again and nothing of the failure was cached
+    r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200
+    assert r.json()["tier"] == "full" and r.json()["poster"] is not None
 
 
 def test_members_overview(out):
