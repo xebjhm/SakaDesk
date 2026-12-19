@@ -296,10 +296,12 @@ recap's own shared decision (`reach.period_ended`, the member recap's
 `period.ended`; see the recap 2.0 spec §4): for the year that contains today
 the server's subscription state decides (subscribed now and not graduated,
 it runs on to today whatever her silence; otherwise it stops at her last
-message of the year); for a past year a still running subscription keeps a
-quiet tail open while she has no own message after the period's end and no
-subscription start of hers after it is known (that proves a break), and
-otherwise the 21-day silence rule stands. The poster's anniversaries are a
+message of the year); for a past year with no own message of hers after the
+period's end, it has ended when the fan no longer receives her messages,
+it stays open when the server explicitly states the subscription active
+now and no subscription start of hers after the end is known (that proves
+a break), and otherwise the 21-day silence rule stands, as it does
+whenever she wrote again after the end. The poster's anniversaries are a
 subset of the binder's earned cards: the binder earns an anniversary when its
 date is not after the last day the fan was still receiving her messages
 (today while subscribed and not graduated, else her last own message), with

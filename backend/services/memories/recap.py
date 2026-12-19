@@ -411,14 +411,18 @@ def _data_hash(
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
-def _standing_token(summary: mi.MemberSummary, lapsed: frozenset[str]) -> str:
+def _standing_token(
+    summary: mi.MemberSummary, states: subscription_state.ServerStates
+) -> str:
     """What the period's decided ``ended`` reads besides her facts.
 
-    Graduated and subscribed now (``subscription_state.still_subscribed``);
-    her last own message is covered by the rooms' index hashes.
+    Graduated, subscribed now (``subscription_state.still_subscribed``) and
+    stated active (``subscription_state.known_active``); her last own
+    message is covered by the rooms' index hashes.
     """
-    subscribed = subscription_state.still_subscribed(summary, lapsed)
-    return f"graduated={summary.graduated}:subscribed={subscribed}"
+    subscribed = subscription_state.still_subscribed(summary, states.lapsed)
+    known = subscription_state.known_active(summary, states.active)
+    return f"graduated={summary.graduated}:subscribed={subscribed}:known={known}"
 
 
 def _cache_get(service: str, person: str, year: int, data_hash: str) -> dict | None:
@@ -855,10 +859,10 @@ async def build_member_recap(
     choice, choice_ok = await _read_choice(service, person, year, member_id)
     ctoken = recap_choice.token(choice)
     cacheable = cacheable and choice_ok
-    lapsed = await asyncio.to_thread(
-        subscription_state.lapsed_groups, service_data_dir, view="recap"
+    states = await asyncio.to_thread(
+        subscription_state.server_states, service_data_dir, view="recap"
     )
-    stoken = _standing_token(summary, lapsed)
+    stoken = _standing_token(summary, states)
     faces_failed = False
     try:
         fw = _face_worker()
@@ -888,7 +892,7 @@ async def build_member_recap(
     )
     tagged = await mf.get_person_facts(service_data_dir, summary)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
-    standing = await asyncio.to_thread(reach.person_standing, summary, tagged, lapsed)
+    standing = await asyncio.to_thread(reach.person_standing, summary, tagged, states)
     recap_tier = tier_for(len(window)) in RECAP_TIERS
     pool = 0
     todo: list[FaceJob] = []

@@ -20,6 +20,7 @@ from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
 from backend.services.memories import recap_personal as rp
+from backend.services.memories import subscription_state
 from backend.services.memories.cards import Card, CardYear, MessageKey
 from backend.services.memories.recap_period import Streak, build_period
 from backend.tests.memories_facts import daily, tag_facts
@@ -269,7 +270,7 @@ def test_a_reach_without_a_message_has_no_period():
     s = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
     subs = rp.ri.Subscriptions({}, {})
     now = datetime(2026, 7, 30, 3, 0, tzinfo=timezone.utc)
-    r = rp._reach(subs, s, [], 2026, now, frozenset())
+    r = rp._reach(subs, s, [], 2026, now, subscription_state.NO_STATES)
     assert r.period is None and r.last_own is None
 
 

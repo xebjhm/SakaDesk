@@ -45,8 +45,9 @@ each person's cards as of ``now`` and her recap period, and reads the fan's
 letters (their lengths, never their text). It builds in a worker thread and
 caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
-room's ``letters.json``, a stat of ``subscriptions.json`` and the lapsed
-groups (``subscription_state.lapsed_groups``). Each call logs
+room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
+stated groups, lapsed and active (``subscription_state.server_states``, read
+once per call). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
 ``uncacheable``), year, people, entries, offered and elapsed_ms; a built
 poster that left anniversaries out logs one ``memories_skip`` line per
@@ -484,18 +485,18 @@ def _reach(
     tagged: list[ri.Item],
     year: int,
     now: datetime,
-    lapsed: frozenset[str],
+    states: subscription_state.ServerStates,
 ) -> Reach:
     """Blocking: her :class:`reach.Reach` of ``year`` from her facts (no text read).
 
     The period is the recap's own (:func:`recap_inputs.member_period` over her
     own non-promo messages of the year), with the recap's decided ``ended``
-    (:func:`reach.person_standing` over ``lapsed``, the groups the server
-    reports as no longer subscribed); ``last_own`` is her last own message
-    in the archive (``reach.last_own_day``).
+    (:func:`reach.person_standing` over ``states``, the server's stated
+    groups); ``last_own`` is her last own message in the archive
+    (``reach.last_own_day``).
     """
     own = ri.own_items(ri.window_items(tagged, year, now))
-    standing = person_standing(summary, tagged, lapsed)
+    standing = person_standing(summary, tagged, states)
     period = ri.member_period(
         year,
         now,
@@ -538,9 +539,10 @@ async def build_personal_poster(
     oshi = await oshi_mod.oshi_names(service)
     token = await asyncio.to_thread(_letters_token, service_data_dir, summaries)
     subs_stat = await asyncio.to_thread(recap._subscriptions_stat, service_data_dir)
-    lapsed = await asyncio.to_thread(
-        subscription_state.lapsed_groups, service_data_dir, view="personal"
+    states = await asyncio.to_thread(
+        subscription_state.server_states, service_data_dir, view="personal"
     )
+    lapsed = states.lapsed
     key = await recap._scan_key(
         "personal",
         service_data_dir,
@@ -552,6 +554,7 @@ async def build_personal_poster(
         token,
         subs_stat,
         sorted(lapsed),
+        sorted(states.active),
     )
     hit = recap._scan_get(key)
     if hit is not None:
@@ -605,7 +608,7 @@ async def build_personal_poster(
         cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
         starts[mid] = start
         reach[mid] = await asyncio.to_thread(
-            _reach, subs, summary, facts, year, now, lapsed
+            _reach, subs, summary, facts, year, now, states
         )
         letters.extend(fan)
     for reason, count in sorted(skipped.items()):

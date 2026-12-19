@@ -1758,11 +1758,14 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     write_video(faces_svc)
 
     full_partial = await build(full_svc, "空野ひかり", PARTIAL)
-    # Then the fan let every subscription lapse: the final recaps end by the
-    # silence rule (reach.period_ended), as a cover's "until" needs.
+    # Then the fan let every subscription lapse (reach.period_ended: the final
+    # recaps end, as a cover's "until" needs), except for final_open: the
+    # server states it active, so its quiet tail after Dec 20 stays open
+    # (quiet_still_running, a final case decided by the server's state).
     for d in tmp_path.glob(f"*/{SVC_NAME}"):
+        on = d == final_open
         (d / "sync_metadata.json").write_text(
-            json.dumps({"server_groups": {"34": {"is_active": False}}}),
+            json.dumps({"server_groups": {"34": {"is_active": on}}}),
             encoding="utf-8",
         )
     recaps = {

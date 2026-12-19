@@ -8,15 +8,19 @@ anniversary cards, the memoir header and the personal poster all decide "has
 her subscription ended" here, never from a silence.
 
 :func:`active_states` is the one per-group reading of that flag: ``True`` /
-``False`` when the server stated it, no entry otherwise. :func:`lapsed_groups`
-(soft: unknown counts as subscribed) and the subscription archive's sightings
-(strict: only ``True`` proves, ``subscriptions.archive_subscription_starts``)
-both read it.
+``False`` when the server stated it, no entry otherwise. :func:`server_states`
+reads the file once and derives from it both the lapsed groups (soft: unknown
+counts as subscribed; :func:`lapsed_groups`) and the groups stated active
+(strict: only ``True``). The subscription archive's sightings
+(``subscriptions.archive_subscription_starts``) and the recap's past-year
+decision (``reach.period_ended``, through ``reach.Standing.known_active``)
+read the strict side.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
@@ -44,23 +48,43 @@ def active_states(server_groups: object) -> dict[str, bool]:
     }
 
 
-def lapsed_groups(sdir: Path, *, view: str) -> frozenset[str]:
-    """Open groups whose subscription the server reports as no longer active. Blocking.
+@dataclass(frozen=True)
+class ServerStates:
+    """The server's subscription state per group, from one read of the file.
 
-    A group without an entry counts as active, like the chat. A missing file
-    gives nothing; an unreadable one is logged (``memories_skip``, ``view``,
-    ``reason=sync_metadata_unreadable``, ``error_type``) and gives nothing.
+    ``lapsed``: open groups stated no longer active (``is_active`` ``False``,
+    not ``closed``). ``active``: groups stated active (``is_active``
+    ``True``). A group in neither is unknown.
+    """
+
+    lapsed: frozenset[str] = frozenset()
+    active: frozenset[str] = frozenset()
+
+
+NO_STATES = ServerStates()
+
+
+def server_states(sdir: Path, *, view: str) -> ServerStates:
+    """:class:`ServerStates` from ``sync_metadata.json``. Blocking.
+
+    A missing file gives nothing; an unreadable one is logged
+    (``memories_skip``, ``view``, ``reason=sync_metadata_unreadable``,
+    ``error_type``) and gives nothing.
     """
     try:
         meta = json.loads((sdir / SYNC_METADATA).read_text(encoding="utf-8"))
         groups = meta.get("server_groups") or {}
-        return frozenset(
-            gid
-            for gid, active in active_states(groups).items()
-            if active is False and groups[gid].get("state") != "closed"
+        states = active_states(groups)
+        return ServerStates(
+            lapsed=frozenset(
+                gid
+                for gid, active in states.items()
+                if active is False and groups[gid].get("state") != "closed"
+            ),
+            active=frozenset(gid for gid, active in states.items() if active),
         )
     except FileNotFoundError:
-        return frozenset()
+        return NO_STATES
     except (OSError, ValueError, AttributeError, TypeError) as e:
         logger.warning(
             "memories_skip",
@@ -68,7 +92,16 @@ def lapsed_groups(sdir: Path, *, view: str) -> frozenset[str]:
             reason="sync_metadata_unreadable",
             error_type=type(e).__name__,
         )
-        return frozenset()
+        return NO_STATES
+
+
+def lapsed_groups(sdir: Path, *, view: str) -> frozenset[str]:
+    """Open groups whose subscription the server reports as no longer active. Blocking.
+
+    :func:`server_states`' ``lapsed``: a group without an entry counts as
+    active, like the chat.
+    """
+    return server_states(sdir, view=view).lapsed
 
 
 def still_subscribed(summary: mi.MemberSummary, lapsed: frozenset[str]) -> bool:
@@ -76,4 +109,18 @@ def still_subscribed(summary: mi.MemberSummary, lapsed: frozenset[str]) -> bool:
     return not summary.group_ids or any(g not in lapsed for g in summary.group_ids)
 
 
-__all__ = ["SYNC_METADATA", "active_states", "lapsed_groups", "still_subscribed"]
+def known_active(summary: mi.MemberSummary, active: frozenset[str]) -> bool:
+    """True when the server states one of her rooms' groups active (no soft default)."""
+    return any(g in active for g in summary.group_ids)
+
+
+__all__ = [
+    "NO_STATES",
+    "SYNC_METADATA",
+    "ServerStates",
+    "active_states",
+    "known_active",
+    "lapsed_groups",
+    "server_states",
+    "still_subscribed",
+]
