@@ -339,7 +339,10 @@
     "photo_error",
     "choice_decided",
     "choice_unapplied",
-    "style"
+    "style",
+    "no_poster",
+    "save_released",
+    "flush"
   ],
   "recap_poster.surface": [
     "end",
@@ -373,7 +376,9 @@
     "cancelled",
     "stored",
     "not_stored",
-    "unknown"
+    "unknown",
+    "clean",
+    "failed"
   ],
   "recap_opening.phase": [
     "show",

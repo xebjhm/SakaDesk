@@ -103,3 +103,25 @@ describe('usePosterChoice: a store that may be ahead of the payload', () => {
         unmount();
     });
 });
+
+describe('usePosterChoice: a refetched payload without a poster', () => {
+    it('hands it up and logs no_poster (the entry then leaves the poster page)', async () => {
+        vi.mocked(clientLog).mockClear();
+        const recap = recapCase('full_final');
+        const gone = { ...recapCase('full_final'), poster: null };
+        server.use(
+            http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+            http.get('/api/memories/:service/recap/:year', () => HttpResponse.json(gone)),
+        );
+        const onRecap = vi.fn();
+        const { result, unmount } = renderHook(() => usePosterChoice({
+            recap, service: 'hinatazaka46', memberPath: 'svc/58', onRecap, appPhoto: NO_PHOTO, onChoiceError: () => {},
+        }));
+        act(() => { result.current.swapSentence(recap.poster!.sentences[1] as RecapSentence); });
+        await vi.waitFor(() => expect(onRecap).toHaveBeenCalledTimes(1));
+        expect(onRecap.mock.calls[0][0].poster).toBeNull();
+        expect(vi.mocked(clientLog).mock.calls.filter(([, f]) => (f as { phase?: string }).phase === 'no_poster'))
+            .toEqual([['recap_poster', { phase: 'no_poster', member_id: '58' }]]);
+        unmount();
+    });
+});
