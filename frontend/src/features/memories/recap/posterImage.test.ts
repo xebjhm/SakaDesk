@@ -520,4 +520,70 @@ describe('withExactFontSizes', () => {
         expect(css).toBe(`[${FONT_SIZE_ATTR}="13px"] { font-size: 13px !important; }`);
         expect([node, a, b].some((el) => el.hasAttribute(FONT_SIZE_ATTR))).toBe(false);
     });
+
+    describe('against the real html-to-image', () => {
+        // jsdom's computed style has a `cssText`, so the library would copy it whole. Chromium's is
+        // empty, which sends the library down the branch that floors every font size; the stub
+        // gives jsdom Chromium's empty `cssText` and leaves every property as jsdom computes it.
+        // That branch copies the properties the root's computed style lists, and jsdom's list has
+        // no `font-size` (Chromium's has): `STYLE_PROPS` stands in for it (the library keeps the
+        // first list it is given for the module's life, so every call here passes the same one).
+        beforeEach(() => {
+            const computed = window.getComputedStyle.bind(window);
+            vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+                const style = computed(el, pseudo);
+                return new Proxy(style, {
+                    get: (target, key) => {
+                        if (key === 'cssText') return '';
+                        const value = Reflect.get(target, key, target) as unknown;
+                        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+                    },
+                });
+            });
+            // The library tests clones against SVGImageElement, which jsdom lacks.
+            vi.stubGlobal('SVGImageElement', class SVGImageElement {});
+        });
+        afterEach(() => {
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+        });
+
+        /** The poster-like node: a 13 px block and a fitted 15.597 px line in it. */
+        function sample() {
+            const node = document.createElement('div');
+            node.style.fontSize = '13px';
+            const line = document.createElement('span');
+            line.style.fontSize = '15.597px';
+            line.textContent = 'そらいろと3周年';
+            node.append(line);
+            document.body.appendChild(node);
+            return node;
+        }
+        const svgOf = async (url: string) => decodeURIComponent(url.slice(url.indexOf(',') + 1));
+        const STYLE_PROPS = ['display', 'font-size', 'color'];
+
+        it('floors every size in the clone without the marks', async () => {
+            const { toSvg } = await vi.importActual<typeof import('html-to-image')>('html-to-image');
+            const svg = await svgOf(await toSvg(sample(), { fontEmbedCSS: '', includeStyleProperties: STYLE_PROPS }));
+            expect(svg).toContain('font-size: 12.9px');
+            expect(svg).toContain('font-size: 14.9px');
+            expect(svg).not.toContain(FONT_SIZE_ATTR);
+        });
+
+        it('with the marks, every cloned element carries its exact size and an !important rule for it', async () => {
+            const { toSvg } = await vi.importActual<typeof import('html-to-image')>('html-to-image');
+            const node = sample();
+            const svg = await svgOf(await withExactFontSizes(node, (css) => toSvg(node, { fontEmbedCSS: css, includeStyleProperties: STYLE_PROPS })));
+            const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+            // The library's floored inline size is still there; the rule below outranks it in the browser.
+            const cloned = Array.from(doc.querySelectorAll(`[${FONT_SIZE_ATTR}]`));
+            expect(cloned.map((el) => [el.getAttribute(FONT_SIZE_ATTR), (el as HTMLElement).getAttribute('style')?.match(/font-size: ([\d.]+px)/)?.[1]]))
+                .toEqual([['13px', '12.9px'], ['15.597px', '14.9px']]);
+            const rules = doc.querySelector('style')?.textContent ?? '';
+            expect(rules).toContain(`[${FONT_SIZE_ATTR}="13px"] { font-size: 13px !important; }`);
+            expect(rules).toContain(`[${FONT_SIZE_ATTR}="15.597px"] { font-size: 15.597px !important; }`);
+            // The live node is left as it was.
+            expect([node, ...Array.from(node.querySelectorAll('*'))].some((el) => el.hasAttribute(FONT_SIZE_ATTR))).toBe(false);
+        });
+    });
 });
