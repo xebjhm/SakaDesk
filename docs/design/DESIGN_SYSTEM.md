@@ -1518,7 +1518,9 @@ nickname's mark is `border-recap-on-dark-strong` on a photo and `border-accent` 
   `[forced-color-adjust:none]`, so High Contrast never puts backplates under its text or drops its
   scrim, and the preview (and the export copy) look exactly like the saved PNG. Two columns from
   `md` (768 px, below the app's 960 px minimum window); one scrolling column below it. The export copy is a second, unscaled copy of the style shown in a portal on
-  `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`).
+  `document.body` (`aria-hidden`, `fixed left-[-10000px]`, the group's `groupScopeStyle`); Save
+  draws it at each element's exact font size, so the PNG breaks its lines where the preview does
+  (`npm run check:poster-breaks` checks every gallery poster in every locale).
 - **Poster styles.** The page draws the style shown: Sentence (`PosterView`) or one of the Title page,
   Year map and Twelve months views in `poster/styles/`. Each style root is 448 × 560 with
   `[forced-color-adjust:none]` (the poster is artwork) and every style ends in `PosterFoot`

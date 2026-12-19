@@ -41,7 +41,8 @@
  * request is memoised on what it names, so a re-render never asks again) go to both posters: the
  * scaled preview and the unscaled export copy, mounted in a portal on `document.body`
  * (`aria-hidden`, outside any transformed ancestor, with the group's colours). Save renders that
- * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`; it is held while
+ * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`, at its exact
+ * font sizes, so every line breaks where the preview's does (`renderToCanvas`); it is held while
  * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
  * before the payload holds its count (Reset in phrase mode). A photo that cannot be softened is
  * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
