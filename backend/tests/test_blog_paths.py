@@ -63,7 +63,7 @@ class TestBlogFolder:
 
     @pytest.mark.parametrize(
         "name",
-        ["磯辺 ゆず", "なぎっこ・ひかりん", "ポカ：ねる", "ＫＡＮＡ　ＨＩＫＡＲＩ"],
+        ["磯辺 ゆず", "なぎっこ・ひかりん", "ポカ：ゆず", "ＫＡＮＡ　ＨＩＫＡＲＩ"],
     )
     def test_real_member_name_forms_are_kept_as_folders(self, tmp_path, name):
         assert _blog_folder(tmp_path, name, "1", "20260101") == (
@@ -89,7 +89,7 @@ class TestSafeBlogMembers:
         ]
 
     def test_real_member_name_forms_are_kept_without_a_log(self):
-        members = {"1": "磯辺 ゆず", "2": "なぎっこ・ひかりん", "3": "ポカ：ねる"}
+        members = {"1": "磯辺 ゆず", "2": "なぎっこ・ひかりん", "3": "ポカ：ゆず"}
         with capture_logs() as logs:
             assert _safe_blog_members("nogizaka46", members) == members
         assert not _events(logs, "blog_remote_rejected")
