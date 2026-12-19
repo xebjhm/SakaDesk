@@ -66,9 +66,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-HINATA_SINGLE = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+HINATA_SINGLE = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 HINATA_GROUP = "日向坂46/messages/43 日向坂46"
-SAKURA_SINGLE = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
+SAKURA_SINGLE = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
 
 
 def _write(member_dir: Path, member: dict[str, Any], messages: list[dict[str, Any]]) -> None:
@@ -92,7 +92,7 @@ def build_archive(root: Path) -> Path:
         root / HINATA_SINGLE,
         {
             "id": 58,
-            "name": "金村 美玖",
+            "name": "空野 ひかり",
             "thumbnail": "https://cdn/members/thumbnails/58-20260101-000000.jpeg",
             "phone_image": "https://cdn/members/phone-images/58-20260102-000000.jpeg",
             "group_thumbnail": "https://cdn/groups/thumbnails/34-20260103-000000.jpg",
@@ -101,7 +101,7 @@ def build_archive(root: Path) -> Path:
             _msg(101, "2026-01-01T10:00:00Z"),
             _msg(102, "2026-01-01T11:00:00Z", is_favorite=True),
             _msg(103, "2026-01-01T12:00:00Z", type="picture", state="canceled"),
-            _msg(104, "2026-01-01T13:00:00Z", type="voice", media_file="messages/34 金村 美玖/58 金村 美玖/voice/104.m4a"),
+            _msg(104, "2026-01-01T13:00:00Z", type="voice", media_file="messages/34 空野 ひかり/58 空野 ひかり/voice/104.m4a"),
         ],
     )
     _write(root / HINATA_GROUP / "1 メンバーA", {"id": 1, "name": "メンバーA"}, [_msg(201, "2026-01-02T10:00:00Z")])
@@ -110,8 +110,8 @@ def build_archive(root: Path) -> Path:
         {"id": 2, "name": "メンバーB 🎉", "group_thumbnail": "https://cdn/groups/thumbnails/43.jpg"},
         [_msg(202, "2026-01-02T09:00:00Z"), _msg(203, "2026-01-02T11:00:00Z")],
     )
-    _write(root / SAKURA_SINGLE, {"id": 134, "name": "中川 智尋"}, [_msg(301, "2026-06-15T12:00:00Z")])
-    corrupt = root / "櫻坂46" / "messages" / "62 石森 璃花" / "62 石森 璃花"
+    _write(root / SAKURA_SINGLE, {"id": 134, "name": "花園 美紀"}, [_msg(301, "2026-06-15T12:00:00Z")])
+    corrupt = root / "櫻坂46" / "messages" / "62 谷川 紗良" / "62 谷川 紗良"
     corrupt.mkdir(parents=True, exist_ok=True)
     (corrupt / "messages.json").write_text("{corrupt", encoding="utf-8")
     return root
@@ -121,7 +121,7 @@ READ_STATES = {
     HINATA_SINGLE: {"lastReadId": 101, "revealedIds": [104, "x"]},
     HINATA_GROUP: {"lastReadId": 201, "revealedIds": []},
     SAKURA_SINGLE: 0,
-    "櫻坂46/messages/62 石森 璃花/62 石森 璃花": {"lastReadId": 0},
+    "櫻坂46/messages/62 谷川 紗良/62 谷川 紗良": {"lastReadId": 0},
     "日向坂46/messages/999 missing": {"lastReadId": 0},
 }
 
@@ -198,7 +198,7 @@ uv run pytest backend/tests/test_read_path_golden.py -q
 python3 -c "import json;d=json.load(open('backend/tests/golden/read_path.json',encoding='utf-8'));print({k:v['status'] for k,v in d.items()})"
 ```
 
-Expected: first run SKIPPED (regenerated), second run PASS, statuses all `200`. Open the file and check `groups_all` contains `金村 美玖` and the corrupt member has no `thumbnail` key; `unread` maps the corrupt and missing paths to `0`.
+Expected: first run SKIPPED (regenerated), second run PASS, statuses all `200`. Open the file and check `groups_all` contains `空野 ひかり` and the corrupt member has no `thumbnail` key; `unread` maps the corrupt and missing paths to `0`.
 
 - [ ] **Step 4: Commit**
 
@@ -251,9 +251,9 @@ def fresh_cache(monkeypatch):
 
 def test_summary_fields(tmp_path):
     p = tmp_path / "messages.json"
-    _write(p, [{"id": 5}, {"id": 3}, {"id": 9}], member={"name": "金村", "thumbnail": "t"})
+    _write(p, [{"id": 5}, {"id": 3}, {"id": 9}], member={"name": "空野", "thumbnail": "t"})
     s = mc.get_messages_summary(p)
-    assert s.member == {"name": "金村", "thumbnail": "t"}
+    assert s.member == {"name": "空野", "thumbnail": "t"}
     assert s.last_raw_id == 9 and s.total_messages == 3
     assert s.sorted_ids == (3, 5, 9) and s.id_set == frozenset({3, 5, 9})
 
@@ -653,7 +653,7 @@ async def get_messages_by_path(
     Get messages using the relative path from output dir.
     Path should point to the member directory containing messages.json.
 
-    Example path: "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+    Example path: "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
     Parameters:
     - limit: Maximum number of messages to return (returns latest messages)
@@ -1243,7 +1243,7 @@ from backend.main import app
 from backend.tests.read_path_fixture import HINATA_SINGLE, SAKURA_SINGLE, build_archive
 
 client = TestClient(app)
-PREFIX = "/api/content/media/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/profile_images"
+PREFIX = "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/profile_images"
 
 
 def _archive_images(member_dir: Path, entries, current):
@@ -2287,7 +2287,7 @@ powershell.exe -NoProfile -Command "Set-Location '\\wsl.localhost\Ubuntu\home\xt
 ```
 
 If the UNC path fails (uv venv on a network path), instead build and install a local Windows dev build via `build.ps1` as documented in its header, then launch it. Verify by hand and record results:
-1. Trigger a sync; `/mnt/c/D/SakaDesk Output/*/messages/*/*/profile_images/index.json` files appear; the debug log shows `Past messages backfilled` lines for 中川 智尋 (9) and 上村 ひなの (27).
+1. Trigger a sync; `/mnt/c/D/SakaDesk Output/*/messages/*/*/profile_images/index.json` files appear; the debug log shows `Past messages backfilled` lines for 花園 美紀 (9) and 春野 こころ (27).
 2. Profile card shows the pills; clicking the avatar / pills opens the tabbed viewer; with 金手指 off no Copy/Save, with it on Copy (Ctrl+C) and Save work.
 3. Right-click a member → 查看圖片 opens the viewer.
 4. Rail hover shows 日向坂46 etc.

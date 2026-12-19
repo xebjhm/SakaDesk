@@ -98,10 +98,10 @@ def output_dir(tmp_path: Path) -> Path:
               1 テストグループ/
                 100 田中美久/
                   messages.json      (3 messages)
-                200 佐々木久美/
+                200 東雲恵美/
                   messages.json      (2 messages)
               2 別グループ/
-                300 金村美玖/
+                300 空野ひかり/
                   messages.json      (1 message)
             blogs/
               index.json
@@ -136,7 +136,7 @@ def output_dir(tmp_path: Path) -> Path:
         ],
     )
 
-    g1m2 = svc_dir / "messages" / "1 テストグループ" / "200 佐々木久美"
+    g1m2 = svc_dir / "messages" / "1 テストグループ" / "200 東雲恵美"
     g1m2.mkdir(parents=True)
     _write_messages_json(
         g1m2 / "messages.json",
@@ -154,7 +154,7 @@ def output_dir(tmp_path: Path) -> Path:
         ],
     )
 
-    g2m3 = svc_dir / "messages" / "2 別グループ" / "300 金村美玖"
+    g2m3 = svc_dir / "messages" / "2 別グループ" / "300 空野ひかり"
     g2m3.mkdir(parents=True)
     _write_messages_json(
         g2m3 / "messages.json",
@@ -381,9 +381,9 @@ class TestMessageIndexing:
                 ({"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}),
                 (
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ),
-                ({"id": 2, "name": "別グループ"}, {"id": 300, "name": "金村美玖"}),
+                ({"id": 2, "name": "別グループ"}, {"id": 300, "name": "空野ひかり"}),
             ]
             count = service._index_members_sync(members, _SERVICE_ID)
 
@@ -642,6 +642,109 @@ class TestSearchSync:
         ):
             service._build_full_index_sync()
         self.svc = service
+        self.output_dir = output_dir
+
+    def test_a_quote_cannot_add_an_fts_operator(self):
+        """report-hardening #48 (audit 2026-11-13): '"OR"' joined two phrases."""
+        conn = self.svc._get_read_conn()
+        result = self.svc._search_sync(
+            'こんにちは"OR"ライブ',
+            None,
+            None,
+            None,
+            50,
+            0,
+            content_type="messages",
+            conn=conn,
+        )
+        assert result["total_count"] == 0
+
+    @pytest.mark.parametrize("query", ["%", "_", "%%"])
+    def test_wildcards_match_only_themselves(self, query):
+        """report-hardening #49: '%' matched every message through LIKE."""
+        conn = self.svc._get_read_conn()
+        for content_type in ("messages", "blogs"):
+            result = self.svc._search_sync(
+                query, None, None, None, 50, 0, content_type=content_type, conn=conn
+            )
+            assert result["total_count"] == 0
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            '"',
+            "*",
+            "\\",
+            "NEAR",
+            "OR",
+            "-",
+            "AND",
+            "こんにちは OR ライブ",
+            "こん* にち*",
+            "こんにちは -ライブ",
+            "😀",
+            '"こんにちは',
+            "NEAR( OR )",
+        ],
+    )
+    def test_operator_and_odd_tokens_never_raise(self, query):
+        conn = self.svc._get_read_conn()
+        for exact_only in (False, True):
+            result = self.svc._search_sync(
+                query,
+                None,
+                None,
+                None,
+                50,
+                0,
+                content_type="all",
+                exact_only=exact_only,
+                conn=conn,
+            )
+            assert result["total_count"] >= 0
+
+    def test_cjk_and_multi_word_search_still_match(self):
+        conn = self.svc._get_read_conn()
+        single = self.svc._search_sync(
+            "こんにちは", None, None, None, 50, 0, content_type="messages", conn=conn
+        )
+        assert single["total_count"] >= 1
+        # Words are ANDed: the shared fixture has one message with only each
+        # word, so neither of those matches; one with both must.
+        both_dir = self.output_dir / _SERVICE_DISPLAY / "messages"
+        both_dir = both_dir / "1 テストグループ" / "400 両方"
+        both_dir.mkdir(parents=True)
+        _write_messages_json(
+            both_dir / "messages.json",
+            [
+                {
+                    "id": 40,
+                    "content": "こんにちは、ライブ会場からです",
+                    "timestamp": "2026-01-03T10:00:00+09:00",
+                }
+            ],
+        )
+        with patch(
+            "backend.services.search_service.get_output_dir",
+            return_value=self.output_dir,
+        ):
+            self.svc._build_full_index_sync()
+        multi = self.svc._search_sync(
+            "こんにちは ライブ",
+            None,
+            None,
+            None,
+            50,
+            0,
+            content_type="messages",
+            conn=conn,
+        )
+        assert multi["total_count"] == 1
+        assert [r["message_id"] for r in multi["results"]] == [40]
+        short = self.svc._search_sync(
+            "こん", None, None, None, 50, 0, content_type="messages", conn=conn
+        )
+        assert short["total_count"] >= 1
 
     def test_search_finds_exact_match(self):
         conn = self.svc._get_read_conn()
@@ -1231,7 +1334,7 @@ class TestProcessLevelFunctions:
                 [{"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}],
                 [
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ],
             ]
         )
@@ -1352,7 +1455,7 @@ class TestProcessLevelFunctions:
                 [{"id": 1, "name": "テストグループ"}, {"id": 100, "name": "田中美久"}],
                 [
                     {"id": 1, "name": "テストグループ"},
-                    {"id": 200, "name": "佐々木久美"},
+                    {"id": 200, "name": "東雲恵美"},
                 ],
             ]
         )
@@ -1910,7 +2013,7 @@ class TestHiddenMessagesNotIndexed:
         )
         members = [
             list(self.MEMBER),
-            [{"id": 1, "name": "テストグループ"}, {"id": 200, "name": "佐々木久美"}],
+            [{"id": 1, "name": "テストグループ"}, {"id": 200, "name": "東雲恵美"}],
         ]
         with patch.dict("sys.modules", {"pykakasi": self._mock_pykakasi()}):
             _index_members_process(

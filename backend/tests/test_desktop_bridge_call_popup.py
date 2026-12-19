@@ -79,7 +79,7 @@ def test_host_calls_pass_through():
     asyncio.run(db.call_popup_hide(7))
     asyncio.run(db.call_popup_cancel(7))
     t = db.HeardTarget(
-        "hinatazaka46", "日向坂46/messages/34 金村 美玖/58 金村 美玖", 10
+        "hinatazaka46", "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", 10
     )
     assert asyncio.run(db.call_popup_deliver_heard(t)) == "delivered"
     assert (
@@ -97,6 +97,34 @@ def test_raising_host_logs_op_and_type_only():
         assert asyncio.run(db.call_popup_start(1)) is False
     (e,) = [e for e in logs if e["event"] == "call_popup_bridge_failed"]
     assert e["op"] == "start" and e["error_type"] == "RuntimeError"
+
+
+def test_page_error_name_is_logged_as_js_error():
+    import host_js
+
+    class PageError(Host):
+        def start(self, call_id):
+            raise host_js.HostScriptError("RangeError")
+
+    db.set_call_popup_host(PageError())
+    with capture_logs() as logs:
+        assert asyncio.run(db.call_popup_start(1)) is False
+    (e,) = [e for e in logs if e["event"] == "call_popup_bridge_failed"]
+    assert e["js_error"] == "RangeError"
+
+
+def test_hostile_page_error_name_is_logged_as_other():
+    import host_js
+
+    class PageError(Host):
+        def start(self, call_id):
+            raise host_js.HostScriptError("x y 金")
+
+    db.set_call_popup_host(PageError())
+    with capture_logs() as logs:
+        asyncio.run(db.call_popup_start(1))
+    (e,) = [e for e in logs if e["event"] == "call_popup_bridge_failed"]
+    assert e["js_error"] == "other"
 
 
 def test_raising_deliver_heard_returns_error():

@@ -15,7 +15,7 @@ const theme = { accentColor: '#7cc7e8', answerStyle: 'solid' as const, groupLabe
 const call = (over: Partial<IncomingCall> = {}): IncomingCall => ({
     phase: 'ringing',
     message: { id: 10, timestamp: '2026-11-01T10:00:00Z', type: 'voice', is_favorite: false, content: null },
-    name: '金村 美玖', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
+    name: '空野 ひかり', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
     answer: vi.fn(), decline: vi.fn(), hangUp: vi.fn(), onPlaybackEnded: vi.fn(), onPlaybackError: vi.fn(),
     ...over,
 });

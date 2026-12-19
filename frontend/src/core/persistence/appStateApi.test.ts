@@ -19,7 +19,7 @@ describe('appStateApi non-2xx handling', () => {
 
     it.each([
         ['getPrefs', () => api.getPrefs()],
-        ['getConversation', () => api.getConversation('日向坂46/messages/34 金村')],
+        ['getConversation', () => api.getConversation('日向坂46/messages/34 空野')],
         ['getMigrated', () => api.getMigrated()],
     ])('%s rejects on non-2xx', async (_name, call) => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res(422, { detail: [] })));
@@ -40,8 +40,8 @@ describe('appStateApi non-2xx handling', () => {
 
     it('the error message carries the status only, never the request path', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res(500)));
-        const err = await api.getConversation('日向坂46/messages/34 金村').catch((e: Error) => e);
-        expect(err.message).not.toMatch(/金村|messages/);
+        const err = await api.getConversation('日向坂46/messages/34 空野').catch((e: Error) => e);
+        expect(err.message).not.toMatch(/空野|messages/);
         expect(err.name).toBe('AppStateHttpError');
     });
 });

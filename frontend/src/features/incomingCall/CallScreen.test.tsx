@@ -4,7 +4,7 @@ import { CallScreen } from './CallScreen';
 import { formatTalkTime } from './formatTalkTime';
 
 const base = {
-    name: '金村 美玖', groupLabel: '日向坂46', photoUrl: '/img/phone.jpg', talkSeconds: 0,
+    name: '空野 ひかり', groupLabel: '日向坂46', photoUrl: '/img/phone.jpg', talkSeconds: 0,
     answerStyle: 'solid' as const,
     onAnswer: vi.fn(), onDecline: vi.fn(), onHangUp: vi.fn(),
 };
@@ -24,7 +24,7 @@ describe('CallScreen', () => {
     it('ringing shows the group, the name, the incoming text and labelled answer/decline', () => {
         render(<CallScreen {...base} phase="ringing" />);
         expect(screen.getByText('日向坂46')).toBeInTheDocument();
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
         expect(screen.getByText('Incoming call…')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
         fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
@@ -43,7 +43,7 @@ describe('CallScreen', () => {
 
     it('connected shows the name, the timer and only a hang-up button', () => {
         render(<CallScreen {...base} phase="connected" talkSeconds={75} />);
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
         expect(screen.getByText('1:15')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Hang up' }));
         expect(base.onHangUp).toHaveBeenCalledTimes(1);

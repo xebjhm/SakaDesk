@@ -9,7 +9,7 @@ describe('Button', () => {
         render(<Button>保存</Button>);
         const b = screen.getByRole('button', { name: '保存' });
         expect(b).toHaveAttribute('type', 'button');
-        expect(b).toHaveClass('bg-pill', 'h-10', 'rounded-md');
+        expect(b).toHaveClass('bg-pill', 'min-h-10', 'whitespace-nowrap', 'rounded-md');
     });
 
     it('primary uses the accent gradient; ghost and secondary do not', () => {
@@ -32,6 +32,20 @@ describe('Button', () => {
         expect(b.className).not.toMatch(/(^|\s)(hover:)?(bg|text|border)-accent/);
     });
 
+    it('marks only the ghost variant for the High Contrast hairline', () => {
+        render(<><Button variant="ghost">cancel</Button><Button variant="secondary">keep</Button><Button variant="primary">save</Button></>);
+        expect(screen.getByRole('button', { name: 'cancel' })).toHaveAttribute('data-ghost-button', 'true');
+        expect(screen.getByRole('button', { name: 'keep' })).not.toHaveAttribute('data-ghost-button');
+        expect(screen.getByRole('button', { name: 'save' })).not.toHaveAttribute('data-ghost-button');
+    });
+
+    it('marks only the tonal variant for the High Contrast hairline (its fill is its only edge)', () => {
+        render(<><Button variant="tonal">mark read</Button><Button variant="ghost">cancel</Button><Button variant="primary">save</Button></>);
+        expect(screen.getByRole('button', { name: 'mark read' })).toHaveAttribute('data-tonal-button', 'true');
+        expect(screen.getByRole('button', { name: 'cancel' })).not.toHaveAttribute('data-tonal-button');
+        expect(screen.getByRole('button', { name: 'save' })).not.toHaveAttribute('data-tonal-button');
+    });
+
     it('does not fire when disabled', async () => {
         const onClick = vi.fn();
         render(<Button disabled onClick={onClick}>x</Button>);
@@ -46,6 +60,29 @@ describe('IconButton', () => {
         render(<IconButton aria-label="閉じる" icon={<X />} onClick={onClick} />);
         await userEvent.click(screen.getByRole('button', { name: '閉じる' }));
         expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it('blocks with a reason like Button: focusable, described, click swallowed (DESIGN_SYSTEM §9)', async () => {
+        const onClick = vi.fn();
+        render(<IconButton aria-label="次へ" icon={<X />} disabledReason="これが最後です 🌸" onClick={onClick} />);
+        const button = screen.getByRole('button', { name: '次へ' });
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).not.toBeDisabled();
+        expect(button).toHaveAttribute('title', 'これが最後です 🌸');
+        expect(button).toHaveAccessibleDescription('これが最後です 🌸');
+        expect(button.className).toContain('aria-disabled:opacity-40');
+        await userEvent.click(button);
+        expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it('keeps a caller\'s description in front of the reason', () => {
+        render(
+            <>
+                <IconButton aria-label="Close" aria-describedby="hint" disabledReason="Saving the image" icon={<X />} />
+                <p id="hint">Closes the page</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveAccessibleDescription('Closes the page Saving the image');
     });
 
     it('requires aria-label at the type level', () => {
@@ -155,6 +192,22 @@ describe('Button v2', () => {
         expect(b.className).toContain('aria-disabled:opacity-40');
         expect(b.className).not.toContain('grayscale');
     });
+    it('keeps a caller\'s description, alone and in front of the reason', () => {
+        const { rerender } = render(
+            <>
+                <Button aria-describedby="hint">Share</Button>
+                <p id="hint">Blurs the photo</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Share' })).toHaveAccessibleDescription('Blurs the photo');
+        rerender(
+            <>
+                <Button aria-describedby="hint" disabledReason="Saving the image">Share</Button>
+                <p id="hint">Blurs the photo</p>
+            </>,
+        );
+        expect(screen.getByRole('button', { name: 'Share' })).toHaveAccessibleDescription('Blurs the photo Saving the image');
+    });
     it('loading shows a spinner, sets aria-busy and swallows clicks', () => {
         const onClick = vi.fn();
         render(<Button variant="primary" loading onClick={onClick}>Save</Button>);
@@ -169,7 +222,8 @@ describe('Button v2', () => {
         const b = screen.getByRole('button', { name: 'Save' });
         expect(b.className).toContain('relative');
         expect(b).toHaveAttribute('data-loading', 'true');
-        const spinner = b.querySelector('[data-spinner]')?.className ?? '';
+        // The spinner is an <svg> (lucide Loader2): read the class attribute, not SVGAnimatedString.
+        const spinner = b.querySelector('[data-spinner]')?.getAttribute('class') ?? '';
         expect(spinner).toContain('absolute');
         expect(spinner).toContain('inset-0');
         expect(spinner).toContain('m-auto');
@@ -187,6 +241,22 @@ describe('Button v2', () => {
         const b = screen.getByRole('button', { name: 'x' });
         expect(b).toBeDisabled();
         expect(b).not.toHaveAttribute('aria-disabled');
+    });
+    it('keeps a caller\'s own title when there is no reason, and the reason wins over it', () => {
+        const { rerender } = render(<Button title="Open the timeline">Timeline</Button>);
+        expect(screen.getByRole('button', { name: 'Timeline' })).toHaveAttribute('title', 'Open the timeline');
+        rerender(<Button title="Open the timeline" disabledReason="Not yet">Timeline</Button>);
+        expect(screen.getByRole('button', { name: 'Timeline' })).toHaveAttribute('title', 'Not yet');
+    });
+    it('keeps a caller\'s bare aria-disabled (the dimming only), as IconButton, Pill and Switch do', () => {
+        const onClick = vi.fn();
+        render(<Button aria-disabled onClick={onClick}>Later</Button>);
+        const b = screen.getByRole('button', { name: 'Later' });
+        expect(b).toHaveAttribute('aria-disabled', 'true');
+        expect(b).not.toHaveAttribute('title');
+        expect(b).not.toHaveAccessibleDescription();
+        fireEvent.click(b);
+        expect(onClick).toHaveBeenCalledTimes(1);
     });
     it('native disabled renders the disabled attribute and mutes hover/press', () => {
         render(<Button disabled>x</Button>);

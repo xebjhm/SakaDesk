@@ -86,6 +86,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Source from PyInstaller output (SakaDesk folder)
 Source: "..\..\dist\SakaDesk\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist\SakaDesk\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Licence texts of the bundled third-party components, next to the exe: the face
+; stack's notices and the generated list of every package (no installer page; the
+; build checks the copies inside the bundle).
+Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "SakaDesk"
@@ -227,7 +232,9 @@ procedure DeleteCredential(Target: String);
 var
   ResultCode: Integer;
 begin
-  Exec('cmdkey.exe', '/delete:' + Target, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // System32's cmdkey only: a bare name is looked up in the current folder and
+  // on PATH first (security audit 2026-11-13, hardening #63).
+  Exec(ExpandConstant('{sys}\cmdkey.exe'), '/delete:' + Target, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 // Delete a pysaka credential group across every storage scheme the app has used.

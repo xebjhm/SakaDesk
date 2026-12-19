@@ -25,7 +25,7 @@ Spec: `docs/superpowers/specs/2026-11-04-d2a-chat-frame-design.md`, part "D2a �
 - `e2e/visual-zero-pixel.spec.ts` will fail from Task 8 on (the redesign changes pixels on purpose). Do not run it or update its snapshots before Task 13.
 - Guard ratchet: `frontend/src/design/guard.test.ts` counts may only go down. When a file's count drops, lower `src/design/guard-baseline.json` with `UPDATE_GUARD_BASELINE=1 npx vitest run src/design/guard.test.ts` and check that the diff only lowers numbers or removes entries.
 - Out of scope: dark mode, sidebar collapse, drag-to-resize, the inline "reveal all" dialog (D2c), every other dialog (D2c), blog screens (D2b), entry screens (D2d), new UX features (message right-click menu, member search, …).
-- Real archive reference (read-only, never modify): `/mnt/c/D/saka-verify/output/日向坂46/messages/90 高井 俐香/142 高井 俐香/letters.json` is `{"version": 1, "letters": [{id, member_id, text, created_at, updated_at, is_favorite, image_file: "letters/<id>.jpg" | null, width, height}]}`; `/mnt/c/D/saka-verify/output/日向坂46/account/profile.json` is `{version, name, updated_at}`; `account/profile_images/index.json` is `{version, current, images: [{kind, file: "thumbnail/<name>", url, first_seen}]}`.
+- Real archive reference (read-only, never modify): `/mnt/c/D/saka-verify/output/日向坂46/messages/90 風間 花音/142 風間 花音/letters.json` is `{"version": 1, "letters": [{id, member_id, text, created_at, updated_at, is_favorite, image_file: "letters/<id>.jpg" | null, width, height}]}`; `/mnt/c/D/saka-verify/output/日向坂46/account/profile.json` is `{version, name, updated_at}`; `account/profile_images/index.json` is `{version, current, images: [{kind, file: "thumbnail/<name>", url, first_seen}]}`.
 
 ## File Structure
 
@@ -3004,8 +3004,8 @@ from backend.main import app
 
 client = TestClient(app)
 
-MEMBER = "日向坂46/messages/90 高井 俐香/142 高井 俐香"
-SAKURA_MEMBER = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
+MEMBER = "日向坂46/messages/90 風間 花音/142 風間 花音"
+SAKURA_MEMBER = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
 TEXT = "いつもありがとう🌸 応援してます"
 
 
@@ -3064,7 +3064,7 @@ def test_found_letters_oldest_first_with_media_urls(root):
     assert [entry["id"] for entry in letters] == [1, 2]
     assert letters[0]["text"] == TEXT
     expected = "/api/content/media/hinatazaka46/" + "/".join(
-        quote(p, safe="") for p in ["messages", "90 高井 俐香", "142 高井 俐香", "letters", "1.jpg"]
+        quote(p, safe="") for p in ["messages", "90 風間 花音", "142 風間 花音", "letters", "1.jpg"]
     )
     assert letters[0]["image_url"] == expected
     assert letters[1]["image_url"] is None
@@ -3073,7 +3073,7 @@ def test_found_letters_oldest_first_with_media_urls(root):
     assert event["outcome"] == "found"
     assert event["count"] == 2 and event["skipped"] == 0
     assert event["log_level"] == "info"
-    assert TEXT not in str(logs) and "高井" not in str(logs)
+    assert TEXT not in str(logs) and "風間" not in str(logs)
 
 
 def test_image_url_is_served_by_the_media_route(root):
@@ -4355,13 +4355,13 @@ import { server } from '../../../__tests__/mocks/server';
 import i18n from '../../../i18n';
 import { MemberList } from './MemberList';
 
-const PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+const PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 const groups = [
     {
-        id: '66', name: '石塚 瑶季', service: 'hinatazaka46', dir_name: '66 石塚 瑶季',
-        group_path: '日向坂46/messages/66 石塚 瑶季', member_count: 1, is_group_chat: false,
+        id: '66', name: '森川 つむぎ', service: 'hinatazaka46', dir_name: '66 森川 つむぎ',
+        group_path: '日向坂46/messages/66 森川 つむぎ', member_count: 1, is_group_chat: false,
         is_active: true, server_unread_count: 120,
-        members: [{ id: '120', name: '石塚 瑶季', path: PATH }],
+        members: [{ id: '120', name: '森川 つむぎ', path: PATH }],
     },
     {
         id: '70', name: '卒業 メンバー', service: 'hinatazaka46', dir_name: '70 卒業 メンバー',
@@ -4385,7 +4385,7 @@ describe('MemberList (D2a)', () => {
         serve();
         render(<MemberList activeService="hinatazaka46" selectedGroupDir={PATH} onSelectGroup={vi.fn()} />);
         expect(await screen.findByText('99+')).toHaveClass('bg-group-badge');
-        const avatar = screen.getByRole('img', { name: /石塚/ }).parentElement!;
+        const avatar = screen.getByRole('img', { name: /森川/ }).parentElement!;
         expect(avatar).toHaveClass('ring-2', 'ring-white', 'shadow-group-glow');
     });
 
@@ -5489,7 +5489,7 @@ import {
     fetchAccountProfile, fetchLocalLetters, letterAvatars, letterImageHeight, pickLetterAvatar, LETTER_WIDTH, type Letter,
 } from './letters';
 
-const PATH = '日向坂46/messages/90 高井 俐香/142 高井 俐香';
+const PATH = '日向坂46/messages/90 風間 花音/142 風間 花音';
 const letter = (id: number, created_at: string): Letter => ({ id, text: 'ありがとう🌸', created_at, image_url: null, width: 341, height: 512 });
 const avatars = [
     { url: '/a.jpg', first_seen: '2024-01-01T00:00:00Z' },
@@ -6414,7 +6414,7 @@ uv run git commit -m "docs: record the D2a chat frame in the spec and changelog"
 
 Build the Windows test build the same way as for D2a-0, pointed at the archive copy `C:\D\saka-verify` (never the live `C:\D\SakaDesk Output`). The user allows closing the installed app to launch the test build; launch the dev exe with `-WorkingDirectory`. Check by hand, for all four groups where an archive exists:
 - The frame: neutral group rail, canvas block (feature rail with labels + member sidebar), chat on the sheet; member sidebar width and columns at a normal window, ≥ 1600 px and ≥ 1920 px wide.
-- 高井 俐香's room (日向坂46): sticky date pills; clicking one opens the calendar; a 2022 day jumps there instantly with the date pill on top; letters appear inline with the avatar of their time; Sent Letters overview jumps to a letter and highlights it; message runs; header avatar + "Subscribed for N days".
+- 風間 花音's room (日向坂46): sticky date pills; clicking one opens the calendar; a 2022 day jumps there instantly with the date pill on top; letters appear inline with the avatar of their time; Sent Letters overview jumps to a letter and highlights it; message runs; header avatar + "Subscribed for N days".
 - Restore: leave and re-open the room; it opens where you left it. Search result and media-gallery "jump to message" still land and highlight.
 Ask the user to confirm.
 

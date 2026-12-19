@@ -7,13 +7,17 @@ sync code paths.
 
 import contextlib
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import time_machine
 
 from backend.services.sync_service import (
+    SYNC_OVERLAP_SECONDS,
     SyncService,
+    _room_cursor_with_margin,
 )
 
 
@@ -133,7 +137,7 @@ class TestCheckNewMessages:
                 "100_1": _member_info(
                     100,
                     1,
-                    member_name="金村 美玖",
+                    member_name="空野 ひかり",
                     last_sync_ts="2025-03-19T12:00:00Z",
                 ),
             },
@@ -180,7 +184,7 @@ class TestCheckNewMessages:
             result = await svc.check_new_messages()
 
         assert len(result) == 1
-        assert result[0]["member_name"] == "金村 美玖"
+        assert result[0]["member_name"] == "空野 ひかり"
         assert result[0]["count"] == 1
 
     @pytest.mark.asyncio
@@ -193,7 +197,7 @@ class TestCheckNewMessages:
                 "100_1": _member_info(
                     100,
                     1,
-                    member_name="田村 保乃",
+                    member_name="水野 和花",
                     last_message_id=50,
                 ),
             },
@@ -240,7 +244,7 @@ class TestCheckNewMessages:
             result = await svc.check_new_messages()
 
         assert len(result) == 1
-        assert result[0]["member_name"] == "田村 保乃"
+        assert result[0]["member_name"] == "水野 和花"
         assert result[0]["count"] == 1
 
     @pytest.mark.asyncio
@@ -714,7 +718,7 @@ class TestSaveMetadataCore:
         data = {
             "groups": {
                 "100_1": {
-                    "member_name": "齊藤 京子",
+                    "member_name": "霧島 涼子",
                     "group_name": "日向坂46 テスト",
                 }
             },
@@ -724,7 +728,7 @@ class TestSaveMetadataCore:
 
         raw = svc.metadata_file.read_bytes().decode("utf-8")
         # ensure_ascii=False means CJK stored literally
-        assert "齊藤 京子" in raw
+        assert "霧島 涼子" in raw
         assert "日向坂46" in raw
 
         loaded = json.loads(raw)
@@ -1745,6 +1749,1351 @@ class TestNewMemberFullHistory:
 
         _, kwargs = mock_client.get_messages.await_args
         assert kwargs.get("since_ts") is not None
+
+
+# Invented roster for the SVC-I2 "listed but never posted" tests: 空野 ひかり
+# posts in room 100, 海辺 しずく is listed there but has never posted there.
+_ROOM = {
+    "id": 100,
+    "name": "空野 ひかり",
+    "state": "open",
+    "subscription": {"state": "active"},
+}
+_POSTER = {"id": 11, "name": "空野 ひかり", "thumbnail": None, "portrait": None}
+_SILENT = {"id": 12, "name": "海辺 しずく", "thumbnail": None, "portrait": None}
+_POSTER_CURSOR = "2026-12-01T10:00:00Z"
+_ROOM_ROWS = [
+    _make_message(1, 11, "2026-12-01T09:00:00Z"),
+    _make_message(2, 11, "2026-12-01T10:00:00Z"),
+    _make_message(3, 11, "2026-12-01T12:00:00Z"),
+]
+_NEWEST_TS = "2026-12-01T12:00:00Z"
+_TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # the API's published_at form
+
+
+def _minus_overlap(ts: str) -> str:
+    """``ts`` minus the sync overlap, in the same form as ``published_at``:
+    ``...SSZ`` or ``...SS+HH:MM`` (the offset kept as written)."""
+    overlap = timedelta(seconds=SYNC_OVERLAP_SECONDS)
+    if ts.endswith("Z"):
+        return (datetime.strptime(ts, _TS_FORMAT) - overlap).strftime(_TS_FORMAT)
+    local, offset = ts[:-6], ts[-6:]
+    dt = datetime.strptime(local, "%Y-%m-%dT%H:%M:%S") - overlap
+    return dt.strftime("%Y-%m-%dT%H:%M:%S") + offset
+
+
+# Her recorded cursor: the room's newest row minus the overlap.
+_SILENT_CURSOR = _minus_overlap(_NEWEST_TS)
+# A clock after every row of these tests: the clock cap never applies.
+_CLOCK = "2027-01-01T00:00:00Z"
+
+
+@pytest.fixture
+def frozen_clock():
+    with time_machine.travel(_CLOCK, tick=False):
+        yield
+
+
+def _stateful_manager(
+    client: MagicMock,
+    cursors: dict,
+    handed: list,
+    *,
+    scanned: bool = True,
+    ids: dict | None = None,
+) -> MagicMock:
+    """A SyncManager fake with a real cursor and last-message-id store.
+
+    ``sync_member`` behaves like pysaka's: it keeps the member's rows (by
+    ``author_id``) at or after her cursor (all of them with ``ignore_cursor``),
+    returns 0 without touching the state when there are none, and otherwise
+    moves her cursor to her newest row and her last id to her highest id. It
+    writes ``cursors`` / ``ids`` directly, so ``update_sync_state`` calls come
+    only from SakaDesk's own code. Each call appends
+    ``(member_id, [row ids handed to her])`` to ``handed``.
+    """
+    ids = {} if ids is None else ids
+    from pysaka.roster import author_id
+
+    manager = _mock_sync_manager()
+    manager.history_scanned = MagicMock(return_value=scanned)
+    manager.client = client
+    manager.get_last_ts = MagicMock(
+        side_effect=lambda gid, mid: cursors.get((gid, mid))
+    )
+    manager.get_last_id = MagicMock(side_effect=lambda gid, mid: ids.get((gid, mid)))
+
+    def _update(gid, mid, last_msg_id, count, last_ts=None):
+        cursors[(gid, mid)] = last_ts
+        ids[(gid, mid)] = last_msg_id
+
+    manager.update_sync_state = MagicMock(side_effect=_update)
+
+    async def _sync_member(session, group, member, media_queue, **kwargs):
+        gid, mid = group["id"], member["id"]
+        cursor = None if kwargs.get("ignore_cursor") else cursors.get((gid, mid))
+        mine = [
+            m
+            for m in kwargs.get("prefetched_messages") or []
+            if author_id(m) == mid
+            and (cursor is None or (m.get("published_at") or "") >= cursor)
+        ]
+        handed.append((mid, [m["id"] for m in mine]))
+        if not mine:
+            return 0
+        cursors[(gid, mid)] = max(m["published_at"] for m in mine)
+        ids[(gid, mid)] = max(m["id"] for m in mine)
+        return len(mine)
+
+    manager.sync_member = AsyncMock(side_effect=_sync_member)
+    manager.backfill_past_messages = AsyncMock(return_value=0)
+    manager.sync_letters = AsyncMock(return_value=0)
+    manager.process_media_queue = AsyncMock(return_value={})
+    return manager
+
+
+def _room_client(timeline) -> MagicMock:
+    client = MagicMock()
+    client.access_token = "tok"
+    client.refresh_if_needed = AsyncMock()
+    client.get_groups = AsyncMock(return_value=[_ROOM])
+    client.get_members = AsyncMock(return_value=[_POSTER, _SILENT])
+    if isinstance(timeline, BaseException) or callable(timeline):
+        client.get_messages = AsyncMock(side_effect=timeline)
+    else:
+        client.get_messages = AsyncMock(return_value=timeline)
+    return client
+
+
+@pytest.mark.usefixtures("frozen_clock")
+class TestRosterMemberWithoutMessages:
+    """SVC-I2 — a listed member with no row in a complete full fetch gets the
+    timeline's newest timestamp as her cursor, so the room is not re-read in
+    full on every sync."""
+
+    @pytest.mark.asyncio
+    async def test_cursor_recorded_and_next_sync_is_incremental(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        assert _SILENT_CURSOR == "2026-12-01T11:55:00Z"  # 12:00 minus 5 min
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+        manager.update_sync_state.assert_called_once_with(
+            100, 12, 0, 0, last_ts=_SILENT_CURSOR
+        )
+        # The poster's cursor came from sync_member (her newest row).
+        assert cursors[(100, 11)] == _NEWEST_TS
+
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [_ROOM_ROWS[-1]]
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_count == 1
+        # The window starts at the oldest cursor minus the overlap.
+        assert client.get_messages.await_args.kwargs.get("since_ts") == _minus_overlap(
+            min(cursors.values())
+        )
+
+    @pytest.mark.asyncio
+    async def test_first_message_after_recording_reaches_sync_member(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed)
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+        first = _make_message(4, 12, "2026-12-01T12:30:00Z")
+        # Published 2 minutes before the room's newest row but visible only
+        # now: inside the margin, so her cursor keeps it.
+        late = _make_message(6, 12, "2026-12-01T11:58:00Z")
+        # And one at exactly her cursor: the cursor is inclusive.
+        boundary = _make_message(5, 12, _SILENT_CURSOR)
+        client.get_messages.return_value = [_ROOM_ROWS[-1], boundary, late, first]
+        handed.clear()
+        manager.update_sync_state.reset_mock()
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") == _minus_overlap(
+            min(_SILENT_CURSOR, _NEWEST_TS)
+        )
+        assert (12, [5, 6, 4]) in handed
+        assert cursors[(100, 12)] == "2026-12-01T12:30:00Z"
+        # Her cursor now comes from sync_member, not from the new code.
+        manager.update_sync_state.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_real_sync_manager_writes_her_first_message(self, tmp_path):
+        """The same two syncs on pysaka's real SyncManager (tmp_path, no
+        network): her cursor is saved in sync_state.json, and her first
+        message in the incremental window is written and moves it."""
+        from pysaka import SyncManager
+
+        client = _room_client(list(_ROOM_ROWS))
+        client.get_past_messages = AsyncMock(return_value=[])
+        archive = tmp_path / "archive"
+        archive.mkdir()
+        manager = SyncManager(client, archive)
+        manager.mark_history_scanned(100)
+        manager.update_sync_state(100, 11, 2, 2, last_ts=_POSTER_CURSOR)
+        # Keep the run to messages: no profile images or letters requests.
+        manager._archive_profile_images_safely = AsyncMock()
+        manager.sync_letters = AsyncMock(return_value=0)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        state = json.loads((archive / "sync_state.json").read_text(encoding="utf-8"))
+        assert state["100_12"]["last_sync_ts"] == _SILENT_CURSOR
+        assert state["100_11"]["last_sync_ts"] == _NEWEST_TS
+
+        first = _make_message(4, 12, "2026-12-01T12:30:00Z")
+        # Published before the room's newest row, visible only now.
+        late = _make_message(6, 12, "2026-12-01T11:58:00Z")
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [_ROOM_ROWS[-1], late, first]
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        oldest = min(state["100_12"]["last_sync_ts"], state["100_11"]["last_sync_ts"])
+        assert client.get_messages.await_args.kwargs.get("since_ts") == _minus_overlap(
+            oldest
+        )
+        files = list((archive / "messages").glob("*/12 */messages.json"))
+        assert len(files) == 1
+        written = json.loads(files[0].read_text(encoding="utf-8"))
+        assert sorted(m["id"] for m in written["messages"]) == [4, 6]
+        assert manager.get_last_ts(100, 12) == "2026-12-01T12:30:00Z"
+
+    @pytest.mark.asyncio
+    async def test_cursorless_member_with_rows_unchanged(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        rows = list(_ROOM_ROWS) + [_make_message(6, 12, "2026-12-01T08:00:00Z")]
+        client = _room_client(rows)
+        manager = _stateful_manager(client, cursors, handed)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        assert (12, [6]) in handed
+        assert cursors[(100, 12)] == "2026-12-01T08:00:00Z"
+        manager.update_sync_state.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("result", [0, None], ids=["zero", "none"])
+    async def test_member_with_rows_but_no_write_records_nothing(
+        self, tmp_path, result
+    ):
+        """pysaka returns 0 without a cursor when her folder rename failed; her
+        rows must stay ahead of any cursor so the next sync retries them. A
+        None result is never read as "no rows" either."""
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        rows = list(_ROOM_ROWS) + [_make_message(6, 12, "2026-12-01T08:00:00Z")]
+        client = _room_client(rows)
+        manager = _stateful_manager(client, cursors, handed)
+        real_sync_member = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 12:
+                return result
+            return await real_sync_member(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+
+        with capture_logs() as logs:
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_ROOM],
+                members=[],
+                mock_manager=manager,
+            )
+
+        manager.update_sync_state.assert_not_called()
+        assert (100, 12) not in cursors
+        missed = [
+            (e["reason"], e["log_level"], e["rows"], e["oldest"], e["action"])
+            for e in logs
+            if e["event"] == "room_member_rows_missed"
+        ]
+        # A None result fails this room in the member loop (its progress
+        # line formats the count), so nothing at all is logged for her.
+        assert missed == (
+            [
+                (
+                    "rows_not_written",
+                    "warning",
+                    1,
+                    "2026-12-01T08:00:00Z",
+                    "stays_cursorless",
+                )
+            ]
+            if result == 0
+            else []
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", ["rate_limited", "api_error"])
+    async def test_failed_full_fetch_records_nothing(self, tmp_path, kind):
+        from pysaka import ApiError, RateLimitedError
+
+        err = (
+            RateLimitedError("429", retry_after=30)
+            if kind == "rate_limited"
+            else ApiError("first page failed")
+        )
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(err)
+        manager = _stateful_manager(client, cursors, handed)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        manager.sync_member.assert_not_awaited()
+        manager.update_sync_state.assert_not_called()
+        assert cursors == {(100, 11): _POSTER_CURSOR}
+
+    @pytest.mark.asyncio
+    async def test_room_member_loop_raising_records_nothing(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        # She runs first (returns 0), then the poster's sync_member raises.
+        client.get_members = AsyncMock(return_value=[_SILENT, _POSTER])
+        manager = _stateful_manager(client, cursors, handed)
+        real_sync_member = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 11:
+                raise OSError("disk full")
+            return await real_sync_member(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert (12, []) in handed  # she ran and reported no rows
+        manager.update_sync_state.assert_not_called()
+        assert (100, 12) not in cursors
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [],
+            # The newest row (highest id) has no published_at.
+            [
+                _make_message(1, 11, "2026-12-01T09:00:00Z"),
+                {"id": 2, "member_id": 11, "text": "x"},
+            ],
+            # ... or one that is not a timestamp.
+            [
+                _make_message(1, 11, "2026-12-01T09:00:00Z"),
+                _make_message(2, 11, "not-a-date"),
+            ],
+            # ... or one whose form a cursor could not be written back in.
+            [
+                _make_message(1, 11, "2026-12-01T09:00:00Z"),
+                _make_message(2, 11, "2026-12-01T12:00:00.5Z"),
+            ],
+        ],
+        ids=[
+            "empty_room",
+            "no_published_at",
+            "bad_published_at",
+            "unwritable_format",
+        ],
+    )
+    async def test_no_trustworthy_timestamp_records_nothing(self, tmp_path, rows):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(rows)
+        manager = _stateful_manager(client, cursors, handed)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        manager.update_sync_state.assert_not_called()
+        assert (100, 12) not in cursors
+
+    @pytest.mark.asyncio
+    async def test_history_scan_room_records_after_scan(self, tmp_path):
+        # The room was never history-scanned, so it is re-read from the start.
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed, scanned=False)
+
+        await _run_start_sync(
+            SyncService(), tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+        )
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        manager.room_archive_complete.assert_awaited_once()
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+        manager.update_sync_state.assert_called_once_with(
+            100, 12, 0, 0, last_ts=_SILENT_CURSOR
+        )
+        # Her scan call got all of the timeline and no row was hers.
+        assert (12, []) in handed
+
+    @pytest.mark.asyncio
+    async def test_breadcrumb_once_per_recorded_member(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed)
+
+        with capture_logs() as logs:
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_ROOM],
+                members=[],
+                mock_manager=manager,
+            )
+
+        recorded = [
+            e for e in logs if e["event"] == "room_member_without_messages_recorded"
+        ]
+        assert len(recorded) == 1
+        entry = recorded[0]
+        assert entry["log_level"] == "info"
+        assert entry["group_id"] == 100
+        assert entry["member_id"] == 12
+        assert entry["cursor"] == _SILENT_CURSOR
+        assert entry["newest"] == _NEWEST_TS
+        assert "capped" not in entry  # the room's row is behind the clock
+        assert entry["full_rows"] == 3
+        # Ids, codes and counts only: no name of the room or the member.
+        flat = json.dumps(entry, ensure_ascii=False, default=str)
+        assert "海辺" not in flat and "空野" not in flat
+
+    @pytest.mark.asyncio
+    async def test_unrecorded_member_leaves_reason_breadcrumb(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client([])
+        manager = _stateful_manager(client, cursors, handed)
+
+        with capture_logs() as logs:
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_ROOM],
+                members=[],
+                mock_manager=manager,
+            )
+
+        skipped = [
+            e for e in logs if e["event"] == "room_member_without_messages_unrecorded"
+        ]
+        assert [(e["member_id"], e["reason"]) for e in skipped] == [(12, "empty_room")]
+        assert skipped[0]["log_level"] == "debug"
+
+    @pytest.mark.asyncio
+    async def test_recorded_member_is_not_user_visible(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed)
+        saved: dict = {}
+        notify = AsyncMock()
+
+        await _run_start_sync(
+            SyncService(),
+            tmp_path,
+            groups=[_ROOM],
+            members=[],
+            mock_manager=manager,
+            saved=saved,
+            notify_mock=notify,
+        )
+
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+        row = saved["groups"]["100_12"]
+        # The metadata row (made by discovery, as before) carries no cursor or
+        # message id for her: nothing "new" or unread is derived from it.
+        assert row.get("last_sync_ts") is None
+        assert row.get("last_message_id") is None
+        notify.assert_not_awaited()
+
+
+def _poster_row(msg_id: int, ts: str) -> dict:
+    return _make_message(msg_id, 11, ts)
+
+
+async def _sync(manager, tmp_path, **kwargs):
+    return await _run_start_sync(
+        SyncService(),
+        tmp_path,
+        groups=[_ROOM],
+        members=[],
+        mock_manager=manager,
+        **kwargs,
+    )
+
+
+def _expected_window(cursors: dict) -> str:
+    """The room's window as start_sync computes it: oldest cursor - overlap."""
+    return _minus_overlap(min(v for (g, _), v in cursors.items() if g == 100))
+
+
+@pytest.mark.usefixtures("frozen_clock")
+class TestRosterMemberWithoutMessagesAdvances:
+    """SVC-I2 rule B — a listed member with no row moves forward with the room
+    (newest row minus the overlap) on every sync, so the room's window follows
+    the members who post instead of growing from the day she was recorded."""
+
+    @pytest.mark.asyncio
+    async def test_window_follows_the_others_over_three_syncs(self, tmp_path):
+        cursors = {(100, 11): _POSTER_CURSOR}
+        ids = {(100, 11): 2}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        await _sync(manager, tmp_path)  # rule A records her
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+        hers = [cursors[(100, 12)]]
+        newest_rows = ["2026-12-01T13:00:00Z", "2026-12-01T14:00:00Z"]
+        for i, newest in enumerate(newest_rows):
+            before = dict(cursors)
+            client.get_messages.reset_mock()
+            # The window holds the poster's previous newest row and a new one.
+            client.get_messages.return_value = [
+                _poster_row(3 + i, before[(100, 11)]),
+                _poster_row(10 + i, newest),
+            ]
+            await _sync(manager, tmp_path)
+
+            assert client.get_messages.await_args.kwargs.get(
+                "since_ts"
+            ) == _expected_window(before)
+            assert cursors[(100, 12)] == _minus_overlap(newest)
+            assert ids[(100, 12)] == 0
+            hers.append(cursors[(100, 12)])
+
+        # The next window starts from her 13:55 (the oldest cursor now), not
+        # from the day she was recorded.
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [_poster_row(11, "2026-12-01T14:00:00Z")]
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert _expected_window(before) == "2026-12-01T13:50:00Z"
+        assert hers == sorted(hers) and len(set(hers)) == len(hers)
+
+    @pytest.mark.asyncio
+    async def test_never_moves_backwards(self, tmp_path):
+        later = "2026-12-01T16:00:00Z"
+        cursors = {(100, 11): _POSTER_CURSOR, (100, 12): later}
+        ids = {(100, 11): 2, (100, 12): 0}
+        handed: list = []
+        # The window's newest row minus the overlap (11:55) is before her cursor.
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+
+        await _sync(manager, tmp_path)
+
+        assert cursors[(100, 12)] == later
+        assert not any(c.args[1] == 12 for c in manager.update_sync_state.mock_calls)
+
+    @pytest.mark.asyncio
+    async def test_first_message_inside_margin_is_kept_then_never_touched(
+        self, tmp_path
+    ):
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        client = _room_client(
+            [_poster_row(3, _NEWEST_TS), _poster_row(7, "2026-12-01T13:00:00Z")]
+        )
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        await _sync(manager, tmp_path)
+        assert cursors[(100, 12)] == "2026-12-01T12:55:00Z"
+
+        # Published 3 minutes before the poster's 13:00 row, visible only now.
+        late = _make_message(8, 12, "2026-12-01T12:57:00Z")
+        client.get_messages.return_value = [
+            _poster_row(7, "2026-12-01T13:00:00Z"),
+            late,
+            _poster_row(9, "2026-12-01T14:00:00Z"),
+        ]
+        handed.clear()
+        await _sync(manager, tmp_path)
+        assert (12, [8]) in handed
+        assert cursors[(100, 12)] == "2026-12-01T12:57:00Z"
+        assert ids[(100, 12)] == 8
+
+        # Now a member with messages: rule B leaves her alone for good.
+        manager.update_sync_state.reset_mock()
+        client.get_messages.return_value = [_poster_row(20, "2026-12-01T18:00:00Z")]
+        await _sync(manager, tmp_path)
+        manager.update_sync_state.assert_not_called()
+        assert cursors[(100, 12)] == "2026-12-01T12:57:00Z"
+
+    @pytest.mark.asyncio
+    async def test_first_message_after_a_long_quiet_time_is_kept(self, tmp_path):
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        client = _room_client([])
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        prev = _NEWEST_TS
+        for day in range(2, 9):  # a week of the poster alone
+            newest = f"2026-12-{day:02d}T12:00:00Z"
+            client.get_messages.return_value = [
+                _poster_row(day * 10, prev),
+                _poster_row(day * 10 + 1, newest),
+            ]
+            await _sync(manager, tmp_path)
+            prev = newest
+        assert cursors[(100, 12)] == _minus_overlap(prev)
+
+        first = _make_message(500, 12, "2026-12-20T09:00:00Z")
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [_poster_row(90, prev), first]
+        handed.clear()
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert (12, [500]) in handed
+        assert cursors[(100, 12)] == "2026-12-20T09:00:00Z"
+        assert ids[(100, 12)] == 500
+
+    @pytest.mark.asyncio
+    async def test_member_with_messages_is_never_touched(self, tmp_path):
+        # 空野 ひかり has messages (real id) but none in this window: her newest
+        # row is missing from it; only a row of the room itself is there.
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        room_row = {"id": 30, "published_at": "2026-12-01T15:00:00Z", "text": "x"}
+        client = _room_client([room_row])
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+
+        await _sync(manager, tmp_path)
+
+        assert cursors[(100, 11)] == _NEWEST_TS
+        assert [c.args[1] for c in manager.update_sync_state.mock_calls] == [12]
+        assert cursors[(100, 12)] == _minus_overlap("2026-12-01T15:00:00Z")
+
+    @pytest.mark.asyncio
+    async def test_member_with_rows_whose_write_failed_is_cleared(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        client = _room_client(
+            [
+                _poster_row(7, "2026-12-01T13:00:00Z"),
+                _make_message(8, 12, "2026-12-01T12:58:00Z"),
+            ]
+        )
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 12:
+                return 0  # pysaka: folder rename failed, nothing written
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        with capture_logs() as logs:
+            await _sync(manager, tmp_path)
+
+        # Cleared, so the next sync fetches in full (as before this rule).
+        assert cursors[(100, 12)] is None
+        manager.update_sync_state.assert_called_once_with(100, 12, 0, 0, last_ts=None)
+        missed = [e for e in logs if e["event"] == "room_member_rows_missed"]
+        assert [
+            (e["member_id"], e["reason"], e["log_level"], e["action"], e["rows"])
+            for e in missed
+        ] == [(12, "rows_not_written", "warning", "cursor_cleared", 1)]
+        assert missed[0]["oldest"] == "2026-12-01T12:58:00Z"
+        assert missed[0]["cursor"] == _SILENT_CURSOR
+
+    @pytest.mark.asyncio
+    async def test_failed_fetch_moves_nothing(self, tmp_path):
+        from pysaka import ApiError
+
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        manager = _stateful_manager(
+            _room_client(ApiError("page 2 failed")), cursors, [], ids=ids
+        )
+        await _sync(manager, tmp_path)
+        manager.update_sync_state.assert_not_called()
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+    @pytest.mark.asyncio
+    async def test_empty_incremental_fetch_moves_nothing(self, tmp_path):
+        # pysaka returns [] for a failed first page of an incremental fetch.
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        manager = _stateful_manager(_room_client([]), cursors, [], ids=ids)
+        await _sync(manager, tmp_path)
+        manager.update_sync_state.assert_not_called()
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+    @pytest.mark.asyncio
+    async def test_raised_member_loop_moves_nothing(self, tmp_path):
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        client = _room_client([_poster_row(7, "2026-12-01T13:00:00Z")])
+        client.get_members = AsyncMock(return_value=[_SILENT, _POSTER])
+        manager = _stateful_manager(client, cursors, [], ids=ids)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 11:
+                raise OSError("disk full")
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        await _sync(manager, tmp_path)
+        manager.update_sync_state.assert_not_called()
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+    @pytest.mark.asyncio
+    async def test_history_scan_room_advances_after_scan(self, tmp_path):
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        client = _room_client(
+            list(_ROOM_ROWS) + [_poster_row(7, "2026-12-01T13:00:00Z")]
+        )
+        manager = _stateful_manager(client, cursors, handed, ids=ids, scanned=False)
+
+        await _sync(manager, tmp_path)
+
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        manager.room_archive_complete.assert_awaited_once()
+        assert cursors[(100, 12)] == _minus_overlap("2026-12-01T13:00:00Z")
+
+    @pytest.mark.asyncio
+    async def test_breadcrumb_debug_once_per_move_none_when_not_later(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        client = _room_client([_poster_row(7, "2026-12-01T13:00:00Z")])
+        manager = _stateful_manager(client, cursors, [], ids=ids)
+        with capture_logs() as logs:
+            await _sync(manager, tmp_path)
+            await _sync(manager, tmp_path)  # same window: not later
+
+        moved = [
+            e for e in logs if e["event"] == "room_member_without_messages_advanced"
+        ]
+        assert len(moved) == 1
+        entry = moved[0]
+        assert entry["log_level"] == "debug"
+        assert (entry["group_id"], entry["member_id"]) == (100, 12)
+        assert entry["cursor"] == _minus_overlap("2026-12-01T13:00:00Z")
+        assert entry["newest"] == "2026-12-01T13:00:00Z"
+        flat = json.dumps(entry, ensure_ascii=False, default=str)
+        assert "海辺" not in flat and "空野" not in flat
+        assert not [
+            e
+            for e in logs
+            if e["event"]
+            in (
+                "room_member_without_messages_held",
+                "room_member_without_messages_recorded",
+            )
+        ]
+
+    @pytest.mark.asyncio
+    async def test_window_follows_in_a_plus_nine_room(self, tmp_path):
+        cursors = {
+            (100, 11): "2026-12-01T21:00:00+09:00",
+            (100, 12): _minus_overlap("2026-12-01T21:00:00+09:00"),
+        }
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        client = _room_client(
+            [
+                _poster_row(3, "2026-12-01T21:00:00+09:00"),
+                _poster_row(7, "2026-12-01T22:00:00+09:00"),
+            ]
+        )
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        before = dict(cursors)
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert _expected_window(before) == "2026-12-01T20:50:00+09:00"
+        assert cursors[(100, 12)] == "2026-12-01T21:55:00+09:00"
+
+        # Her row published before the poster's 22:00, visible only now.
+        late = _make_message(8, 12, "2026-12-01T21:58:00+09:00")
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [
+            _poster_row(7, "2026-12-01T22:00:00+09:00"),
+            late,
+        ]
+        handed.clear()
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert (12, [8]) in handed
+        assert (cursors[(100, 12)], ids[(100, 12)]) == ("2026-12-01T21:58:00+09:00", 8)
+
+    @pytest.mark.asyncio
+    async def test_real_sync_manager_follows_and_keeps_her_message(self, tmp_path):
+        """Rules A and B on pysaka's real SyncManager (tmp_path, no network)."""
+        from pysaka import SyncManager
+
+        client = _room_client(list(_ROOM_ROWS))
+        client.get_past_messages = AsyncMock(return_value=[])
+        archive = tmp_path / "archive"
+        archive.mkdir()
+        manager = SyncManager(client, archive)
+        manager.mark_history_scanned(100)
+        manager.update_sync_state(100, 11, 2, 2, last_ts=_POSTER_CURSOR)
+        manager._archive_profile_images_safely = AsyncMock()
+        manager.sync_letters = AsyncMock(return_value=0)
+
+        def _state() -> dict:
+            raw = json.loads((archive / "sync_state.json").read_text(encoding="utf-8"))
+            return {k: v for k, v in raw.items() if k in ("100_11", "100_12")}
+
+        await _sync(manager, tmp_path)  # rule A
+        assert _state()["100_12"]["last_sync_ts"] == _SILENT_CURSOR
+        assert _state()["100_12"]["last_message_id"] == 0
+
+        for i, newest in enumerate(["2026-12-01T13:00:00Z", "2026-12-01T14:00:00Z"]):
+            before = _state()
+            client.get_messages.reset_mock()
+            client.get_messages.return_value = [
+                _poster_row(3 + i * 10, before["100_11"]["last_sync_ts"]),
+                _poster_row(4 + i * 10, newest),
+            ]
+            await _sync(manager, tmp_path)
+            assert client.get_messages.await_args.kwargs.get(
+                "since_ts"
+            ) == _minus_overlap(min(v["last_sync_ts"] for v in before.values()))
+            assert _state()["100_12"]["last_sync_ts"] == _minus_overlap(newest)
+
+        before = _state()
+        late = _make_message(30, 12, "2026-12-01T13:58:00Z")  # before 14:00
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [
+            _poster_row(14, "2026-12-01T14:00:00Z"),
+            late,
+        ]
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get("since_ts") == _minus_overlap(
+            min(v["last_sync_ts"] for v in before.values())
+        )
+        files = list((archive / "messages").glob("*/12 */messages.json"))
+        written = json.loads(files[0].read_text(encoding="utf-8"))
+        assert [m["id"] for m in written["messages"]] == [30]
+        after = _state()["100_12"]
+        assert after["last_sync_ts"] == "2026-12-01T13:58:00Z"
+        assert after["last_message_id"] == 30
+
+
+@pytest.mark.parametrize(
+    ("newest", "cursor"),
+    [
+        ("2026-12-01T12:00:00Z", "2026-12-01T11:55:00Z"),
+        ("2026-12-01T00:02:00Z", "2026-11-30T23:57:00Z"),
+        # Another offset keeps its own form, so string order stays time order.
+        ("2026-12-01T21:00:00+09:00", "2026-12-01T20:55:00+09:00"),
+        # Forms that would not round-trip: nothing is recorded.
+        ("2026-12-01T12:00:00.5Z", None),
+        ("2026-12-01T12:00:00+00:00", None),
+    ],
+)
+def test_room_cursor_with_margin_keeps_published_at_form(newest, cursor):
+    rows = [_make_message(1, 11, "2026-12-01T09:00:00Z"), _make_message(2, 11, newest)]
+    expected = None if cursor is None else (newest, cursor, False)
+    with time_machine.travel(_CLOCK, tick=False):
+        assert _room_cursor_with_margin(rows) == expected
+
+
+@pytest.mark.parametrize(
+    ("newest", "cursor"),
+    [
+        ("2027-12-01T12:00:00Z", "2026-12-01T12:25:00Z"),
+        # The capped value is written in the room's own offset.
+        ("2027-12-01T21:00:00+09:00", "2026-12-01T21:25:00+09:00"),
+    ],
+)
+def test_room_cursor_with_margin_caps_at_the_clock(newest, cursor):
+    rows = [_make_message(1, 11, "2026-12-01T09:00:00Z"), _make_message(2, 11, newest)]
+    # Microseconds on the clock are dropped, so the form stays whole seconds.
+    with time_machine.travel("2026-12-01T12:30:00.750Z", tick=False):
+        assert _room_cursor_with_margin(rows) == (newest, cursor, True)
+
+
+def test_room_cursor_with_margin_refuses_a_naive_timestamp():
+    rows = [_make_message(2, 11, "2026-12-01T12:00:00")]
+    with time_machine.travel(_CLOCK, tick=False):
+        assert _room_cursor_with_margin(rows) is None
+
+
+@pytest.mark.usefixtures("frozen_clock")
+class TestRosterMemberRowsMissed:
+    """SVC-I2 healing — a no-row member with a row of hers in the window that
+    sync_member did not write gets her cursor cleared, so the next sync reads
+    the room in full and writes it."""
+
+    @pytest.mark.asyncio
+    async def test_row_before_cursor_is_healed_then_incremental(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _POSTER_CURSOR}
+        ids = {(100, 11): 2}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS))
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        await _sync(manager, tmp_path)  # rule A: her cursor 11:55
+        assert cursors[(100, 12)] == _SILENT_CURSOR
+
+        # Her row dated 11:52 (before her cursor) is visible only now.
+        late = _make_message(7, 12, "2026-12-01T11:52:00Z")
+        window = [
+            _poster_row(3, _NEWEST_TS),
+            late,
+            _poster_row(8, "2026-12-01T13:00:00Z"),
+        ]
+        client.get_messages.return_value = window
+        handed.clear()
+        with capture_logs() as logs:
+            await _sync(manager, tmp_path)
+        assert (12, []) in handed  # her filter dropped it
+        assert cursors[(100, 12)] is None
+        missed = [e for e in logs if e["event"] == "room_member_rows_missed"]
+        assert [
+            (e["log_level"], e["reason"], e["rows"], e["oldest"], e["action"])
+            for e in missed
+        ] == [
+            (
+                "warning",
+                "rows_before_cursor",
+                1,
+                "2026-12-01T11:52:00Z",
+                "cursor_cleared",
+            )
+        ]
+        assert missed[0]["cursor"] == _SILENT_CURSOR
+
+        # Healing sync: full fetch, her row written, real id and cursor.
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = list(_ROOM_ROWS[:2]) + window
+        handed.clear()
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get("since_ts") is None
+        assert (12, [7]) in handed
+        assert (cursors[(100, 12)], ids[(100, 12)]) == ("2026-12-01T11:52:00Z", 7)
+
+        # And the sync after that is incremental again.
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [_poster_row(8, "2026-12-01T13:00:00Z")]
+        manager.update_sync_state.reset_mock()
+        await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        manager.update_sync_state.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_write_that_keeps_failing_stays_on_full_fetch(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        handed: list = []
+        rows = list(_ROOM_ROWS) + [_make_message(7, 12, "2026-12-01T12:10:00Z")]
+        client = _room_client(rows)
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 12:
+                return 0  # her folder rename keeps failing
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        for i in range(3):
+            client.get_messages.reset_mock()
+            with capture_logs() as logs:
+                await _sync(manager, tmp_path)
+            missed = [e for e in logs if e["event"] == "room_member_rows_missed"]
+            assert [(e["log_level"], e["reason"], e["action"]) for e in missed] == [
+                (
+                    "warning",
+                    "rows_not_written",
+                    "cursor_cleared" if i == 0 else "stays_cursorless",
+                )
+            ]
+            assert cursors.get((100, 12)) is None
+            if i:
+                # Cursor-less again: full fetch every sync until it works.
+                assert client.get_messages.await_args.kwargs.get("since_ts") is None
+
+    @pytest.mark.asyncio
+    async def test_member_with_messages_is_untouched_by_healing(self, tmp_path):
+        # 空野 ひかり (real id) has a row before her cursor in the window that
+        # sync_member does not write: not a no-row member, so not healed.
+        cursors = {(100, 11): "2026-12-01T12:00:00Z", (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        client = _room_client(
+            [
+                _poster_row(2, "2026-12-01T11:58:00Z"),
+                {"id": 30, "published_at": _NEWEST_TS},
+            ]
+        )
+        manager = _stateful_manager(client, cursors, [], ids=ids)
+        with patch("backend.services.sync_service.logger") as log:
+            await _sync(manager, tmp_path)
+        assert cursors[(100, 11)] == "2026-12-01T12:00:00Z"
+        assert all(c.args[1] != 11 for c in manager.update_sync_state.mock_calls)
+        assert not [
+            c
+            for c in log.warning.mock_calls
+            if c.args[:1] == ("room_member_rows_missed",)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_room_with_a_member_not_run_touches_no_cursor(self, tmp_path):
+        """M-1: while another room's scan holds the scan slot, a None result
+        does not raise in the loop; the rules still touch nothing and the
+        room fails afterwards."""
+        import asyncio
+
+        third = {"id": 13, "name": "月丘 みのり", "thumbnail": None, "portrait": None}
+        other_room = {**_ROOM, "id": 200}
+        client = _room_client(list(_ROOM_ROWS))
+        client.get_groups = AsyncMock(return_value=[_ROOM, other_room])
+        client.get_members = AsyncMock(return_value=[_POSTER, third, _SILENT])
+        done = {"room100": False, "scan": False}
+
+        async def _get_messages(session, gid, **kwargs):
+            if gid == 200:  # the scan holds the slot until room 100 has run
+                done["scan"] = True
+                while not done["room100"]:
+                    await asyncio.sleep(0)
+                return []
+            while not done["scan"]:  # room 100 starts once the scan holds it
+                await asyncio.sleep(0)
+            return list(_ROOM_ROWS)
+
+        client.get_messages = AsyncMock(side_effect=_get_messages)
+        cursors = {(100, 11): _POSTER_CURSOR, (200, 11): _POSTER_CURSOR}
+        manager = _stateful_manager(client, cursors, [])
+        manager.history_scanned = MagicMock(side_effect=lambda gid: gid != 200)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if group["id"] == 100 and member["id"] == 12:
+                done["room100"] = True
+                return None
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        with patch("backend.services.sync_service.logger") as log:
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_ROOM, other_room],
+                members=[],
+                mock_manager=manager,
+            )
+
+        # 月丘 みのり (cursor-less, no row) would be recorded by rule A.
+        assert all(c.args[0] != 100 for c in manager.update_sync_state.mock_calls)
+        assert (100, 13) not in cursors
+        skipped = [
+            c.kwargs
+            for c in log.debug.mock_calls
+            if c.args[:1] == ("room_members_without_messages_skipped",)
+        ]
+        assert skipped == [{"group_id": 100, "reason": "not_run", "members": 1}]
+        failed = [
+            c.kwargs["group_id"]
+            for c in log.error.mock_calls
+            if c.args[:1] == ("group_sync_failed",)
+        ]
+        assert failed == [100]
+
+    @pytest.mark.asyncio
+    async def test_extra_author_not_run_touches_no_cursor(self, tmp_path):
+        """R4-M1: an extra author's None result (while another room's scan
+        holds the scan slot) also leaves every cursor of the room alone."""
+        import asyncio
+
+        third = {"id": 13, "name": "月丘 みのり", "thumbnail": None, "portrait": None}
+        extra = {"id": 40, "name": "雲井 つばさ", "thumbnail": None, "portrait": None}
+        other_room = {**_ROOM, "id": 200}
+        client = _room_client(list(_ROOM_ROWS))
+        client.get_groups = AsyncMock(return_value=[_ROOM, other_room])
+        client.get_members = AsyncMock(return_value=[_POSTER, third])
+        done = {"room100": False, "scan": False}
+
+        async def _get_messages(session, gid, **kwargs):
+            if gid == 200:
+                done["scan"] = True
+                while not done["room100"]:
+                    await asyncio.sleep(0)
+                return []
+            while not done["scan"]:
+                await asyncio.sleep(0)
+            return list(_ROOM_ROWS) + [_make_message(9, 40, "2026-12-01T11:00:00Z")]
+
+        client.get_messages = AsyncMock(side_effect=_get_messages)
+        cursors = {(100, 11): _POSTER_CURSOR, (200, 11): _POSTER_CURSOR}
+        manager = _stateful_manager(client, cursors, [])
+        manager.history_scanned = MagicMock(side_effect=lambda gid: gid != 200)
+        manager.extra_room_members = AsyncMock(
+            side_effect=lambda session, group, *a, **k: (
+                [extra] if group["id"] == 100 else []
+            )
+        )
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if group["id"] == 100 and member["id"] == 40:
+                done["room100"] = True
+                return None  # the extra author's folder rename failed
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        with patch("backend.services.sync_service.logger") as log:
+            await _run_start_sync(
+                SyncService(),
+                tmp_path,
+                groups=[_ROOM, other_room],
+                members=[],
+                mock_manager=manager,
+            )
+
+        # 月丘 みのり (cursor-less, no row) would be recorded by rule A.
+        assert (100, 13) not in cursors
+        assert all(c.args[0] != 100 for c in manager.update_sync_state.mock_calls)
+        skipped = [
+            c.kwargs
+            for c in log.debug.mock_calls
+            if c.args[:1] == ("room_members_without_messages_skipped",)
+        ]
+        assert skipped == [{"group_id": 100, "reason": "not_run", "members": 1}]
+        failed = [
+            c.kwargs["group_id"]
+            for c in log.error.mock_calls
+            if c.args[:1] == ("group_sync_failed",)
+        ]
+        assert failed == [100]
+
+    @pytest.mark.asyncio
+    async def test_history_scan_unwritten_row_is_rows_not_written(self, tmp_path):
+        """R4-M2: in a scan sync_member ignores the cursor, so an unwritten
+        row of hers is never "before the cursor", even if older than it."""
+        cursors = {(100, 11): _NEWEST_TS, (100, 12): _SILENT_CURSOR}
+        ids = {(100, 11): 3, (100, 12): 0}
+        rows = list(_ROOM_ROWS) + [_make_message(7, 12, "2026-12-01T11:40:00Z")]
+        client = _room_client(rows)
+        manager = _stateful_manager(client, cursors, [], ids=ids, scanned=False)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] == 12:
+                assert kwargs.get("ignore_cursor") is True
+                return 0  # handed her row, did not write it
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        with patch("backend.services.sync_service.logger") as log:
+            await _sync(manager, tmp_path)
+
+        missed = [
+            c.kwargs
+            for c in log.warning.mock_calls
+            if c.args[:1] == ("room_member_rows_missed",)
+        ]
+        assert [(m["reason"], m["action"]) for m in missed] == [
+            ("rows_not_written", "cursor_cleared")
+        ]
+        assert cursors[(100, 12)] is None
+
+    @pytest.mark.asyncio
+    async def test_repeating_stays_cursorless_warns_once_per_run(self, tmp_path):
+        """R4-M3: the first stays_cursorless per (room, member, reason, action)
+        in an app run warns, repeats are debug; another member, or a healing
+        (cursor_cleared), warns again."""
+        third = {"id": 13, "name": "月丘 みのり", "thumbnail": None, "portrait": None}
+        cursors = {(100, 11): _POSTER_CURSOR}
+        ids = {(100, 11): 2}
+        her_row = _make_message(7, 12, "2026-12-01T11:40:00Z")
+        client = _room_client(list(_ROOM_ROWS) + [her_row])
+        client.get_members = AsyncMock(return_value=[_POSTER, _SILENT, third])
+        manager = _stateful_manager(client, cursors, [], ids=ids)
+        real = manager.sync_member.side_effect
+
+        async def _sync_member(session, group, member, media_queue, **kwargs):
+            if member["id"] in (12, 13):
+                return 0  # her rows are never written
+            return await real(session, group, member, media_queue, **kwargs)
+
+        manager.sync_member.side_effect = _sync_member
+        svc = SyncService()  # one service: one app run
+
+        def _missed(log):
+            out = []
+            for level in ("warning", "debug"):
+                for c in getattr(log, level).mock_calls:
+                    if c.args[:1] == ("room_member_rows_missed",):
+                        k = c.kwargs
+                        out.append((level, k["member_id"], k["reason"], k["action"]))
+            return out
+
+        async def _one_sync():
+            with patch("backend.services.sync_service.logger") as log:
+                await _run_start_sync(
+                    svc, tmp_path, groups=[_ROOM], members=[], mock_manager=manager
+                )
+            return _missed(log)
+
+        first = ("rows_not_written", "stays_cursorless")
+        assert await _one_sync() == [("warning", 12, *first)]
+        assert await _one_sync() == [("debug", 12, *first)]
+        assert await _one_sync() == [("debug", 12, *first)]
+
+        # Another member (cursor-less with an unwritten row): warns again.
+        # Rule A recorded 月丘 みのり while she had no row; make her
+        # cursor-less as she would be after a heal.
+        cursors.pop((100, 13))
+        ids.pop((100, 13))
+        client.get_messages.return_value = list(_ROOM_ROWS) + [
+            her_row,
+            _make_message(8, 13, "2026-12-01T11:30:00Z"),
+        ]
+        assert sorted(await _one_sync()) == [
+            ("debug", 12, *first),
+            ("warning", 13, *first),
+        ]
+
+        # A healing is an event: it always warns, even for her.
+        cursors[(100, 12)] = _SILENT_CURSOR
+        ids[(100, 12)] = 0
+        cursors[(100, 13)] = _SILENT_CURSOR
+        ids[(100, 13)] = 0
+        assert sorted(await _one_sync()) == [
+            ("warning", 12, "rows_before_cursor", "cursor_cleared"),
+            ("warning", 13, "rows_before_cursor", "cursor_cleared"),
+        ]
+
+
+class TestRosterMemberClockCap:
+    """SVC-I2 — a row dated ahead of the clock never puts her cursor in the
+    future: rules A and B record min(newest, now) minus the overlap."""
+
+    @staticmethod
+    def _bogus_row() -> dict:
+        # A row of the room itself (no member_id), dated a year ahead and
+        # holding the highest id, so it stays the room's newest row.
+        return {"id": 99, "published_at": "2027-12-01T12:00:00Z", "text": "x"}
+
+    @pytest.mark.asyncio
+    async def test_future_row_caps_then_follows_the_clock(self, tmp_path):
+        from structlog.testing import capture_logs
+
+        cursors = {(100, 11): _POSTER_CURSOR}
+        ids = {(100, 11): 2}
+        handed: list = []
+        client = _room_client(list(_ROOM_ROWS) + [self._bogus_row()])
+        manager = _stateful_manager(client, cursors, handed, ids=ids)
+
+        clock1 = "2026-12-01T12:30:00Z"
+        with time_machine.travel(clock1, tick=False), capture_logs() as logs:
+            await _sync(manager, tmp_path)  # rule A
+        assert cursors[(100, 12)] == _minus_overlap(clock1)
+        recorded = [
+            e for e in logs if e["event"] == "room_member_without_messages_recorded"
+        ]
+        assert [(e["cursor"], e["capped"]) for e in recorded] == [
+            (_minus_overlap(clock1), "clock")
+        ]
+        assert recorded[0]["newest"] == "2027-12-01T12:00:00Z"
+
+        clock2 = "2026-12-01T13:30:00Z"
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [
+            _poster_row(5, "2026-12-01T13:00:00Z"),
+            self._bogus_row(),
+        ]
+        with time_machine.travel(clock2, tick=False), capture_logs() as logs:
+            await _sync(manager, tmp_path)  # rule B
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert cursors[(100, 12)] == _minus_overlap(clock2)
+        moved = [
+            e for e in logs if e["event"] == "room_member_without_messages_advanced"
+        ]
+        assert [(e["cursor"], e["capped"]) for e in moved] == [
+            (_minus_overlap(clock2), "clock")
+        ]
+
+        # Her real first message, published after that, is kept.
+        first = _make_message(100, 12, "2026-12-01T14:50:00Z")
+        before = dict(cursors)
+        client.get_messages.reset_mock()
+        client.get_messages.return_value = [self._bogus_row(), first]
+        handed.clear()
+        with time_machine.travel("2026-12-01T15:00:00Z", tick=False):
+            await _sync(manager, tmp_path)
+        assert client.get_messages.await_args.kwargs.get(
+            "since_ts"
+        ) == _expected_window(before)
+        assert (12, [100]) in handed
+        assert cursors[(100, 12)] == "2026-12-01T14:50:00Z"
+        assert ids[(100, 12)] == 100
 
 
 class TestInitialLimitAndIncludeInactive:

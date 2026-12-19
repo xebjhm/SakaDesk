@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import { MemberList } from './MemberList';
 
-const PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+const PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 
 function group(id: string, name: string, isGroupChat: boolean, path: string) {
     return {
@@ -21,7 +21,7 @@ function setup() {
         http.get('/api/content/groups', () =>
             HttpResponse.json({
                 groups: [
-                    group('66', '石塚 瑶季', false, PATH),
+                    group('66', '森川 つむぎ', false, PATH),
                     group('1', '全体チャット', true, '日向坂46/messages/1 全体チャット'),
                 ],
                 last_sync: {},
@@ -39,7 +39,7 @@ function setup() {
 describe('MemberList — right-click menu', () => {
     it('offers "View images" on a member and opens the viewer', async () => {
         setup();
-        fireEvent.contextMenu(await screen.findByText('石塚 瑶季'));
+        fireEvent.contextMenu(await screen.findByText('森川 つむぎ'));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));
         expect(await screen.findByRole('tablist')).toBeInTheDocument();
         expect(screen.queryByRole('menu')).toBeNull();
@@ -47,7 +47,7 @@ describe('MemberList — right-click menu', () => {
 
     it('renders the viewer under document.body, not inside the (transformed) sidebar', async () => {
         setup();
-        fireEvent.contextMenu(await screen.findByText('石塚 瑶季'));
+        fireEvent.contextMenu(await screen.findByText('森川 つむぎ'));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));
         const tablist = await screen.findByRole('tablist');
         const backdrop = tablist.closest('[data-testid="modal-backdrop"]')!;
@@ -57,7 +57,7 @@ describe('MemberList — right-click menu', () => {
     it('does not open a viewer when the member has no images', async () => {
         server.use(
             http.get('/api/content/groups', () =>
-                HttpResponse.json({ groups: [group('66', '石塚 瑶季', false, PATH)], last_sync: {} }),
+                HttpResponse.json({ groups: [group('66', '森川 つむぎ', false, PATH)], last_sync: {} }),
             ),
             http.post('/api/content/unread_counts', () => HttpResponse.json({})),
             http.get('/api/content/profile_images', () => HttpResponse.json({ kinds: {} })),
@@ -67,7 +67,7 @@ describe('MemberList — right-click menu', () => {
             if (request.url.includes('profile_images')) requested = true;
         });
         render(<MemberList activeService="hinatazaka46" onSelectGroup={vi.fn()} />);
-        fireEvent.contextMenu(await screen.findByText('石塚 瑶季'));
+        fireEvent.contextMenu(await screen.findByText('森川 つむぎ'));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));
         await waitFor(() => expect(requested).toBe(true));
         await new Promise(r => setTimeout(r, 20));
@@ -81,7 +81,7 @@ describe('MemberList — right-click menu', () => {
         server.use(
             http.get('/api/content/groups', () =>
                 HttpResponse.json({
-                    groups: [group('66', '石塚 瑶季', false, PATH), group('67', '別の人', false, PATH_B)],
+                    groups: [group('66', '森川 つむぎ', false, PATH), group('67', '別の人', false, PATH_B)],
                     last_sync: {},
                 }),
             ),
@@ -96,7 +96,7 @@ describe('MemberList — right-click menu', () => {
         );
         render(<MemberList activeService="hinatazaka46" onSelectGroup={vi.fn()} />);
 
-        fireEvent.contextMenu(await screen.findByText('石塚 瑶季'));
+        fireEvent.contextMenu(await screen.findByText('森川 つむぎ'));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));
         fireEvent.contextMenu(await screen.findByText('別の人'));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));

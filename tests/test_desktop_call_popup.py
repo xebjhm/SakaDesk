@@ -38,7 +38,7 @@ def test_quit_handler_still_destroys_the_window_when_a_step_raises(failing):
         def fn():
             calls.append(name)
             if name == failing:
-                raise RuntimeError("金村 boom")
+                raise RuntimeError("空野 boom")
 
         return fn
 
@@ -53,7 +53,7 @@ def test_quit_handler_still_destroys_the_window_when_a_step_raises(failing):
     assert calls == ["mark", "tray", "popup", "window"]
     (event,) = [e for e in logs if e["event"] == "quit_step_failed"]
     assert event["error_type"] == "RuntimeError"
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 # -- make_popup_preloader
@@ -112,13 +112,13 @@ def test_preloader_disabled_never_ensures_and_logs_the_reason():
 
 
 def test_preloader_unreadable_settings_never_ensures_and_logs_the_reason():
-    ensure, logs = run_preloader(OSError("金村 locked"))
+    ensure, logs = run_preloader(OSError("空野 locked"))
     assert ensure.calls == 0
     (event,) = window_logs(logs)
     assert event["action"] == "preload_skipped"
     assert event["reason"] == "settings_unreadable"
     assert event["error_type"] == "OSError"
-    assert "金村" not in str(logs)
+    assert "空野" not in str(logs)
 
 
 def test_preloader_runs_ensure_once_across_two_threads():

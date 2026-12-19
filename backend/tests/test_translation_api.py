@@ -135,7 +135,7 @@ class TestBatchMissing:
     """translate-batch reports message IDs the model silently dropped."""
 
     def test_missing_ids_surfaced(self, tmp_path, monkeypatch):
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         (member_dir / "messages.json").write_text(
@@ -189,7 +189,7 @@ class TestProviderModelRepair:
                 }
             ),
         ):
-            with patch("backend.api.translation._load_api_key", return_value="k"):
+            with patch("backend.api.translation._load_api_key_for", return_value="k"):
                 provider = await translation_api._get_provider_from_config()
 
         # The configured OpenAI model must be preserved, not overwritten with the
@@ -210,7 +210,7 @@ class TestProviderModelRepair:
                 }
             ),
         ):
-            with patch("backend.api.translation._load_api_key", return_value="k"):
+            with patch("backend.api.translation._load_api_key_for", return_value="k"):
                 provider = await translation_api._get_provider_from_config()
 
         assert isinstance(provider, translation_api.GeminiProvider)
@@ -224,7 +224,7 @@ class TestBatchPlaceholders:
     def test_batch_tokenizes_and_restores_nickname(self, tmp_path, monkeypatch):
         from backend.api import translation as translation_api
 
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         # Message content carries the raw %%% placeholder.
@@ -273,7 +273,7 @@ class TestBatchPlaceholders:
         translation instead of the original placeholder."""
         from backend.api import translation as translation_api
 
-        member_rel = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+        member_rel = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
         member_dir = tmp_path / member_rel
         member_dir.mkdir(parents=True)
         (member_dir / "messages.json").write_text(
@@ -324,7 +324,11 @@ class TestTestConnectionCodes:
         fake = AsyncMock()
         fake.check_connection = AsyncMock(return_value=status)
         with (
-            patch("backend.api.translation._load_api_key", return_value="k"),
+            patch(
+                "backend.api.translation.load_config",
+                new=AsyncMock(return_value={"translation_provider": "gemini"}),
+            ),
+            patch("backend.api.translation._load_api_key_for", return_value="k"),
             patch("backend.api.translation._instantiate_provider", return_value=fake),
         ):
             resp = client.post(
@@ -340,7 +344,11 @@ class TestTestConnectionCodes:
         fake = AsyncMock()
         fake.check_connection = AsyncMock(return_value="ok")
         with (
-            patch("backend.api.translation._load_api_key", return_value="k"),
+            patch(
+                "backend.api.translation.load_config",
+                new=AsyncMock(return_value={"translation_provider": "gemini"}),
+            ),
+            patch("backend.api.translation._load_api_key_for", return_value="k"),
             patch("backend.api.translation._instantiate_provider", return_value=fake),
         ):
             resp = client.post(
@@ -412,7 +420,7 @@ def test_translation_routes_registered():
             },
         )
     assert response.status_code == 200
-    mock_save.assert_called_once_with("test-key")
+    mock_save.assert_called_once_with("test-key", "gemini")
 
 
 class TestConfigurePatchSemantics:
@@ -505,7 +513,7 @@ def test_translate_rejects_unconfigured_provider():
             "type": "message",
             "message_id": 1,
             "service": "hinatazaka46",
-            "member_path": "日向坂46/messages/34 金村 美玖/58 金村 美玖",
+            "member_path": "日向坂46/messages/34 空野 ひかり/58 空野 ひかり",
             "target_language": "en",
         },
     )

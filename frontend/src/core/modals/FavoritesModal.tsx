@@ -4,13 +4,16 @@ import type { Message } from '../../types';
 import { cn, formatDateTime } from '../../utils/classnames';
 import { VoicePlayer } from '../media/VoicePlayer';
 import { useMediaSource } from '../media/mediaElement';
+import { DETAIL_FIT_BOX, FIT_WIDTH_CLASS, useFitToBox } from '../media/fitToBox';
 import { SafeImage } from '../common';
 import type { BaseModalProps } from '../../types/modal';
-import { Modal, Card, Avatar, IconButton } from '../../design/primitives';
-import { DialogStatus } from '../common/DialogStatus';
+import { Modal, Card, Avatar, IconButton, StatusBlock } from '../../design/primitives';
 import { useAppStore } from '../../store/appStore';
 import { useTranslation } from '../../i18n';
 import { clientLog } from '../../utils/clientLog';
+import { sortNewestFirst } from '../../utils/timeOrder';
+
+const NO_MESSAGES: Message[] = [];
 
 interface FavoritesModalProps extends BaseModalProps {
     messages: Message[];
@@ -116,10 +119,20 @@ const FavoriteVoice: React.FC<{ src: string; root: HTMLElement | null }> = ({ sr
     );
 };
 
-/** The viewer's native-controls video, released (pause, drop src, load) on unmount. */
+/** The viewer's photo, fitted to the window (see `fitToBox`). */
+const FavoritePhotoDetail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
+    return <SafeImage src={src} alt={alt} className={cn('max-h-[80vh] max-w-full object-contain', FIT_WIDTH_CLASS)} style={style} onLoad={measure} />;
+};
+
+/**
+ * The viewer's native-controls video, fitted to the window (see `fitToBox`) and released (pause,
+ * drop src, load) on unmount.
+ */
 const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = ({ src, allowDownload }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     useMediaSource(videoRef, src);
+    const { style, measure } = useFitToBox(DETAIL_FIT_BOX, src);
     return (
         <video
             ref={videoRef}
@@ -127,7 +140,9 @@ const FavoriteVideoDetail: React.FC<{ src: string; allowDownload: boolean }> = (
             controlsList={allowDownload ? undefined : 'nodownload'}
             disablePictureInPicture
             autoPlay
-            className="max-h-[80vh] max-w-full"
+            className={cn('max-h-[80vh] max-w-full', FIT_WIDTH_CLASS)}
+            style={style}
+            onLoadedMetadata={(e) => measure(e.currentTarget)}
         />
     );
 };
@@ -155,15 +170,13 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
 
     const goldenFingerActive = useAppStore(s => s.goldenFingerActive);
 
-    // Filter only favorite messages, sorted by timestamp (newest first)
-    const favoriteMessages = useMemo(() => {
-        return messages
-            .filter(m => m.is_favorite)
-            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-    }, [messages]);
+    // Closed (it stays mounted in ConversationMenu): nothing to list, so no filter and no sort on
+    // every change of the room (UI health P-B3).
+    const source = isOpen ? messages : NO_MESSAGES;
+    const favoriteMessages = useMemo(() => sortNewestFirst(source.filter(m => m.is_favorite)), [source]);
 
     const getMediaUrl = (mediaFile: string) => {
-        // media_file is relative to service dir (e.g., "messages/62 石森 璃花/.../picture/123.jpg")
+        // media_file is relative to service dir (e.g., "messages/62 谷川 紗良/.../picture/123.jpg")
         // API expects full path from output dir with service prefix
         const encodedPath = mediaFile.split('/').map(encodeURIComponent).join('/');
         return serviceId
@@ -185,10 +198,10 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 logId="media_viewer"
             >
                 <IconButton variant="overlay" className="absolute right-4 top-4" aria-label={t('common.close')} icon={<X />} onClick={() => setSelectedMedia(null)} />
-                <div className="flex max-h-[90vh] w-full max-w-4xl flex-col items-center gap-4 p-4">
+                <div className="flex max-h-[90vh] w-full max-w-[90vw] flex-col items-center gap-4 p-4">
                     <div className="flex flex-1 items-center justify-center overflow-hidden rounded-card bg-viewer-stage">
                         {selectedMedia.type === 'picture' && mediaUrl && (
-                            <SafeImage src={mediaUrl} alt={t('favorites.title')} className="max-h-[80vh] max-w-full object-contain" />
+                            <FavoritePhotoDetail src={mediaUrl} alt={t('favorites.title')} />
                         )}
                         {selectedMedia.type === 'video' && mediaUrl && (
                             <FavoriteVideoDetail key={mediaUrl} src={mediaUrl} allowDownload={goldenFingerActive} />
@@ -218,7 +231,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 </div>
                 <div className="pl-12">
                     {message.type === 'text' && (
-                        <p lang="ja" className="whitespace-pre-wrap text-body text-primary">{message.content}</p>
+                        <p lang="ja" className="whitespace-pre-wrap break-words text-body text-primary">{message.content}</p>
                     )}
                     {message.type === 'picture' && mediaUrl && (
                         <button
@@ -266,7 +279,7 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                 footer={<p className="mr-auto text-small text-muted">{t('favorites.count', { count: favoriteMessages.length })}</p>}
             >
                 {favoriteMessages.length === 0 ? (
-                    <DialogStatus kind="empty" icon={<Star />} title={t('favorites.noFavorites')} hint={t('favorites.addHint')} />
+                    <StatusBlock kind="empty" surface="dialog_favorites" icon={<Star />} title={t('favorites.noFavorites')} hint={t('favorites.addHint')} />
                 ) : (
                     <div className="flex flex-col gap-3">{favoriteMessages.map(renderMessageCard)}</div>
                 )}

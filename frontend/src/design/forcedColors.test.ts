@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const css = readFileSync(resolve(__dirname, '../index.css'), 'utf-8');
+const block = (() => {
+    const start = css.indexOf('@media (forced-colors: active)');
+    return start === -1 ? '' : css.slice(start);
+})();
+/** The block's rules, comments dropped: each with its selector list (split at top-level commas) and body. */
+const rules = Array.from(block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)).map(([, selectors, body]) => ({
+    selectors: selectors.split(/,(?![^(]*\))/).map((s) => s.trim()),
+    body,
+}));
+/** The bodies of every rule whose selector list holds exactly `selector`. */
+const ruleFor = (selector: string) => rules.filter((r) => r.selectors.includes(selector)).map((r) => r.body).join('\n');
+
+describe('forced colours (UI health #6)', () => {
+    it('has one forced-colours block', () => {
+        expect(css.match(/@media \(forced-colors: active\)/g)).toHaveLength(1);
+    });
+
+    it.each([
+        '[role="switch"]',
+        '[role="switch"][aria-checked="true"]',
+        '[aria-pressed="true"]',
+        '[aria-current="page"]',
+        '[aria-current="true"]',
+        '[aria-current="step"]',
+        '[aria-current="location"]',
+        '[aria-current="date"]',
+        '[aria-current="time"]',
+        '[aria-selected="true"]',
+        '.shadow-card',
+        // A primary button's edge is its gradient and glow, both dropped: the hairline keeps it.
+        '.shadow-accent-glow',
+        '[role="dialog"]:not([data-surface="dark"] *)',
+        '::-webkit-scrollbar-thumb',
+        '::-webkit-scrollbar-thumb:hover',
+        '[data-surface="dark"] ::-webkit-scrollbar-thumb',
+        '.sd-call-overlay ::-webkit-scrollbar-thumb:hover',
+        '[data-ghost-button]',
+        '[data-memories-wash]',
+    ])('styles %s', (selector) => {
+        expect(block).toContain(selector);
+    });
+
+    // Each row names a selector of its own rule (or of a group) and one declaration of that rule,
+    // so deleting the rule fails its row alone, even when another selector contains this one.
+    it.each([
+        // The player's progress bar: track, done and current.
+        ['[data-recap-progress] > [data-state]', 'background-color: GrayText;'],
+        ['[data-recap-progress] > [data-state] > *', 'background-color: CanvasText;'],
+        ['[data-recap-progress] > [data-state="current"] > *', 'background-color: Highlight;'],
+        // Edges that were a shadow or a fill only: the hairline.
+        ['[data-ghost-button]', 'outline: 1px solid CanvasText;'],
+        ['[data-tonal-button]', 'outline: 1px solid CanvasText;'],
+        ['[data-call-button]', 'outline: 1px solid CanvasText;'],
+        ['.shadow-recap-print:not([data-recap-poster] *)', 'outline: 1px solid CanvasText;'],
+        // Her day: the marked hours (her peak and her phrase hours) are the strongest bars.
+        ['[data-day-bar][data-marked="true"]', 'background-color: Highlight;'],
+        // The year map: message days in two system tones, a day not subscribed dashed, the faint
+        // dot outside the period, the pinned days and their card numbers ringed in the highlight.
+        ['[data-year-map-day][data-state="heat"]', 'background-color: CanvasText;'],
+        ['[data-year-map-day][data-level="1"]', 'background-color: GrayText;'],
+        ['[data-year-map-day][data-level="2"]', 'background-color: GrayText;'],
+        ['[data-year-map-day][data-state="off"]', 'outline: 2px dashed GrayText;'],
+        ['[data-year-map-dot]', 'background-color: GrayText;'],
+        ['[data-year-map-day][data-pin]', 'outline: 2px solid Highlight;'],
+        ['[data-year-map-day][data-pin]', 'background-color: Canvas;'],
+        ['[data-year-map-pin-number]', 'outline: 2px solid Highlight;'],
+        // The memoir hero's binder progress: track and earned part.
+        ['[data-memoir-progress]', 'background-color: GrayText;'],
+        ['[data-memoir-progress] > *', 'background-color: CanvasText;'],
+        // The voice slide's call meter: track and played part.
+        ['[data-voice-progress]', 'background-color: GrayText;'],
+        ['[data-voice-progress] > *', 'background-color: CanvasText;'],
+        // The months strip: the current month keeps its ring.
+        ['[data-state="current"] > [data-months-frame]', 'outline: 2px solid Highlight;'],
+        // An eyebrow paints above the backplate of a big numeral's line box just under it.
+        ['[data-voice="eyebrow"]', 'position: relative;'],
+    ])('gives %s its own %s', (selector, declaration) => {
+        expect(ruleFor(selector)).toContain(declaration);
+    });
+
+    it('hides the Memories wash', () => {
+        expect(ruleFor('[data-memories-wash]')).toMatch(/display:\s*none/);
+    });
+
+    it('ranks the year map\'s pins and light levels above its plain message days (later in the block)', () => {
+        const at = (selector: string) => rules.findIndex((r) => r.selectors.includes(selector));
+        expect(at('[data-year-map-day][data-level="1"]')).toBeGreaterThan(at('[data-year-map-day][data-state="heat"]'));
+        expect(at('[data-year-map-day][data-pin]')).toBeGreaterThan(at('[data-year-map-day][data-level="1"]'));
+    });
+
+    it('draws the switch edge as an inset outline, not a border, so the thumb stays centred', () => {
+        expect(block).not.toMatch(/\[role="switch"\]\s*\{[^}]*\bborder\b/);
+        expect(block).toMatch(/\[role="switch"\]\s*\{[^}]*outline: 1px solid ButtonText;[^}]*outline-offset: -1px/);
+    });
+
+    it('draws selection inside the edge, so it differs from the outside focus ring', () => {
+        const rule = block.match(/\[aria-pressed="true"\],[^{]*\{([^}]*)\}/)?.[1] ?? '';
+        expect(rule).toContain('outline: 2px solid Highlight;');
+        expect(rule).toContain('outline-offset: -2px;');
+    });
+
+    it('draws the ghost button with the shadow surfaces\' hairline', () => {
+        const rule = block.match(/\.shadow-sheet,[^{]*\{([^}]*)\}/);
+        expect(rule?.[0]).toContain('[data-ghost-button]');
+        expect(rule?.[1]).toContain('outline: 1px solid CanvasText;');
+    });
+
+    it('draws a selected item that also has keyboard focus as a double ring, distinct from both', () => {
+        const rule = block.match(/:is\(\s*\[aria-pressed="true"\][^{]*\):focus-visible:focus-visible\s*\{([^}]*)\}/)?.[1] ?? '';
+        expect(rule).toContain('outline: 4px double Highlight;');
+        expect(rule).toContain('outline-offset: 2px;');
+    });
+
+    it('uses system colours only, and opts out of forcing only for the switch', () => {
+        expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+        expect(block.match(/forced-color-adjust: none/g)?.length).toBe(2);
+    });
+});

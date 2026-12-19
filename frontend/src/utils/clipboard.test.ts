@@ -144,7 +144,7 @@ describe('copyImageToClipboard URL routing', () => {
     });
 
     it('keeps local message media URLs as-is', async () => {
-        const media = '/api/content/media/日向坂46/messages/72 平尾 帆夏/picture/1.jpg';
+        const media = '/api/content/media/日向坂46/messages/72 星川 千晴/picture/1.jpg';
         expect(await fetchedUrl(media)).toBe(media);
     });
 });

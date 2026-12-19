@@ -22,10 +22,11 @@ describe('Badge', () => {
         [99, '99'],
         [100, '99+'],
         [1234, '99+'],
-    ])('shows %i as %s with an accessible label', (count, text) => {
+    ])('shows %i as %s with the count as hidden text', (count, text) => {
         render(<Badge count={count} />);
-        const badge = screen.getByText(text);
-        expect(badge).toHaveAttribute('aria-label', `${count} unread`);
+        const badge = screen.getByText(text).parentElement!;
+        expect(badge).toHaveTextContent(`${count} unread`);
+        expect(badge).not.toHaveAttribute('aria-label');
         expect(badge).toHaveClass('bg-accent', 'rounded-pill');
         expect(badge).toHaveClass('shadow-accent-unread');
     });
@@ -35,14 +36,14 @@ describe('Avatar', () => {
     beforeEach(() => vi.mocked(clientLog).mockClear());
 
     it('shows the image with the name as alt text', () => {
-        render(<Avatar src="/a.jpg" name="小坂菜緒" />);
-        expect(screen.getByRole('img', { name: '小坂菜緒' })).toHaveAttribute('src', '/a.jpg');
+        render(<Avatar src="/a.jpg" name="海辺しずく" />);
+        expect(screen.getByRole('img', { name: '海辺しずく' })).toHaveAttribute('src', '/a.jpg');
     });
 
     it('falls back to the first character and logs only the size', () => {
-        render(<Avatar src="/missing.jpg" name="小坂菜緒" size="lg" />);
-        fireEvent.error(screen.getByRole('img', { name: '小坂菜緒' }));
-        expect(screen.getByText('小')).toBeInTheDocument();
+        render(<Avatar src="/missing.jpg" name="海辺しずく" size="lg" />);
+        fireEvent.error(screen.getByRole('img', { name: '海辺しずく' }));
+        expect(screen.getByText('海')).toBeInTheDocument();
         expect(clientLog).toHaveBeenCalledWith('avatar_fallback', { size: 'lg' });
     });
 
@@ -53,12 +54,12 @@ describe('Avatar', () => {
     });
 
     it('is hidden from assistive tech when decorative (a visible label follows)', () => {
-        const { container, rerender } = render(<Avatar src="/a.jpg" name="小坂菜緒" decorative />);
-        expect(screen.queryByRole('img', { name: '小坂菜緒' })).toBeNull();
+        const { container, rerender } = render(<Avatar src="/a.jpg" name="海辺しずく" decorative />);
+        expect(screen.queryByRole('img', { name: '海辺しずく' })).toBeNull();
         expect(container.querySelector('img')).toHaveAttribute('alt', '');
-        rerender(<Avatar name="小坂菜緒" decorative />);
+        rerender(<Avatar name="海辺しずく" decorative />);
         expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByText('小')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText('海')).toHaveAttribute('aria-hidden', 'true');
     });
 
     it('adds the accent ring with a white gap and the halo when selected', () => {

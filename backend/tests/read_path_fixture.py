@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-HINATA_SINGLE = "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+HINATA_SINGLE = "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 HINATA_GROUP = "日向坂46/messages/43 日向坂46"
-SAKURA_SINGLE = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
+SAKURA_SINGLE = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
 
 
 def _write(
@@ -39,7 +39,7 @@ def build_archive(root: Path) -> Path:
         root / HINATA_SINGLE,
         {
             "id": 58,
-            "name": "金村 美玖",
+            "name": "空野 ひかり",
             "thumbnail": "https://cdn/members/thumbnails/58-20260101-000000.jpeg",
             "phone_image": "https://cdn/members/phone-images/58-20260102-000000.jpeg",
             "group_thumbnail": "https://cdn/groups/thumbnails/34-20260103-000000.jpg",
@@ -52,7 +52,7 @@ def build_archive(root: Path) -> Path:
                 104,
                 "2026-01-01T13:00:00Z",
                 type="voice",
-                media_file="messages/34 金村 美玖/58 金村 美玖/voice/104.m4a",
+                media_file="messages/34 空野 ひかり/58 空野 ひかり/voice/104.m4a",
             ),
         ],
     )
@@ -72,10 +72,10 @@ def build_archive(root: Path) -> Path:
     )
     _write(
         root / SAKURA_SINGLE,
-        {"id": 134, "name": "中川 智尋"},
+        {"id": 134, "name": "花園 美紀"},
         [_msg(301, "2026-06-15T12:00:00Z")],
     )
-    corrupt = root / "櫻坂46" / "messages" / "62 石森 璃花" / "62 石森 璃花"
+    corrupt = root / "櫻坂46" / "messages" / "62 谷川 紗良" / "62 谷川 紗良"
     corrupt.mkdir(parents=True, exist_ok=True)
     (corrupt / "messages.json").write_text("{corrupt", encoding="utf-8")
     return root
@@ -85,7 +85,7 @@ READ_STATES = {
     HINATA_SINGLE: {"lastReadId": 101, "revealedIds": [104, "x"]},
     HINATA_GROUP: {"lastReadId": 201, "revealedIds": []},
     SAKURA_SINGLE: 0,
-    "櫻坂46/messages/62 石森 璃花/62 石森 璃花": {"lastReadId": 0},
+    "櫻坂46/messages/62 谷川 紗良/62 谷川 紗良": {"lastReadId": 0},
     "日向坂46/messages/999 missing": {"lastReadId": 0},
 }
 
