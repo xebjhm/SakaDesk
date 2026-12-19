@@ -1756,8 +1756,16 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     write_subs(faces_svc, {"34": "2024-07-24"})
     write_video(faces_svc)
 
+    full_partial = await build(full_svc, "空野ひかり", PARTIAL)
+    # Then the fan let every subscription lapse: the final recaps end by the
+    # silence rule (reach.period_ended), as a cover's "until" needs.
+    for d in tmp_path.glob(f"*/{SVC_NAME}"):
+        (d / "sync_metadata.json").write_text(
+            json.dumps({"server_groups": {"34": {"is_active": False}}}),
+            encoding="utf-8",
+        )
     recaps = {
-        "full_partial": await build(full_svc, "空野ひかり", PARTIAL),
+        "full_partial": full_partial,
         "full_final": await build(full_svc, "空野ひかり", FINAL),
         "standard": await build(standard, "空野ひかり", FINAL),
         "final_open": await build(final_open, "空野ひかり", FINAL),
