@@ -75,7 +75,7 @@ def test_this_year_quiet_and_subscribed_has_not_ended():
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 11, 10))
     assert p.ended  # the silence rule: 30 quiet days
     standing = Standing(None, date(2026, 11, 10))
-    assert period_ended(p, today, standing) == (False, "running")
+    assert period_ended(p, today, standing, starts=()) == (False, "running")
 
 
 def test_this_year_the_server_ended_it_five_days_after_her_last_message():
@@ -83,14 +83,14 @@ def test_this_year_the_server_ended_it_five_days_after_her_last_message():
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 5))
     assert not p.ended  # five days: not by silence
     standing = Standing(Ended(UNSUBSCRIBED, date(2026, 12, 5)), date(2026, 12, 5))
-    assert period_ended(p, today, standing) == (True, "server_ended")
+    assert period_ended(p, today, standing, starts=()) == (True, "server_ended")
 
 
 def test_this_year_graduated_five_days_ago_has_ended():
     today = date(2026, 12, 10)
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 5))
     standing = Standing(Ended(AFTER_GRADUATION, date(2026, 12, 5)), date(2026, 12, 5))
-    assert period_ended(p, today, standing) == (True, "graduated")
+    assert period_ended(p, today, standing, starts=()) == (True, "graduated")
 
 
 def test_a_past_year_quiet_since_early_december_and_still_running_stays_open():
@@ -98,23 +98,47 @@ def test_a_past_year_quiet_since_early_december_and_still_running_stays_open():
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
     assert p.ended  # 28 quiet days to Dec 31
     standing = Standing(None, date(2026, 12, 3))  # nothing since
-    assert period_ended(p, today, standing) == (False, "quiet_still_running")
+    assert period_ended(p, today, standing, starts=()) == (False, "quiet_still_running")
 
 
 def test_a_past_year_with_a_later_message_keeps_the_silence_rule():
     today = date(2027, 1, 20)
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
     standing = Standing(None, date(2027, 1, 5))  # she wrote again in January
-    assert period_ended(p, today, standing) == (True, "silence")
+    assert period_ended(p, today, standing, starts=()) == (True, "silence")
 
 
 def test_a_past_year_the_server_ended_keeps_the_silence_rule():
     today = date(2027, 1, 20)
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
     standing = Standing(Ended(UNSUBSCRIBED, date(2026, 12, 3)), date(2026, 12, 3))
-    assert period_ended(p, today, standing) == (True, "silence")
+    assert period_ended(p, today, standing, starts=()) == (True, "silence")
     open_tail = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 29))
-    assert period_ended(open_tail, today, standing) == (False, "silence")
+    assert period_ended(open_tail, today, standing, starts=()) == (False, "silence")
+
+
+def test_a_past_year_with_a_known_start_after_its_end_keeps_the_silence_rule():
+    """A subscription start after the period's end proves a break (G3)."""
+    today = date(2027, 1, 20)
+    p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
+    standing = Standing(None, date(2026, 12, 3))  # running, nothing since
+    later = (date(2025, 4, 1), date(2027, 1, 5))  # she was subscribed again in Jan
+    assert period_ended(p, today, standing, starts=later) == (True, "silence")
+    on_end = (date(2025, 4, 1), date(2026, 12, 3))  # a start on the end day: no break
+    assert period_ended(p, today, standing, starts=on_end) == (
+        False,
+        "quiet_still_running",
+    )
+
+
+def test_this_year_a_later_start_changes_nothing():
+    today = date(2026, 12, 10)
+    p = period_of(2026, today, date(2026, 1, 1), date(2026, 11, 10))
+    standing = Standing(None, date(2026, 11, 10))
+    assert period_ended(p, today, standing, starts=(date(2026, 12, 1),)) == (
+        False,
+        "running",
+    )
 
 
 def test_the_poster_reads_the_decided_period():
@@ -123,7 +147,9 @@ def test_the_poster_reads_the_decided_period():
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
     reach = rp.Reach(p, date(2026, 12, 31), False, date(2026, 12, 3))
     assert unreached(reach, date(2026, 12, 20)) == UNSUBSCRIBED  # silence alone
-    decided = rp.ri.decided_period(p, today, Standing(None, date(2026, 12, 3)), "58")
+    decided = rp.ri.decided_period(
+        p, today, Standing(None, date(2026, 12, 3)), "58", starts=()
+    )
     kept = rp.Reach(decided, date(2026, 12, 31), False, date(2026, 12, 3))
     assert unreached(kept, date(2026, 12, 20)) is None
 
@@ -132,7 +158,7 @@ def test_the_decision_logs_only_when_it_differs_from_the_silence_rule():
     today = date(2026, 12, 10)
     quiet = period_of(2026, today, date(2026, 1, 1), date(2026, 11, 10))
     with capture_logs() as logs:
-        out = rp.ri.decided_period(quiet, today, RUNNING, "58")
+        out = rp.ri.decided_period(quiet, today, RUNNING, "58", starts=())
     assert out is not None and out.ended is False
     lines = [e for e in logs if e["event"] == "recap_period_ended_by_state"]
     assert lines == [
@@ -148,7 +174,7 @@ def test_the_decision_logs_only_when_it_differs_from_the_silence_rule():
     ]
     busy = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 9))
     with capture_logs() as logs:
-        rp.ri.decided_period(busy, today, RUNNING, "58")
+        rp.ri.decided_period(busy, today, RUNNING, "58", starts=())
     assert not [e for e in logs if e["event"] == "recap_period_ended_by_state"]
 
 
@@ -258,6 +284,26 @@ async def test_a_past_quiet_december_stays_open_while_still_subscribed(svc):
     lapse(svc, "34")
     p = await build(svc, "空野ひかり", datetime(2026, 1, 20, 12, tzinfo=JST), 2025)
     assert p["period"]["ended"] is True  # the silence rule
+
+
+@pytest.mark.asyncio
+async def test_a_past_quiet_december_with_a_new_streak_after_it_has_ended(svc):
+    write_room(svc, HIKARI, every(1, date(2025, 11, 1), date(2025, 12, 3), 100))
+    write_subs(
+        svc,
+        {"34": "2025-11-01"},
+        {
+            "34": [
+                {
+                    "start": "2026-01-10",
+                    "seen_from": "2026-01-10",
+                    "seen_to": "2026-01-19",
+                }
+            ]
+        },
+    )
+    p = await build(svc, "空野ひかり", datetime(2026, 1, 20, 12, tzinfo=JST), 2025)
+    assert p["period"]["ended"] is True  # the break keeps the silence rule
 
 
 @pytest.mark.asyncio
