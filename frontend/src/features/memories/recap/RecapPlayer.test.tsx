@@ -1034,6 +1034,55 @@ describe('RecapPlayer: robustness', () => {
         }
     });
 
+    const left = () => fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    const brokenAll = (...keys: RecapSlideKey[]): SlideRegistry => ({ ...FAKE, ...Object.fromEntries(keys.map((k) => [k, { component: Broken }])) });
+    const quiet = (run: () => void) => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            run();
+        } finally {
+            errors.mockRestore();
+        }
+    };
+    const errorSteps = () => playLogs()
+        .map(([, f]) => f as Record<string, unknown>)
+        .filter((f) => f.phase === 'step' && f.reason === 'error')
+        .map((f) => f.key);
+
+    it('skips a broken slide reached with ← on back, so the slides before it can be reached', () => {
+        quiet(() => {
+            render(player({ recap: recapOf(['first_words', 'her_day', 'year_map', 'months']), registry: broken('her_day') }));
+            right();
+            expect(current()).toBe('year_map');
+            left();
+            expect(current()).toBe('first_words');
+            expect(errorSteps()).toEqual(['year_map', 'first_words']);
+        });
+    });
+
+    it('skips a broken first slide reached with ← forward, where the skip on the way in put it', () => {
+        quiet(() => {
+            render(player({ recap: noGate(), registry: broken('first_words') }));
+            expect(current()).toBe('her_day');
+            left();
+            expect(current()).toBe('her_day');
+            right();
+            expect(current()).toBe('year_map');
+            expect(errorSteps()).toEqual(['her_day', 'her_day']);
+        });
+    });
+
+    it('skips two broken slides in a row the way the step went, either way', () => {
+        quiet(() => {
+            render(player({ recap: recapOf(['first_words', 'her_day', 'year_map', 'months']), registry: brokenAll('her_day', 'year_map') }));
+            right();
+            expect(current()).toBe('months');
+            left();
+            expect(current()).toBe('first_words');
+            expect(errorSteps()).toEqual(['year_map', 'months', 'her_day', 'first_words']);
+        });
+    });
+
     it('announces from one live region that outlives the slides', () => {
         render(player({ recap: noGate() }));
         const live = screen.getByTestId('recap-live');
