@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 
 import pytest
 from structlog.testing import capture_logs
 
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import view_cache as vc
 
@@ -167,3 +169,198 @@ async def test_a_transient_build_is_returned_but_never_stored(sdir):
     assert outcomes(logs) == ["transient", "miss", "hit"]
     ev = next(e for e in logs if e["event"] == "memories_view_cache")
     assert ev["reason"] == "probe_unavailable"
+
+
+# --- a view built from a failed read is never stored ----------------------------
+
+
+def transients(logs):
+    return [
+        (e["view"], e["reason"])
+        for e in logs
+        if e["event"] == "memories_view_cache" and e["outcome"] == "transient"
+    ]
+
+
+def marking(reason, *, calls=None, how="direct"):
+    """A build that hits ``reason`` in the facts layer once (first call only)."""
+    calls = [] if calls is None else calls
+
+    async def child():
+        mf._mark(None, reason)
+
+    async def build():
+        calls.append(1)
+        if len(calls) == 1:
+            if how == "thread":
+                await asyncio.to_thread(mf._mark, None, reason)
+            elif how == "task":
+                await asyncio.create_task(child())
+            else:
+                mf._mark(None, reason)
+            return {"n": 1}
+        return {"n": 2}
+
+    return build, calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason", [mf.FACTS_READ_FAILED, mf.INDEX_STALE, mf.TEXTS_UNREADABLE]
+)
+@pytest.mark.parametrize("how", ["direct", "thread", "task"])
+async def test_a_build_with_a_failed_read_is_served_but_never_stored(sdir, reason, how):
+    build, calls = marking(reason, how=how)
+    with capture_logs() as logs:
+        assert await vc.cached_view(sdir, "binder", "k", "h", build) == {"n": 1}
+        assert await vc.cached_view(sdir, "binder", "k", "h", build) == {"n": 2}
+        assert await vc.cached_view(sdir, "binder", "k", "h", build) == {"n": 2}
+    assert len(calls) == 2
+    assert outcomes(logs) == ["transient", "miss", "hit"]
+    assert transients(logs) == [("binder", reason)]
+    ev = next(e for e in logs if e["event"] == "memories_view_cache")
+    assert set(ev) == {"event", "log_level", "view", "outcome", "reason", "rooms"}
+    assert ev["rooms"] == 1
+    assert mf._BUILD.get() is None
+
+
+@pytest.mark.asyncio
+async def test_the_first_cause_named_is_the_failed_query(sdir):
+    async def build():
+        mf._mark(None, mf.INDEX_STALE)
+        mf._mark(None, mf.TEXTS_UNREADABLE)
+        mf._mark(None, mf.FACTS_READ_FAILED)
+        return {"n": 1}
+
+    with capture_logs() as logs:
+        await vc.cached_view(sdir, "binder", "k", "h", build)
+    assert transients(logs) == [("binder", mf.FACTS_READ_FAILED)]
+    assert [e["rooms"] for e in logs if e.get("outcome") == "transient"] == [3]
+
+
+@pytest.mark.asyncio
+async def test_an_inner_view_built_from_a_failed_read_marks_the_outer(sdir):
+    inner_build, inner_calls = marking(mf.FACTS_READ_FAILED)
+    outer_calls = []
+
+    async def outer():
+        outer_calls.append(1)
+        inner = await vc.cached_view(sdir, "binder", "inner", "h", inner_build)
+        return {"inner": inner}
+
+    with capture_logs() as logs:
+        assert await vc.cached_view(sdir, "memoir_members", "all", "h", outer) == {
+            "inner": {"n": 1}
+        }
+        assert await vc.cached_view(sdir, "memoir_members", "all", "h", outer) == {
+            "inner": {"n": 2}
+        }
+        await vc.cached_view(sdir, "memoir_members", "all", "h", outer)
+    assert transients(logs) == [
+        ("binder", mf.FACTS_READ_FAILED),
+        ("memoir_members", mf.FACTS_READ_FAILED),
+    ]
+    assert (len(inner_calls), len(outer_calls)) == (2, 2)
+    assert outcomes(logs)[-1] == "hit"
+
+
+@pytest.mark.asyncio
+async def test_an_inner_hit_leaves_the_outer_whole(sdir):
+    async def inner():
+        return {"n": 1}
+
+    await vc.cached_view(sdir, "binder", "inner", "h", inner)
+
+    async def outer():
+        return {"inner": await vc.cached_view(sdir, "binder", "inner", "h", inner)}
+
+    with capture_logs() as logs:
+        await vc.cached_view(sdir, "memoir_members", "all", "h", outer)
+    assert outcomes(logs) == ["hit", "miss"]
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_health_made_inside_a_build_also_marks_it(sdir):
+    async def build():
+        own = mf.ReadHealth()  # as the recap makes its own
+        mf._mark(own, mf.INDEX_STALE)
+        assert own.rooms == {mf.INDEX_STALE: 1}
+        return {"n": 1}
+
+    with capture_logs() as logs:
+        await vc.cached_view(sdir, "hub", "k", "h", build)
+    assert transients(logs) == [("hub", mf.INDEX_STALE)]
+
+
+def test_an_explicit_health_outside_a_build_marks_only_itself():
+    own = mf.ReadHealth()
+    mf._mark(own, mf.TEXTS_UNREADABLE)
+    assert own.rooms == {mf.TEXTS_UNREADABLE: 1} and own.parent is None
+    mf._mark(None, mf.TEXTS_UNREADABLE)  # no build, no health: nothing to mark
+
+
+@pytest.mark.asyncio
+async def test_two_builds_awaited_together_do_not_share_their_health(sdir):
+    both = asyncio.Event()
+    started = []
+
+    def build(failing):
+        async def run():
+            started.append(failing)
+            if len(started) == 2:
+                both.set()
+            await both.wait()  # both builds are inside cached_view at once
+            if failing:
+                await asyncio.to_thread(mf._mark, None, mf.FACTS_READ_FAILED)
+            return {"failing": failing}
+
+        return run
+
+    with capture_logs() as logs:
+        await asyncio.gather(
+            vc.cached_view(sdir, "binder", "a", "h", build(True)),
+            vc.cached_view(sdir, "binder", "b", "h", build(False)),
+        )
+    assert sorted(outcomes(logs)) == ["miss", "transient"]
+    assert vc._read(str(sdir), "binder", "a", "h") is None
+    assert vc._read(str(sdir), "binder", "b", "h") == {"failing": False}
+
+
+@pytest.mark.asyncio
+async def test_the_build_health_is_unset_after_a_build_that_raised(sdir):
+    async def build():
+        assert mf._BUILD.get() is not None
+        mf._mark(None, mf.FACTS_READ_FAILED)
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        await vc.cached_view(sdir, "binder", "k", "h", build)
+    assert mf._BUILD.get() is None
+    good, _ = builder({"n": 1})
+    with capture_logs() as logs:
+        await vc.cached_view(sdir, "binder", "k", "h", good)
+    assert outcomes(logs) == ["miss"]
+
+
+@pytest.mark.asyncio
+async def test_the_build_health_is_unset_after_a_cancelled_build(sdir):
+    entered = asyncio.Event()
+    seen = []
+
+    async def build():
+        entered.set()
+        await asyncio.sleep(3600)
+        return {"n": 1}
+
+    async def call():
+        try:
+            await vc.cached_view(sdir, "binder", "k", "h", build)
+        finally:
+            seen.append(mf._BUILD.get())
+
+    task = asyncio.create_task(call())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert seen == [None] and mf._BUILD.get() is None

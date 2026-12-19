@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
+import sqlite3
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 import time_machine
@@ -14,6 +17,7 @@ from structlog.testing import capture_logs
 
 from backend.services.memories import binder, memoir
 from backend.services.memories import cards as c
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.tests.memories_archive import msg, write_room, write_side_inputs
@@ -380,3 +384,78 @@ async def test_header_chips_are_cached_and_aggregated_off_the_loop(svc, monkeypa
     assert later["chips"]["subscription_days"] == 11
     assert _view_outcomes(logs, "memoir_header") == ["miss", "hit", "miss"]
     assert len(threads) == 2 and loop_thread not in threads
+
+
+# --- a view built from a failed read is never stored ------------------------------
+
+
+def _views(logs):
+    return [
+        (e["view"], e["outcome"], e.get("reason"))
+        for e in logs
+        if e["event"] == "memories_view_cache"
+    ]
+
+
+def _fail_room(monkeypatch, room_name):
+    real = mf.facts_in_range
+
+    def query(sdir, mdir, *a, **k):
+        if Path(mdir).name == room_name:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(sdir, mdir, *a, **k)
+
+    monkeypatch.setattr(mf, "facts_in_range", query)
+
+
+@pytest.mark.asyncio
+async def test_a_member_list_over_a_failed_binder_is_never_stored(svc, monkeypatch):
+    whole = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    vc_rows = _cache_rows()
+    _clear_cache()
+    with monkeypatch.context() as mp:
+        _fail_room(mp, "58 空野 ひかり")
+        with capture_logs() as logs:
+            bad = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    assert bad["members"][0]["progress"] != whole["members"][0]["progress"]
+    got = _views(logs)
+    assert ("memoir_members", "transient", "facts_read_failed") in got
+    assert ("binder", "transient", "facts_read_failed") in got
+    assert ("binder", "miss", None) in got  # her healthy neighbour is stored
+    assert {v for v, o, _ in got if o == "miss"} == {"binder"}
+    with capture_logs() as logs:
+        good = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+        await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    assert good == whole and _cache_rows() == vc_rows
+    assert _views(logs)[-1] == ("memoir_members", "hit", None)
+
+
+@pytest.mark.asyncio
+async def test_a_header_built_from_a_failed_fact_read_is_never_stored(svc, monkeypatch):
+    s = await person(svc, "空野ひかり")
+    with monkeypatch.context() as mp:
+        _fail_room(mp, "58 空野 ひかり")
+        with capture_logs() as logs:
+            bad = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert bad["chips"]["nickname_count"] is None
+    assert _views(logs) == [("memoir_header", "transient", "facts_read_failed")]
+    with capture_logs() as logs:
+        good = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+        await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert good["chips"]["nickname_count"] == 2
+    assert _views(logs) == [
+        ("memoir_header", "miss", None),
+        ("memoir_header", "hit", None),
+    ]
+
+
+def _cache_rows():
+    with contextlib.closing(mi._connect()) as conn:
+        return sorted(
+            conn.execute("SELECT view, key, data_hash FROM memories_view_cache")
+        )
+
+
+def _clear_cache():
+    with contextlib.closing(mi._connect()) as conn, conn:
+        conn.execute("DELETE FROM memories_view_cache")

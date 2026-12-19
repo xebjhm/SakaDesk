@@ -130,7 +130,10 @@ store nothing when any of their room reads was not whole
 their callers). Each such build logs ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
 ``quiet_days_incomplete``) with
-the number of rooms and its ``member_id`` and ``year``, or its ``scan``.
+the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
+``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
+in that build's, so a cached view that used such an answer is not stored
+either.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
