@@ -50,6 +50,7 @@ from backend.services.memories.album import warm_album
 from backend.services.memories.index import sync_writing as memory_index_sync_writing
 from backend.services.memories.member_profiles import refresh_member_profiles
 from backend.services.memories.notify_scheduler import request_card_check
+from backend.services.memories import subscription_state
 from backend.services.memories.subscriptions import archive_subscription_starts
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
@@ -1437,7 +1438,10 @@ class SyncService:
                 # for Memories. Never fails the sync; auth and rate-limit
                 # errors are logged inside and surface elsewhere.
                 await self._archive_subscription_starts(
-                    client, session, sorted({int(g) for g in tasks_by_group})
+                    client,
+                    session,
+                    sorted({int(g) for g in tasks_by_group}),
+                    subscription_state.active_states(metadata.get("server_groups")),
                 )
 
                 logger.info(
@@ -1543,15 +1547,25 @@ class SyncService:
                 self._task = None
 
     async def _archive_subscription_starts(
-        self, client: Any, session: Any, group_ids: list[int]
+        self,
+        client: Any,
+        session: Any,
+        group_ids: list[int],
+        active: dict[str, bool],
     ) -> None:
-        """Run the Memories subscription archive; never raises."""
+        """Run the Memories subscription archive; never raises.
+
+        ``active`` is the server's stated subscription state per group, from
+        the ``server_groups`` this sync has just saved: only a group stated
+        active records a streak sighting.
+        """
         try:
             await archive_subscription_starts(
                 client,
                 session,
                 group_ids,
                 self.service_data_dir,
+                active=active,
                 today=datetime.now(ZoneInfo("Asia/Tokyo")).date(),
             )
         except Exception as e:

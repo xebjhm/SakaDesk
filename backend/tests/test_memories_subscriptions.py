@@ -16,6 +16,9 @@ from backend.services.memories.subscriptions import (
 )
 from backend.tests.memories_archive import write_side_inputs
 
+# The server reports every group these tests use as subscribed now.
+ACTIVE = {str(g): True for g in (1, 2, 3, 5, 7, 34)}
+
 
 @pytest.mark.asyncio
 async def test_keeps_earliest_and_checks_once_a_day(tmp_path):
@@ -24,7 +27,7 @@ async def test_keeps_earliest_and_checks_once_a_day(tmp_path):
         return_value={"current_start_at_date": "2025-03-01"}
     )
     n = await archive_subscription_starts(
-        client, None, [34], tmp_path, today=date(2026, 11, 10)
+        client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     assert n == 1 and load_subscription_starts(tmp_path) == {"34": "2025-03-01"}
     # A later streak (after a lapse) does not move the start forward.
@@ -33,7 +36,7 @@ async def test_keeps_earliest_and_checks_once_a_day(tmp_path):
     )
     assert (
         await archive_subscription_starts(
-            client, None, [34], tmp_path, today=date(2026, 11, 11)
+            client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 11)
         )
         == 1
     )
@@ -42,7 +45,7 @@ async def test_keeps_earliest_and_checks_once_a_day(tmp_path):
     client.get_subscription_streak.reset_mock()
     assert (
         await archive_subscription_starts(
-            client, None, [34], tmp_path, today=date(2026, 11, 11)
+            client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 11)
         )
         == 0
     )
@@ -56,13 +59,13 @@ async def test_earlier_start_replaces_later(tmp_path):
         return_value={"current_start_at_date": "2026-01-05"}
     )
     await archive_subscription_starts(
-        client, None, [7], tmp_path, today=date(2026, 11, 10)
+        client, None, [7], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     client.get_subscription_streak = AsyncMock(
         return_value={"current_start_at_date": "2024-01-05"}
     )
     await archive_subscription_starts(
-        client, None, [7], tmp_path, today=date(2026, 11, 11)
+        client, None, [7], tmp_path, active=ACTIVE, today=date(2026, 11, 11)
     )
     assert load_subscription_starts(tmp_path) == {"7": "2024-01-05"}
 
@@ -75,14 +78,18 @@ async def test_failure_continues_and_counts_as_todays_attempt(tmp_path):
     )
     today = date(2026, 11, 10)
     assert (
-        await archive_subscription_starts(client, None, [1, 2], tmp_path, today=today)
+        await archive_subscription_starts(
+            client, None, [1, 2], tmp_path, active=ACTIVE, today=today
+        )
         == 2
     )
     assert load_subscription_starts(tmp_path) == {"2": "2024-02-02"}
     # The failed group is not retried the same day (one attempt per day).
     client.get_subscription_streak = AsyncMock(return_value=None)
     assert (
-        await archive_subscription_starts(client, None, [1, 2], tmp_path, today=today)
+        await archive_subscription_starts(
+            client, None, [1, 2], tmp_path, active=ACTIVE, today=today
+        )
         == 0
     )
     client.get_subscription_streak.assert_not_called()
@@ -95,11 +102,11 @@ async def test_failure_keeps_previous_earliest(tmp_path):
         return_value={"current_start_at_date": "2024-02-02"}
     )
     await archive_subscription_starts(
-        client, None, [1], tmp_path, today=date(2026, 11, 10)
+        client, None, [1], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     client.get_subscription_streak = AsyncMock(side_effect=RuntimeError("x"))
     await archive_subscription_starts(
-        client, None, [1], tmp_path, today=date(2026, 11, 11)
+        client, None, [1], tmp_path, active=ACTIVE, today=date(2026, 11, 11)
     )
     data = json.loads(
         (tmp_path / "memories" / "subscriptions.json").read_text(encoding="utf-8")
@@ -123,7 +130,7 @@ async def test_auth_error_is_logged_and_stops(tmp_path):
     client.get_subscription_streak = AsyncMock(side_effect=SessionExpiredError("x"))
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            client, None, [1, 2], tmp_path, today=date(2026, 11, 10)
+            client, None, [1, 2], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
         )
     assert n == 0 and client.get_subscription_streak.await_count == 1
     (ev,) = [e for e in logs if e["event"] == "subscription_start_stopped"]
@@ -144,7 +151,7 @@ async def test_rate_limit_stops_the_loop(tmp_path):
     )
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            client, None, [1, 2, 3], tmp_path, today=date(2026, 11, 10)
+            client, None, [1, 2, 3], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
         )
     assert n == 1 and client.get_subscription_streak.await_count == 2
     assert load_subscription_starts(tmp_path) == {"1": "2024-02-02"}
@@ -159,7 +166,7 @@ async def test_missing_field_is_ignored_but_marked_checked(tmp_path):
     client = AsyncMock()
     client.get_subscription_streak = AsyncMock(return_value=None)
     await archive_subscription_starts(
-        client, None, [5], tmp_path, today=date(2026, 11, 10)
+        client, None, [5], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     assert load_subscription_starts(tmp_path) == {}
     data = json.loads(
@@ -178,7 +185,7 @@ async def test_corrupt_file_is_rebuilt(tmp_path):
         return_value={"current_start_at_date": "2025-03-01"}
     )
     await archive_subscription_starts(
-        client, None, [3], tmp_path, today=date(2026, 11, 10)
+        client, None, [3], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     data = json.loads(
         (tmp_path / "memories" / "subscriptions.json").read_text(encoding="utf-8")
@@ -193,13 +200,17 @@ async def test_file_not_rewritten_when_nothing_checked(tmp_path):
         return_value={"current_start_at_date": "2025-03-01"}
     )
     today = date(2026, 11, 10)
-    await archive_subscription_starts(client, None, [34], tmp_path, today=today)
+    await archive_subscription_starts(
+        client, None, [34], tmp_path, active=ACTIVE, today=today
+    )
     path = tmp_path / "memories" / "subscriptions.json"
     before = path.stat().st_mtime_ns
     path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
     marker = path.read_text(encoding="utf-8")
     assert (
-        await archive_subscription_starts(client, None, [34], tmp_path, today=today)
+        await archive_subscription_starts(
+            client, None, [34], tmp_path, active=ACTIVE, today=today
+        )
         == 0
     )
     assert path.read_text(encoding="utf-8") == marker  # untouched
@@ -228,7 +239,12 @@ def _streak(start, seen_from, seen_to):
 async def test_first_sighting_creates_one_streak(tmp_path):
     with capture_logs() as logs:
         await archive_subscription_starts(
-            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [34],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     assert load_streaks(tmp_path) == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
@@ -241,11 +257,11 @@ async def test_first_sighting_creates_one_streak(tmp_path):
 async def test_same_start_on_a_later_day_extends_seen_to_only(tmp_path):
     client = _client("2025-03-01", "2025-03-01")
     await archive_subscription_starts(
-        client, None, [34], tmp_path, today=date(2026, 11, 10)
+        client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     with capture_logs() as logs:
         await archive_subscription_starts(
-            client, None, [34], tmp_path, today=date(2026, 11, 12)
+            client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 12)
         )
     assert load_streaks(tmp_path) == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-12")]
@@ -258,10 +274,10 @@ async def test_same_start_on_a_later_day_extends_seen_to_only(tmp_path):
 async def test_new_start_appends_and_earliest_stays_the_minimum(tmp_path):
     client = _client("2025-03-01", "2026-09-01")
     await archive_subscription_starts(
-        client, None, [34], tmp_path, today=date(2026, 8, 1)
+        client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 8, 1)
     )
     await archive_subscription_starts(
-        client, None, [34], tmp_path, today=date(2026, 11, 10)
+        client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
     assert load_streaks(tmp_path) == {
         "34": [
@@ -275,15 +291,25 @@ async def test_new_start_appends_and_earliest_stays_the_minimum(tmp_path):
 @pytest.mark.asyncio
 async def test_failure_and_missing_answer_keep_the_streaks(tmp_path):
     await archive_subscription_starts(
-        _client("2025-03-01"), None, [1], tmp_path, today=date(2026, 11, 10)
+        _client("2025-03-01"),
+        None,
+        [1],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 10),
     )
     await archive_subscription_starts(
-        _client(RuntimeError("x")), None, [1], tmp_path, today=date(2026, 11, 11)
+        _client(RuntimeError("x")),
+        None,
+        [1],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 11),
     )
     expected = {"1": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]}
     assert load_streaks(tmp_path) == expected
     await archive_subscription_starts(
-        _client(None), None, [1], tmp_path, today=date(2026, 11, 12)
+        _client(None), None, [1], tmp_path, active=ACTIVE, today=date(2026, 11, 12)
     )
     assert load_streaks(tmp_path) == expected
     assert load_subscription_starts(tmp_path) == {"1": "2025-03-01"}
@@ -305,7 +331,12 @@ async def test_file_from_0_4_x_reads_empty_and_upgrades_on_next_sighting(tmp_pat
     )
     assert load_streaks(tmp_path) == {}
     await archive_subscription_starts(
-        _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+        _client("2025-03-01"),
+        None,
+        [34],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 10),
     )
     assert load_streaks(tmp_path) == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
@@ -324,7 +355,12 @@ async def test_malformed_stored_streaks_are_replaced_not_crashed_on(tmp_path):
         encoding="utf-8",
     )
     await archive_subscription_starts(
-        _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+        _client("2025-03-01"),
+        None,
+        [34],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 10),
     )
     assert load_streaks(tmp_path) == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
@@ -409,7 +445,12 @@ async def test_archive_logs_when_stored_streaks_are_not_a_list(tmp_path):
     )
     with capture_logs() as logs:
         await archive_subscription_starts(
-            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [34],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     (ev,) = _events(logs, "subscription_streaks_dropped")
     assert ev["group_id"] == "34" and ev["reason"] == "not_a_list"
@@ -445,7 +486,12 @@ async def test_matching_streak_without_valid_seen_from_is_repaired(tmp_path, see
     )
     with capture_logs() as logs:
         await archive_subscription_starts(
-            _client("2025-03-01"), None, [34], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [34],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     assert load_streaks(tmp_path) == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
@@ -484,7 +530,7 @@ async def test_os_error_on_read_writes_nothing(tmp_path, monkeypatch):
     client = _client("2026-11-10")
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            client, None, [34], tmp_path, today=date(2026, 11, 10)
+            client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
         )
     monkeypatch.setattr(Path, "read_text", real)
     assert n == 0
@@ -505,7 +551,12 @@ async def test_corrupt_file_is_moved_aside_then_rebuilt(tmp_path, raw, fresh_gua
     path.write_text(raw, encoding="utf-8")
     with capture_logs() as logs:
         await archive_subscription_starts(
-            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [3],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     assert aside.read_text(encoding="utf-8") == raw
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -529,7 +580,7 @@ async def test_corrupt_file_that_cannot_be_moved_is_left_alone(
     client = _client("2025-03-01")
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            client, None, [3], tmp_path, today=date(2026, 11, 10)
+            client, None, [3], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
         )
     assert n == 0 and path.read_text(encoding="utf-8") == "{bad"
     client.get_subscription_streak.assert_not_called()
@@ -553,7 +604,12 @@ async def test_write_flushes_and_fsyncs_before_replace(tmp_path, monkeypatch):
     monkeypatch.setattr(subs_mod.os, "fsync", fsync)
     monkeypatch.setattr(subs_mod.os, "replace", replace)
     await archive_subscription_starts(
-        _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+        _client("2025-03-01"),
+        None,
+        [3],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 10),
     )
     assert calls == ["fsync", "replace"]
     assert load_subscription_starts(tmp_path) == {"3": "2025-03-01"}
@@ -598,7 +654,12 @@ async def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     monkeypatch.setattr(subs_mod.os, "replace", no_replace)
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [3],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     assert n == 1
     assert list((tmp_path / "memories").iterdir()) == []
@@ -631,7 +692,12 @@ async def test_writer_moves_an_undecodable_file_aside(tmp_path, fresh_guard):
     path.write_bytes(UNDECODABLE)
     with capture_logs() as logs:
         n = await archive_subscription_starts(
-            _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+            _client("2025-03-01"),
+            None,
+            [3],
+            tmp_path,
+            active=ACTIVE,
+            today=date(2026, 11, 10),
         )
     assert n == 1
     assert path.with_name("subscriptions.corrupt.json").read_bytes() == UNDECODABLE
@@ -655,7 +721,12 @@ async def test_file_io_runs_off_the_event_loop_and_writes_the_same(
 
     monkeypatch.setattr(subs_mod.asyncio, "to_thread", to_thread)
     n = await archive_subscription_starts(
-        _client("2025-03-01"), None, [3], tmp_path, today=date(2026, 11, 10)
+        _client("2025-03-01"),
+        None,
+        [3],
+        tmp_path,
+        active=ACTIVE,
+        today=date(2026, 11, 10),
     )
     assert n == 1
     assert ran == ["_groups_for_update", "_write_atomic"]
@@ -675,3 +746,113 @@ async def test_file_io_runs_off_the_event_loop_and_writes_the_same(
             },
         }
     }
+
+
+# --- a sighting proves "subscribed": only while the server reports it active ---------
+
+
+def _streak_client(start: str) -> AsyncMock:
+    client = AsyncMock()
+    client.get_subscription_streak = AsyncMock(
+        return_value={"current_start_at_date": start}
+    )
+    return client
+
+
+@pytest.mark.asyncio
+async def test_an_active_groups_sighting_moves(tmp_path):
+    client = _streak_client("2026-03-01")
+    for day in (10, 11):
+        await archive_subscription_starts(
+            client, None, [34], tmp_path, active={"34": True}, today=date(2026, 11, day)
+        )
+    assert load_streaks(tmp_path) == {
+        "34": [
+            {"start": "2026-03-01", "seen_from": "2026-11-10", "seen_to": "2026-11-11"}
+        ]
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "active, reason",
+    [({"34": False}, "not_active"), ({}, "unknown")],
+    ids=["lapsed", "unknown"],
+)
+async def test_a_group_not_reported_active_records_no_sighting(
+    tmp_path, active, reason
+):
+    client = _streak_client("2026-03-01")
+    await archive_subscription_starts(
+        client, None, [34], tmp_path, active={"34": True}, today=date(2026, 11, 10)
+    )
+    client.get_subscription_streak.return_value = {
+        "current_start_at_date": "2025-01-01"
+    }
+    with capture_logs() as logs:
+        await archive_subscription_starts(
+            client, None, [34], tmp_path, active=active, today=date(2026, 11, 12)
+        )
+    # the earliest start and the day of the check are still facts
+    assert load_subscription_starts(tmp_path) == {"34": "2025-01-01"}
+    stored = json.loads(
+        (tmp_path / "memories" / "subscriptions.json").read_text(encoding="utf-8")
+    )
+    assert stored["groups"]["34"]["last_checked"] == "2026-11-12"
+    # the stored streaks are carried over unchanged
+    assert load_streaks(tmp_path) == {
+        "34": [
+            {"start": "2026-03-01", "seen_from": "2026-11-10", "seen_to": "2026-11-10"}
+        ]
+    }
+    skipped = [e for e in logs if e["event"] == "subscription_sighting_skipped"]
+    assert [(e["group_id"], e["reason"]) for e in skipped] == [(34, reason)]
+
+
+@pytest.mark.asyncio
+async def test_a_lapse_then_a_new_streak_gives_recorded_off_days(tmp_path):
+    """End to end: daily checks while the state changes, then the period."""
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories import index as mi
+    from backend.services.memories.recap_period import build_period, missing_days
+
+    client = _streak_client("2026-01-01")
+    states = {}
+    for d in range(1, 21):  # subscribed Jan 1-20
+        states[date(2026, 1, d)] = True
+    for d in range(21, 32):  # lapsed Jan 21-31: the API still answers the old start
+        states[date(2026, 1, d)] = False
+    for d in range(1, 11):  # a new streak from Feb 1
+        states[date(2026, 2, d)] = True
+    for day, on in states.items():
+        if day.month == 2:
+            client.get_subscription_streak.return_value = {
+                "current_start_at_date": "2026-02-01"
+            }
+        await archive_subscription_starts(
+            client, None, [34], tmp_path, active={"34": on}, today=day
+        )
+    summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
+    assert [(s.start, s.seen_to) for s in si.streaks] == [
+        (date(2026, 1, 1), date(2026, 1, 20)),
+        (date(2026, 2, 1), date(2026, 2, 10)),
+    ]
+    # she wrote Jan 1-14 and from Feb 1; the fan saw nothing Jan 15-31
+    days = {date(2026, 1, d): 1 for d in range(1, 15)}
+    days.update({date(2026, 2, d): 1 for d in range(1, 11)})
+    period = build_period(
+        2026,
+        date(2026, 2, 10),
+        days,
+        subscription_start=None,
+        streaks=si.streaks,
+        known_starts=si.known_starts,
+    )
+    assert period is not None
+    lapse = {date(2026, 1, d) for d in range(21, 32)}
+    assert lapse <= period.off
+    assert period.off_by_rule.get("recorded", 0) >= len(lapse)
+    span = (period.end - period.start).days + 1
+    assert period.days_subscribed == span - len(period.off)
+    assert not lapse & set(missing_days(period, days))

@@ -6,6 +6,12 @@ readable); the chat uses the same flag to mark rooms the fan can no longer
 read. The hub countdown, the anniversary notifications, the binder's
 anniversary cards, the memoir header and the personal poster all decide "has
 her subscription ended" here, never from a silence.
+
+:func:`active_states` is the one per-group reading of that flag: ``True`` /
+``False`` when the server stated it, no entry otherwise. :func:`lapsed_groups`
+(soft: unknown counts as subscribed) and the subscription archive's sightings
+(strict: only ``True`` proves, ``subscriptions.archive_subscription_starts``)
+both read it.
 """
 
 from __future__ import annotations
@@ -22,6 +28,22 @@ logger = structlog.get_logger(__name__)
 SYNC_METADATA = "sync_metadata.json"
 
 
+def active_states(server_groups: object) -> dict[str, bool]:
+    """``{group_id: is_active}`` for every ``server_groups`` entry with a boolean flag.
+
+    ``server_groups`` is ``sync_metadata.json``'s mapping (or the sync's copy
+    in memory). An entry that is not a mapping, or whose ``is_active`` is not
+    a boolean, is left out: its state is unknown.
+    """
+    if not isinstance(server_groups, dict):
+        return {}
+    return {
+        str(gid): entry["is_active"]
+        for gid, entry in server_groups.items()
+        if isinstance(entry, dict) and isinstance(entry.get("is_active"), bool)
+    }
+
+
 def lapsed_groups(sdir: Path, *, view: str) -> frozenset[str]:
     """Open groups whose subscription the server reports as no longer active. Blocking.
 
@@ -33,11 +55,9 @@ def lapsed_groups(sdir: Path, *, view: str) -> frozenset[str]:
         meta = json.loads((sdir / SYNC_METADATA).read_text(encoding="utf-8"))
         groups = meta.get("server_groups") or {}
         return frozenset(
-            str(gid)
-            for gid, entry in groups.items()
-            if isinstance(entry, dict)
-            and entry.get("state") != "closed"
-            and entry.get("is_active") is False
+            gid
+            for gid, active in active_states(groups).items()
+            if active is False and groups[gid].get("state") != "closed"
         )
     except FileNotFoundError:
         return frozenset()
@@ -56,4 +76,4 @@ def still_subscribed(summary: mi.MemberSummary, lapsed: frozenset[str]) -> bool:
     return not summary.group_ids or any(g not in lapsed for g in summary.group_ids)
 
 
-__all__ = ["SYNC_METADATA", "lapsed_groups", "still_subscribed"]
+__all__ = ["SYNC_METADATA", "active_states", "lapsed_groups", "still_subscribed"]
