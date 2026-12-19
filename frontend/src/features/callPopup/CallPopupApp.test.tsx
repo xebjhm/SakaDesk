@@ -13,16 +13,16 @@ import { resetCallPopupBridge } from './callPopupBridge';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 const log = vi.mocked(clientLog);
 
-const PATH = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const INFO = {
     call_id: 1, service: 'hinatazaka46', path: PATH, is_group_chat: false,
     group_id: '34', member_id: '58', message_id: 10,
 };
 const voice = (id: number, timestamp = '2026-11-01T10:00:00Z') => ({
     id, timestamp, type: 'voice', is_favorite: false, content: null,
-    media_file: `messages/34 金村 美玖/58 金村 美玖/voice/${id}.m4a`,
+    media_file: `messages/34 空野 ひかり/58 空野 ひかり/voice/${id}.m4a`,
 });
-const MEMBER = { id: 58, name: '金村 美玖', phone_image_local: '/img/p.jpg' };
+const MEMBER = { id: 58, name: '空野 ひかり', phone_image_local: '/img/p.jpg' };
 
 interface Opts {
     info?: unknown | 'notfound' | 'error';
@@ -101,7 +101,7 @@ describe('CallPopupApp', () => {
         await ringing();
         expect(events()).toEqual(['ringing']);
         expect(posts[0].callId).toBe('1');
-        expect(screen.getAllByText('金村 美玖').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('空野 ひかり').length).toBeGreaterThan(0);
         expect(document.documentElement.classList.contains('sd-call-popup-doc')).toBe(true);
         expect(log).toHaveBeenCalledWith('call_popup_start', { call_id: 1 });
     });
@@ -130,7 +130,7 @@ describe('CallPopupApp', () => {
     });
 
     it('skips with no_photo when the member has no images and renders nothing', async () => {
-        mockBackend({ messages: { messages: [voice(10)], member: { id: 58, name: '金村 美玖' } } });
+        mockBackend({ messages: { messages: [voice(10)], member: { id: 58, name: '空野 ひかり' } } });
         render_();
         await start();
         await waitFor(() => expect(events()).toEqual(['skipped']));

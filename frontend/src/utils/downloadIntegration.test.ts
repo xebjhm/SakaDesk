@@ -24,7 +24,7 @@ describe('download + filename integration', () => {
     });
 
     it('message photo: correct download URL with timestamp filename', () => {
-        const mediaUrl = '/api/content/media/hinatazaka46/messages%5C90%20%E9%AB%98%E4%BA%95%5Cpicture%5C444767.jpg';
+        const mediaUrl = '/api/content/media/hinatazaka46/messages%5C90%20%E9%A2%A8%E9%96%93%5Cpicture%5C444767.jpg';
         const timestamp = '2026-03-18T12:21:00Z';
         const filename = formatDownloadFilename(mediaUrl, timestamp);
 

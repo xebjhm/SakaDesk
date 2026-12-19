@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, delay } from 'msw'
 import { server } from '../../__tests__/mocks/server'
 import { CalendarModal } from './CalendarModal'
+import { motion } from '../../design/tokens'
 import type { Message } from '../../types'
 
 // Frozen clock: the calendar opens on June 2026 in every test, so the visible month and the
 // snapshots do not depend on the day the suite runs. Only Date is faked (msw and userEvent
-// keep real timers).
+// keep real timers); one loading test also fakes the reveal timer and its clock.
 const YEAR = 2026
 const MONTH = '06'
 const DAY_15 = `${YEAR}-${MONTH}-15`
@@ -185,6 +186,11 @@ describe('CalendarModal component', () => {
         })
       )
 
+      // The indicator is delayed by the reveal (no flash on fast loads). The reveal's timer and its
+      // clock are faked here and advanced explicitly, so a loaded worker cannot make it late.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
+      vi.setSystemTime(new Date(YEAR, 5, 10, 12, 0, 0))
+
       render(
         <CalendarModal
           isOpen={true}
@@ -194,9 +200,11 @@ describe('CalendarModal component', () => {
         />
       )
 
-      // Loading indicator should be visible
-      const loadingElement = document.querySelector('.animate-spin')
-      expect(loadingElement).toBeInTheDocument()
+      expect(document.querySelector('.animate-spin')).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(motion.loading.reveal)
+      })
+      expect(document.querySelector('.animate-spin')).toBeInTheDocument()
     })
 
     it('should show error state on API failure', async () => {
@@ -498,6 +506,44 @@ describe('CalendarModal component', () => {
 
       expect(screen.getByRole('dialog', { name: 'Jump to Date' })).toBeInTheDocument()
       expect(dayButtons().filter(b => !(b as HTMLButtonElement).disabled).map(b => b.getAttribute('data-day'))).toEqual(['15', '20'])
+    })
+  })
+
+  describe('Any-day dates mode', () => {
+    it('lets every day be picked without showing a count', async () => {
+      const onSelectDate = vi.fn()
+      render(<CalendarModal isOpen onClose={vi.fn()} dates={[]} selectAnyDay onSelectDate={onSelectDate} />)
+      const day = document.querySelector<HTMLButtonElement>('button[data-day="3"]:not([data-outside])')!
+      expect(day).not.toBeDisabled()
+      expect(day).not.toHaveAttribute('aria-describedby')
+      await userEvent.click(day)
+      const picked = onSelectDate.mock.calls[0][0] as Date
+      expect([picked.getFullYear(), picked.getMonth(), picked.getDate()]).toEqual([YEAR, 5, 3])
+    })
+
+    it('opens on the initial month each time', async () => {
+      const { rerender } = render(<CalendarModal isOpen onClose={vi.fn()} dates={[]} selectAnyDay initialMonth={new Date(YEAR, 8, 14)} onSelectDate={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /September 2026/ })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /next month/i }))
+      rerender(<CalendarModal isOpen={false} onClose={vi.fn()} dates={[]} selectAnyDay initialMonth={new Date(YEAR, 8, 14)} onSelectDate={vi.fn()} />)
+      rerender(<CalendarModal isOpen onClose={vi.fn()} dates={[]} selectAnyDay initialMonth={new Date(YEAR, 8, 14)} onSelectDate={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /September 2026/ })).toBeInTheDocument()
+    })
+
+    it('shows every picker month as available, without the no-messages hint', async () => {
+      render(<CalendarModal isOpen onClose={vi.fn()} dates={[]} selectAnyDay onSelectDate={vi.fn()} />)
+      await userEvent.click(screen.getByRole('button', { name: /June 2026/ }))
+      const grid = screen.getByRole('group', { name: /month/i })
+      for (const btn of within(grid).getAllByRole('button')) {
+        if (btn.getAttribute('aria-pressed') === 'true') continue
+        expect(btn.className).toContain('text-primary')
+        expect(btn.textContent).not.toMatch(/no messages/i)
+      }
+    })
+
+    it('keeps days without dates disabled by default', () => {
+      render(<CalendarModal isOpen onClose={vi.fn()} dates={[]} onSelectDate={vi.fn()} />)
+      expect(document.querySelector('button[data-day="3"]:not([data-outside])')).toBeDisabled()
     })
   })
 })

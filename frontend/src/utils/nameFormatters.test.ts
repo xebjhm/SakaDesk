@@ -29,7 +29,7 @@ describe('nameFormatters', () => {
         })
 
         it('should handle Japanese names with underscores', () => {
-            expect(formatName('齊藤_京子')).toBe('齊藤 京子')
+            expect(formatName('霧島_涼子')).toBe('霧島 涼子')
         })
 
         it('should handle leading and trailing underscores', () => {
@@ -40,7 +40,7 @@ describe('nameFormatters', () => {
     describe('getShortName', () => {
         it('should return first 2 characters of first word', () => {
             expect(getShortName('John_Doe')).toBe('Jo')
-            expect(getShortName('Kyoko')).toBe('Ky')
+            expect(getShortName('Ryoko')).toBe('Ry')
         })
 
         it('should handle single character names', () => {
@@ -48,7 +48,7 @@ describe('nameFormatters', () => {
         })
 
         it('should format name before getting short name', () => {
-            expect(getShortName('Saito_Kyoko')).toBe('Sa')
+            expect(getShortName('Kirishima_Ryoko')).toBe('Ki')
         })
 
         it('should handle names with spaces', () => {
@@ -56,7 +56,7 @@ describe('nameFormatters', () => {
         })
 
         it('should handle Japanese characters', () => {
-            expect(getShortName('齊藤_京子')).toBe('齊藤')
+            expect(getShortName('霧島_涼子')).toBe('霧島')
         })
 
         // SD-FE-GAP-A-04: getShortName must not return a blank avatar for
@@ -87,7 +87,7 @@ describe('nameFormatters', () => {
         })
 
         it('should handle single word names', () => {
-            expect(getInitials('Kyoko')).toBe('K')
+            expect(getInitials('Ryoko')).toBe('R')
         })
 
         it('should limit to 2 characters', () => {
@@ -104,7 +104,7 @@ describe('nameFormatters', () => {
 
         it('should handle Japanese characters', () => {
             // Japanese characters get uppercased (no-op) and truncated
-            expect(getInitials('齊藤_京子')).toBe('齊京')
+            expect(getInitials('霧島_涼子')).toBe('霧涼')
         })
 
         it('should filter out empty parts', () => {

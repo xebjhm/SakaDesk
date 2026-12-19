@@ -9,6 +9,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from structlog.testing import capture_logs
 
 from backend.services.blog_service import (
     BLOG_SUPPORTED_GROUPS,
@@ -101,14 +102,14 @@ class TestBuildBlogContent:
     def test_cjk_content(self):
         result = _build_blog_content(
             blog_id="c1",
-            member_name="金村 美玖",
+            member_name="空野 ひかり",
             title="今日のブログ",
             published_at="2025-03-20T09:00:00+09:00",
             url="https://example.com/c1",
             html="<p>こんにちは</p>",
             images=[],
         )
-        assert result["meta"]["member_name"] == "金村 美玖"
+        assert result["meta"]["member_name"] == "空野 ひかり"
         assert result["meta"]["title"] == "今日のブログ"
         assert result["content"]["html"] == "<p>こんにちは</p>"
 
@@ -122,9 +123,11 @@ class TestPathHelpers:
     """Cache and index path construction with edge-case inputs."""
 
     def test_cache_path_basic(self, svc):
-        path = svc.get_blog_cache_path("hinatazaka46", "金村 美玖", "12345", "20240101")
+        path = svc.get_blog_cache_path(
+            "hinatazaka46", "空野 ひかり", "12345", "20240101"
+        )
         assert path.name == "20240101_12345"
-        assert "金村 美玖" in str(path)
+        assert "空野 ひかり" in str(path)
         assert "blogs" in str(path)
 
     def test_cache_path_strips_trailing_whitespace(self, svc):
@@ -143,8 +146,8 @@ class TestPathHelpers:
 
     def test_cache_path_cjk_characters(self, svc):
         """CJK names must survive path construction."""
-        path = svc.get_blog_cache_path("sakurazaka46", "田村 保乃", "999", "20250320")
-        assert "田村 保乃" in str(path)
+        path = svc.get_blog_cache_path("sakurazaka46", "水野 和花", "999", "20250320")
+        assert "水野 和花" in str(path)
         assert path.name == "20250320_999"
 
     def test_cache_path_windows_unsafe_chars(self, svc):
@@ -251,7 +254,7 @@ class TestBlogIndexOperations:
         data = {
             "members": {
                 "m1": {
-                    "name": "齊藤 京子",
+                    "name": "霧島 涼子",
                     "blogs": [
                         {
                             "id": "b1",
@@ -269,19 +272,19 @@ class TestBlogIndexOperations:
         with patch.object(svc, "get_blog_index_path", return_value=index_path):
             await svc.save_blog_index("hinatazaka46", data)
             loaded = await svc.load_blog_index("hinatazaka46")
-        assert loaded["members"]["m1"]["name"] == "齊藤 京子"
+        assert loaded["members"]["m1"]["name"] == "霧島 涼子"
         assert loaded["members"]["m1"]["blogs"][0]["title"] == "今日は楽しかった"
 
     @pytest.mark.asyncio
     async def test_save_uses_utf8_encoding(self, svc, tmp_path):
         """Verify ensure_ascii=False so CJK is stored literally (not escaped)."""
         index_path = tmp_path / "index.json"
-        data = {"members": {"m1": {"name": "上村 ひなの"}}}
+        data = {"members": {"m1": {"name": "春野 こころ"}}}
         with patch.object(svc, "get_blog_index_path", return_value=index_path):
             await svc.save_blog_index("hinatazaka46", data)
         raw = index_path.read_bytes().decode("utf-8")
         # Must contain the actual CJK characters, not \u escapes
-        assert "上村 ひなの" in raw
+        assert "春野 こころ" in raw
 
 
 class TestBlogIndexMerge:
@@ -632,6 +635,7 @@ class TestBuildDownloadQueue:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("session_image_fetch")
 class TestDownloadImages:
     """Mock HTTP to test image download success, failure, non-200, semaphore."""
 
@@ -819,6 +823,51 @@ class TestDownloadImages:
         }
         rewritten = svc._rewrite_local_images(content, tmp_path, "hinatazaka46", "b1")
         assert rewritten["images"][0]["local_path"] is None
+
+    @staticmethod
+    def _ok_session():
+        mock_resp = AsyncMock()
+        mock_resp.status = 200
+        mock_resp.read = AsyncMock(return_value=b"bytes")
+        mock_resp.__aenter__ = AsyncMock(return_value=mock_resp)
+        mock_resp.__aexit__ = AsyncMock(return_value=False)
+        mock_session = MagicMock()
+        mock_session.get = MagicMock(return_value=mock_resp)
+        return mock_session
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "url,reason",
+        [
+            ("https://cdn.example.com/evil.html", "not_image"),
+            ("https://cdn.example.com/pic.svg", "not_image"),
+            ("https://cdn.example.com/a.xhtml?x=1", "not_image"),
+            ("https://cdn.example.com/files/photo", "no_suffix"),
+        ],
+    )
+    async def test_non_picture_suffix_is_stored_as_jpg(
+        self, svc, tmp_path, url, reason
+    ):
+        """Audit 2026-11-13: remote blog HTML must not choose an active extension."""
+        images_dir = tmp_path / "images"
+        with capture_logs() as logs:
+            results = await svc._download_images(self._ok_session(), [url], images_dir)
+        assert results[0]["local_path"] == "./images/img_0.jpg"
+        assert (images_dir / "img_0.jpg").exists()
+        assert {
+            "event": "blog_image_ext_defaulted",
+            "reason": reason,
+            "log_level": "info",
+        } in logs
+        assert url not in repr(logs)
+
+    @pytest.mark.asyncio
+    async def test_picture_suffix_is_kept_in_lower_case(self, svc, tmp_path):
+        images_dir = tmp_path / "images"
+        results = await svc._download_images(
+            self._ok_session(), ["https://cdn.example.com/A.PNG?w=800"], images_dir
+        )
+        assert results[0]["local_path"] == "./images/img_0.png"
 
 
 # ---------------------------------------------------------------------------
@@ -1212,7 +1261,7 @@ class TestMembersCache:
         cache = {
             "hash": "abc123",
             "members": [
-                {"id": "1", "name": "金村 美玖", "thumbnail": "1.jpg"},
+                {"id": "1", "name": "空野 ひかり", "thumbnail": "1.jpg"},
             ],
         }
         with patch.object(svc, "get_members_cache_path", return_value=cache_path):

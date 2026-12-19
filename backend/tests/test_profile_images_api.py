@@ -9,7 +9,7 @@ from backend.main import app
 from backend.tests.read_path_fixture import HINATA_SINGLE, SAKURA_SINGLE, build_archive
 
 client = TestClient(app)
-PREFIX = "/api/content/media/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/profile_images"
+PREFIX = "/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/profile_images"
 
 
 def _archive_images(member_dir: Path, entries, current):
@@ -185,7 +185,7 @@ def test_local_urls_per_poll_is_lexical(tmp_path, monkeypatch):
     out = tmp_path / "out"
     members = []
     for i in range(50):
-        m = out / "日向坂46" / "messages" / f"{i} 金村" / f"{i} 金村"
+        m = out / "日向坂46" / "messages" / f"{i} 空野" / f"{i} 空野"
         entries = []
         for kind in pis.KINDS:
             for h in range(8):

@@ -34,18 +34,18 @@ describe('computeUnreadByPath', () => {
         // chat (id 79, 0 unread) share the numeric id. Keyed by path, they stay
         // separate: the hinatazaka LIVE badge must be 0/absent, not 39.
         const entries = [
-            { path: '櫻坂46/messages/79 中川 智尋/134 中川 智尋', serverUnread: 39 },
-            { path: '日向坂46/messages/79 17th Single LIVE/120 石塚 瑶季', serverUnread: 0 },
+            { path: '櫻坂46/messages/79 花園 美紀/134 花園 美紀', serverUnread: 39 },
+            { path: '日向坂46/messages/79 17th Single LIVE/120 森川 つむぎ', serverUnread: 0 },
         ];
         const backendCounts: Record<string, number> = {
-            '櫻坂46/messages/79 中川 智尋/134 中川 智尋': 39,
-            '日向坂46/messages/79 17th Single LIVE/120 石塚 瑶季': 39, // local lags the phone
+            '櫻坂46/messages/79 花園 美紀/134 花園 美紀': 39,
+            '日向坂46/messages/79 17th Single LIVE/120 森川 つむぎ': 39, // local lags the phone
         };
 
         const counts = computeUnreadByPath(entries, backendCounts);
 
-        expect(counts['日向坂46/messages/79 17th Single LIVE/120 石塚 瑶季']).toBeUndefined();
-        expect(counts['櫻坂46/messages/79 中川 智尋/134 中川 智尋']).toBe(39);
+        expect(counts['日向坂46/messages/79 17th Single LIVE/120 森川 つむぎ']).toBeUndefined();
+        expect(counts['櫻坂46/messages/79 花園 美紀/134 花園 美紀']).toBe(39);
     });
 
     it('omits zero counts and caps each entry to its own server snapshot', () => {

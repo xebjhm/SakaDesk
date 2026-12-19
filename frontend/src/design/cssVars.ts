@@ -4,7 +4,7 @@
  */
 import {
     color, groupRoles, groupTokens, radius, shadow, typeScale, fontFamily, motion, easingCss,
-    ambientLayout, memberWash, aurora, groupAccent, blogFeed, type AccentRoles, type GroupId,
+    ambientLayout, memberWash, aurora, groupAccent, blogFeed, memories, memoriesGroupVars, recap, recapGroupVars, type AccentRoles, type GroupId,
 } from './tokens';
 
 /** camelCase token name → kebab-case CSS variable segment (controlHover → control-hover). */
@@ -37,6 +37,7 @@ export function staticTokenVars(): Record<string, string> {
     }
     for (const [name, ms] of Object.entries(motion.duration)) vars[`--ds-duration-${name}`] = `${ms}ms`;
     vars['--ds-ease-standard'] = easingCss(motion.easing.standard);
+    for (const [name, ms] of Object.entries(motion.loading)) vars[`--ds-loading-${kebab(name)}`] = `${ms}ms`;
     vars['--ds-font-family-reading'] = fontFamily.reading;
     // First-paint defaults; installLanguageFonts() overrides them per UI language.
     vars['--ds-font-family-sans'] = fontFamily.sansJp;
@@ -60,6 +61,44 @@ export function staticTokenVars(): Record<string, string> {
     vars['--ds-ease-spring'] = easingCss(blogFeed.motion.spring);
     // Timeline rail lens centre: set per element by TimelineRail while zoomed.
     vars['--ds-rail-lens-y'] = blogFeed.railLensY;
+    // Memories keepsake surfaces (tokens/memories.ts).
+    for (const [step, strength] of Object.entries(memories.sepia)) vars[`--ds-mem-sepia-${step}`] = strength;
+    vars['--ds-mem-paper'] = memories.paper;
+    vars['--ds-mem-paper-line'] = memories.paperLine;
+    vars['--ds-mem-cork'] = memories.cork;
+    vars['--ds-mem-washi'] = memories.washi;
+    vars['--ds-mem-ruled'] = memories.ruled;
+    vars['--ds-mem-foil'] = memories.foil;
+    vars['--ds-mem-shadow-polaroid'] = memories.shadow.polaroid;
+    vars['--ds-mem-silhouette'] = memories.silhouette;
+    // Memories fun-wave semantic surfaces (tokens/memories.ts).
+    for (const [tier, value] of Object.entries(memories.rarity)) vars[`--ds-mem-rarity-${tier}`] = value;
+    vars['--ds-mem-night'] = memories.night;
+    vars['--ds-mem-night-top'] = memories.nightTop;
+    vars['--ds-mem-night-ink'] = memories.nightInk;
+    vars['--ds-mem-onair'] = memories.onAir;
+    vars['--ds-mem-sky'] = memories.sky;
+    vars['--ds-mem-note'] = memories.note;
+    for (const [step, t] of Object.entries(memories.type)) {
+        vars[`--ds-mem-font-${kebab(step)}-size`] = t.size;
+        vars[`--ds-mem-font-${kebab(step)}-leading`] = t.leading;
+    }
+    vars['--ds-mem-tracking-eyebrow'] = memories.tracking.eyebrow;
+    // Recap stage (tokens/recap.ts): fixed design px, never the app's text-size variables.
+    for (const [step, t] of Object.entries(recap.type)) {
+        vars[`--ds-recap-font-${step}-size`] = t.size;
+        vars[`--ds-recap-font-${step}-leading`] = t.leading;
+    }
+    for (const [name, value] of Object.entries(recap.tracking)) vars[`--ds-recap-tracking-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.leading)) vars[`--ds-recap-leading-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.color)) vars[`--ds-recap-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.background)) vars[`--ds-recap-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.radius)) vars[`--ds-recap-radius-${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(recap.shadow)) vars[`--ds-recap-shadow-${kebab(name)}`] = value;
+    vars['--ds-recap-poster-fit-size'] = `${recap.poster.measureAt}px`;
+    vars['--ds-recap-blur-hero'] = recap.blur.hero;
+    vars['--ds-recap-text-shadow'] = recap.textShadow;
+    vars['--ds-recap-mask-fade'] = recap.maskFade;
     return vars;
 }
 
@@ -137,5 +176,9 @@ export function groupTokenVars(groupId: GroupId): Record<string, string> {
         '--ds-group-ambient-1-opacity': String(a.orb1.opacity),
         '--ds-group-ambient-2-opacity': String(a.orb2.opacity),
         '--ds-group-ambient-3-opacity': String(a.orb3.opacity),
+        // Recap stage: tint, heat steps and the washes / ask shadow that read them (tokens/recap.ts).
+        ...recapGroupVars(groupTokens[groupId].scale),
+        // Memories paper wash (reads --ds-recap-tint above).
+        ...memoriesGroupVars(),
     };
 }

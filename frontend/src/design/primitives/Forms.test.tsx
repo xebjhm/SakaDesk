@@ -50,6 +50,45 @@ describe('Switch behaviour', () => {
         expect(stray).not.toHaveBeenCalled();
         expect(screen.getByRole('switch')).toHaveClass('focus-visible:ring-offset-2', 'focus-visible:ring-offset-surface');
     });
+
+    it('disabledReason holds the switch: aria-disabled, focusable, the change ignored, the reason as title and description', async () => {
+        const onCheckedChange = vi.fn();
+        render(<Switch checked onCheckedChange={onCheckedChange} aria-label="Blur" disabledReason="Saving the image" />);
+        const sw = screen.getByRole('switch', { name: 'Blur' });
+        expect(sw).toHaveAttribute('aria-disabled', 'true');
+        expect(sw).not.toBeDisabled();
+        expect(sw).toHaveAttribute('aria-checked', 'true');
+        expect(sw).toHaveAttribute('title', 'Saving the image');
+        expect(sw).toHaveAccessibleDescription('Saving the image');
+        expect(sw).toHaveClass('aria-disabled:opacity-50');
+        await userEvent.click(sw);
+        sw.focus();
+        await userEvent.keyboard(' ');
+        expect(onCheckedChange).not.toHaveBeenCalled();
+        expect(sw).toHaveFocus();
+    });
+
+    it('a caller\'s own aria-disabled and description pass through when there is no reason', () => {
+        render(
+            <>
+                <Switch checked={false} onCheckedChange={vi.fn()} aria-label="Sound" aria-disabled aria-describedby="why" />
+                <p id="why">Turn notifications on first</p>
+            </>,
+        );
+        const sw = screen.getByRole('switch', { name: 'Sound' });
+        expect(sw).toHaveAttribute('aria-disabled', 'true');
+        expect(sw).toHaveAccessibleDescription('Turn notifications on first');
+        expect(sw).not.toHaveAttribute('title');
+    });
+
+    it('a reason wins over a caller\'s native disabled: the held switch stays focusable', () => {
+        render(<Switch checked onCheckedChange={vi.fn()} aria-label="Blur" disabled disabledReason="Saving the image" />);
+        const sw = screen.getByRole('switch', { name: 'Blur' });
+        expect(sw).not.toBeDisabled();
+        expect(sw).toHaveAttribute('aria-disabled', 'true');
+        sw.focus();
+        expect(sw).toHaveFocus();
+    });
 });
 
 describe('Input and Select', () => {

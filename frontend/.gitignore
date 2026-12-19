@@ -1,2 +1,5 @@
 # Auth state for E2E testing (contains real credentials)
 .auth/
+
+# Recap slide screenshots (npm run shoot:recap)
+.recap-shots/

@@ -1652,13 +1652,13 @@ describe('Avatar', () => {
     beforeEach(() => vi.mocked(clientLog).mockClear());
 
     it('shows the image with the name as alt text', () => {
-        render(<Avatar src="/a.jpg" name="小坂菜緒" />);
-        expect(screen.getByRole('img', { name: '小坂菜緒' })).toHaveAttribute('src', '/a.jpg');
+        render(<Avatar src="/a.jpg" name="海辺しずく" />);
+        expect(screen.getByRole('img', { name: '海辺しずく' })).toHaveAttribute('src', '/a.jpg');
     });
 
     it('falls back to the first character and logs only the size', () => {
-        render(<Avatar src="/missing.jpg" name="小坂菜緒" size="lg" />);
-        fireEvent.error(screen.getByRole('img', { name: '小坂菜緒' }));
+        render(<Avatar src="/missing.jpg" name="海辺しずく" size="lg" />);
+        fireEvent.error(screen.getByRole('img', { name: '海辺しずく' }));
         expect(screen.getByText('小')).toBeInTheDocument();
         expect(clientLog).toHaveBeenCalledWith('avatar_fallback', { size: 'lg' });
     });

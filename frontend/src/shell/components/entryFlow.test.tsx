@@ -31,8 +31,8 @@ const VERIFIED: SyncProgress = {
     result: {
         members: 2, checked: 40, missing: 3, repaired: 1, failed: 0, still_missing: 2, unresolved: 2,
         unresolved_items: [
-            { member: '金村 美玖', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' },
-            { member: '小坂 菜緒', timestamp: null, media_type: 'picture' },
+            { member: '空野 ひかり', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' },
+            { member: '海辺 しずく', timestamp: null, media_type: 'picture' },
         ],
     },
 };
@@ -62,15 +62,14 @@ describe('ToS', () => {
 
 describe('setup wizard', () => {
     const props = (over: Partial<ComponentProps<typeof SetupWizard>> = {}) => ({
-        outputDirInput: '', setOutputDirInput: vi.fn(), setupBlogFullBackup: false, setSetupBlogFullBackup: vi.fn(),
+        outputDirInput: '', setupBlogFullBackup: false, setSetupBlogFullBackup: vi.fn(),
         onSelectFolder: vi.fn(), onComplete: vi.fn(), isValid: false, ...over,
     });
 
-    it('types the folder, browses, opts into blogs; Start waits for a valid folder', async () => {
+    it('shows the folder read-only, browses, opts into blogs; Start waits for a valid folder', async () => {
         const p = props();
         render(<SetupWizard {...p} />);
-        await userEvent.type(screen.getByPlaceholderText(i18n.t('setup.outputFolderPlaceholder')), 'D');
-        expect(p.setOutputDirInput).toHaveBeenCalledWith('D');
+        expect(screen.getByPlaceholderText(i18n.t('setup.outputFolderPlaceholder'))).toHaveAttribute('readonly');
         await userEvent.click(screen.getByRole('button', { name: 'Browse' }));
         expect(p.onSelectFolder).toHaveBeenCalledOnce();
         await userEvent.click(screen.getByRole('checkbox', { name: /Download blogs for search/ }));
@@ -85,6 +84,15 @@ describe('setup wizard', () => {
         render(<SetupWizard {...p} />);
         await userEvent.click(screen.getByRole('button', { name: 'Start Using SakaDesk' }));
         expect(p.onComplete).toHaveBeenCalledOnce();
+    });
+
+    it('says why the last pick was refused, tied to the field', () => {
+        render(<SetupWizard {...props({ outputDirInput: 'C:\\データ', isValid: true, folderErrorKey: 'settings.outputDirError.root' })} />);
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('settings.outputDirError.root'));
+        const field = screen.getByLabelText('Output Folder Path');
+        expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
+        expect(field).toHaveAttribute('aria-invalid', 'true');
     });
 });
 
@@ -215,8 +223,8 @@ describe('sync dialog', () => {
         expect(screen.getByRole('dialog', { name: 'Complete' })).toBeInTheDocument();
         expect(screen.getByText('Checked 40 files · repaired 1 · 2 still unavailable')).toBeInTheDocument();
         expect(screen.getByText("2 media item(s) have no available source and couldn't be verified.")).toBeInTheDocument();
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
-        expect(screen.getByText('小坂 菜緒')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
+        expect(screen.getByText('海辺 しずく')).toBeInTheDocument();
         expect(screen.queryByText('Fixture detail')).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: 'Done' }));
         expect(onClose).toHaveBeenCalledOnce();

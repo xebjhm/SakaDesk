@@ -51,11 +51,11 @@ def chat(
     root: Path,
     *,
     group_id: str = "34",
-    group_dir: str = "34 金村 美玖",
+    group_dir: str = "34 空野 ひかり",
     member_id: str = "58",
-    member_dir: str = "58 金村 美玖",
-    member_name: str = "金村 美玖",
-    group_name: str = "金村 美玖",
+    member_dir: str = "58 空野 ひかり",
+    member_name: str = "空野 ひかり",
+    group_name: str = "空野 ひかり",
     count: int = 1,
     newest: dict[str, Any] | None = None,
 ) -> CollectedChat:
@@ -108,8 +108,8 @@ def room_chats(root: Path) -> list[CollectedChat]:
         chat(
             root,
             member_id="1",
-            member_dir="1 加藤 史帆",
-            member_name="加藤 史帆",
+            member_dir="1 雪村 早苗",
+            member_name="雪村 早苗",
             count=2,
             newest=msg(10, "text", "old", "2026-11-04T09:00:00Z"),
             **kw,
@@ -117,8 +117,8 @@ def room_chats(root: Path) -> list[CollectedChat]:
         chat(
             root,
             member_id="2",
-            member_dir="2 齊藤 京子",
-            member_name="齊藤 京子",
+            member_dir="2 霧島 涼子",
+            member_name="霧島 涼子",
             count=3,
             newest=msg(11, "text", "newer", "2026-11-04T11:00:00Z"),
             **kw,
@@ -199,7 +199,7 @@ def test_divert_skips_and_receives_the_built_plan(tmp_path: Path) -> None:
     assert skips == [Skip("diverted", "34", "58", 1)]
     (p,) = seen
     assert p.target == ChatTarget(
-        SERVICE, "日向坂46/messages/34 金村 美玖/58 金村 美玖", "金村 美玖", False
+        SERVICE, "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", "空野 ひかり", False
     )
     assert p.newest_type == "voice" and p.newest_id == "7"
     assert p.body == "Sent a voice message"
@@ -247,10 +247,10 @@ def test_disabled_still_offers_every_chat_to_divert(tmp_path: Path) -> None:
     other = chat(
         tmp_path,
         group_id="35",
-        group_dir="35 小坂 菜緒",
+        group_dir="35 海辺 しずく",
         member_id="59",
-        member_dir="59 小坂 菜緒",
-        member_name="小坂 菜緒",
+        member_dir="59 海辺 しずく",
+        member_name="海辺 しずく",
     )
     plans, skips = run([chat(tmp_path), other], tmp_path, enabled=False, divert=divert)
     assert plans == []
@@ -276,16 +276,18 @@ def test_one_to_one_plan_fields(tmp_path: Path) -> None:
     plans, skips = run([chat(tmp_path, count=1)], tmp_path, avatar_for=avatar_for)
     assert skips == []
     (p,) = plans
-    assert p.title == "金村 美玖"
+    assert p.title == "空野 ひかり"
     assert p.body == "hello"
     assert p.group_id == "34" and p.member_id == "58"
     assert p.count == 1 and p.newest_type == "text"
     assert p.newest_id == "1"
     assert p.avatar == avatar
     assert p.target == ChatTarget(
-        SERVICE, "日向坂46/messages/34 金村 美玖/58 金村 美玖", "金村 美玖", False
+        SERVICE, "日向坂46/messages/34 空野 ひかり/58 空野 ひかり", "空野 ひかり", False
     )
-    assert seen == [tmp_path / DISPLAY / "messages" / "34 金村 美玖" / "58 金村 美玖"]
+    assert seen == [
+        tmp_path / DISPLAY / "messages" / "34 空野 ひかり" / "58 空野 ひかり"
+    ]
 
 
 def test_two_one_to_one_members_stay_separate(tmp_path: Path) -> None:
@@ -293,10 +295,10 @@ def test_two_one_to_one_members_stay_separate(tmp_path: Path) -> None:
     b = chat(
         tmp_path,
         group_id="35",
-        group_dir="35 加藤 史帆",
+        group_dir="35 雪村 早苗",
         member_id="59",
-        member_dir="59 加藤 史帆",
-        member_name="加藤 史帆",
+        member_dir="59 雪村 早苗",
+        member_name="雪村 早苗",
     )
     plans, _ = run([a, b], tmp_path)
     assert [p.member_id for p in plans] == ["58", "59"]
@@ -321,7 +323,7 @@ def test_room_collapses_members_into_one_plan(tmp_path: Path) -> None:
     assert p.group_id == "79"
     assert p.count == 5
     assert p.title == "日向坂46 ライブ"
-    assert p.body == "齊藤 京子: newer\n+4 more"
+    assert p.body == "霧島 涼子: newer\n+4 more"
     # the toast click jumps to newest_id: the message the body previews
     assert p.newest_id == "11"
     assert p.target == ChatTarget(
@@ -329,7 +331,7 @@ def test_room_collapses_members_into_one_plan(tmp_path: Path) -> None:
     )
     # avatar is the newest author's
     assert avatars == [
-        tmp_path / DISPLAY / "messages" / "79 日向坂46 ライブ" / "2 齊藤 京子"
+        tmp_path / DISPLAY / "messages" / "79 日向坂46 ライブ" / "2 霧島 涼子"
     ]
     assert p.avatar == avatars[0] / "x.png"
 
@@ -422,7 +424,7 @@ def test_path_fallback_when_outside_output_root(tmp_path: Path) -> None:
         divert=lambda _p: False,
         member_count_for=lambda _g: 1,
     )
-    assert plans[0].target.path == "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+    assert plans[0].target.path == "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
 
 def test_path_fallback_uses_last_messages_component(tmp_path: Path) -> None:
@@ -441,7 +443,7 @@ def test_path_fallback_uses_last_messages_component(tmp_path: Path) -> None:
         divert=lambda _p: False,
         member_count_for=lambda _g: 1,
     )
-    assert plans[0].target.path == "日向坂46/messages/34 金村 美玖/58 金村 美玖"
+    assert plans[0].target.path == "日向坂46/messages/34 空野 ひかり/58 空野 ひかり"
 
 
 def test_newest_key_is_shared_with_the_collector() -> None:
@@ -669,22 +671,22 @@ def test_room_toast_body_uses_nickname(tmp_path: Path) -> None:
         chat(
             tmp_path,
             member_id="1",
-            member_dir="1 加藤 史帆",
-            member_name="加藤 史帆",
+            member_dir="1 雪村 早苗",
+            member_name="雪村 早苗",
             newest=msg(10, "text", "%%%こんばんは"),
             **kw,
         ),
         chat(
             tmp_path,
             member_id="2",
-            member_dir="2 齊藤 京子",
-            member_name="齊藤 京子",
+            member_dir="2 霧島 涼子",
+            member_name="霧島 涼子",
             newest=msg(9, "text", "x", "2026-11-04T09:00:00Z"),
             **kw,
         ),
     ]
     plans, _ = run(chats, tmp_path, member_count_for=lambda _g: 2, nickname="ひな")
-    assert [p.body for p in plans] == ["加藤 史帆: ひなこんばんは\n+1 more"]
+    assert [p.body for p in plans] == ["雪村 早苗: ひなこんばんは\n+1 more"]
 
 
 def test_nickname_for_reads_per_service_setting() -> None:
@@ -697,3 +699,67 @@ def test_nickname_for_reads_per_service_setting() -> None:
     assert nickname_for({"user_nicknames": None}, "hinatazaka46") is None
     # A nickname containing regex replacement syntax is inserted literally.
     assert apply_nickname("%%%", r"\1\g<0>") == r"\1\g<0>"
+
+
+# ── Memories M4: shared clip + masked nickname ───────────────────────
+
+
+def test_clip_text_collapses_whitespace_then_cuts() -> None:
+    from backend.services.notification_planner import PREVIEW_MAX_CHARS, clip_text
+
+    assert clip_text("a  b\nc", 3) == "a b…"
+    assert clip_text("  a \t b  ", 3) == "a b"
+    assert clip_text("") == ""
+    assert clip_text("あ" * PREVIEW_MAX_CHARS) == "あ" * PREVIEW_MAX_CHARS
+    assert clip_text("あ" * 81) == "あ" * PREVIEW_MAX_CHARS + "…"
+    assert clip_text("🌸" * 61, 60) == "🌸" * 60 + "…"
+
+
+def test_apply_nickname_or_mask() -> None:
+    from backend.services.nickname import apply_nickname_or_mask
+
+    mask = "『＊＊＊』"
+    assert apply_nickname_or_mask("%%%、ありがとう", "みく推し", mask) == (
+        "みく推し、ありがとう"
+    )
+    assert apply_nickname_or_mask("％％％と%%%", None, mask) == f"{mask}と{mask}"
+    assert apply_nickname_or_mask("%%%", "", mask) == mask
+    assert apply_nickname_or_mask("", "ひな", mask) == ""
+    assert apply_nickname_or_mask("%%%", r"\1\g<0>", mask) == r"\1\g<0>"
+
+
+@pytest.mark.parametrize(
+    "member_dir",
+    ["../../../../x", "58 ok/../../..", "C:"],
+)
+def test_an_escaping_member_dir_is_skipped_not_targeted(
+    tmp_path: Path, member_dir: str
+) -> None:
+    """report-hardening #80 (audit 2026-11-13): '..' reached the toast target path."""
+    c = chat(tmp_path, member_dir=member_dir)
+    plans, skips = run([c], tmp_path)
+    assert plans == []
+    assert [s.reason for s in skips] == ["bad_path"]
+
+
+def test_a_chat_outside_the_service_folder_but_under_the_root_is_skipped(
+    tmp_path: Path,
+) -> None:
+    c = chat(tmp_path)
+    c.member_dir = tmp_path / "櫻坂46" / "messages" / "1 a" / "2 b"
+    plans, skips = run([c], tmp_path)
+    assert plans == [] and [s.reason for s in skips] == ["bad_path"]
+
+
+@pytest.mark.parametrize(
+    ("member_dir", "folder"),
+    [("58 Mr.", "58 Mr"), ("58 ", "58"), ("58 a . ", "58 a")],
+)
+def test_a_trailing_dot_or_space_names_the_folder_windows_keeps(
+    tmp_path: Path, member_dir: str, folder: str
+) -> None:
+    """Windows drops a trailing dot or space from a folder name; the target matches."""
+    c = chat(tmp_path, member_dir=member_dir)
+    plans, skips = run([c], tmp_path)
+    assert skips == []
+    assert plans[0].target.path == f"日向坂46/messages/34 空野 ひかり/{folder}"

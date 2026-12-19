@@ -11,10 +11,10 @@ const log = vi.mocked(clientLog);
 
 const voice = (id: number, ts: string): Message => ({
     id, timestamp: ts, type: 'voice', is_favorite: false, content: null,
-    media_file: `messages/34 金村 美玖/58 金村 美玖/voice/${id}.m4a`,
+    media_file: `messages/34 空野 ひかり/58 空野 ひかり/voice/${id}.m4a`,
 });
-const member: MemberInfo = { id: 58, name: '金村 美玖', phone_image_local: '/img/phone.jpg' };
-const DIR = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const member: MemberInfo = { id: 58, name: '空野 ひかり', phone_image_local: '/img/phone.jpg' };
+const DIR = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 function makeArgs(over: Partial<UseIncomingCallArgs> = {}): UseIncomingCallArgs {
     return {
@@ -23,7 +23,7 @@ function makeArgs(over: Partial<UseIncomingCallArgs> = {}): UseIncomingCallArgs 
         isGroupChat: false,
         messages: [voice(10, '2026-11-01T10:00:00Z')],
         member,
-        name: '金村 美玖',
+        name: '空野 ひかり',
         enabled: true,
         isUnread: () => true,
         freshFetch: { seq: 1, dir: DIR },
@@ -114,13 +114,13 @@ describe('useIncomingCall onOutcome', () => {
     });
 
     it('reports a skipped no_photo for a member without images', async () => {
-        const { onOutcome } = await ringing({ member: { id: 58, name: '金村 美玖' } });
+        const { onOutcome } = await ringing({ member: { id: 58, name: '空野 ひかり' } });
         expect(onOutcome).toHaveBeenCalledWith({ kind: 'skipped', reason: 'no_photo' });
     });
 
     it('reports a repeated identical skip twice while logging call_skip once', async () => {
-        const { rerender, onOutcome } = await ringing({ member: { id: 58, name: '金村 美玖' } });
-        rerender({ a: makeArgs({ onOutcome, member: { id: 58, name: '金村 美玖' }, freshFetch: { seq: 2, dir: DIR } }) });
+        const { rerender, onOutcome } = await ringing({ member: { id: 58, name: '空野 ひかり' } });
+        rerender({ a: makeArgs({ onOutcome, member: { id: 58, name: '空野 ひかり' }, freshFetch: { seq: 2, dir: DIR } }) });
         await flush();
         expect(onOutcome.mock.calls.filter(c => c[0].kind === 'skipped')).toHaveLength(2);
         expect(log.mock.calls.filter(c => c[0] === 'call_skip')).toHaveLength(1);

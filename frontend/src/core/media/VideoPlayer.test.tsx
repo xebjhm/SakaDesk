@@ -343,3 +343,34 @@ describe('VideoPlayer duration when metadata is already loaded', () => {
         expect(screen.getAllByText(/1:05/).length).toBeGreaterThan(0);
     });
 });
+
+describe('VideoPlayer fit (viewer fills the window)', () => {
+    beforeEach(() => {
+        window.HTMLMediaElement.prototype.play = (() => Promise.resolve()) as never;
+        window.HTMLMediaElement.prototype.pause = (() => undefined) as never;
+        window.HTMLMediaElement.prototype.load = (() => undefined) as never;
+    });
+
+    function loadMetadata(video: HTMLVideoElement, width: number, height: number) {
+        Object.defineProperty(video, 'videoWidth', { configurable: true, value: width });
+        Object.defineProperty(video, 'videoHeight', { configurable: true, value: height });
+        fireEvent.loadedMetadata(video);
+    }
+
+    it('enlarges the video to the given box once its size is known', () => {
+        const { container } = render(<VideoPlayer src="/api/media/v.mp4" variant="gallery" fitBox={{ width: '90vw', height: '80vh' }} />);
+        const video = container.querySelector('video')!;
+        expect(video.style.getPropertyValue('--media-fit-width')).toBe('');
+        loadMetadata(video, 540, 720);
+        expect(video).toHaveClass('w-[var(--media-fit-width,auto)]');
+        expect(video.style.getPropertyValue('--media-fit-width')).toBe('min(90vw, calc(80vh * 540 / 720))');
+    });
+
+    it('keeps its natural size without a box (chat bubbles size their own box)', () => {
+        const { container } = render(<VideoPlayer src="/api/media/v.mp4" />);
+        const video = container.querySelector('video')!;
+        loadMetadata(video, 540, 720);
+        expect(video.style.getPropertyValue('--media-fit-width')).toBe('');
+        expect(video).not.toHaveClass('w-[var(--media-fit-width,auto)]');
+    });
+});

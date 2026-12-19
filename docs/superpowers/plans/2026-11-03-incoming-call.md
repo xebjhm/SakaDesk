@@ -175,7 +175,7 @@ def test_call_error_logs_at_warning():
         {"event": "not_an_event"},
         {"event": "call_ring", "fields": {"member_name": "x"}},
         {"event": "call_ring", "fields": {"reason": "has space"}},
-        {"event": "call_ring", "fields": {"reason": "金村"}},
+        {"event": "call_ring", "fields": {"reason": "空野"}},
         {"event": "call_ring", "fields": {"reason": "Upper"}},
         {"event": "call_ring", "fields": {"reason": "a" * 41}},
         {"event": "call_ring", "fields": {"reason": ""}},
@@ -585,8 +585,8 @@ import { buildMediaUrl } from './mediaUrl';
 
 describe('buildMediaUrl', () => {
     it('encodes the service and each path segment, keeping slashes', () => {
-        expect(buildMediaUrl('日向坂46', 'messages/34 金村 美玖/58 金村 美玖/voice/1.m4a')).toBe(
-            '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/voice/1.m4a',
+        expect(buildMediaUrl('日向坂46', 'messages/34 空野 ひかり/58 空野 ひかり/voice/1.m4a')).toBe(
+            '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/voice/1.m4a',
         );
     });
 
@@ -700,7 +700,7 @@ export const MEDIA_API_BASE = '/api/content/media';
 
 /**
  * URL for an archived media file. `mediaFile` is relative to the service dir
- * (e.g. "messages/62 石森 璃花/.../voice/346492.m4a"); each path segment is
+ * (e.g. "messages/62 谷川 紗良/.../voice/346492.m4a"); each path segment is
  * encoded so spaces and CJK survive, slashes are kept.
  */
 export function buildMediaUrl(service: string, mediaFile: string, apiBase: string = MEDIA_API_BASE): string {
@@ -913,10 +913,10 @@ const log = vi.mocked(clientLog);
 
 const voice = (id: number, ts: string): Message => ({
     id, timestamp: ts, type: 'voice', is_favorite: false, content: null,
-    media_file: `messages/34 金村 美玖/58 金村 美玖/voice/${id}.m4a`,
+    media_file: `messages/34 空野 ひかり/58 空野 ひかり/voice/${id}.m4a`,
 });
-const member: MemberInfo = { id: 58, name: '金村 美玖', phone_image_local: '/img/phone.jpg' };
-const DIR = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const member: MemberInfo = { id: 58, name: '空野 ひかり', phone_image_local: '/img/phone.jpg' };
+const DIR = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
 function makeArgs(over: Partial<UseIncomingCallArgs> = {}): UseIncomingCallArgs {
     return {
@@ -925,7 +925,7 @@ function makeArgs(over: Partial<UseIncomingCallArgs> = {}): UseIncomingCallArgs 
         isGroupChat: false,
         messages: [voice(10, '2026-11-01T10:00:00Z')],
         member,
-        name: '金村 美玖',
+        name: '空野 ひかり',
         enabled: true,
         isUnread: () => true,
         freshFetch: { seq: 1, dir: DIR },
@@ -1418,14 +1418,14 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { CallScreen, formatTalkTime } from './CallScreen';
 
 const props = {
-    name: '金村 美玖', photoUrl: '/img/phone.jpg', talkSeconds: 0,
+    name: '空野 ひかり', photoUrl: '/img/phone.jpg', talkSeconds: 0,
     onAnswer: vi.fn(), onDecline: vi.fn(), onHangUp: vi.fn(),
 };
 
 describe('CallScreen', () => {
     it('ringing shows the name, the incoming text and answer/decline', () => {
         render(<CallScreen {...props} phase="ringing" />);
-        expect(screen.getByText('金村 美玖')).toBeInTheDocument();
+        expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
         expect(screen.getByText('Incoming call…')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
         fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
@@ -1467,7 +1467,7 @@ import { CallOverlay } from './CallOverlay';
 const call = (over: Partial<IncomingCall> = {}): IncomingCall => ({
     phase: 'ringing',
     message: { id: 10, timestamp: '2026-11-01T10:00:00Z', type: 'voice', is_favorite: false, content: null },
-    name: '金村 美玖', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
+    name: '空野 ひかり', photoUrl: '/img/phone.jpg', audioUrl: '/api/content/media/x/a.m4a', talkStartedAt: null,
     answer: vi.fn(), decline: vi.fn(), hangUp: vi.fn(), onPlaybackEnded: vi.fn(), onPlaybackError: vi.fn(),
     ...over,
 });
@@ -1779,18 +1779,18 @@ import { CallOverlay } from './CallOverlay';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
-const DIR = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
-const member: MemberInfo = { id: 58, name: '金村 美玖', thumbnail_local: '/img/thumb.jpg' };
+const DIR = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+const member: MemberInfo = { id: 58, name: '空野 ひかり', thumbnail_local: '/img/thumb.jpg' };
 const voice: Message = {
     id: 10, timestamp: '2026-11-01T10:00:00Z', type: 'voice', is_favorite: false, content: null,
-    media_file: 'messages/34 金村 美玖/58 金村 美玖/voice/10.m4a',
+    media_file: 'messages/34 空野 ひかり/58 空野 ひかり/voice/10.m4a',
 };
 
 function Harness({ isGroupChat = false, enabled = true }: { isGroupChat?: boolean; enabled?: boolean }) {
     const call = useIncomingCall(
         {
             service: 'hinatazaka46', chatDir: DIR, isGroupChat, messages: [voice],
-            member: isGroupChat ? undefined : member, name: '金村 美玖',
+            member: isGroupChat ? undefined : member, name: '空野 ひかり',
             enabled, isUnread: () => true, freshFetch: { seq: 1, dir: DIR },
             revealMessage: () => {}, scrollToMessage: () => {},
             logContext: { service: 'hinatazaka46', groupId: 34, memberId: 58 },

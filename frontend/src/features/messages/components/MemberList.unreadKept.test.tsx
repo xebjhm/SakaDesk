@@ -16,7 +16,7 @@ vi.mock('../../../config/uiConstants', async (importOriginal) => {
     };
 });
 
-const PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+const PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 
 describe('MemberList unread badge — poll failure', () => {
     it('keeps the last known badge when a later unread_counts poll fails', async () => {
@@ -25,10 +25,10 @@ describe('MemberList unread badge — poll failure', () => {
             http.get('/api/content/groups', () =>
                 HttpResponse.json({
                     groups: [{
-                        id: '66', name: '石塚 瑶季', service: 'hinatazaka46',
-                        dir_name: '66 石塚 瑶季', group_path: '日向坂46/messages/66 石塚 瑶季',
+                        id: '66', name: '森川 つむぎ', service: 'hinatazaka46',
+                        dir_name: '66 森川 つむぎ', group_path: '日向坂46/messages/66 森川 つむぎ',
                         member_count: 1, is_group_chat: false, is_active: true,
-                        members: [{ id: '120', name: '石塚 瑶季', path: PATH }],
+                        members: [{ id: '120', name: '森川 つむぎ', path: PATH }],
                     }],
                     last_sync: {},
                 }),

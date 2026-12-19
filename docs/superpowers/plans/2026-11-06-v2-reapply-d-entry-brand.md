@@ -1426,7 +1426,7 @@ const VERIFIED: SyncProgress = {
     elapsed_seconds: 12, eta_seconds: 0, speed: 3, speed_unit: 'files',
     result: {
         members: 2, checked: 40, missing: 3, repaired: 1, failed: 0, still_missing: 2, unresolved: 1,
-        unresolved_items: [{ member: '金村 美玖', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' }],
+        unresolved_items: [{ member: '空野 ひかり', timestamp: '2026-11-01T10:00:00Z', media_type: 'voice' }],
     },
 };
 
@@ -1474,7 +1474,7 @@ describe('sync dialog (R-d, pending decision D5)', () => {
         const panel = screen.getByTestId('sync-unresolved');
         expect(panel).toHaveClass('border', 'border-semantic-warning');
         expect(panel.firstElementChild).toHaveClass('bg-semantic-warning-subtle', 'text-semantic-warning');
-        expect(within(panel).getByText('金村 美玖')).toHaveAttribute('lang', 'ja');
+        expect(within(panel).getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
     });
 });
 
@@ -1985,9 +1985,9 @@ from backend.services.archive_stats import (
 
 client = TestClient(app)
 
-HINATA = "日向坂46/messages/58 金村 美玖/58 金村 美玖"
-SAKURA = "櫻坂46/messages/79 中川 智尋/134 中川 智尋"
-GROUP_CHAT_MEMBER = "日向坂46/messages/1 日向坂46/58 金村 美玖"
+HINATA = "日向坂46/messages/58 空野 ひかり/58 空野 ひかり"
+SAKURA = "櫻坂46/messages/79 花園 美紀/134 花園 美紀"
+GROUP_CHAT_MEMBER = "日向坂46/messages/1 日向坂46/58 空野 ひかり"
 
 
 def _msg(msg_id: int, timestamp: object, kind: str = "text", **extra: object) -> dict:
@@ -1999,7 +1999,7 @@ def _write(root: Path, member: str, messages: object) -> Path:
     member_dir.mkdir(parents=True, exist_ok=True)
     path = member_dir / "messages.json"
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"member": {"id": 58, "name": "金村 美玖"}, "messages": messages}, f, ensure_ascii=False)
+        json.dump({"member": {"id": 58, "name": "空野 ひかり"}, "messages": messages}, f, ensure_ascii=False)
     return path
 
 
@@ -2059,7 +2059,7 @@ def test_collect_skips_a_broken_file_and_logs_only_its_error_type(tmp_path):
     assert (stats.messages, stats.files, stats.skipped) == (1, 1, 1)
     (entry,) = [e for e in logs if e["event"] == "archive_stats_file_skipped"]
     assert (entry["log_level"], entry["error_type"]) == ("warning", "JSONDecodeError")
-    assert "中川" not in json.dumps(entry, ensure_ascii=False)
+    assert "花園" not in json.dumps(entry, ensure_ascii=False)
 
 
 def test_endpoint_returns_the_totals_and_logs_counts_only(tmp_path):
@@ -2070,7 +2070,7 @@ def test_endpoint_returns_the_totals_and_logs_counts_only(tmp_path):
     assert res.json() == {"messages": 2, "photos": 1, "first_message_at": "2024-01-15T09:00:00Z"}
     (entry,) = [e for e in logs if e["event"] == "archive_stats"]
     assert (entry["messages"], entry["photos"], entry["files"], entry["skipped"]) == (2, 1, 1, 0)
-    assert "金村" not in json.dumps(entry, ensure_ascii=False)
+    assert "空野" not in json.dumps(entry, ensure_ascii=False)
 
 
 def test_endpoint_on_an_empty_archive(tmp_path):

@@ -11,7 +11,7 @@ import { clientLog } from '../../../utils/clientLog';
 // The profile_images breadcrumbs: every outcome of the profile card's load and of the
 // sidebar's "View images" path logs one code, never the member path.
 
-const PATH = '日向坂46/messages/66 石塚 瑶季/120 石塚 瑶季';
+const PATH = '日向坂46/messages/66 森川 つむぎ/120 森川 つむぎ';
 const IMAGES = { kinds: { thumbnail: [{ url: '/t.jpg', first_seen: null, current: true }, { url: '/o.jpg', first_seen: null, current: false }] } };
 
 const loads = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'dialog_load').map(([, f]) => f);
@@ -21,13 +21,13 @@ beforeEach(() => { vi.mocked(clientLog).mockClear(); });
 describe('profile card images breadcrumbs', () => {
     it('logs ok with the image count', async () => {
         server.use(http.get('/api/content/profile_images', () => HttpResponse.json(IMAGES)));
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="石塚 瑶季" memberPath={PATH} />);
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森川 つむぎ" memberPath={PATH} />);
         await waitFor(() => expect(loads()).toContainEqual({ surface: 'profile_images', outcome: 'ok', count: 2 }));
     });
 
     it('logs a failed load as an error', async () => {
         server.use(http.get('/api/content/profile_images', () => new HttpResponse(null, { status: 500 })));
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="石塚 瑶季" memberPath={PATH} />);
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森川 つむぎ" memberPath={PATH} />);
         await waitFor(() => expect(loads()).toContainEqual({ surface: 'profile_images', outcome: 'error' }));
     });
 
@@ -35,12 +35,12 @@ describe('profile card images breadcrumbs', () => {
         let release!: () => void;
         const gate = new Promise<void>(r => { release = r; });
         server.use(http.get('/api/content/profile_images', async () => { await gate; return HttpResponse.json(IMAGES); }));
-        const { rerender } = render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="石塚 瑶季" memberPath={PATH} />);
-        rerender(<MemberProfilePopup isOpen={false} onClose={vi.fn()} memberName="石塚 瑶季" memberPath={PATH} />);
+        const { rerender } = render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森川 つむぎ" memberPath={PATH} />);
+        rerender(<MemberProfilePopup isOpen={false} onClose={vi.fn()} memberName="森川 つむぎ" memberPath={PATH} />);
         release();
         await waitFor(() => expect(loads()).toContainEqual({ surface: 'profile_images', outcome: 'cancelled' }));
         expect(loads()).not.toContainEqual(expect.objectContaining({ outcome: 'ok' }));
-        expect(JSON.stringify(loads())).not.toContain('石塚');
+        expect(JSON.stringify(loads())).not.toContain('森川');
     });
 });
 
@@ -48,8 +48,8 @@ function sidebar(images: () => Response | Promise<Response>) {
     server.use(
         http.get('/api/content/groups', () => HttpResponse.json({
             groups: [{
-                id: '66', name: '石塚 瑶季', service: 'hinatazaka46', dir_name: '66 石塚 瑶季', group_path: PATH,
-                member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '120', name: '石塚 瑶季', path: PATH }],
+                id: '66', name: '森川 つむぎ', service: 'hinatazaka46', dir_name: '66 森川 つむぎ', group_path: PATH,
+                member_count: 1, is_group_chat: false, is_active: true, members: [{ id: '120', name: '森川 つむぎ', path: PATH }],
             }],
             last_sync: {},
         })),
@@ -60,7 +60,7 @@ function sidebar(images: () => Response | Promise<Response>) {
 }
 
 async function viewImages() {
-    fireEvent.contextMenu(await screen.findByText('石塚 瑶季'));
+    fireEvent.contextMenu(await screen.findByText('森川 つむぎ'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'View images' }));
 }
 

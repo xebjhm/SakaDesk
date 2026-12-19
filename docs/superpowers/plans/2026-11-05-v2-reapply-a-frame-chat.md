@@ -1259,7 +1259,7 @@ uv run git commit -m "feat(ui): bring the group colour back to the feature rail"
     it('marks member names as Japanese content and colours the selected one', async () => {
         serve();
         render(<MemberList activeService="hinatazaka46" selectedGroupDir={PATH} onSelectGroup={vi.fn()} />);
-        const cell = await screen.findByRole('button', { name: /石塚 瑶季/ });
+        const cell = await screen.findByRole('button', { name: /森川 つむぎ/ });
         const name = cell.querySelector('[lang="ja"]');
         expect(name).not.toBeNull();
         expect(name).toHaveClass('font-semibold', 'text-accent-strong');
@@ -1774,8 +1774,8 @@ uv run git commit -m "feat(media): let player and transcript accents follow the 
 ```tsx
 describe('MemberProfilePopup content', () => {
     it('marks the member name as Japanese content', () => {
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森田 ひかる 🌸" activeService="sakurazaka46" />);
-        expect(screen.getByRole('heading', { name: '森田 ひかる 🌸' })).toHaveAttribute('lang', 'ja');
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="天野 ゆずは 🌸" activeService="sakurazaka46" />);
+        expect(screen.getByRole('heading', { name: '天野 ゆずは 🌸' })).toHaveAttribute('lang', 'ja');
     });
 });
 ```
@@ -1842,7 +1842,7 @@ uv run git commit -m "feat(chat): give the profile card accent pills and a Japan
         // The popup window has no active group: it scopes itself to the member's group (spec §4).
         expect(el.style.getPropertyValue('--sd-accent')).toBe('var(--ds-accent)');
         expect(el.style.getPropertyValue('--ds-accent')).toBe(groupRoles('sakurazaka').action);
-        expect(screen.getAllByText('山下 瞳月')[0]).toHaveAttribute('lang', 'ja');
+        expect(screen.getAllByText('川瀬 琴音')[0]).toHaveAttribute('lang', 'ja');
 ```
 
   - `core/dialogs.style.test.ts`: append `'../features/callPopup/PopupCall.tsx'` and `'../features/incomingCall/CallScreen.tsx'` to `FILES`.

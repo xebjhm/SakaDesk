@@ -10,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 from pysaka import (
     Client,
     Group,
@@ -20,7 +21,7 @@ from pysaka import (
 )
 from pysaka.credentials import get_token_manager
 from backend.api.progress import progress_manager
-from backend.services import desktop_bridge, refresh_gate
+from backend.services import desktop_bridge, media_pregen, refresh_gate
 from backend.services.background_tasks import track_background_task
 from backend.services.call_popup import (
     PendingCall,
@@ -37,10 +38,20 @@ from backend.services.platform import (
     get_default_output_dir,
 )
 from backend.services.new_message_collector import NewMessageCollector
+from backend.services.path_resolver import output_dir_value
 from backend.services.nickname import nickname_for
 from backend.services.notification_planner import find_avatar, plan_toasts
 from backend.services.notification_service import send_planned
 from backend.services.chat_kind import is_member_dir
+from backend.services.safe_paths import is_int_id, is_within
+from backend.services.memories.index import build_all as build_memory_index
+from backend.services.memories import index as memory_index
+from backend.services.memories.album import warm_album
+from backend.services.memories.index import sync_writing as memory_index_sync_writing
+from backend.services.memories.member_profiles import refresh_member_profiles
+from backend.services.memories.notify_scheduler import request_card_check
+from backend.services.memories import subscription_state
+from backend.services.memories.subscriptions import archive_subscription_starts
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
@@ -69,6 +80,11 @@ DEFAULT_INITIAL_MESSAGE_LIMIT = 0
 # at without a 429. Incremental-only syncs are not paced.
 SCAN_TIMELINE_INTERVAL = 3.0
 
+# Overlap of a room's incremental fetch window: it starts this many seconds
+# before the oldest member cursor, for messages that become visible a little
+# after a newer one was already fetched.
+SYNC_OVERLAP_SECONDS = 300
+
 
 def _count_member_dirs(group_dir: Path) -> int:
     """Number of member folders in a group folder (``chat_kind.is_member_dir``,
@@ -87,7 +103,7 @@ def _compute_group_since_ts(missing_timestamps: list) -> Optional[str]:
     earliest = min(missing_timestamps)
     try:
         dt = datetime.fromisoformat(earliest.replace("Z", "+00:00")) - timedelta(
-            seconds=300
+            seconds=SYNC_OVERLAP_SECONDS
         )
         return dt.isoformat().replace("+00:00", "Z")
     except (ValueError, TypeError):
@@ -121,6 +137,86 @@ def _rows_newer_than(
     )
 
 
+def _iso_cursor(dt: datetime) -> str:
+    """``dt`` as an ISO string, UTC written as ``Z`` (as the fetch window)."""
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def _room_cursor_with_margin(
+    messages: list[dict[str, Any]],
+) -> Optional[tuple[str, str, bool]]:
+    """``(newest, cursor, capped)`` for a listed member with no row in ``messages``.
+
+    ``newest`` is the ``published_at`` of the room's newest row (highest id).
+    ``cursor`` is the earlier of ``newest`` and the current UTC time, minus
+    ``SYNC_OVERLAP_SECONDS``: the margin keeps a first message of hers
+    published shortly before that row but visible only later at or after her
+    cursor, and the clock cap means a row dated ahead of the clock can never
+    put her cursor in the future (a lower cursor is always safe; a wrong clock
+    only widens the window). ``capped`` is True when the clock was the earlier.
+    pysaka stores ``published_at`` strings as cursors and compares them as
+    strings, so ``cursor`` is written in ``newest``'s own form (its UTC offset,
+    whole seconds). None when there is no row, or when the newest
+    ``published_at`` is missing, not ISO, without a UTC offset, or not in the
+    form ``_iso_cursor`` writes back (e.g. fractional seconds): without it
+    there is no trustworthy room time (the clock only caps it).
+    """
+    if not messages:
+        return None
+    newest = max(messages, key=lambda m: m["id"]).get("published_at")
+    if not isinstance(newest, str) or not newest:
+        return None
+    try:
+        dt = datetime.fromisoformat(newest.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None or _iso_cursor(dt) != newest:
+        return None
+    now = datetime.now(timezone.utc).replace(microsecond=0).astimezone(dt.tzinfo)
+    capped = now < dt
+    base = now if capped else dt
+    return newest, _iso_cursor(base - timedelta(seconds=SYNC_OVERLAP_SECONDS)), capped
+
+
+def _int_id_rows(rows: Any, *, kind: str, service: str) -> list[dict[str, Any]]:
+    """The rows whose ``id`` is a true ``int`` (security audit 2026-11-13).
+
+    Group, member and message ids from the message API become folder and file
+    names in the archive (pysaka's ``<id> <name>`` folders and
+    ``<id>.<ext>`` files), so a row whose id is anything else (``"../x"``,
+    ``1.0``, ``True``, missing) is dropped before pysaka sees it. Drops log
+    one ``remote_id_rejected`` with ``service``, ``kind``, ``count`` and the
+    type names (of the ``id`` for a dict row, of the row itself for a non-dict
+    row), never a value. ``rows`` that is not a list counts as empty
+    (``None`` silently, anything else logs ``remote_id_rejected`` with
+    ``reason=not_list``).
+    """
+    if not isinstance(rows, list):
+        if rows is not None:
+            logger.warning(
+                "remote_id_rejected", service=service, kind=kind, reason="not_list"
+            )
+        return []
+    keep = [r for r in rows if isinstance(r, dict) and is_int_id(r.get("id"))]
+    if len(keep) != len(rows):
+        dropped = [
+            r for r in rows if not (isinstance(r, dict) and is_int_id(r.get("id")))
+        ]
+        logger.warning(
+            "remote_id_rejected",
+            service=service,
+            kind=kind,
+            count=len(dropped),
+            id_types=sorted(
+                {
+                    type(r.get("id") if isinstance(r, dict) else r).__name__
+                    for r in dropped
+                }
+            ),
+        )
+    return keep
+
+
 class SyncService:
     """
     Per-service sync orchestrator for SakaDesk.
@@ -150,19 +246,73 @@ class SyncService:
         # stale (cancelled / superseded) run cannot clear a newer run's flag.
         self._task: Optional["asyncio.Task[Any]"] = None
         self._generation: int = 0
+        # SVC-I2: repeating "rows missed" warnings already logged in this app
+        # run, keyed by (group_id, member_id, reason, action); repeats are
+        # logged at debug. Cleared only by a restart.
+        self._rows_missed_warned: set[tuple[int, int, str, str]] = set()
 
     def _get_group(self) -> Group:
         """Get Group enum for this service."""
         return get_service_enum(self._service)
 
     def _resolve_service_paths(self, app_settings: dict) -> None:
-        """Set output_dir / service_data_dir / metadata_file for this service."""
-        self.output_dir = Path(
-            app_settings.get("output_dir", str(get_default_output_dir()))
+        """Set output_dir / service_data_dir / metadata_file for this service.
+
+        An unset or empty ``output_dir`` means the default folder
+        (``path_resolver.output_dir_value``), never the process's working
+        directory (security audit 2026-11-13).
+        """
+        self.output_dir = output_dir_value(
+            app_settings.get("output_dir"), get_default_output_dir()
         )
         service_display = get_service_display_name(self._service)
         self.service_data_dir = self.output_dir / service_display
         self.metadata_file = self.service_data_dir / "sync_metadata.json"
+
+    def _contained_media(
+        self, items: list[dict[str, Any]], *, phase: str
+    ) -> list[dict[str, Any]]:
+        """The media items whose files stay inside this service's folder (security audit 2026-11-13).
+
+        pysaka builds each item's ``path`` (and ``member_dir``) from remote
+        ids, and its own fetches (past-message backfill, letters, a recovery
+        re-fetch) bypass :func:`_int_id_rows`. An item is kept only if its
+        ``path`` and, when present, its ``member_dir`` pass
+        ``safe_paths.is_within(self.service_data_dir, ...)``; the rest are
+        dropped with one ``media_item_rejected`` (``phase``, ``count``), never
+        a path. Lexical only (no filesystem call), but each ``is_within`` costs
+        tens of microseconds, so each distinct ``member_dir`` is checked once
+        per call and async callers run the whole filter in a worker thread.
+        """
+        keep: list[dict[str, Any]] = []
+        dir_ok: dict[Path, bool] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            member_dir = item.get("member_dir")
+            if not isinstance(path, (str, Path)) or not is_within(
+                self.service_data_dir, Path(path)
+            ):
+                continue
+            if member_dir is not None:
+                if not isinstance(member_dir, (str, Path)):
+                    continue
+                md = Path(member_dir)
+                if md not in dir_ok:
+                    dir_ok[md] = is_within(self.service_data_dir, md)
+                if not dir_ok[md]:
+                    continue
+            keep.append(item)
+        if len(keep) != len(items):
+            logger.warning(
+                "media_item_rejected",
+                service=self._service,
+                phase=phase,
+                reason="outside_service_dir",
+                count=len(items) - len(keep),
+            )
+        return keep
 
     async def load_config(self):
         """Load config from pysaka's TokenManager (WCM on Windows)."""
@@ -188,12 +338,9 @@ class SyncService:
         return await load_config()
 
     async def get_output_dir(self):
-        """Resolve the effective output directory."""
+        """Resolve the effective output directory (``path_resolver.output_dir_value``)."""
         settings = await self.load_app_settings()
-        path_str = settings.get("output_dir")
-        if path_str:
-            return Path(path_str)
-        return get_default_output_dir()
+        return output_dir_value(settings.get("output_dir"), get_default_output_dir())
 
     async def load_metadata(self):
         """Load sync metadata for quick checks (per-service location)."""
@@ -425,6 +572,10 @@ class SyncService:
         pending_call: PendingCall | None = None
         call_dispatched = False
         call_abort_reason = "sync_failed"
+        # Marks the service dir as being written while this run is in flight,
+        # so Memories reads serve the stored index instead of rebuilding on
+        # every messages.json write (closed in the finally below).
+        index_writer = contextlib.ExitStack()
 
         try:
             # Load Configuration FIRST - needed for force_resync and all subsequent operations
@@ -440,6 +591,7 @@ class SyncService:
 
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
+            index_writer.enter_context(memory_index_sync_writing(self.service_data_dir))
 
             # Handle Force Resync: reset only the per-member message cursor so every
             # member is re-fetched from scratch. Do NOT delete sync_metadata.json —
@@ -488,6 +640,7 @@ class SyncService:
                 groups = await client.get_groups(
                     session, include_inactive=include_inactive
                 )
+                groups = _int_id_rows(groups, kind="group", service=self._service)
 
                 if not groups:
                     logger.info("No groups found!")
@@ -555,6 +708,9 @@ class SyncService:
                             error_type=type(e).__name__,
                         )
                         continue
+                    members = _int_id_rows(
+                        members, kind="member", service=self._service
+                    )
                     for m in members:
                         tasks.append(
                             {
@@ -616,8 +772,6 @@ class SyncService:
                 tasks_by_group: dict[int, list[dict[str, Any]]] = defaultdict(list)
                 for task in tasks:
                     tasks_by_group[task["group"]["id"]].append(task)
-
-                SYNC_OVERLAP_SECONDS = 300  # 5-minute overlap window
 
                 # Members whose pre-subscription messages were recovered by
                 # backfill, keyed by (group_id, member_id) -> (group, member).
@@ -694,6 +848,207 @@ class SyncService:
                     )
                     return []
 
+                def record_members_without_rows(
+                    gid: int,
+                    api_runs: list[tuple[dict[str, Any], Optional[str]]],
+                    api_counts: dict[int, Any],
+                    room_counts: list[Any],
+                    all_messages: list[dict[str, Any]],
+                    *,
+                    full_fetch: bool,
+                    scan: bool,
+                ) -> None:
+                    # SVC-I2, for listed members with no row in the room. Call
+                    # only after the room's fetch returned and its member loop
+                    # finished without raising. A fetch that returns rows is
+                    # complete for its window (pysaka fails closed; only a
+                    # failed or empty first page of an incremental fetch
+                    # returns [], and [] never moves a cursor here).
+                    #
+                    # Rule A (full fetch only): an API member who had no
+                    # cursor, for whom sync_member returned exactly 0 and left
+                    # no cursor, and who authored no fetched row, gets as her
+                    # cursor min(room's newest published_at, UTC now) minus the
+                    # overlap, with last_message_id 0. The margin keeps a first
+                    # post of hers published just before that row but visible
+                    # only later; the clock cap keeps a row dated ahead of the
+                    # clock from putting her cursor in the future.
+                    #
+                    # Rule B (every fetch): a member rule A recorded keeps
+                    # last_message_id 0 until sync_member writes a row of hers
+                    # (pysaka then stores the real max id; a message id of 0
+                    # would read as "no message" here). While she has no
+                    # row, her cursor would stay where rule A put it and the
+                    # room's window (oldest cursor - overlap) would grow with
+                    # everyone else's messages. The window starts at or before
+                    # her cursor - overlap, so no row of hers in it means no
+                    # visible message of hers at or after her cursor; her
+                    # cursor moves forward to the same capped value as rule A
+                    # (never backwards; compared as strings, as pysaka does).
+                    #
+                    # Healing: a no-row member (rule B) with a row of hers in
+                    # the window that sync_member did not write (it returned
+                    # 0) has her cursor cleared through update_sync_state, so
+                    # the next sync fetches the room in full and sync_member
+                    # writes every row of hers, as before this rule existed.
+                    # "rows_before_cursor": every such row is older than her
+                    # cursor and sync_member filtered by it (pysaka keeps rows
+                    # at/after it), i.e. the row became visible after the fetch
+                    # that set the cursor. "rows_not_written": a row it was
+                    # handed was not written (pysaka returns 0 on a failed
+                    # rename, write or other error; this code cannot tell
+                    # which). In a history-scan room sync_member ignores the
+                    # cursor and is handed every row of hers, so there it is
+                    # always "rows_not_written". A cursor-less member with
+                    # unwritten rows stays cursor-less, so the room stays on
+                    # full fetch until the write succeeds; that warning repeats
+                    # each sync, so only its first in an app run is a WARNING
+                    # (repeats at debug). This includes a member whose only
+                    # rows are ones pysaka skips as empty (it clears her cursor
+                    # itself): slow, never lossy.
+                    #
+                    # Both rules write a message count of 0: true for a member
+                    # with no row, but an entry hand-edited to id 0 next to
+                    # stored messages would lose pysaka's count-mismatch check
+                    # (pysaka has no public getter for the stored count).
+                    # Nothing else is written for her: no metadata, no count.
+                    if self.manager is None:
+                        raise RuntimeError("SyncManager not initialized")
+                    from pysaka.roster import author_id
+
+                    # A result that is not an int, for any member run in the
+                    # room (roster members and extra authors), means it did not
+                    # run cleanly; the room fails below (its new-message sum),
+                    # so touch no cursor in it.
+                    not_run = sum(1 for c in room_counts if type(c) is not int) + sum(
+                        1
+                        for task, _ in api_runs
+                        if task["member"]["id"] not in api_counts
+                    )
+                    if not_run:
+                        logger.debug(
+                            "room_members_without_messages_skipped",
+                            group_id=gid,
+                            reason="not_run",
+                            members=not_run,
+                        )
+                        return
+                    rows_by_author: dict[int, list[str]] = defaultdict(list)
+                    for m in all_messages:
+                        rows_by_author[author_id(m)].append(m.get("published_at") or "")
+                    margin = _room_cursor_with_margin(all_messages)
+                    for task, member_ts in api_runs:
+                        member_id = task["member"]["id"]
+                        count = api_counts[member_id]
+                        mine = rows_by_author.get(member_id, [])
+                        if member_ts is None:
+                            # Rule A.
+                            if not full_fetch:
+                                continue
+                            if self.manager.get_last_ts(gid, member_id) is not None:
+                                continue  # sync_member recorded her cursor
+                            event = "room_member_without_messages_unrecorded"
+                            if count != 0:
+                                reason = "written_without_cursor"
+                            elif mine:
+                                key = (
+                                    gid,
+                                    member_id,
+                                    "rows_not_written",
+                                    "stays_cursorless",
+                                )
+                                repeat = key in self._rows_missed_warned
+                                self._rows_missed_warned.add(key)
+                                (logger.debug if repeat else logger.warning)(
+                                    "room_member_rows_missed",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    reason="rows_not_written",
+                                    rows=len(mine),
+                                    oldest=min(mine),
+                                    action="stays_cursorless",
+                                    repeat=repeat,
+                                )
+                                continue
+                            elif not all_messages:
+                                reason = "empty_room"
+                            elif margin is None:
+                                reason = "no_timestamp"
+                            else:
+                                newest_ts, cursor, capped = margin
+                                self.manager.update_sync_state(
+                                    gid, member_id, 0, 0, last_ts=cursor
+                                )
+                                logger.info(
+                                    "room_member_without_messages_recorded",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    cursor=cursor,
+                                    newest=newest_ts,
+                                    full_rows=len(all_messages),
+                                    **({"capped": "clock"} if capped else {}),
+                                )
+                                continue
+                        else:
+                            # Rule B and healing.
+                            last_id = self.manager.get_last_id(gid, member_id)
+                            if type(last_id) is not int or last_id != 0:
+                                continue  # a member with messages
+                            current = self.manager.get_last_ts(gid, member_id)
+                            if current is None:
+                                continue  # pysaka cleared it; rule A next sync
+                            event = "room_member_without_messages_held"
+                            if count != 0:
+                                reason = "written_id_zero"
+                            elif mine:
+                                # Outside a scan sync_member filtered with
+                                # member_ts; in a scan it was handed them all.
+                                before = not scan and all(ts < member_ts for ts in mine)
+                                self.manager.update_sync_state(
+                                    gid, member_id, 0, 0, last_ts=None
+                                )
+                                logger.warning(
+                                    "room_member_rows_missed",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    reason=(
+                                        "rows_before_cursor"
+                                        if before
+                                        else "rows_not_written"
+                                    ),
+                                    rows=len(mine),
+                                    oldest=min(mine),
+                                    cursor=member_ts,
+                                    action="cursor_cleared",
+                                )
+                                continue
+                            elif not all_messages:
+                                reason = "empty_room"
+                            elif margin is None:
+                                reason = "no_timestamp"
+                            else:
+                                newest_ts, cursor, capped = margin
+                                if cursor > current:
+                                    self.manager.update_sync_state(
+                                        gid, member_id, 0, 0, last_ts=cursor
+                                    )
+                                    logger.debug(
+                                        "room_member_without_messages_advanced",
+                                        group_id=gid,
+                                        member_id=member_id,
+                                        cursor=cursor,
+                                        newest=newest_ts,
+                                        **({"capped": "clock"} if capped else {}),
+                                    )
+                                # else: not later, the ordinary case; no line.
+                                continue
+                        logger.debug(
+                            event,
+                            group_id=gid,
+                            member_id=member_id,
+                            reason=reason,
+                        )
+
                 async def sync_group(
                     gid: int, group_tasks: list[dict[str, Any]]
                 ) -> list[tuple[dict[str, Any], int]]:
@@ -741,14 +1096,22 @@ class SyncService:
                     # but the unsynced members need their COMPLETE history —
                     # sync_member records their cursor from what it writes, so
                     # anything not in this fetch is lost forever.
+                    # sync_member records no cursor for a listed member with no
+                    # row in the room (she posts elsewhere), which kept the room
+                    # "mixed" and re-read in full on every sync. So after a full
+                    # fetch whose member loop finished, such a member gets the
+                    # room's newest published_at minus SYNC_OVERLAP_SECONDS as
+                    # her cursor, and every later sync moves it forward the same
+                    # way while she has no row, so the window follows the room
+                    # (rules A and B in record_members_without_rows below); a
+                    # fetch that returns is complete (pysaka fails closed).
                     if synced_ts and none_count == 0:
                         min_ts = min(synced_ts)
                         # Subtract overlap to catch boundary messages
                         try:
                             dt = datetime.fromisoformat(min_ts.replace("Z", "+00:00"))
-                            overlap_dt = dt - timedelta(seconds=SYNC_OVERLAP_SECONDS)
-                            min_since_ts: str | None = overlap_dt.isoformat().replace(
-                                "+00:00", "Z"
+                            min_since_ts: str | None = _iso_cursor(
+                                dt - timedelta(seconds=SYNC_OVERLAP_SECONDS)
                             )
                         except (ValueError, TypeError):
                             min_since_ts = min_ts
@@ -805,6 +1168,9 @@ class SyncService:
                         all_messages = await self.manager.client.get_messages(
                             session, gid, since_ts=min_since_ts
                         )
+                    all_messages = _int_id_rows(
+                        all_messages, kind="message", service=self._service
+                    )
 
                     # pysaka 0.4.6: room authors missing from the API member
                     # list (graduated members, the official account). Archived
@@ -839,6 +1205,9 @@ class SyncService:
                         if not scan:
                             raise
                         extra_members = []
+                    extra_members = _int_id_rows(
+                        extra_members, kind="member", service=self._service
+                    )
                     if extra_members:
                         logger.info(
                             "room_extra_members_found",
@@ -858,6 +1227,8 @@ class SyncService:
 
                     # Process each member using pre-fetched data (in-memory filtering)
                     group_results: list[tuple[dict[str, Any], int]] = []
+                    # API members' sync_member results, for SVC-I2 below.
+                    api_counts: dict[int, Any] = {}
                     scan_new = 0
                     for idx, (task, member_ts) in enumerate(run_list):
                         is_extra = idx >= n_api
@@ -912,6 +1283,8 @@ class SyncService:
                                 prefetched_messages=member_prefetched,
                                 on_new_messages=collector.on_new_messages,
                             )
+                        if not is_extra:
+                            api_counts[member_id] = count
                         # A scanned room's counts and a first-seen extra author's
                         # counts are recovered history: searchable (full scan)
                         # but never reported as new. `new` below is a log
@@ -1013,6 +1386,19 @@ class SyncService:
                             complete=complete,
                             rows_newer_than_cursor=scan_new,
                         )
+
+                    # SVC-I2: only after the room's member loop finished; a
+                    # failure above raised first. Rule A needs a full fetch
+                    # (plain or scan); rule B runs after every fetch.
+                    record_members_without_rows(
+                        gid,
+                        list(zip(group_tasks, since_timestamps)),
+                        api_counts,
+                        [c for _, c in group_results],
+                        all_messages,
+                        full_fetch=min_since_ts is None,
+                        scan=scan,
+                    )
 
                     group_new = sum(c for _, c in group_results)
                     logger.debug(
@@ -1192,6 +1578,11 @@ class SyncService:
 
                 # Phase 3: Media Download (Queued)
                 phase3_t0 = time.monotonic()
+                # Every item must stay inside this service's folder: pysaka
+                # built its path from remote ids (security audit 2026-11-13).
+                media_queue[:] = await asyncio.to_thread(
+                    self._contained_media, media_queue, phase="sync"
+                )
                 media_count = len(media_queue)
                 progress.start_phase(
                     "downloading", "Downloading Media", 3, media_count, "files"
@@ -1316,6 +1707,17 @@ class SyncService:
                 metadata["last_sync"] = datetime.now(timezone.utc).isoformat()
                 await self.save_metadata(metadata)
 
+                # Best-effort, off the critical path (after notifications and
+                # the metadata save): archive the earliest subscription start
+                # for Memories. Never fails the sync; auth and rate-limit
+                # errors are logged inside and surface elsewhere.
+                await self._archive_subscription_starts(
+                    client,
+                    session,
+                    sorted({int(g) for g in tasks_by_group}),
+                    subscription_state.active_states(metadata.get("server_groups")),
+                )
+
                 logger.info(
                     "sync_complete",
                     total_elapsed=f"{time.monotonic() - sync_t0:.1f}s",
@@ -1365,6 +1767,7 @@ class SyncService:
                 )
 
             progress.complete()
+            self._schedule_memories_refresh()
             return True
 
         except asyncio.CancelledError:
@@ -1399,6 +1802,7 @@ class SyncService:
             progress.error(str(e))
             return False
         finally:
+            index_writer.close()
             if pending_call is not None and not call_dispatched:
                 # Never awaits: abandon spawns its fallback toast as a background
                 # task. A failure is logged and must not skip the bookkeeping below.
@@ -1415,6 +1819,109 @@ class SyncService:
             if self._generation == my_generation:
                 self.running = False
                 self._task = None
+
+    async def _archive_subscription_starts(
+        self,
+        client: Any,
+        session: Any,
+        group_ids: list[int],
+        active: dict[str, bool],
+    ) -> None:
+        """Run the Memories subscription archive; never raises.
+
+        ``active`` is the server's stated subscription state per group, from
+        the ``server_groups`` this sync has just saved: only a group stated
+        active records a streak sighting.
+        """
+        try:
+            await archive_subscription_starts(
+                client,
+                session,
+                group_ids,
+                self.service_data_dir,
+                active=active,
+                today=datetime.now(ZoneInfo("Asia/Tokyo")).date(),
+            )
+        except Exception as e:
+            logger.warning("subscription_starts_failed", error_type=type(e).__name__)
+
+    async def _refresh_memories(self) -> None:
+        """Refresh member profiles, rebuild the memory index, then warm the album.
+
+        A built index also asks the thumbnail pre-generation worker for a
+        pass over this service (``media_pregen.request_safely``; never
+        raises, waits until this refresh ends), and the face worker for a feed
+        of this service (``faces.feed.request_service_safely``; never raises,
+        does nothing without a worker or outside the recap season). When the
+        feed module cannot be imported (the face libraries are missing or
+        broken), one ``faces.feed_failed`` (``service``, ``error_type``) is
+        logged and the refresh goes on to warm the album.
+
+        Sequential on purpose: birthdays are part of each room's index hash,
+        so building the index while the profile refresh is still running made
+        every room rebuild a second time once the birthdays landed. A failed
+        profile refresh is logged and the index is still built. Ends the
+        pending mark set by :meth:`_schedule_memories_refresh`.
+        """
+        sdir = self.service_data_dir
+        try:
+            try:
+                await refresh_member_profiles(self._service, sdir)
+            except Exception as e:
+                logger.warning(
+                    "memories_member_profiles_failed",
+                    service=self._service,
+                    error_type=type(e).__name__,
+                )
+            await build_memory_index(sdir)
+            # Pre-generate this service's thumbnails once the worker is idle.
+            media_pregen.request_safely(self._service)
+            # In the recap season, queue the recap members' pools for faces.
+            try:
+                from backend.services.memories.faces import feed as faces_feed
+            except Exception as e:  # the face libraries cannot be imported
+                logger.warning(
+                    "faces.feed_failed",
+                    service=self._service,
+                    error_type=type(e).__name__,
+                )
+            else:
+                faces_feed.request_service_safely(self._service)
+            # Fill the album caches now, so the first album open is warm.
+            await warm_album(self._service, sdir)
+        finally:
+            memory_index.end_refresh(sdir)
+
+    def _schedule_memories_refresh(self) -> None:
+        """Refresh member profiles and the memory index in the background.
+
+        Scheduled as one tracked task (profiles first, then the index; see
+        :meth:`_refresh_memories`) so it never blocks or fails the sync; it
+        logs its own failures (``background_task.failed``). Then asks the
+        Memories notifier for a foil card check of this service
+        (``request_card_check``, a no-op when no notifier runs).
+        """
+        try:
+            # Pending from now (not from when the task first runs), so the hub
+            # never sees a gap between the sync's end and the refresh.
+            memory_index.begin_refresh(self.service_data_dir)
+            try:
+                track_background_task(
+                    self._refresh_memories(),
+                    name="memories_index",
+                )
+            except BaseException:
+                memory_index.end_refresh(self.service_data_dir)
+                raise
+            # Foil card unlocks: checked once the index above has had time to build.
+            request_card_check(self._service)
+            logger.info("memories_refresh_scheduled", service=self._service)
+        except Exception as e:
+            logger.warning(
+                "memories_refresh_schedule_failed",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
 
     async def _notify_new_messages(
         self, collector: NewMessageCollector, app_settings: dict[str, Any]
@@ -1759,6 +2266,11 @@ class SyncService:
             "repaired": 0,
             "failed": 0,
             "still_missing": 0,
+            # Missing items dropped by the service-folder containment filter
+            # (``_contained_media``): counted in ``checked`` but never in
+            # missing, repaired, failed and still_missing, because nothing is done
+            # about them.
+            "rejected": 0,
             # Media-type messages with no recorded/downloadable media source
             # (e.g. media removed on the server). Reported so completeness is
             # never overclaimed as "all present" while these exist.
@@ -1849,9 +2361,18 @@ class SyncService:
                                         "media_type": u.get("media_type"),
                                     }
                                 )
-                        if scan["missing"]:
-                            totals["missing"] += len(scan["missing"])
-                            gaps_by_group[gid].append((member_dir, scan["missing"]))
+                        # A stored media_file can name a path outside the
+                        # service folder (security audit 2026-11-13).
+                        missing = scan["missing"]
+                        if missing:
+                            contained = await asyncio.to_thread(
+                                self._contained_media, missing, phase="verify"
+                            )
+                            totals["rejected"] += len(missing) - len(contained)
+                            missing = contained
+                        if missing:
+                            totals["missing"] += len(missing)
+                            gaps_by_group[gid].append((member_dir, missing))
                         progress.update(1, detail=f"{member_dir.name}")
 
                 # Phase 2: per-group fresh timeline fetch + reconcile.
@@ -1875,8 +2396,12 @@ class SyncService:
                         # (its gaps stay missing). Auth failures propagate so the
                         # UI can prompt re-login. Never log message text/URLs.
                         try:
-                            timeline = await manager.client.get_messages(
-                                session, gid, since_ts=since_ts
+                            timeline = _int_id_rows(
+                                await manager.client.get_messages(
+                                    session, gid, since_ts=since_ts
+                                ),
+                                kind="message",
+                                service=self._service,
                             )
                         except (SessionExpiredError, RefreshFailedError):
                             raise

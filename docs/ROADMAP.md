@@ -1,6 +1,6 @@
 # SakaDesk Feature Roadmap
 
-> **Last Updated:** 2026-06-28
+> **Last Updated:** 2026-12-17
 
 This document tracks planned features and improvements for SakaDesk.
 Completed items have been archived — see git history for details.
@@ -142,7 +142,7 @@ Completed items have been archived — see git history for details.
 
 **Goal:** Release to 10-20% of users first (RC), then full release.
 
-**Already exists:** GitHub-latest-release version check (`backend/api/version.py`), update UI (`UpgradeIcon.tsx`), standard release-please workflow. None of it supports channels or percentage rollout.
+**Already exists:** GitHub-latest-release version check (`backend/api/version.py`), update UI (`UpgradeIcon.tsx`), a tag-driven release workflow that signs every update. None of it supports channels or percentage rollout.
 
 **Recommendation:** Start with Option B (release channels), evolve to percentage-based if needed.
 
@@ -162,6 +162,51 @@ Option C: GitHub Release + percentage tag (future)
 - [ ] Implement stable user ID generation
 - [ ] Add channel preference to settings
 - [ ] Create release automation workflow
+
+---
+
+### 10. macOS Support
+**Status:** Not Started (feasibility assessed 2026-12-17; no macOS code, build or CI job yet)
+**Category:** Platform
+**Complexity:** High
+
+**Goal:** Ship SakaDesk as a macOS app with the features of the Windows build, wherever macOS has an equivalent.
+
+**Why it is feasible:** SakaDesk is a web UI served by a local FastAPI backend inside a pywebview window. pywebview has a macOS backend and Playwright (the login browser) runs on macOS, so the product code carries over. The work is the desktop shell, packaging and updates.
+
+**Already portable:**
+- Frontend (`frontend/`): a web app that only calls relative `/api/...` URLs.
+- `platform.py` returns `~/.SakaDesk` and `~/Documents/SakaDesk` off Windows; `data_lock.py` has a POSIX (`fcntl`) branch.
+- Video posters: the client-capture fallback (`PUT /api/media/poster`) needs no OS thumbnail provider.
+- Off Windows these already do nothing instead of failing: `low_priority.py`, `quiet_state.py` (reports "unknown"), `tray.py` (reports itself unavailable).
+
+**Windows-only today (each needs a macOS counterpart or a deliberate omission):**
+- Window shell: `desktop.py`, `window_placement.py`, `window_zoom.py`, `window_chrome.py`, `nav_guard.py` and `call_popup_window.py` call WinForms/.NET, WebView2 and Win32 directly (close guard, saved window bounds, interface zoom, title bar colours, navigation guard, incoming-call popup).
+- Tray: `tray.py` uses `pystray`, installed only on Windows.
+- Notifications: `notification_service.py` (`windows-toasts`) and `app_identity.py` (AUMID, Start Menu shortcut).
+- Autostart: `autostart.py` writes the `HKCU` Run key.
+- Single instance: a Windows named mutex in `desktop.py`, which the installer also waits on.
+- Media helpers: `win_shell_thumb.py` (Shell thumbnails) and `platform.copy_file_to_clipboard` (`CF_HDROP`).
+- Login: pysaka's silent refresh falls back to the `msedge` channel, which it assumes is installed; `is_dev_mode()` is true on every non-Windows OS, packaged or not.
+- Packaging and updates: `build.ps1`, `tooling/build_windows.spec`, `tooling/windows/setup.iss` (Inno Setup), `upgrade_service.py` (downloads and runs the Windows installer) and the `windows-latest` build job.
+
+**Tasks:**
+- [ ] Test setup: a Mac for hands-on acceptance (a macOS CI job can build and run tests, not replace it)
+- [ ] Put the window shell behind a per-OS interface, so the Windows code stays as it is and macOS gets its own implementation
+- [ ] macOS menu bar item, notifications that open the chat on click, start at login, single-instance guard
+- [ ] Login: confirm the `chrome` channel login on macOS; give the silent refresh a macOS fallback; make `is_dev_mode()` mean "not packaged"
+- [ ] Credentials: confirm `keyring` stores to the macOS Keychain from a packaged app
+- [ ] Packaging: PyInstaller `.app` bundle and `.dmg`; code signing and notarization
+- [ ] Updates: a macOS path for the signed self-update
+- [ ] CI: macOS build job; run the backend tests on macOS
+- [ ] Docs: README install section, `DEVELOPMENT.md`
+
+**Open decisions:**
+- Minimum macOS version; Apple silicon only or a universal build
+- Signed and notarized (needs an Apple Developer Program membership) or unsigned with a Gatekeeper warning for the first release
+- Whether the incoming-call popup ships in the first macOS release
+
+**Not part of this item:** iOS/iPadOS and Android.
 
 ---
 
@@ -294,6 +339,7 @@ Phase 4: Post-processing (NEW)
 
 | Date | Changes |
 |------|---------|
+| 2026-12-17 | Added P2.10 macOS Support (feasibility assessed; not started) |
 | 2026-06-28 | Codebase audit re-sync: marked Transcription done (Gemini, not whisper); added Translation + Clipboard Copy as completed; Mobile Auth Mode done; P2.3 → Mostly Done; P2.4 → Functionally Done; Fan Club unblocked → Partial; Post-Processing → Partial; corrected Analytics (design-only) and Staged Rollout/Vector DB statuses; fixed broken design-doc references |
 | 2026-03-22 | Roadmap cleanup: removed 16 completed items, updated statuses from codebase audit, 9 remaining |
 | 2026-02-05 | Completed blog support, multi-service backend, message sync fixes |

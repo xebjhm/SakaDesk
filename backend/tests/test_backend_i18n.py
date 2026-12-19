@@ -270,8 +270,8 @@ def test_call_popup_locale_has_same_keys_as_en(lang):
 
 def test_call_popup_non_ascii_round_trip():
     assert (
-        get_strings("call_popup", "ja")["missed_title"].format(name="金村 美玖")
-        == "不在着信：金村 美玖"
+        get_strings("call_popup", "ja")["missed_title"].format(name="空野 ひかり")
+        == "不在着信：空野 ひかり"
     )
     assert (
         get_strings("call_popup", "yue")["missed_more"].format(n=2) == "仲有 2 則訊息"

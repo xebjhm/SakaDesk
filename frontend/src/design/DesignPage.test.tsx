@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 vi.mock('../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
@@ -19,9 +21,51 @@ describe('DesignPage', () => {
     it('renders every section', () => {
         render(<DesignPage />);
         expect(screen.getByTestId('design-page')).toBeInTheDocument();
-        for (const name of ['Design system', 'Colors', 'Radius', 'Shadow', 'Type', 'Motion', 'Primitives', 'Rules']) {
+        for (const name of ['Design system', 'Colors', 'Radius', 'Shadow', 'Type', 'Motion', 'Loading states', 'Primitives', 'Rules', 'Memories paper']) {
             expect(screen.getByRole('heading', { name })).toBeInTheDocument();
         }
+    });
+
+    it('previews a 3-year postcard stack and its backs with sample data (dev only)', () => {
+        render(<DesignPage />);
+        expect(screen.getByRole('heading', { name: 'Memories postcards (sample data)' })).toBeInTheDocument();
+        const preview = screen.getByTestId('postcard-preview');
+        const layers = preview.querySelectorAll('[data-testid="postcard-layer"]');
+        expect([...layers].map((l) => l.getAttribute('data-year'))).toEqual(['2026', '2025', '2024']);
+        const backs = preview.querySelectorAll('[data-testid="postcard-back"]');
+        expect(backs).toHaveLength(3);
+        expect(backs[0]).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('previews the recap stage tokens: every ladder step, colour, background, radius and shadow', () => {
+        render(<DesignPage />);
+        expect(screen.getByRole('heading', { name: 'Recap stage' })).toBeInTheDocument();
+        const preview = screen.getByTestId('recap-stage-preview');
+        for (const step of [11, 12, 13, 14, 15, 16, 18, 22, 25, 30, 34, 38, 42, 46, 60, 72, 84, 132, 170]) {
+            expect(preview.querySelector(`.text-stage-${step}`), String(step)).not.toBeNull();
+        }
+        for (const cls of [
+            'bg-recap-tint', 'bg-recap-heat-1', 'bg-recap-heat-2', 'bg-recap-heat-3', 'bg-recap-heat-4',
+            'bg-recap-black', 'bg-recap-highlight', 'bg-recap-cell-line', 'bg-recap-on-dark-mid', 'bg-recap-on-dark', 'bg-recap-ink-faint', 'bg-recap-ink-mid', 'bg-recap-ink',
+            'bg-recap-warm', 'bg-recap-you', 'bg-recap-day', 'bg-recap-night', 'bg-recap-letter',
+            'bg-recap-scrim-corner', 'bg-recap-scrim-top', 'bg-recap-hatch', 'bg-recap-mark',
+            'rounded-recap-bubble', 'rounded-recap-ask', 'rounded-recap-bar', 'rounded-recap-card',
+            'shadow-recap-card', 'shadow-recap-print', 'shadow-recap-ask', 'shadow-recap-ring',
+        ]) {
+            expect(preview.querySelector(`.${cls}`), cls).not.toBeNull();
+        }
+    });
+
+    it('previews no stage scrim the Tailwind config does not define', () => {
+        const config = readFileSync(path.resolve(__dirname, '../../tailwind.config.js'), 'utf-8');
+        render(<DesignPage />);
+        const preview = screen.getByTestId('recap-stage-preview');
+        const scrims = new Set<string>();
+        for (const el of preview.querySelectorAll('[class*="bg-recap-scrim-"]')) {
+            for (const cls of el.classList) if (cls.startsWith('bg-recap-scrim-')) scrims.add(cls);
+        }
+        expect([...scrims].sort()).toEqual(['bg-recap-scrim-corner', 'bg-recap-scrim-top']);
+        for (const cls of scrims) expect(config, cls).toContain(`'${cls.slice(3)}':`);
     });
 
     it('shows the calendar weekend and holiday swatches and no Sunday decor swatch', () => {
@@ -108,7 +152,7 @@ describe('DesignPage language', () => {
         render(<DesignPage />);
         const trigger = screen.getByRole('button', { name: 'Open menu' });
         await userEvent.click(trigger);
-        expect(screen.getByRole('menu')).toHaveFocus();
+        expect(screen.getByRole('menu').querySelector('[role^="menuitem"]')).toHaveFocus();
         await userEvent.keyboard('{Escape}');
         expect(screen.queryByRole('menu')).toBeNull();
         expect(trigger).toHaveFocus();
@@ -143,5 +187,92 @@ describe('DesignPage v2', () => {
         expect(screen.getAllByRole('button', { name: /^primary$/ }).length).toBeGreaterThan(0);
         expect(screen.getAllByRole('button', { name: /^tonal$/ }).length).toBeGreaterThan(0);
         expect(screen.getByRole('button', { name: /disabled/ })).toHaveAccessibleDescription('Choose a group first');
+    });
+    it('shows a held pill and a held switch, each with its reason', () => {
+        render(<DesignPage />);
+        const pill = screen.getByRole('button', { name: 'Disabled' });
+        expect(pill).toHaveAttribute('aria-disabled', 'true');
+        expect(pill).toHaveAccessibleDescription('Choose a group first');
+        const held = screen.getByRole('switch', { name: 'Disabled' });
+        expect(held).toHaveAttribute('aria-disabled', 'true');
+        expect(held).toHaveAccessibleDescription('Choose a group first');
+    });
+});
+
+describe('DesignPage loading states', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('previews every StatusBlock kind and the progress bars', () => {
+        render(<DesignPage />);
+        const section = screen.getByRole('heading', { name: 'Loading states' }).closest('section') as HTMLElement;
+        expect(section).toHaveTextContent('Still loading…');
+        expect(section).toHaveTextContent('This is taking longer than usual. Thanks for waiting.');
+        expect(section).toHaveTextContent("Couldn't load this");
+        expect(section).toHaveTextContent('This is taking too long');
+        expect(section.querySelector('[role="progressbar"][aria-valuenow="40"]')).not.toBeNull();
+    });
+
+    it('plays a live wait through every stage', () => {
+        vi.useFakeTimers();
+        render(<DesignPage />);
+        const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+        fireEvent.click(screen.getByRole('button', { name: 'Play a wait' }));
+        const stage = () => screen.getByTestId('live-wait').getAttribute('data-stage');
+        advance(199);
+        expect(stage()).toBe('hidden');
+        advance(1);
+        expect(stage()).toBe('shown');
+        advance(2800);
+        expect(stage()).toBe('slow');
+        advance(7000);
+        expect(stage()).toBe('verySlow');
+        advance(2000);
+        expect(screen.queryByTestId('live-wait')).not.toBeInTheDocument();
+    });
+});
+
+describe('DesignPage recap slide gallery (dev only)', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('has the gallery index: a link per registered slide of each case, and no stage', () => {
+        render(<DesignPage />);
+        const section = screen.getByTestId('recap-gallery');
+        expect(section).toHaveAttribute('id', 'recap-gallery');
+        expect(screen.getByRole('heading', { name: 'Recap slides (contract fixture)' })).toBeInTheDocument();
+        expect(section).not.toHaveTextContent('No recap slide is registered yet.');
+        expect(section.querySelector('a[data-recap-shot="standard-cover"]')).not.toBeNull();
+        expect(section.querySelector('a[data-recap-shot="standard-first_words"]')).not.toBeNull();
+        // A case with no slides has no row.
+        expect(section.querySelector('a[data-case="tier_none"]')).toBeNull();
+        // The named variants follow the fixture cases.
+        expect(section.querySelector('[data-gallery-case="v-cover-no-photo"][data-variant="true"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="recap-gallery-layer"]')).toBeNull();
+    });
+
+    it('shows a gallery page, without the design page, for ?recap= and ?recap=&slide=', () => {
+        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=no_such_slide');
+        const { unmount } = render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        // No slide has this key, so the page names what it could not find.
+        expect(screen.getByTestId('recap-gallery-missing')).toHaveTextContent('standard / no_such_slide');
+        unmount();
+        window.history.replaceState(null, '', '/?view=design&recap=standard');
+        const page = render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        expect(page.container.querySelector('[data-slide-key="cover"]')).not.toBeNull();
+        expect(page.container.querySelector('[data-slide-key="first_words"]')).not.toBeNull();
+        page.unmount();
+        window.history.replaceState(null, '', '/?view=design&recap=standard&slide=cover');
+        const one = render(<DesignPage />);
+        expect(one.container.querySelectorAll('[data-testid="slide-frame"]')).toHaveLength(1);
+        expect(one.container.querySelector('[data-slide-key="cover"]')).not.toBeNull();
+    });
+
+    it('shows one opening slide, without the design page, for ?recapOpening=', () => {
+        window.history.replaceState(null, '', '/?view=design&recapOpening=o1_stars&roster=3');
+        render(<DesignPage />);
+        expect(screen.queryByTestId('design-page')).toBeNull();
+        expect(screen.getByTestId('recap-gallery-single')).toHaveAttribute('data-recap-shot', 'opening-o1_stars');
+        window.history.replaceState(null, '', '/');
     });
 });
