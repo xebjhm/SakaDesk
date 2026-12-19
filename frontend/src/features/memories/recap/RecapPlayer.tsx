@@ -107,7 +107,7 @@ export const STILL_CLASS = '[&_*:not([data-ambience])]:![animation-delay:-1000s]
 
 /**
  * Catches a slide that throws while rendering, so one bad slide never blanks the story: it draws
- * nothing and tells the player once, which logs `slide_error` and steps on. It lives inside the
+ * nothing and tells the player once, which logs `slide_error` and skips it. It lives inside the
  * keyed slide wrapper, so every visit starts with a fresh boundary.
  */
 class SlideBoundary extends React.Component<{ onError: () => void; children: React.ReactNode }, { failed: boolean }> {
@@ -136,8 +136,9 @@ class SlideBoundary extends React.Component<{ onError: () => void; children: Rea
  * playback that ends while paused advances only on resume. The player takes focus when it
  * opens, and takes it back after a step or a restart when the control that held it left with its
  * slide (focus the fan put elsewhere stays). With prefers-reduced-motion nothing animates. The multi-member opening plays through
- * it too, with its own `slides` and `registry`. A slide that throws is skipped forward
- * (`slide_error`). The slides sit in one persistent polite live region.
+ * it too, with its own `slides` and `registry`. A slide that throws is skipped (`slide_error`)
+ * the way the step that reached it went: back after ←, else forward (a broken first slide reached
+ * going back is skipped forward; past the last slide the story ends). The slides sit in one persistent polite live region.
  */
 export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, serviceId, onClose, onEnd, onPoster, registry = SLIDE_REGISTRY, slides: slidesProp, label, heading }) => {
     const { t } = useTranslation();
@@ -213,7 +214,10 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
         onEnd?.();
     }, [slides.length, memberId, onEnd]);
 
+    // The way the last step went: a slide that throws is skipped the same way (onSlideError).
+    const lastDelta = useRef<1 | -1>(1);
     const go = useCallback((delta: 1 | -1, reason: StepReason) => {
+        lastDelta.current = delta;
         const next = index + delta;
         if (next >= slides.length) {
             finish();
@@ -260,10 +264,13 @@ export const RecapPlayer: React.FC<RecapPlayerProps> = ({ recap, nickname, servi
     const goRef = useRef(go);
     goRef.current = go;
 
-    // A slide threw: say which (never the error's text, which may quote her words) and step on.
+    // A slide threw: say which (never the error's text, which may quote her words) and skip it the
+    // way the step that reached it went, so ← onto a broken slide goes on back. A broken first
+    // slide reached going back has nothing before it: it is skipped forward, as on the way in;
+    // forward past the last slide the story ends.
     const onSlideError = useCallback(() => {
         logRecapPlay('slide_error', { index, key: slides[index]?.key, member_id: memberId });
-        goRef.current(1, 'error');
+        goRef.current(lastDelta.current === -1 && index > 0 ? -1 : 1, 'error');
     }, [index, slides, memberId]);
 
     // The control that held focus left with its slide (the cover's ▶, a slide's own button): the
