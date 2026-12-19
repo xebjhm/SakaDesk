@@ -2919,7 +2919,7 @@ async def test_the_jobs_are_queued_before_the_quiet_days_scan(
 ):
     order: list[str] = []
     real_enqueue = face_worker.FaceWorker.enqueue
-    real_quiet = recap._quiet_days
+    real_quiet = recap._quiet_days_checked
 
     def enqueue(self, jobs, priority):
         order.append(f"enqueue:{len(jobs)}")
@@ -2937,7 +2937,7 @@ async def test_the_jobs_are_queued_before_the_quiet_days_scan(
 
     monkeypatch.setattr(face_worker.FaceWorker, "enqueue", enqueue)
     monkeypatch.setattr(face_worker.FaceWorker, "wait_for", wait_for)
-    monkeypatch.setattr(recap, "_quiet_days", quiet)
+    monkeypatch.setattr(recap, "_quiet_days_checked", quiet)
     p = await build(full, "空野ひかり", FINAL)
     assert p["faces"] == "ready"
     assert order == ["enqueue:10", "scan", "wait"]
@@ -3046,7 +3046,14 @@ async def test_a_stale_index_is_shown_once_and_never_cached(svc, monkeypatch):
             stale = await build(svc, "空野ひかり", PARTIAL)
     assert stale["period"]["messages"] == before["period"]["messages"]
     assert [e for e in incomplete(logs) if "member_id" in e] == [
-        {"reason": "index_stale", "rooms": 1, "member_id": "58", "year": 2026}
+        # the quiet-days scan read her stale room too
+        {
+            "reason": "quiet_days_incomplete",
+            "rooms": 1,
+            "member_id": "58",
+            "year": 2026,
+        },
+        {"reason": "index_stale", "rooms": 1, "member_id": "58", "year": 2026},
     ]
     with capture_logs() as logs:
         again = await build(svc, "空野ひかり", PARTIAL)
@@ -3178,3 +3185,58 @@ async def test_the_scan_cache_turns_over_at_midnight_in_japan(full):
             await recap.recap_years(full, now=when.astimezone(timezone.utc))
         outcomes += [e["outcome"] for e in logs if e["event"] == "recap.years"]
     assert outcomes == ["miss", "miss", "hit", "hit"]
+
+
+# --- her recap takes no quiet day from an incomplete quiet-days scan ----------------
+
+
+def quiet_pins(payload):
+    return [p for p in slides_of(payload)["year_map"]["pins"] if p["kind"] == "quiet"]
+
+
+def quiet_skips(logs):
+    return [e for e in incomplete(logs) if e.get("reason") == "quiet_days_incomplete"]
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_quiet_scan_invents_no_quiet_day(svc, monkeypatch):
+    # two of three share the day: not collective, unless the third goes unread
+    write_quiet_service(svc, (True, True, False))
+    with monkeypatch.context() as mp:
+        fail_facts(mp, rooms=[TSUMUGI])
+        with capture_logs() as logs:
+            bad = await build(svc, "空野ひかり", PARTIAL)
+    assert quiet_pins(bad) == []
+    assert cached_rows() == 0
+    assert quiet_skips(logs) == [
+        {
+            "reason": "quiet_days_incomplete",
+            "rooms": 1,
+            "member_id": "58",
+            "year": 2026,
+        }
+    ]
+    with capture_logs() as logs:
+        again = await build(svc, "空野ひかり", PARTIAL)
+    assert quiet_pins(again) == [] and cache_outcomes(logs) == ["miss"]
+    assert quiet_skips(logs) == [] and cached_rows() == 1
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_quiet_scan_is_not_stored_and_heals(svc, monkeypatch):
+    write_quiet_service(svc, (True, True, True))
+    with monkeypatch.context() as mp:
+        fail_facts(mp, rooms=[SHIZUKU, TSUMUGI])
+        with capture_logs() as logs:
+            bad = await build(svc, "空野ひかり", PARTIAL)
+    assert quiet_pins(bad) == [] and cached_rows() == 0
+    assert [e["rooms"] for e in quiet_skips(logs)] == [2]
+    with capture_logs() as logs:
+        again = await build(svc, "空野ひかり", PARTIAL)
+    assert cache_outcomes(logs) == ["miss"]
+    assert quiet_pins(again) == [
+        {"date": QUIET_DAY.isoformat(), "kind": "quiet", "quote": None}
+    ]
+    with capture_logs() as logs:
+        assert await build(svc, "空野ひかり", PARTIAL) == again
+    assert cache_outcomes(logs) == ["hit"]
