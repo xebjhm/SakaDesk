@@ -428,9 +428,10 @@ describe('RecapEntry', () => {
             expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
             for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
             const heading = await screen.findByRole('heading', { name: '一年のポスター' });
-            expect(heading).toHaveFocus();
+            // Focus and `open` come from the page's mount effect, which may run after the node is found.
+            await waitFor(() => expect(heading).toHaveFocus());
             expect(screen.queryByTestId('recap-stage')).toBeNull();
-            expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'end', member_id: A.member_id })]);
+            await waitFor(() => expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'end', member_id: A.member_id })]));
             await userEvent.click(screen.getByRole('button', { name: '一覧に戻る' }));
             const row = await screen.findByRole('button', { name: NAME_A });
             await waitFor(() => expect(document.activeElement).toBe(row));
@@ -540,8 +541,10 @@ describe('RecapEntry', () => {
             const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
             expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start poster');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
-            expect(await screen.findByRole('heading', { name: '一年のポスター' })).toHaveFocus();
-            expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]);
+            const heading = await screen.findByRole('heading', { name: '一年のポスター' });
+            // Focus and `open` come from the page's mount effect, which may run after the node is found.
+            await waitFor(() => expect(heading).toHaveFocus());
+            await waitFor(() => expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]));
             unmount();
             serve({ recap: { ...recapCase('standard'), poster: null } });
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
@@ -916,8 +919,10 @@ describe('the personal poster', () => {
         expect(screen.getByTestId('recap-personal-card')).toHaveTextContent('我的2026');
         expect(screen.getByTestId('recap-personal-card')).toHaveTextContent('走在同一條坡道上的一年');
         await userEvent.click(open);
-        expect(await screen.findByRole('heading', { name: '我的這一年' })).toHaveFocus();
-        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'open', surface: 'list', count: 4 });
+        const heading = await screen.findByRole('heading', { name: '我的這一年' });
+        // Focus and `open` come from the page's mount effect, which may run after the node is found.
+        await waitFor(() => expect(heading).toHaveFocus());
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'open', surface: 'list', count: 4 }));
     });
 
     it('returns to the list with focus on the card\'s button', async () => {
@@ -1019,7 +1024,8 @@ describe('the personal poster', () => {
         await userEvent.keyboard('{Enter}');
         expect(await screen.findByRole('heading', { name: '我的這一年' })).toBeInTheDocument();
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_opening', expect.objectContaining({ phase: 'personal' }));
-        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'opening' }));
+        // `open` is written by the page's mount effect, which may run after the heading is found.
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'opening' })));
     });
 });
 
@@ -1040,7 +1046,8 @@ describe('the personal poster opened from the home', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
         expect(await screen.findByTestId('personal-page')).toBeInTheDocument();
         expect(screen.queryByTestId('opening-star')).toBeNull();
-        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'home' }));
+        // `open` is written by the page's mount effect, which may run after the page is found.
+        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'open', surface: 'home' })));
     });
 
     it('Back from that poster reads the generic Back and returns to the home', async () => {
