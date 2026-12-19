@@ -1132,6 +1132,9 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "choice_decided",
         "choice_unapplied",
         "style",
+        "no_poster",
+        "save_released",
+        "flush",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert codes["recap_poster.style"] == [
@@ -1150,6 +1153,8 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "stored",
         "not_stored",
         "unknown",
+        "clean",
+        "failed",
     ]
 
 

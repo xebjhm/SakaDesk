@@ -44,7 +44,8 @@
  * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`, at its exact
  * font sizes, so every line breaks where the preview's does (`renderToCanvas`); it is held while
  * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
- * before the payload holds its count (Reset in phrase mode). A photo that cannot be softened is
+ * before the payload holds its count (Reset in phrase mode; let go without the count when the
+ * refetch fails, logged `save_released`). Watch again logs the `flush` answer. A photo that cannot be softened is
  * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
  * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
  * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
@@ -403,6 +404,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     const watchAgain = async () => {
         setLeaving(true);
         const result = await choice.flush();
+        log('flush', { outcome: result });
         // The page ended meanwhile (Back, Esc, the app's navigation): nothing more to do.
         if (closed.current) return;
         if (result === 'failed') {
@@ -512,6 +514,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // payload. Released when it is adopted, when a failed write reverts, or when the refetch fails
     // (the page then shows her phrase without a count, and that is what Save draws).
     const countPending = choice.settling && shownSentence.message_id === null && base.phraseCount === null;
+    // Let go without the count (the refetch failed; a revert says why itself): `save_released`, once per hold.
+    const countWasPending = useRef(false);
+    useEffect(() => {
+        const released = countWasPending.current && !countPending;
+        countWasPending.current = countPending;
+        if (released && shownSentence.message_id === null && base.phraseCount === null && !isChoiceError(error)) log('save_released');
+    });
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
         : choice.awaiting

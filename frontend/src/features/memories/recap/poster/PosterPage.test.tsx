@@ -412,6 +412,7 @@ describe('PosterPage', () => {
             await user.click(screen.getByRole('button', { name: 'もう一度見る' }));
             await waitFor(() => expect(onWatchAgain).toHaveBeenCalledTimes(1));
             expect(onWatchAgain).toHaveBeenCalledWith(true);
+            expect(phases('flush')).toEqual([['recap_poster', { phase: 'flush', outcome: 'stored', member_id: '58' }]]);
         });
     });
 
@@ -431,6 +432,7 @@ describe('PosterPage', () => {
             await waitFor(() => expect(screen.getByRole('button', { name: 'もう一度見る' })).not.toHaveAttribute('aria-busy'));
             expect(screen.getByRole('button', { name: '別のひとこと' })).not.toHaveAttribute('aria-disabled');
             expect(onWatchAgain).not.toHaveBeenCalled();
+            expect(phases('flush')).toEqual([['recap_poster', { phase: 'flush', outcome: 'failed', member_id: '58' }]]);
             expect(phases('choice_failed')).toEqual([['recap_poster', { phase: 'choice_failed', error_code: 'store_unavailable', member_id: '58' }]]);
             // One open, and no close from StrictMode's simulated unmount.
             expect(phases('open')).toHaveLength(1);
@@ -768,6 +770,7 @@ describe('PosterPage', () => {
         await userEvent.click(screen.getByRole('button', { name: 'もう一度見る' }));
         // Nothing was pressed: the payload is current, so no reload.
         await waitFor(() => expect(onWatchAgain).toHaveBeenCalledWith(false));
+        expect(phases('flush')).toEqual([['recap_poster', { phase: 'flush', outcome: 'clean', member_id: '58' }]]);
         expect(phases('close')).toHaveLength(1);
         first.unmount();
         const onBack = vi.fn();
@@ -1539,6 +1542,8 @@ describe('PosterPage (R4 fix round)', () => {
                 await waitFor(() => expect(preview().getByTestId('poster-date')).toHaveTextContent(`${count}回書かれたことば`));
                 await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled'));
                 expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
+                // Released with the count: not a release without it.
+                expect(phases('save_released')).toEqual([]);
             });
 
             it('released when the refetch fails: the page and the image both show her phrase without a count', async () => {
@@ -1564,6 +1569,8 @@ describe('PosterPage (R4 fix round)', () => {
                 const exported = within(screen.getByTestId('poster-export'));
                 expect(exported.getByTestId('poster-text').textContent?.replace(/\s/g, '')).toBe(words(phrase));
                 expect(exported.queryByTestId('poster-date')).toBeNull();
+                // The release without the count leaves its own line, once.
+                expect(phases('save_released')).toEqual([['recap_poster', { phase: 'save_released', member_id: '58' }]]);
             });
 
             it('a failed write releases Save on the sentence that is still stored, with its line', async () => {
@@ -1580,6 +1587,8 @@ describe('PosterPage (R4 fix round)', () => {
                 expect(preview().getByTestId('poster-text').textContent).toBe(stored);
                 expect(preview().getByTestId('poster-date')).toBeInTheDocument();
                 expect(save()).not.toHaveAttribute('aria-disabled');
+                // A revert says why itself (choice_failed): no save_released.
+                expect(phases('save_released')).toEqual([]);
             });
 
             it('a press that leaves her phrase on the poster keeps Save held', async () => {

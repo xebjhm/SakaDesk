@@ -49,7 +49,7 @@
  * `photo` or `sentence`). A refetch that fails after a stored write leaves only `pollJson`'s own
  * `poll_failed` line (the choice is stored; the next open shows it), plus `photo_wait` `gave_up`
  * when a photo was waiting. A refetched payload without a poster is handed up and nothing more is
- * done with it (`RecapEntry` then leaves the poster page).
+ * done with it (`RecapEntry` then leaves the poster page), with a `no_poster` line.
  */
 import { useEffect, useRef, useState } from 'react';
 import { MemoriesFetchError, MemoriesTimeoutError, deleteRecapChoice, putRecapChoice } from '../../api';
@@ -239,13 +239,16 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
 
     /**
      * Show the refetched payload: it is the only source of the choice. A payload without a poster
-     * is only handed up (`RecapEntry` leaves the page); nothing here can read it.
+     * is only handed up (`RecapEntry` leaves the page) and logged `no_poster`; nothing here can read it.
      */
     function adopt(next: RecapPayload) {
         ahead.current = false;
         setSettling(false);
         live.current.onRecap(next);
-        if (!next.poster) return;
+        if (!next.poster) {
+            logRecapPoster('no_poster', { member_id: live.current.memberId });
+            return;
+        }
         unsettled.current = null;
         setOverride(null);
         setDraft(fromPayload(next));

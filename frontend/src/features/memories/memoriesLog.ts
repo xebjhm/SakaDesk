@@ -385,7 +385,7 @@ export function logRecapPlay(
 
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
-    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style',
+    'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -404,10 +404,11 @@ export const RECAP_POSTER_REASONS = [
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
 /**
  * `recap_poster` outcomes: Save's (`handed_off`; `cancelled` when the page ended while it ran), how
- * a photo wait ended (`settled`, `gave_up`, `cancelled`) and how the refetched payload decided a
- * timed-out write (`stored`, `not_stored`, `unknown`).
+ * a photo wait ended (`settled`, `gave_up`, `cancelled`), how the refetched payload decided a
+ * timed-out write (`stored`, `not_stored`, `unknown`) and Watch again's `flush` answer (`clean`,
+ * `stored`, `failed`).
  */
-export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown'] as const;
+export const RECAP_POSTER_OUTCOMES = ['handed_off', 'settled', 'gave_up', 'cancelled', 'stored', 'not_stored', 'unknown', 'clean', 'failed'] as const;
 export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
 
 /**
@@ -444,7 +445,11 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * swap or pick, Reset, a failed write or unmount ended it), `count` the retries it used;
  * `picker_failed` a list of the "Pick…" dialog could not be loaded: `reason` which (`photo`,
  * `sentence`), `error_code` (the server's reason code, the HTTP status, `timeout` or `network`),
- * `count` the filter's length for a sentence page (never the filter itself). Every line may carry
+ * `count` the filter's length for a sentence page (never the filter itself); `no_poster` a refetched
+ * payload holds no poster, so the page closes (`RecapEntry` leaves it); `save_released` Save, held
+ * for her phrase's count, was let go without it (the refetch after a stored write failed: the
+ * phrase is drawn without its count); `flush` Watch again's wait for the latest write answered
+ * (`outcome` `clean`, `stored` or `failed`). Every line may carry
  * `member_id`. Ids, codes, counts and booleans only: never a text, a name, a nickname or a file
  * name.
  */
