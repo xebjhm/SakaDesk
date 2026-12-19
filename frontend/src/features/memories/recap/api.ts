@@ -157,6 +157,7 @@ export interface YearMapData {
     counts: Record<string, number>;
     /** The three count quartile bounds of the heat scale. */
     quartiles: number[];
+    /** The not-subscribed days: the period's, and its tail's after `period.end` up to `open_to` (recorded or proven by a later start). */
     off: string[];
     star_days: string[];
     pins: YearMapPin[];

@@ -282,7 +282,9 @@ that member's messages (the owner's ruling of the final review):
 
 - the date lies in her recap period of the year (`recap_period.build_period`,
   the recap's own rule) and is not one of its not-subscribed days; while the
-  period has not ended it runs on to the year's last day so far;
+  period has not ended it runs on to the year's last day so far, and a day
+  of that tail the recap proves not subscribed (`Period.tail_off`, the
+  recap 2.0 spec §4 *the tail*) drops the line too;
 - for a graduated member, the date is not after her last own message.
 
 So a quiet but subscribed stretch keeps the line; a lapse, the gap of a fan

@@ -280,6 +280,9 @@ def slide_year_map(
 ) -> dict[str, Any]:
     """§7.3: daily counts, intensity cut points, off and ★ days, and the pins.
 
+    ``off`` holds the period's not-subscribed days and its tail's
+    (``Period.tail_off``, after ``end`` up to the year's last day so far).
+
     Pin quotes follow §5.4: one already shown elsewhere is dropped.
     """
     counts = Counter(f.jst_date for _, f in inp.items)
@@ -289,7 +292,9 @@ def slide_year_map(
         "month_to": month_range(p).stop - 1,
         "counts": {d.isoformat(): counts[d] for d in sorted(counts)},
         "quartiles": _quartiles(counts),
-        "off": [d.isoformat() for d in sorted(p.off)],
+        # the tail's recorded / evidence lapses too: a day after her last
+        # message the fan was not subscribed is never drawn as her silence
+        "off": [d.isoformat() for d in sorted(p.off | p.tail_off)],
         "star_days": sorted(
             {f.jst_date.isoformat() for _, f in inp.items if f.favorited}
         ),

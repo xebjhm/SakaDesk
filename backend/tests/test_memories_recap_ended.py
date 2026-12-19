@@ -372,3 +372,86 @@ async def test_a_graduated_members_period_serves_the_same_day(quiet):
         )
     assert p["period"]["ended"] is True
     assert p["period"]["open_to"] == "2026-12-10"
+
+
+# --- a recorded lapse after her last message (H1) ---------------------------------
+
+
+async def _archive_days(sdir, first: date, last: date, state, start_of) -> None:
+    """Daily subscription checks from ``first`` to ``last`` with the server's state."""
+    from unittest.mock import AsyncMock
+
+    from backend.services.memories.subscriptions import archive_subscription_starts
+
+    client = AsyncMock()
+    day = first
+    while day <= last:
+        client.get_subscription_streak = AsyncMock(
+            return_value={"current_start_at_date": start_of(day)}
+        )
+        await archive_subscription_starts(
+            client, None, [34], sdir, active={"34": state(day)}, today=day
+        )
+        day += timedelta(days=1)
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
+    lapse_from, back = date(2026, 10, 16), date(2026, 11, 20)
+    today = date(2026, 12, 19)
+    write_room(svc, HIKARI, rows_until("2026-09-30"))
+    write_images(svc, HIKARI, IMAGE_SIZES)
+    await _archive_days(
+        svc,
+        date(2026, 1, 1),
+        today,
+        lambda d: not lapse_from <= d < back,
+        lambda d: "2025-11-01" if d < back else "2026-11-20",
+    )
+    (svc / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {"34": {"is_active": True}}}), encoding="utf-8"
+    )
+    now = datetime(2026, 12, 19, 12, tzinfo=JST)
+    with capture_logs() as built:
+        p = await build(svc, "空野ひかり", now)
+    (line,) = [e for e in built if e["event"] == "recap.build"]
+    assert (line["tail_off_recorded"], line["tail_off_evidence"]) == (35, 0)
+    assert line["off_days"] == 0
+    period = p["period"]
+    # the cover's numbers stay over [start, end]
+    end = period["end"]
+    assert end <= "2026-09-30" and period["ended"] is False
+    assert period["open_to"] == "2026-12-19"
+    span = (date.fromisoformat(end) - date.fromisoformat(period["start"])).days + 1
+    assert period["days_subscribed"] == span  # no off day inside [start, end]
+    lapse = {
+        (lapse_from + timedelta(days=i)).isoformat()
+        for i in range((back - lapse_from).days)
+    }
+    off = set(year_map(p)["off"])
+    assert lapse <= off
+    assert "2026-10-15" not in off and "2026-11-20" not in off
+    assert {d for d in off if d > end} == lapse
+    # the personal poster drops the first anniversary (Nov 1) on a lapsed day
+    with time_machine.travel(now, tick=False):
+        s = await summary_of(svc, "空野ひかり")
+        tagged = await rp.mf.get_person_facts(svc, s)
+        subs = rp.ri.load_subscriptions(svc)
+        reach = rp._reach(
+            subs, s, tagged, 2026, datetime.now(timezone.utc), frozenset()
+        )
+    assert unreached(reach, date(2026, 11, 1)) == UNSUBSCRIBED
+    assert unreached(reach, date(2026, 12, 1)) is None
+    with (
+        time_machine.travel(now, tick=False),
+        capture_logs() as logs,
+    ):
+        await rp.build_personal_poster(
+            SERVICE, svc, 2026, now=datetime.now(timezone.utc)
+        )
+    assert any(
+        e["event"] == "memories_skip"
+        and e.get("view") == "personal"
+        and e.get("reason") == "anniv_unsubscribed"
+        for e in logs
+    )

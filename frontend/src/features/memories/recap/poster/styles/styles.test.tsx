@@ -75,6 +75,17 @@ describe('TitlePage', () => {
 describe('YearMapPoster', () => {
     const data = slideOf(R, 'year_map');
 
+    it('draws the tail of a running period: a lapse hatched, quiet days open, days to come dotted', () => {
+        // she last wrote 12-08; the fan was not subscribed 12-10 .. 12-12; the served day is 12-15
+        const period = { ...R.period!, ended: false, open_to: '2026-12-15' };
+        const tail = { ...data, off: [...data.off, '2026-12-10', '2026-12-11', '2026-12-12'] };
+        const { container } = render(<YearMapPoster {...FOOT} data={tail} period={period} counts={{ messages: 812, photos: 64 }} />);
+        const state = (date: string) => within(root(container)).getAllByTestId('poster-map-cell')
+            .find((c) => c.getAttribute('data-date') === date)?.dataset.state;
+        expect(['2026-12-09', '2026-12-10', '2026-12-12', '2026-12-13', '2026-12-15', '2026-12-16'].map(state))
+            .toEqual(['none', 'off', 'off', 'none', 'none', 'future']);
+    });
+
     it('draws a row per month of the slide, 31 slots each, no photo and none of her words', () => {
         const { container } = render(<YearMapPoster {...FOOT} data={data} period={R.period} counts={{ messages: 812, photos: 64 }} />);
         const view = root(container);

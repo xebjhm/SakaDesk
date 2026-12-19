@@ -73,6 +73,17 @@ describe('yearGrid', () => {
         expect(quiet.fallbacks).toEqual([]);
     });
 
+    it('hatches a recorded lapse in the tail of a running period, before the days to come', () => {
+        const lapse = yearGrid({ ...DATA, off: [...DATA.off, '2026-04-22', '2026-04-23'] }, 2026,
+            { ...PERIOD, ended: false, open_to: '2026-04-25' }, []);
+        expect(['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24', '2026-04-26']
+            .map((d) => cellOf(lapse, d)?.state)).toEqual(['none', 'off', 'off', 'none', 'future']);
+        expect(lapse.legend.off).toBe(true);
+        // an ended period's tail stays outside, even on a listed off day
+        const ended = yearGrid({ ...DATA, off: [...DATA.off, '2026-04-22'] }, 2026, { ...PERIOD, open_to: '2026-04-25' }, []);
+        expect(cellOf(ended, '2026-04-22')?.state).toBe('outside');
+    });
+
     it('never draws a day that has passed as yet to come in a past year', () => {
         const past = yearGrid(DATA, 2026, { ...PERIOD, ended: false, open_to: '2026-12-31' }, []);
         expect(cellOf(past, '2026-04-30')?.state).toBe('none');

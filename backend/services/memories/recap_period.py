@@ -30,7 +30,7 @@ All dates are the recap's JST calendar dates; the caller converts.
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 ENDED_AFTER_DAYS = 21
@@ -54,7 +54,15 @@ class Streak:
 
 @dataclass(frozen=True)
 class Period:
-    """The member-year's period; ``off`` are the not-subscribed days."""
+    """The member-year's period; ``off`` are the not-subscribed days.
+
+    ``off``, ``off_by_rule``, ``days_subscribed`` and the message counts are
+    over ``[start, end]`` (the cover's numbers). ``tail_off`` are the
+    not-subscribed days of the *tail*, after ``end`` up to the year's last
+    day so far (``min(today, Dec 31)``), found by the recorded and evidence
+    rules only (``tail_off_by_rule``); every reader that looks past ``end``
+    (the year map, the personal poster) reads them with ``off``.
+    """
 
     start: date
     end: date
@@ -64,6 +72,10 @@ class Period:
     days_subscribed: int
     days_with_messages: int
     messages: int
+    tail_off: frozenset[date] = frozenset()
+    tail_off_by_rule: dict[str, int] = field(
+        default_factory=lambda: {"recorded": 0, "evidence": 0}
+    )
 
 
 def _dates(first: date, last: date) -> list[date]:
@@ -180,6 +192,7 @@ def build_period(
         if n * rate * (1 - rate) ** len(r) < INFER_P:
             claim("inferred", r)
 
+    tail_off, tail_by_rule = _tail_off(end, limit, message_dates, streaks, known_starts)
     off = frozenset(taken)
     return Period(
         start=start,
@@ -190,7 +203,48 @@ def build_period(
         days_subscribed=len(span) - len(off),
         days_with_messages=len(message_dates),
         messages=sum(counts.values()),
+        tail_off=tail_off,
+        tail_off_by_rule=tail_by_rule,
     )
+
+
+def _tail_off(
+    end: date,
+    limit: date,
+    message_dates: AbstractSet[date],
+    streaks: Sequence[Streak],
+    known_starts: Sequence[date],
+) -> tuple[frozenset[date], dict[str, int]]:
+    """Not-subscribed days of the tail ``(end, limit]`` and their count per rule.
+
+    The tail holds no message of hers (``end`` is her last one up to
+    ``limit``). The same rules and guards as inside the period, recorded
+    first, then evidence; a proven day is never claimed. The inferred rule
+    never applies here: with no message to measure against it would be the
+    silence rule again.
+    """
+    if limit <= end:
+        return frozenset(), {"recorded": 0, "evidence": 0}
+    tail = _dates(end + _ONE_DAY, limit)
+    proven: set[date] = set()
+    for streak in streaks:
+        proven.update(_dates(max(streak.start, tail[0]), min(streak.seen_to, limit)))
+    claimed: dict[str, set[date]] = {"recorded": set(), "evidence": set()}
+    taken: set[date] = set()
+
+    def claim(rule: str, dates: Sequence[date]) -> None:
+        fresh = [d for d in dates if d not in taken and d not in proven]
+        claimed[rule].update(fresh)
+        taken.update(fresh)
+
+    ordered = sorted(streaks, key=lambda s: s.start)
+    for a, b in zip(ordered, ordered[1:]):
+        claim("recorded", [d for d in tail if a.seen_to < d < b.start])
+    for s in sorted({s.start for s in streaks} | set(known_starts)):
+        if not end < s <= limit:
+            continue
+        claim("evidence", [d for d in tail if d < s and d not in message_dates])
+    return frozenset(taken), {rule: len(d) for rule, d in claimed.items()}
 
 
 def missing_days(period: Period, message_days: Mapping[date, int]) -> list[date]:

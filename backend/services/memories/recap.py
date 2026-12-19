@@ -594,6 +594,7 @@ def _build_sync(
         inp = replace(inp, letter_days=letter_days)
         slides, poster = build_slides(inp)
     off = period.off_by_rule if period is not None else {}
+    tail = period.tail_off_by_rule if period is not None else {}
     faces = stats.faces if stats else ("ready" if faces_model else "unavailable")
     if stats:
         logger.info(
@@ -622,6 +623,8 @@ def _build_sync(
         off_recorded=off.get("recorded", 0),
         off_evidence=off.get("evidence", 0),
         off_inferred=off.get("inferred", 0),
+        tail_off_recorded=tail.get("recorded", 0),
+        tail_off_evidence=tail.get("evidence", 0),
         sentences=stats.sentences if stats else 0,
         candidates=stats.candidates if stats else 0,
         qa_skipped=stats.qa_skipped if stats else 0,
