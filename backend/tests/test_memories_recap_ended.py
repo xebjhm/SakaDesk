@@ -33,6 +33,7 @@ from backend.services.memories.reach import (
     unreached,
 )
 from backend.services.memories.recap_period import build_period
+from backend.services.memories.subscription_state import NO_STATES, ServerStates
 from backend.tests.test_memories_recap import (
     HIKARI,
     IMAGE_SIZES,
@@ -97,8 +98,19 @@ def test_a_past_year_quiet_since_early_december_and_still_running_stays_open():
     today = date(2027, 1, 20)
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
     assert p.ended  # 28 quiet days to Dec 31
-    standing = Standing(None, date(2026, 12, 3))  # nothing since
+    standing = Standing(None, date(2026, 12, 3), known_active=True)  # nothing since
     assert period_ended(p, today, standing, starts=()) == (False, "quiet_still_running")
+
+
+def test_a_past_year_running_on_the_soft_default_keeps_the_silence_rule():
+    """Running only because the server's state is unknown: no evidence to keep it open."""
+    today = date(2027, 1, 20)
+    p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
+    standing = Standing(None, date(2026, 12, 3))  # known_active defaults to False
+    assert period_ended(p, today, standing, starts=()) == (True, "silence")
+    open_tail = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 29))
+    late = Standing(None, date(2026, 12, 29))
+    assert period_ended(open_tail, today, late, starts=()) == (False, "silence")
 
 
 def test_a_past_year_with_a_later_message_keeps_the_silence_rule():
@@ -108,20 +120,41 @@ def test_a_past_year_with_a_later_message_keeps_the_silence_rule():
     assert period_ended(p, today, standing, starts=()) == (True, "silence")
 
 
-def test_a_past_year_the_server_ended_keeps_the_silence_rule():
+def test_a_past_year_the_server_ended_has_ended_at_her_last_message():
     today = date(2027, 1, 20)
-    p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
-    standing = Standing(Ended(UNSUBSCRIBED, date(2026, 12, 3)), date(2026, 12, 3))
-    assert period_ended(p, today, standing, starts=()) == (True, "silence")
-    open_tail = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 29))
-    assert period_ended(open_tail, today, standing, starts=()) == (False, "silence")
+    last = date(2026, 12, 29)  # two quiet days: not by silence
+    p = period_of(2026, today, date(2026, 1, 1), last)
+    assert not p.ended
+    standing = Standing(Ended(UNSUBSCRIBED, last), last)
+    assert period_ended(p, today, standing, starts=()) == (True, "server_ended")
+
+
+def test_a_past_year_with_a_later_message_and_an_ended_server_uses_silence():
+    today = date(2027, 1, 20)
+    p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 29))
+    standing = Standing(Ended(UNSUBSCRIBED, date(2027, 1, 5)), date(2027, 1, 5))
+    assert period_ended(p, today, standing, starts=()) == (False, "silence")
+
+
+@pytest.mark.parametrize(
+    ("reason", "why"),
+    [(UNSUBSCRIBED, "server_ended"), (AFTER_GRADUATION, "graduated")],
+    ids=["server_ended", "graduated"],
+)
+def test_nothing_flips_from_dec_31_to_jan_1(reason, why):
+    last = date(2026, 12, 20)  # eleven quiet days to Dec 31
+    standing = Standing(Ended(reason, last), last)
+    for today in (date(2026, 12, 31), date(2027, 1, 1)):
+        p = period_of(2026, today, date(2026, 1, 1), last)
+        assert not p.ended  # the silence rule alone would keep it open
+        assert period_ended(p, today, standing, starts=()) == (True, why)
 
 
 def test_a_past_year_with_a_known_start_after_its_end_keeps_the_silence_rule():
     """A subscription start after the period's end proves a break (G3)."""
     today = date(2027, 1, 20)
     p = period_of(2026, today, date(2026, 1, 1), date(2026, 12, 3))
-    standing = Standing(None, date(2026, 12, 3))  # running, nothing since
+    standing = Standing(None, date(2026, 12, 3), known_active=True)  # nothing since
     later = (date(2025, 4, 1), date(2027, 1, 5))  # she was subscribed again in Jan
     assert period_ended(p, today, standing, starts=later) == (True, "silence")
     on_end = (date(2025, 4, 1), date(2026, 12, 3))  # a start on the end day: no break
@@ -148,7 +181,7 @@ def test_the_poster_reads_the_decided_period():
     reach = rp.Reach(p, date(2026, 12, 31), False, date(2026, 12, 3))
     assert unreached(reach, date(2026, 12, 20)) == UNSUBSCRIBED  # silence alone
     decided = rp.ri.decided_period(
-        p, today, Standing(None, date(2026, 12, 3)), "58", starts=()
+        p, today, Standing(None, date(2026, 12, 3), known_active=True), "58", starts=()
     )
     kept = rp.Reach(decided, date(2026, 12, 31), False, date(2026, 12, 3))
     assert unreached(kept, date(2026, 12, 20)) is None
@@ -276,14 +309,63 @@ async def test_a_change_of_the_lapsed_set_misses_the_recap_cache(quiet):
     assert year_map(second)["month_to"] == 11
 
 
+def state(sdir, server_groups):
+    (sdir / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": server_groups}), encoding="utf-8"
+    )
+
+
+JAN_20 = datetime(2026, 1, 20, 12, tzinfo=JST)
+
+
 @pytest.mark.asyncio
-async def test_a_past_quiet_december_stays_open_while_still_subscribed(svc):
+async def test_a_past_quiet_december_stays_open_while_stated_active(svc):
     write_room(svc, HIKARI, every(1, date(2025, 11, 1), date(2025, 12, 3), 100))
-    p = await build(svc, "空野ひかり", datetime(2026, 1, 20, 12, tzinfo=JST), 2025)
+    state(svc, {"34": {"is_active": True}})
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
     assert p["period"]["ended"] is False
     lapse(svc, "34")
-    p = await build(svc, "空野ひかり", datetime(2026, 1, 20, 12, tzinfo=JST), 2025)
-    assert p["period"]["ended"] is True  # the silence rule
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
+    assert p["period"]["ended"] is True  # the server ended it
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", ["no_file", "no_group_entry", "not_boolean"])
+async def test_a_past_quiet_december_with_an_unknown_state_keeps_silence(svc, shape):
+    write_room(svc, HIKARI, every(1, date(2025, 11, 1), date(2025, 12, 3), 100))
+    if shape == "no_group_entry":
+        state(svc, {"99": {"is_active": True}})
+    elif shape == "not_boolean":
+        state(svc, {"34": {"is_active": "true"}})
+    with capture_logs() as logs:
+        p = await build(svc, "空野ひかり", JAN_20, 2025)
+    assert p["period"]["ended"] is True  # 28 quiet days: the silence rule
+    assert not [e for e in logs if e["event"] == "recap_period_ended_by_state"]
+
+
+@pytest.mark.asyncio
+async def test_a_corrupt_subscriptions_file_moved_aside_forgets_the_break(svc):
+    from backend.services.memories import subscriptions as subs_mod
+
+    write_room(svc, HIKARI, every(1, date(2025, 11, 1), date(2025, 12, 3), 100))
+    later = {"start": "2026-01-10", "seen_from": "2026-01-10", "seen_to": "2026-01-19"}
+    write_subs(svc, {"34": "2025-11-01"}, {"34": [later]})
+    state(svc, {"34": {"is_active": True}})
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
+    assert p["period"]["ended"] is True  # the later start proves a break
+    path = svc / "memories" / "subscriptions.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert subs_mod._groups_for_update(path) == {}  # moved aside, a fresh history
+    assert (svc / "memories" / "subscriptions.corrupt.json").exists()
+    # unknown state: the silence rule
+    (svc / "sync_metadata.json").unlink()
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
+    assert p["period"]["ended"] is True
+    # stated active with no known start after the end: open, as ruled (the
+    # moved-aside history is not read; see the round 3 report)
+    state(svc, {"34": {"is_active": True}})
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
+    assert p["period"]["ended"] is False
 
 
 @pytest.mark.asyncio
@@ -302,7 +384,8 @@ async def test_a_past_quiet_december_with_a_new_streak_after_it_has_ended(svc):
             ]
         },
     )
-    p = await build(svc, "空野ひかり", datetime(2026, 1, 20, 12, tzinfo=JST), 2025)
+    state(svc, {"34": {"is_active": True}})
+    p = await build(svc, "空野ひかり", JAN_20, 2025)
     assert p["period"]["ended"] is True  # the break keeps the silence rule
 
 
@@ -310,8 +393,8 @@ async def test_a_past_quiet_december_with_a_new_streak_after_it_has_ended(svc):
 async def test_the_member_recap_reads_the_server_state_once(quiet):
     with patch.object(
         subscription_state,
-        "lapsed_groups",
-        wraps=subscription_state.lapsed_groups,
+        "server_states",
+        wraps=subscription_state.server_states,
     ) as spy:
         await build(quiet, "空野ひかり", QUIET_NOW)
     assert spy.call_count == 1
@@ -324,8 +407,8 @@ async def test_the_overview_and_the_personal_poster_read_it_once(quiet):
         time_machine.travel(QUIET_NOW, tick=False),
         patch.object(
             subscription_state,
-            "lapsed_groups",
-            wraps=subscription_state.lapsed_groups,
+            "server_states",
+            wraps=subscription_state.server_states,
         ) as spy,
     ):
         now = datetime.now(timezone.utc)
@@ -343,12 +426,14 @@ async def test_the_personal_poster_decides_with_the_same_rule(quiet):
         now = datetime.now(timezone.utc)
         tagged = await rp.mf.get_person_facts(quiet, s)
     subs = rp.ri.Subscriptions({}, {})
-    reach = rp._reach(subs, s, tagged, 2026, now, frozenset())
+    reach = rp._reach(subs, s, tagged, 2026, now, NO_STATES)
     assert reach.period is not None and reach.period.ended is False
-    ended = rp._reach(subs, s, tagged, 2026, now, frozenset({"34"}))
+    ended = rp._reach(
+        subs, s, tagged, 2026, now, ServerStates(lapsed=frozenset({"34"}))
+    )
     assert ended.period is not None and ended.period.ended is True
     graduated = dataclasses.replace(s, graduated=True)
-    out = rp._reach(subs, graduated, tagged, 2026, now, frozenset())
+    out = rp._reach(subs, graduated, tagged, 2026, now, NO_STATES)
     assert out.period is not None and out.period.ended is True
 
 
@@ -437,9 +522,7 @@ async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
         s = await summary_of(svc, "空野ひかり")
         tagged = await rp.mf.get_person_facts(svc, s)
         subs = rp.ri.load_subscriptions(svc)
-        reach = rp._reach(
-            subs, s, tagged, 2026, datetime.now(timezone.utc), frozenset()
-        )
+        reach = rp._reach(subs, s, tagged, 2026, datetime.now(timezone.utc), NO_STATES)
     assert unreached(reach, date(2026, 11, 1)) == UNSUBSCRIBED
     assert unreached(reach, date(2026, 12, 1)) is None
     with (

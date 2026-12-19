@@ -18,10 +18,12 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   silence rule (more than 21 days without her message);
   ``recap_inputs.decided_period`` replaces it with this decision. For the
   year that contains today it is "not running" (running: subscribed now per
-  the server and not graduated). For a past year a running subscription
-  keeps the period open while she has no own message after its end and no
-  subscription start after its end is known (that would prove a break);
-  otherwise the silence rule stands.
+  the server and not graduated). For a past year with no own message of
+  hers after the period's end: ended when the fan no longer receives her
+  messages (the same answer the year gave on its Dec 31); open when the
+  server explicitly states the subscription active now and no subscription
+  start after the end is known (that would prove a break); otherwise the
+  silence rule. With an own message after the end, the silence rule.
 - :class:`Reach` / :func:`unreached` -- the personal year poster's stricter
   per-day check (:mod:`recap_personal`), on top of the earned cards: the day
   must lie in her recap period of that year (the decided one) and not on
@@ -37,7 +39,11 @@ from typing import TYPE_CHECKING
 
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_period import Period
-from backend.services.memories.subscription_state import still_subscribed
+from backend.services.memories.subscription_state import (
+    ServerStates,
+    known_active,
+    still_subscribed,
+)
 
 if TYPE_CHECKING:
     from backend.services.memories.index import MemberSummary
@@ -103,15 +109,19 @@ def person_ended(
 def person_standing(
     summary: MemberSummary,
     tagged: Sequence[tuple[str, Fact]],
-    lapsed: frozenset[str],
+    states: ServerStates,
 ) -> Standing:
-    """Her :class:`Standing`: :func:`person_ended` and her last own day.
+    """Her :class:`Standing`: :func:`person_ended`, her last own day, and
+    whether the server states one of her groups active
+    (``subscription_state.known_active``), all from one ``states`` read.
 
     The recap's period of a year decides its ``ended`` from it
     (``recap_inputs.decided_period``).
     """
     return Standing(
-        person_ended(summary, tagged, lapsed), last_own_day(f for _, f in tagged)
+        person_ended(summary, tagged, states.lapsed),
+        last_own_day(f for _, f in tagged),
+        known_active=known_active(summary, states.active),
     )
 
 
@@ -132,12 +142,16 @@ class Standing:
     """Where the fan stands with her now: the inputs of :func:`period_ended`.
 
     ``ended`` is :func:`person_ended` for her (``None`` while subscribed
-    now and not graduated); ``last_own`` the JST date of her
-    last own message in the whole archive (:func:`last_own_day`).
+    now and not graduated, an unknown server state counting as subscribed);
+    ``last_own`` the JST date of her last own message in the whole archive
+    (:func:`last_own_day`); ``known_active`` whether the server explicitly
+    states one of her groups active (``subscription_state.known_active``;
+    never the soft default; ``False`` unless given).
     """
 
     ended: Ended | None
     last_own: date | None
+    known_active: bool = False
 
 
 def period_ended(
@@ -148,25 +162,34 @@ def period_ended(
     ``period.ended`` is the silence rule. For the year that contains
     ``today`` (JST) the period has ended exactly when the fan no longer
     receives her messages: ``running``, else ``graduated`` or
-    ``server_ended``. For a past year a running subscription keeps it open
-    while her last own message is on or before ``period.end`` and no known
-    subscription start of hers (``starts``: the streak starts and the
-    archived earliest start, ``recap_inputs.streak_inputs``) lies after
-    ``period.end`` -- such a start proves a break (``quiet_still_running``);
-    otherwise the silence rule stands (``silence``).
+    ``server_ended``. For a past year whose ``period.end`` is her last own
+    message (none after it in the archive): ended (``graduated`` /
+    ``server_ended``) when the fan no longer receives her messages, the
+    answer the year gave on its Dec 31; open (``quiet_still_running``) when
+    she is running now, the server explicitly states it
+    (``standing.known_active``), and no known subscription start of hers
+    (``starts``: the streak starts and the archived earliest start,
+    ``recap_inputs.streak_inputs``) lies after ``period.end`` -- such a start
+    proves a break; otherwise the silence rule (``silence``). With an own
+    message after ``period.end``, the silence rule.
     """
-    running = standing.ended is None
+    ended = _ended_reason(standing)
     if period.start.year == today.year:
-        if standing.ended is None:
-            return False, RUNNING
-        if standing.ended.reason == AFTER_GRADUATION:
-            return True, GRADUATED
-        return True, SERVER_ENDED
+        return (False, RUNNING) if ended is None else (True, ended)
     last = standing.last_own
-    quiet_since = last is None or last <= period.end
-    if running and quiet_since and all(d <= period.end for d in starts):
-        return False, QUIET_STILL_RUNNING
+    if last is None or last <= period.end:  # she never wrote again
+        if ended is not None:
+            return True, ended
+        if standing.known_active and all(d <= period.end for d in starts):
+            return False, QUIET_STILL_RUNNING
     return period.ended, SILENCE
+
+
+def _ended_reason(standing: Standing) -> str | None:
+    """``graduated`` / ``server_ended`` when the fan no longer receives her messages."""
+    if standing.ended is None:
+        return None
+    return GRADUATED if standing.ended.reason == AFTER_GRADUATION else SERVER_ENDED
 
 
 @dataclass(frozen=True)
