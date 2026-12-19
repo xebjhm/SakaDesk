@@ -585,17 +585,20 @@ async def card_plans(
     counts = {"persons": 0, "evaluated": 0, "seeded": 0, "new_foil": 0}
     toasts: list[CardToast] = []
     silent: list[BaselineAdvance] = []
+    lapsed = await binder.read_lapsed(sdir)  # once for every person
     for person in people.sort_people(summaries, oshi):
         mid = people.member_id(person)
         if mid is None:
             continue
         counts["persons"] += 1
-        data_hash = await binder.binder_hash(sdir, person, now=ctx.now)
+        data_hash = await binder.binder_hash(sdir, person, now=ctx.now, lapsed=lapsed)
         baseline = await app_state.aget_card_baseline(service, mid)
         if baseline is not None and baseline[1] == data_hash:
             continue
         counts["evaluated"] += 1
-        cards = await binder.evaluate_person(service, sdir, person, now=ctx.now)
+        cards = await binder.evaluate_person(
+            service, sdir, person, now=ctx.now, lapsed=lapsed
+        )
         current = earned_keys(cards)
         if "first.message" not in current:
             _skip("card", service, "no_facts", mid)

@@ -289,8 +289,14 @@ So a quiet but subscribed stretch keeps the line; a lapse, the gap of a fan
 who left and joined again, and the days after a graduation drop it. Each
 dropped anniversary is counted in one `memories_skip` line per reason
 (`view` `personal`; `anniv_unsubscribed`, `anniv_after_graduation` or
-`anniv_no_period`), counts only. The binder's anniversary cards keep their own
-rule.
+`anniv_no_period`), counts only. For the year that contains today the
+server's subscription state decides whether the period has ended (the hub's
+check): subscribed now, it runs on to today whatever her silence; ended, it
+stops at her last message of the year. The poster's anniversaries are a
+subset of the binder's earned cards: the binder earns an anniversary when its
+date is not after the last day the fan was still receiving her messages
+(today while subscribed and not graduated, else her last own message), with
+no per-day check, so it may hold one the poster leaves out.
 
 ### 4.3 Choosing and merging (deterministic)
 

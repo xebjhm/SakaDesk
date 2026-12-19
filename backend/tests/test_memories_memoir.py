@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import threading
 from datetime import datetime, timezone
 
@@ -184,9 +186,9 @@ async def test_a_change_in_one_room_reevaluates_only_that_person(svc, monkeypatc
     evaluated: list[str] = []
     real = binder._evaluate
 
-    async def counting(service, sdir, summary, now):
+    async def counting(service, sdir, summary, now, lapsed):
         evaluated.append(summary.name_norm)
-        return await real(service, sdir, summary, now)
+        return await real(service, sdir, summary, now, lapsed)
 
     monkeypatch.setattr(binder, "_evaluate", counting)
     await memoir.list_memoir_members(SERVICE, svc, now=NOW)
@@ -224,7 +226,7 @@ async def test_member_evaluations_run_with_bounded_concurrency(
         )
     active = peak = 0
 
-    async def slow(service, sdir, summary, *, now, data_hash=None):
+    async def slow(service, sdir, summary, *, now, data_hash=None, lapsed=None):
         nonlocal active, peak
         active += 1
         peak = max(peak, active)
@@ -243,7 +245,7 @@ async def test_member_evaluations_run_with_bounded_concurrency(
 async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
     cancelled = []
 
-    async def payload(service, sdir, summary, *, now, data_hash=None):
+    async def payload(service, sdir, summary, *, now, data_hash=None, lapsed=None):
         if summary.name_norm == "空野ひかり":
             raise RuntimeError("boom")
         try:
@@ -304,6 +306,57 @@ async def test_header_hides_a_start_after_today(svc):
     first_day = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)  # 11-01 JST
     header = await memoir.memoir_header(SERVICE, svc, s, now=first_day)
     assert header["chips"]["subscription_days"] == 1
+
+
+def lapse(sdir, *groups):
+    """The server reports these groups' subscriptions as no longer active."""
+    (sdir / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {g: {"is_active": False} for g in groups}}),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_sync_metadata_logs_once_per_request(svc):
+    (svc / "sync_metadata.json").write_text("{not json", encoding="utf-8")
+    with capture_logs() as logs:
+        payload = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    assert len(payload["members"]) == 2  # unreadable counts as running
+    unreadable = [
+        e
+        for e in logs
+        if e.get("reason") == "sync_metadata_unreadable" and e.get("view") == "binder"
+    ]
+    assert len(unreadable) == 1
+
+
+@pytest.mark.asyncio
+async def test_header_days_stop_at_her_last_message_once_ended(svc):
+    s = await person(svc, "空野ひかり")
+    lapse(svc, "34")
+    header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    # her last own message is 11-05 (JST): 2026-11-01 .. 2026-11-05 inclusive
+    assert header["chips"]["subscription_days"] == 5
+
+
+@pytest.mark.asyncio
+async def test_header_days_stop_at_a_graduated_members_last_message(svc):
+    s = dataclasses.replace(await person(svc, "空野ひかり"), graduated=True)
+    header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert header["chips"]["subscription_days"] == 5
+
+
+@pytest.mark.asyncio
+async def test_header_cache_follows_the_subscription_state(svc):
+    s = await person(svc, "空野ひかり")
+    with capture_logs() as logs:
+        running = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+        lapse(svc, "34")
+        ended = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    assert running["chips"]["subscription_days"] == 10
+    assert ended["chips"]["subscription_days"] == 5
+    assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
+    assert memoir.HEADER_VERSION == 2
 
 
 @pytest.mark.asyncio

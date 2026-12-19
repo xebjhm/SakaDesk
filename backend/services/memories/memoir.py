@@ -18,12 +18,18 @@
   three chips. A chip is ``None`` when its value would be 0 or is unknown, so
   the UI hides it (spec 1.1: never show "0"). The chips are cached (view
   ``memoir_header``, key ``person_key``, hash over :data:`HEADER_VERSION`,
-  ``people.room_hashes``, the JST date and the start date); the fact
+  ``people.room_hashes``, the JST date, the start date, graduation and the
+  server's subscription state, ``subscription_state.still_subscribed`` over
+  one ``binder.read_lapsed`` per request); the fact
   aggregation runs in a worker:
 
-  - ``subscription_days`` = ``(today_jst - start).days + 1`` from the archived
-    earliest subscription start; ``None`` without a (parsable) start or when
-    the start is after today;
+  - ``subscription_days`` = ``(until - start).days + 1`` from the archived
+    earliest subscription start, where ``until`` is the last day the fan
+    was still receiving her messages (``reach.reached_until`` of
+    ``binder.person_ended``, the binder's anniversary rule): today while
+    she is subscribed and the member has not graduated, else her last own
+    message. ``None`` without a (parsable) start, when the start is after
+    that day, or when that day is unknown (ended without an own message);
   - ``nickname_count`` = ``aggregate(facts).nickname_count`` (promo included,
     the subscription welcome not);
     ``None`` at 0, which also hides the 被叫名字 entry;
@@ -45,8 +51,9 @@ import structlog
 
 from backend.services.memories import binder
 from backend.services.memories import index as mi
-from backend.services.memories import people
+from backend.services.memories import people, subscription_state
 from backend.services.memories.facts import Fact, aggregate, get_person_facts
+from backend.services.memories.reach import Ended, reached_until
 from backend.services.memories.selection import JST
 from backend.services.memories.view_cache import cached_view, view_hash
 
@@ -56,7 +63,7 @@ VIEW_MEMBERS = "memoir_members"
 VIEW_HEADER = "memoir_header"
 # Bump on any rule or payload change of the list / the header chips.
 MEMBERS_VERSION = 2
-HEADER_VERSION = 1
+HEADER_VERSION = 2
 # Binder evaluations run at once on a members-list miss.
 EVAL_CONCURRENCY = 4
 
@@ -75,7 +82,10 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
     summaries = await mi.list_members(sdir)
     oshi = await people.oshi_rooms(service, summaries)
     ordered = people.sort_people(summaries, oshi)
-    hashes = [await binder.binder_hash(sdir, s, now=now) for s in ordered]
+    lapsed = await binder.read_lapsed(sdir)  # once for the whole list
+    hashes = [
+        await binder.binder_hash(sdir, s, now=now, lapsed=lapsed) for s in ordered
+    ]
     data_hash = view_hash(MEMBERS_VERSION, hashes, sorted(oshi))
     gate = asyncio.Semaphore(EVAL_CONCURRENCY)
 
@@ -83,7 +93,7 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
         async with gate:
             # a per-person binder cache hit evaluates nothing
             payload = await binder.binder_payload(
-                service, sdir, s, now=now, data_hash=binder_hash
+                service, sdir, s, now=now, data_hash=binder_hash, lapsed=lapsed
             )
             timeline = await people.avatar_timelines(sdir, s)
         return {
@@ -111,10 +121,16 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
     return await cached_view(sdir, VIEW_MEMBERS, "all", data_hash, build)
 
 
-def _chips(tagged: Sequence[tuple[str, Fact]], start: date | None, today: date) -> dict:
+def _chips(
+    tagged: Sequence[tuple[str, Fact]],
+    start: date | None,
+    today: date,
+    ended: Ended | None,
+) -> dict:
     """The header chips (see the module docstring). Pure; runs in a worker."""
     agg = aggregate(f for _, f in tagged)
-    days = (today - start).days + 1 if start is not None else 0
+    until = reached_until(ended, today)
+    days = (until - start).days + 1 if start is not None and until is not None else 0
     return {
         "subscription_days": days if days > 0 else None,
         "nickname_count": agg.nickname_count or None,
@@ -127,17 +143,21 @@ async def memoir_header(
 ) -> dict:
     """The memoir header of one person (see the module docstring)."""
     today = now.astimezone(JST).date()
+    lapsed = await binder.read_lapsed(sdir)  # once for the hash and the build
     data_hash = view_hash(
         HEADER_VERSION,
         await people.room_hashes(sdir, summary),
         today.isoformat(),
         summary.subscription_start,
+        summary.graduated,
+        subscription_state.still_subscribed(summary, lapsed),
     )
 
     async def build() -> dict:
         tagged = await get_person_facts(sdir, summary)
         start = binder.subscription_start(summary)
-        return await asyncio.to_thread(_chips, tagged, start, today)
+        ended = binder.person_ended(summary, tagged, lapsed)
+        return await asyncio.to_thread(_chips, tagged, start, today, ended)
 
     chips = await cached_view(
         sdir, VIEW_HEADER, people.person_key(summary), data_hash, build

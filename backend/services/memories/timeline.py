@@ -319,7 +319,8 @@ async def timeline_month(
     """The selected month (see the module docstring); her words attached."""
     if not MONTH_RE.match(month):
         raise ValueError("month must be YYYY-MM")
-    b_hash = await binder.binder_hash(sdir, summary, now=now)
+    lapsed = await binder.read_lapsed(sdir)  # once for the hash and the binder
+    b_hash = await binder.binder_hash(sdir, summary, now=now, lapsed=lapsed)
     data_hash = view_hash(TIMELINE_VERSION, b_hash, month)
 
     async def build() -> dict:
@@ -337,7 +338,7 @@ async def timeline_month(
         # the cached binder (a hit once warmed): no card evaluation per month
         cards = binder_cards(
             await binder.binder_payload(
-                service, sdir, summary, now=now, data_hash=b_hash
+                service, sdir, summary, now=now, data_hash=b_hash, lapsed=lapsed
             )
         )
         timeline = await people.avatar_timelines(sdir, summary)

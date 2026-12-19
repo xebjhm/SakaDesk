@@ -9,12 +9,20 @@ message of the year. No rule compares members with each other.
 The rules run in four steps:
 
 - ``collect_events`` turns the inputs into events (§4.2). An anniversary
-  enters only when the fan was still receiving her messages on its date
-  (``unreached``): the date lies in her recap period
-  (:func:`recap_period.build_period`, running on to the year's last day so
-  far while the period has not ended) and is not one of its not-subscribed
-  days, and, for a graduated member, it is not after her last own message.
-  ``unreached_anniversaries`` counts the dropped ones by reason.
+  enters only when it is an earned card of the binder (:mod:`cards`: its
+  date is not after the last day the fan was still receiving her messages,
+  ``reach.reached_until``) and, stricter, when the fan was still receiving
+  her messages on that very date (:func:`reach.unreached`): the date lies
+  in her recap period (:func:`recap_period.build_period`, running on to the
+  year's last day so far while the period has not ended) and is not one of
+  its not-subscribed days, and, for a graduated member, it is not after her
+  last own message. For the year that contains today the server's state
+  decides whether the period has ended (``Reach.running``): subscribed now,
+  it runs on whatever her silence; ended, it stops at her last message of
+  the year. So every anniversary here is an earned card of the binder, and
+  the binder may hold one the poster leaves out.
+  ``unreached_anniversaries`` counts the dropped ones by reason, with the
+  slots the cards already left unearned in the year.
 - ``merge_events`` joins the events of one kind, key, number and day (§4.3
   step 1). The entry keeps one, two, or three-or-more member ids, which the
   frontend's line names as her, both, or "with n people". A merged
@@ -35,7 +43,8 @@ each person's cards as of ``now`` and her recap period, and reads the fan's
 letters (their lengths, never their text). It builds in a worker thread and
 caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
-room's ``letters.json`` and a stat of ``subscriptions.json``. Each call logs
+room's ``letters.json``, a stat of ``subscriptions.json`` and the lapsed
+groups (``subscription_state.lapsed_groups``). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
 ``uncacheable``), year, people, entries, offered and elapsed_ms; a built
 poster that left anniversaries out logs one ``memories_skip`` line per
@@ -70,9 +79,10 @@ from backend.services.memories import cards as cards_mod
 from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
+from backend.services.memories import subscription_state
 from backend.services.memories.cards import Card
 from backend.services.memories.people import read_fan_letters
-from backend.services.memories.recap_period import Period
+from backend.services.memories.reach import Reach, ended_of, last_own_day, unreached
 from backend.services.memories.recap_slides_base import own_chars
 from backend.services.memories.selection import JST
 
@@ -151,24 +161,6 @@ class FirstMessage:
 
 
 @dataclass(frozen=True)
-class Reach:
-    """When the fan was receiving one member's messages in the year (§4.2).
-
-    ``period`` is her recap period of the year
-    (:func:`recap_inputs.member_period`; ``None`` without a message): its
-    ``off`` days are the days the fan was not subscribed. While the period
-    has not ``ended`` it runs on to ``open_to``, the year's last day so far
-    (``min(today, Dec 31)``). ``last_own`` is the JST date of her last own
-    message in the archive; it bounds a ``graduated`` member.
-    """
-
-    period: Period | None
-    open_to: date
-    graduated: bool
-    last_own: date | None
-
-
-@dataclass(frozen=True)
 class PersonalInputs:
     """Everything the rules read. Datetimes are aware only and ``members``
     lists each member once; the loader guarantees both. ``reach`` holds each
@@ -236,24 +228,6 @@ def _card_event(card: Card, member_id: str, year: int) -> Event | None:
     return None
 
 
-def unreached(reach: Reach | None, day: date) -> str | None:
-    """Why the fan was not receiving her messages on ``day``; ``None`` if she was.
-
-    ``anniv_no_period`` without a period, ``anniv_after_graduation`` after a
-    graduated member's last own message, ``anniv_unsubscribed`` outside her
-    period or on one of its not-subscribed days.
-    """
-    if reach is None or reach.period is None:
-        return "anniv_no_period"
-    if reach.graduated and (reach.last_own is None or day > reach.last_own):
-        return "anniv_after_graduation"
-    period = reach.period
-    end = period.end if period.ended else reach.open_to
-    if not period.start <= day <= end or day in period.off:
-        return "anniv_unsubscribed"
-    return None
-
-
 def _card_events(inp: PersonalInputs) -> list[tuple[Event, str | None]]:
     """Every card event of the year with the reason it is left out, if any."""
     out: list[tuple[Event, str | None]] = []
@@ -272,8 +246,17 @@ def _card_events(inp: PersonalInputs) -> list[tuple[Event, str | None]]:
 
 
 def unreached_anniversaries(inp: PersonalInputs) -> Counter[str]:
-    """The anniversaries ``collect_events`` leaves out, counted by reason."""
-    return Counter(why for _, why in _card_events(inp) if why is not None)
+    """The anniversaries of the year left out, counted by reason.
+
+    The earned cards ``collect_events`` drops, plus the passed slots
+    :mod:`cards` already left unearned in the year (``Card.unreached``).
+    """
+    dropped = Counter(why for _, why in _card_events(inp) if why is not None)
+    for m in inp.members:
+        for card in inp.cards.get(m.member_id, ()):
+            if card.unreached is not None and card.unreached[1].year == inp.year:
+                dropped[card.unreached[0]] += 1
+    return dropped
 
 
 def _year_letters(inp: PersonalInputs) -> list[FanLetter]:
@@ -499,23 +482,27 @@ def _reach(
     tagged: list[ri.Item],
     year: int,
     now: datetime,
+    subscribed: bool,
 ) -> Reach:
-    """Blocking: her :class:`Reach` of ``year`` from her facts (no text read).
+    """Blocking: her :class:`reach.Reach` of ``year`` from her facts (no text read).
 
     The period is the recap's own (:func:`recap_inputs.member_period` over her
     own non-promo messages of the year); ``last_own`` is her last own
-    non-promo message in the archive.
+    message in the archive (``reach.last_own_day``). For the year that
+    contains today, ``running`` is the server's state (``subscribed`` and
+    not graduated); ``None`` for a past year.
     """
     own = ri.own_items(ri.window_items(tagged, year, now))
     period = ri.member_period(
         year, now, ri.message_days(own), ri.streak_inputs(subs, summary)
     )
-    every = ri.own_items(i for i in tagged if not i[1].is_promo)
+    today = now.astimezone(JST).date()
     return Reach(
         period,
-        min(now.astimezone(JST).date(), date(year, 12, 31)),
+        min(today, date(year, 12, 31)),
         summary.graduated,
-        every[-1][1].jst_date if every else None,
+        last_own_day(f for _, f in tagged),
+        (subscribed and not summary.graduated) if year == today.year else None,
     )
 
 
@@ -531,7 +518,8 @@ async def build_personal_poster(
 
     ``people`` are the members of :func:`recap.build_members_overview`: every
     member with at least one own message in the year. Each person's cards
-    are evaluated as of ``now`` with the binder's start date. Avatar changes
+    are evaluated as of ``now`` with the binder's start date and the server's
+    subscription state (``reach.ended_of``, as the binder does). Avatar changes
     and keyword hits play no part here. One ``recap.personal`` line per
     call: outcome, year, counts and milliseconds.
 
@@ -545,6 +533,9 @@ async def build_personal_poster(
     oshi = await oshi_mod.oshi_names(service)
     token = await asyncio.to_thread(_letters_token, service_data_dir, summaries)
     subs_stat = await asyncio.to_thread(recap._subscriptions_stat, service_data_dir)
+    lapsed = await asyncio.to_thread(
+        subscription_state.lapsed_groups, service_data_dir, view="personal"
+    )
     key = await recap._scan_key(
         "personal",
         service_data_dir,
@@ -555,6 +546,7 @@ async def build_personal_poster(
         cards_mod.CARDS_VERSION,
         token,
         subs_stat,
+        sorted(lapsed),
     )
     hit = recap._scan_get(key)
     if hit is not None:
@@ -595,6 +587,7 @@ async def build_personal_poster(
         )
         start = binder.subscription_start(summary)
         facts = await mf.get_person_facts(service_data_dir, summary)
+        subscribed = subscription_state.still_subscribed(summary, lapsed)
         inputs = cards_mod.CardInputs(
             facts=facts,
             today=today,
@@ -603,10 +596,15 @@ async def build_personal_poster(
             graduated=summary.graduated,
             letters=dated,
             avatar_changes=(),
+            ended=ended_of(
+                summary.graduated, subscribed, last_own_day(f for _, f in facts)
+            ),
         )
         cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
         starts[mid] = start
-        reach[mid] = await asyncio.to_thread(_reach, subs, summary, facts, year, now)
+        reach[mid] = await asyncio.to_thread(
+            _reach, subs, summary, facts, year, now, subscribed
+        )
         letters.extend(fan)
     for reason, count in sorted(skipped.items()):
         logger.warning("memories_skip", view="personal", reason=reason, count=count)

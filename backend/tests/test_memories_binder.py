@@ -633,6 +633,68 @@ def test_log_covers_older_year_fallbacks_and_faceless_cards():
     assert all(e["reason"] == "no_face" for e in logs if e["event"] == "memories_skip")
 
 
+def server_groups(sdir, groups):
+    """``sync_metadata.json`` with the server's subscription state per group."""
+    (sdir / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": groups}), encoding="utf-8"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_running_subscription_earns_through_her_silence(svc):
+    s = await kumoi(svc)
+    # her last message is 2025-12-03; nothing says the subscription ended
+    k = cards_of(await binder.build_binder(SERVICE, svc, s, now=NOW))
+    assert k["anniv.y2"]["earned"] and k["anniv.y2"]["date"] == "2026-07-24"
+    # a group without an entry counts as active too
+    server_groups(svc, {"40": {"is_active": False}})
+    k = cards_of(await binder.build_binder(SERVICE, svc, s, now=NOW))
+    assert k["anniv.y2"]["earned"]
+
+
+@pytest.mark.asyncio
+async def test_an_ended_subscription_stops_at_her_last_message(svc):
+    s = await kumoi(svc)
+    server_groups(svc, {"40": {"is_active": False}, "94": {"is_active": False}})
+    with capture_logs() as logs:
+        cards = {
+            card.key: card
+            for card in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+        }
+    assert cards["anniv.y1"].earned  # 2025-07-24, before 2025-12-03
+    y2 = cards["anniv.y2"]
+    assert not y2.earned and y2.unreached == ("anniv_unsubscribed", date(2026, 7, 24))
+    days = (date(2025, 12, 3) - date(2024, 7, 24)).days + 1
+    assert y2.progress == (days, (date(2026, 7, 24) - date(2024, 7, 24)).days + 1)
+    skips = [
+        e
+        for e in logs
+        if e["event"] == "memories_skip" and e["reason"].startswith("anniv_")
+    ]
+    # d500 (2025-12-05) and y2 passed after her last message
+    assert skips == [
+        {
+            "event": "memories_skip",
+            "log_level": "info",
+            "view": "binder",
+            "person": "64",
+            "reason": "anniv_unsubscribed",
+            "count": 2,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_binder_hash_follows_the_subscription_state(svc):
+    s = await kumoi(svc)
+    running = await binder.binder_hash(svc, s, now=NOW)
+    server_groups(svc, {"40": {"is_active": False}})  # one group still runs
+    assert await binder.binder_hash(svc, s, now=NOW) == running
+    server_groups(svc, {"40": {"is_active": False}, "94": {"is_active": False}})
+    assert await binder.binder_hash(svc, s, now=NOW) != running
+    assert c.CARDS_VERSION == 9  # binders cached by the calendar-only rule expire
+
+
 def test_score_prefers_importance_then_photo_score():
     assert binder._score(None) is None
     pic = dataclasses.replace(fact(1, "2024-01-01 10:00", "picture"), photo_score=7)
