@@ -2,19 +2,34 @@
 
 Stored at ``<service_data_dir>/memories/subscriptions.json`` as
 ``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked":
-"YYYY-MM-DD", "streaks": [{"start", "seen_from", "seen_to"}]}}}`` (all dates
-``YYYY-MM-DD``).
+"YYYY-MM-DD", "inactive_seen": "YYYY-MM-DD", "streaks": [{"start",
+"seen_from", "seen_to"}]}}}`` (all dates ``YYYY-MM-DD``).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
 ``streaks`` records every streak the app saw *while the server reported the
 subscription active*: ``start`` is the streak start the API reported,
-``seen_from`` / ``seen_to`` the first and last day the app saw it so. A new
-``start`` opens a new entry. The API keeps answering with the old streak's
-start after a subscription ended, so a sighting is recorded only for a group
-whose ``server_groups`` ``is_active`` is explicitly ``True``
-(``subscription_state.active_states``); then ``[start, seen_to]`` proves the
-days subscribed. Files written before ``streaks`` existed have none; they are
-upgraded on the next sighting.
+``seen_from`` / ``seen_to`` the first and last day the app saw it so. The
+API keeps answering with the old streak's start after a subscription ended,
+so a sighting is recorded only for a group whose ``server_groups``
+``is_active`` is explicitly ``True`` (``subscription_state.active_states``).
+``inactive_seen`` is the latest day a check found the group explicitly not
+active (``is_active`` ``False``; an unknown state records nothing). The last
+entry is *closed* when ``inactive_seen`` is later than its ``seen_to``: the
+app saw the subscription stop after it, so it is never extended again. An
+active sighting on day ``D`` with the API's start ``S``:
+
+- last entry open and ``S <= start``: its ``seen_to`` becomes ``D``;
+- last entry open and ``S > start``: a new entry with ``start = S``;
+- no entry, or the last one closed: a new entry whose ``start`` is ``S``
+  when ``S`` is later than ``inactive_seen`` (or the group was never seen
+  inactive), else ``D`` (the API's start is the old streak's).
+
+So ``[start, seen_to]`` of an entry holds no day the app saw not active, and
+proves the days subscribed. Files written before ``streaks`` existed have
+none, files without ``inactive_seen`` count as never seen inactive; both are
+upgraded on the next check, with no migration. A malformed ``inactive_seen``
+is treated as absent (``subscription_inactive_seen_dropped``) and not
+written back.
 
 The history cannot be fetched again, so a failed read never erases it: an
 ``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
@@ -223,6 +238,59 @@ def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, str]]]:
     return out
 
 
+def _stored_inactive(entry: Any, group_id: str) -> str | None:
+    """The stored ``inactive_seen`` day; a malformed value is logged and dropped."""
+    if not isinstance(entry, dict) or "inactive_seen" not in entry:
+        return None
+    raw = entry["inactive_seen"]
+    if isinstance(raw, str):
+        try:
+            return date.fromisoformat(raw).isoformat()
+        except ValueError:
+            pass
+    logger.warning(
+        "subscription_inactive_seen_dropped", group_id=group_id, reason="malformed"
+    )
+    return None
+
+
+def _sighting(
+    streaks: list[Any], start: str, today_s: str, inactive: str | None, gid: int
+) -> bool:
+    """Record an active sighting of ``start`` on ``today_s`` (the module rules).
+
+    Returns True when a new entry was appended.
+    """
+    last = streaks[-1] if streaks else None
+    last_start = _valid_day(last.get("start")) if isinstance(last, dict) else None
+    if isinstance(last, dict) and last_start is not None:
+        seen_to = _valid_day(last.get("seen_to"))
+        # an unreadable seen_to cannot show the entry ran past the lapse
+        closed = inactive is not None and (seen_to is None or inactive > seen_to)
+        if not closed and start <= last_start:
+            repaired = {**last, "seen_to": today_s}
+            if _valid_streak(repaired) is None:
+                logger.info("subscription_streak_repaired", group_id=gid)
+                repaired["seen_from"] = today_s
+            streaks[-1] = repaired
+            return False
+        if not closed:
+            streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
+            return True
+    fresh = start if inactive is None or start > inactive else today_s
+    streaks.append({"start": fresh, "seen_from": today_s, "seen_to": today_s})
+    return True
+
+
+def _valid_day(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError:
+        return None
+
+
 def _parse_start(streak: Any) -> str | None:
     if not isinstance(streak, dict):
         return None
@@ -249,13 +317,15 @@ async def archive_subscription_starts(
     Returns the number of groups checked. ``active`` is the server's stated
     subscription state per group id (``subscription_state.active_states`` of
     the metadata the sync has just saved). When the API answers with a streak
-    start for a group whose state is ``True``, the group's last ``streaks``
-    entry with that ``start`` gets ``seen_to = today``; otherwise a new entry
-    is appended. For a group stated not active, or with no stated state, no
-    sighting is recorded (one ``subscription_sighting_skipped``, ``group_id``,
-    reason ``not_active`` / ``unknown``): its ``earliest_start`` and
-    ``last_checked`` are still recorded, its streaks carried over unchanged.
-    The stored ``streaks`` are carried over on every path.
+    start for a group whose state is ``True``, the sighting extends the
+    group's last open ``streaks`` entry or opens a new one (the module
+    docstring's rules). For a group stated not active, or with no stated
+    state, no sighting is recorded (one ``subscription_sighting_skipped``,
+    ``group_id``, reason ``not_active`` / ``unknown``): its ``earliest_start``
+    and ``last_checked`` are still recorded, its streaks carried over
+    unchanged. A group stated not active gets ``inactive_seen = today`` on
+    every path that marks it checked (which closes its last entry). The
+    stored ``streaks`` and ``inactive_seen`` are carried over on every path.
 
     One attempt per group per ``today``: ``last_checked`` is recorded for
     successes, per-group failures and empty answers alike. Never raises:
@@ -281,10 +351,14 @@ async def archive_subscription_starts(
     today_s = today.isoformat()
     checked = updated = skipped = failed = streaks_added = 0
 
-    def mark(key: str, earliest: Any, streaks: list[Any]) -> None:
+    def mark(key: str, earliest: Any, streaks: list[Any], inactive: str | None) -> None:
         new: dict[str, Any] = {"last_checked": today_s}
         if isinstance(earliest, str):
             new["earliest_start"] = earliest
+        if active.get(key) is False:  # the server states it not active today
+            inactive = today_s
+        if inactive is not None:
+            new["inactive_seen"] = inactive
         if streaks:
             new["streaks"] = streaks
         groups[key] = new
@@ -297,6 +371,7 @@ async def archive_subscription_starts(
             continue
         previous = entry.get("earliest_start") if isinstance(entry, dict) else None
         streaks = _stored_streaks(entry, key)
+        inactive = _stored_inactive(entry, key)
         try:
             streak = await client.get_subscription_streak(session, gid)
         except RateLimitedError:
@@ -320,13 +395,13 @@ async def archive_subscription_starts(
                 group_id=gid,
                 error_type=type(e).__name__,
             )
-            mark(key, previous, streaks)
+            mark(key, previous, streaks, inactive)
             continue
         checked += 1
         start = _parse_start(streak)
         if start is None:
             logger.info("subscription_start_missing", group_id=gid)
-            mark(key, previous, streaks)
+            mark(key, previous, streaks, inactive)
             continue
         earliest = min(start, previous) if isinstance(previous, str) else start
         if earliest != previous:
@@ -340,19 +415,11 @@ async def archive_subscription_starts(
                 group_id=gid,
                 reason="unknown" if state is None else "not_active",
             )
-            mark(key, earliest, streaks)
+            mark(key, earliest, streaks, inactive)
             continue
-        last = streaks[-1] if streaks else None
-        if isinstance(last, dict) and last.get("start") == start:
-            repaired = {**last, "seen_to": today_s}
-            if _valid_streak(repaired) is None:
-                logger.info("subscription_streak_repaired", group_id=gid)
-                repaired["seen_from"] = today_s
-            streaks[-1] = repaired
-        else:
-            streaks.append({"start": start, "seen_from": today_s, "seen_to": today_s})
+        if _sighting(streaks, start, today_s, inactive, gid):
             streaks_added += 1
-        mark(key, earliest, streaks)
+        mark(key, earliest, streaks, inactive)
 
     if skipped:
         logger.info("subscription_start_skipped", reason="checked_today", count=skipped)
