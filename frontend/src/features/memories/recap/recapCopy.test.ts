@@ -97,7 +97,7 @@ describe('hourLabel', () => {
 });
 
 const PERIOD: RecapPeriod = {
-    start: '2026-01-01', end: '2026-12-08', ended: true, days_subscribed: 342, days_with_messages: 195, messages: 224,
+    start: '2026-01-01', end: '2026-12-08', ended: true, open_to: '2026-12-31', days_subscribed: 342, days_with_messages: 195, messages: 224,
 };
 const FIRST: FirstWordsData = { text: 'あけましておめでとう🎍', date: '2026-01-01', time: '00:00', new_year: true, count_from: 224 };
 

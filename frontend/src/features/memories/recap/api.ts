@@ -40,6 +40,8 @@ export interface RecapPeriod {
     start: string;
     end: string;
     ended: boolean;
+    /** The year's last day so far, `min(today JST, Dec 31)`: a day after it is yet to come. */
+    open_to: string;
     days_subscribed: number;
     days_with_messages: number;
     /** The counted messages of the period (the population of `first_words.count_from`). */

@@ -20,7 +20,10 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   ``recap_inputs.member_period``): graduation and the server's subscription
   state (``sync_metadata.json``, read once per request) correct the
   silence rule, so the payload's ``period.ended``, the months range, the
-  year grid and the poster styles all read one value.
+  year grid and the poster styles all read one value. ``period.open_to`` is
+  the year's last day so far (``min(today JST, Dec 31)``): the year grid
+  draws a day as yet to come only after it. The cache key's JST date
+  (``_data_hash``) changes with it.
 - ``full`` and ``standard`` with a period get slides: the archive half
   (:mod:`recap_inputs`: items, texts, the text pass, the photo pool with file
   sizes) feeds :func:`recap_slides.build_slides`, with the service's
@@ -502,13 +505,20 @@ def _scan_put(key: str | None, value: Any) -> None:
 # --- composition (payload v8) ---------------------------------------------------
 
 
-def _period_json(period: Period | None) -> dict[str, Any] | None:
+def _period_json(period: Period | None, open_to: date) -> dict[str, Any] | None:
+    """The payload's period; ``open_to`` is the year's last day so far.
+
+    ``open_to`` = ``min(today JST, Dec 31)``: the year map draws a day after
+    ``end`` as yet to come only when it is later than this day (the frontend
+    never computes "today").
+    """
     if period is None:
         return None
     return {
         "start": period.start.isoformat(),
         "end": period.end.isoformat(),
         "ended": period.ended,
+        "open_to": open_to.isoformat(),
         "days_subscribed": period.days_subscribed,
         "days_with_messages": period.days_with_messages,
         "messages": period.messages,
@@ -634,7 +644,9 @@ def _build_sync(
         "tier": tier,
         "version": PAYLOAD_VERSION,
         "member": _member_block(service_data_dir, summary),
-        "period": _period_json(period),
+        "period": _period_json(
+            period, min(now.astimezone(JST).date(), date(year, 12, 31))
+        ),
         "faces": faces,
         "slides": slides,
         "poster": poster,

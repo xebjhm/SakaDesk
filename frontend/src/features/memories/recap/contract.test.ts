@@ -95,7 +95,7 @@ const member = obj<RecapPayload['member']>({
 } satisfies Shape<RecapPayload['member']>);
 
 const period = obj<RecapPeriod>({
-    start: day, end: day, ended: bool, days_subscribed: int, days_with_messages: int, messages: int,
+    start: day, end: day, ended: bool, open_to: day, days_subscribed: int, days_with_messages: int, messages: int,
 } satisfies Shape<RecapPeriod>);
 
 const photo = obj<RecapPhoto>({

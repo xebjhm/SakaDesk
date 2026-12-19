@@ -3,7 +3,8 @@ import type { RecapPeriod, YearMapData } from '../../api';
 import { heatLevel, usableQuartiles, yearGrid } from './yearGrid';
 
 const PERIOD: RecapPeriod = {
-    start: '2026-02-10', end: '2026-04-20', ended: true, days_subscribed: 60, days_with_messages: 3, messages: 7,
+    start: '2026-02-10', end: '2026-04-20', ended: true, open_to: '2026-12-31',
+    days_subscribed: 60, days_with_messages: 3, messages: 7,
 };
 const DATA: YearMapData = {
     month_from: 2, month_to: 4,
@@ -59,9 +60,42 @@ describe('yearGrid', () => {
     it('tells a day before the period, after an ended one, and one still to come apart', () => {
         expect(cellOf(grid, '2026-02-09')?.state).toBe('outside');
         expect(cellOf(grid, '2026-04-21')?.state).toBe('outside');
-        const open = yearGrid(DATA, 2026, { ...PERIOD, ended: false }, []);
+        const open = yearGrid(DATA, 2026, { ...PERIOD, ended: false, open_to: '2026-04-20' }, []);
         expect(cellOf(open, '2026-04-21')?.state).toBe('future');
         expect(cellOf(open, '2026-02-09')?.state).toBe('outside');
+    });
+
+    it('draws the quiet tail of a running period as no message up to the served day, then yet to come', () => {
+        const quiet = yearGrid(DATA, 2026, { ...PERIOD, ended: false, open_to: '2026-04-25' }, []);
+        for (const d of ['2026-04-21', '2026-04-25']) expect(cellOf(quiet, d)?.state).toBe('none');
+        for (const d of ['2026-04-26', '2026-04-30']) expect(cellOf(quiet, d)?.state).toBe('future');
+        expect(quiet.legend.none).toBe(true);
+        expect(quiet.fallbacks).toEqual([]);
+    });
+
+    it('never draws a day that has passed as yet to come in a past year', () => {
+        const past = yearGrid(DATA, 2026, { ...PERIOD, ended: false, open_to: '2026-12-31' }, []);
+        expect(cellOf(past, '2026-04-30')?.state).toBe('none');
+        expect(past.rows.flatMap((r) => r.days).some((d) => d.state === 'future')).toBe(false);
+        expect(past.legend.future).toBe(false);
+    });
+
+    it('draws the passed tail of an ended period outside, and only the days to come as such', () => {
+        const ended = yearGrid(DATA, 2026, { ...PERIOD, open_to: '2026-04-25' }, []);
+        expect(cellOf(ended, '2026-04-22')?.state).toBe('outside');
+        expect(cellOf(ended, '2026-04-25')?.state).toBe('outside');
+        expect(cellOf(ended, '2026-04-26')?.state).toBe('future');
+    });
+
+    it('reports a served day it cannot use and draws the tail outside, never yet to come', () => {
+        const bad: (string | undefined)[] = [undefined, 'soon', '2026-04-19'];
+        for (const open_to of bad) {
+            const period = { ...PERIOD, ended: false, open_to } as unknown as RecapPeriod;
+            const grid2 = yearGrid(DATA, 2026, period, []);
+            expect(grid2.fallbacks).toEqual(['bad_open_to']);
+            expect(cellOf(grid2, '2026-04-21')?.state).toBe('outside');
+            expect(grid2.rows.flatMap((r) => r.days).some((d) => d.state === 'future')).toBe(false);
+        }
     });
 
     it('heats a day with messages, hatches a day not subscribed, leaves a quiet subscribed day open', () => {
@@ -91,7 +125,7 @@ describe('yearGrid', () => {
 
     it('lists only the legend states that occur on the map', () => {
         expect(grid.legend).toEqual({ none: true, off: true, star: true, future: false, outside: true });
-        const open = yearGrid({ ...DATA, off: [], star_days: [] }, 2026, { ...PERIOD, ended: false }, []);
+        const open = yearGrid({ ...DATA, off: [], star_days: [] }, 2026, { ...PERIOD, ended: false, open_to: '2026-04-20' }, []);
         expect(open.legend).toEqual({ none: true, off: false, star: false, future: true, outside: true });
         const full = yearGrid({ month_from: 2, month_to: 2, counts: Object.fromEntries(
             Array.from({ length: 28 }, (_, i) => [`2026-02-${String(i + 1).padStart(2, '0')}`, 1]),
