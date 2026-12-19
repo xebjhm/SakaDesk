@@ -12,7 +12,7 @@ import { clientLog } from '../../../utils/clientLog';
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 beforeEach(() => { vi.mocked(clientLog).mockClear(); });
 
-const CHIP: FilterChip = { type: 'member', id: 'hinatazaka46:58', label: '金村 美玖', color: '#7cc7e8' };
+const CHIP: FilterChip = { type: 'member', id: 'hinatazaka46:58', label: '空野 ひかり', color: '#7cc7e8' };
 
 function renderBar(onFiltersChange = vi.fn()) {
     render(
@@ -29,7 +29,7 @@ describe('SearchFilterBar', () => {
     it('names each chip remove button after its filter', async () => {
         server.use(http.get('/api/search/members', () => HttpResponse.json({ members: [], services: [] })));
         const onFiltersChange = renderBar();
-        fireEvent.click(screen.getByRole('button', { name: i18n.t('search.removeFilter', { name: '金村 美玖' }) }));
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('search.removeFilter', { name: '空野 ひかり' }) }));
         expect(onFiltersChange).toHaveBeenCalledWith([]);
         await waitFor(() => expect(clientLog).toHaveBeenCalledWith('dialog_load', { surface: 'search_members', outcome: 'ok' }));
     });
@@ -44,12 +44,12 @@ describe('SearchFilterBar', () => {
 
     it('marks the member sublabel (a Japanese group name) as ja, not the member count', async () => {
         server.use(http.get('/api/search/members', () => HttpResponse.json({
-            members: [{ service: 'hinatazaka46', member_id: 1, member_name: '山下 瞳月', member_ids: [1], blog_member_id: 1 }],
+            members: [{ service: 'hinatazaka46', member_id: 1, member_name: '川瀬 琴音', member_ids: [1], blog_member_id: 1 }],
             services: [{ service: 'hinatazaka46', member_count: 3 }],
         })));
         renderBar();
         fireEvent.focus(screen.getByRole('textbox', { name: i18n.t('search.filterByMember') }));
-        const member = await screen.findByRole('button', { name: /山下 瞳月/ });
+        const member = await screen.findByRole('button', { name: /川瀬 琴音/ });
         const sub = member.querySelectorAll('span')[2];
         expect(sub).toHaveAttribute('lang', 'ja');
         expect(screen.getByText('3 members')).not.toHaveAttribute('lang');

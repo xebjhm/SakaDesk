@@ -2,7 +2,7 @@ import type { DayMember, DayMessage, DayPayload, DayYearsKind, DayYearsMessage, 
 import { MEMBER_PATH, memoryMessage } from '../__fixtures__/memories';
 
 export const UMIBE_PATH = '日向坂46/messages/1 海辺 しずく/1 海辺 しずく';
-export const MORITA_PATH = '櫻坂46/messages/9 森田 ひかる/9 森田 ひかる';
+export const AMANO_PATH = '櫻坂46/messages/9 天野 ゆずは/9 天野 ゆずは';
 
 export const SORANO: DayMember = {
     member_path: MEMBER_PATH, member_id: '58', name: '空野 ひかり', avatar_url: null, service: 'hinatazaka46', oshi: true,
@@ -12,9 +12,9 @@ export const UMIBE: DayMember = {
     member_path: UMIBE_PATH, member_id: '1', name: '海辺 しずく', avatar_url: null, service: 'hinatazaka46', oshi: false,
     person_key: 'hinatazaka46|messages/1 海辺 しずく/1 海辺 しずく',
 };
-export const HIKARU: DayMember = {
-    member_path: MORITA_PATH, member_id: '9', name: '森田 ひかる', avatar_url: null, service: 'sakurazaka46', oshi: false,
-    person_key: 'sakurazaka46|messages/9 森田 ひかる/9 森田 ひかる',
+export const YUZUHA: DayMember = {
+    member_path: AMANO_PATH, member_id: '9', name: '天野 ゆずは', avatar_url: null, service: 'sakurazaka46', oshi: false,
+    person_key: 'sakurazaka46|messages/9 天野 ゆずは/9 天野 ゆずは',
 };
 
 /** One of `member`'s messages that day (her room, path, service and key; overrides win). */

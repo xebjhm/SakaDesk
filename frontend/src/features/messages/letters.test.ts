@@ -5,7 +5,7 @@ import {
     fetchAccountProfile, fetchLocalLetters, letterAvatars, letterImageHeight, pickLetterAvatar, LETTER_WIDTH, type Letter,
 } from './letters';
 
-const PATH = '日向坂46/messages/90 高井 俐香/142 高井 俐香';
+const PATH = '日向坂46/messages/90 風間 花音/142 風間 花音';
 const letter = (id: number, created_at: string): Letter => ({ id, text: 'ありがとう🌸', created_at, image_url: null, width: 341, height: 512 });
 const avatars = [
     { url: '/a.jpg', first_seen: '2024-01-01T00:00:00Z' },

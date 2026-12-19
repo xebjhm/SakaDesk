@@ -144,11 +144,11 @@ describe('MemoryThumb on the shared media tile', () => {
     });
 
     it('encodes CJK and emoji paths', async () => {
-        const url = buildMediaUrl('hinatazaka46', 'messages/62 石森 璃花/🌸 写真.jpg');
+        const url = buildMediaUrl('hinatazaka46', 'messages/62 谷川 紗良/🌸 写真.jpg');
         render(<MemoryThumb message={{ type: 'picture', media_url: url }} px={100} />);
         const e = encodeURIComponent;
         await waitFor(() => expect(h.requested()).toEqual([
-            `/api/content/thumb/hinatazaka46/messages/62%20${e('石森')}%20${e('璃花')}/${e('🌸')}%20${e('写真')}.jpg?w=160`,
+            `/api/content/thumb/hinatazaka46/messages/62%20${e('谷川')}%20${e('紗良')}/${e('🌸')}%20${e('写真')}.jpg?w=160`,
         ]));
     });
 });

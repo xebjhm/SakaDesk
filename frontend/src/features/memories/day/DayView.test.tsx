@@ -17,7 +17,7 @@ import { fetchCapsule, fetchDay, fetchDayYears } from '../api';
 import { DayView } from './DayView';
 import { useAppStore } from '../../../store/appStore';
 import { NicknameProvider } from '../shared/useNickname';
-import { dayMessage, dayPayload, dayYearsPayload, HIKARU, SORANO, UMIBE } from './__fixtures__';
+import { dayMessage, dayPayload, dayYearsPayload, YUZUHA, SORANO, UMIBE } from './__fixtures__';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 // MessageBubble asks for cached translations and transcripts of what it shows (and saves a translation).
@@ -37,10 +37,10 @@ beforeEach(() => {
     vi.mocked(fetchDay).mockImplementation(async (_service, query) => (
         query.others
             ? dayPayload({
-                members: [SORANO, UMIBE, HIKARU],
+                members: [SORANO, UMIBE, YUZUHA],
                 messages: [
                     ...dayPayload().messages,
-                    dayMessage(HIKARU, { id: 9, ts: '2024-09-14T13:00:00Z', text: 'おつかれさま' }),
+                    dayMessage(YUZUHA, { id: 9, ts: '2024-09-14T13:00:00Z', text: 'おつかれさま' }),
                 ],
                 other_services: ['sakurazaka46'],
             })
@@ -124,7 +124,7 @@ describe('DayView', () => {
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_toggle', { target: 'other_services', outcome: 'on' });
         // Only the other group's chip carries a group marker.
         expect(screen.getAllByTestId('day-chip-group-marker')).toHaveLength(1);
-        expect(screen.getByRole('button', { name: /森田 ひかる/ })).toContainElement(screen.getByTestId('day-chip-group-marker'));
+        expect(screen.getByRole('button', { name: /天野 ゆずは/ })).toContainElement(screen.getByTestId('day-chip-group-marker'));
     });
 
     it('switches to member lanes and logs the mode', async () => {

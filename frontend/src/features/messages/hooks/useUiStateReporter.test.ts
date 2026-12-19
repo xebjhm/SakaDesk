@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useUiStateReporter } from './useUiStateReporter';
 
-const ONE_ON_ONE = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ONE_ON_ONE = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const ROOM = '日向坂46/messages/43 日向坂46';
 
 let fetchMock: ReturnType<typeof vi.fn>;

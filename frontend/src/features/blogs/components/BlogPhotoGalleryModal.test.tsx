@@ -58,7 +58,7 @@ const image = (blogId: string, day: string, index: number, title = 'ブログ �
     published_at: `${day}T12:00:00Z`,
     title,
     image_index: index,
-    media_url: `/api/content/media/${SERVICE}/blogs/%E9%87%91%E6%9D%91/${day.replace(/-/g, '')}_${blogId}/images/img_${index}.jpg`,
+    media_url: `/api/content/media/${SERVICE}/blogs/%E7%A9%BA%E9%87%8E/${day.replace(/-/g, '')}_${blogId}/images/img_${index}.jpg`,
     src: `/api/blogs/image?service=${SERVICE}&blog_id=${blogId}&filename=img_${index}.jpg`,
 });
 // Newest first, as the backend sends them.
@@ -125,7 +125,7 @@ describe('BlogPhotoGalleryModal: one call, then the shared grid (M7)', () => {
     it('renders tiles that request thumbnails of the media URL, never the full image', async () => {
         renderGallery();
         await waitFor(() => expect(requested()).toHaveLength(3));
-        requested().forEach((src) => expect(src).toMatch(/^\/api\/content\/thumb\/hinatazaka46\/blogs\/%E9%87%91%E6%9D%91\/\d{8}_b\d\/images\/img_\d\.jpg\?w=\d+$/));
+        requested().forEach((src) => expect(src).toMatch(/^\/api\/content\/thumb\/hinatazaka46\/blogs\/%E7%A9%BA%E9%87%8E\/\d{8}_b\d\/images\/img_\d\.jpg\?w=\d+$/));
         const body = screen.getByTestId('modal-body');
         expect(body.querySelectorAll('[data-media-grid-row]').length).toBeGreaterThan(0);
         body.querySelectorAll('img').forEach((img) => expect(img.getAttribute('src') ?? '').not.toMatch(/^\/api\/blogs\/image/));

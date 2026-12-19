@@ -17,7 +17,7 @@ describe('MemberProfilePopup banner per group', () => {
         ['yodel', 'gradient'],
         [undefined, 'gradient'],
     ] as const)('%s uses the %s header', (service, style) => {
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森田 ひかる 🌸" activeService={service} />);
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="天野 ゆずは 🌸" activeService={service} />);
         const banner = screen.getByTestId('profile-banner');
         const close = screen.getByRole('button', { name: i18n.t('common.close') });
         if (style === 'light') {
@@ -31,13 +31,13 @@ describe('MemberProfilePopup banner per group', () => {
             expect(close).toHaveClass('bg-viewer-control'); // an overlay close on the gradient
         }
         expect(close).toHaveAttribute('data-shape', 'rounded'); // dialog close stays an inline 12px radius, never a circle
-        expect(screen.getByRole('dialog', { name: /森田 ひかる/ })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: /天野 ゆずは/ })).toBeInTheDocument();
     });
 });
 
 describe('MemberProfilePopup content', () => {
     it('marks the member name as Japanese content', () => {
-        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="森田 ひかる 🌸" activeService="sakurazaka46" />);
-        expect(screen.getByRole('heading', { name: '森田 ひかる 🌸' })).toHaveAttribute('lang', 'ja');
+        render(<MemberProfilePopup isOpen onClose={vi.fn()} memberName="天野 ゆずは 🌸" activeService="sakurazaka46" />);
+        expect(screen.getByRole('heading', { name: '天野 ゆずは 🌸' })).toHaveAttribute('lang', 'ja');
     });
 });

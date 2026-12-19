@@ -15,8 +15,8 @@ describe('day people', () => {
     });
 
     it('keeps a message from an unknown person under her room name', () => {
-        const stray = dayMessage({ ...UMIBE, person_key: 'x|y' }, { id: 3, room: 'messages/9 森田 ひかる/9 森田 ひかる' });
-        expect(dayPeople([SORANO], [stray]).map((p) => p.name)).toEqual(['森田 ひかる']);
+        const stray = dayMessage({ ...UMIBE, person_key: 'x|y' }, { id: 3, room: 'messages/9 天野 ゆずは/9 天野 ゆずは' });
+        expect(dayPeople([SORANO], [stray]).map((p) => p.name)).toEqual(['天野 ゆずは']);
     });
 
     it('trusts the key, never the name: two keys with the same room name stay two people', () => {

@@ -6,8 +6,8 @@ import {
 
 describe('buildMediaUrl', () => {
     it('encodes the service and each path segment, keeping slashes', () => {
-        expect(buildMediaUrl('日向坂46', 'messages/34 金村 美玖/58 金村 美玖/voice/1.m4a')).toBe(
-            '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/34%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/58%20%E9%87%91%E6%9D%91%20%E7%BE%8E%E7%8E%96/voice/1.m4a',
+        expect(buildMediaUrl('日向坂46', 'messages/34 空野 ひかり/58 空野 ひかり/voice/1.m4a')).toBe(
+            '/api/content/media/%E6%97%A5%E5%90%91%E5%9D%8246/messages/34%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/58%20%E7%A9%BA%E9%87%8E%20%E3%81%B2%E3%81%8B%E3%82%8A/voice/1.m4a',
         );
     });
 
@@ -17,11 +17,11 @@ describe('buildMediaUrl', () => {
 });
 
 describe('resizedAvatarUrl', () => {
-    const local = '/api/content/media/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91/profile_images/group_thumbnail/a.jpg';
+    const local = '/api/content/media/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E/profile_images/group_thumbnail/a.jpg';
 
     it('points a local archived avatar at the resize route with the width', () => {
         expect(resizedAvatarUrl(local, 192)).toBe(
-            '/api/content/avatar/hinatazaka46/messages/34%20%E9%87%91%E6%9D%91/profile_images/group_thumbnail/a.jpg?w=192',
+            '/api/content/avatar/hinatazaka46/messages/34%20%E7%A9%BA%E9%87%8E/profile_images/group_thumbnail/a.jpg?w=192',
         );
     });
 

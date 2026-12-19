@@ -148,12 +148,12 @@ describe('CalendarAlbumPage', () => {
     });
 
     it('names an unlisted person from her room rather than showing everyone', async () => {
-        const other = '日向坂46/messages/9 河田 陽菜/9 河田 陽菜';
+        const other = '日向坂46/messages/9 野原 千夏/9 野原 千夏';
         renderPage({ page: 'calendar', month: '2024-09', memberPath: other });
         const select = await screen.findByRole('combobox', { name: 'Filter by member' }) as HTMLSelectElement;
         await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
         expect(select.value).toBe(other);
-        expect(select.selectedOptions[0].textContent).toBe('河田 陽菜');
+        expect(select.selectedOptions[0].textContent).toBe('野原 千夏');
     });
 
     it('keeps the previous month on screen while the next one loads', async () => {

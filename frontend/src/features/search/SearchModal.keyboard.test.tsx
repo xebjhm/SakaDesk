@@ -8,7 +8,7 @@ import type { SearchResponse } from './types';
 
 const result = (id: number) => ({
     result_type: 'message' as const, message_id: id, content: `m${id}`, snippet: `<mark>m</mark>${id}`,
-    service: 'hinatazaka46', group_id: 34, group_name: 'G', member_id: 58, member_name: '金村 美玖',
+    service: 'hinatazaka46', group_id: 34, group_name: 'G', member_id: 58, member_name: '空野 ひかり',
     timestamp: '2026-11-04T10:00:00Z', type: 'text' as const, is_group_chat: false,
 });
 const RESPONSE: SearchResponse = { query: 'm', normalized_query: 'm', total_count: 2, has_more: false, results: [result(1), result(2)] };

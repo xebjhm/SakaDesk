@@ -9,11 +9,11 @@ import { MessagesFeature } from './MessagesFeature';
 vi.mock('react-virtuoso', async () => (await import('../../__tests__/virtuosoMock')).virtuosoMock);
 
 const SERVICE = 'hinatazaka46';
-const ROOM = '日向坂46/messages/34 金村 美玖/58 金村 美玖';
+const ROOM = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 const THUMB = '/api/content/media/hinatazaka46/messages/34%20A/58%20A/profile_images/thumbnail/t.jpg';
 const MY_AVATAR = '/api/content/media/hinatazaka46/account/profile_images/thumbnail/me.jpg';
 
-const member = { id: '58', name: '金村 美玖', path: ROOM, thumbnail_local: THUMB, thumbnail: 'https://cdn.example/t.jpg', portrait: null, phone_image: null };
+const member = { id: '58', name: '空野 ひかり', path: ROOM, thumbnail_local: THUMB, thumbnail: 'https://cdn.example/t.jpg', portrait: null, phone_image: null };
 
 function serve() {
     server.use(
@@ -45,7 +45,7 @@ describe('MessagesFeature avatar sizes', () => {
     beforeEach(() => {
         useAppStore.setState({
             activeService: SERVICE,
-            selectedConversations: { [SERVICE]: { path: ROOM, name: '金村 美玖', isGroupChat: false } },
+            selectedConversations: { [SERVICE]: { path: ROOM, name: '空野 ひかり', isGroupChat: false } },
         });
     });
     afterEach(() => setRatio(original));
@@ -60,7 +60,7 @@ describe('MessagesFeature avatar sizes', () => {
         const resized = '/api/content/avatar/hinatazaka46/messages/34%20A/58%20A/profile_images/thumbnail/t.jpg?w=80';
         expect(within(bubble).getByRole('img')).toHaveAttribute('src', resized);
 
-        const header = screen.getByRole('heading', { name: '金村 美玖' }).closest('[class*="h-16"]') as HTMLElement;
+        const header = screen.getByRole('heading', { name: '空野 ひかり' }).closest('[class*="h-16"]') as HTMLElement;
         expect(header.querySelector('img')).toHaveAttribute('src', resized);
 
         // The letter row shows the user's own archived avatar at the same size.
@@ -86,6 +86,6 @@ describe('MessagesFeature avatar sizes', () => {
         (await screen.findByTestId('message-avatar')).click();
         // The card draws the avatar at 192 CSS px: the original, not a small variant.
         const card = await screen.findByRole('dialog');
-        expect(within(card).getByRole('img', { name: '金村 美玖' })).toHaveAttribute('src', THUMB);
+        expect(within(card).getByRole('img', { name: '空野 ひかり' })).toHaveAttribute('src', THUMB);
     });
 });

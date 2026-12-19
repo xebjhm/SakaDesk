@@ -8,7 +8,7 @@ vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../utils/clientLog';
 
 /** A 1:1 room path whose member group id is `id`. */
-const room = (id: string) => `日向坂46/messages/${id} 高井 俐香/142 高井 俐香`;
+const room = (id: string) => `日向坂46/messages/${id} 風間 花音/142 風間 花音`;
 const GROUP_ROOM = '日向坂46/messages/43 日向坂46/43 日向坂46';
 const streakLogs = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'streak_load');
 
@@ -43,7 +43,7 @@ describe('useMemberStreak', () => {
     });
 
     it('reads the member group id from a member room path, never from a group chat', () => {
-        expect(streakGroupId('hinatazaka46/messages/90 高井 俐香/142 高井 俐香', false)).toBe('90');
+        expect(streakGroupId('hinatazaka46/messages/90 風間 花音/142 風間 花音', false)).toBe('90');
         expect(streakGroupId('hinatazaka46/messages/43 日向坂46/43 日向坂46', true)).toBeUndefined();
         expect(streakGroupId('hinatazaka46/messages/abc/1 x', false)).toBeUndefined();
         expect(streakGroupId('hinatazaka46', false)).toBeUndefined();
@@ -70,7 +70,7 @@ describe('useMemberStreak', () => {
 
     it('fetches once for a member room', async () => {
         const calls = serveStreak();
-        const { result } = renderHook(() => useMemberStreak('hinatazaka46/messages/90 高井 俐香/142 高井 俐香', false, 'hinatazaka46'));
+        const { result } = renderHook(() => useMemberStreak('hinatazaka46/messages/90 風間 花音/142 風間 花音', false, 'hinatazaka46'));
         await waitFor(() => expect(result.current.streak).toEqual({ status: 'ready', days: 180 }));
         expect(calls.count).toBe(1);
     });
