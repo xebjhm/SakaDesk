@@ -21,7 +21,17 @@ instead of failing). A ``build`` that hit a transient failure (an archive
 file it could not read just now) returns :class:`Uncacheable`: its payload is
 served but never stored (``outcome=transient``, ``reason``), so the next open
 builds the view again instead of serving the degraded one until the data
-changes. The key is never logged: it may be
+changes. The same holds for a build in which a room read of the ``facts``
+layer was not whole (a failed fact query, a stale index, an unreadable
+``messages.json``): :func:`cached_view` runs ``build`` under
+``facts.collecting``, so every such read in it (worker threads and tasks it
+starts included, nested cached views too) is counted in the build's
+``ReadHealth``, and a build that is not whole is served but never stored
+(``outcome=transient``, ``reason`` the first of ``facts_read_failed`` /
+``texts_unreadable`` / ``index_stale`` it hit, ``rooms`` the reads counted).
+A nested view that was built counts in the enclosing one, so neither is
+stored; a nested view served from the cache counts nothing. The key is never
+logged: it may be
 derived from room folders. SQLite errors are logged
 (``memories_view_cache_failed``, ``op=read|write``) and never raise.
 """
@@ -40,6 +50,7 @@ from typing import Any
 
 import structlog
 
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 
 logger = structlog.get_logger(__name__)
@@ -50,6 +61,8 @@ _SCHEMA = (
     "PRIMARY KEY(service_dir, view, key)) WITHOUT ROWID"
 )
 _TEXT_KEYS = ("text", "caption", "sentence", "segments", "note")
+# the cause a not-whole build is logged with: the first of these it hit
+_CAUSES = (mf.FACTS_READ_FAILED, mf.TEXTS_UNREADABLE, mf.INDEX_STALE)
 
 
 @dataclass(frozen=True)
@@ -139,8 +152,10 @@ async def cached_view(
 ) -> dict:
     """The payload of ``view`` / ``key`` for ``sdir``: cached, or built and stored.
 
-    On a miss ``build()`` is awaited; an :class:`Uncacheable` result is returned
-    unstored (``outcome=transient``). Otherwise its payload is stored unless it contains
+    On a miss ``build()`` is awaited under ``facts.collecting``; an
+    :class:`Uncacheable` result, or one built while a facts read was not
+    whole, is returned unstored (``outcome=transient``). Otherwise its
+    payload is stored unless it contains
     text (see the module docstring) or cannot be serialised as strict JSON
     (``outcome=unserialisable``; the built payload is still returned). The DB
     is read and written, and the text check walks the payload, in a worker.
@@ -150,13 +165,25 @@ async def cached_view(
     if hit is not None:
         logger.info("memories_view_cache", view=view, outcome="hit")
         return hit
-    built = await build()
+    with mf.collecting() as health:
+        built = await build()
     if isinstance(built, Uncacheable):
         logger.info(
             "memories_view_cache", view=view, outcome="transient", reason=built.reason
         )
         return built.payload
     payload = built
+    if not health.whole:
+        logger.warning(
+            "memories_view_cache",
+            view=view,
+            outcome="transient",
+            reason=next(
+                c for c in (*_CAUSES, *sorted(health.rooms)) if health.rooms[c]
+            ),
+            rooms=sum(health.rooms.values()),
+        )
+        return payload
     if await asyncio.to_thread(contains_text, payload):
         logger.warning("memories_view_cache", view=view, outcome="uncacheable")
         return payload

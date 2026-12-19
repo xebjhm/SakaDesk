@@ -97,11 +97,16 @@ see ``index._ROW_READS``):
 
 Failed against empty: a failed fact query reads as ``[]``, a stale index
 (``MemberIndex.cache_stale``) still answers from the table and an unreadable
-``messages.json`` reads as ``{}``, each logged; the views use that as is. A
-caller that must not remember such an answer (the recap's caches) passes a
-:class:`ReadHealth` as ``health=`` to ``get_facts`` / ``get_person_facts`` /
-``load_texts``, which counts the rooms per reason (:data:`FACTS_READ_FAILED`,
-:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`); what it returns is the same.
+``messages.json`` reads as ``{}``, each logged; the views use that as is. Each
+such room read is counted per reason (:data:`FACTS_READ_FAILED`,
+:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`) in a :class:`ReadHealth`, so a
+cache never remembers the answer; what the read returns is the same. The
+health counted in is the ``health=`` the caller passed to ``get_facts`` /
+``get_person_facts`` / ``load_texts`` (the recap's caches), else the one of
+the view build running in this context (:func:`collecting`, set by
+``view_cache.cached_view`` around its build; it reaches worker threads and
+tasks started inside the build). A health made inside a build also counts in
+that build's, and a build's in the enclosing build's.
 
 Text is deliberately not stored: the cache stays small and the archive stays
 the only copy of her words. A feature that needs text (fragments, keyword
@@ -112,10 +117,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -134,23 +140,59 @@ INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
 
 
+# The health of the view build running in this context (``collecting``), else None.
+_BUILD: contextvars.ContextVar[ReadHealth | None] = contextvars.ContextVar(
+    "memories_read_health", default=None
+)
+
+
 @dataclass
 class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
     :data:`TEXTS_UNREADABLE` to the number of room reads that hit it. Empty
-    when every read was whole.
+    when every read was whole. ``parent`` is the health of the view build
+    this one was made in (``_BUILD`` at construction); :meth:`note` counts
+    in it too, and so up the chain.
     """
 
     rooms: Counter[str] = field(default_factory=Counter)
+    parent: ReadHealth | None = field(
+        default_factory=lambda: _BUILD.get(), repr=False, compare=False
+    )
 
     def note(self, reason: str) -> None:
-        self.rooms[reason] += 1
+        h: ReadHealth | None = self
+        while h is not None:
+            h.rooms[reason] += 1
+            h = h.parent
 
     @property
     def whole(self) -> bool:
         return not self.rooms
+
+
+@contextlib.contextmanager
+def collecting() -> Iterator[ReadHealth]:
+    """The health of one build: every read in this context (worker threads
+    and tasks started inside it included) that is given no explicit health
+    counts in it, and in the enclosing build's. Unset again on exit, also on
+    an exception or a cancellation.
+    """
+    health = ReadHealth()
+    token = _BUILD.set(health)
+    try:
+        yield health
+    finally:
+        _BUILD.reset(token)
+
+
+def _mark(health: ReadHealth | None, reason: str) -> None:
+    """Count ``reason`` in ``health``, else in the build of this context, if any."""
+    target = health if health is not None else _BUILD.get()
+    if target is not None:
+        target.note(reason)
 
 
 @dataclass(frozen=True)
@@ -378,7 +420,8 @@ async def _fresh_index(
     """The room's index after the freshness check, or ``None`` when unavailable.
 
     A stale index (its rows could not be written) is still returned; it
-    counts as :data:`INDEX_STALE` in ``health``.
+    counts as :data:`INDEX_STALE` in ``health``, else in this context's build
+    (:func:`_mark`).
     """
     idx = await mi.get_member_index(service_data_dir, member_dir)
     if not idx.data_hash:  # the index could not be built (already logged)
@@ -386,8 +429,7 @@ async def _fresh_index(
         return None
     if idx.cache_stale:
         logger.warning("memory_facts_stale", member_id=idx.member_id)
-        if health is not None:
-            health.note(INDEX_STALE)
+        _mark(health, INDEX_STALE)
     return idx
 
 
@@ -400,7 +442,8 @@ async def _read(
 ) -> list[Fact]:
     """Run a blocking fact query in a worker; ``[]`` (logged) when it fails.
 
-    A failure counts as :data:`FACTS_READ_FAILED` in ``health``.
+    A failure counts as :data:`FACTS_READ_FAILED` in ``health``, else in this
+    context's build (:func:`_mark`).
     """
     try:
         facts = await asyncio.to_thread(fn, *args, **kwargs)
@@ -410,8 +453,7 @@ async def _read(
             member_id=idx.member_id,
             error_type=type(e).__name__,
         )
-        if health is not None:
-            health.note(FACTS_READ_FAILED)
+        _mark(health, FACTS_READ_FAILED)
         return []
     logger.debug("memory_facts_read", member_id=idx.member_id, count=len(facts))
     return facts
@@ -522,7 +564,8 @@ async def get_rooms_facts_at_clock(
     rows of a clock query depend only on ``messages.json`` and the derivation
     rules (fixed per process), so an unchanged file means unchanged rows.
     Rooms whose index is unavailable are left out. ``{}`` (logged) when the
-    read fails. ``ValueError`` for an out-of-range minute.
+    read fails (each room counts as :data:`FACTS_READ_FAILED` in this
+    context's build, :func:`_mark`). ``ValueError`` for an out-of-range minute.
     """
     _clock_ranges(start_minute, end_minute)  # validate before any I/O
     sigs = await asyncio.to_thread(_messages_sigs, member_dirs)
@@ -555,6 +598,8 @@ async def get_rooms_facts_at_clock(
         logger.warning(
             "memory_facts_read_failed", rooms=len(ready), error_type=type(e).__name__
         )
+        for _ in ready:
+            _mark(None, FACTS_READ_FAILED)
         return {}
     logger.debug(
         "memory_facts_read",
@@ -835,7 +880,7 @@ def load_texts(
     ``ids`` limits the result; ``None`` returns every message's text. A
     missing or unreadable file yields ``{}`` (``memory_texts_unreadable``,
     with the room's ``member_id``) and counts as :data:`TEXTS_UNREADABLE` in
-    ``health``.
+    ``health``, else in this context's build (:func:`_mark`).
     """
     wanted = set(ids) if ids is not None else None
     path = member_dir / "messages.json"
@@ -855,7 +900,6 @@ def load_texts(
             member_id=mi._leading_id(member_dir.name),
             error_type=type(e).__name__,
         )
-        if health is not None:
-            health.note(TEXTS_UNREADABLE)
+        _mark(health, TEXTS_UNREADABLE)
         return {}
     return out

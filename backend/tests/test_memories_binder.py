@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import sqlite3
 import threading
 from datetime import date, datetime, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +16,7 @@ from structlog.testing import capture_logs
 
 from backend.services.memories import binder
 from backend.services.memories import cards as c
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import people
 from backend.services.memories import view_cache as vc
@@ -852,3 +855,101 @@ async def test_the_binder_hash_turns_over_at_midnight_in_japan(svc):
     assert after != first
     assert await binder.binder_hash(svc, s, now=morning) == after
     assert await binder.binder_hash(svc, s, now=later) == after
+
+
+# --- a binder built from a failed read is never stored ---------------------------
+
+
+def _earned(payload):
+    return sum(1 for card in cards_of(payload).values() if card["earned"])
+
+
+def _binder_log(logs):
+    return [
+        (e["outcome"], e.get("reason"))
+        for e in logs
+        if e["event"] == "memories_view_cache" and e["view"] == "binder"
+    ]
+
+
+def _lock_binder_texts(monkeypatch):
+    """Make ``messages.json`` unreadable while the binder loads her texts."""
+    real_load = mf.load_texts
+    real_read = Path.read_text
+
+    def locked(self, *a, **k):
+        if self.name == "messages.json":
+            raise PermissionError(13, "locked")
+        return real_read(self, *a, **k)
+
+    def load(sdir, mdir, ids=None, **kw):
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "read_text", locked)
+            return real_load(sdir, mdir, ids, **kw)
+
+    monkeypatch.setattr(binder, "load_texts", load)
+
+
+@pytest.mark.asyncio
+async def test_a_binder_built_from_a_failed_fact_read_is_never_stored(svc, monkeypatch):
+    s = await kumoi(svc)
+    whole = await binder.evaluate_person(SERVICE, svc, s, now=NOW)  # nothing stored
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            mf,
+            "facts_in_range",
+            lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("io")),
+        )
+        with capture_logs() as logs:
+            bad = await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert _earned(bad) < c.progress_summary(whole)[0]
+    assert _binder_log(logs) == [("transient", "facts_read_failed")]
+    with capture_logs() as logs:
+        good = await binder.build_binder(SERVICE, svc, s, now=NOW)
+        again = await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert _binder_log(logs) == [("miss", None), ("hit", None)]
+    assert good == again
+    assert _earned(good) == c.progress_summary(whole)[0]
+
+
+@pytest.mark.asyncio
+async def test_a_binder_built_from_unreadable_texts_is_never_stored(svc, monkeypatch):
+    s = await kumoi(svc)
+    for room in s.member_dirs:  # the index is built while the files are readable
+        await mi.get_member_index(svc, svc / room)
+    with monkeypatch.context() as mp:
+        _lock_binder_texts(mp)
+        with capture_logs() as logs:
+            bad = await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert cards_of(bad)["special.christmas"]["face"]["id"] != 2  # no keyword hit
+    assert _binder_log(logs) == [("transient", "texts_unreadable")]
+    with capture_logs() as logs:
+        good = await binder.build_binder(SERVICE, svc, s, now=NOW)
+        await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert cards_of(good)["special.christmas"]["face"]["id"] == 2
+    assert _binder_log(logs) == [("miss", None), ("hit", None)]
+
+
+@pytest.mark.asyncio
+async def test_a_binder_built_from_a_stale_index_is_never_stored(svc, monkeypatch):
+    s = await kumoi(svc)
+    await binder.build_binder(SERVICE, svc, s, now=NOW)
+    write_room(  # a new message arrives in her newer room
+        svc,
+        "94 雲井 つばさ",
+        "64 雲井 つばさ",
+        [
+            msg(1, "2025-12-02T03:00:00Z", content="新しいアイコンだよ"),
+            msg(3, "2026-01-01T03:00:00Z", content="あけましておめでとう"),
+        ],
+        avatars=AVATARS,
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(mi, "_cache_put", lambda *a, **k: False)  # the rows stay old
+        with capture_logs() as logs:
+            await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert _binder_log(logs) == [("transient", "index_stale")]
+    with capture_logs() as logs:
+        await binder.build_binder(SERVICE, svc, s, now=NOW)
+        await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert _binder_log(logs) == [("miss", None), ("hit", None)]
