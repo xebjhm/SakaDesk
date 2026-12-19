@@ -69,11 +69,21 @@ def server_states(sdir: Path, *, view: str) -> ServerStates:
 
     A missing file gives nothing; an unreadable one is logged
     (``memories_skip``, ``view``, ``reason=sync_metadata_unreadable``,
-    ``error_type``) and gives nothing.
+    ``error_type``) and gives nothing, as does a ``server_groups`` that is
+    not a mapping (``reason=server_groups_malformed``, ``count``: its items,
+    1 for a scalar).
     """
     try:
         meta = json.loads((sdir / SYNC_METADATA).read_text(encoding="utf-8"))
         groups = meta.get("server_groups") or {}
+        if not isinstance(groups, dict):
+            logger.warning(
+                "memories_skip",
+                view=view,
+                reason="server_groups_malformed",
+                count=len(groups) if isinstance(groups, list) else 1,
+            )
+            return NO_STATES
         states = active_states(groups)
         return ServerStates(
             lapsed=frozenset(

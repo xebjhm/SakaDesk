@@ -40,7 +40,11 @@ export interface RecapPeriod {
     start: string;
     end: string;
     ended: boolean;
-    /** The year's last day so far, `min(today JST, Dec 31)`: a day after it is yet to come. */
+    /**
+     * The year's last day so far, `min(today JST, Dec 31)`: a day after it is yet to come. While the
+     * period runs, a day after `end` up to it is not subscribed when `year_map.off` holds it, else
+     * no message.
+     */
     open_to: string;
     days_subscribed: number;
     days_with_messages: number;

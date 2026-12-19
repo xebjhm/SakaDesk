@@ -1050,3 +1050,62 @@ async def test_an_old_file_without_inactive_seen_counts_as_never_seen_inactive(
     client = _streak_client("2026-01-01")
     await _checks(tmp_path, client, [(date(2026, 1, 6), True, "2026-01-01")])
     assert load_streaks(tmp_path)["34"] == [{**old, "seen_to": "2026-01-06"}]
+
+
+# --- the server's stated state (subscription_state) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("server_groups", "count"),
+    [([{"is_active": False}, {"is_active": True}], 2), ("34", 1), (7, 1)],
+    ids=["list", "string", "number"],
+)
+def test_a_malformed_server_groups_is_logged_and_gives_nothing(
+    tmp_path, server_groups, count
+):
+    from backend.services.memories import subscription_state as ss
+
+    (tmp_path / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": server_groups}), encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        assert ss.lapsed_groups(tmp_path, view="recap") == frozenset()
+        assert ss.server_states(tmp_path, view="recap") == ss.NO_STATES
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert (
+        skips
+        == [
+            {
+                "event": "memories_skip",
+                "log_level": "warning",
+                "view": "recap",
+                "reason": "server_groups_malformed",
+                "count": count,
+            }
+        ]
+        * 2
+    )
+
+
+def test_server_states_reads_lapsed_and_stated_active(tmp_path):
+    from backend.services.memories import subscription_state as ss
+
+    (tmp_path / "sync_metadata.json").write_text(
+        json.dumps(
+            {
+                "server_groups": {
+                    "34": {"is_active": True},
+                    "40": {"is_active": False},
+                    "41": {"is_active": False, "state": "closed"},
+                    "42": {"is_active": "true"},
+                    "43": {},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with capture_logs() as logs:
+        states = ss.server_states(tmp_path, view="recap")
+    assert states == ss.ServerStates(lapsed=frozenset({"40"}), active=frozenset({"34"}))
+    assert not [e for e in logs if e["event"] == "memories_skip"]
+    assert ss.server_states(tmp_path / "missing", view="recap") == ss.NO_STATES
