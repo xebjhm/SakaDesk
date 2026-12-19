@@ -292,6 +292,39 @@ def _forbidden_modules(names: list[str]) -> list[str]:
     )
 
 
+def _pyz_findings(module_table: Path) -> list[str]:
+    """The module table gate's error lines (none for a clean table): a table
+    that is missing, unreadable or lists no module, or the modules it names
+    that are, or lie below, one of ``FORBIDDEN_MODULES``."""
+    try:
+        table = ast.literal_eval(module_table.read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
+        return [
+            f"ERROR: the module table {module_table.name} is missing or unreadable; "
+            "the bundle's modules cannot be checked.\n"
+        ]
+    names = _module_names(table)
+    if not names:
+        return [
+            f"ERROR: the module table {module_table.name} lists no module; "
+            "the bundle's modules cannot be checked.\n"
+        ]
+    found = _forbidden_modules(names)
+    if found:
+        return [
+            "ERROR: the bundle compiles modules the app must not ship: "
+            f"{', '.join(found)}; check the excludes in the PyInstaller spec.\n"
+        ]
+    return []
+
+
+def _stop_on(findings: list[str]) -> None:
+    """Write every finding, then end the build with exit code 1 if there is one."""
+    if findings:
+        sys.stdout.write("".join(findings))
+        sys.exit(1)
+
+
 def verify_pyz_is_lean(module_table: Path = PYZ_TOC) -> None:
     """Stop the build when the PYZ archive holds a module the app must not ship.
 
@@ -301,54 +334,21 @@ def verify_pyz_is_lean(module_table: Path = PYZ_TOC) -> None:
     exit code 1, and so does a table that is missing, unreadable or lists no
     module: an unchecked table is not a pass.
     """
-    try:
-        table = ast.literal_eval(module_table.read_text(encoding="utf-8"))
-    except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
-        sys.stdout.write(
-            f"ERROR: the module table {module_table.name} is missing or unreadable; "
-            "the bundle's modules cannot be checked.\n"
-        )
-        sys.exit(1)
-    names = _module_names(table)
-    if not names:
-        sys.stdout.write(
-            f"ERROR: the module table {module_table.name} lists no module; "
-            "the bundle's modules cannot be checked.\n"
-        )
-        sys.exit(1)
-    found = _forbidden_modules(names)
-    if found:
-        sys.stdout.write(
-            "ERROR: the bundle compiles modules the app must not ship: "
-            f"{', '.join(found)}; check the excludes in the PyInstaller spec.\n"
-        )
-        sys.exit(1)
+    _stop_on(_pyz_findings(module_table))
 
 
-def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
-    """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
-
-    OpenCV's cascade files (``cv2/data/*.xml``), numpy's test-suite folders (a
-    ``tests`` folder anywhere under ``numpy``), the ``numpy/f2py`` folder and
-    the ``numpy/_pyinstaller`` folder (numpy's packaging hook): the PyInstaller
-    spec filters them out. A PyInstaller, hook or wheel change
-    that brings one back is named here, with exit code 1. These are folders and
-    files on disk under ``_internal``; the modules compiled into the PYZ archive
-    are checked from its table by ``verify_pyz_is_lean``, run first. The app
-    needs both ``_internal/numpy`` and ``_internal/cv2``: a bundle without
-    either is a failure too, never a lean bundle with nothing to check. The
-    ``_internal/mypy`` folder (the type checker's data) must not be there.
-    """
-    verify_pyz_is_lean(module_table)
+def _bundle_findings(app_dir: Path) -> list[str]:
+    """The folder gate's error lines (none for a lean bundle), in the order
+    ``verify_bundle_is_lean`` describes them."""
     internal = app_dir / "_internal"
+    findings: list[str] = []
     missing = [name for name in ("cv2", "numpy") if not (internal / name).is_dir()]
     if missing:
-        sys.stdout.write(
+        findings.append(
             "ERROR: the bundle has no "
             f"{' or '.join(f'_internal/{name}' for name in missing)} folder; "
             "the app cannot detect faces without it.\n"
         )
-        sys.exit(1)
     found: list[str] = []
     if any((internal / "cv2" / "data").glob("*.xml")):
         found.append("cv2/data/*.xml")
@@ -362,18 +362,36 @@ def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
         found.append("numpy/f2py")
     if (numpy_dir / "_pyinstaller").is_dir():
         found.append("numpy/_pyinstaller")
-    if (internal / "mypy").is_dir():
-        sys.stdout.write(
-            "ERROR: the bundle holds the mypy type checker's folder (_internal/mypy); "
-            "check the excludes in the PyInstaller spec.\n"
-        )
-        sys.exit(1)
     if found:
-        sys.stdout.write(
+        findings.append(
             "ERROR: the bundle holds unused parts of numpy or OpenCV: "
             f"{', '.join(found)}; check the filters in the PyInstaller spec.\n"
         )
-        sys.exit(1)
+    if (internal / "mypy").is_dir():
+        findings.append(
+            "ERROR: the bundle holds the mypy type checker's folder (_internal/mypy); "
+            "check the excludes in the PyInstaller spec.\n"
+        )
+    return findings
+
+
+def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
+    """Stop the build when the frozen app holds parts of numpy or OpenCV it never loads.
+
+    OpenCV's cascade files (``cv2/data/*.xml``), numpy's test-suite folders (a
+    ``tests`` folder anywhere under ``numpy``), the ``numpy/f2py`` folder and
+    the ``numpy/_pyinstaller`` folder (numpy's packaging hook): the PyInstaller
+    spec filters them out. A PyInstaller, hook or wheel change that brings one
+    back is named here, with exit code 1. These are folders and files on disk
+    under ``_internal``; the modules compiled into the PYZ archive are checked
+    from its table, as ``verify_pyz_is_lean`` does. The app needs both
+    ``_internal/numpy`` and ``_internal/cv2``: a bundle without either is a
+    failure too, never a lean bundle with nothing to check. The
+    ``_internal/mypy`` folder (the type checker's data) must not be there.
+    Every finding of the module table and of the folders is written, one line
+    each, before the build stops, so one build names them all.
+    """
+    _stop_on(_pyz_findings(module_table) + _bundle_findings(app_dir))
 
 
 def run_faces_self_check(app_dir: Path) -> None:
