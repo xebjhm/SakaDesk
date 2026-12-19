@@ -2,15 +2,14 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../../__tests__/mocks/server';
+import { MEMORIES_TIMEOUT_MS } from '../../api';
 import type { RecapSentence } from '../api';
 import { recapCase } from '../__fixtures__/v8';
 import { NO_PHOTO, NO_SENTENCE } from './posterSelect';
-import { usePosterChoice } from './usePosterChoice';
+import { CHOICE_DEBOUNCE_MS, usePosterChoice } from './usePosterChoice';
 
 vi.mock('../../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../../../utils/clientLog';
-import { MEMORIES_TIMEOUT_MS } from '../../api';
-import { CHOICE_DEBOUNCE_MS } from './usePosterChoice';
 
 describe('usePosterChoice on a poster without the sentence style', () => {
     it('shows nothing and resets without throwing when the lists are empty', () => {
