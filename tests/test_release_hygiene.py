@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -866,6 +867,29 @@ def test_the_build_stops_on_unused_parts_of_numpy_or_opencv(
     out = capsys.readouterr().out
     assert out.startswith("ERROR: the bundle holds unused parts of numpy or OpenCV: ")
     assert named in out
+
+
+@pytest.mark.parametrize(
+    "gone, named",
+    [
+        ("cv2", "_internal/cv2"),
+        ("numpy", "_internal/numpy"),
+        ("both", "_internal/cv2 or _internal/numpy"),
+    ],
+)
+def test_the_build_stops_when_the_bundle_lacks_numpy_or_opencv(
+    tmp_path, capsys, gone, named
+):
+    app = _lean_bundle(tmp_path)
+    for name in ("cv2", "numpy") if gone == "both" else (gone,):
+        shutil.rmtree(app / "_internal" / name)
+    with pytest.raises(SystemExit) as exc:
+        _lean(app)
+    assert exc.value.code == 1
+    assert capsys.readouterr().out == (
+        f"ERROR: the bundle has no {named} folder; "
+        "the app cannot detect faces without it.\n"
+    )
 
 
 def test_the_build_stops_when_the_ui_build_holds_the_dev_gallery(tmp_path, capsys):

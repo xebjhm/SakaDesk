@@ -322,24 +322,33 @@ def verify_bundle_is_lean(app_dir: Path, module_table: Path = PYZ_TOC) -> None:
     spec filters them out. A PyInstaller, hook or wheel change
     that brings one back is named here, with exit code 1. These are folders and
     files on disk under ``_internal``; the modules compiled into the PYZ archive
-    are checked from its table by ``verify_pyz_is_lean``, run first.
+    are checked from its table by ``verify_pyz_is_lean``, run first. The app
+    needs both ``_internal/numpy`` and ``_internal/cv2``: a bundle without
+    either is a failure too, never a lean bundle with nothing to check.
     """
     verify_pyz_is_lean(module_table)
     internal = app_dir / "_internal"
+    missing = [name for name in ("cv2", "numpy") if not (internal / name).is_dir()]
+    if missing:
+        sys.stdout.write(
+            "ERROR: the bundle has no "
+            f"{' or '.join(f'_internal/{name}' for name in missing)} folder; "
+            "the app cannot detect faces without it.\n"
+        )
+        sys.exit(1)
     found: list[str] = []
     if any((internal / "cv2" / "data").glob("*.xml")):
         found.append("cv2/data/*.xml")
     numpy_dir = internal / "numpy"
-    if numpy_dir.is_dir():
-        found += sorted(
-            folder.relative_to(internal).as_posix()
-            for folder in numpy_dir.rglob("tests")
-            if folder.is_dir()
-        )
-        if (numpy_dir / "f2py").is_dir():
-            found.append("numpy/f2py")
-        if (numpy_dir / "_pyinstaller").is_dir():
-            found.append("numpy/_pyinstaller")
+    found += sorted(
+        folder.relative_to(internal).as_posix()
+        for folder in numpy_dir.rglob("tests")
+        if folder.is_dir()
+    )
+    if (numpy_dir / "f2py").is_dir():
+        found.append("numpy/f2py")
+    if (numpy_dir / "_pyinstaller").is_dir():
+        found.append("numpy/_pyinstaller")
     if found:
         sys.stdout.write(
             "ERROR: the bundle holds unused parts of numpy or OpenCV: "
