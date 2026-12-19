@@ -88,6 +88,15 @@ describe('CardTile', () => {
         }
     });
 
+    it('draws neither a days-to-go line nor a bar on a locked anniversary without progress', () => {
+        // graduated or subscription ended: the slot can no longer be earned
+        renderTile(card({ key: 'anniv.y1', earned: false, date: null, progress: null }));
+        const tile = screen.getByTestId('card-tile');
+        expect(tile).toHaveAttribute('data-earned', 'false');
+        expect(screen.queryByTestId('card-days-to-go')).toBeNull();
+        expect(within(tile).queryByRole('progressbar')).toBeNull();
+    });
+
     it('draws no days-to-go line on a locked card that is not an anniversary', () => {
         renderTile(cardOf('count.messages.1000'));
         expect(screen.queryByTestId('card-days-to-go')).toBeNull();
