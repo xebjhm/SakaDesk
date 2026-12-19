@@ -74,15 +74,22 @@ describe('softImage', () => {
     });
 
     it('box-blurs with the same radius as the filter path: the rescale factor follows it', () => {
-        // 4000 x 4000 full-bleed: the bitmap is 1350 px, so radius = 4.86 bitmap px, factor 5.
+        // 4000 x 4000 full-bleed: the bitmap is 1350 px, so radius = factor = 4.86 bitmap px.
         const full = recordingEnv({ filter: false });
         softImage(img(4000, 4000), { w: 448, h: 560 }, full.env);
         const big = full.made[0].canvas;
-        expect(full.made[1].canvas.width).toBe(Math.round(big.width / 5));
-        // A tile at the floor: 1.6 px rounds to 2, the smallest factor.
+        expect(softGeometry({ w: 4000, h: 4000 }, { w: 448, h: 560 })!.radius).toBeCloseTo(4.86, 2);
+        expect(full.made[1].canvas.width).toBe(Math.round(big.width / 4.86));
+        // A tile at the floor: the factor is the floor's 1.6 bitmap px itself, not rounded up to 2.
         const tile = recordingEnv({ filter: false });
         softImage(img(4000, 3000), { w: 93, h: 84 }, tile.env);
-        expect(tile.made[1].canvas.width).toBe(Math.round(tile.made[0].canvas.width / 2));
+        const tileW = tile.made[0].canvas.width;
+        expect(tile.made[1].canvas.width).toBe(Math.round(tileW / SOFT_RADIUS_MIN_PX));
+        expect(tile.made[1].canvas.width).not.toBe(Math.round(tileW / 2));
+        // A small photo drawn larger than itself: under 1 bitmap px the factor stays 1.
+        const small = recordingEnv({ filter: false });
+        softImage(img(60, 60), { w: 448, h: 560 }, small.env);
+        expect(small.made[1].canvas.width).toBe(small.made[0].canvas.width);
     });
 
     it('is null for an empty photo', () => {

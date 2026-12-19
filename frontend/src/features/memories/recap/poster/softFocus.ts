@@ -13,7 +13,8 @@
  * {@link SOFT_EDGE_RADII} radii past every edge under the same blur, so the blur at an edge samples
  * picture, never the transparency outside the canvas. Where the canvas `filter` is unsupported
  * ({@link canvasFilterSupported}, probed once per canvas factory) the bitmap is box-blurred by
- * downscale / upscale instead ({@link boxBlurByRescale}). The caller encodes it as a JPEG data URL:
+ * downscale / upscale instead ({@link boxBlurByRescale}), by a factor equal to the same radius in
+ * bitmap px (never below 1, where a rescale does nothing). The caller encodes it as a JPEG data URL:
  * the export can read a `data:` image, never a `blob:` one (`connect-src 'self'`).
  */
 import { POSTER_EXPORT_WIDTH } from '../posterImage';
@@ -145,7 +146,9 @@ export function softImage(src: CanvasImageSource, box: SoftBox, env: CanvasEnv =
         return canvas;
     }
     ctx.drawImage(src, 0, 0, nw, nh, 0, 0, g.w, g.h);
-    return boxBlurByRescale(canvas, ctx, env, [Math.max(2, Math.round(g.radius))]) ? canvas : null;
+    // The rescale factor is the filter path's radius itself, fractional at the floor (1.6), so both
+    // paths soften a photo by the same proportional radius; below 1 a rescale would not blur at all.
+    return boxBlurByRescale(canvas, ctx, env, [Math.max(1, g.radius)]) ? canvas : null;
 }
 
 /** One bitmap per photo and box. */
