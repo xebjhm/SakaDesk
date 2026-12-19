@@ -80,6 +80,11 @@ DEFAULT_INITIAL_MESSAGE_LIMIT = 0
 # at without a 429. Incremental-only syncs are not paced.
 SCAN_TIMELINE_INTERVAL = 3.0
 
+# Overlap of a room's incremental fetch window: it starts this many seconds
+# before the oldest member cursor, for messages that become visible a little
+# after a newer one was already fetched.
+SYNC_OVERLAP_SECONDS = 300
+
 
 def _count_member_dirs(group_dir: Path) -> int:
     """Number of member folders in a group folder (``chat_kind.is_member_dir``,
@@ -98,7 +103,7 @@ def _compute_group_since_ts(missing_timestamps: list) -> Optional[str]:
     earliest = min(missing_timestamps)
     try:
         dt = datetime.fromisoformat(earliest.replace("Z", "+00:00")) - timedelta(
-            seconds=300
+            seconds=SYNC_OVERLAP_SECONDS
         )
         return dt.isoformat().replace("+00:00", "Z")
     except (ValueError, TypeError):
@@ -130,6 +135,47 @@ def _rows_newer_than(
         for m in messages
         if author_id(m) == member_id and (m.get("published_at") or "") > cursor
     )
+
+
+def _iso_cursor(dt: datetime) -> str:
+    """``dt`` as an ISO string, UTC written as ``Z`` (as the fetch window)."""
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def _room_cursor_with_margin(
+    messages: list[dict[str, Any]],
+) -> Optional[tuple[str, str, bool]]:
+    """``(newest, cursor, capped)`` for a listed member with no row in ``messages``.
+
+    ``newest`` is the ``published_at`` of the room's newest row (highest id).
+    ``cursor`` is the earlier of ``newest`` and the current UTC time, minus
+    ``SYNC_OVERLAP_SECONDS``: the margin keeps a first message of hers
+    published shortly before that row but visible only later at or after her
+    cursor, and the clock cap means a row dated ahead of the clock can never
+    put her cursor in the future (a lower cursor is always safe; a wrong clock
+    only widens the window). ``capped`` is True when the clock was the earlier.
+    pysaka stores ``published_at`` strings as cursors and compares them as
+    strings, so ``cursor`` is written in ``newest``'s own form (its UTC offset,
+    whole seconds). None when there is no row, or when the newest
+    ``published_at`` is missing, not ISO, without a UTC offset, or not in the
+    form ``_iso_cursor`` writes back (e.g. fractional seconds): without it
+    there is no trustworthy room time (the clock only caps it).
+    """
+    if not messages:
+        return None
+    newest = max(messages, key=lambda m: m["id"]).get("published_at")
+    if not isinstance(newest, str) or not newest:
+        return None
+    try:
+        dt = datetime.fromisoformat(newest.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None or _iso_cursor(dt) != newest:
+        return None
+    now = datetime.now(timezone.utc).replace(microsecond=0).astimezone(dt.tzinfo)
+    capped = now < dt
+    base = now if capped else dt
+    return newest, _iso_cursor(base - timedelta(seconds=SYNC_OVERLAP_SECONDS)), capped
 
 
 def _int_id_rows(rows: Any, *, kind: str, service: str) -> list[dict[str, Any]]:
@@ -200,6 +246,10 @@ class SyncService:
         # stale (cancelled / superseded) run cannot clear a newer run's flag.
         self._task: Optional["asyncio.Task[Any]"] = None
         self._generation: int = 0
+        # SVC-I2: repeating "rows missed" warnings already logged in this app
+        # run, keyed by (group_id, member_id, reason, action); repeats are
+        # logged at debug. Cleared only by a restart.
+        self._rows_missed_warned: set[tuple[int, int, str, str]] = set()
 
     def _get_group(self) -> Group:
         """Get Group enum for this service."""
@@ -723,8 +773,6 @@ class SyncService:
                 for task in tasks:
                     tasks_by_group[task["group"]["id"]].append(task)
 
-                SYNC_OVERLAP_SECONDS = 300  # 5-minute overlap window
-
                 # Members whose pre-subscription messages were recovered by
                 # backfill, keyed by (group_id, member_id) -> (group, member).
                 # Kept apart from the per-member "new" counts: old messages
@@ -800,6 +848,207 @@ class SyncService:
                     )
                     return []
 
+                def record_members_without_rows(
+                    gid: int,
+                    api_runs: list[tuple[dict[str, Any], Optional[str]]],
+                    api_counts: dict[int, Any],
+                    room_counts: list[Any],
+                    all_messages: list[dict[str, Any]],
+                    *,
+                    full_fetch: bool,
+                    scan: bool,
+                ) -> None:
+                    # SVC-I2, for listed members with no row in the room. Call
+                    # only after the room's fetch returned and its member loop
+                    # finished without raising. A fetch that returns rows is
+                    # complete for its window (pysaka fails closed; only a
+                    # failed or empty first page of an incremental fetch
+                    # returns [], and [] never moves a cursor here).
+                    #
+                    # Rule A (full fetch only): an API member who had no
+                    # cursor, for whom sync_member returned exactly 0 and left
+                    # no cursor, and who authored no fetched row, gets as her
+                    # cursor min(room's newest published_at, UTC now) minus the
+                    # overlap, with last_message_id 0. The margin keeps a first
+                    # post of hers published just before that row but visible
+                    # only later; the clock cap keeps a row dated ahead of the
+                    # clock from putting her cursor in the future.
+                    #
+                    # Rule B (every fetch): a member rule A recorded keeps
+                    # last_message_id 0 until sync_member writes a row of hers
+                    # (pysaka then stores the real max id; a message id of 0
+                    # would read as "no message" here). While she has no
+                    # row, her cursor would stay where rule A put it and the
+                    # room's window (oldest cursor - overlap) would grow with
+                    # everyone else's messages. The window starts at or before
+                    # her cursor - overlap, so no row of hers in it means no
+                    # visible message of hers at or after her cursor; her
+                    # cursor moves forward to the same capped value as rule A
+                    # (never backwards; compared as strings, as pysaka does).
+                    #
+                    # Healing: a no-row member (rule B) with a row of hers in
+                    # the window that sync_member did not write (it returned
+                    # 0) has her cursor cleared through update_sync_state, so
+                    # the next sync fetches the room in full and sync_member
+                    # writes every row of hers, as before this rule existed.
+                    # "rows_before_cursor": every such row is older than her
+                    # cursor and sync_member filtered by it (pysaka keeps rows
+                    # at/after it), i.e. the row became visible after the fetch
+                    # that set the cursor. "rows_not_written": a row it was
+                    # handed was not written (pysaka returns 0 on a failed
+                    # rename, write or other error; this code cannot tell
+                    # which). In a history-scan room sync_member ignores the
+                    # cursor and is handed every row of hers, so there it is
+                    # always "rows_not_written". A cursor-less member with
+                    # unwritten rows stays cursor-less, so the room stays on
+                    # full fetch until the write succeeds; that warning repeats
+                    # each sync, so only its first in an app run is a WARNING
+                    # (repeats at debug). This includes a member whose only
+                    # rows are ones pysaka skips as empty (it clears her cursor
+                    # itself): slow, never lossy.
+                    #
+                    # Both rules write a message count of 0: true for a member
+                    # with no row, but an entry hand-edited to id 0 next to
+                    # stored messages would lose pysaka's count-mismatch check
+                    # (pysaka has no public getter for the stored count).
+                    # Nothing else is written for her: no metadata, no count.
+                    if self.manager is None:
+                        raise RuntimeError("SyncManager not initialized")
+                    from pysaka.roster import author_id
+
+                    # A result that is not an int, for any member run in the
+                    # room (roster members and extra authors), means it did not
+                    # run cleanly; the room fails below (its new-message sum),
+                    # so touch no cursor in it.
+                    not_run = sum(1 for c in room_counts if type(c) is not int) + sum(
+                        1
+                        for task, _ in api_runs
+                        if task["member"]["id"] not in api_counts
+                    )
+                    if not_run:
+                        logger.debug(
+                            "room_members_without_messages_skipped",
+                            group_id=gid,
+                            reason="not_run",
+                            members=not_run,
+                        )
+                        return
+                    rows_by_author: dict[int, list[str]] = defaultdict(list)
+                    for m in all_messages:
+                        rows_by_author[author_id(m)].append(m.get("published_at") or "")
+                    margin = _room_cursor_with_margin(all_messages)
+                    for task, member_ts in api_runs:
+                        member_id = task["member"]["id"]
+                        count = api_counts[member_id]
+                        mine = rows_by_author.get(member_id, [])
+                        if member_ts is None:
+                            # Rule A.
+                            if not full_fetch:
+                                continue
+                            if self.manager.get_last_ts(gid, member_id) is not None:
+                                continue  # sync_member recorded her cursor
+                            event = "room_member_without_messages_unrecorded"
+                            if count != 0:
+                                reason = "written_without_cursor"
+                            elif mine:
+                                key = (
+                                    gid,
+                                    member_id,
+                                    "rows_not_written",
+                                    "stays_cursorless",
+                                )
+                                repeat = key in self._rows_missed_warned
+                                self._rows_missed_warned.add(key)
+                                (logger.debug if repeat else logger.warning)(
+                                    "room_member_rows_missed",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    reason="rows_not_written",
+                                    rows=len(mine),
+                                    oldest=min(mine),
+                                    action="stays_cursorless",
+                                    repeat=repeat,
+                                )
+                                continue
+                            elif not all_messages:
+                                reason = "empty_room"
+                            elif margin is None:
+                                reason = "no_timestamp"
+                            else:
+                                newest_ts, cursor, capped = margin
+                                self.manager.update_sync_state(
+                                    gid, member_id, 0, 0, last_ts=cursor
+                                )
+                                logger.info(
+                                    "room_member_without_messages_recorded",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    cursor=cursor,
+                                    newest=newest_ts,
+                                    full_rows=len(all_messages),
+                                    **({"capped": "clock"} if capped else {}),
+                                )
+                                continue
+                        else:
+                            # Rule B and healing.
+                            last_id = self.manager.get_last_id(gid, member_id)
+                            if type(last_id) is not int or last_id != 0:
+                                continue  # a member with messages
+                            current = self.manager.get_last_ts(gid, member_id)
+                            if current is None:
+                                continue  # pysaka cleared it; rule A next sync
+                            event = "room_member_without_messages_held"
+                            if count != 0:
+                                reason = "written_id_zero"
+                            elif mine:
+                                # Outside a scan sync_member filtered with
+                                # member_ts; in a scan it was handed them all.
+                                before = not scan and all(ts < member_ts for ts in mine)
+                                self.manager.update_sync_state(
+                                    gid, member_id, 0, 0, last_ts=None
+                                )
+                                logger.warning(
+                                    "room_member_rows_missed",
+                                    group_id=gid,
+                                    member_id=member_id,
+                                    reason=(
+                                        "rows_before_cursor"
+                                        if before
+                                        else "rows_not_written"
+                                    ),
+                                    rows=len(mine),
+                                    oldest=min(mine),
+                                    cursor=member_ts,
+                                    action="cursor_cleared",
+                                )
+                                continue
+                            elif not all_messages:
+                                reason = "empty_room"
+                            elif margin is None:
+                                reason = "no_timestamp"
+                            else:
+                                newest_ts, cursor, capped = margin
+                                if cursor > current:
+                                    self.manager.update_sync_state(
+                                        gid, member_id, 0, 0, last_ts=cursor
+                                    )
+                                    logger.debug(
+                                        "room_member_without_messages_advanced",
+                                        group_id=gid,
+                                        member_id=member_id,
+                                        cursor=cursor,
+                                        newest=newest_ts,
+                                        **({"capped": "clock"} if capped else {}),
+                                    )
+                                # else: not later, the ordinary case; no line.
+                                continue
+                        logger.debug(
+                            event,
+                            group_id=gid,
+                            member_id=member_id,
+                            reason=reason,
+                        )
+
                 async def sync_group(
                     gid: int, group_tasks: list[dict[str, Any]]
                 ) -> list[tuple[dict[str, Any], int]]:
@@ -847,14 +1096,22 @@ class SyncService:
                     # but the unsynced members need their COMPLETE history —
                     # sync_member records their cursor from what it writes, so
                     # anything not in this fetch is lost forever.
+                    # sync_member records no cursor for a listed member with no
+                    # row in the room (she posts elsewhere), which kept the room
+                    # "mixed" and re-read in full on every sync. So after a full
+                    # fetch whose member loop finished, such a member gets the
+                    # room's newest published_at minus SYNC_OVERLAP_SECONDS as
+                    # her cursor, and every later sync moves it forward the same
+                    # way while she has no row, so the window follows the room
+                    # (rules A and B in record_members_without_rows below); a
+                    # fetch that returns is complete (pysaka fails closed).
                     if synced_ts and none_count == 0:
                         min_ts = min(synced_ts)
                         # Subtract overlap to catch boundary messages
                         try:
                             dt = datetime.fromisoformat(min_ts.replace("Z", "+00:00"))
-                            overlap_dt = dt - timedelta(seconds=SYNC_OVERLAP_SECONDS)
-                            min_since_ts: str | None = overlap_dt.isoformat().replace(
-                                "+00:00", "Z"
+                            min_since_ts: str | None = _iso_cursor(
+                                dt - timedelta(seconds=SYNC_OVERLAP_SECONDS)
                             )
                         except (ValueError, TypeError):
                             min_since_ts = min_ts
@@ -970,6 +1227,8 @@ class SyncService:
 
                     # Process each member using pre-fetched data (in-memory filtering)
                     group_results: list[tuple[dict[str, Any], int]] = []
+                    # API members' sync_member results, for SVC-I2 below.
+                    api_counts: dict[int, Any] = {}
                     scan_new = 0
                     for idx, (task, member_ts) in enumerate(run_list):
                         is_extra = idx >= n_api
@@ -1024,6 +1283,8 @@ class SyncService:
                                 prefetched_messages=member_prefetched,
                                 on_new_messages=collector.on_new_messages,
                             )
+                        if not is_extra:
+                            api_counts[member_id] = count
                         # A scanned room's counts and a first-seen extra author's
                         # counts are recovered history: searchable (full scan)
                         # but never reported as new. `new` below is a log
@@ -1125,6 +1386,19 @@ class SyncService:
                             complete=complete,
                             rows_newer_than_cursor=scan_new,
                         )
+
+                    # SVC-I2: only after the room's member loop finished; a
+                    # failure above raised first. Rule A needs a full fetch
+                    # (plain or scan); rule B runs after every fetch.
+                    record_members_without_rows(
+                        gid,
+                        list(zip(group_tasks, since_timestamps)),
+                        api_counts,
+                        [c for _, c in group_results],
+                        all_messages,
+                        full_fetch=min_since_ts is None,
+                        scan=scan,
+                    )
 
                     group_new = sum(c for _, c in group_results)
                     logger.debug(
