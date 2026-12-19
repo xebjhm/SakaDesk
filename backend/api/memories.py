@@ -3,7 +3,8 @@
 A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
 ``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
-facts or texts could not be read is 503 ``recap_unreadable``.
+facts or texts could not be read is 503 ``recap_unreadable``, and so is a
+poster picker route then.
 """
 
 from __future__ import annotations
@@ -338,6 +339,23 @@ def _check_query(q: str) -> str:
     return stripped
 
 
+async def _picker_lists(
+    service: str,
+    service_data_dir: Path,
+    summary: MemberSummary,
+    year: int,
+    now: datetime,
+) -> PickerLists:
+    """``recap.build_picker_lists``; 503 ``recap_unreadable`` when a read failed."""
+    try:
+        return await build_picker_lists(
+            service, service_data_dir, summary, year, now=now
+        )
+    except RecapUnreadable as e:
+        logger.warning("memories.api.reject", reason=e.reason, op="picker")
+        raise HTTPException(status_code=503, detail="recap_unreadable") from None
+
+
 @router.get("/{service}/recap/{year}/photos")
 async def recap_picker_photos_route(
     service: str, year: int, member: str = Query(...), offset: int = Query(0)
@@ -345,14 +363,15 @@ async def recap_picker_photos_route(
     """One page of the poster picker's photos (spec §8.3, ``recap.build_picker_lists``).
 
     ``{"items": [Photo], "total", "next_offset"}``, ``PHOTO_PAGE`` a page;
-    400 for a year or an ``offset`` out of range, 404 for an unknown member.
+    400 for a year or an ``offset`` out of range, 404 for an unknown member,
+    503 ``recap_unreadable`` when her facts or texts could not be read.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
     _check_offset(offset)
     summary = await _person(service_data_dir, member, year=year)
-    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    lists = await _picker_lists(service, service_data_dir, summary, year, now)
     # the cached Photo dicts are only sliced here and serialised, never mutated
     items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
     logger.info(
@@ -389,8 +408,9 @@ async def recap_picker_sentences_route(
     page; ``total`` counts the lines left by the filter ``q``
     (``recap_choice.filter_sentences``). 400 for a year or an ``offset`` out
     of range and ``bad_query`` for a ``q`` longer than ``FILTER_MAX``
-    characters after strip, 404 for an unknown member. ``q`` is never
-    logged, only its length.
+    characters after strip, 404 for an unknown member, 503
+    ``recap_unreadable`` when her facts or texts could not be read. ``q`` is
+    never logged, only its length.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -398,7 +418,7 @@ async def recap_picker_sentences_route(
     _check_offset(offset)
     query = _check_query(q)
     summary = await _person(service_data_dir, member, year=year)
-    lists = await build_picker_lists(service, service_data_dir, summary, year, now=now)
+    lists = await _picker_lists(service, service_data_dir, summary, year, now)
     items, total, nxt = await asyncio.to_thread(_sentence_page, lists, query, offset)
     logger.info(
         "memories.api.picker",

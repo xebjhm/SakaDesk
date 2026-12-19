@@ -170,7 +170,9 @@ lists are cached in process (:data:`_PICKER_CACHE`, the newest
 and checked against ``_data_hash`` with the choice token ``-`` (the lists
 never depend on the choice row), so a data, rules, day, phase or face-store
 change rebuilds them; a build whose rooms lack an index hash, whose face
-store cannot be read or whose face step failed is not cached (a face step
+store cannot be read, whose face step failed or whose room reads were not
+whole is not cached (a failed fact or text read raises
+:class:`RecapUnreadable`, as for the member recap; a face step
 that failed during the build itself logs ``recap.picker_cache_skipped``); a
 failed import of the face modules builds, and caches, the lists without
 faces. They never touch the recap's own cache.
@@ -1288,11 +1290,13 @@ def _picker_sync(
     now: datetime,
     tagged: list[Item],
     faces_model: str | None,
+    health: mf.ReadHealth | None = None,
 ) -> tuple[PickerLists, bool, int]:
     """Blocking: the picker lists of one member-year, whether a face step failed
     and how many listed pictures were dropped because their file is missing.
 
-    ``None`` period: empty lists (``recap.picker_skipped``).
+    ``None`` period: empty lists (``recap.picker_skipped``). ``health`` counts
+    a room whose texts could not be read.
     """
     own = ri.own_items(ri.window_items(tagged, year, now))
     subs = ri.load_subscriptions(service_data_dir)
@@ -1317,7 +1321,7 @@ def _picker_sync(
         period=period,
         own=own,
         quiet_days=frozenset(),
-        load=ri.room_loader(service_data_dir),
+        load=ri.room_loader(service_data_dir, health),
         faces_model=faces_model,
         faces_settled=True,
         more_photos=True,
@@ -1349,8 +1353,11 @@ async def build_picker_lists(
     """The poster picker's lists of one member-year (see the module docstring).
 
     ``now`` must be aware. Cached in process unless a room lacks an index
-    hash, the face store cannot be read or a face step failed (a failed import
-    of the face modules is faces off, and cached).
+    hash, one of her rooms' index is stale, the face store cannot be read or a
+    face step failed (a failed import of the face modules is faces off, and
+    cached). :class:`RecapUnreadable` when a fact query or a text read of one
+    of her rooms failed (nothing is stored). Each read that was not whole logs
+    ``recap.read_incomplete`` with ``scan="picker"``.
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -1394,10 +1401,26 @@ async def build_picker_lists(
         member_id=member_id,
         year=year,
     )
-    tagged = await mf.get_person_facts(service_data_dir, summary)
+    health = mf.ReadHealth()
+    tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
+    if mf.FACTS_READ_FAILED in health.rooms:
+        _read_incomplete(health, scan="picker", member_id=member_id, year=year)
+        raise RecapUnreadable(mf.FACTS_READ_FAILED)
     lists, build_failed, missing = await asyncio.to_thread(
-        _picker_sync, service, service_data_dir, summary, year, now, tagged, model
+        _picker_sync,
+        service,
+        service_data_dir,
+        summary,
+        year,
+        now,
+        tagged,
+        model,
+        health,
     )
+    if not health.whole:
+        _read_incomplete(health, scan="picker", member_id=member_id, year=year)
+        if mf.TEXTS_UNREADABLE in health.rooms:
+            raise RecapUnreadable(mf.TEXTS_UNREADABLE)
     if cacheable and build_failed:
         logger.info(
             "recap.picker_cache_skipped",
@@ -1405,7 +1428,7 @@ async def build_picker_lists(
             member_id=member_id,
             year=year,
         )
-    elif cacheable:
+    elif cacheable and health.whole:
         _PICKER_CACHE[key] = (data_hash, lists)
         _PICKER_CACHE.move_to_end(key)
         while len(_PICKER_CACHE) > PICKER_CACHE_MAX:
