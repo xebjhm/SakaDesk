@@ -1,6 +1,30 @@
 # Known Bugs
 
-No known bugs at the moment.
+## Open
+
+### A group can show "session expired" at startup although you are signed in
+When SakaDesk starts and several groups renew their sign-in at the same
+moment, one of them can keep a "session expired" mark on the left rail,
+although SakaDesk renews that sign-in a few minutes later. Restarting
+SakaDesk clears the mark. Present since 0.4.2.
+
+### An earned anniversary card can show as locked again
+After a subscription ends, an anniversary card you had already earned in a
+member's binder can show as locked again, because the days together are
+counted again from the days her messages reached you.
+
+### The poster's sentence search can miss a sentence with your nickname
+In the year poster's sentence picker, searching for your nickname can miss
+some sentences that contain it. Search for another word of the sentence
+instead.
+
+### A saved Year map poster can break one label differently in Japanese
+With the app in Japanese, the busiest day's label on the Year map poster may
+wrap at a different place in the saved image than in the preview.
+
+### The year recap has not been checked with Narrator
+The recap's pages are labelled for screen readers, but listening to the whole
+story with Windows Narrator has not been tested yet.
 
 ## Resolved
 

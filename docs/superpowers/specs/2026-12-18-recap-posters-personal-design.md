@@ -27,8 +27,11 @@ pass them):
 - **Not a statistics card.** A number is a footnote or a milestone on a date,
   never the headline. "Days with a message" and "longest run of days" are not
   used anywhere: with daily messages they say nothing.
-- **Members are never ranked against each other.** A milestone names a member;
-  nothing says who was "most".
+- **Members are never ranked against each other.** On the posters a milestone
+  names a member and nothing says who was "most". The recap's only
+  superlatives are the role titles of the multi-member opening (Recap 2.0):
+  a member holds at most one title, only one she truly leads ("said good
+  morning most"), and the opening shows no list and no order.
 - **Japanese sensibility in every locale.** Soft, indirect copy; Japanese copy
   never says 彼女.
 - **Every piece takes `year`.** Past years can be rebuilt at any time from the
@@ -434,7 +437,7 @@ and of the saved SVG for every gallery poster in every locale.
   or text.
 - All new strings in the five locales, with the same parameters; Japanese
   copy reviewed against the sensibility rule (no 彼女, nothing spelled out
-  bluntly, no "most").
+  bluntly, no "most" on the posters).
 - Design-system tokens and primitives only; the posters' own palette stays in
   the recap tokens. `guard.test.ts` must pass without a new baseline entry.
 
