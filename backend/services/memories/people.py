@@ -159,7 +159,12 @@ async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | Non
     path in another service's folder raises :class:`ForeignServiceError` (a
     subclass). A valid room no person owns gives ``None`` when the listing she
     was looked up in was whole, and raises :class:`RoomsUnlisted` when it was
-    not: a "not found" only ever comes from a whole listing.
+    not: a "not found" only ever comes from a whole listing. A person found
+    in a listing that was not whole is returned and served: she may lack a
+    room the failed listing missed (so a write naming that room is refused
+    as not hers), and a view built for her is keyed by the rooms it was
+    built from, so it never stands in for her whole person. One group folder
+    that keeps failing to list does not take every member page down.
     """
     root = sdir.parent
     resolved = resolve_within(root, root / member_path)

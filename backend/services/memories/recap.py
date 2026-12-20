@@ -139,7 +139,11 @@ The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
 store nothing when the room listing they are built from was not whole
 (``rooms_unlisted``: the ``messages`` folder away or its listing failed;
-such a scan neither reads nor stores a cached answer), when any of their
+such a scan neither reads nor stores a cached answer; a listing that keeps
+failing keeps these scans at 503, look for ``memory_members_listed`` with
+``reason`` ``scan_failed`` or ``messages_away`` and ``memory_index_scan_failed``,
+since a recap from a short listing would claim more than the data proves),
+when any of their
 room reads was not whole, or when a person's
 listed start was not the one her welcome dates give (``start_unsettled``)
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
