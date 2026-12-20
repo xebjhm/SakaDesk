@@ -993,3 +993,41 @@ async def test_a_skipped_prune_says_which_scan_state_skipped_it(tmp_path, monkey
         if e["event"] == "memory_index_prune_skipped"
     ]
     assert skipped == ["no_messages_dir", "scan_failed"]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_service_lists_at_debug_and_an_away_one_at_info(
+    tmp_path, monkeypatch
+):
+    """Nothing archived is the healthy steady state of an unused service: its
+    two lines are debug. A folder away or a failed scan keeps its level."""
+    mi.set_db_path(tmp_path / "idx.db")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with capture_logs() as logs:
+        assert await mi.list_members_checked(empty) == ([], True)
+    levels = {
+        e["event"]: e["log_level"]
+        for e in logs
+        if e["event"] in ("memory_index_no_messages_dir", "memory_members_listed")
+    }
+    assert levels == {
+        "memory_index_no_messages_dir": "debug",
+        "memory_members_listed": "debug",
+    }
+    svc, _ = _hinata(tmp_path)
+    await mi.build_all(svc)
+    (svc / "messages").rename(svc / "messages.away")
+    with capture_logs() as logs:
+        await mi.list_members_checked(svc)
+    (away,) = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert (away["reason"], away["log_level"]) == ("messages_away", "info")
+    (svc / "messages.away").rename(svc / "messages")
+    real = mi._scan_rooms
+    monkeypatch.setattr(
+        mi, "_scan_rooms", lambda d, *, fresh=True: (real(d, fresh=fresh)[0], "failed")
+    )
+    with capture_logs() as logs:
+        await mi.list_members_checked(svc)
+    (failed,) = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert (failed["reason"], failed["log_level"]) == ("scan_failed", "info")

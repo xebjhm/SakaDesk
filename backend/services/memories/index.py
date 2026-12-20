@@ -305,7 +305,9 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
     except FileNotFoundError:
         # Not "ok": never prune the cache because the folder is missing (e.g.
         # an unplugged output drive). Only the root's absence is "missing".
-        logger.info("memory_index_no_messages_dir")
+        # debug: it reads the same for "never created" and "away"; the
+        # listing's verdict line after it carries the reason at its own level
+        logger.debug("memory_index_no_messages_dir")
         return (), _SCAN_MISSING
     except OSError as e:
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
@@ -1121,7 +1123,9 @@ def _list_members_with_gaps(
     missing while rows are stored, or the rows could not be read (the folder
     is away), or the listing raised another ``OSError``.
     ``memory_members_listed`` carries ``whole`` and, for those three states,
-    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``.
+    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``; it is
+    info, except ``no_archive`` (an unused service, the steady state) at
+    debug, as is ``memory_index_no_messages_dir``.
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
@@ -1193,7 +1197,10 @@ def _list_members_with_gaps(
         )
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
-    logger.info(
+    # ``no_archive`` (a whole, empty listing of an unused service) is the
+    # healthy steady state, listed on every notify tick: debug
+    log = logger.debug if unlisted == "no_archive" else logger.info
+    log(
         "memory_members_listed",
         members=len(out),
         merged=merged,
