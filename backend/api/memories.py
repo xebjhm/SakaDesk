@@ -206,8 +206,9 @@ async def recap_personal(service: str, year: int) -> dict:
     """The personal year poster (``recap_personal.personal_poster_checked``):
     ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
     ``footer``. 503 ``recap_unreadable`` when a room read was not whole or
-    ``subscriptions.json`` could not be read (``_scan_incomplete``); nothing
-    was stored, so Retry builds it again."""
+    ``subscriptions.json`` could not be read (``_scan_incomplete``); the
+    poster was not stored, so Retry builds it again (the opening it reads is
+    kept when the opening's own reads were whole)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
