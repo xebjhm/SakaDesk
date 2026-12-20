@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   you picked for the year poster was kept but could not be shown yet, the
   page kept the earlier photo without a word, and Save wrote that one. It
   now says so softly and holds Save until the photo you picked is shown.
+- **Notification settings say why they are held.** While Notifications is
+  off, the switches under it could not be reached with the keyboard and gave
+  no reason. They now stay reachable and say that turning on Notifications
+  lets you choose them.
 
 ## [0.5.0] - 2026-12-19
 

@@ -127,6 +127,7 @@
     "notificationsDesc": "Show a Windows notification when members send new messages",
     "notificationsHideContent": "Hide message content in notifications",
     "notificationsHideContentDesc": "Notifications only say a member sent a new message",
+    "notificationsOffHeld": "Turn on Notifications above to choose this",
     "memoriesNotify": {
       "title": "Memories notifications",
       "desc": "Not shown while you are in Memories",

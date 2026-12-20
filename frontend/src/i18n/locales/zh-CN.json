@@ -127,6 +127,7 @@
     "notificationsDesc": "成员发来新消息时显示 Windows 通知",
     "notificationsHideContent": "通知不显示消息内容",
     "notificationsHideContentDesc": "通知只会显示有新消息，不显示内容",
+    "notificationsOffHeld": "开启上方的“通知”后就能选择",
     "memoriesNotify": {
       "title": "回忆通知",
       "desc": "正在看回忆时不会通知",

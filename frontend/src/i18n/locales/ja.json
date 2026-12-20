@@ -127,6 +127,7 @@
     "notificationsDesc": "メンバーから新着メッセージが届いたら Windows の通知を表示します",
     "notificationsHideContent": "通知にメッセージ内容を表示しない",
     "notificationsHideContentDesc": "通知には新着があることだけを表示します",
+    "notificationsOffHeld": "上の「通知」をオンにすると選べます",
     "memoriesNotify": {
       "title": "思い出の通知",
       "desc": "思い出を開いている間は通知しません",
