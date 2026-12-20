@@ -3264,3 +3264,36 @@ def test_a_failed_stat_in_the_cache_key_is_logged_with_its_cause(tmp_path, monke
         for e in logs
         if e["event"] == "recap.stat_failed"
     ] == [("PermissionError", "warning")]
+
+
+@pytest.mark.asyncio
+async def test_a_member_recap_with_unreadable_letters_is_served_and_not_stored(
+    full, monkeypatch
+):
+    """0.5.1 L1, the member-recap path (``_letter_days`` with the recap's
+    health): a locked letters file is served, never stored; once it reads
+    again the recap is stored."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    write_room(full, HIKARI, full_rows(), letters=LETTERS)
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(letters_local, "read_archive_json", locked)
+        with capture_logs() as logs:
+            served = await build(full, "空野ひかり", FINAL)
+            await build(full, "空野ひかり", FINAL)
+    assert served["slides"]  # served, no RecapUnreadable
+    assert cache_outcomes(logs) == ["miss", "miss"]  # the first was not stored
+    assert {e["reason"] for e in incomplete(logs)} == {"letters_unreadable"}
+    with capture_logs() as logs:
+        healed = await build(full, "空野ひかり", FINAL)
+        assert await build(full, "空野ひかり", FINAL) == healed
+    assert cache_outcomes(logs) == ["miss", "hit"]
+    assert not incomplete(logs)
