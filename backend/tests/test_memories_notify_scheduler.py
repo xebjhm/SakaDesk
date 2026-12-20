@@ -419,7 +419,129 @@ async def test_recap_open_only_with_a_recap(h, monkeypatch):
     h.clock.move(jst(2026, 12, 1, 12))
     await h.make().tick()
     assert h.sent == []
-    assert rows() == {("recap", HINATA, "open", "2026"): "no_recap"}
+    assert rows() == {}  # still owed: nothing terminal is recorded
+
+
+def recap_sent(h):
+    return [(p.kind, p.subject, p.occasion) for p in h.sent]
+
+
+@pytest.mark.asyncio
+async def test_recap_ready_waits_for_the_year_then_sends_once(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [])  # the first sync has not brought 2026 yet
+    h.clock.move(jst(2027, 1, 1, 0, 5))
+    s = h.make()
+    with capture_logs() as logs:
+        r = await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert r.due == 1
+    (quiet,) = skips(logs, "no_recap_yet")
+    assert quiet["log_level"] == "debug"
+    assert (quiet["kind"], quiet["service"], quiet["count"]) == ("recap", HINATA, 1)
+    assert not [
+        e
+        for e in logs
+        if e["event"] == "memories_notify_skip"
+        and e["kind"] == "recap"
+        and e["log_level"] != "debug"
+    ]
+    stub_recap_years(monkeypatch, [2026])  # the sync finished: the year qualifies
+    h.clock.move(jst(2027, 1, 1, 0, 20))
+    await s.tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
+    h.clock.move(jst(2027, 1, 1, 0, 35))
+    with capture_logs() as logs:
+        await s.tick()
+    assert len(h.sent) == 1
+    assert [e["kind"] for e in skips(logs, "already_done")] == ["recap"]
+
+
+@pytest.mark.asyncio
+async def test_recap_open_waits_for_the_year_within_its_day(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2025])
+    h.clock.move(jst(2026, 12, 1, 12))
+    s = h.make()
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    stub_recap_years(monkeypatch, [2025, 2026])
+    h.clock.move(jst(2026, 12, 1, 18))
+    await s.tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    assert rows() == {("recap", HINATA, "open", "2026"): "sent"}
+    h.clock.move(jst(2026, 12, 1, 23, 50))
+    await s.tick()
+    assert len(h.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_no_recap_row_from_an_older_version_does_not_block(h, monkeypatch):
+    key = ("recap", HINATA, "ready", "2026")
+    app_state.claim_memory_notification(*key, "pending")
+    app_state.finish_memory_notification(*key, "sent")
+    with closing(app_state._connect()) as c, c:  # what 0.5.0 wrote
+        c.execute("UPDATE memories_notify_log SET outcome='no_recap'")
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.clock.move(jst(2027, 1, 3, 9))
+    s = h.make()
+    await asyncio.gather(s.tick(), s.tick())  # overlapping ticks: one toast
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {key: "sent"}
+    h.clock.move(jst(2027, 1, 4, 9))
+    await h.make().tick()  # a restart: still one
+    assert len(h.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_recap_year_listed_only_after_its_window_is_never_sent(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [])
+    h.clock.move(jst(2027, 1, 31, 23, 50))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    stub_recap_years(monkeypatch, [2026])
+    for when in (jst(2027, 2, 1, 0, 0), jst(2027, 2, 1, 12), jst(2027, 12, 2, 12)):
+        h.clock.move(when)
+        await h.make().tick()
+    assert [p for p in h.sent if p.kind == "recap" and p.subject == "ready"] == []
+    assert ("recap", HINATA, "ready", "2026") not in rows()
+
+
+@pytest.mark.parametrize("outcome", ["pending", "sent", "failed", "suppressed"])
+@pytest.mark.asyncio
+async def test_a_recap_row_already_in_the_ledger_still_blocks(h, monkeypatch, outcome):
+    key = ("recap", HINATA, "ready", "2026")
+    app_state.claim_memory_notification(*key, "pending")
+    app_state.finish_memory_notification(*key, outcome)
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.clock.move(jst(2027, 1, 3, 9))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {key: outcome}
+
+
+@pytest.mark.asyncio
+async def test_a_finished_sync_wakes_a_tick_that_sends_the_owed_recap(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [])
+    h.clock.move(jst(2027, 1, 1, 9))
+    sleep = FakeSleep(h.clock, limit=2)
+    s = h.make(sleep=sleep)
+    s.start()
+    await asyncio.wait_for(sleep.reached.wait(), 5)  # startup wait + first tick
+    assert h.sent == [] and rows() == {}
+    stub_recap_years(monkeypatch, [2026])
+    # Every later sleep blocks: only the woken tick can deliver.
+    ns.request_card_check(HINATA)  # what sync_service does after a sync
+    for _ in range(200):
+        if h.sent:
+            break
+        await asyncio.sleep(0.01)
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    await s.stop()
 
 
 @pytest.mark.asyncio

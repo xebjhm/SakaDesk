@@ -22,9 +22,15 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recorded), so turning a toggle on later the same day still delivers;
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
-   recorded ``empty``; a recap year without a recap ``no_recap``; every other
-   explicit :class:`~notify_content.Skipped` ``skipped`` (one row each, so
-   the skip is not re-logged every tick);
+   recorded ``empty``; every explicit :class:`~notify_content.Skipped`
+   ``skipped`` (one row each, so the skip is not re-logged every tick). A
+   recap year without a recap at this tick records nothing: the occasion
+   stays owed while its window is open and every later tick asks again
+   (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
+   service). A finished sync wakes the loop (:meth:`request_card_check`), so
+   a recap that the sync made possible is delivered on the woken tick or the
+   card-check tick :data:`CARD_CHECK_DELAY_S` later, and at the latest
+   :data:`MAX_SLEEP_S` after it;
 8. runs the card checks that are due: every service with data on the first
    tick after start, and each service :data:`CARD_CHECK_DELAY_S` after
    :meth:`request_card_check` (a finished sync). They run whatever the
@@ -545,9 +551,7 @@ class MemoriesNotifyScheduler:
 
     async def _record_skipped(self, skipped: Sequence[nc.Skipped]) -> None:
         for s in skipped:
-            await self._record(
-                s.occasion, "no_recap" if s.reason == "no_recap" else "skipped"
-            )
+            await self._record(s.occasion, "skipped")
 
     async def _build(
         self,
@@ -608,12 +612,15 @@ class MemoriesNotifyScheduler:
                     ]
                 except Exception as exc:
                     self._failed("build", "anniversary", service, exc)
+            owed = 0
             for occ in by_kind.get(("recap", service), []):
                 self._check()
                 try:
-                    await self._build_recap(ctx, service, sd, occ, counts)
+                    owed += await self._build_recap(ctx, service, sd, occ, counts)
                 except Exception as exc:
                     self._failed("build", "recap", service, exc)
+            if owed:
+                _quiet_skip("recap", service, "no_recap_yet", owed)
 
     async def _build_recap(
         self,
@@ -622,12 +629,17 @@ class MemoriesNotifyScheduler:
         sd: _ServiceData,
         occ: Occasion,
         counts: _Counts,
-    ) -> None:
+    ) -> int:
+        """Build one recap occasion; 1 when its year has no recap yet (still
+        owed, nothing recorded), else 0."""
         got = await nc.recap_plan(ctx, service, sd.sdir, occ)
+        if got is None:
+            return 1
         if isinstance(got, nc.Skipped):
             await self._record_skipped([got])
         else:
             counts.units.append(_Unit(got, [_key(occ)]))
+        return 0
 
     async def _check_cards(
         self,

@@ -227,6 +227,58 @@ def test_done_returns_only_claimed_keys_across_chunks(fresh):
     assert app_state.memory_notifications_done([]) == set()
 
 
+RECAP_KEY = ("recap", "hinatazaka46", "ready", "2026")
+
+
+def _write_legacy_no_recap(path, key):
+    """The terminal ``no_recap`` row that SakaDesk 0.5.0 wrote."""
+    with closing(sqlite3.connect(path)) as c, c:
+        c.execute(
+            "INSERT INTO memories_notify_log"
+            "(kind,service,subject,occasion,outcome,at) VALUES(?,?,?,?,?,?)",
+            (*key, "no_recap", AT.isoformat()),
+        )
+
+
+def test_no_recap_can_no_longer_be_written(fresh):
+    with pytest.raises(ValueError):
+        app_state.claim_memory_notification(*RECAP_KEY, "no_recap")
+    with pytest.raises(ValueError):
+        app_state.finish_memory_notification(*RECAP_KEY, "no_recap")
+
+
+def test_a_legacy_no_recap_row_is_not_done_and_is_taken_over_once(fresh):
+    _write_legacy_no_recap(fresh, RECAP_KEY)
+    assert app_state.memory_notifications_done([RECAP_KEY]) == set()
+    later = AT + timedelta(days=1)
+    assert app_state.claim_memory_notification(*RECAP_KEY, at=later) is True
+    assert _row(fresh, RECAP_KEY) == ("pending", later.isoformat())
+    assert app_state.memory_notifications_done([RECAP_KEY]) == {RECAP_KEY}
+    assert app_state.claim_memory_notification(*RECAP_KEY) is False
+    assert _row(fresh, RECAP_KEY) == ("pending", later.isoformat())
+
+
+@pytest.mark.parametrize("outcome", ["sent", "failed", "suppressed", "skipped"])
+def test_other_rows_are_never_taken_over(fresh, outcome):
+    assert app_state.claim_memory_notification(*RECAP_KEY, outcome, at=AT)
+    assert app_state.claim_memory_notification(*RECAP_KEY) is False
+    assert _row(fresh, RECAP_KEY) == (outcome, AT.isoformat())
+
+
+def test_concurrent_claims_of_a_legacy_row_yield_one_true(fresh):
+    from concurrent.futures import ThreadPoolExecutor
+
+    for attempt in range(5):
+        k = (*RECAP_KEY[:3], f"{RECAP_KEY[3]}#{attempt}")
+        _write_legacy_no_recap(fresh, k)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(
+                pool.map(lambda _: app_state.claim_memory_notification(*k), range(8))
+            )
+        assert results.count(True) == 1
+        assert _row(fresh, k)[0] == "pending"
+
+
 def test_non_ascii_and_dotted_keys_round_trip(fresh):
     key = ("card", "日向坂46", "58", "special.birthday@2026")
     assert app_state.claim_memory_notification(*key, at=AT) is True
