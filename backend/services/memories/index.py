@@ -924,15 +924,22 @@ async def get_member_index(service_data_dir: Path, member_dir: Path) -> MemberIn
     (see :func:`sync_writing`). On any failure an empty index
     (not cached) is returned and ``memory_index_failed`` is logged.
     """
+    return (await _member_index(service_data_dir, member_dir))[0]
+
+
+async def _member_index(
+    service_data_dir: Path, member_dir: Path
+) -> tuple[MemberIndex, bool]:
+    """:func:`get_member_index` and whether it built (``_get_sync``'s flag)."""
     async with keyed_lock(("memory_index", str(service_data_dir), str(member_dir))):
 
-        def run() -> MemberIndex:
+        def run() -> tuple[MemberIndex, bool]:
             return _get_sync(
                 service_data_dir,
                 member_dir,
                 _load_inputs(service_data_dir, fresh_scan=False),
                 allow_stale=True,
-            )[0]
+            )
 
         return await asyncio.to_thread(run)
 
@@ -1038,48 +1045,83 @@ class MemberSummary:
     graduated: bool  # every one of her rooms is graduated
 
 
-def _list_members_sync(service_data_dir: Path) -> list[MemberSummary]:
-    return _list_members_with_gaps(service_data_dir)[0]
+def _list_members_sync(
+    service_data_dir: Path, *, fresh_scan: bool = True
+) -> list[MemberSummary]:
+    return _list_members_with_gaps(service_data_dir, fresh_scan=fresh_scan)[0]
+
+
+# Rooms the listing tried to settle (built, failed or skipped), keyed by
+# ``(db path, service dir, member dir, data hash)``: the listing never tries a
+# room again for the same data in one process. Bounded, oldest out first.
+_settle_tried: dict[tuple[str, str, str, str], None] = {}
+_SETTLE_TRIED_MAX = 4096
+
+
+def _remember_settle_tried(key: tuple[str, str, str, str]) -> None:
+    _settle_tried[key] = None
+    while len(_settle_tried) > _SETTLE_TRIED_MAX:
+        del _settle_tried[next(iter(_settle_tried))]
+
+
+def _reset_for_tests() -> None:
+    """Forget the rooms the listing tried to settle."""
+    _settle_tried.clear()
+
+
+@dataclass(frozen=True)
+class _Gap:
+    """A room with no stored index row whose person has no welcome date."""
+
+    member_dir: Path
+    key: tuple[str, str, str, str]
 
 
 def _list_members_with_gaps(
-    service_data_dir: Path,
-) -> tuple[list[MemberSummary], list[str]]:
-    """The listing, and the rooms whose person fell back to the stored start.
+    service_data_dir: Path, *, fresh_scan: bool = True
+) -> tuple[list[MemberSummary], list[_Gap]]:
+    """The listing, and the rooms worth building before it is used. Blocking.
 
-    Blocking. The second value lists every room (POSIX, relative) of a person
-    none of whose rooms has a cached welcome date.
+    A room is a gap when no room of her person has a cached welcome date, the
+    room has **no stored index row at all** (a fresh index), no sync is
+    writing the service, and the listing has not tried it for the same data
+    (``_settle_tried``). It is decided from the inputs and the one column read
+    this listing loads anyway; a database error on that read is no gap.
     """
-    inputs = _load_inputs(service_data_dir)
-    by_name: dict[str, list[tuple[MemberIndex, str]]] = {}
+    inputs = _load_inputs(service_data_dir, fresh_scan=fresh_scan)
+    by_name: dict[str, list[tuple[MemberIndex, str, Path]]] = {}
     for _, members in inputs.rooms:
         for m in members:
             ident = _identity(service_data_dir, m, inputs)
             if ident.is_group_chat:
                 continue
             raw = m.name.partition(" ")[2]
-            by_name.setdefault(ident.name_norm, []).append((ident, raw))
-    welcomes = _cached_welcome_dates(str(service_data_dir))
+            by_name.setdefault(ident.name_norm, []).append((ident, raw, m))
+    stored = _stored_welcome_dates(str(service_data_dir))
+    welcomes, indexed = stored if stored is not None else ({}, None)
+    writing = is_sync_writing(service_data_dir)
     out: list[MemberSummary] = []
-    gaps: list[str] = []
+    gaps: list[_Gap] = []
     for name_norm, rooms in by_name.items():
         rooms.sort(key=lambda r: (int(r[0].group_id or 0), r[0].member_dir))
-        joined = [welcomes[r.member_dir] for r, _ in rooms if r.member_dir in welcomes]
-        if not joined:
-            gaps.extend(r.member_dir for r, _ in rooms)
+        joined = [
+            welcomes[r.member_dir] for r, _, _ in rooms if r.member_dir in welcomes
+        ]
+        if not joined and indexed is not None and not writing:
+            gaps.extend(_gaps_of(service_data_dir, rooms, indexed))
         starts = joined or [
-            r.subscription_start for r, _ in rooms if r.subscription_start
+            r.subscription_start for r, _, _ in rooms if r.subscription_start
         ]
         out.append(
             MemberSummary(
                 name_norm=name_norm,
                 name=rooms[-1][1],
-                member_dirs=tuple(r.member_dir for r, _ in rooms),
-                member_ids=tuple(r.member_id for r, _ in rooms),
-                group_ids=tuple(r.group_id for r, _ in rooms),
+                member_dirs=tuple(r.member_dir for r, _, _ in rooms),
+                member_ids=tuple(r.member_id for r, _, _ in rooms),
+                group_ids=tuple(r.group_id for r, _, _ in rooms),
                 subscription_start=min(starts) if starts else None,
                 birthday=rooms[0][0].birthday,
-                graduated=all(r.graduated for r, _ in rooms),
+                graduated=all(r.graduated for r, _, _ in rooms),
             )
         )
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
@@ -1088,11 +1130,32 @@ def _list_members_with_gaps(
     return out, gaps
 
 
-def _cached_welcome_dates(service_dir: str) -> dict[str, str]:
-    """``{member_dir: welcome_date}`` from the stored index rows (any hash).
+def _gaps_of(
+    service_data_dir: Path,
+    rooms: Sequence[tuple[MemberIndex, str, Path]],
+    indexed: set[str],
+) -> list[_Gap]:
+    """The rooms of one person without a welcome date that are worth a build."""
+    out: list[_Gap] = []
+    for ident, _, path in rooms:
+        if ident.member_dir in indexed:
+            continue
+        try:
+            data = _data_hash(path / "messages.json", ident)
+        except OSError:
+            continue  # the build would fail the same way
+        key = (str(_path()), str(service_data_dir), ident.member_dir, data)
+        if key not in _settle_tried:
+            out.append(_Gap(path, key))
+    return out
 
-    A room not indexed yet (or indexed before index version 7) has no entry,
-    so its person falls back to the stored subscription start until it is.
+
+def _stored_welcome_dates(service_dir: str) -> tuple[dict[str, str], set[str]] | None:
+    """``({member_dir: welcome_date}, rooms with a stored row)`` (any hash).
+
+    A room not indexed yet (or indexed before index version 7) has no welcome
+    entry, so its person falls back to the stored subscription start until it
+    is. ``None`` on a database error (``memory_welcome_dates_failed``).
     """
     try:
         # one small column per room: not a bulk row read, so no row_reads()
@@ -1104,8 +1167,9 @@ def _cached_welcome_dates(service_dir: str) -> dict[str, str]:
             ).fetchall()
     except sqlite3.Error as e:
         logger.warning("memory_welcome_dates_failed", error_type=type(e).__name__)
-        return {}
-    return {d: w for d, w in rows if isinstance(w, str) and w}
+        return None
+    welcomes = {d: w for d, w in rows if isinstance(w, str) and w}
+    return welcomes, {d for d, _ in rows}
 
 
 async def list_members(service_data_dir: Path) -> list[MemberSummary]:
@@ -1114,29 +1178,38 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
     earliest stored subscription start. Reads folder names, side inputs and
-    one cached column; never messages, except once for a person who would
-    take the stored start: her rooms whose index is not current (a fresh
-    index, new data) are built first (:func:`get_member_index`), so a view
-    is never built from a stored start that a welcome day already earlier
-    in her rooms would replace. When one was built the listing is read
-    again and ``memory_members_settled`` (``rooms``) is logged. A room that
-    is current without a welcome date keeps the stored start and builds
-    nothing.
+    one cached column; never messages, except for a person none of whose
+    rooms has a cached welcome date: her rooms with no stored index row at
+    all (a fresh index) are built first, so a view is not built from a stored
+    start her first messages would replace. Not while a sync writes the
+    service, not when the stored rows cannot be read, and never twice for the
+    same data of a room in one process (a build that failed or wrote nothing
+    is not tried again until her data changes). When at least one room was
+    really built, ``memory_members_settled`` (``rooms``: the rooms built) is
+    logged and the listing is read once more (folders from the scan just
+    made); otherwise the first listing is returned. On a settled index it
+    is one listing: one folder scan, one load of the side inputs.
     """
     out, gaps = await asyncio.to_thread(_list_members_with_gaps, service_data_dir)
     if not gaps:
         return out
-    dirs = [service_data_dir / room for room in gaps]
-    fresh = await asyncio.to_thread(_fresh_hashes_sync, service_data_dir, dirs)
     built = 0
-    for d, current in zip(dirs, fresh):
-        if current is None:
-            await get_member_index(service_data_dir, d)
+    for gap in gaps:
+        _remember_settle_tried(gap.key)
+        if await _build_for_listing(service_data_dir, gap.member_dir):
             built += 1
     if not built:
+        logger.info("memory_members_unsettled", rooms=len(gaps))
         return out
     logger.info("memory_members_settled", rooms=built)
-    return await asyncio.to_thread(_list_members_sync, service_data_dir)
+    return await asyncio.to_thread(
+        _list_members_sync, service_data_dir, fresh_scan=False
+    )
+
+
+async def _build_for_listing(service_data_dir: Path, member_dir: Path) -> bool:
+    """:func:`get_member_index` of one room; whether it was really built."""
+    return (await _member_index(service_data_dir, member_dir))[1]
 
 
 def _prune(service_dir: str, present: set[str]) -> int:

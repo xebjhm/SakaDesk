@@ -2,17 +2,21 @@
 
 ``index.list_members`` takes a person's first day from the cached welcome
 dates of her indexed rooms, else from the stored subscription start (the
-current streak's). On a fresh index no room is indexed yet, so the first
-listing used to carry the later stored start, and the first memoir header
-was built and stored from it. The listing indexes a room it would take the
-stored start for first, so the first answer already starts on the welcome
-day. Members, folders and texts are made up.
+current streak's). On a fresh index no room is indexed yet: the listing
+builds a room with no stored row first, so the first memoir header already
+starts on the welcome day. It builds only there: not while a sync writes
+the service, not when the stored rows cannot be read, never twice for the
+same data, and a settled index costs one listing. A view built while her
+start is still the stored one is served and not stored. Members, folders
+and texts are made up.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import sqlite3
+from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -111,3 +115,153 @@ async def test_a_listing_of_indexed_rooms_builds_nothing(svc):
         (s,) = await mi.list_members(svc)
     assert s.subscription_start == WELCOME_DAY
     assert not [e for e in logs if e["event"] == "memory_members_settled"]
+
+
+# --- the listing builds only what it can settle, once ------------------------------
+
+
+def _count(logs, event: str) -> int:
+    return sum(e["event"] == event for e in logs)
+
+
+@pytest.mark.asyncio
+async def test_while_a_sync_writes_the_listing_builds_nothing(svc):
+    with mi.sync_writing(svc):
+        for _ in range(2):
+            with capture_logs() as logs:
+                (s,) = await mi.list_members(svc)
+            assert s.subscription_start == LATER_START  # not settled yet
+            assert _count(logs, "memory_index_built") == 0
+            assert _count(logs, "memory_members_settled") == 0
+            assert _count(logs, "memory_members_listed") == 1
+    (s,) = await mi.list_members(svc)
+    assert s.subscription_start == WELCOME_DAY  # settled once the sync ended
+
+
+@pytest.mark.asyncio
+async def test_a_header_built_before_her_start_settles_is_not_stored(svc):
+    with mi.sync_writing(svc):
+        (s,) = await mi.list_members(svc)
+        assert s.subscription_start == LATER_START
+        with capture_logs() as logs:
+            await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    views = [
+        (e["outcome"], e.get("reason"))
+        for e in logs
+        if e["event"] == "memories_view_cache"
+    ]
+    assert views == [("transient", "start_unsettled")]
+    assert _stored_headers() == []
+    first, logs = await _header(svc)
+    assert [e["outcome"] for e in logs if e["event"] == "memories_view_cache"] == [
+        "miss"
+    ]
+    second, logs = await _header(svc)
+    assert [e["outcome"] for e in logs if e["event"] == "memories_view_cache"] == [
+        "hit"
+    ]
+    assert first == second
+
+
+@pytest.mark.asyncio
+async def test_a_room_whose_build_fails_is_tried_once(svc):
+    room = svc / "messages" / ROOM[0] / ROOM[1]
+    (room / "messages.json").write_text("{not json", encoding="utf-8")
+    with capture_logs() as logs:
+        for _ in range(2):
+            (s,) = await mi.list_members(svc)
+            assert s.subscription_start == LATER_START
+    assert _count(logs, "memory_index_failed") == 1
+    assert _count(logs, "memory_members_settled") == 0
+    assert _count(logs, "memory_members_listed") == 2
+    # new data (a sync wrote her room again): one more try
+    arch.write_room(svc, *ROOM, ROWS)
+    (s,) = await mi.list_members(svc)
+    assert s.subscription_start == WELCOME_DAY
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_index_database_builds_nothing(svc, monkeypatch):
+    await mi.list_members(svc)  # settled: her room is indexed
+
+    def broken():
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(mi, "_connect", broken)
+    with capture_logs() as logs:
+        for _ in range(2):
+            await mi.list_members(svc)
+    assert _count(logs, "memory_index_built") == 0
+    assert _count(logs, "memory_members_settled") == 0
+    assert _count(logs, "memory_members_listed") == 2
+
+
+@pytest.mark.asyncio
+async def test_a_settled_index_costs_one_listing(svc, monkeypatch):
+    # a second person whose room is indexed but has no welcome message
+    arch.write_room(
+        svc,
+        "91 海辺 しずく",
+        "150 海辺 しずく",
+        [m(1, "2025-11-03 09:00", "おはよう"), m(2, "2025-11-04 09:00", "またね")],
+    )
+    arch.write_side_inputs(svc, sub_starts={"90": LATER_START, "91": "2025-11-03"})
+    await mi.list_members(svc)
+    listed = await mi.list_members(svc)
+    assert [s.subscription_start for s in listed] == [WELCOME_DAY, "2025-11-03"]
+    loads: Counter[str] = Counter()
+    for name in ("_load_inputs", "_scan_rooms", "load_birthdays"):
+        real = getattr(mi, name)
+
+        def counted(*a, _real=real, _name=name, **k):
+            loads[_name] += 1
+            return _real(*a, **k)
+
+        monkeypatch.setattr(mi, name, counted)
+    real_starts = mi.load_subscription_starts
+
+    def starts(*a, **k):
+        loads["subscriptions.json"] += 1
+        return real_starts(*a, **k)
+
+    monkeypatch.setattr(mi, "load_subscription_starts", starts)
+    with capture_logs() as logs:
+        for _ in range(2):
+            await mi.list_members(svc)
+    assert dict(loads) == {
+        "_load_inputs": 2,
+        "_scan_rooms": 2,
+        "load_birthdays": 2,
+        "subscriptions.json": 2,
+    }
+    # the same lines as one listing before: the profiles note, the listing
+    assert [e["event"] for e in logs] == [
+        "member_profiles_missing",
+        "memory_members_listed",
+    ] * 2
+
+
+@pytest.mark.asyncio
+async def test_an_overview_built_before_her_start_settles_is_not_stored(svc):
+    from backend.services.memories import recap
+
+    async def overview() -> tuple[bool, list]:
+        with capture_logs() as logs:
+            _, whole = await recap.members_overview_checked(SERVICE, svc, 2026, now=NOW)
+        return whole, logs
+
+    with mi.sync_writing(svc):
+        whole, logs = await overview()
+    assert not whole
+    assert [e["reason"] for e in logs if e["event"] == "recap.read_incomplete"] == [
+        "start_unsettled"
+    ]
+    whole, logs = await overview()
+    assert whole
+    assert [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"] == [
+        "miss"
+    ]
+    _, logs = await overview()
+    assert [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"] == [
+        "hit"
+    ]
