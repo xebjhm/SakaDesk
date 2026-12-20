@@ -1056,6 +1056,21 @@ def _fresh_hashes_sync(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
         )
         return [None] * len(member_dirs)
+    return [
+        match[1] if match is not None else None
+        for match in _current_hashes(service_data_dir, member_dirs, stored)
+    ]
+
+
+def _current_hashes(
+    service_data_dir: Path, member_dirs: Sequence[Path], stored: dict[str, str]
+) -> list[tuple[str, str] | None]:
+    """Per room, ``(member_dir, data_hash)`` when ``stored`` holds its current hash.
+
+    ``stored`` maps the stored ``member_dir`` to the stored hash. ``None``
+    for a room whose hash differs or is missing, and for the failures
+    :func:`_fresh_hashes_sync` lists (``scope=inputs|room``). Blocking.
+    """
     try:
         inputs = _load_inputs(service_data_dir, fresh_scan=False)
     except Exception as e:  # noqa: BLE001 - fall back per room, never fail the request
@@ -1063,7 +1078,7 @@ def _fresh_hashes_sync(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="inputs"
         )
         return [None] * len(member_dirs)
-    out: list[str | None] = []
+    out: list[tuple[str, str] | None] = []
     for d in member_dirs:
         try:
             base = _identity(service_data_dir, d, inputs)
@@ -1077,7 +1092,53 @@ def _fresh_hashes_sync(
             )
             out.append(None)
             continue
-        out.append(current if stored.get(base.member_dir) == current else None)
+        match = stored.get(base.member_dir) == current
+        out.append((base.member_dir, current) if match else None)
+    return out
+
+
+def current_indexes(
+    c: sqlite3.Connection, service_data_dir: Path, member_dirs: Sequence[Path]
+) -> list[MemberIndex | None]:
+    """Per room, its stored index when it is current, else ``None``. Blocking.
+
+    The cache hit of :func:`_get_sync` for several rooms over the caller's
+    connection ``c``: one side-input load, one stat per room and one
+    ``SELECT`` of the service's stored rows. A room is current when its
+    stored hash is the one its files give (:func:`_current_hashes`) and its
+    stored payload can be read. Nothing is built and no older row is served:
+    every other room gives ``None``, and the caller reads it through
+    :func:`get_member_index`. A database error logs
+    ``memory_index_hashes_failed`` (``scope=db``) and gives ``None`` for
+    every room; a payload that cannot be read logs
+    ``memory_index_cache_read_failed`` and gives ``None`` for its room.
+    """
+    if not member_dirs:
+        return []
+    try:
+        rows = c.execute(
+            "SELECT member_dir, data_hash, payload FROM member_index "
+            "WHERE service_dir=?",
+            (str(service_data_dir),),
+        ).fetchall()
+    except sqlite3.Error as e:
+        logger.warning(
+            "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
+        )
+        return [None] * len(member_dirs)
+    payloads = {row[0]: row[2] for row in rows}
+    stored = {row[0]: row[1] for row in rows}
+    out: list[MemberIndex | None] = []
+    for match in _current_hashes(service_data_dir, member_dirs, stored):
+        idx: MemberIndex | None = None
+        if match is not None:
+            try:
+                idx = MemberIndex.from_json(payloads[match[0]])
+            except (ValueError, KeyError, TypeError) as e:
+                logger.warning(
+                    "memory_index_cache_read_failed", error_type=type(e).__name__
+                )
+        out.append(idx)
     return out
 
 

@@ -79,8 +79,8 @@ from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories.facts import (
     Fact,
-    get_facts_on,
     get_person_facts,
+    get_rooms_facts_on,
     load_texts,
 )
 from backend.services.memories.selection import JST
@@ -613,16 +613,18 @@ async def service_facts_on(
 ) -> list[tuple[mi.MemberSummary, str, Fact]]:
     """``(person, room, fact)`` on ``day`` or ``month_day`` for every room of every person.
 
-    Sorted by ``(ts, id, room)`` off the event loop. ``ValueError`` unless
-    exactly one of ``day`` / ``month_day`` is given.
+    One read of all rooms (``facts.get_rooms_facts_on``: the rooms whose
+    index is current in one worker hop, whatever their number). Sorted by
+    ``(ts, id, room)`` off the event loop. ``ValueError`` unless exactly one
+    of ``day`` / ``month_day`` is given.
     """
     if (day is None) == (month_day is None):
         raise ValueError("pass exactly one of day or month_day")
-    tagged: list[tuple[mi.MemberSummary, str, Fact]] = []
-    for s in summaries:
-        for room in s.member_dirs:
-            facts = await get_facts_on(sdir, sdir / room, day=day, month_day=month_day)
-            tagged.extend((s, room, f) for f in facts)
+    rooms = [(s, room) for s in summaries for room in s.member_dirs]
+    per_room = await get_rooms_facts_on(
+        sdir, [sdir / room for _, room in rooms], day=day, month_day=month_day
+    )
+    tagged = [(s, room, f) for (s, room), facts in zip(rooms, per_room) for f in facts]
     return await asyncio.to_thread(_sorted_room_facts, tagged)
 
 
