@@ -11,8 +11,12 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    dir is resolved once, in a thread;
 2. stops when shutdown has begun or :meth:`~MemoriesNotifyScheduler.stop`
    was called (``reason=shutting_down``);
-3. lists every service with a data dir (once per tick; the listing is shared
-   by every builder), then keeps only the groups the fan currently has
+3. lists every service with the checked listing (once per tick; the listing
+   is shared by every builder) and keeps those with a data dir or a listing
+   that was not whole (a folder away while the index holds its rooms, or a
+   listing that failed or raised; such a service is kept with no people,
+   see :meth:`~MemoriesNotifyScheduler._service_data`), then keeps only the
+   groups the fan currently has
    selected (:func:`read_selected_services`, see *Selected groups* below);
    builds the candidate occasions (``notify_rules``) from those and keeps
    only those whose window is open now;
@@ -22,10 +26,24 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recorded), so turning a toggle on later the same day still delivers;
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
-   recorded ``empty``; every explicit :class:`~notify_content.Skipped`
-   ``skipped`` (one row each, so the skip is not re-logged every tick). A
-   recap year without a recap at this tick records nothing: the occasion
-   stays owed while its window is open and every later tick asks again
+   recorded ``empty`` only when every service's room listing was whole;
+   when one was not (its ``messages``, service or output folder away while
+   the index holds its rooms, or the listing failed or raised; see
+   :meth:`MemoriesNotifyScheduler._service_data`) the day may only look
+   empty and stays owed, unrecorded, and is asked again on the next tick
+   (``memories_notify_skip reason=rooms_unlisted``, info,
+   ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`).
+   Only that verdict waits: a moment found in the services that did list is
+   sent on the same tick, and the day has no second toast, so when the
+   service out of reach held the better moment the day's toast is the other
+   one. A day still owed when the JST day ends lapses unrecorded, as a
+   missed slot does; the first tick of the next day writes one
+   ``memories_notify_skip reason=owed_lapsed`` with its ``occasion`` date
+   (kept in memory: after a restart there is no such line). Every explicit
+   :class:`~notify_content.Skipped` is recorded ``skipped`` (one row each,
+   so the skip is not re-logged every tick). A recap year without a recap
+   at this tick records nothing: the occasion stays owed while its window
+   is open and every later tick asks again
    (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
    service). A recap year missing from a years scan that could not read
    every room is owed and unrecorded the same way
@@ -43,7 +61,13 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    stored data gives, at the latest :data:`MAX_SLEEP_S` later;
 8. runs the card checks that are due: every service with data on the first
    tick after start, and each service :data:`CARD_CHECK_DELAY_S` after
-   :meth:`request_card_check` (a finished sync). They run whatever the
+   :meth:`request_card_check` (a finished sync). A due check of a service
+   whose listing was not whole is held (no check from a short listing, so no
+   baseline moves; ``memories_notify_skip kind=card reason=rooms_unlisted``,
+   info, at most once per service per :data:`FAILURE_LOG_INTERVAL`): it uses
+   up its due mark, never sets the wake, and is asked again on every later
+   tick at the loop's ordinary pace, running once on the first tick whose
+   listing is whole. They run whatever the
    settings: with ``notifications_enabled`` or ``memories_notify_cards`` off
    they advance the baselines **silently** (no toast, no ledger row), so
    turning notifications back on never floods old cards. A group that is not
@@ -90,11 +114,14 @@ to retry :data:`CARD_CHECK_DELAY_S` later.
 The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
 midnight / due card check, at most :data:`MAX_SLEEP_S`, or until woken
-(:func:`memories_notify_settings_changed`, :func:`request_card_check`).
+(:func:`memories_notify_settings_changed`, :func:`request_card_check`). A
+day's On This Day and a card check held for a listing that is not whole set
+no wake of their own: they are tried again at that ordinary pace.
 
-Logs carry ids, codes and counts only: ``memories_notify_tick``,
+Logs carry ids, codes and counts only, and one date: ``memories_notify_tick``,
 ``memories_notify_skip`` (``kind``, ``service``, ``reason``, ``count`` /
-``member_id``), ``memories_notify_failed`` (``stage``, ``error_type``, plus
+``member_id`` / ``occasion``, the JST date of a lapsed On This Day),
+``memories_notify_failed`` (``stage``, ``error_type``, plus
 ``kind`` / ``service``), ``memories_card_check`` and
 ``memories_notify_wake_requested``. Never a title, body, name, route or path.
 (``binder.subscription_start`` itself logs a bad stored start at most once
@@ -108,7 +135,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -240,6 +267,7 @@ class _Unit:
 class _ServiceData:
     sdir: Path
     summaries: Sequence[mi.MemberSummary]
+    whole: bool = True  # the room listing was whole (``mi.list_members_checked``)
 
 
 @dataclass
@@ -314,11 +342,19 @@ class MemoriesNotifyScheduler:
         self._stopping = False
         self._first_card_check = True
         self._card_pending: dict[str, datetime] = {}
+        # services whose due card check is held until a listing is whole; kept
+        # apart from ``_card_pending`` so a held check never sets the wake
+        self._card_held: set[str] = set()
         self._bad_birthdays: set[tuple[str, str]] = set()
         # (stage, kind, error_type) -> (last logged at, suppressed since)
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
         # service -> when its recap_years_incomplete skip was last logged
         self._incomplete_log: dict[str, datetime] = {}
+        self._otd_unlisted_log: datetime | None = None
+        # service -> when its held card check was last logged
+        self._card_held_log: dict[str, datetime] = {}
+        # the JST day whose On This Day this instance last left owed
+        self._otd_owed: date | None = None
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -445,6 +481,7 @@ class MemoriesNotifyScheduler:
 
     async def _tick(self) -> TickResult:
         now = self._clock()
+        self._otd_lapsed(jst_today(now))
         settings = await self._load_settings()
         slot = parse_slot(settings.get("memories_notify_time"))
         notify_on = bool(settings.get("notifications_enabled", True))
@@ -460,11 +497,14 @@ class MemoriesNotifyScheduler:
             ]
             ctx = await nc.load_context(settings, now)
             if not notify_on:
+                self._otd_owed = None  # not asked any more: nothing lapses
                 if occasions:
                     _quiet_skip("*", "*", "notifications_off", len(occasions))
                 await self._check_cards(ctx, data, set(), now, counts)
                 return self._result(now, slot, counts)
             occasions = self._drop_kinds_off(occasions, settings)
+            if not any(o.kind == "on_this_day" for o in occasions):
+                self._otd_owed = None  # not asked any more: nothing lapses
             occasions = await self._drop_done(occasions)
             counts.due = len(occasions)
             await self._build(ctx, shown, base, occasions, counts)
@@ -494,7 +534,19 @@ class MemoriesNotifyScheduler:
         return result
 
     async def _service_data(self, base: Path) -> dict[str, _ServiceData]:
-        """Every service with a data dir and its people (listing runs in a thread)."""
+        """Every service with a data dir, its people, and whether its room
+        listing was whole (listing runs in a thread).
+
+        The checked listing decides whether a service counts
+        (``mi.list_members_checked``, D1): a data dir that is not there (its
+        folder or the whole output folder away) is listed all the same; when
+        the index holds stored rows for it the listing is not whole and the
+        service is kept with no people, and when it holds none (nothing
+        archived) the service is left out, as a service without a data dir.
+        A listing that raised (``memories_notify_failed stage=list``) is kept
+        as not whole with no people. A service that is not whole holds the
+        day's On This Day verdict ``empty`` and its card check (see
+        :meth:`_check_cards`)."""
         out: dict[str, _ServiceData] = {}
         for service in self._services:
             self._check()
@@ -504,13 +556,14 @@ class MemoriesNotifyScheduler:
                 _skip("*", service, "unavailable")
                 continue
             try:
-                if not await asyncio.to_thread(sdir.is_dir):
-                    continue
-                summaries = await mi.list_members(sdir)
+                summaries, whole = await mi.list_members_checked(sdir)
+                if whole and not summaries:
+                    if not await asyncio.to_thread(sdir.is_dir):
+                        continue  # nothing archived: no data dir to speak of
             except Exception as exc:
                 self._failed("list", "*", service, exc)
-                continue
-            out[service] = _ServiceData(sdir, summaries)
+                summaries, whole = [], False
+            out[service] = _ServiceData(sdir, summaries, whole)
         self._check()
         return out
 
@@ -609,11 +662,17 @@ class MemoriesNotifyScheduler:
                 otd = await nc.on_this_day_plan(
                     ctx, list(data), occ, base=base, listed=listed
                 )
-                if otd is None:
+                unlisted = sum(1 for sd in data.values() if not sd.whole)
+                if otd is None and unlisted:
+                    self._otd_owed = occ.day
+                    self._otd_unlisted(unlisted)
+                elif otd is None:
                     _skip("on_this_day", "*", "empty")
                     await self._record(occ, "empty")
+                    self._otd_owed = None
                 else:
                     counts.units.append(_Unit(otd, [_key(occ)]))
+                    self._otd_owed = None
             except Exception as exc:
                 self._failed("build", "on_this_day", "*", exc)
 
@@ -664,6 +723,44 @@ class MemoriesNotifyScheduler:
                     _quiet_skip("recap", service, "no_recap_yet", owed)
                 if incomplete:
                     self._years_incomplete(service, incomplete)
+
+    def _otd_lapsed(self, today: date) -> None:
+        """The On This Day this instance left owed on an earlier JST day was
+        never sent: it lapses unrecorded (a missed slot is caught up the same
+        day only). One ``memories_notify_skip reason=owed_lapsed`` with the
+        day's ``occasion`` date; kept in memory, so a restart in between
+        writes none. A day the fan switched off after it was left owed (On
+        This Day or notifications off) is no longer asked and writes none."""
+        owed = self._otd_owed
+        if owed is None or owed >= today:
+            return
+        self._otd_owed = None
+        logger.info(
+            "memories_notify_skip",
+            kind="on_this_day",
+            service="*",
+            reason="owed_lapsed",
+            occasion=owed.isoformat(),
+        )
+
+    def _otd_unlisted(self, count: int) -> None:
+        """No On This Day moment while ``count`` services' room listings were
+        not whole: the day may only look empty, so it stays owed, unrecorded,
+        and is asked again on a later tick. ``memories_notify_skip
+        reason=rooms_unlisted`` at info, at most once per
+        :data:`FAILURE_LOG_INTERVAL`."""
+        now = self._clock()
+        last = self._otd_unlisted_log
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._otd_unlisted_log = now
+        logger.info(
+            "memories_notify_skip",
+            kind="on_this_day",
+            service="*",
+            reason="rooms_unlisted",
+            count=count,
+        )
 
     def _years_incomplete(self, service: str, count: int) -> None:
         """``count`` recap occasions of ``service`` whose years scan was not
@@ -724,12 +821,19 @@ class MemoriesNotifyScheduler:
         now: datetime,
         counts: _Counts,
     ) -> None:
-        """Run the due card checks of every service in ``data``. A service in
+        """Run the due card checks of every service in ``data`` whose room
+        listing was whole. A due check of a service whose listing was not
+        whole is held: it uses up its due mark (a mark sets the loop's wake)
+        and is asked again on every later tick, at the loop's ordinary pace
+        (at most :data:`MAX_SLEEP_S` apart, sooner after a sync or at the
+        slot), until it runs on the first tick whose listing is whole (see
+        :meth:`_card_hold`). A service in
         ``live``: card toasts become delivery units whose advance waits for the
         claim; any other (notifications or cards off, group not selected):
         every advance is applied at once, silently (no toast, no ledger row)."""
         ready = now - timedelta(seconds=CARD_CHECK_DELAY_S)
         due = {s for s, at in self._card_pending.items() if at <= ready}
+        due |= self._card_held
         if self._first_card_check:
             due |= set(data)
         self._first_card_check = False
@@ -737,6 +841,10 @@ class MemoriesNotifyScheduler:
             self._check()
             mark = self._card_pending.get(service)
             sd = data.get(service)
+            if sd is not None and not sd.whole:
+                self._card_hold(service, mark, ready, now)
+                continue
+            self._card_held.discard(service)
             try:
                 if sd is not None:
                     await self._check_service_cards(
@@ -752,6 +860,23 @@ class MemoriesNotifyScheduler:
             if mark is not None and mark <= ready:
                 if self._card_pending.get(service) == mark:
                     del self._card_pending[service]
+
+    def _card_hold(
+        self, service: str, mark: datetime | None, ready: datetime, now: datetime
+    ) -> None:
+        """Hold the due card check of ``service``, whose listing was not whole:
+        no check from a short listing, so no baseline moves. A due mark is used
+        up (it would set the wake to one second); a mark not due yet stays.
+        ``memories_notify_skip kind=card reason=rooms_unlisted`` at info, at
+        most once per service per :data:`FAILURE_LOG_INTERVAL`."""
+        self._card_held.add(service)
+        if mark is not None and mark <= ready:
+            del self._card_pending[service]
+        last = self._card_held_log.get(service)
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._card_held_log[service] = now
+        _skip("card", service, "rooms_unlisted")
 
     async def _check_service_cards(
         self,

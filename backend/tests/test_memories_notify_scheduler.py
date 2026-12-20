@@ -238,6 +238,136 @@ async def test_no_moment_today_records_empty(h, safe_logs):
 
 
 @pytest.mark.asyncio
+async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_logs):
+    """A listing that was not whole cannot say there is no moment today: the
+    day is not recorded, and the toast goes out once the folder is back."""
+    await mi.build_all(svc)  # her room was indexed, then the folder is away
+    away = svc / "messages.away"
+    (svc / "messages").rename(away)
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
+    assert [e["count"] for e in owed] == [1]
+    away.rename(svc / "messages")
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
+    """Two ticks while the archive is out of reach: nothing sent, nothing
+    recorded; then ``put_back()`` and two more ticks: sent once."""
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
+    assert len(owed) == 1  # one line, throttled
+    put_back()
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_the_service_folder_is_away_stays_owed(
+    h, svc, safe_logs
+):
+    await mi.build_all(svc)  # her room was indexed, then the folder is away
+    away = svc.with_name("away")
+    svc.rename(away)
+    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(svc))
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
+    h, out, svc, safe_logs
+):
+    await mi.build_all(svc)  # an unplugged drive takes the output folder
+    away = out.with_name("out.away")
+    out.rename(away)
+    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(out))
+
+
+@pytest.mark.asyncio
+async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
+    h, svc, safe_logs
+):
+    """Still owed when the JST day ends: no row, nothing sent, one line."""
+    await mi.build_all(svc)
+    svc.rename(svc.with_name("away"))
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 23, 59))
+    await s.tick()
+    assert not skips(safe_logs, "owed_lapsed")
+    h.clock.move(jst(2026, 11, 11, 0, 5))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 11, 0, 10))
+    await s.tick()
+    (lapsed,) = skips(safe_logs, "owed_lapsed")
+    assert (lapsed["kind"], lapsed["occasion"]) == ("on_this_day", "2026-11-10")
+    assert h.sent == [] and rows() == {}
+
+
+@pytest.mark.asyncio
+async def test_a_card_check_waits_for_a_whole_listing(h, svc, safe_logs):
+    """No card check from a listing that is not whole; the first-tick check
+    stays due and runs once the folder is back."""
+    await mi.build_all(svc)
+    away = svc.with_name("away")
+    svc.rename(away)
+    s = h.make()
+    await s.tick()
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
+    away.rename(svc)
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert [e["service"] for e in checks] == [HINATA]
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_its_listing_raises_stays_owed(
+    h, svc, safe_logs, monkeypatch
+):
+    await mi.build_all(svc)
+    real = mi.list_members_checked
+    broken = [True]
+
+    async def listing(sdir):
+        if broken[0]:
+            raise OSError("listing failed")
+        return await real(sdir)
+
+    monkeypatch.setattr(mi, "list_members_checked", listing)
+    await _owed_then_sent_once(h, safe_logs, lambda: broken.__setitem__(0, False))
+    assert failures(safe_logs, "list") == [("*", HINATA)]  # throttled
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_with_nothing_archived_records_empty(h, svc, safe_logs):
+    """Nothing archived yet is a whole, empty listing: the day is empty."""
+    (svc / "messages").rename(svc / "messages.gone")
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "empty"}
+    assert not skips(safe_logs, "rooms_unlisted")
+
+
+@pytest.mark.asyncio
 async def test_slot_setting_moves_the_fire(h):
     h.settings["memories_notify_time"] = "18:00"
     s = h.make()
@@ -1018,13 +1148,13 @@ async def test_shutdown_between_units_stops_delivery(out, clock, monkeypatch):
 @pytest.mark.asyncio
 async def test_shutdown_while_building_stops(h, monkeypatch):
     s = h.make()
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def listing(sdir):
         shutdown_state.begin_shutdown()
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     await s.tick()
     assert h.sent == [] and rows() == {}
 
@@ -1656,14 +1786,14 @@ async def test_one_service_listing_error_does_not_abort_the_tick(
     out, svc, clock, monkeypatch, safe_logs
 ):
     (out / "櫻坂46").mkdir(parents=True)
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def listing(sdir):
         if sdir.name == "櫻坂46":
             raise ValueError("bad group id")
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     hh = Harness(clock)
     await hh.make(services=("sakurazaka46", HINATA)).tick()
     assert kinds(hh.sent) == ["on_this_day"]
@@ -1941,14 +2071,14 @@ async def test_failing_selection_reader_falls_back_and_is_logged(two_groups, saf
 
 @pytest.mark.asyncio
 async def test_members_are_listed_once_per_tick(two_groups, monkeypatch):
-    real = mi.list_members
+    real = mi.list_members_checked
     calls: list[str] = []
 
     async def listing(sdir):
         calls.append(sdir.name)
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     await two_groups.make(services=(HINATA, SAKURA)).tick()
     assert kinds(two_groups.sent) == ["birthday", "on_this_day"]
     assert sorted(calls) == sorted([HINATA_NAME, SAKURA_NAME])
@@ -2001,3 +2131,173 @@ async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
             assert len(repeats) == 1 and repeats[0] > 0
         else:
             assert len(repeats) <= 1
+
+
+@pytest.mark.asyncio
+async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
+    two_groups, out, safe_logs
+):
+    """Only the verdict ``empty`` waits for whole listings: a moment from a
+    service that did list is sent on the same tick, once for the day."""
+    hh = two_groups
+    sakura = out / SAKURA_NAME
+    await mi.build_all(sakura)
+    away = sakura.with_name("sakura.away")
+    sakura.rename(away)
+    s = hh.make(services=(HINATA, SAKURA))
+    await s.tick()
+    assert [(p.kind, p.service) for p in hh.sent] == [("on_this_day", HINATA)]
+    assert rows()[("on_this_day", "*", "", "2026-11-10")] == "sent"
+    away.rename(sakura)
+    hh.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert [p.kind for p in hh.sent].count("on_this_day") == 1
+
+
+# --- a held card check never sets the loop's pace ---------------------------------------
+
+
+def _not_whole(state, svc, monkeypatch):
+    """Put the indexed service ``svc`` in one of the states whose listing is
+    not whole; returns the callable that puts it back."""
+    if state == "messages_away":
+        away = svc / "messages.away"
+        (svc / "messages").rename(away)
+        return lambda: away.rename(svc / "messages")
+    if state == "service_away":
+        away = svc.with_name("away")
+        svc.rename(away)
+        return lambda: away.rename(svc)
+    real = mi._scan_rooms  # a failed scan that still lists her
+
+    def partial(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms, "failed"
+
+    monkeypatch.setattr(mi, "_scan_rooms", partial)
+    return lambda: monkeypatch.setattr(mi, "_scan_rooms", real)
+
+
+NOT_WHOLE = ("messages_away", "service_away", "partial_scan")
+
+
+def _plain_wake(h):
+    slot = ns.parse_slot(h.settings["memories_notify_time"])
+    return ns.next_wake(h.clock.now(), slot, ns.MAX_SLEEP_S)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", NOT_WHOLE)
+async def test_a_held_card_check_leaves_the_wake_as_with_whole_listings(
+    h, svc, monkeypatch, state
+):
+    await mi.build_all(svc)
+    _not_whole(state, svc, monkeypatch)
+    s = h.make()
+    r = await s.tick()  # the first-tick check is held
+    assert r.next_in_s == _plain_wake(h)
+    s.request_card_check(HINATA)  # a sync's mark comes due while not whole
+    h.clock.move(h.clock.now() + timedelta(seconds=ns.CARD_CHECK_DELAY_S + 1))
+    r = await s.tick()
+    assert r.next_in_s == _plain_wake(h)
+
+
+class UntilSleep:
+    """The loop's sleep: moves the travelled clock and blocks once ``span``
+    of scheduler time has passed since the first wait."""
+
+    def __init__(self, clock, span):
+        self.clock = clock
+        self.end = clock.now() + span
+        self.waits: list[float] = []
+        self.reached = asyncio.Event()
+
+    async def __call__(self, seconds):
+        if self.clock.now() >= self.end:
+            self.reached.set()
+            await asyncio.Event().wait()
+        self.waits.append(seconds)
+        self.clock.move(self.clock.now() + timedelta(seconds=seconds))
+
+
+async def _waits_over(h, span):
+    sleep = UntilSleep(h.clock, span)
+    s = h.make(sleep=sleep)
+    s.start()
+    await asyncio.wait_for(sleep.reached.wait(), 10)
+    await s.stop()
+    return sleep.waits
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", NOT_WHOLE)
+async def test_thirty_minutes_while_not_whole_tick_as_often_as_while_whole(
+    h, svc, monkeypatch, state
+):
+    await mi.build_all(svc)
+    whole = await _waits_over(h, timedelta(minutes=30))
+    _not_whole(state, svc, monkeypatch)  # a new instance: its first check is held
+    held = await _waits_over(h, timedelta(minutes=30))
+    assert len(held) == len(whole) <= 4
+    assert min(held) >= ns.STARTUP_DELAY_S
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", NOT_WHOLE)
+async def test_a_held_card_check_runs_once_on_the_first_whole_tick(
+    h, svc, monkeypatch, safe_logs, state
+):
+    await mi.build_all(svc)
+    put_back = _not_whole(state, svc, monkeypatch)
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
+    put_back()
+    for minute in (10, 15, 20):
+        h.clock.move(jst(2026, 11, 10, 12, minute))
+        await s.tick()
+    checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert [e["service"] for e in checks] == [HINATA]
+
+
+@pytest.mark.asyncio
+async def test_a_card_check_from_a_partial_listing_is_held_and_moves_no_baseline(
+    h, svc, monkeypatch, safe_logs
+):
+    """A failed scan that still lists her cannot say which of her rooms are
+    missing: the check is held, her baseline is not seeded from part of them,
+    and the hold is one info line per interval."""
+    await mi.build_all(svc)
+    put_back = _not_whole("partial_scan", svc, monkeypatch)
+    s = h.make()
+    for minute in (0, 15, 30, 45):
+        h.clock.move(jst(2026, 11, 10, 12, minute))
+        await s.tick()
+    assert app_state.get_card_baseline(HINATA, "58") is None
+    held = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    assert [(e["service"], e["log_level"]) for e in held] == [(HINATA, "info")]
+    put_back()
+    h.clock.move(jst(2026, 11, 10, 13))
+    await s.tick()
+    assert app_state.get_card_baseline(HINATA, "58") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setting", ["memories_notify_on_this_day", "notifications_enabled"]
+)
+async def test_no_lapse_line_for_a_day_switched_off_after_it_was_owed(
+    h, svc, safe_logs, setting
+):
+    await mi.build_all(svc)
+    svc.rename(svc.with_name("away"))
+    s = h.make()
+    await s.tick()  # owed
+    h.settings[setting] = False
+    h.clock.move(jst(2026, 11, 10, 13))
+    await s.tick()  # the fan switched it off: no longer asked
+    h.clock.move(jst(2026, 11, 11, 0, 5))
+    await s.tick()
+    assert not skips(safe_logs, "owed_lapsed")

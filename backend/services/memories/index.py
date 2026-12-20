@@ -262,6 +262,7 @@ class _Inputs:
     open_solo_names: frozenset[str] = frozenset()  # name_norm in open 1:1 rooms
     rooms: _Rooms = ()
     scan_ok: bool = True
+    scan_missing: bool = False  # not ok because ``messages/`` is missing
 
 
 _Rooms = tuple[tuple[Path, tuple[Path, ...]], ...]
@@ -273,18 +274,27 @@ _ROOMS_TTL_SECONDS = 30.0
 _rooms_cache: dict[str, tuple[float, _Rooms]] = {}
 
 
-def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, bool]:
-    """``((group_dir, member_dirs), ...)`` with ``messages.json``; ``ok`` flag.
+_SCAN_OK = "ok"
+_SCAN_MISSING = "missing"  # ``messages/`` is not there
+_SCAN_FAILED = "failed"  # listing it raised another ``OSError``
 
-    ``ok`` is False when the listing failed or ``messages/`` is missing; the
-    caller must then not treat absent rooms as deleted. With ``fresh=False``
-    a successful scan younger than ``_ROOMS_TTL_SECONDS`` is reused.
+
+def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
+    """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
+    scan's status: ``ok``, ``missing`` (``messages/`` itself is not there) or
+    ``failed`` (any other ``OSError``, also a ``FileNotFoundError`` below the
+    root, such as a group folder gone during the scan; the rooms read so far
+    are returned).
+
+    When it is not ``ok`` the caller must not treat absent rooms as deleted.
+    With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
+    is reused.
     """
     key = str(service_data_dir)
     if not fresh:
         hit = _rooms_cache.get(key)
         if hit is not None and hit[0] > time.monotonic():
-            return hit[1], True
+            return hit[1], _SCAN_OK
     root = service_data_dir / "messages"
     out: list[tuple[Path, tuple[Path, ...]]] = []
     try:
@@ -292,6 +302,17 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             group_entries = sorted(
                 (g for g in groups if g.is_dir()), key=lambda g: g.name
             )
+    except FileNotFoundError:
+        # Not "ok": never prune the cache because the folder is missing (e.g.
+        # an unplugged output drive). Only the root's absence is "missing".
+        # debug: it reads the same for "never created" and "away"; the
+        # listing's verdict line after it carries the reason at its own level
+        logger.debug("memory_index_no_messages_dir")
+        return (), _SCAN_MISSING
+    except OSError as e:
+        logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
+        return (), _SCAN_FAILED
+    try:
         for g in group_entries:
             with os.scandir(g.path) as entries:
                 names = sorted(e.name for e in entries if e.is_dir())
@@ -301,25 +322,13 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             )
             if members:
                 out.append((group, members))
-    except FileNotFoundError:
-        # Not "ok": never prune the cache because the folder is missing (e.g.
-        # an unplugged output drive).
-        logger.info("memory_index_no_messages_dir")
-        return (), False
     except OSError as e:
+        # also a group folder gone during the scan: a failed scan, not "missing"
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
-        return tuple(out), False
+        return tuple(out), _SCAN_FAILED
     rooms = tuple(out)
     _rooms_cache[key] = (time.monotonic() + _ROOMS_TTL_SECONDS, rooms)
-    return rooms, True
-
-
-async def rooms_listed_whole(service_data_dir: Path) -> bool:
-    """Whether a fresh listing of the service's room folders is whole
-    (:func:`_scan_rooms`'s ``ok``: the ``messages`` folder is there and the
-    listing did not fail). One folder listing, in a worker thread."""
-    _, ok = await asyncio.to_thread(_scan_rooms, service_data_dir)
-    return ok
+    return rooms, _SCAN_OK
 
 
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
@@ -338,7 +347,7 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
             "memory_index_sync_metadata_unreadable", error_type=type(e).__name__
         )
     service_id = get_service_identifier(service_data_dir.name) or ""
-    rooms, scan_ok = _scan_rooms(service_data_dir, fresh=fresh_scan)
+    rooms, scan = _scan_rooms(service_data_dir, fresh=fresh_scan)
     sizes: dict[str, int] = {}
     for group, members in rooms:
         sizes[_leading_id(group.name)] = sum(
@@ -360,7 +369,8 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
         room_sizes=sizes,
         open_solo_names=frozenset(open_solo),
         rooms=rooms,
-        scan_ok=scan_ok,
+        scan_ok=scan == _SCAN_OK,
+        scan_missing=scan == _SCAN_MISSING,
     )
 
 
@@ -1067,8 +1077,9 @@ class MemberSummary:
 
 def _list_members_sync(
     service_data_dir: Path, *, fresh_scan: bool = True
-) -> list[MemberSummary]:
-    return _list_members_with_gaps(service_data_dir, fresh_scan=fresh_scan)[0]
+) -> tuple[list[MemberSummary], bool]:
+    out, _, whole = _list_members_with_gaps(service_data_dir, fresh_scan=fresh_scan)
+    return out, whole
 
 
 # Rooms the listing tried to settle (built, failed or skipped), keyed by
@@ -1099,14 +1110,35 @@ class _Gap:
 
 def _list_members_with_gaps(
     service_data_dir: Path, *, fresh_scan: bool = True
-) -> tuple[list[MemberSummary], list[_Gap]]:
-    """The listing, and the rooms worth building before it is used. Blocking.
+) -> tuple[list[MemberSummary], list[_Gap], bool]:
+    """The listing, the rooms worth building before it is used, and whether
+    the room listing it was made from was whole. Blocking.
+
+    Whole when :func:`_scan_rooms` was ``ok``, and when ``messages/`` is
+    missing while the index holds no stored row for the service (nothing
+    archived there: a new install before its first room, a group with
+    nothing in it; a fresh or lost index while the folder is away reads the
+    same, see :func:`list_members_checked`), a whole, empty listing. Not
+    whole when ``messages/`` is
+    missing while rows are stored, or the rows could not be read (the folder
+    is away), or the listing raised another ``OSError``.
+    ``memory_members_listed`` carries ``whole`` and, for those three states,
+    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``; it is
+    info, except ``no_archive`` (an unused service, the steady state) at
+    debug, as is ``memory_index_no_messages_dir``.
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
     writing the service, and the listing has not tried it for the same data
     (``_settle_tried``). It is decided from the inputs and the one column read
-    this listing loads anyway; a database error on that read is no gap.
+    this listing loads anyway; a database error on that read is no gap. A
+    room the listing has tried although that read found no row for it (a
+    build that failed or wrote nothing, or another listing's build that
+    finished after the read) has its welcome date read again, one small read
+    of those rooms only (``memory_members_rechecked``: info when it gave a
+    date, else debug); a date found there counts for her start. Her other
+    gaps are kept either way, so they are still built and the listing read
+    again.
     """
     inputs = _load_inputs(service_data_dir, fresh_scan=fresh_scan)
     by_name: dict[str, list[tuple[MemberIndex, str, Path]]] = {}
@@ -1119,14 +1151,33 @@ def _list_members_with_gaps(
             by_name.setdefault(ident.name_norm, []).append((ident, raw, m))
     stored = _stored_welcome_dates(str(service_data_dir))
     welcomes, indexed = stored if stored is not None else ({}, None)
+    whole, unlisted = _listing_whole(inputs, indexed)
     writing = is_sync_writing(service_data_dir)
-    out: list[MemberSummary] = []
-    gaps: list[_Gap] = []
+    persons: list[tuple[str, list[tuple[MemberIndex, str, Path]], list[_Gap]]] = []
+    tried: list[str] = []
     for name_norm, rooms in by_name.items():
         rooms.sort(key=lambda r: (int(r[0].group_id or 0), r[0].member_dir))
         joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
+        person_gaps: list[_Gap] = []
         if joined is None and indexed is not None and not writing:
-            gaps.extend(_gaps_of(service_data_dir, rooms, indexed))
+            person_gaps, person_tried = _gaps_of(service_data_dir, rooms, indexed)
+            tried.extend(person_tried)
+        persons.append((name_norm, rooms, person_gaps))
+    if tried:
+        again = _stored_welcome_dates(str(service_data_dir), tried)
+        dated = again[0] if again is not None else {}
+        if dated:
+            logger.info("memory_members_rechecked", rooms=len(tried), dated=len(dated))
+        else:
+            logger.debug("memory_members_rechecked", rooms=len(tried), dated=0)
+        welcomes = {**welcomes, **dated}
+    out: list[MemberSummary] = []
+    gaps: list[_Gap] = []
+    for name_norm, rooms, person_gaps in persons:
+        # her untried rooms are built even when a tried one gave a date: one
+        # of them may hold an earlier welcome day
+        gaps.extend(person_gaps)
+        joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
         starts = (
             [joined]
             if joined is not None
@@ -1146,17 +1197,44 @@ def _list_members_with_gaps(
         )
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
-    logger.info("memory_members_listed", members=len(out), merged=merged)
-    return out, gaps
+    # ``no_archive`` (a whole, empty listing of an unused service) is the
+    # healthy steady state, listed on every notify tick: debug
+    log = logger.debug if unlisted == "no_archive" else logger.info
+    log(
+        "memory_members_listed",
+        members=len(out),
+        merged=merged,
+        whole=whole,
+        **({"reason": unlisted} if unlisted else {}),
+    )
+    return out, gaps, whole
+
+
+def _listing_whole(
+    inputs: _Inputs, indexed: set[str] | None
+) -> tuple[bool, str | None]:
+    """Whether a listing from ``inputs`` is whole, and the reason code when
+    its scan was not ``ok`` (see :func:`_list_members_with_gaps`).
+    ``indexed`` is the service's rooms with a stored row (None: unreadable)."""
+    if inputs.scan_ok:
+        return True, None
+    if inputs.scan_missing:
+        if indexed is not None and not indexed:
+            return True, "no_archive"
+        return False, "messages_away"
+    return False, "scan_failed"
 
 
 def _gaps_of(
     service_data_dir: Path,
     rooms: Sequence[tuple[MemberIndex, str, Path]],
     indexed: set[str],
-) -> list[_Gap]:
-    """The rooms of one person without a welcome date that are worth a build."""
+) -> tuple[list[_Gap], list[str]]:
+    """The rooms of one person without a welcome date that are worth a build,
+    and those of her rooms without a stored row (in ``indexed``) that a
+    listing has tried for the same data already (``member_dir``)."""
     out: list[_Gap] = []
+    tried: list[str] = []
     for ident, _, path in rooms:
         if ident.member_dir in indexed:
             continue
@@ -1165,9 +1243,11 @@ def _gaps_of(
         except OSError:
             continue  # the build would fail the same way
         key = (str(_path()), str(service_data_dir), ident.member_dir, data)
-        if key not in _settle_tried:
+        if key in _settle_tried:
+            tried.append(ident.member_dir)
+        else:
             out.append(_Gap(path, key))
-    return out
+    return out, tried
 
 
 def earliest_welcome(
@@ -1221,7 +1301,27 @@ def stored_welcome_dates(
 
 
 async def list_members(service_data_dir: Path) -> list[MemberSummary]:
-    """Person-level view keyed by ``name_norm`` over 1:1 rooms only.
+    """The person-level listing (:func:`list_members_checked`) alone."""
+    return (await list_members_checked(service_data_dir))[0]
+
+
+async def list_members_checked(
+    service_data_dir: Path,
+) -> tuple[list[MemberSummary], bool]:
+    """Person-level view keyed by ``name_norm`` over 1:1 rooms only, and
+    whether the room listing it was made from was whole.
+
+    Not whole when the service's ``messages`` folder is missing although
+    rooms of it were indexed (a drive away for a moment), or listing it
+    failed (:func:`_list_members_with_gaps`): a person absent from such a
+    listing may still be there, so a caller must not read her absence as
+    "not found". A missing folder of a service with no stored row (nothing
+    archived yet) is a whole, empty listing. The index is the only record
+    that rooms were there: with no stored row (a fresh index, or one that
+    was lost) a folder that is away reads as nothing archived as well. What
+    is stored from such a listing is keyed by the empty listing it was built
+    from, and the first listing after the folder is back is whole and full.
+    When the listing is read once more (below), both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
@@ -1229,11 +1329,16 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     one cached column; never messages, except for a person none of whose
     rooms has a cached welcome date: her rooms with no stored index row at
     all (a fresh index) are built first, so a view is not built from a stored
-    start her first messages would replace. One case still returns the
-    stored start once: another listing finishes the room's build between
-    this listing's read of the stored rows and its check of the tried rooms;
-    a view built from that listing is marked ``start_unsettled``
-    (``facts.get_person_facts``) and not stored. Not while a sync writes the
+    start her first messages would replace. A room another listing built
+    between this listing's read of the stored rows and its check of the
+    tried rooms has its welcome date read again
+    (:func:`_list_members_with_gaps`), so that case gives her start. One case
+    still returns the stored start once: a listing's build of her room is
+    cancelled; the room is then remembered as tried (:func:`_try_for_listing`)
+    while its worker thread still writes the row, so the re-read finds no
+    row, and a view built from
+    that listing is marked ``start_unsettled`` (``facts.get_person_facts``)
+    and not stored. Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
     same data of a room in one process (a build that failed or wrote nothing
     is not tried again until her data changes). A room is remembered after
@@ -1248,9 +1353,11 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     settled index it is one listing: one folder scan, one load of the side
     inputs, and neither line.
     """
-    out, gaps = await asyncio.to_thread(_list_members_with_gaps, service_data_dir)
+    out, gaps, whole = await asyncio.to_thread(
+        _list_members_with_gaps, service_data_dir
+    )
     if not gaps:
-        return out
+        return out, whole
     for gap in gaps:
         await _try_for_listing(service_data_dir, gap)
     stored = await asyncio.to_thread(
@@ -1259,11 +1366,12 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     settled = len(stored[1]) if stored is not None else 0
     if not settled:
         logger.info("memory_members_unsettled", rooms=len(gaps))
-        return out
+        return out, whole
     logger.info("memory_members_settled", rooms=settled)
-    return await asyncio.to_thread(
+    again, again_whole = await asyncio.to_thread(
         _list_members_sync, service_data_dir, fresh_scan=False
     )
+    return again, whole and again_whole
 
 
 async def _try_for_listing(service_data_dir: Path, gap: _Gap) -> None:
@@ -1336,7 +1444,12 @@ async def build_all(service_data_dir: Path) -> int:
         present = {_rel(service_data_dir, d) for d in dirs}
         pruned = await asyncio.to_thread(_prune, service_dir, present)
     else:
-        logger.info("memory_index_prune_skipped", reason="scan_failed")
+        # the scan's own state: ``scan_failed`` means another error than a
+        # missing ``messages`` folder on every line that carries it
+        logger.info(
+            "memory_index_prune_skipped",
+            reason="no_messages_dir" if inputs.scan_missing else "scan_failed",
+        )
     solo = {
         _name_norm(d)
         for d in dirs

@@ -143,6 +143,8 @@ INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
 # a person whose listed start is not the one her rooms' welcome dates give now
 START_UNSETTLED = "start_unsettled"
+# a scan built from a room listing that was not whole (``index.list_members_checked``)
+ROOMS_UNLISTED = "rooms_unlisted"
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -161,7 +163,9 @@ class ReadHealth:
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
     :data:`TEXTS_UNREADABLE` to the number of room reads that hit it,
     :data:`START_UNSETTLED` to the number of person reads whose listed start
-    is not the one her welcome dates give, and the
+    is not the one her welcome dates give, :data:`ROOMS_UNLISTED` to the
+    number of service-wide scans whose room listing was not whole (counted
+    by the recap scans, ``recap``), and the
     codes other readers count through :meth:`note` to their own failed reads:
     ``people.LETTERS_UNREADABLE`` (a room's ``letters.json``) and
     ``subscriptions.UNREADABLE`` (``subscriptions_unreadable``: failed reads
@@ -677,10 +681,11 @@ async def get_person_facts(
     them, the listing's own rule. So the mark means the listing saw other
     dates than this read: usually a room of hers had no row yet when she was
     listed (a sync was writing it); also when a rebuild changed a room's
-    welcome date after the listing, when the listing's own read of the stored
-    rows failed, or when another listing built her room just after this one
-    read the rows (``index.list_members``). A view built from it is served and
-    not stored. When the stored dates cannot be read here there is no mark.
+    welcome date after the listing, when the listing's own read of the
+    stored rows failed, or when a listing's build of her room was cancelled:
+    the room is then remembered as tried while its worker thread still
+    writes the row (``index.list_members_checked``). A view built from it is served and not
+    stored. When the stored dates cannot be read here there is no mark.
     """
     tagged: list[tuple[str, Fact]] = []
     welcomes: dict[str, str] = {}

@@ -529,3 +529,77 @@ def test_the_years_refuse_when_another_reason_comes_with_her_start(svc, monkeypa
     assert reasons == ["facts_read_failed", "start_unsettled"]
     assert _rejects(logs) == [("read_incomplete", "years")]
     assert _years_outcomes(logs) == ["uncacheable"]
+
+
+@pytest.mark.asyncio
+async def test_a_room_built_by_another_listing_after_the_row_read_gives_its_start(
+    svc, monkeypatch
+):
+    """Another listing finishes her room's build between this listing's read of
+    the stored rows and its check of the tried rooms: this listing reads that
+    room's welcome date again and starts on the welcome day, with no second
+    read of every row."""
+    room = svc / "messages" / ROOM[0] / ROOM[1]
+    real = mi._stored_welcome_dates
+    reads: list[object] = []
+
+    def other_listing_builds_meanwhile(service_dir, member_dirs=None):
+        reads.append(member_dirs)
+        out = real(service_dir, member_dirs)
+        if len(reads) == 1:  # this listing's row read: then the other listing
+            inputs = mi._load_inputs(svc)
+            ident = mi._identity(svc, room, inputs)
+            mi._get_sync(svc, room, inputs, allow_stale=True)
+            data = mi._data_hash(room / "messages.json", ident)
+            mi._remember_settle_tried(
+                (str(mi._path()), str(svc), ident.member_dir, data)
+            )
+        return out
+
+    monkeypatch.setattr(mi, "_stored_welcome_dates", other_listing_builds_meanwhile)
+    with capture_logs() as logs:
+        (s,) = await mi.list_members(svc)
+    assert s.subscription_start == WELCOME_DAY
+    assert reads == [None, [f"messages/{ROOM[0]}/{ROOM[1]}"]]  # one room read again
+    (again,) = [e for e in logs if e["event"] == "memory_members_rechecked"]
+    assert (again["rooms"], again["dated"]) == (1, 1)
+    assert _count(logs, "memory_index_built") == 1  # built once, by the other one
+
+
+@pytest.mark.asyncio
+async def test_two_fresh_rooms_one_built_by_another_listing_give_the_earlier_start(
+    svc, monkeypatch
+):
+    """Her two rooms have no row; the other listing builds the first one right
+    after this listing's row read. Her other room is still built and the
+    listing read again, so her start is the earlier welcome day of the two."""
+    older = ("95 空野 ひかり", "142 空野 ひかり")
+    arch.write_room(
+        svc,
+        *older,
+        [m(1, "2025-06-01 00:04:32", WELCOME), m(2, "2025-06-02 09:00", "おはよう")],
+    )
+    room = svc / "messages" / ROOM[0] / ROOM[1]
+    real = mi._stored_welcome_dates
+    reads: list[object] = []
+
+    def other_listing_builds_meanwhile(service_dir, member_dirs=None):
+        reads.append(member_dirs)
+        out = real(service_dir, member_dirs)
+        if len(reads) == 1:
+            inputs = mi._load_inputs(svc)
+            ident = mi._identity(svc, room, inputs)
+            mi._get_sync(svc, room, inputs, allow_stale=True)
+            data = mi._data_hash(room / "messages.json", ident)
+            mi._remember_settle_tried(
+                (str(mi._path()), str(svc), ident.member_dir, data)
+            )
+        return out
+
+    monkeypatch.setattr(mi, "_stored_welcome_dates", other_listing_builds_meanwhile)
+    with capture_logs() as logs:
+        (s,) = await mi.list_members(svc)
+    assert len(s.member_dirs) == 2
+    assert s.subscription_start == "2025-06-01"
+    assert _count(logs, "memory_index_built") == 2  # each room once
+    assert _count(logs, "memory_members_settled") == 1

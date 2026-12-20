@@ -39,7 +39,15 @@ credential store returns right after a save:
   is always logged, and so is the first write of that service's session
   that succeeds after failures: ``credential_write_recovered`` (info,
   ``failures``: how many came before), which also starts every event of
-  that service afresh. The interval runs on ``_clock`` (monotonic; tests
+  that service afresh. No held-back stale read is lost from the log: when
+  no stale read of the service follows within the interval, the first
+  credential-store call of that service (a load, a save or a delete) after
+  it ends with one ``credential_store_stale`` (warning, ``reason``
+  ``held``, ``count``: the stale reads held back), and a recovery that
+  starts the events afresh logs that line first. The held line does not
+  restart the interval (the next stale read still gets its own line with
+  its details), so the stale event writes at most two lines per interval.
+  There is no timer. The interval runs on ``_clock`` (monotonic; tests
   replace it).
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
@@ -129,6 +137,37 @@ def _throttled(service: str, event: str) -> int | None:
     return count
 
 
+_STALE = "credential_store_stale"
+
+
+def _log_held_stale(service: str, *, due_only: bool = True) -> None:
+    """Log the stale reads of ``service`` held back since its last
+    ``credential_store_stale`` detail line, as one line (``reason``
+    ``held``), once that line is :data:`WRITE_FAILURE_LOG_INTERVAL_S` old, or
+    at once when not ``due_only``. It zeroes the count and leaves the time of
+    the detail line alone, so the next stale read still gets its own line
+    (caller holds ``_LOCK``)."""
+    entry = _throttles.get((service, _STALE))
+    if entry is None or entry.unlogged == 0:
+        return
+    now = _clock()
+    if due_only and now - entry.logged_at < WRITE_FAILURE_LOG_INTERVAL_S:
+        return
+    logger.warning(_STALE, service=service, reason="held", count=entry.unlogged)
+    entry.unlogged = 0
+
+
+@contextlib.contextmanager
+def _ending_with_held_stale(service: str) -> Iterator[None]:
+    """End a credential-store call of ``service`` with its due held-back stale
+    line (:func:`_log_held_stale`), also when the call raises (caller holds
+    ``_LOCK``)."""
+    try:
+        yield
+    finally:
+        _log_held_stale(service)
+
+
 def _note_write_failed(event: str, service: str, error: Exception) -> None:
     """Count a failed write of ``service`` and log ``event`` when it is due
     (:func:`_throttled`; caller holds ``_LOCK``)."""
@@ -149,6 +188,7 @@ def _note_write_ok(service: str) -> None:
     failures = _write_failures.pop(service, None)
     if failures is not None:
         logger.info("credential_write_recovered", service=service, failures=failures)
+        _log_held_stale(service, due_only=False)
         for key in [k for k in _throttles if k[0] == service]:
             del _throttles[key]
 
@@ -322,7 +362,8 @@ def save(
     first write raises; then nothing was stored and nothing new is
     remembered. The read-back and the retry write never raise (a failing
     retry logs ``credential_retry_write_failed`` and keeps the remembered
-    session).
+    session). Ends with the held-back stale line when one is due, also when
+    it raises (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     session = {
@@ -330,7 +371,7 @@ def save(
         "refresh_token": refresh_token,
         "cookies": copy.deepcopy(cookies),
     }
-    with _LOCK:
+    with _LOCK, _ending_with_held_stale(service):
         _save_verified_locked(manager, service, session)
 
 
@@ -362,10 +403,11 @@ def load(
       (``credential_store_adopted``, info).
 
     Always returns a copy. An error raised by the store's read propagates
-    and changes nothing remembered.
+    and changes nothing remembered. Like :func:`save` and :func:`delete` it
+    ends with the held-back stale line when one is due (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
-    with _LOCK:
+    with _LOCK, _ending_with_held_stale(service):
         read = manager.load_session(service)
         entry = _remembered.get(service)
         if entry is None:
@@ -411,11 +453,9 @@ def load(
             and remembered_exp is not None
             and read_exp < remembered_exp
         ):
-            count = _throttled(service, "credential_store_stale")
+            count = _throttled(service, _STALE)
             if count is not None:
-                logger.warning(
-                    "credential_store_stale", read_is=read_is, count=count, **fields
-                )
+                logger.warning(_STALE, read_is=read_is, count=count, **fields)
             try:
                 _save_verified_locked(manager, service, copy.deepcopy(entry.session))
             except Exception as e:
@@ -433,10 +473,11 @@ def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
     """Delete ``service``'s stored session and forget what was remembered for it.
 
     Raises what the store's delete raises; the remembered session is
-    forgotten either way.
+    forgotten either way. Ends with the held-back stale line when one is
+    due (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
-    with _LOCK:
+    with _LOCK, _ending_with_held_stale(service):
         try:
             manager.delete_session(service)
         finally:
