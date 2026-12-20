@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the theme's grey with a dashed edge, so it no longer looks like one you can
   press.
 - **Her words call you 「あなた」 when you set no nickname.** In the year
-  recap and its poster, her Japanese lines put the word for "you" of the
-  app's language in place of your nickname, which read oddly in her
+  recap and its poster, her Japanese lines could show the app language's
+  word for "you" in place of your nickname, which read oddly in her
   sentence. They now say 「あなた」 in every language, as she would.
 - **An incoming call offers "Not now" instead of "Decline".** A call you
   do not take stays in the chat and can be heard there later, so the left
