@@ -231,6 +231,15 @@ def _connect() -> sqlite3.Connection:
     fails (``memory_index_bare_open_failed``, ``error_type``) is tried again
     as a schema pass, which creates a missing data folder.
 
+    Limits. Another file is recognised by its device and inode numbers only:
+    a database written at a path this process has connected to (deleted,
+    then created again there) can get the numbers of the file it replaces
+    and is then opened bare, without its schema pass. A database that
+    replaces the index must be moved into place (``os.replace``). A file
+    deleted between the identity check and the bare open is opened as a new,
+    empty database: the statement of that caller fails once (no such table),
+    and the next connection runs the schema pass.
+
     Each connection is reported to ``request_timing`` (``connects``,
     ``connect_ms``).
     """
