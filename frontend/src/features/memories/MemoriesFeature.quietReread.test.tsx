@@ -141,6 +141,18 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
         expect(yearsLines()).toHaveLength(1);
     });
 
+    it('a years answer that ignores its signal and ends after unmount sets and logs nothing', async () => {
+        let answer!: (r: PollResult<RecapYears>) => void;
+        vi.mocked(fetchRecapYears).mockReturnValueOnce(new Promise((r) => { answer = r; }));
+        const { unmount } = render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        unmount();
+        await act(async () => { answer({ status: 'rejected', httpStatus: 503 }); });
+        await advance(REFRESH_WHILE_MS);
+        expect(yearsLines()).toEqual([]);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+    });
+
     it('a service change during the wait cancels the old service\'s re-read', async () => {
         vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
         const { rerender } = render(<MemoriesFeature service={SERVICE} />);
