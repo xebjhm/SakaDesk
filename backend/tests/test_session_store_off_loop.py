@@ -154,15 +154,21 @@ def _blog_backup_resume(mp):
     from backend import main
     from backend.services import settings_store
 
-    real_sleep = asyncio.sleep
+    class _NoStartupWait:
+        """``asyncio`` as ``backend.main`` alone sees it: its 60 s start wait
+        is 0; every other name is the real module's."""
 
-    async def no_startup_wait(delay, *a, **k):
-        return await real_sleep(0 if delay == 60 else delay, *a, **k)
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        @staticmethod
+        async def sleep(delay, *a, **k):
+            return await asyncio.sleep(0 if delay == 60 else delay, *a, **k)
 
     async def backup_on():
         return {"blogs_full_backup": True, "is_configured": True}
 
-    mp.setattr(main.asyncio, "sleep", no_startup_wait)
+    mp.setattr(main, "asyncio", _NoStartupWait())
     mp.setattr(settings_store, "load_config", backup_on)
     mp.setattr(pysaka.credentials, "get_token_manager", lambda: _HELD[0])
     return main._deferred_blog_backup()

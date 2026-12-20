@@ -234,7 +234,7 @@ async def test_a_settled_index_costs_one_listing(svc, monkeypatch):
         "load_birthdays": 2,
         "subscriptions.json": 2,
     }
-    # the same lines as one listing before: the profiles note, the listing
+    # each listing logs only the profiles note and the listing line
     assert [e["event"] for e in logs] == [
         "member_profiles_missing",
         "memory_members_listed",
