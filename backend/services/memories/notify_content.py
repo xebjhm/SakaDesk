@@ -170,7 +170,8 @@ def _skip(kind: str, service: str, reason: str, member_id: str | None = None) ->
 
 
 def _contained(sdir: Path, path: Path) -> Path | None:
-    """``path`` resolved (links followed) when it stays inside the service folder ``sdir``. Blocking.
+    """``path`` resolved (links followed) when it stays inside the service
+    folder ``sdir``. Blocking.
 
     Both are made absolute first (no ``..`` folding), so a relative output
     folder still compares part for part.
@@ -509,8 +510,8 @@ async def recap_plan(
     :class:`RecapYearsIncomplete` instead when the year is not listed but a
     room read of the scan was not whole (the scheduler records nothing for
     it either); a person's start that is not settled yet, alone, is no such
-    read (the list reads no start), so that tick gives ``None``. :class:`Skipped` (``no_recap``) only for an occasion
-    without a year.
+    read (the list reads no start), so that tick gives ``None``.
+    :class:`Skipped` (``no_recap``) only for an occasion without a year.
     """
     year = occasion.number
     if year is None:
