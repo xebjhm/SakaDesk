@@ -99,7 +99,9 @@ Failed against empty: a failed fact query reads as ``[]``, a stale index
 (``MemberIndex.cache_stale``) still answers from the table and an unreadable
 ``messages.json`` reads as ``{}``, each logged; the views use that as is. Each
 such room read is counted per reason (:data:`FACTS_READ_FAILED`,
-:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`) in a :class:`ReadHealth`, so a
+:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`; a person whose start is not
+settled yet counts :data:`START_UNSETTLED`, see :func:`get_person_facts`) in
+a :class:`ReadHealth`, so a
 cache never remembers the answer; what the read returns is the same. The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
 ``get_person_facts`` / ``load_texts`` (the recap's caches), else the one of
@@ -139,6 +141,8 @@ logger = structlog.get_logger(__name__)
 FACTS_READ_FAILED = "facts_read_failed"
 INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
+# a person listed with the stored start while her rooms hold an earlier welcome
+START_UNSETTLED = "start_unsettled"
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -662,20 +666,42 @@ async def get_person_facts(
     The rows are read and sorted off the event loop. ``start`` / ``end`` /
     ``types`` narrow the query as in :func:`get_facts` (a view that needs one
     month or only media reads only those rows). ``health`` counts each room
-    whose index was stale or whose query failed (see the module docstring).
+    whose index was stale or whose query failed (see the module docstring),
+    and :data:`START_UNSETTLED` once when ``summary.subscription_start`` is not
+    the earliest welcome date of her fresh indexes: the summary was listed
+    before her rooms were indexed (a sync was writing, or the build failed),
+    so a view built from it is served and not stored
+    (``memory_facts_start_unsettled``).
     """
     tagged: list[tuple[str, Fact]] = []
+    welcomes: list[str] = []
+    type_list = list(types) if types is not None else None
     for rel in summary.member_dirs:
-        facts = await get_facts(
+        member_dir = service_data_dir / rel
+        idx = await _fresh_index(service_data_dir, member_dir, health)
+        if idx is None:
+            continue
+        if idx.welcome_date:
+            welcomes.append(idx.welcome_date)
+        facts = await _read(
+            idx,
+            facts_in_range,
             service_data_dir,
-            service_data_dir / rel,
+            member_dir,
             start,
             end,
-            types=types,
             health=health,
+            types=type_list,
         )
         tagged.extend((rel, f) for f in facts)
+    if welcomes and summary.subscription_start != min(welcomes):
+        logger.info("memory_facts_start_unsettled", member_id=_member_id(summary))
+        _mark(health, START_UNSETTLED)
     return await asyncio.to_thread(_sorted_tagged, tagged)
+
+
+def _member_id(summary: mi.MemberSummary) -> str | None:
+    return summary.member_ids[0] if summary.member_ids else None
 
 
 def _sorted_tagged(tagged: list[tuple[str, Fact]]) -> list[tuple[str, Fact]]:
