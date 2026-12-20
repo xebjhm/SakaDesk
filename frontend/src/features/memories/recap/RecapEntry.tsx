@@ -266,7 +266,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * order (a wording true in any year for past years). The opening, its single-member skip,
  * the partial-year note, the empty state and the members breadcrumb all count the same
  * `hasRecap` list. When two or more members have a recap, the multi-member opening plays
- * first (once per year in this visit; not when the home's "My year" opened the poster).
+ * first (once per year in this visit; not when the home's "My year" opened the poster, nor once
+ * the year's list has been shown).
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of the
  * story opens the poster page when the recap has one, else returns to the member list; the
@@ -559,6 +560,13 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // straight onto it, with no opening to play and no failure): its heading takes focus that is
     // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
     const listShown = useRef(false);
+    // A year whose list has been shown in this visit counts as opened: a later read of the same
+    // list (Back from "cannot be opened") with two or more members never leads into the opening.
+    useEffect(() => {
+        if (listRef.current === null || overview.status !== 'ok' || openingSeen.has(year)) return;
+        const shownYear = year;
+        setOpeningSeen((prev) => new Set(prev).add(shownYear));
+    }, [overview, year, openingSeen]);
     useEffect(() => {
         if (listShown.current || listRef.current === null || overview.status !== 'ok') return;
         listShown.current = true;

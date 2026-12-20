@@ -945,6 +945,20 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         expect(membersLines()[membersLines().length - 1]).toEqual({ target: 'members', outcome: 'ok', count: 1 });
     });
 
+    it('a list read again with two members never leads into the opening: the year\'s list was already shown', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [A, OPEN_B] }) });
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+    });
+
     it('the personal poster is not read again on Back', async () => {
         serve();
         answerMember404();
