@@ -391,7 +391,7 @@ export function logRecapPlay(
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
     'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
-    'photo_unshown',
+    'photo_unshown', 'save_recapture',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -401,11 +401,11 @@ export type RecapPosterSurface = (typeof RECAP_POSTER_SURFACES)[number];
  * `recap_poster` reasons: a layout's placement (`vertical_right`, `vertical_left`, `horizontal`,
  * `covers_face`, or `paper`), what a fit refused (`paper_unfit`, `text_unfit`), what a swap or a
  * pick changed (`sentence`, `photo`), and why a save failed (`render_failed`, `encode_failed`,
- * `write_failed`, `photo_unreadable`).
+ * `write_failed`, `photo_unreadable`, `choice_changed`).
  */
 export const RECAP_POSTER_REASONS = [
     'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
-    'photo_unreadable', 'paper_unfit', 'text_unfit',
+    'photo_unreadable', 'paper_unfit', 'text_unfit', 'choice_changed',
 ] as const;
 export type RecapPosterReason = (typeof RECAP_POSTER_REASONS)[number];
 /**
@@ -439,9 +439,9 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * last also carries `count` faces needed and `dropped` faces cut); `save` an `outcome`
  * (`handed_off`: the save dialog was asked to open; `cancelled`: the page ended while the save ran,
  * so nothing was handed over) with the style saved and the variant as booleans (`style`, `soft`,
- * `nickname_shown`); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`, or
+ * `nickname_shown`); `save_failed` a `reason` (`render_failed`, `encode_failed`, `write_failed`,
  * `photo_unreadable`: her photo could not be decoded or read, or none was drawn, so nothing was
- * saved), the same style and booleans and, for a refused handoff, `error_code` (`export_rejected`,
+ * saved, or `choice_changed`: the choice shown changed during both captures), the same style and booleans and, for a refused handoff, `error_code` (`export_rejected`,
  * `export_too_large`, `export_timeout`, `export_network`), or `no_node` when the export copy was
  * not mounted; `soft_failed` a photo could not be softened (once per photo; it is drawn and saved
  * as it is); `photo_error` the poster's photo could not be loaded on screen (once per photo, a
@@ -457,7 +457,9 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * phrase is drawn without its count); `flush` Watch again's wait for the latest write answered
  * (`outcome` `clean`, `stored` or `failed`); `photo_unshown` a picked photo was stored but the
  * refetch that would show it failed, so the earlier photo stays drawn and Save is held until the
- * next press. Every line may carry
+ * next press; `save_recapture` the choice shown changed while Save captured the image, so it was
+ * captured once more (`save_failed` `choice_changed` when it changed again: nothing was saved).
+ * Every line may carry
  * `member_id`. Ids, codes, counts and booleans only: never a text, a name, a nickname or a file
  * name.
  */

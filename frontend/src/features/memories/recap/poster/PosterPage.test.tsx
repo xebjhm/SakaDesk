@@ -641,6 +641,59 @@ describe('PosterPage', () => {
         // "a failed render keeps the page and shows one line" below: the save's line when none stands.
     });
 
+    describe('a choice that changes while the image is captured', () => {
+        const r = recapCase('full_final');
+        const photos = r.poster!.photos;
+        const props = { service: SERVICE, memberPath: PATH, nickname: 'ゆき', surface: 'end' as const, onWatchAgain: () => {}, onBack: () => {}, onRecap: () => {} };
+        const last = <T,>(list: readonly T[]): T => list[list.length - 1];
+        /** The next capture waits until the test lets it end. */
+        const heldCapture = () => {
+            let release!: () => void;
+            vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => {
+                release = () => resolve({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null });
+            }));
+            return () => release();
+        };
+
+        it('is captured once more, and the save exports what the page shows when it ends', async () => {
+            const first = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            // The payload moves on during the capture (a write adopted elsewhere): another photo is shown.
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[1], 'ready')} />);
+            await act(async () => { first(); });
+            await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+            expect(renderToCanvas).toHaveBeenCalledTimes(2);
+            expect(phases('save_recapture')).toEqual([['recap_poster', { phase: 'save_recapture', member_id: '58' }]]);
+            expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off' });
+        });
+
+        it('changed again during the second capture, the save ends with the soft failure line and exports nothing', async () => {
+            const first = heldCapture();
+            const second = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[1], 'ready')} />);
+            await act(async () => { first(); });
+            await waitFor(() => expect(renderToCanvas).toHaveBeenCalledTimes(2));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[2], 'ready')} />);
+            await act(async () => { second(); });
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent(i18n.t('recap.poster.saveFailedRender'));
+            expect(savePng).not.toHaveBeenCalled();
+            expect(renderToCanvas).toHaveBeenCalledTimes(2);
+            expect(phases('save_recapture')).toHaveLength(1);
+            expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'choice_changed' });
+        });
+
+        it('unchanged, it is captured once', async () => {
+            renderPage({ recap: r });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+            expect(renderToCanvas).toHaveBeenCalledOnce();
+            expect(phases('save_recapture')).toEqual([]);
+        });
+    });
+
     it('saves the export copy at 1080 wide with the member file name and logs the outcome', async () => {
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));

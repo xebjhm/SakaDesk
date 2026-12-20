@@ -348,7 +348,8 @@
     "no_poster",
     "save_released",
     "flush",
-    "photo_unshown"
+    "photo_unshown",
+    "save_recapture"
   ],
   "recap_poster.surface": [
     "end",
@@ -373,7 +374,8 @@
     "write_failed",
     "photo_unreadable",
     "paper_unfit",
-    "text_unfit"
+    "text_unfit",
+    "choice_changed"
   ],
   "recap_poster.outcome": [
     "handed_off",

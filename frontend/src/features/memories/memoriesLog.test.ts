@@ -111,7 +111,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
             'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
-            'photo_unshown',
+            'photo_unshown', 'save_recapture',
         ]);
         logRecapPoster('style', { style: 'year_map', member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'style', style: 'year_map', member_id: '58' });
@@ -136,7 +136,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
         expect([...RECAP_POSTER_REASONS]).toEqual([
             'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
-            'photo_unreadable', 'paper_unfit', 'text_unfit',
+            'photo_unreadable', 'paper_unfit', 'text_unfit', 'choice_changed',
         ]);
         logRecapPoster('layout', { reason: 'paper_unfit', member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' });
