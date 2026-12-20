@@ -23,11 +23,13 @@ export type ReadAttempt = 0 | 1;
  * `onAnswer` gets every answer of a read still wanted (never an `aborted` one, never one that
  * ends after the cancel), with its attempt and whether the quiet re-read follows (`again`), so the
  * caller logs each answer and shows a failure only when `again` is false. Returns the cancel
- * (an effect's cleanup): it aborts the read in flight and clears a pending wait.
+ * (an effect's cleanup): it aborts the read in flight and clears a pending wait; when it drops a
+ * pending wait, `onWaitCancelled` runs once, so the caller can log that the re-read never ran.
  */
 export function readWithQuietRetry<T>(
     read: (signal: AbortSignal) => Promise<PollResult<T>>,
     onAnswer: (res: PollResult<T>, attempt: ReadAttempt, again: boolean) => void,
+    onWaitCancelled: () => void,
 ): () => void {
     const controller = new AbortController();
     let wait: ReturnType<typeof setTimeout> | undefined;
@@ -37,12 +39,20 @@ export function readWithQuietRetry<T>(
             if (controller.signal.aborted || res.status === 'aborted') return;
             const again = attempt === 0 && healsBySelf(res);
             onAnswer(res, attempt, again);
-            if (again) wait = setTimeout(() => ask(1), REFRESH_WHILE_MS);
+            if (again) {
+                wait = setTimeout(() => {
+                    wait = undefined;
+                    ask(1);
+                }, REFRESH_WHILE_MS);
+            }
         });
     };
     ask(0);
     return () => {
         controller.abort();
+        if (wait === undefined) return;
         clearTimeout(wait);
+        wait = undefined;
+        onWaitCancelled();
     };
 }

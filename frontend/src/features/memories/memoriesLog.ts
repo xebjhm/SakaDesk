@@ -272,9 +272,11 @@ export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'faile
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
 /**
  * `recap_load` `reason`: `cannot_open` a failed load answered 404 or 400 (no Retry is offered);
- * `after_cannot_open` the member list read again after Back from a member's "cannot be opened".
+ * `after_cannot_open` the member list read again after Back from a member's "cannot be opened";
+ * `wait_cancelled` (outcome `aborted`, attempt 1) the quiet re-read's wait was dropped before it ran
+ * (unmount, another service or year).
  */
-export const RECAP_LOAD_REASONS = ['cannot_open', 'after_cannot_open'] as const;
+export const RECAP_LOAD_REASONS = ['cannot_open', 'after_cannot_open', 'wait_cancelled'] as const;
 export type RecapLoadReason = (typeof RECAP_LOAD_REASONS)[number];
 /** Who loaded: `home`, the home hero's offer (`usePersonalOffer`); without it, the recap page itself. */
 export const RECAP_LOAD_SURFACES = ['home'] as const;
@@ -283,8 +285,9 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
 /**
  * `recap_load`: a recap request finished. `outcome` `skipped`: the poll was refused because the
  * same request was already in flight (shown as the retry state, never an endless spinner).
- * `aborted` (member only): the wait ended before its answer (Back, leaving, another member), so
- * every member load ends with exactly one line. `year_mismatch` (personal only): the answer was
+ * `aborted`: for a member, the wait ended before its answer (Back, leaving, another member), so
+ * every member load ends with exactly one line; for the years or the hero's personal read, with
+ * `reason` `wait_cancelled`, the quiet re-read's wait was dropped before it ran. `year_mismatch` (personal only): the answer was
  * for another year than the one asked.
  * `count` is the members with a recap (overview), the playable slides (member), the years on the
  * shelf (years) or the poster's entries (personal); `error_code` the HTTP status, with `reason`

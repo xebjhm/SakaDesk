@@ -157,7 +157,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // link's one held wait). Only a second failure is the failed state; a 4xx or a timeout is shown
     // at once. A pressed Retry reads by the same recipe. Each read logs `recap_load` `years` with its
     // `attempt` (0 its first read, 1 the quiet re-read); an unmount or a service change cancels the
-    // wait.
+    // wait, logged as `aborted` with `reason` `wait_cancelled`.
     useEffect(() => readWithQuietRetry(
         (signal) => fetchRecapYears(service, signal),
         (res, readAttempt, again) => {
@@ -172,6 +172,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             logRecapLoad('years', res.status, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), attempt: readAttempt });
             if (!again) setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
         },
+        () => logRecapLoad('years', 'aborted', { reason: 'wait_cancelled', attempt: 1 }),
     ), [service, attempt]);
 
     // Unlocks are JST (Dec 1 opens the current year; from Jan 1 the year just ended comes first).

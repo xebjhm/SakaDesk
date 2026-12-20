@@ -30,7 +30,8 @@ type Offered = { service: string; year: number; people: number; single: RecapPer
  * the calm wait (`REFRESH_WHILE_MS`, attempt 1); a second failure, a 4xx or a timeout gives no
  * offer. An aborted
  * request, or one that ends after the hero moved on (another year, unmount, which also cancel the
- * wait and the re-read), logs nothing. Without an offer the hero keeps the
+ * wait and the re-read), logs nothing; a cancelled wait logs `aborted` with `reason`
+ * `wait_cancelled` (attempt 1, the re-read that never ran). Without an offer the hero keeps the
  * recap's own line. The title is drawn at render from the kept `people` / `single`, so a language
  * switch redraws it without asking again; `go` is read through a ref, so a new `go` never refetches.
  */
@@ -59,6 +60,7 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
                 logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length, surface: 'home', attempt });
                 if (res.data.offered) setOffered({ service, year, people: res.data.people, single: res.data.single });
             },
+            () => logRecapLoad('personal', 'aborted', { reason: 'wait_cancelled', surface: 'home', attempt: 1 }),
         );
     }, [service, year]);
     return useMemo<PersonalOffer>(() => {

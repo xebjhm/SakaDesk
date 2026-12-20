@@ -286,7 +286,8 @@
   ],
   "recap_load.reason": [
     "cannot_open",
-    "after_cannot_open"
+    "after_cannot_open",
+    "wait_cancelled"
   ],
   "recap_play.phase": [
     "open",
