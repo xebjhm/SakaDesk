@@ -118,6 +118,31 @@ async def test_lost_write_is_healed_and_not_refreshed_again(live):
 
 
 @pytest.mark.asyncio
+async def test_write_lost_twice_is_corrected_by_the_status_read(live):
+    """The read-back retry does not heal it; ``load`` corrects the status read."""
+    tm = _seed(FakeTM())
+    tm.drop_saves[AFFECTED] = 2
+    svc, status, logs = await _launch(tm)
+    _assert_all_renewed(status, logs)
+    readbacks = [
+        e
+        for e in logs
+        if e["event"] == "credential_readback" and e["service"] == AFFECTED
+    ]
+    assert [e["log_level"] for e in readbacks[:2]] == ["warning", "error"]
+    (stale_event,) = [
+        e
+        for e in logs
+        if e["event"] == "credential_store_stale" and e["service"] == AFFECTED
+    ]
+    assert stale_event["read_is"] == "previous"
+    assert tm.data[AFFECTED]["access_token"] == NEW[AFFECTED]  # written back
+    with patch("backend.services.auth_service.get_token_manager", return_value=tm):
+        assert await svc.renew_expired(AFFECTED) == "not_expired"
+    assert FakeClient.refreshes.count(AFFECTED) == 1
+
+
+@pytest.mark.asyncio
 async def test_renewed_session_that_reads_expired_keeps_the_cooldown(live):
     """Clock skew: the renewed token itself is expired; cooldown + warning stay."""
     skewed = jwt(NOW - 5, "skewed")
