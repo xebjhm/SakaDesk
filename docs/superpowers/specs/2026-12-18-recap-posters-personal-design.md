@@ -286,6 +286,10 @@ letters (`letters_local`), and the opening's first message of the year.
 A member the fan marked as oshi adds 10 to the weight of an event about her
 alone.
 
+> Note (2026-12-20): the lines above and in the sketch that say 今年 (zh-TW) now
+> read 這一年 (zh-CN 这一年, yue 呢一年, ja この一年) in the shipped copy, so that
+> a past year's poster is true; the original text is kept as written.
+
 An `anniv` event enters only when, on its date, the fan was still receiving
 that member's messages (the owner's ruling of the final review):
 

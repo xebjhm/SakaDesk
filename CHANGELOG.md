@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off, the switches under it could not be reached with the keyboard and gave
   no reason. They now stay reachable and say that turning on Notifications
   lets you choose them.
+- **A past year's recap does not call itself "this year".** The opening and
+  the My year poster said "this year" in a few lines, also when you opened
+  an earlier year or looked back in January. They say "the year" in
+  Chinese, Cantonese and Japanese.
 
 ## [0.5.0] - 2026-12-19
 
