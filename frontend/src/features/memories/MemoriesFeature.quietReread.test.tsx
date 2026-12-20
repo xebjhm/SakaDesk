@@ -1,0 +1,143 @@
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import i18n from '../../i18n';
+import { useAppStore } from '../../store/appStore';
+import type { PollResult } from '../../utils/pollJson';
+import type { RecapOverview, RecapYears } from './recap/api';
+import type { RecapPersonal } from './recap/personal/api';
+import type { RecapCardState } from './MemoriesHome';
+import { REFRESH_WHILE_MS } from './shared/useMemoriesQuery';
+
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
+vi.mock('./useMemoriesUiReporter', () => ({ useMemoriesUiReporter: vi.fn() }));
+// The home, reduced to the recap card's state and its Retry.
+vi.mock('./MemoriesHome', () => ({
+    MemoriesHome: ({ recap, onRetry }: { recap: RecapCardState; onRetry: () => void }) => (
+        <div data-testid="memories-home" data-card={recap.kind}>
+            <button type="button" onClick={onRetry}>retry</button>
+        </div>
+    ),
+}));
+vi.mock('./recap/api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/api')>();
+    return { ...real, fetchRecapYears: vi.fn(), fetchRecapMembers: vi.fn(), fetchMemberRecap: vi.fn() };
+});
+import { fetchRecapMembers, fetchRecapYears } from './recap/api';
+vi.mock('./recap/personal/api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/personal/api')>();
+    return { ...real, fetchPersonal: vi.fn() };
+});
+import { fetchPersonal } from './recap/personal/api';
+import { overviewFixture } from './recap/__fixtures__/v8';
+import { MemoriesFeature } from './MemoriesFeature';
+
+const SERVICE = 'hinatazaka46';
+const OTHER = 'sakurazaka46';
+const YEAR = 2026;
+const ok = <T,>(data: T): PollResult<T> => ({ status: 'ok', data });
+const personalNotOffered = (year: number): RecapPersonal => ({
+    year, phase: 'partial', offered: false, people: 0, single: null, entries: [], footer: { people: 0, letters: 0, oyasumi: 0 },
+});
+
+const card = () => screen.getByTestId('memories-home').getAttribute('data-card');
+const yearsLines = () => vi.mocked(clientLog).mock.calls
+    .filter(([e, f]) => e === 'recap_load' && (f as { target?: string }).target === 'years')
+    .map(([, f]) => f);
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+beforeAll(async () => { await i18n.changeLanguage('ja'); });
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+    vi.setSystemTime(new Date('2026-12-10T12:00:00+09:00'));
+    vi.mocked(clientLog).mockClear();
+    useAppStore.setState({ selectedServices: [SERVICE, OTHER], activeService: SERVICE, activeFeatures: {}, memoriesDeepLink: null });
+    vi.mocked(fetchRecapYears).mockReset().mockResolvedValue(ok<RecapYears>({ years: [YEAR] }));
+    vi.mocked(fetchRecapMembers).mockReset().mockImplementation((_s, year) => Promise.resolve(ok<RecapOverview>({ ...overviewFixture(), year })));
+    vi.mocked(fetchPersonal).mockReset().mockImplementation((_s, year) => Promise.resolve(ok(personalNotOffered(year))));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('the home\'s recap card reads the years once more, quietly', () => {
+    it('a 503 keeps the loading card through the calm wait, then reads again and opens', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        expect(card()).toBe('loading');
+        await advance(REFRESH_WHILE_MS - 1);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+        expect(card()).toBe('loading');
+        await advance(1);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+        expect(card()).toBe('open');
+        expect(yearsLines()).toEqual([
+            { target: 'years', outcome: 'rejected', error_code: 503, attempt: 0 },
+            { target: 'years', outcome: 'ok', count: 1, attempt: 1 },
+        ]);
+    });
+
+    it.each([
+        ['a timeout', { status: 'timeout' }],
+        ['a network failure', { status: 'failed', error: new Error('x') }],
+        ['a skipped poll', { status: 'skipped' }],
+    ] as const)('after %s, only a second failure shows the failed card', async (_case, first) => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce(first).mockResolvedValueOnce({ status: 'timeout' });
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        expect(card()).toBe('loading');
+        await advance(REFRESH_WHILE_MS);
+        expect(card()).toBe('failed');
+        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+        expect(yearsLines().map((f) => (f as { attempt?: number }).attempt)).toEqual([0, 1]);
+    });
+
+    it.each([400, 404])('a %i cannot heal: the failed card at once, never a second read', async (status) => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: status });
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        expect(card()).toBe('failed');
+        await advance(REFRESH_WHILE_MS);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+        expect(yearsLines()).toEqual([{ target: 'years', outcome: 'rejected', error_code: status, attempt: 0 }]);
+    });
+
+    it('unmounting during the wait cancels the re-read', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        const { unmount } = render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        unmount();
+        await advance(REFRESH_WHILE_MS);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+        expect(yearsLines()).toHaveLength(1);
+    });
+
+    it('a service change during the wait cancels the old service\'s re-read', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        const { rerender } = render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        rerender(<MemoriesFeature service={OTHER} />);
+        await advance(REFRESH_WHILE_MS);
+        expect(vi.mocked(fetchRecapYears).mock.calls.map(([s]) => s)).toEqual([SERVICE, OTHER]);
+        expect(card()).toBe('open');
+    });
+});
+
+describe('a recap link whose first years read fails once', () => {
+    it('waits once: one status node through the calm wait and the re-read, then the list, never a failed card', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        act(() => { useAppStore.getState().openMemoriesAt(SERVICE, { page: 'recap', year: YEAR }); });
+        render(<MemoriesFeature service={SERVICE} />);
+        const status = screen.getByRole('status');
+        await advance(REFRESH_WHILE_MS - 1);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(fetchRecapMembers).not.toHaveBeenCalled();
+        expect(screen.getByRole('status')).toBe(status);
+        await advance(1);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+        expect(fetchRecapMembers).toHaveBeenCalledTimes(1);
+        await advance(0);
+        expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip')).toEqual([]);
+    });
+});

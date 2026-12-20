@@ -22,6 +22,11 @@ vi.mock('./recap/personal/api', async (importOriginal) => {
     return { ...real, fetchPersonal: vi.fn() };
 });
 import { fetchPersonal } from './recap/personal/api';
+// The calm wait before the quiet re-read of the recap years is 0 here, so a read that fails twice
+// shows its failed state at once (its length is pinned in MemoriesFeature.quietReread.test.tsx).
+vi.mock('./shared/useMemoriesQuery', async (importOriginal) => ({
+    ...await importOriginal<typeof import('./shared/useMemoriesQuery')>(), REFRESH_WHILE_MS: 0,
+}));
 // The entry is tested with stand-in slides (`cover` the gate), as in RecapEntry.test.tsx.
 vi.mock('./recap/slideRegistry', async (importOriginal) => {
     const real = await importOriginal<typeof import('./recap/slideRegistry')>();
@@ -123,7 +128,8 @@ describe('the held wait offers no year of its own', () => {
 
 describe('a recap link whose year list cannot be read', () => {
     it('keeps its target: Retry reads the list again and opens the linked year\'s member list', async () => {
-        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        // The first read and its quiet re-read both answer 503.
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 }).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
         link({ page: 'recap', year: 2025 });
         render(<MemoriesFeature service={SERVICE} />);
         const retry = await screen.findByRole('button', { name: i18n.t('common.retry') });
@@ -134,13 +140,14 @@ describe('a recap link whose year list cannot be read', () => {
         vi.mocked(fetchRecapYears).mockResolvedValueOnce(ok<RecapYears>({ years: [2025, YEAR] }));
         await userEvent.click(retry);
         expect(await screen.findByRole('button', { name: new RegExp(A.name) })).toBeInTheDocument();
-        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+        // The first read, its quiet re-read, and Retry's read.
+        expect(fetchRecapYears).toHaveBeenCalledTimes(3);
         expect(vi.mocked(fetchRecapMembers).mock.calls.map(([, year]) => year)).toEqual([2025]);
         expect(skips()).toHaveLength(1);
     });
 
     it('a list link keeps its year; Back leaves to the home', async () => {
-        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' });
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
         link({ page: 'recap', year: YEAR });
         render(<MemoriesFeature service={SERVICE} />);
         expect(await screen.findByText(i18n.t('memories.common.timeout'))).toBeInTheDocument();
@@ -150,9 +157,11 @@ describe('a recap link whose year list cannot be read', () => {
 });
 
 describe('focus after the year list\'s Retry', () => {
-    // The first read of the year list answers 503 (`beforeEach` below); the held failed card's
+    // The first read of the year list and its quiet re-read answer 503 (`beforeEach` below); the held failed card's
     // Retry takes focus, as the real page does.
-    beforeEach(() => { vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 }); });
+    beforeEach(() => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 }).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+    });
     const retryAfter503 = async () => {
         const retry = await screen.findByRole('button', { name: i18n.t('common.retry') });
         await waitFor(() => expect(document.activeElement).toBe(retry));

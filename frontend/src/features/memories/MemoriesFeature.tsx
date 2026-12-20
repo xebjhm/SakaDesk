@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
 import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
+import { healsBySelf } from './recap/quietReread';
+import { REFRESH_WHILE_MS } from './shared/useMemoriesQuery';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
 import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
 import { OnThisDayPage } from './onThisDay/OnThisDayPage';
@@ -150,21 +152,39 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         logMemoriesOpen(service);
     }, [service]);
 
+    // A failure that can heal by itself (`healsBySelf`: a 503 while the index is stale during a
+    // sync, a network failure, a timeout) is read once more, quietly, after the calm wait
+    // (`REFRESH_WHILE_MS`): the shelf stays loading meanwhile (the card's loading state, a recap
+    // link's one held wait). Only a second failure, or a 4xx at once, is the failed state. Each read
+    // logs `recap_load` `years` with its `attempt` (0 the first, 1 the quiet re-read); an unmount, a
+    // service change or a Retry cancels the wait.
     useEffect(() => {
         const controller = new AbortController();
-        void fetchRecapYears(service, controller.signal).then((res) => {
-            if (res.status === 'ok') {
-                const years = Array.isArray(res.data.years) ? res.data.years.filter((y) => Number.isInteger(y)) : [];
-                logRecapLoad('years', years.length ? 'ok' : 'empty', { count: years.length });
-                setShelf({ service, attempt, state: { status: 'ready', years } });
-            } else if (res.status !== 'aborted') {
-                // A `skipped` poll (the same request already in flight) is a failure here too: the
-                // card offers a retry rather than spinning forever. `aborted` is our own cleanup.
-                logRecapLoad('years', res.status, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
-            }
-        });
-        return () => controller.abort();
+        let wait: ReturnType<typeof setTimeout> | undefined;
+        const read = (readAttempt: 0 | 1) => {
+            void fetchRecapYears(service, controller.signal).then((res) => {
+                if (controller.signal.aborted) return;
+                if (res.status === 'ok') {
+                    const years = Array.isArray(res.data.years) ? res.data.years.filter((y) => Number.isInteger(y)) : [];
+                    logRecapLoad('years', years.length ? 'ok' : 'empty', { count: years.length, attempt: readAttempt });
+                    setShelf({ service, attempt, state: { status: 'ready', years } });
+                } else if (res.status !== 'aborted') {
+                    // A `skipped` poll (the same request already in flight) is a failure here too: the
+                    // card offers a retry rather than spinning forever. `aborted` is our own cleanup.
+                    logRecapLoad('years', res.status, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), attempt: readAttempt });
+                    if (readAttempt === 0 && healsBySelf(res)) {
+                        wait = setTimeout(() => read(1), REFRESH_WHILE_MS);
+                        return;
+                    }
+                    setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
+                }
+            });
+        };
+        read(0);
+        return () => {
+            controller.abort();
+            clearTimeout(wait);
+        };
     }, [service, attempt]);
 
     // Unlocks are JST (Dec 1 opens the current year; from Jan 1 the year just ended comes first).
