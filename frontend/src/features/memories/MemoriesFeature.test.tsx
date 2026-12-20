@@ -10,7 +10,6 @@ import { MemoriesFeature } from './MemoriesFeature';
 import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
 import type { RecapPersonal } from './recap/personal/api';
-import { recapCase } from './recap/__fixtures__/v8';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
@@ -486,11 +485,11 @@ describe('Memories feature', () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
-                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, memberPath: 'x' }} />);
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 expect(membersYears).not.toContain(2026);
                 expect(opened().every(([props]) => props.year !== 2026)).toBe(true);
-                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, memberPath: undefined, openPersonal: false });
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, openPersonal: false });
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
             });
 
@@ -584,15 +583,10 @@ describe('Memories feature', () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
-                // The member's own recap, read once the entry opens: none that year, so her quiet card
-                // stays on the entry page. Every other request falls through to its own handler.
-                server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
-                    new URL(request.url).searchParams.has('member') ? HttpResponse.json({ ...recapCase('standard'), slides: [] }) : undefined
-                )));
-                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025, memberPath: 'x' }} />);
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 await screen.findByTestId('recap-entry');
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year === 2025 && props.memberPath === 'x')).toBe(true);
+                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year === 2025)).toBe(true);
                 expect(skips()).toEqual([]);
             });
         });
