@@ -132,7 +132,7 @@ def faults(monkeypatch):
     every ``SELECT`` of that room's fact rows, ``("write", room)`` the write
     of that room's index row and ``("stored", service dir)`` the ``SELECT``
     of all stored index rows of the service. ``connects`` is the number of
-    connections that cannot be opened, counted down.
+    opens that fail, counted down.
     """
     state = SimpleNamespace(statements=set(), connects=0)
 
@@ -334,7 +334,7 @@ async def test_a_room_without_messages_reads_as_a_single_room_does(db):
 async def test_a_connection_that_cannot_be_opened_reads_room_by_room(db, faults):
     sdir = db / SVC_NAME
     summaries = await ready(sdir, 3)
-    faults.connects = 1
+    faults.connects = 2  # the bare open and the schema pass that follows it
     with capture_logs() as logs, mf.collecting() as health:
         got = await people.service_facts_on(sdir, summaries, month_day="11-10")
     assert len(got) == 6 and health.whole

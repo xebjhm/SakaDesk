@@ -91,7 +91,26 @@ def set_db_path(path: Path) -> None:
 
 
 def _path() -> Path:
+    """The database path; at the default path the data folder is created."""
     return _db_path or (get_app_data_dir() / "memories_index.db")
+
+
+# ``platform.get_app_data_dir``'s override of the data folder.
+_DATA_DIR_ENV = "SAKADESK_DATA_DIR"
+
+# The default database path, by the value of the data-folder override, as
+# :func:`_path` gave it to the last schema pass there.
+_default_paths: dict[str | None, Path] = {}
+
+
+def _known_path() -> Path | None:
+    """The database path without a call to the file system.
+
+    The path of :func:`set_db_path`, else the default path a schema pass
+    resolved under the current value of the data-folder override; ``None``
+    before that pass.
+    """
+    return _db_path or _default_paths.get(os.environ.get(_DATA_DIR_ENV))
 
 
 # Column order of ``message_facts`` after the (service_dir, member_dir) key.
@@ -203,21 +222,40 @@ def _connect() -> sqlite3.Connection:
     connection's own. Each statement of the pass releases the interpreter
     lock, and a worker thread that gives the lock up while another thread
     computes waits a switch interval or more to get it back; one cache hit
-    opens dozens of connections.
+    opens several connections.
+
+    A bare connection is two calls that release the lock: the ``stat`` that
+    identifies the file, on every connection, and the open. Its path comes
+    from :func:`_known_path`; :func:`_path`, which creates the data folder
+    at the default path, runs with the schema pass only. A bare open that
+    fails (``memory_index_bare_open_failed``, ``error_type``) is tried again
+    as a schema pass, which creates a missing data folder.
 
     Each connection is reported to ``request_timing`` (``connects``,
     ``connect_ms``).
     """
     started = time.perf_counter()
-    path = _path()
-    known = _schema_ready.get(str(path))
-    if known is not None and known == _file_identity(path):
-        conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
-    else:
+    conn: sqlite3.Connection | None = None
+    path = _known_path()
+    if path is not None:
+        known = _schema_ready.get(str(path))
+        if known is not None and known == _file_identity(path):
+            try:
+                conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
+            except sqlite3.Error as e:
+                logger.warning(
+                    "memory_index_bare_open_failed", error_type=type(e).__name__
+                )
+    if conn is None:
+        default = _db_path is None
+        override = os.environ.get(_DATA_DIR_ENV)
+        path = _path()
         conn = _connect_with_schema(path)
         identity = _file_identity(path)
         if identity is not None:
             _schema_ready[str(path)] = identity
+            if default:
+                _default_paths[override] = path
     request_timing.connected(started)
     return conn
 
