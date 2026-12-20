@@ -26,9 +26,10 @@ credential store returns right after a save:
   is kept and used.
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
-  the remembered one is stale: ``credential_store_stale`` (warning), the
-  remembered session is written back once and a copy of it is returned. A
-  different token that expires at the same time or later is adopted
+  the remembered one, or that is the token this process's last save replaced
+  (whatever its expiry), is stale: ``credential_store_stale`` (warning), the
+  remembered session is written back once and a copy of it is returned. Any
+  other token that expires at the same time or later is adopted
   (``credential_store_adopted``): memory never shadows a newer store.
 - **Returns copies.** A caller mutating the dict it got (pysaka's ``Client``
   updates its cookie dict in place) never changes what is remembered.
@@ -257,6 +258,9 @@ def load(
 
     - the store returns nothing: ``None``, the remembered session is forgotten
       and never written back (``credential_store_missing``, info);
+    - the read is the token this process's last save replaced (``read_is``
+      ``previous``): it is stale whatever its expiry and is corrected like
+      an earlier-expiring read (below);
     - an expiry on either side does not parse: no correction, the read is
       returned (``credential_store_differs``, debug, ``reason``
       ``unparseable_expiry``);
@@ -265,8 +269,8 @@ def load(
       back once (with its read-back) and a copy of it is returned. A write-back
       that raises logs ``credential_writeback_failed`` (warning, ``service``,
       ``error_type``) and the remembered copy is still returned;
-    - the read expires at the same time or later (another program renewed
-      it): the read is returned and remembered instead
+    - any other token that expires at the same time or later (another
+      program renewed it): the read is returned and remembered instead
       (``credential_store_adopted``, info).
 
     Always returns a copy. An error raised by the store's read propagates
@@ -305,16 +309,20 @@ def load(
             "fp_read": read_fp,
             "has_cookies": bool(isinstance(read, dict) and read.get("cookies")),
         }
-        if read_exp is None or remembered_exp is None:
+        read_is = _read_is(service, read_fp)
+        replaced = read_is == "previous"
+        if not replaced and (read_exp is None or remembered_exp is None):
             logger.debug(
                 "credential_store_differs", reason="unparseable_expiry", **fields
             )
             _note_held(service, read)
             return _copy(read)
-        if read_exp < remembered_exp:
-            logger.warning(
-                "credential_store_stale", read_is=_read_is(service, read_fp), **fields
-            )
+        if replaced or (
+            read_exp is not None
+            and remembered_exp is not None
+            and read_exp < remembered_exp
+        ):
+            logger.warning("credential_store_stale", read_is=read_is, **fields)
             try:
                 _save_verified_locked(manager, service, copy.deepcopy(entry.session))
             except Exception as e:

@@ -590,3 +590,38 @@ def test_failing_first_write_propagates_and_remembers_nothing_new():
         loaded = session_store.load(H, tm=tm)
     assert loaded is not None and loaded["access_token"] == NEW
     assert not [e for e in logs if e["event"].startswith("credential_store_")]
+
+
+# --- the token this process replaced ------------------------------------------
+
+
+@pytest.mark.parametrize("delta", [0, 600])
+def test_read_of_the_replaced_token_is_stale_whatever_its_expiry(tm, delta):
+    """A renewal that does not extend the expiry still wins over the token it replaced."""
+    replaced = jwt(NOW + 3600 + delta, "replaced")
+    renewed = jwt(NOW + 3600, "renewed")
+    tm.put(H, replaced)
+    session_store.load(H, tm=tm)  # the process holds the token it will replace
+    session_store.save(H, renewed, None, {"session": "c"}, tm=tm)
+    tm.reads[H] = [stale(replaced)]
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == renewed
+    (event,) = _events(logs, "credential_store_stale")
+    assert event["read_is"] == "previous"
+    assert event["read_exp"] >= event["remembered_exp"]
+    assert tm.data[H]["access_token"] == renewed  # written back
+    assert not _events(logs, "credential_store_adopted")
+
+
+def test_unknown_token_with_equal_expiry_is_still_adopted(tm):
+    renewed = jwt(NOW + 3600, "renewed")
+    elsewhere = jwt(NOW + 3600, "elsewhere")
+    tm.put(H, jwt(NOW - 60, "replaced"))
+    session_store.load(H, tm=tm)
+    session_store.save(H, renewed, tm=tm)
+    tm.put(H, elsewhere)
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == elsewhere
+    assert _events(logs, "credential_store_adopted")
