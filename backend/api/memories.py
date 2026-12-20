@@ -5,7 +5,13 @@ capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.ap
 ``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
 facts or texts could not be read is 503 ``recap_unreadable``, and so is a
 poster picker route then. A timeline month not found while her facts could
-not be read is 503 ``month_unreadable``, not 404. Every route runs in one
+not be read is 503 ``month_unreadable``, not 404. A route that names a
+member answers 404 for a room no person owns only from a whole room
+listing; while the listing is not whole (the ``messages`` folder away after
+her rooms were indexed, or listing it failed) it is 503 with the route's
+"cannot be read just now" code: ``recap_unreadable`` on the recap routes,
+``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
+(``_person``). Every route runs in one
 ``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
 warns once per request however many of its readers read it.
 """
@@ -459,8 +465,9 @@ async def recap_picker_photos_route(
     """One page of the poster picker's photos (spec §8.3, ``recap.build_picker_lists``).
 
     ``{"items": [Photo], "total", "next_offset"}``, ``PHOTO_PAGE`` a page;
-    400 for a year or an ``offset`` out of range, 404 for an unknown member,
-    503 ``recap_unreadable`` when her facts or texts could not be read.
+    400 for a year or an ``offset`` out of range, 404 or 503 for a member no
+    listed person owns (``_person``), 503 ``recap_unreadable`` when her facts
+    or texts could not be read.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -510,8 +517,9 @@ async def recap_picker_sentences_route(
     page; ``total`` counts the lines left by the filter ``q``
     (``recap_choice.filter_sentences``). 400 for a year or an ``offset`` out
     of range and ``bad_query`` for a ``q`` longer than ``FILTER_MAX``
-    characters after strip, 404 for an unknown member, 503
-    ``recap_unreadable`` when her facts or texts could not be read. ``q`` is
+    characters after strip, 404 or 503 for a member no listed person owns
+    (``_person``), 503 ``recap_unreadable`` when her facts or texts could
+    not be read. ``q`` is
     never logged, only its length.
     """
     now = datetime.now(timezone.utc)
@@ -544,8 +552,9 @@ async def memoir_cards(service: str, member: str = Query(...)) -> dict:
     """The person's 卡冊 photocard binder (``binder.build_binder``).
 
     ``member`` is the chat path of any of her rooms; the binder covers the
-    whole person. Unknown service or an escaping path is 400; a room no
-    person owns (or another service's room) is 404.
+    whole person. Unknown service or an escaping path is 400; another
+    service's room is 404; a room no person owns is 404 or 503 as
+    ``_person`` says.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -602,7 +611,9 @@ async def memoir_timeline_month(
 ) -> dict:
     """One timeline month. A malformed ``month`` is 400; one outside her range
     404; 503 ``month_unreadable`` when her facts could not be read
-    (``timeline.MonthUnreadable``; nothing was stored, so Retry builds again)."""
+    (``timeline.MonthUnreadable``; nothing was stored, so Retry builds again)
+    and when no listed person owns the room while the room listing was not
+    whole (``_person``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     if not timeline.MONTH_RE.match(month):
