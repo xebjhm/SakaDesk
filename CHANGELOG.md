@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A small ⓘ beside "Together for N days" says how the days are
+  counted.** The number counts only the days you were subscribed, while
+  anniversary cards follow the calendar from your first day.
+
 ### Changed
 - **"Together for N days" now leaves out the days you were not
   subscribed.** A member's memoir counts the days SakaDesk saw your
