@@ -31,7 +31,7 @@ RULE_MODULES = (
     "reach.py",
     "subscription_state.py",
 )
-PINNED = (35, "a884440e033f3d2d6f86de62c5d57e5d4d37cc77d5cad3b1726347d577127168")
+PINNED = (35, "e08482b2cd9008b8205f3bf853c055d13754d1801a7b324bce18a43207412ca5")
 
 
 def rules_digest() -> str:

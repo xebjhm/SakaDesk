@@ -47,7 +47,8 @@
     January until her first message of the year. N is never larger than
     the calendar count ``(until - start).days + 1``. ``None`` when N is 0, without a
     (parsable) start, or when ``until`` is unknown (ended without an own
-    message and without a sighting);
+    message and without a sighting). N is ``recap_inputs.together_of``, the
+    number the year recap's ``first`` title also reads;
   - ``nickname_count`` = ``aggregate(facts).nickname_count`` (promo included,
     the subscription welcome not);
     ``None`` at 0, which also hides the 被叫名字 entry;
@@ -79,14 +80,7 @@ from backend.services.memories import index as mi
 from backend.services.memories import people, subscription_state, subscriptions
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories.facts import Fact, aggregate, get_person_facts
-from backend.services.memories.reach import (
-    Ended,
-    TogetherDays,
-    person_standing,
-    reached_until,
-    together_days,
-)
-from backend.services.memories.recap_period import Period
+from backend.services.memories.reach import Ended, TogetherDays
 from backend.services.memories.selection import JST
 from backend.services.memories.view_cache import cached_view, view_hash
 
@@ -164,22 +158,6 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
     return await cached_view(sdir, VIEW_MEMBERS, "all", data_hash, build)
 
 
-def _periods(
-    summary: mi.MemberSummary,
-    tagged: Sequence[tuple[str, Fact]],
-    now: datetime,
-    states: subscription_state.ServerStates,
-    si: ri.StreakInputs,
-    years: range,
-) -> dict[int, Period | None]:
-    """Her decided recap period of each of ``years``, as the recap builds it
-    (``recap_inputs.year_period``)."""
-    standing = person_standing(summary, tagged, states)
-    return {
-        year: ri.year_period(summary, tagged, year, now, si, standing) for year in years
-    }
-
-
 def _chips(
     summary: mi.MemberSummary,
     tagged: Sequence[tuple[str, Fact]],
@@ -193,12 +171,8 @@ def _chips(
     ``subscription_days`` (``None`` without a start or ``until``). No I/O;
     runs in a worker."""
     agg = aggregate(f for _, f in tagged)
-    until = reached_until(ended, now.astimezone(JST).date())
-    together = None
-    if start is not None and until is not None:
-        years = range(start.year, until.year + 1)
-        periods = _periods(summary, tagged, now, states, si, years)
-        together = together_days(start, until, periods, proven=si.streaks)
+    # the one recipe the overview's ``first`` title reads too
+    together = ri.together_of(summary, tagged, start, now, ended, states, si)
     days = together.days if together is not None else 0
     chips = {
         "subscription_days": days if days > 0 else None,
