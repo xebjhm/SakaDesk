@@ -188,13 +188,21 @@ def collecting() -> Iterator[ReadHealth]:
     It sees only reads that inherit this context (tasks and
     ``asyncio.to_thread``): a read in a plain ``threading.Thread`` or a
     ``loop.run_in_executor`` call started inside it is not counted.
+
+    A pending build closed from outside its own context (a coroutine closed
+    at shutdown) cannot reset the token: that ``ValueError`` is caught and
+    logged ``memories_read_health_reset_skipped`` (debug); the build's own
+    context, where the value was set, is not used again.
     """
     health = ReadHealth()
     token = _BUILD.set(health)
     try:
         yield health
     finally:
-        _BUILD.reset(token)
+        try:
+            _BUILD.reset(token)
+        except ValueError:  # the token belongs to another context
+            logger.debug("memories_read_health_reset_skipped", reason="other_context")
 
 
 def _mark(health: ReadHealth | None, reason: str) -> None:
