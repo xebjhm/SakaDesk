@@ -29,7 +29,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -1104,14 +1104,14 @@ def _list_members_with_gaps(
     gaps: list[_Gap] = []
     for name_norm, rooms in by_name.items():
         rooms.sort(key=lambda r: (int(r[0].group_id or 0), r[0].member_dir))
-        joined = [
-            welcomes[r.member_dir] for r, _, _ in rooms if r.member_dir in welcomes
-        ]
-        if not joined and indexed is not None and not writing:
+        joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
+        if joined is None and indexed is not None and not writing:
             gaps.extend(_gaps_of(service_data_dir, rooms, indexed))
-        starts = joined or [
-            r.subscription_start for r, _, _ in rooms if r.subscription_start
-        ]
+        starts = (
+            [joined]
+            if joined is not None
+            else [r.subscription_start for r, _, _ in rooms if r.subscription_start]
+        )
         out.append(
             MemberSummary(
                 name_norm=name_norm,
@@ -1150,26 +1150,54 @@ def _gaps_of(
     return out
 
 
-def _stored_welcome_dates(service_dir: str) -> tuple[dict[str, str], set[str]] | None:
-    """``({member_dir: welcome_date}, rooms with a stored row)`` (any hash).
+def earliest_welcome(
+    member_dirs: Iterable[str], welcomes: Mapping[str, str]
+) -> str | None:
+    """The start a person's welcome dates give: the earliest of her rooms'
+    ``welcomes`` entries, else None. The listing's ``subscription_start``
+    when it is not None, and what ``facts.get_person_facts`` checks it
+    against, so the two take the same rule."""
+    dates = [welcomes[d] for d in member_dirs if d in welcomes]
+    return min(dates) if dates else None
+
+
+def _stored_welcome_dates(
+    service_dir: str, member_dirs: Sequence[str] | None = None
+) -> tuple[dict[str, str], set[str]] | None:
+    """``({member_dir: welcome_date}, rooms with a stored row)`` (any hash),
+    of every room of the service, or of ``member_dirs`` only.
 
     A room not indexed yet (or indexed before index version 7) has no welcome
     entry, so its person falls back to the stored subscription start until it
     is. ``None`` on a database error (``memory_welcome_dates_failed``).
     """
+    sql = (
+        "SELECT member_dir, json_extract(payload, '$.welcome_date') "
+        "FROM member_index WHERE service_dir=?"
+    )
+    args: list[str] = [service_dir]
+    if member_dirs is not None:
+        sql += f" AND member_dir IN ({','.join('?' * len(member_dirs))})"
+        args.extend(member_dirs)
     try:
         # one small column per room: not a bulk row read, so no row_reads()
         with contextlib.closing(_connect()) as c:
-            rows = c.execute(
-                "SELECT member_dir, json_extract(payload, '$.welcome_date') "
-                "FROM member_index WHERE service_dir=?",
-                (service_dir,),
-            ).fetchall()
+            rows = c.execute(sql, args).fetchall()
     except sqlite3.Error as e:
         logger.warning("memory_welcome_dates_failed", error_type=type(e).__name__)
         return None
     welcomes = {d: w for d, w in rows if isinstance(w, str) and w}
     return welcomes, {d for d, _ in rows}
+
+
+def stored_welcome_dates(
+    service_data_dir: Path, member_dirs: Sequence[str]
+) -> dict[str, str] | None:
+    """``{member_dir: welcome_date}`` of the stored rows of ``member_dirs``
+    (any hash: the dates the listing reads), None on a database error.
+    Blocking; run it in a worker thread."""
+    stored = _stored_welcome_dates(str(service_data_dir), member_dirs)
+    return None if stored is None else stored[0]
 
 
 async def list_members(service_data_dir: Path) -> list[MemberSummary]:

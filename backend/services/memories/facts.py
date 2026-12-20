@@ -141,7 +141,7 @@ logger = structlog.get_logger(__name__)
 FACTS_READ_FAILED = "facts_read_failed"
 INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
-# a person listed with the stored start while her rooms hold an earlier welcome
+# a person whose listed start is not the one her rooms' welcome dates give now
 START_UNSETTLED = "start_unsettled"
 
 
@@ -159,7 +159,9 @@ class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
-    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it, and the
+    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it,
+    :data:`START_UNSETTLED` to the number of person reads whose listed start
+    is not the one her welcome dates give, and the
     codes other readers count through :meth:`note` to their own failed reads:
     ``people.LETTERS_UNREADABLE`` (a room's ``letters.json``) and
     ``subscriptions.UNREADABLE`` (``subscriptions_unreadable``: failed reads
@@ -667,22 +669,28 @@ async def get_person_facts(
     ``types`` narrow the query as in :func:`get_facts` (a view that needs one
     month or only media reads only those rows). ``health`` counts each room
     whose index was stale or whose query failed (see the module docstring),
-    and :data:`START_UNSETTLED` once when ``summary.subscription_start`` is not
-    the earliest welcome date of her fresh indexes: the summary was listed
-    before her rooms were indexed (a sync was writing, or the build failed),
-    so a view built from it is served and not stored
-    (``memory_facts_start_unsettled``).
+    and :data:`START_UNSETTLED` once when her welcome dates give a start and
+    ``summary.subscription_start`` is not it
+    (``memory_facts_start_unsettled``). The dates are those of her fresh
+    indexes, and for a room that gave no index now its stored row's date (the
+    one the listing read); the start is :func:`index.earliest_welcome` of
+    them, the listing's own rule. So the mark means the summary was listed
+    before a room of hers had a row (a sync was writing it); a view built from
+    it is served and not stored. When the stored dates cannot be read there
+    is no mark.
     """
     tagged: list[tuple[str, Fact]] = []
-    welcomes: list[str] = []
+    welcomes: dict[str, str] = {}
+    unbuilt: list[str] = []
     type_list = list(types) if types is not None else None
     for rel in summary.member_dirs:
         member_dir = service_data_dir / rel
         idx = await _fresh_index(service_data_dir, member_dir, health)
         if idx is None:
+            unbuilt.append(rel)
             continue
         if idx.welcome_date:
-            welcomes.append(idx.welcome_date)
+            welcomes[rel] = idx.welcome_date
         facts = await _read(
             idx,
             facts_in_range,
@@ -694,10 +702,33 @@ async def get_person_facts(
             types=type_list,
         )
         tagged.extend((rel, f) for f in facts)
-    if welcomes and summary.subscription_start != min(welcomes):
+    if await _start_unsettled(service_data_dir, summary, welcomes, unbuilt):
         logger.info("memory_facts_start_unsettled", member_id=_member_id(summary))
         _mark(health, START_UNSETTLED)
     return await asyncio.to_thread(_sorted_tagged, tagged)
+
+
+async def _start_unsettled(
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    welcomes: dict[str, str],
+    unbuilt: list[str],
+) -> bool:
+    """Whether her welcome dates give a start other than the listed one.
+
+    ``welcomes`` holds the dates of her fresh indexes; the rooms in
+    ``unbuilt`` gave no index now and count with their stored row's date
+    (one small read, only when there are such rooms). False when that read
+    fails or no date is known."""
+    if unbuilt:
+        stored = await asyncio.to_thread(
+            mi.stored_welcome_dates, service_data_dir, unbuilt
+        )
+        if stored is None:
+            return False
+        welcomes = {**welcomes, **stored}
+    start = mi.earliest_welcome(summary.member_dirs, welcomes)
+    return start is not None and summary.subscription_start != start
 
 
 def _member_id(summary: mi.MemberSummary) -> str | None:
