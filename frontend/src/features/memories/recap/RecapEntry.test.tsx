@@ -655,6 +655,22 @@ describe('RecapEntry', () => {
             ]);
         });
 
+        it('a year whose list was shown counts as opened: back to it when it has grown to two, the list and no opening', async () => {
+            const seen = serve({ overview: (year) => (year === 2026 && seen2026() > 1 ? overview({ year, members: [A, OPEN_B] }) : overview({ year })) });
+            function seen2026() { return seen.members.filter((y) => y === 2026).length; }
+            render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} onBack={() => {}} />);
+            await screen.findByRole('button', { name: NAME_A });
+            expect(screen.queryByTestId('opening-star')).toBeNull();
+            await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+            await waitFor(() => expect(seen.members).toContain(2025));
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '次の年' }));
+            expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
+            expect(screen.queryByTestId('recap-stage')).toBeNull();
+            expect(screen.queryByTestId('opening-star')).toBeNull();
+        });
+
         it('puts focus on the list heading when the opening ends, never on <body>', async () => {
             serve({ overview: (year) => ({ ...TWO(), year }) });
             render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
