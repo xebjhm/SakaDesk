@@ -1,6 +1,6 @@
 # SakaDesk Feature Roadmap
 
-> **Last Updated:** 2026-12-17
+> **Last Updated:** 2026-12-20
 
 This document tracks planned features and improvements for SakaDesk.
 Completed items have been archived — see git history for details.
@@ -27,6 +27,7 @@ Completed items have been archived — see git history for details.
 | **Audio/Video Transcription** (was P3.6) | Implemented via **Gemini API** (structured output → timestamps/segments), not the originally-researched local whisper. Backend `transcription_service.py` + `/api/transcription`; frontend `TranscribeButton`/`TranscriptPanel`/`SubtitleOverlay`; transcripts are searchable. Background job-queue intentionally deferred (see P4.8). |
 | **Translation** (new, was untracked) | DeepL-based. Backend `translation_service.py` + `/api/translate`; unified translate button + immersive blog translation. |
 | **Clipboard Copy** (new, was untracked) | Ctrl+C to copy media (photo/video/voice) from the media viewer. |
+| **Memories and the year recap** (0.5.0) | A Memories page: On This Day, an album by month, favourites, a memoir with milestone cards and a timeline for each member, a voice radio, a photo calendar and Windows reminders. A year recap per member with a savable poster in four styles, and a personal year poster per group. Photos are chosen by fixed rules and faces are found on the PC with two bundled models (OpenCV, numpy); nothing is sent anywhere for it. Thumbnails and video stills are pre-generated in the background (`media_pregen.py`). |
 | **Mobile Auth Mode** | pysaka mobile request profile + `refresh_token` refresh — verified working end-to-end 2026-07-01. **Removed from SakaDesk** (per-service toggle, manual-token entry, `/api/auth/manual-token` all deleted): mobile is single-session and collides with the user's daily phone app, and the token needs root-level extraction. SakaDesk is web-only. Capability kept in **pysaka** for the CLI's one-shot use. |
 
 ---
@@ -61,6 +62,7 @@ Completed items have been archived — see git history for details.
 - [ ] Phase 4: Personal analytics (local summaries)
   - Note: `GET /api/archive/stats` (archive totals: messages, photos, and the earliest message time that gives days) already exists. It was moved out of the About dialog in 2026-11; the personal-summary view is its home.
 - [ ] Phase 5: Yearly Wrapped with shareable cards
+  - Note: a local year recap with a poster the fan can save shipped in 0.5.0 (Memories, computed on the PC); a community version built on shared statistics does not exist.
 
 **Prerequisites / conflicts:**
 - P1.2 (Privacy Policy) should ship before or alongside Phase 2.
@@ -265,7 +267,8 @@ Phase 3: Update database + extract media dimensions (current)
 Phase 4: Post-processing (NEW)
          ├── Queue transcription jobs (transcription service already exists)
          ├── Update search index (formalize the existing fire-and-forget task)
-         └── Generate thumbnails (not implemented)
+         └── Generate thumbnails (exists outside a formal phase: media_pregen.py
+             runs in the background after the memory index build)
 ```
 
 **Tasks:**
