@@ -60,8 +60,9 @@
  * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
  * afterwards, and its `save` line says `cancelled`. A save exports what the page shows when it
  * ends: when the choice (sentence, photo, layout drawn) changed while the image was captured (a
- * write reverted or adopted meanwhile), it is captured once more (`save_recapture`); changed
- * again, the save ends with the image failure line (`save_failed` `choice_changed`).
+ * write reverted or adopted meanwhile), Save's refusals run again (a photo not drawn ends it with
+ * the photo line) and it is captured once more (`save_recapture`); changed again, the save ends
+ * with the image failure line (`save_failed` `choice_changed`).
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -442,19 +443,26 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         // only when the PNG really holds a softened photo (Twelve months: at least one tile).
         const softDrawn = soft && controls.soft && softRequests.some((r) => softened.urlOf(r.src) !== null);
         const variant = { style, soft: softDrawn, nickname_shown: !nicknameFallback && showNick };
-        const node = exportRef.current;
-        if (!node) {
-            log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
-            failed('render');
-            return;
-        }
-        // Never a poster without her photo when the style draws one: none drawn (no file) is refused
-        // like an unreadable one, with the line that says so (trying again cannot help; another photo can).
-        if (drawsPhoto(style) && !node.querySelector('img')) {
-            log('save_failed', { reason: 'photo_unreadable', ...variant });
-            failed('photo');
-            return;
-        }
+        // The export copy to capture, or null when Save is refused (logged, its line shown). Run before
+        // each capture. Never a poster without her photo when the style draws one: none drawn (no file)
+        // is refused like an unreadable one, with the line that says so (trying again cannot help;
+        // another photo can).
+        const capturable = (): HTMLElement | null => {
+            const at = exportRef.current;
+            if (!at) {
+                log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
+                failed('render');
+                return null;
+            }
+            if (drawsPhoto(style) && !at.querySelector('img')) {
+                log('save_failed', { reason: 'photo_unreadable', ...variant });
+                failed('photo');
+                return null;
+            }
+            return at;
+        };
+        const node = capturable();
+        if (!node) return;
         const run = { controller: new AbortController(), variant };
         saveRun.current = run;
         // The page ended (Back, Esc, the app's navigation): already logged, nothing more to do or say.
@@ -464,14 +472,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
             let canvas: HTMLCanvasElement;
             try {
                 // The choice may change while the image is captured (a write reverted or adopted):
-                // then it is captured once more; changed again, the save ends with its failure line.
+                // then the same refusals run again and it is captured once more; changed again, the
+                // save ends with its failure line.
                 const before = shownChoiceRef.current;
                 let r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                 if (ended()) return;
                 if (shownChoiceRef.current !== before) {
+                    const nodeAgain = capturable();
+                    if (!nodeAgain) return;
                     log('save_recapture');
                     const again = shownChoiceRef.current;
-                    r = await renderToCanvas(exportRef.current ?? node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
+                    r = await renderToCanvas(nodeAgain, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                     if (ended()) return;
                     if (shownChoiceRef.current !== again) {
                         log('save_failed', { reason: 'choice_changed', ...variant });
