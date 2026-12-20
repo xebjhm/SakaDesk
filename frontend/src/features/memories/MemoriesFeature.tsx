@@ -19,7 +19,7 @@ import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 export type MemoriesRoute =
     | { page: 'home' }
     /** `personal`: open the personal year poster directly (only the home's "My year" sets it). */
-    | { page: 'recap'; year: number; memberPath?: string; personal?: true }
+    | { page: 'recap'; year: number; personal?: true }
     /** `monthDay` is `MM-DD`; `year` set = the detail (A) of that year. */
     | { page: 'onThisDay'; monthDay?: string; year?: number }
     | { page: 'album'; memberPath?: string }
@@ -85,7 +85,7 @@ interface MemoriesFeatureProps {
  * (`memoriesDeepLink`); the router opens it when it is for this service (on mount, while already
  * open on another page, or once a service switch reaches it), logs the page and clears the link.
  * The recap entry is keyed on its route and the link it came from, so a link that arrives while a
- * recap page is open (another year, a member, the personal poster, or the same route again) shows
+ * recap page is open (another year, the personal poster, or the same route again) shows
  * that route's page.
  */
 export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickname, initialRoute }) => {
@@ -184,7 +184,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // the wait that starts when a link arrives is the one that goes on until the recap shows. When
     // the list failed the entry shows the recap's failed state with Retry and keeps the route
     // (`shelf_failed`, once per failed read): Retry reads the list again and goes on to the same
-    // member, poster or list. A year the loaded list does not offer (the current year before
+    // poster or list. A year the loaded list does not offer (the current year before
     // Dec 1, a year without a recap: a stale or hand-made link) lands where the list itself puts
     // the fan: the year it opens first (`year_not_offered`), or the hub when no year is open
     // (`recap_not_open`). The page drawn follows at once; the route is rewritten, and each landing
@@ -233,10 +233,9 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         // new one. The key leaves out the year list's state: the held entry is the one that opens.
         page = (
             <RecapEntry
-                key={`${shown.year}|${shown.memberPath ?? ''}|${shown.personal === true}|${linkNonce ?? ''}`}
+                key={`${shown.year}|${shown.personal === true}|${linkNonce ?? ''}`}
                 service={service}
                 year={shown.year}
-                memberPath={shown.memberPath}
                 openPersonal={shown.personal === true}
                 nickname={nickname}
                 years={shelfState.status === 'ready' ? offered : null}

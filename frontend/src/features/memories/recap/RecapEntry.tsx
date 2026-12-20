@@ -25,23 +25,21 @@ export { RECAP_MIN_YEAR } from './availability';
 interface RecapEntryProps {
     service: string;
     year: number;
-    /** Open this member's recap straight away (a chat-style member path). */
-    memberPath?: string;
     /** The fan's nickname for this service (`%%%`); a gentle word stands in when unset. */
     nickname?: string;
     /**
      * The years the chooser offers, ascending (`offeredRecapYears`). When unset, every year up
      * to the newest open one (JST unlocks) is offered. `null` while the router's year list is not
      * read yet: the entry asks for nothing and shows the wait of the page it is opening (the
-     * member's, the "My year" poster's or the list's), the same mounted wait that goes on when the
-     * list answers, so a deep link waits once. Meanwhile no year steps are drawn: the only year is
+     * "My year" poster's or the list's), the same mounted wait that goes on when the list answers,
+     * so a deep link waits once. Meanwhile no year steps are drawn: the only year is
      * the route's until the list offers others.
      */
     years?: readonly number[] | null;
     /**
      * The router's year list could not be read (`years` is then `null`): the recap's failed state
-     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same member,
-     * poster or list; Back returns to the home.
+     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same poster or
+     * list; Back returns to the home.
      */
     yearsFailure?: 'timeout' | 'error' | null;
     /** Reads the router's year list again (Retry of {@link yearsFailure}). */
@@ -268,7 +266,7 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * order (a wording true in any year for past years). The opening, its single-member skip,
  * the partial-year note, the empty state and the members breadcrumb all count the same
  * `hasRecap` list. When two or more members have a recap, the multi-member opening plays
- * first (once per year in this visit; not when a member was opened straight away).
+ * first (once per year in this visit; not when the home's "My year" opened the poster).
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of the
  * story opens the poster page when the recap has one, else returns to the member list; the
@@ -300,7 +298,7 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
  * the list and the partial line are only ever drawn for the year they were loaded for.
  */
-export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
+export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
     // The router's year list is not read yet (or failed): nothing is asked for meanwhile, and the
     // only year is the route's (no year steps: the router's list is the only source of a year).
@@ -313,9 +311,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
-    // Years whose opening has played (or was skipped by opening a member or the personal poster
-    // straight away) in this visit.
-    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath || openPersonal ? [initialYear] : []));
+    // Years whose opening has played (or was skipped by opening the personal poster straight away)
+    // in this visit.
+    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
     // Tagged with the year it was requested for: after a year step, the previous year's list (or
     // its partial line) is never drawn, nor clickable, for even one render before the effect runs.
@@ -336,7 +334,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Its failed load: the quiet failed state with Retry (Back returns to the home), never the list.
     const [personalFailed, setPersonalFailed] = useState<LoadFailure | null>(null);
     const [personalAttempt, setPersonalAttempt] = useState(0);
-    const [selected, setSelected] = useState<string | null>(memberPath ?? null);
+    const [selected, setSelected] = useState<string | null>(null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
     // opening member B never mounts the player (or logs breadcrumbs) with member A's recap.

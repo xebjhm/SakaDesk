@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../__tests__/mocks/server';
 import i18n from '../../../i18n';
@@ -10,7 +11,7 @@ import type { RecapPayload } from './api';
 vi.mock('../../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 
 // The real slide registry: her first words are drawn by the real `FirstWords` slide (HerText).
-const MEMBER_PATH = overviewFixture().members[0].member_path;
+const NAME = new RegExp(overviewFixture().members[0].name);
 
 /** A recap whose only slide is her first words, `text` as she wrote it. */
 function firstWordsOnly(text: string): RecapPayload {
@@ -34,7 +35,9 @@ describe('a real slide in English with no nickname set', () => {
         ['the full-width placeholder', 'あけましておめでとう🎍％％％、今年もよろしくね！'],
     ])('her first words draw 「あなた」 for %s', async (_case, text) => {
         serve(firstWordsOnly(text));
-        render(<RecapEntry service="hinatazaka46" year={2025} memberPath={MEMBER_PATH} nickname="" onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2025} nickname="" onBack={() => {}} />);
+        // Her recap opens from the member list, as the fan opens it.
+        await userEvent.click(await screen.findByRole('button', { name: NAME }));
         const her = await screen.findByTestId('memory-text');
         expect(her).toHaveAttribute('lang', 'ja');
         expect(her).toHaveTextContent('あけましておめでとう🎍あなた、今年もよろしくね！');
