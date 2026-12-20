@@ -490,3 +490,40 @@ def test_a_404_comes_only_from_a_lookup_in_a_whole_listing(out, monkeypatch):
     rejects = [e for e in logs if e["event"] == "memories.api.reject"]
     assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", "recap")]
     assert len(calls) == 1  # no second listing to ask whether the first was whole
+
+
+@pytest.mark.parametrize(
+    ("path", "scan"),
+    [("years", "years"), ("2026/members", "overview"), ("2026/personal", "personal")],
+)
+def test_a_recap_scan_from_a_room_listing_that_is_not_whole_is_503(out, path, scan):
+    """An empty listing of a folder that is away is no whole read of "nobody"."""
+    url = f"/api/memories/{SERVICE}/recap/{path}"
+    with messages_away(out), capture_logs() as logs:
+        r = get(url)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert ("rooms_unlisted", scan) in [(e["reason"], e["scan"]) for e in incomplete]
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["read_incomplete"]
+    # nothing was stored: the folder back, the scan reads her again
+    r = get(url)
+    assert r.status_code == 200
+    if scan == "years":
+        assert r.json() == {"years": [2026]}
+    else:
+        assert r.json()["year"] == 2026
+
+
+@pytest.mark.asyncio
+async def test_the_quiet_days_scan_from_a_room_listing_that_is_not_whole_is_not_whole(
+    out,
+):
+    from backend.services.memories import recap
+
+    svc = out / SVC_NAME
+    with messages_away(out):
+        days, health = await recap._quiet_days_checked(svc, 2026, FINAL)
+    assert days == frozenset() and dict(health.rooms) == {"rooms_unlisted": 1}
+    _, health = await recap._quiet_days_checked(svc, 2026, FINAL)
+    assert health.whole

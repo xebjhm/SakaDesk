@@ -38,8 +38,9 @@ Contract with the scheduler (``notify_scheduler``):
   returns ``None`` when the year is not in ``recap.recap_years_checked`` at
   this tick (the first sync may not have brought the year's messages yet):
   the scheduler records nothing and asks again on its next tick while the
-  window is open. A year that may only look empty (a failed or stale room
-  read) raises :class:`RecapYearsIncomplete` instead, which the scheduler
+  window is open. A year that may only look empty (a room listing that was
+  not whole, or a failed or stale room read) raises
+  :class:`RecapYearsIncomplete` instead, which the scheduler
   logs as its own quiet skip (``recap_years_incomplete``) and does not
   record either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
@@ -107,7 +108,8 @@ PICTURE = "picture"
 
 
 class RecapYearsIncomplete(RuntimeError):
-    """The years shelf could not read every room: not now, ask again next tick."""
+    """The years shelf could not list or read every room: not now, ask again
+    next tick."""
 
 
 @dataclass(frozen=True)
@@ -507,10 +509,11 @@ async def recap_plan(
     (``recap.recap_years_checked``): the occasion stays owed, the scheduler
     records nothing and asks again on a later tick inside the window (it
     logs the quiet ``no_recap_yet`` skip; nothing is logged here).
-    :class:`RecapYearsIncomplete` instead when the year is not listed but a
-    room read of the scan was not whole (the scheduler records nothing for
-    it either); a person's start that is not settled yet, alone, is no such
-    read (the list reads no start), so that tick gives ``None``.
+    :class:`RecapYearsIncomplete` instead when the year is not listed but the
+    scan's room listing or one of its room reads was not whole (the
+    scheduler records nothing for it either); a person's start that is not
+    settled yet, alone, is no such read (the list reads no start), so that
+    tick gives ``None``.
     :class:`Skipped` (``no_recap``) only for an occasion without a year.
     """
     year = occasion.number
