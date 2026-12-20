@@ -36,7 +36,9 @@ credential store returns right after a save:
 
 Breadcrumbs carry no secret: ``service``, ``attempt``, ``match``, expiry
 timestamps (``saved_exp``, ``read_exp``, ``remembered_exp``),
-``seconds_since_save``, ``has_cookies``, ``reason``, fingerprints
+``seconds_since_save`` (since this process saved the remembered session) or
+``seconds_since_adopt`` (since it adopted a newer stored one instead),
+``has_cookies``, ``reason``, ``error_type``, fingerprints
 (``fp_saved``, ``fp_read``: the first 8 hex characters of SHA-256 over the
 access token) and ``read_is``: ``previous`` (the token this process held for
 that service before its last save), ``other_service`` (a token this process
@@ -71,6 +73,7 @@ _LOCK = threading.Lock()
 class _Remembered:
     session: Dict[str, Any]
     saved_at: float  # time.monotonic() of the save, or of adopting a newer read
+    adopted: bool = False  # True: remembered from a newer read, not saved here
 
 
 _remembered: Dict[str, _Remembered] = {}
@@ -288,13 +291,14 @@ def load(
         if read and read_token == remembered_token:
             return _copy(read)
         since = round(time.monotonic() - entry.saved_at, 3)
+        since_key = "seconds_since_adopt" if entry.adopted else "seconds_since_save"
         remembered_exp = _expiry(remembered_token)
         if not read:
             logger.info(
                 "credential_store_missing",
                 service=service,
                 remembered_exp=remembered_exp,
-                seconds_since_save=since,
+                **{since_key: since},
             )
             _forget(service)
             return None
@@ -304,7 +308,7 @@ def load(
             "service": service,
             "read_exp": read_exp,
             "remembered_exp": remembered_exp,
-            "seconds_since_save": since,
+            since_key: since,
             "fp_saved": _fingerprint(remembered_token),
             "fp_read": read_fp,
             "has_cookies": bool(isinstance(read, dict) and read.get("cookies")),
@@ -333,7 +337,9 @@ def load(
                 )
             return _copy(_remembered[service].session)
         logger.info("credential_store_adopted", **fields)
-        _remembered[service] = _Remembered(copy.deepcopy(read), time.monotonic())
+        _remembered[service] = _Remembered(
+            copy.deepcopy(read), time.monotonic(), adopted=True
+        )
         _note_held(service, read)
         return _copy(read)
 

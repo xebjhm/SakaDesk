@@ -339,6 +339,7 @@ ALLOWED_FIELDS = {
     "read_exp",
     "remembered_exp",
     "seconds_since_save",
+    "seconds_since_adopt",
     "has_cookies",
     "fp_saved",
     "fp_read",
@@ -625,3 +626,41 @@ def test_unknown_token_with_equal_expiry_is_still_adopted(tm):
         loaded = session_store.load(H, tm=tm)
     assert loaded is not None and loaded["access_token"] == elsewhere
     assert _events(logs, "credential_store_adopted")
+
+
+def test_breadcrumb_after_an_adopted_read_says_time_since_adopting(tm):
+    session_store.save(H, NEW, tm=tm)
+    tm.put(H, NEWER)
+    session_store.load(H, tm=tm)  # adopted, not saved by this process
+    tm.reads[H] = [stale(OLD)]
+    with capture_logs() as logs:
+        session_store.load(H, tm=tm)
+    (event,) = _events(logs, "credential_store_stale")
+    assert "seconds_since_adopt" in event
+    assert "seconds_since_save" not in event
+
+
+def test_translation_key_read_modify_write_holds_the_lock_once():
+    import contextlib
+    from unittest.mock import MagicMock, patch
+
+    from backend.api import translation
+
+    entries: list[str] = []
+
+    @contextlib.contextmanager
+    def counting_lock():
+        entries.append("enter")
+        with session_store.credential_lock():
+            yield
+
+    store = MagicMock()
+    store.load.return_value = {"api_key": "k"}  # no provider recorded yet
+    manager = MagicMock(store=store)
+    with (
+        patch.object(translation, "get_token_manager", return_value=manager),
+        patch.object(translation, "credential_lock", counting_lock),
+    ):
+        assert translation._stored_key_provider("gemini") == "gemini"
+    store.save.assert_called_once()
+    assert entries == ["enter"]

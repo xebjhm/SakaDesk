@@ -132,20 +132,20 @@ def _stored_key_provider(saved_provider: Optional[str]) -> Optional[str]:
     (the provider currently saved in settings); that is recorded on this first
     read. Without a saved provider an unrecorded key stays unbound and the
     result is ``""``, which equals no real provider name. The read and that
-    write each hold the credential-store lock (``session_store.credential_lock``).
+    write happen in one hold of the credential-store lock
+    (``session_store.credential_lock``), so the update is atomic.
     """
     tm = get_token_manager()
     with credential_lock():
         data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
-    if not data or not data.get("api_key"):
-        return None
-    recorded = data.get("provider")
-    if recorded:
-        return cast(str, recorded)
-    if not saved_provider:
-        logger.info("llm_key_unbound", reason="no_saved_provider")
-        return ""
-    with credential_lock():
+        if not data or not data.get("api_key"):
+            return None
+        recorded = data.get("provider")
+        if recorded:
+            return cast(str, recorded)
+        if not saved_provider:
+            logger.info("llm_key_unbound", reason="no_saved_provider")
+            return ""
         tm.store.save(_API_KEY_CREDENTIAL_GROUP, {**data, "provider": saved_provider})
     logger.info("llm_key_bound", provider=saved_provider)
     return saved_provider
