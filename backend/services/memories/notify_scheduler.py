@@ -502,7 +502,18 @@ class MemoriesNotifyScheduler:
 
     async def _service_data(self, base: Path) -> dict[str, _ServiceData]:
         """Every service with a data dir, its people, and whether its room
-        listing was whole (listing runs in a thread)."""
+        listing was whole (listing runs in a thread).
+
+        The checked listing decides whether a service counts
+        (``mi.list_members_checked``, D1): a data dir that is not there (its
+        folder or the whole output folder away) is listed all the same; when
+        the index holds stored rows for it the listing is not whole and the
+        service is kept with no people, and when it holds none (nothing
+        archived) the service is left out, as a service without a data dir.
+        A listing that raised (``memories_notify_failed stage=list``) is kept
+        as not whole with no people. A service that is not whole holds the
+        day's On This Day verdict ``empty`` and its card check (see
+        :meth:`_check_cards`)."""
         out: dict[str, _ServiceData] = {}
         for service in self._services:
             self._check()
@@ -512,12 +523,13 @@ class MemoriesNotifyScheduler:
                 _skip("*", service, "unavailable")
                 continue
             try:
-                if not await asyncio.to_thread(sdir.is_dir):
-                    continue
                 summaries, whole = await mi.list_members_checked(sdir)
+                if whole and not summaries:
+                    if not await asyncio.to_thread(sdir.is_dir):
+                        continue  # nothing archived: no data dir to speak of
             except Exception as exc:
                 self._failed("list", "*", service, exc)
-                continue
+                summaries, whole = [], False
             out[service] = _ServiceData(sdir, summaries, whole)
         self._check()
         return out
@@ -754,7 +766,10 @@ class MemoriesNotifyScheduler:
         now: datetime,
         counts: _Counts,
     ) -> None:
-        """Run the due card checks of every service in ``data``. A service in
+        """Run the due card checks of every service in ``data`` whose room
+        listing was whole; one that was not stays due (a first-tick check gets
+        a due mark) and is checked on the first tick whose listing is whole
+        (``memories_notify_skip reason=rooms_unlisted``, debug). A service in
         ``live``: card toasts become delivery units whose advance waits for the
         claim; any other (notifications or cards off, group not selected):
         every advance is applied at once, silently (no toast, no ledger row)."""
@@ -767,6 +782,13 @@ class MemoriesNotifyScheduler:
             self._check()
             mark = self._card_pending.get(service)
             sd = data.get(service)
+            if sd is not None and not sd.whole:
+                # Not whole: no check from a short listing. The check stays due
+                # (a first-tick check gets a due mark), so it runs on the first
+                # tick whose listing is whole.
+                self._card_pending.setdefault(service, ready)
+                _quiet_skip("card", service, "rooms_unlisted", 1)
+                continue
             try:
                 if sd is not None:
                     await self._check_service_cards(
