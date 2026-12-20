@@ -762,7 +762,8 @@ def stub_recap_years(monkeypatch, years, whole=True):
 async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     stub_recap_years(monkeypatch, [2025])
-    assert await nc.recap_plan(ctx(), HINATA, svc, occ) == nc.Skipped(occ, "no_recap")
+    # not listed: still owed (None), never a Skipped the scheduler would record
+    assert await nc.recap_plan(ctx(), HINATA, svc, occ) is None
     stub_recap_years(monkeypatch, [2025, 2026])
     plan = one_number(await nc.recap_plan(ctx(), HINATA, svc, occ))
     assert plan.title == "2026年の、ここまで"
@@ -848,9 +849,8 @@ async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     with time_machine.travel(dec1, tick=False):
         result = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
-    assert result == nc.Skipped(occ, "no_recap")
-    (event,) = [e for e in no_text_in_logs if e.get("reason") == "no_recap"]
-    assert event["kind"] == "recap" and event["member_id"] is None
+    assert result is None  # still owed; the scheduler logs the quiet skip
+    assert not [e for e in no_text_in_logs if e["event"] == "memories_notify_skip"]
 
 
 @pytest.mark.asyncio
@@ -863,7 +863,7 @@ async def test_recap_gate_skips_a_year_of_only_short_members(svc):
         (occ,) = nr.recap_occasions(HINATA, today, SLOT)
         with time_machine.travel(now, tick=False):
             result = await nc.recap_plan(ctx(now=now), HINATA, svc, occ)
-        assert result == nc.Skipped(occ, "no_recap")
+        assert result is None
 
 
 # --- cards -------------------------------------------------------------------------------
