@@ -17,13 +17,13 @@ probe (a context variable, so worker threads started with
   (``cpu``, from the thread CPU clock) and the time from the end of the
   call to the request's next step on the event loop (``resume``): its next
   hop, its next phase mark or its end, whichever comes first. The reading
-  is taken at that step, so a timed hop wakes the
-  loop once, as an untimed one does. ``resume`` holds the loop thread's wait
-  to run the request again and what the request does on the loop until that
-  step. For calls that run one after the other it is exact. Calls that
-  overlap (started together) each count until that step, whichever of the
-  request's tasks takes it: a finished call then also counts its wait for
-  the calls still running, and the sum can exceed the wall time.
+  is taken at that step, so a timed hop wakes the loop once, as an untimed
+  one does. ``resume`` holds the loop thread's wait to run the request
+  again and what the request does on the loop until that step. For calls
+  that run one after the other it is exact. Calls that overlap (started
+  together) each count until that step, whichever of the request's tasks
+  takes it: a finished call then also counts its wait for the calls still
+  running, and the sum can exceed the wall time.
 - ``index._connect`` reports every connection it opens (:func:`connected`);
   ``index.row_reads`` and ``index.get_member_index`` report the time they
   waited for the row-read lock and for the room's build lock
@@ -55,7 +55,7 @@ How to read it, per hop (divide the sums by ``hops``):
   thread was free.
 - ``resume_ms`` far above that per hop: the event loop thread was kept
   busy, or the request itself worked or waited there between its hops (a
-  wait for a room lock is in it).
+  wait for a room lock that follows a hop is in it).
 - For calls that run one after the other, ``total_ms - queue_ms - run_ms -
   resume_ms`` is the request's time on the event loop thread before its
   first hop and between a phase mark and the hop after it.
