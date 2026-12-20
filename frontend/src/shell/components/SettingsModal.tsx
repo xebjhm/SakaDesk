@@ -577,8 +577,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <Switch
                                 checked={notificationsHideContent}
                                 onCheckedChange={(v) => save('notificationsHideContent', { notifications_hide_content: v })}
-                                disabled={!notificationsEnabled}
-                                aria-disabled={!notificationsEnabled}
+                                disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                logTarget="notify_hide_content"
                                 aria-label={t('settings.notificationsHideContent')}
                             />
                         }
@@ -623,7 +623,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <Switch
                                     checked={appSettings[key] ?? fallback}
                                     onCheckedChange={(v) => save(`memoriesNotify.${id}`, { [key]: v })}
-                                    disabled={!notificationsEnabled}
+                                    disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                    logTarget="notify_memories"
                                     aria-label={t(`settings.memoriesNotify.${id}`)}
                                 />
                             }

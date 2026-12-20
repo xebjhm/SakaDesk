@@ -127,6 +127,7 @@
     "notificationsDesc": "成員傳嚟新訊息時顯示 Windows 通知",
     "notificationsHideContent": "通知唔顯示訊息內容",
     "notificationsHideContentDesc": "通知只會顯示有新訊息，唔顯示內容",
+    "notificationsOffHeld": "開咗上面嘅「通知」就揀得",
     "memoriesNotify": {
       "title": "回憶通知",
       "desc": "睇緊回憶嗰陣唔會通知",

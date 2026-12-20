@@ -50,11 +50,14 @@ describe('SettingsModal notification toggles', () => {
         expect(save).toHaveBeenCalledWith({ notifications_hide_content: true });
     });
 
-    it('hide content is disabled when notifications are off', () => {
+    it('hide content is held, focusable and gives its reason, when notifications are off', () => {
         const save = renderModal({ ...base, notifications_enabled: false });
         const toggle = screen.getByRole('switch', { name: 'Hide message content in notifications' });
-        expect(toggle).toBeDisabled();
+        expect(toggle).not.toBeDisabled();
         expect(toggle).toHaveAttribute('aria-disabled', 'true');
+        expect(toggle).toHaveAccessibleDescription(expect.stringContaining(en.settings.notificationsOffHeld));
+        toggle.focus();
+        expect(toggle).toHaveFocus();
         fireEvent.click(toggle);
         expect(save).not.toHaveBeenCalled();
     });
@@ -73,9 +76,9 @@ describe('SettingsModal notification toggles', () => {
 
 describe('notification setting strings', () => {
     const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as Record<string, unknown>;
-    it.each(Object.keys(locales))('%s has all four keys', (code) => {
+    it.each(Object.keys(locales))('%s has all five keys', (code) => {
         const settings = (locales[code] as Record<string, Record<string, string>>).settings;
-        for (const key of ['notifications', 'notificationsDesc', 'notificationsHideContent', 'notificationsHideContentDesc']) {
+        for (const key of ['notifications', 'notificationsDesc', 'notificationsHideContent', 'notificationsHideContentDesc', 'notificationsOffHeld']) {
             expect(settings[key], key).toBeTruthy();
         }
     });
