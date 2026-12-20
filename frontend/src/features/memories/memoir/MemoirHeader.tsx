@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { useDelayedLoading } from '../../../design/loading';
-import { Avatar, Figure, Skeleton } from '../../../design/primitives';
+import { Avatar, Figure, InfoTip, Skeleton } from '../../../design/primitives';
 import { cn } from '../../../utils/classnames';
 import { resizedAvatarUrl } from '../../messages/mediaUrl';
 import { useAvatarWidth } from '../../messages/hooks/useAvatarWidth';
@@ -52,7 +52,9 @@ const Photo: React.FC<{ url: string | null; name: string }> = ({ url, name }) =>
 /**
  * The memoir's member hero (spec 3.2, 5.1; DESIGN_SYSTEM "Memories paper"): her photo as a tilted
  * `PhotoCard`, her serif name (`h2`, `lang="ja"`), "together for N days" as the
- * page's key `Figure` (in the accent), then one quiet line of facts, each only when it exists:
+ * page's key `Figure` (in the accent) with a neutral `InfoTip` right after it that says how the days
+ * are counted (only the subscribed days; the anniversary cards follow the calendar from the first
+ * day), both only when there is a day count, then one quiet line of facts, each only when it exists:
  * the names fact (a text button to the names tab), the voice time ({@link voiceChip}) and, when
  * the host routes to it, the 24 hours link (the two facts that open something carry the same
  * chevron); a dot sits only between two present facts, and no facts draw no line. No row of the
@@ -64,7 +66,7 @@ const Photo: React.FC<{ url: string | null; name: string }> = ({ url, name }) =>
  * `aria-valuenow`; forced colours redraw it in system colours via `data-memoir-progress`). The block
  * is read once, through the bar (named by the label, its value text the figure's phrase); the drawn
  * label and figure are hidden from assistive technology. Below lg the hero is compact: the photo
- * and the right block drop, her name and the together figure share one row and the padding
+ * and the right block drop, her name and the together figure (with its hint) share one row and the padding
  * tightens, so the timeline keeps room above its rail.
  */
 export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = null, onNames, onDay24 }) => {
@@ -106,8 +108,12 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                 <div data-testid="memoir-hero-title" className={HERO_TITLE}>
                     <h2 lang="ja" className="min-w-0 max-w-full truncate font-display text-memories-page-title font-semibold text-primary">{header.name}</h2>
                     {days !== null && (
-                        <span data-testid="memoir-together">
+                        // The figure and its hint are one flex item: the row wraps the name and the pair, never between them.
+                        <span data-testid="memoir-together" className="inline-flex items-center gap-1">
                             <Figure value={days} phrase={t('memories.paper.togetherDays', { count: days })} size="sm" />
+                            <InfoTip label={t('memories.memoir.daysInfoLabel')} data-testid="memoir-together-info">
+                                {t('memories.memoir.daysInfoNote')}
+                            </InfoTip>
                         </span>
                     )}
                 </div>
