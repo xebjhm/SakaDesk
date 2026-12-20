@@ -333,6 +333,30 @@ def member_period(
     return decided_period(period, today, standing, member_id, starts=si.decision_starts)
 
 
+def year_period(
+    summary: mi.MemberSummary,
+    tagged: Iterable[Item],
+    year: int,
+    now: datetime,
+    si: StreakInputs,
+    standing: Standing,
+) -> Period | None:
+    """Her decided period of ``year`` from her tagged facts, as the recap
+    builds it: :func:`member_period` over the :func:`message_days` of her
+    :func:`own_items` of the :func:`window_items` of ``year``, with
+    ``standing`` (``reach.person_standing``) and her first member id. The
+    memoir's together days and the personal poster's reach read it here."""
+    own = own_items(window_items(tagged, year, now))
+    return member_period(
+        year,
+        now,
+        message_days(own),
+        si,
+        standing=standing,
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+    )
+
+
 def room_loader(
     service_data_dir: Path, health: mf.ReadHealth | None = None
 ) -> TextLoader:

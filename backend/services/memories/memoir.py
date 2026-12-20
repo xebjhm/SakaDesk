@@ -172,20 +172,12 @@ def _periods(
     si: ri.StreakInputs,
     years: range,
 ) -> dict[int, Period | None]:
-    """Her decided recap period of each of ``years``, as the recap builds it."""
+    """Her decided recap period of each of ``years``, as the recap builds it
+    (``recap_inputs.year_period``)."""
     standing = person_standing(summary, tagged, states)
-    out: dict[int, Period | None] = {}
-    for year in years:
-        own = ri.own_items(ri.window_items(tagged, year, now))
-        out[year] = ri.member_period(
-            year,
-            now,
-            ri.message_days(own),
-            si,
-            standing=standing,
-            member_id=_member_id(summary),
-        )
-    return out
+    return {
+        year: ri.year_period(summary, tagged, year, now, si, standing) for year in years
+    }
 
 
 def _chips(
