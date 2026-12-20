@@ -302,6 +302,27 @@ async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
 
 
 @pytest.mark.asyncio
+async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
+    h, svc, safe_logs
+):
+    """Still owed when the JST day ends: no row, nothing sent, one line."""
+    await mi.build_all(svc)
+    svc.rename(svc.with_name("away"))
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 23, 59))
+    await s.tick()
+    assert not skips(safe_logs, "owed_lapsed")
+    h.clock.move(jst(2026, 11, 11, 0, 5))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 11, 0, 10))
+    await s.tick()
+    (lapsed,) = skips(safe_logs, "owed_lapsed")
+    assert (lapsed["kind"], lapsed["occasion"]) == ("on_this_day", "2026-11-10")
+    assert h.sent == [] and rows() == {}
+
+
+@pytest.mark.asyncio
 async def test_a_card_check_waits_for_a_whole_listing(h, svc, safe_logs):
     """No card check from a listing that is not whole; the first-tick check
     stays due and runs once the folder is back."""
