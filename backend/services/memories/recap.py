@@ -790,7 +790,8 @@ async def _quiet_days_checked(
     """The service's collective quiet days of ``year`` (see the module docstring),
     and the scan's read health (empty for an answer from the cache).
     ``subs`` is the caller's load of ``subscriptions.json`` when it has one
-    (loaded on a miss otherwise).
+    (loaded on a miss otherwise); the key folds in its ``stat``, taken before
+    that load, else a stat taken before the load on the miss.
 
     One scan per ``(service, year)`` at a time (a lock; the second caller
     reads the cache). Each member's candidate days come from her facts; only
@@ -810,7 +811,11 @@ async def _quiet_days_locked(
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
-    stat = await asyncio.to_thread(_subscriptions_stat, service_data_dir)
+    stat = (
+        subs.stat
+        if subs is not None
+        else await asyncio.to_thread(_subscriptions_stat, service_data_dir)
+    )
     key = await _scan_key("quiet", service_data_dir, summaries, now, year, stat)
     hit = _scan_get(key)
     if hit is not None:
@@ -1309,7 +1314,8 @@ async def members_overview_checked(
     has read them, as the personal poster does) and ``subscriptions.json``
     (``subs`` when the caller has loaded it, as the personal poster does)
     are read once per build, and the cache key folds in the stat of
-    ``subscriptions.json`` and each person's standing
+    ``subscriptions.json`` (``subs.stat``, taken before the caller's load,
+    else one taken before the load on a miss) and each person's standing
     (:func:`_standing_token`).
     Titles go only to members whose tier is ``short`` or above (a ``short``
     member has no recap of her own but is titled) who truly lead the title
@@ -1331,7 +1337,11 @@ async def members_overview_checked(
         states = await asyncio.to_thread(
             subscription_state.server_states, service_data_dir, view="recap"
         )
-    sub_stat = await asyncio.to_thread(_subscriptions_stat, service_data_dir)
+    sub_stat = (
+        subs.stat
+        if subs is not None
+        else await asyncio.to_thread(_subscriptions_stat, service_data_dir)
+    )
     standings = [
         _standing_token(s, states) for s in sorted(summaries, key=people.person_key)
     ]

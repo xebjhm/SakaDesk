@@ -105,7 +105,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
@@ -256,21 +256,28 @@ class Subscriptions:
     ``unreadable``: the read failed (an ``OSError``; both maps are then
     empty). Each consumer counts it where its read health lives
     (:func:`note_unreadable`), so nothing built from it is stored.
+    ``stat``: the file's ``subscriptions.file_stat``, taken before the read,
+    for a cache key over this content (never newer than it); not part of
+    equality.
     """
 
     streaks: dict[str, list[subscriptions.StreakRow]]  # by group id, by start
     starts: dict[str, str]
     unreadable: bool
+    stat: str = field(default="-", compare=False)
 
 
 def load_subscriptions(service_data_dir: Path) -> Subscriptions:
     """Read ``subscriptions.json`` once (``subscriptions.read_groups``): its
-    streaks, its stored starts and whether the read failed. Blocking."""
+    streaks, its stored starts, whether the read failed and the file's stat
+    taken just before the read. Blocking."""
+    stat = subscriptions.file_stat(service_data_dir)
     groups, unreadable = subscriptions.read_groups(service_data_dir)
     return Subscriptions(
         streaks=subscriptions.streaks_of(groups),
         starts=subscriptions.starts_of(groups),
         unreadable=unreadable,
+        stat=stat,
     )
 
 
