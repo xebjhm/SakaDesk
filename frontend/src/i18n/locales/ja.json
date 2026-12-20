@@ -1312,9 +1312,9 @@
     "opening": {
       "label": "一年の振り返り・オープニング",
       "starsTitle": "わたしの{{year}}",
-      "starsNarration": "今年、あなたの空にいた人たち。",
-      "firstChip": "今年最初の一通",
-      "starsLabel": "今年の星々",
+      "starsNarration": "この一年、あなたの空にいた人たち。",
+      "firstChip": "一年の最初の一通",
+      "starsLabel": "この一年の星々",
       "titlesTitle": "ひとりひとりの、ひかり",
       "titlesNarration": "ここからは、ひとりずつ。"
     },
@@ -1606,14 +1606,14 @@
       "dateDay": "{{month}}.{{day}}",
       "countedDate": "{{year}}.{{month}}.{{day}}",
       "line": {
-        "firstNewyear": "年が明けてすぐ、{{who}}から今年最初の一通が届きました",
-        "firstPlain": "今年最初の一通は、{{who}}から届きました",
+        "firstNewyear": "年が明けてすぐ、{{who}}からこの一年で最初の一通が届きました",
+        "firstPlain": "この一年で最初の一通は、{{who}}から届きました",
         "began": "{{who}}のメッセージが届きはじめました",
         "annivYears": "{{who}}と{{count, number}}周年を迎えました",
         "annivDays": "{{who}}と{{n, number}}日目を迎えました",
         "letterFirst": "{{who}}へ、はじめて手紙を書きました",
         "letterN": "{{who}}へ、{{n, number}}通目の手紙を書きました",
-        "letterLongest": "今年いちばん長い手紙を書きました",
+        "letterLongest": "この一年でいちばん長い手紙を書きました",
         "letterMonth": "この月は{{n, number}}通の手紙を書きました",
         "voiceHour": "{{who}}の声が、あわせて一時間になりました",
         "countMessages": "{{who}}から{{n, number}}通目のメッセージが届きました",
@@ -1626,7 +1626,7 @@
       "note": {
         "countedFrom": "{{date}}から数えて",
         "letterLongest": "{{n, number}}文字、{{who}}へ",
-        "letterMonth": "今年いちばん多く手紙を書いた月です",
+        "letterMonth": "この一年でいちばん多く手紙を書いた月です",
         "birthday": "この日もメッセージが届きました"
       },
       "foot": "この一年 ・ {{parts}}",
