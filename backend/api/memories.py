@@ -188,7 +188,9 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 
     Registered before ``/{service}/recap/{year}`` so ``years`` is not read as a year.
     Years before ``MIN_YEAR`` are dropped (the recap API refuses them). 503
-    ``recap_unreadable`` when a room read was not whole (``_scan_incomplete``).
+    ``recap_unreadable`` when a room read was not whole or a person's listed
+    start was not settled yet (``start_unsettled``) (``_scan_incomplete``);
+    nothing was stored, so Retry builds it again.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -202,7 +204,8 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 async def recap_members(service: str, year: int) -> dict:
     """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
     role title) and ``opening`` (``recap.members_overview_checked``). 503
-    ``recap_unreadable`` when a room read was not whole or
+    ``recap_unreadable`` when a room read was not whole, a person's listed
+    start was not settled yet (``start_unsettled``) or
     ``subscriptions.json`` could not be read (``_scan_incomplete``); nothing
     was stored, so Retry builds it again."""
     now = datetime.now(timezone.utc)
@@ -220,7 +223,8 @@ async def recap_members(service: str, year: int) -> dict:
 async def recap_personal(service: str, year: int) -> dict:
     """The personal year poster (``recap_personal.personal_poster_checked``):
     ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
-    ``footer``. 503 ``recap_unreadable`` when a room read was not whole or
+    ``footer``. 503 ``recap_unreadable`` when a room read was not whole, a
+    person's listed start was not settled yet (``start_unsettled``) or
     ``subscriptions.json`` could not be read (``_scan_incomplete``); the
     poster was not stored, so Retry builds it again (the opening it reads is
     kept when the opening's own reads were whole)."""

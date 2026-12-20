@@ -137,12 +137,15 @@ counted in the reading build's ``ReadHealth`` (``recap_inputs.note_unreadable``)
 the member recap and the picker lists are returned once and not stored.
 The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
-store nothing when any of their room reads was not whole
+store nothing when any of their room reads was not whole, or a person's
+listed start was not the one her welcome dates give (``start_unsettled``)
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
 ``recap_personal.personal_poster_checked`` say so to their callers; the
-routes then answer 503). Each such build logs ``recap.read_incomplete`` once per
+routes then answer 503 ``recap_unreadable``, for ``start_unsettled`` as for
+``index_stale``, and Retry builds it again). Each such build logs
+``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
-``letters_unreadable`` / ``subscriptions_unreadable`` /
+``start_unsettled`` / ``letters_unreadable`` / ``subscriptions_unreadable`` /
 ``quiet_days_incomplete``) with
 the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
 ``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
