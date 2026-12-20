@@ -24,8 +24,8 @@ Logs (ids, codes, counts and scores only; ``person`` = first member id):
   evaluation and reason, for the passed anniversary slots after the last day
   she reached the fan (``cards.unreached_counts``); one debug
   ``memories_reach`` (``view=binder``, ``person``, ``decided_by=sighting``)
-  when the last sighting of the subscription, not her last own message,
-  decides that day (:func:`log_reach`); an unreadable
+  when that day is the last sighting of the subscription itself, neither her
+  last own message nor today's cap (:func:`log_reach`); an unreadable
   ``sync_metadata.json`` logs ``sync_metadata_unreadable`` once per
   request (:func:`read_lapsed`, read once and passed down);
 - one ``memories_select`` (``view=binder``, ``rule`` = card key, ``score`` =
@@ -352,9 +352,12 @@ async def read_streaks(sdir: Path, summary: mi.MemberSummary) -> tuple[Streak, .
     return ri.streak_inputs(subs, summary).streaks
 
 
-def log_reach(view: str, summary: mi.MemberSummary, ended: reach.Ended | None) -> None:
-    """One debug breadcrumb when the last sighting decides ``reach.reached_until``."""
-    if ended is not None and ended.by_sighting:
+def log_reach(
+    view: str, summary: mi.MemberSummary, ended: reach.Ended | None, today: date
+) -> None:
+    """One debug breadcrumb when ``reach.reached_until`` of ``today`` is the
+    last sighting itself (``reach.Ended.by_sighting``)."""
+    if ended is not None and ended.by_sighting(today):
         logger.debug(
             "memories_reach",
             view=view,
@@ -376,7 +379,7 @@ async def _gather(
     ended = person_ended(
         summary, tagged, lapsed, streaks=await read_streaks(sdir, summary)
     )
-    log_reach(VIEW, summary, ended)
+    log_reach(VIEW, summary, ended, now.astimezone(JST).date())
     inputs = cards_mod.CardInputs(
         facts=tagged,
         today=now.astimezone(JST).date(),

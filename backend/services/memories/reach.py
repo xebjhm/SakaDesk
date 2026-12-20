@@ -105,13 +105,13 @@ class Ended:
     last_day: date | None
     seen_to: date | None = None
 
-    @property
-    def by_sighting(self) -> bool:
-        """True when the last sighting, not her last own message, decides
-        :func:`reached_until` (before the cap at today)."""
+    def by_sighting(self, today: date) -> bool:
+        """True when :func:`reached_until` of ``today`` returns the last
+        sighting itself: not her last own day, and not the cap at today."""
         return (
             self.reason == UNSUBSCRIBED
             and self.seen_to is not None
+            and self.seen_to <= today
             and (self.last_day is None or self.seen_to > self.last_day)
         )
 

@@ -606,7 +606,7 @@ async def build_personal_poster(
         ended = binder.person_ended(
             summary, facts, lapsed, streaks=ri.streak_inputs(subs, summary).streaks
         )
-        binder.log_reach("personal", summary, ended)
+        binder.log_reach("personal", summary, ended, today)
         inputs = cards_mod.CardInputs(
             facts=facts,
             today=today,

@@ -1086,3 +1086,13 @@ async def test_a_binder_built_over_an_unreadable_history_is_never_stored(
     assert [e["outcome"] for e in logs if e["event"] == "memories_view_cache"] == [
         "miss"
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_sighting_capped_at_today_logs_no_sighting(svc):
+    _sighted(svc, "2027-12-31")  # after today: the day is today's cap
+    server_groups(svc, ENDED)
+    s = await kumoi(svc)
+    with capture_logs() as logs:
+        await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    assert [e for e in logs if e["event"] == "memories_reach"] == []

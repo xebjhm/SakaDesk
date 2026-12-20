@@ -59,7 +59,9 @@ Logs (ids, codes and counts only; ``person`` = first member id):
 header build the debug ``memories_memoir_days`` (``person``, ``calendar``,
 ``days`` = N, ``left_out`` = days per ``reach.LEFT_*`` cause, ``proven_extra`` =
 days counted only because proven) when a start and
-``until`` are known, and the debug ``memories_reach`` of ``binder.log_reach``
+``until`` are known, else one debug ``memories_skip`` (``view=memoir_header``,
+``person``, ``reason`` = ``together_no_start`` / ``together_until_unknown``),
+and the debug ``memories_reach`` of ``binder.log_reach``
 (``view=memoir_header``).
 """
 
@@ -95,6 +97,9 @@ VIEW_HEADER = "memoir_header"
 # Bump on any rule or payload change of the list / the header chips.
 MEMBERS_VERSION = 2
 HEADER_VERSION = 3
+# why the "together" chip was not computed (``memories_skip`` reasons)
+SKIP_NO_START = "together_no_start"
+SKIP_UNTIL_UNKNOWN = "together_until_unknown"
 # Binder evaluations run at once on a members-list miss.
 EVAL_CONCURRENCY = 4
 
@@ -230,11 +235,19 @@ async def memoir_header(
         subs = await asyncio.to_thread(ri.load_subscriptions, sdir)
         si = ri.streak_inputs(subs, summary)
         ended = binder.person_ended(summary, tagged, states.lapsed, streaks=si.streaks)
-        binder.log_reach(VIEW_HEADER, summary, ended)
+        binder.log_reach(VIEW_HEADER, summary, ended, today)
         chips, together = await asyncio.to_thread(
             _chips, summary, tagged, start, now, ended, states, si
         )
-        if together is not None:
+        if together is None:
+            # the chip is hidden: which of its two dates is unknown
+            logger.debug(
+                "memories_skip",
+                view=VIEW_HEADER,
+                person=_member_id(summary),
+                reason=SKIP_NO_START if start is None else SKIP_UNTIL_UNKNOWN,
+            )
+        else:
             logger.debug(
                 "memories_memoir_days",
                 person=_member_id(summary),
