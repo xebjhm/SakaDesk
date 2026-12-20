@@ -117,6 +117,8 @@ Subscription days use the archived earliest start (§3.1). Chips hide when their
 
 > **Note (2026-12-20, 0.5.1):** 訂閱 N 天 now leaves out the days without a subscription: a day counts when the year recap's period of its year counts it as subscribed (its not-subscribed days, the stretch after an ended period and the days before a period's start are left out; a year without her message counts none of its own). A day the app saw the subscription running (inside a recorded streak of her groups in `subscriptions.json`) always counts. The count still runs from the archived earliest start to the same last day as the 記念日 cards, and the chip hides when it is 0.
 
+> **Note (2026-12-20, 0.5.1):** two counts of the days stand side by side: 訂閱 N 天 ("together for N days") counts only the subscribed days from the archived earliest start to the cards' last day, while a 記念日 card's date stays a calendar date from the first day ("第 100 天" and each year). A member with a break can therefore show fewer days than an earned day card. The header keeps both rules and carries the hint: a small neutral ⓘ (`InfoTip`) right after the figure, drawn only with the figure, whose note says both (`memories.memoir.daysInfoLabel` / `daysInfoNote`).
+
 ### 5.2 被叫名字的瞬間
 Every sentence containing `%%%` (one sentence each, split at `。！？\n`), rendered with the nickname underlined, newest first, filterable by year; each row shows date and her avatar at the time; click → the day's full context (film-strip view, §10). Members who never use `%%%` hide the chip.
 
