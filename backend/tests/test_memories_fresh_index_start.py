@@ -265,3 +265,83 @@ async def test_an_overview_built_before_her_start_settles_is_not_stored(svc):
     assert [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"] == [
         "hit"
     ]
+
+
+# --- a room with a stored row that cannot be built now ---------------------------
+
+SECOND = ("92 空野 ひかり", "143 空野 ひかり")
+
+
+def _second_room(sdir) -> None:
+    arch.write_room(
+        sdir,
+        *SECOND,
+        [
+            m(200, "2026-01-10 00:04:32", WELCOME),
+            m(201, "2026-01-11 09:00", "おはよう"),
+            m(202, "2026-05-29 09:00", "またね"),
+        ],
+    )
+    arch.write_side_inputs(sdir, sub_starts={"90": LATER_START, "92": "2026-01-10"})
+
+
+@pytest.mark.asyncio
+async def test_a_stored_room_that_cannot_be_built_now_leaves_her_start_settled(svc):
+    """Her earliest welcome is in a room whose file became unreadable: the
+    listing and the facts check both take that room's stored welcome date, so
+    views are stored and the overview is whole."""
+    from backend.services.memories import recap
+
+    _second_room(svc)
+    for group, room in (ROOM, SECOND):
+        await mi.get_member_index(svc, svc / "messages" / group / room)
+    await _header(svc)  # stored while both rooms read
+    (svc / "messages" / ROOM[0] / ROOM[1] / "messages.json").write_text(
+        "{not json", encoding="utf-8"
+    )
+    outcomes = []
+    for _ in range(3):
+        _, logs = await _header(svc)
+        outcomes += [
+            (e["outcome"], e.get("reason"))
+            for e in logs
+            if e["event"] == "memories_view_cache"
+        ]
+    assert ("transient", "start_unsettled") not in outcomes
+    assert outcomes[-1] == ("hit", None)
+    (s,) = await mi.list_members(svc)
+    assert s.subscription_start == WELCOME_DAY
+    with capture_logs() as logs:
+        _, whole = await recap.members_overview_checked(SERVICE, svc, 2026, now=NOW)
+    assert whole, [e for e in logs if e["event"] == "recap.read_incomplete"]
+
+
+def test_a_stored_room_that_cannot_be_built_now_keeps_the_recap_routes_up(svc):
+    import time_machine
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    async def prepare():
+        _second_room(svc)
+        for group, room in (ROOM, SECOND):
+            await mi.get_member_index(svc, svc / "messages" / group / room)
+
+    import asyncio
+
+    asyncio.run(prepare())
+    (svc / "messages" / ROOM[0] / ROOM[1] / "messages.json").write_text(
+        "{not json", encoding="utf-8"
+    )
+    client = TestClient(app)
+    with (
+        patch("backend.api.memories.get_output_dir", return_value=svc.parent),
+        time_machine.travel(NOW, tick=False),
+    ):
+        codes = {
+            route: client.get(f"/api/memories/{SERVICE}/{route}").status_code
+            for route in ("recap/years", "recap/2026/members", "recap/2026/personal")
+        }
+    assert codes == dict.fromkeys(codes, 200)
