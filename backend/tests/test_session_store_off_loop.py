@@ -57,14 +57,23 @@ class HeldStore:
         return self._held("delete_session")
 
 
+# the held store of the running test, for callers that import the manager late
+_HELD: list[HeldStore] = []
+
+
 @pytest.fixture
 def held(monkeypatch):
+    from backend.api import profile
+
     store = HeldStore()
-    for module in (chat_features, favorites, translation, auth_mod, sync_service):
+    modules = (chat_features, favorites, translation, auth_mod, sync_service, profile)
+    for module in modules:
         monkeypatch.setattr(module, "get_token_manager", lambda: store)
     monkeypatch.setattr(translation, "_key_status_cache", None)
+    _HELD[:] = [store]
     yield store
     store.release.set()
+    _HELD.clear()
 
 
 async def _assert_loop_runs_while_held(store: HeldStore, call) -> None:
@@ -129,6 +138,112 @@ def _clear_api_key(mp):
     return translation.clear_api_key()
 
 
+def _profile(mp):
+    from backend.api import profile
+
+    async def no_nickname():
+        return {}
+
+    mp.setattr(profile, "_store_load", no_nickname)
+    return profile.get_profile(SERVICE)
+
+
+def _blog_backup_resume(mp):
+    import pysaka.credentials
+
+    from backend import main
+    from backend.services import settings_store
+
+    real_sleep = asyncio.sleep
+
+    async def no_startup_wait(delay, *a, **k):
+        return await real_sleep(0 if delay == 60 else delay, *a, **k)
+
+    async def backup_on():
+        return {"blogs_full_backup": True, "is_configured": True}
+
+    mp.setattr(main.asyncio, "sleep", no_startup_wait)
+    mp.setattr(settings_store, "load_config", backup_on)
+    mp.setattr(pysaka.credentials, "get_token_manager", lambda: _HELD[0])
+    return main._deferred_blog_backup()
+
+
+class _FakeClient:
+    """pysaka's ``Client`` without a network: ``refresh`` says what the refresh does."""
+
+    refresh = "rotate"
+
+    def __init__(self, **kw):
+        self.access_token = kw["access_token"]
+        self.refresh_token = None
+        self.cookies = {}
+
+    async def refresh_if_needed(self, session, min_seconds_remaining=0):
+        from pysaka.exceptions import SessionExpiredError
+
+        if self.refresh == "expired":
+            raise SessionExpiredError("expired")
+        self.access_token = "rotated"
+
+    async def get_groups(self, session, include_inactive=False):
+        from pysaka.exceptions import SessionExpiredError
+
+        raise SessionExpiredError("expired")
+
+
+def _sync_client(mp, refresh):
+    async def stored(self):
+        return {"access_token": "t"}
+
+    mp.setattr(sync_service.SyncService, "load_config", stored)
+    mp.setattr(_FakeClient, "refresh", refresh)
+    mp.setattr(sync_service, "Client", _FakeClient)
+
+    async def run():
+        try:
+            await sync_service.SyncService(SERVICE)._authenticated_client(None)
+        except Exception as e:  # noqa: BLE001 - the expired path raises; not tested here
+            if type(e).__name__ != "SessionExpiredError":
+                raise
+
+    return run()
+
+
+def _sync_store_refreshed(mp):
+    return _sync_client(mp, "rotate")
+
+
+def _sync_forget_session(mp):
+    return _sync_client(mp, "expired")
+
+
+def _translation_configure(mp):
+    async def update(fn):
+        fn({})
+
+    mp.setattr(translation, "update_config", update)
+    req = translation.ConfigureRequest(provider="gemini", api_key="k")
+    return translation.configure(req)
+
+
+def _translation_test_connection(mp):
+    async def saved():
+        return {"translation_provider": "gemini"}
+
+    mp.setattr(translation, "load_config", saved)
+    model = next(iter(translation._valid_model_ids()))
+    req = translation.TestConnectionRequest(provider="gemini", model=model)
+    return translation.test_connection(req)
+
+
+def _translation_provider(mp):
+    async def saved():
+        return {"translation_provider": "gemini"}
+
+    mp.setattr(translation, "load_config", saved)
+    return translation._get_provider_from_config()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "call",
@@ -140,6 +255,13 @@ def _clear_api_key(mp):
         _logout,
         _login,
         _clear_api_key,
+        _profile,
+        _blog_backup_resume,
+        _sync_store_refreshed,
+        _sync_forget_session,
+        _translation_configure,
+        _translation_test_connection,
+        _translation_provider,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
