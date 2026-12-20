@@ -152,6 +152,7 @@ async def test_a_member_without_a_start_is_never_titled_first(svc):
             "with_days": 1,
             "without_days": 1,
             "tie_break": False,
+            "withheld": False,
             "log_level": "debug",
         }
     ]
@@ -194,3 +195,91 @@ async def test_the_overview_is_built_again_when_subscriptions_change(svc):
     outcomes = [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"]
     assert outcomes == ["miss"]
     assert titles["空野 ひかり"] == "recap.titles.first"
+
+
+# --- a listed member outside the titled tiers can withhold ``first`` -------------
+
+
+def _seen(start: str) -> list[dict]:
+    """A streak the app saw active from ``start`` to today."""
+    return [{"start": start, "seen_from": start, "seen_to": "2026-12-10"}]
+
+
+def two_titled(svc, tsumugi_start: str | None, tsumugi_since: date) -> None:
+    """空野 ひかり (since 2024-06-01) and 海辺 しずく (since 2025-01-01) write
+    every day; 森川 つむぎ wrote every day from ``tsumugi_since`` to the end of
+    2025 and only five times in 2026 (tier ``none``), and the app saw her
+    subscription active the whole time from ``tsumugi_start``."""
+    write_room(svc, HIKARI, daily(date(2024, 6, 1), date(2026, 12, 10)))
+    write_room(svc, SHIZUKU, daily(date(2025, 1, 1), date(2026, 12, 10)))
+    write_room(
+        svc,
+        TSUMUGI,
+        daily(tsumugi_since, date(2025, 12, 31))
+        + daily(date(2026, 1, 1), date(2026, 1, 5), start_id=9000),
+    )
+    starts = {"34": "2024-06-01", "40": "2025-01-01"}
+    streaks = {"34": _seen("2024-06-01"), "40": _seen("2025-01-01")}
+    if tsumugi_start is not None:
+        starts["50"] = tsumugi_start
+        streaks["50"] = _seen(tsumugi_start)
+    write_subs(svc, starts, streaks=streaks)
+
+
+async def overview_rows(svc) -> tuple[dict[str, str | None], dict[str, str], dict]:
+    """Titles by name, tiers by name and the ``recap.title_first`` breadcrumb."""
+    with capture_logs() as logs:
+        with time_machine.travel(NOW, tick=False):
+            o = await recap.build_members_overview(
+                SERVICE, svc, 2026, now=datetime.now(timezone.utc)
+            )
+    (crumb,) = [e for e in logs if e["event"] == "recap.title_first"]
+    return (
+        {x["name"]: x["title_key"] for x in o["members"]},
+        {x["name"]: x["tier"] for x in o["members"]},
+        crumb,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_member_with_more_days_withholds_first(svc):
+    two_titled(svc, "2023-04-01", date(2023, 4, 1))
+    tsumugi = await header_days(svc, "森川つむぎ")
+    hikari = await header_days(svc, "空野ひかり")
+    assert tsumugi is not None and hikari is not None and tsumugi > hikari
+    titles, tiers, crumb = await overview_rows(svc)
+    assert tiers["森川 つむぎ"] == "none" and titles["森川 つむぎ"] is None
+    assert "recap.titles.first" not in titles.values()
+    # the other titles are given as if ``first`` did not exist
+    assert titles["空野 ひかり"] == "recap.titles.longest"
+    assert crumb["withheld"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_member_with_fewer_days_changes_nothing(svc):
+    two_titled(svc, "2025-06-01", date(2025, 6, 1))
+    titles, tiers, crumb = await overview_rows(svc)
+    assert tiers["森川 つむぎ"] == "none" and titles["森川 つむぎ"] is None
+    assert titles["空野 ひかり"] == "recap.titles.first"
+    assert titles["海辺 しずく"] == "recap.titles.longest"
+    assert crumb["withheld"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_equal_quiet_member_does_not_withhold_first(svc):
+    two_titled(svc, "2024-06-01", date(2024, 6, 1))
+    assert await header_days(svc, "森川つむぎ") == await header_days(svc, "空野ひかり")
+    titles, _, crumb = await overview_rows(svc)
+    assert titles["空野 ひかり"] == "recap.titles.first"
+    assert titles["森川 つむぎ"] is None
+    assert crumb["withheld"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_member_without_a_start_does_not_withhold_first(svc):
+    two_titled(svc, None, date(2023, 4, 1))
+    assert await header_days(svc, "森川つむぎ") is None
+    titles, tiers, crumb = await overview_rows(svc)
+    assert tiers["森川 つむぎ"] == "none"
+    assert titles["空野 ひかり"] == "recap.titles.first"
+    assert crumb["withheld"] is False

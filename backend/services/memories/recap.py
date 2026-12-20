@@ -149,7 +149,11 @@ either.
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
 as the recap. The overview's ``first`` title goes by her together days (the
 memoir header's N, ``recap_inputs.together_of``); the subscription start
-breaks its ties and feeds the star order's subscription-age tie-break. They
+breaks its ties and feeds the star order's subscription-age tie-break. It is
+withheld from every member when a listed member outside the titled tiers
+(tier ``none``) has a greater :func:`first_metric` than every titled one
+(:func:`first_withheld`); the other titles are then given as if ``first``
+did not exist. They
 and the quiet days scan every member, so their results are cached in
 process, keyed by every room's member-index ``data_hash``, the people
 (rooms, subscription start), the JST date of ``now`` and, for the overview,
@@ -161,14 +165,15 @@ Logs carry ids, codes, counts and milliseconds only -- never text, names or
 paths: ``recap.cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.cache_skipped`` (``reason`` ``faces_partial`` / ``faces_failed``),
 ``recap.faces_wait``, ``recap.faces_failed`` (``stage`` ``import`` /
-``token`` / ``jobs`` / ``wait``, ``error_type``), ``recap.build`` (with the
+``token`` / ``jobs`` / ``wait``, and ``read`` / ``identity`` from
+``recap_inputs``, ``error_type``), ``recap.build`` (with the
 face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
 ``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
 slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
 ``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
-``without_days``, ``tie_break``), ``recap.years`` (``outcome`` ``hit`` /
+``without_days``, ``tie_break``, ``withheld``), ``recap.years`` (``outcome`` ``hit`` /
 ``miss`` / ``uncacheable``), ``recap.choice_unreadable``,
 ``recap.cache_read_failed``,
 ``recap.cache_write_failed`` and ``recap.stat_failed`` (``error_type``),
@@ -1122,6 +1127,20 @@ def first_metric(days: int | None, start: date | None) -> float | None:
     return float(days * _FIRST_DAY_WEIGHT - start.toordinal())
 
 
+def first_withheld(
+    titled: Sequence[float | None], quiet: Sequence[float | None]
+) -> bool:
+    """Whether nobody holds ``first``: the largest :func:`first_metric` of the
+    listed members outside the titled tiers (``quiet``, tier ``none``) is
+    greater than the largest of the titled ones (``titled``). A member
+    without a metric blocks nothing; equal metrics do not block (the titled
+    member's statement is still true); without a titled metric nobody leads
+    ``first`` anyway, so nothing is withheld."""
+    top_titled = max((v for v in titled if v is not None), default=None)
+    top_quiet = max((v for v in quiet if v is not None), default=None)
+    return top_titled is not None and top_quiet is not None and top_quiet > top_titled
+
+
 @dataclass(frozen=True)
 class _MemberStats:
     tier: str
@@ -1206,7 +1225,9 @@ async def members_overview_checked(
     (:func:`_standing_token`).
     Titles go only to members whose tier is ``short`` or above (a ``short``
     member has no recap of her own but is titled) who truly lead the title
-    (:func:`assign_titles`, tie-break by star order); only title keys are
+    (:func:`assign_titles`, tie-break by star order), and ``first`` to
+    nobody when a listed member of tier ``none`` has been with the fan
+    longer (:func:`first_withheld`); only title keys are
     returned, never ranks or values. Cached in process (see the module
     docstring). Also returns whether every room read was whole: when not, a
     member whose facts could not be read is left out and nothing is stored.
@@ -1281,6 +1302,12 @@ def _overview_sync(
     )
     star_order = [e[1][0].member_ids[0] for e in star]
     eligible = {s.member_ids[0]: st.metrics for s, st in stats if st.tier != "none"}
+    withheld = first_withheld(
+        [st.metrics["first"] for _, st in stats if st.tier != "none"],
+        [st.metrics["first"] for _, st in stats if st.tier == "none"],
+    )
+    if withheld:  # a listed member with fewer messages has been with the fan longer
+        eligible = {k: {**m, "first": None} for k, m in eligible.items()}
     titles = assign_titles(eligible, [k for k in star_order if k in eligible])
     days = [st.together for _, st in stats if st.tier != "none"]
     known = [n for n in days if n is not None]
@@ -1291,6 +1318,7 @@ def _overview_sync(
         without_days=len(days) - len(known),
         # the lead of N is shared: the start, then the star order decides
         tie_break=len(known) > 1 and known.count(max(known)) > 1,
+        withheld=withheld,
     )
     members = [
         {
