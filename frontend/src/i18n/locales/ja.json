@@ -1298,6 +1298,7 @@
       "choose": "誰との一年を振り返りますか？",
       "partial": "{{year}}年の、ここまで",
       "loadFailed": "読み込めませんでした。",
+      "cannotOpen": "この振り返りは開けないようです。",
       "oshi": "推し",
       "emptyTitle": "来年のあなたへ",
       "emptyTitlePast": "これからのあなたへ",

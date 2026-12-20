@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
 import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf } from '../memoriesLog';
+import type { PollResult } from '../../../utils/pollJson';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -50,8 +51,25 @@ interface RecapEntryProps {
     onBack: () => void;
 }
 
-/** A failed load says why: `timeout` (the poll gave up waiting) or any other `error`. */
-type Load<T> = { status: 'loading' } | { status: 'ok'; data: T } | { status: 'error'; failure: 'timeout' | 'error' };
+/**
+ * Why a load failed: `timeout` (the poll gave up waiting), `cannotOpen` (a 404 or 400: the request
+ * names no person, or asks in a way that cannot succeed, so asking again would fail the same) or
+ * any other `error` (a 503, a network failure: Retry may succeed).
+ */
+type LoadFailure = 'timeout' | 'error' | 'cannotOpen';
+type Load<T> = { status: 'loading' } | { status: 'ok'; data: T } | { status: 'error'; failure: LoadFailure };
+
+/** The failure of a finished, unanswered load (`outcomeOf` not `ok`). */
+function failureOf(res: PollResult<unknown>, outcome: string): LoadFailure {
+    if (res.status === 'rejected' && (res.httpStatus === 404 || res.httpStatus === 400)) return 'cannotOpen';
+    return outcome === 'timeout' ? 'timeout' : 'error';
+}
+
+/** The breadcrumb fields of a failed load: the HTTP status of a rejected one, and `cannot_open` when no Retry is offered. */
+function failureLog(res: PollResult<unknown>): { error_code?: number; reason?: 'cannot_open' } {
+    if (res.status !== 'rejected') return {};
+    return failureOf(res, 'rejected') === 'cannotOpen' ? { error_code: res.httpStatus, reason: 'cannot_open' } : { error_code: res.httpStatus };
+}
 
 /** A member recap load, tagged with the member path it was requested for. */
 type MemberLoad = { path: string | null; load: Load<RecapPayload> };
@@ -82,20 +100,27 @@ const Status: React.FC = () => {
 };
 
 /**
- * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. Back is the
- * page header's (`EntryPage`), never a second one on the card. With `takeFocus` (a member's load,
- * whose card replaces the wait) Retry takes focus when focus had fallen to `<body>` (the wait's
- * Back was focused). Exported for the gallery's `failed` entry shot.
+ * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry; for
+ * `cannotOpen` a gentle line that the recap cannot be opened, with no Retry (it would fail the
+ * same). Back is the page header's (`EntryPage`), never a second one on the card. With `takeFocus`
+ * (a card that replaces a wait) Retry, or for `cannotOpen` the page heading, takes focus when focus
+ * had fallen to `<body>` (the wait's Back was focused). Exported for the gallery's `failed` entry shot.
  */
-export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
+export const Failed: React.FC<{ failure: LoadFailure; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
     const { t } = useTranslation();
     const boxRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (takeFocus && document.activeElement === document.body) boxRef.current?.querySelector<HTMLElement>('button')?.focus();
+        if (!takeFocus || document.activeElement !== document.body) return;
+        const target = failure === 'cannotOpen'
+            ? boxRef.current?.closest('[data-testid="recap-entry"]')?.querySelector<HTMLElement>('h1')
+            : boxRef.current?.querySelector<HTMLElement>('button');
+        target?.focus();
     // On mount only: the card that replaced the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const block = failure === 'timeout' ? (
+    const block = failure === 'cannotOpen' ? (
+        <StatusBlock kind="error" surface="memories_recap" variant="pane" title={t('recap.entry.cannotOpen')} />
+    ) : failure === 'timeout' ? (
         <StatusBlock
             kind="timeout"
             surface="memories_recap"
@@ -306,7 +331,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Its wait: while the poster is being opened the page shows the loading state, never the list.
     const [awaitingPoster, setAwaitingPoster] = useState(openPersonal === true);
     // Its failed load: the quiet failed state with Retry (Back returns to the home), never the list.
-    const [personalFailed, setPersonalFailed] = useState<'timeout' | 'error' | null>(null);
+    const [personalFailed, setPersonalFailed] = useState<LoadFailure | null>(null);
     const [personalAttempt, setPersonalAttempt] = useState(0);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
@@ -345,8 +370,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 }
                 setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
-                logRecapLoad('members', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setOverview({ year, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
+                logRecapLoad('members', outcome, failureLog(res));
+                setOverview({ year, load: { status: 'error', failure: failureOf(res, outcome) } });
             }
         });
         return () => controller.abort();
@@ -376,8 +401,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 if (!(res.data.year === year && res.data.offered)) dropHomeIntent();
                 setPersonal({ status: 'ok', data: res.data });
             } else {
-                logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                const failure = outcome === 'timeout' ? 'timeout' : 'error';
+                logRecapLoad('personal', outcome, failureLog(res));
+                const failure = failureOf(res, outcome);
                 // The home's "My year": its failed load is shown (Retry asks again), with its reason code.
                 if (personalFromHome.current && outcome !== 'ok' && outcome !== 'aborted') {
                     logRecapPersonal('load_failed', { surface: 'home', reason: outcome });
@@ -441,8 +466,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 });
                 commit({ status: 'ok', data: res.data });
             } else {
-                logRecapLoad('member', outcome, { wait_ms: waitMs, ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}) });
-                commit({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+                logRecapLoad('member', outcome, { wait_ms: waitMs, ...failureLog(res) });
+                commit({ status: 'error', failure: failureOf(res, outcome) });
             }
         });
         return () => {
@@ -592,8 +617,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
 
-    // The home's "My year" whose poster failed to load: the recap's failed state with Retry, on the
-    // list's page (Back returns to the home), never the list.
+    // The home's "My year" whose poster failed to load: the recap's failed state (Retry, or none when
+    // it cannot be opened), on the list's page (Back returns to the home), never the list.
     if (personalFailed !== null) {
         return (
             <EntryPage key="list" service={service} onBack={onBack}>

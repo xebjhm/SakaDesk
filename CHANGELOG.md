@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ended on the Memories home; it now offers Retry and then opens the recap
   it named. While it gets ready you see one calm wait instead of two in a
   row.
+- **A recap that cannot be opened no longer offers Retry.** A recap
+  link that leads nowhere offered Retry, which could only fail again. It
+  now says gently that this recap cannot be opened, with Back.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
