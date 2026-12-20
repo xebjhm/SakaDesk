@@ -1514,10 +1514,16 @@ def main() -> None:
             # webview.start() can return and the process (and its mutex) exits.
             window.events.closed += popup.destroy_on_main_closed
 
+        tray: TrayController  # made below; the quit handler stops it
+
+        def destroy_popup() -> None:
+            if popup is not None:
+                popup.destroy()
+
         on_quit = make_quit_handler(
             mark_quitting=_mark_quitting,
             stop_tray=lambda: tray.stop(),
-            destroy_popup=popup.destroy if popup is not None else (lambda: None),
+            destroy_popup=destroy_popup,
             destroy_window=window.destroy,
         )
 

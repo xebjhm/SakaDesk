@@ -143,7 +143,11 @@ async def _run(args: argparse.Namespace, root: Path) -> None:
                 len(month_body["items"]),
             )
             for path in ("/members", "/colors", "/months", f"/month/{newest}"):
-                ms = await _median(lambda p=path: get(p), args.runs)
+
+                def fetch(p: str = path) -> Awaitable[dict]:
+                    return get(p)
+
+                ms = await _median(fetch, args.runs)
                 log.info("warm %-16s %7.1f ms", path.split("/")[1], ms)
 
             async def open_chain() -> None:
