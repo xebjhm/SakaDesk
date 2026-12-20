@@ -29,6 +29,15 @@ credential store returns right after a save:
   (then nothing new is remembered); a failing retry write, or a failing
   write-back during a stale correction, is logged and the remembered session
   is kept and used.
+- **Quiet while a write keeps failing.** Each renewal and each stale read
+  still tries the write (it is the only way the session gets stored), but
+  ``credential_retry_write_failed`` / ``credential_writeback_failed`` is
+  logged at most once per service per :data:`WRITE_FAILURE_LOG_INTERVAL_S`
+  (``failures``: the failures since the last line, this one included). The
+  first failure is always logged, and so is the first write of that
+  service's session that succeeds after failures:
+  ``credential_write_recovered`` (info, ``failures``: how many came before).
+  The interval runs on ``_clock`` (monotonic; tests replace it).
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
   the remembered one, or that is the token this process's last save replaced
@@ -43,7 +52,7 @@ Breadcrumbs carry no secret: ``service``, ``attempt``, ``match``, expiry
 timestamps (``saved_exp``, ``read_exp``, ``remembered_exp``),
 ``seconds_since_save`` (since this process saved the remembered session) or
 ``seconds_since_adopt`` (since it adopted a newer stored one instead),
-``has_cookies``, ``reason``, ``error_type``, fingerprints
+``has_cookies``, ``reason``, ``error_type``, ``failures``, fingerprints
 (``fp_saved``, ``fp_read``: the first 8 hex characters of SHA-256 over the
 access token) and ``read_is``: ``previous`` (the token this process held for
 that service before its last save), ``other_service`` (a token this process
@@ -75,6 +84,54 @@ _T = TypeVar("_T")
 
 _LOCK = threading.Lock()
 """Held around every credential-store call of the process (see module doc)."""
+
+WRITE_FAILURE_LOG_INTERVAL_S = 600.0
+"""At most one failed-write warning per service in this many seconds."""
+
+_clock: Callable[[], float] = time.monotonic
+"""The clock of the failed-write interval (tests replace it)."""
+
+
+@dataclass
+class _WriteFailures:
+    total: int  # failures since the last successful write
+    unlogged: int  # failures since the last logged line
+    logged_at: float  # _clock() of the last logged line
+
+
+_write_failures: Dict[str, _WriteFailures] = {}
+
+
+def _note_write_failed(event: str, service: str, error: Exception) -> None:
+    """Log ``event`` for a failed write unless one was logged for ``service``
+    less than :data:`WRITE_FAILURE_LOG_INTERVAL_S` ago (caller holds ``_LOCK``)."""
+    now = _clock()
+    entry = _write_failures.get(service)
+    if entry is None:
+        entry = _WriteFailures(total=0, unlogged=0, logged_at=now)
+        _write_failures[service] = entry
+        due = True
+    else:
+        due = now - entry.logged_at >= WRITE_FAILURE_LOG_INTERVAL_S
+    entry.total += 1
+    entry.unlogged += 1
+    if not due:
+        return
+    logger.warning(
+        event,
+        service=service,
+        error_type=type(error).__name__,
+        failures=entry.unlogged,
+    )
+    entry.unlogged = 0
+    entry.logged_at = now
+
+
+def _note_write_ok(service: str) -> None:
+    """End a failed-write streak of ``service`` with one line (caller holds ``_LOCK``)."""
+    entry = _write_failures.pop(service, None)
+    if entry is not None:
+        logger.info("credential_write_recovered", service=service, failures=entry.total)
 
 
 @dataclass
@@ -168,7 +225,8 @@ def _save_verified_locked(
     propagates: nothing was stored and nothing new is remembered (memory is
     updated only after that write returned). When the retry write after a
     mismatched read-back raises, it logs ``credential_retry_write_failed``
-    (warning, ``service``, ``error_type``) and returns normally. A read-back
+    (warning, ``service``, ``error_type``, ``failures``; throttled, see the
+    module doc) and returns normally. A read-back
     that still differs after the retry is logged at error level. In both
     cases the remembered session stays the truth for this run.
     """
@@ -187,6 +245,7 @@ def _save_verified_locked(
         )
 
     write()
+    _note_write_ok(service)
     held_before = _held_fp.get(service)
     if held_before != saved_fp:
         _previous_fp[service] = held_before
@@ -223,12 +282,9 @@ def _save_verified_locked(
             try:
                 write()
             except Exception as e:
-                logger.warning(
-                    "credential_retry_write_failed",
-                    service=service,
-                    error_type=type(e).__name__,
-                )
+                _note_write_failed("credential_retry_write_failed", service, e)
                 return
+            _note_write_ok(service)
         else:
             logger.error("credential_readback", **fields)
 
@@ -279,7 +335,8 @@ def load(
       (``credential_store_stale``, warning); the remembered session is written
       back once (with its read-back) and a copy of it is returned. A write-back
       that raises logs ``credential_writeback_failed`` (warning, ``service``,
-      ``error_type``) and the remembered copy is still returned;
+      ``error_type``, ``failures``; throttled, see the module doc) and the
+      remembered copy is still returned;
     - any other token that expires at the same time or later (another
       program renewed it): the read is returned and remembered instead
       (``credential_store_adopted``, info).
@@ -338,11 +395,7 @@ def load(
             try:
                 _save_verified_locked(manager, service, copy.deepcopy(entry.session))
             except Exception as e:
-                logger.warning(
-                    "credential_writeback_failed",
-                    service=service,
-                    error_type=type(e).__name__,
-                )
+                _note_write_failed("credential_writeback_failed", service, e)
             return _copy(_remembered[service].session)
         logger.info("credential_store_adopted", **fields)
         _remembered[service] = _Remembered(
@@ -404,3 +457,4 @@ def _reset_for_tests() -> None:
         _remembered.clear()
         _held_fp.clear()
         _previous_fp.clear()
+        _write_failures.clear()

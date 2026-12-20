@@ -346,6 +346,7 @@ ALLOWED_FIELDS = {
     "read_is",
     "reason",
     "error_type",
+    "failures",
 }
 
 
@@ -664,3 +665,101 @@ def test_translation_key_read_modify_write_holds_the_lock_once():
         assert translation._stored_key_provider("gemini") == "gemini"
     store.save.assert_called_once()
     assert entries == ["enter"]
+
+
+# --- a store write that keeps failing ----------------------------------------
+
+
+class AlwaysFailingWrites(FakeTM):
+    """Every save raises while ``failing`` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failing = False
+
+    def save_session(self, group, access_token, refresh_token=None, cookies=None):
+        if self.failing:
+            self.saves.append(group)
+            raise OSError("store write failed")
+        super().save_session(group, access_token, refresh_token, cookies)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_write_that_keeps_failing_logs_once_per_interval(monkeypatch):
+    """Every stale read still tries the write-back, but the warning is logged
+    at most once per service per interval, with the failures since the last
+    line; the first failure and the first success after it always log."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    tm = AlwaysFailingWrites()
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)  # the renewal
+    tm.failing = True
+
+    def stale_load() -> None:
+        tm.reads[H] = [stale(OLD)]
+        loaded = session_store.load(H, tm=tm)
+        assert loaded is not None and loaded["access_token"] == NEW
+
+    with capture_logs() as logs:
+        stale_load()  # the first failure: logged
+        for _ in range(5):
+            clock.now += 60
+            stale_load()  # inside the interval: tried, not logged
+        clock.now += interval
+        stale_load()  # past the interval: logged with the count
+    assert tm.saves.count(H) == 1 + 7  # every load tried the write again
+    lines = _events(logs, "credential_writeback_failed")
+    assert [e["failures"] for e in lines] == [1, 6]
+    assert all(e["log_level"] == "warning" and e["service"] == H for e in lines)
+    assert not _events(logs, "credential_write_recovered")
+    _assert_no_secret(logs)
+
+    tm.failing = False
+    with capture_logs() as logs:
+        stale_load()  # the write-back succeeds: always logged
+        tm.reads[H] = [stale(OLD)]
+        session_store.load(H, tm=tm)  # a clean write again: nothing more
+    (recovered,) = _events(logs, "credential_write_recovered")
+    assert recovered["log_level"] == "info"
+    assert recovered["service"] == H and recovered["failures"] == 7
+    assert not _events(logs, "credential_writeback_failed")
+    _assert_no_secret(logs)
+
+
+def test_the_failure_count_is_kept_per_service(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    tm = AlwaysFailingWrites()
+    for service in (H, N):
+        session_store.save(service, NEW, None, {"session": "c"}, tm=tm)
+    tm.failing = True
+    with capture_logs() as logs:
+        for service in (H, N, H, N):
+            tm.reads[service] = [stale(OLD)]
+            session_store.load(service, tm=tm)
+    lines = _events(logs, "credential_writeback_failed")
+    assert [(e["service"], e["failures"]) for e in lines] == [(H, 1), (N, 1)]
+
+
+def test_a_failing_retry_write_is_counted_and_its_recovery_logged(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    tm = FailingSaves(fail_on=(2,))  # save 1 is lost, save 2 (the retry) raises
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 1
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    (line,) = _events(logs, "credential_retry_write_failed")
+    assert line["failures"] == 1
+    with capture_logs() as logs:
+        session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
+    (recovered,) = _events(logs, "credential_write_recovered")
+    assert recovered["service"] == H and recovered["failures"] == 1
