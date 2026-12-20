@@ -685,6 +685,19 @@ describe('PosterPage', () => {
             expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'choice_changed' });
         });
 
+        it('changed to a photo that is not drawn, the second capture is refused as the first would be: the photo line, its code', async () => {
+            const first = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, { ...photos[1], media_url: '' }, 'ready')} />);
+            await act(async () => { first(); });
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent(i18n.t('recap.poster.saveFailedPhoto'));
+            expect(renderToCanvas).toHaveBeenCalledOnce();
+            expect(savePng).not.toHaveBeenCalled();
+            expect(phases('save_recapture')).toEqual([]);
+            expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable' });
+        });
+
         it('unchanged, it is captured once', async () => {
             renderPage({ recap: r });
             await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
