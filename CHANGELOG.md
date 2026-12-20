@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   theme, a button or switch that is waiting on something else is now drawn in
   the theme's grey with a dashed edge, so it no longer looks like one you can
   press.
+- **An incoming call offers "Not now" instead of "Decline".** A call you
+  do not take stays in the chat and can be heard there later, so the left
+  button says so, both in the chat and on the year recap's call.
 
 ### Fixed
 - **"Been with you longest" counts the days you were really together.** A

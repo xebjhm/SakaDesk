@@ -186,7 +186,7 @@
     "incoming": "來電中…",
     "ended": "通話結束",
     "answer": "接聽",
-    "decline": "拒接",
+    "decline": "稍後",
     "hangUp": "掛斷"
   },
   "time": {
@@ -1469,7 +1469,7 @@
       "title": "<c>這一年，</c><c>她打給你 {{count, number}} 次。</c>",
       "night": "其中 {{count, number}} 次，在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
       "nightAll": "每一通，都在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
-      "reject": "拒接",
+      "reject": "稍後",
       "reasonPaused": "回顧暫停中。",
       "longest": "最長的一通：{{date}}，{{duration}}。",
       "status": "來電 ・ {{date}} {{time}} ・ {{duration}}",
