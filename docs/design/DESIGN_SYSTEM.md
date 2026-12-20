@@ -1753,7 +1753,12 @@ always carry its ARIA attribute**, not only a tint or a ring. Keyboard focus kee
 because Tailwind's `outline-none` is a transparent outline: forced colours discard that colour
 and draw `Highlight`, 2 px outside the edge. The geometry tells the states apart: selected is
 inside, focused is outside, and a selected item that has focus gets a 4 px double ring outside
-the edge. Users who ask for more contrast also get a darker scrollbar thumb
+the edge. A held control (`aria-disabled="true"`, from a `disabledReason`, or native
+`disabled`) is told apart by more than its dimming: its text and icon turn `GrayText`, a button's
+edge becomes a 1 px dashed `GrayText` outline inside it (a selected held pill keeps its `Highlight`
+selection ring; a focused held button keeps the 2 px `Highlight` focus ring), and a `Switch` gets
+a dashed `GrayText` track edge and a `GrayText` thumb (on: a `GrayText` track with a `Canvas`
+thumb). Users who ask for more contrast also get a darker scrollbar thumb
 (`prefers-contrast: more`).
 
 **Rule of thumb: a mark that carries data or state must survive forced colours** (give it an edge

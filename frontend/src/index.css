@@ -190,6 +190,48 @@
     background-color: HighlightText;
   }
 
+  /* Held controls (a reason: aria-disabled; or native disabled). Their dimming is an opacity, which
+     forced colours keep but which reads as nothing on a system palette: the system's disabled colour
+     says it. Text and icons in GrayText; a button's edge dashed in GrayText (a selected pill keeps
+     its Highlight selection ring, drawn by the selection rule below), with the focus ring kept on a
+     held button, which stays focusable; a switch's track edge dashed in GrayText and its thumb grey
+     (on: a grey track with a Canvas thumb, so on and off still differ). After the switch rules,
+     which they override. */
+  button[aria-disabled="true"],
+  button:disabled {
+    color: GrayText;
+  }
+  button[aria-disabled="true"]:not([aria-pressed="true"]):not([role="switch"]),
+  button:disabled:not([aria-pressed="true"]):not([role="switch"]) {
+    outline: 1px dashed GrayText;
+    outline-offset: -1px;
+  }
+  button[aria-disabled="true"]:not([aria-pressed="true"]):not([role="switch"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  [role="switch"][aria-disabled="true"],
+  [role="switch"]:disabled {
+    outline-style: dashed;
+    outline-color: GrayText;
+  }
+  [role="switch"][aria-disabled="true"] > span,
+  [role="switch"]:disabled > span {
+    background-color: GrayText;
+  }
+  [role="switch"][aria-checked="true"][aria-disabled="true"],
+  [role="switch"][aria-checked="true"]:disabled {
+    background-color: GrayText;
+  }
+  [role="switch"][aria-checked="true"][aria-disabled="true"] > span,
+  [role="switch"][aria-checked="true"]:disabled > span {
+    background-color: Canvas;
+  }
+  [role="switch"][aria-disabled="true"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   /* Recap progress bar: done, current and to come were three backgrounds. A system colour set by
      the page is kept (forced colours replace only the other colours), so: a grey track, a
      text-coloured fill for what is done, the highlight for the one playing. */
