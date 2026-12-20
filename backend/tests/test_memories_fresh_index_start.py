@@ -433,3 +433,24 @@ async def test_the_unsettled_line_counts_the_gap_rooms_of_a_listing_that_settles
     with capture_logs() as logs:
         await mi.list_members(svc)
     assert _count(logs, "memory_members_unsettled") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_stored_read_in_the_check_gives_no_mark(svc, monkeypatch):
+    """The damaged room gives no index and the read of its stored date fails:
+    nothing is known against the listed start, so there is no mark and the
+    header is stored."""
+    _second_room(svc)
+    for group, room in (ROOM, SECOND):
+        await mi.get_member_index(svc, svc / "messages" / group / room)
+    (svc / "messages" / ROOM[0] / ROOM[1] / "messages.json").write_text(
+        "{not json", encoding="utf-8"
+    )
+    monkeypatch.setattr(mi, "stored_welcome_dates", lambda sdir, dirs: None)
+    outcomes, lines = [], 0
+    for _ in range(2):
+        _, logs = await _header(svc)
+        outcomes += [e["outcome"] for e in logs if e["event"] == "memories_view_cache"]
+        lines += _count(logs, "memory_facts_start_unsettled")
+    assert lines == 0
+    assert outcomes == ["miss", "hit"]
