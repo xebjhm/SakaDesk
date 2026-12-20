@@ -56,7 +56,7 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -292,13 +292,19 @@ class TogetherDays:
     per cause (``LEFT_*`` codes, only the causes that left a day out), so
     ``days + sum(left_out.values()) == calendar``; ``proven_extra`` the days
     in ``days`` that count only because they are proven (the period rule
-    alone would leave them out).
+    alone would leave them out). ``off_by_rule`` / ``tail_off_by_rule``
+    split ``left_out[LEFT_OFF]`` / ``left_out[LEFT_TAIL_OFF]`` by the period
+    rule that made each day off (``Period.off_rule``: ``recorded`` /
+    ``evidence`` / ``inferred``; ``unknown`` for a period without rules),
+    only the rules that left a day out, each summing to its cause.
     """
 
     days: int
     calendar: int
     left_out: dict[str, int]
     proven_extra: int = 0
+    off_by_rule: dict[str, int] = field(default_factory=dict)
+    tail_off_by_rule: dict[str, int] = field(default_factory=dict)
 
 
 def _left_out(day: date, period: Period | None) -> str | None:
@@ -336,6 +342,7 @@ def together_days(
     """
     ranges = [(s.start, s.seen_to) for s in proven]
     left: dict[str, int] = {}
+    by_rule: dict[str, dict[str, int]] = {LEFT_OFF: {}, LEFT_TAIL_OFF: {}}
     days = extra = 0
     calendar = max((until - start).days + 1, 0)
     for i in range(calendar):
@@ -348,7 +355,19 @@ def together_days(
             extra += 1
         else:
             left[why] = left.get(why, 0) + 1
-    return TogetherDays(days, calendar, left, extra)
+            split = by_rule.get(why)
+            if split is not None:
+                period = periods.get(day.year)
+                rule = period.off_rule.get(day, "unknown") if period else "unknown"
+                split[rule] = split.get(rule, 0) + 1
+    return TogetherDays(
+        days,
+        calendar,
+        left,
+        extra,
+        off_by_rule=dict(sorted(by_rule[LEFT_OFF].items())),
+        tail_off_by_rule=dict(sorted(by_rule[LEFT_TAIL_OFF].items())),
+    )
 
 
 @dataclass(frozen=True)

@@ -516,6 +516,8 @@ async def test_header_days_leave_out_an_inferred_break(gap):
             "calendar": 314,
             "days": 283,
             "left_out": {"off": 31},
+            "off_by_rule": {"inferred": 31},
+            "tail_off_by_rule": {},
             "proven_extra": 0,
         }
     ]
