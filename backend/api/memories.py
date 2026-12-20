@@ -188,9 +188,12 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 
     Registered before ``/{service}/recap/{year}`` so ``years`` is not read as a year.
     Years before ``MIN_YEAR`` are dropped (the recap API refuses them). 503
-    ``recap_unreadable`` when a room read was not whole or a person's listed
-    start was not settled yet (``start_unsettled``) (``_scan_incomplete``);
-    nothing was stored, so Retry builds it again.
+    ``recap_unreadable`` when a room read was not whole, with or without a
+    person's listed start that was not settled yet (``_scan_incomplete``);
+    nothing was stored, so Retry builds it again. A listed start that was
+    not settled yet alone (``start_unsettled``) is no refusal: the years read
+    no start, so they are served (200) and not stored, and the next request
+    reads again (``recap.years`` ``outcome`` ``unsettled``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)

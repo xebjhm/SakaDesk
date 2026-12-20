@@ -142,7 +142,10 @@ listed start was not the one her welcome dates give (``start_unsettled``)
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
 ``recap_personal.personal_poster_checked`` say so to their callers; the
 routes then answer 503 ``recap_unreadable``, for ``start_unsettled`` as for
-``index_stale``, and Retry builds it again). Each such build logs
+``index_stale``, and Retry builds it again). The years shelf reads no start:
+for ``start_unsettled`` alone :func:`recap_years_checked` calls its list
+whole, and its route serves it (not stored, so the next request reads
+again); with any other reason it is refused as above. Each such build logs
 ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
 ``start_unsettled`` / ``letters_unreadable`` / ``subscriptions_unreadable`` /
@@ -1503,8 +1506,12 @@ async def recap_years_checked(
     window and count as the recap and :func:`build_members_overview`).
     Ascending; the current year is included once it qualifies (the frontend
     decides when it opens). The recap notifications gate on this list. Also
-    returns whether every room read was whole: when not, the list may lack a
-    year and nothing is stored.
+    returns whether the list is whole: every room read was whole. The list
+    reads no person's start, so a start that is not settled yet
+    (``start_unsettled`` alone) leaves it whole, but it is not stored and
+    ``recap.years`` logs ``outcome`` ``unsettled`` (a stored list logs
+    ``miss``); when a room read was not whole, the list may lack a year,
+    nothing is stored and ``outcome`` is ``uncacheable``.
     """
     summaries = await mi.list_members(service_data_dir)
     key = await _scan_key("years", service_data_dir, summaries, now)
@@ -1520,17 +1527,17 @@ async def recap_years_checked(
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         years |= await asyncio.to_thread(_recap_years_of, s, tagged, now)
     out = sorted(years)
+    whole = not set(health.rooms) - {mf.START_UNSETTLED}
     if health.whole:
         _scan_put(key, tuple(out))
     else:
         _read_incomplete(health, scan="years")
-    logger.info(
-        "recap.years",
-        outcome="miss" if key and health.whole else "uncacheable",
-        members=len(summaries),
-        count=len(out),
-    )
-    return out, health.whole
+    if not whole or not key:
+        outcome = "uncacheable"
+    else:
+        outcome = "miss" if health.whole else "unsettled"
+    logger.info("recap.years", outcome=outcome, members=len(summaries), count=len(out))
+    return out, whole
 
 
 # --- the poster picker's lists ----------------------------------------------------
