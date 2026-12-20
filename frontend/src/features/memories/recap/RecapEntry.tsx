@@ -30,9 +30,12 @@ interface RecapEntryProps {
     nickname?: string;
     /**
      * The years the chooser offers, ascending (`offeredRecapYears`). When unset, every year up
-     * to the newest open one (JST unlocks) is offered.
+     * to the newest open one (JST unlocks) is offered. `null` while the router's year list is not
+     * read yet: the entry asks for nothing and shows the wait of the page it is opening (the
+     * member's, the "My year" poster's or the list's), the same mounted wait that goes on when the
+     * list answers, so a deep link waits once.
      */
-    years?: readonly number[];
+    years?: readonly number[] | null;
     /** Open the personal poster as soon as it is offered (the home's "My year"); Back then returns to the home. */
     openPersonal?: boolean;
     onBack: () => void;
@@ -131,15 +134,6 @@ export const EntryPage = React.forwardRef<HTMLDivElement, {
     );
 });
 EntryPage.displayName = 'EntryPage';
-
-/**
- * A recap route's wait while the year list has not answered (the router opens no year before the
- * list offers it): the entry page with the recap's loading state, so the page stays put when the
- * entry takes over. Back returns to the home.
- */
-export const RecapWait: React.FC<{ service: string; onBack: () => void }> = ({ service, onBack }) => (
-    <EntryPage service={service} onBack={onBack}><Status /></EntryPage>
-);
 
 /**
  * The quiet card's title: 来年のあなたへ for the current year; a past year (where
@@ -271,6 +265,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
+    // The router's year list is not read yet: nothing is asked for meanwhile.
+    const held = years === null;
     const yearList = useMemo(() => {
         const list = new Set(years ?? offeredRecapYears(recapAvailability(), null));
         list.add(initialYear);
@@ -324,6 +320,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        if (held) return;
         const controller = new AbortController();
         setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
@@ -343,9 +340,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt]);
+    }, [service, year, attempt, held]);
 
     useEffect(() => {
+        if (held) return;
         const controller = new AbortController();
         // The home's "My year" finds the poster not offered (the list shows instead): one breadcrumb, codes only.
         const dropHomeIntent = () => {
@@ -379,7 +377,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt, personalAttempt]);
+    }, [service, year, attempt, personalAttempt, held]);
 
     const offered = personal.status === 'ok' && personal.data.year === year && personal.data.offered ? personal.data : null;
     const offeredTitle = useMemo(
@@ -403,7 +401,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [personalOpen]);
 
     useEffect(() => {
-        if (!selected) return;
+        if (!selected || held) return;
         const controller = new AbortController();
         const startedAt = performance.now();
         let hold: ReturnType<typeof setTimeout> | undefined;
@@ -447,7 +445,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
     // The nickname only labels the breadcrumb; it never refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [service, year, selected, memberAttempt]);
+    }, [service, year, selected, memberAttempt, held]);
 
     // Closing drops the payload, so reopening (even the same member) loads and opens it afresh.
     const openMember = (path: string | null) => {

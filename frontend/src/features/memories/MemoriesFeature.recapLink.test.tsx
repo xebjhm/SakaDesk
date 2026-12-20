@@ -1,0 +1,109 @@
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import i18n from '../../i18n';
+import { useAppStore } from '../../store/appStore';
+import type { PollResult } from '../../utils/pollJson';
+import type { RecapPayload, RecapOverview, RecapYears } from './recap/api';
+import type { RecapPersonal } from './recap/personal/api';
+
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
+vi.mock('./useMemoriesUiReporter', () => ({ useMemoriesUiReporter: vi.fn() }));
+vi.mock('./MemoriesHome', () => ({ MemoriesHome: () => <div data-testid="memories-home" /> }));
+// The recap's reads, answered by each test (the year list, a year's members, a member, her poster).
+vi.mock('./recap/api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/api')>();
+    return { ...real, fetchRecapYears: vi.fn(), fetchRecapMembers: vi.fn(), fetchMemberRecap: vi.fn() };
+});
+import { fetchMemberRecap, fetchRecapMembers, fetchRecapYears } from './recap/api';
+vi.mock('./recap/personal/api', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/personal/api')>();
+    return { ...real, fetchPersonal: vi.fn() };
+});
+import { fetchPersonal } from './recap/personal/api';
+// The entry is tested with stand-in slides (`cover` the gate), as in RecapEntry.test.tsx.
+vi.mock('./recap/slideRegistry', async (importOriginal) => {
+    const real = await importOriginal<typeof import('./recap/slideRegistry')>();
+    const { fakeRegistry } = await import('./recap/__fixtures__/fakeSlides');
+    return { ...real, SLIDE_REGISTRY: fakeRegistry(real.SLIDE_KEYS) };
+});
+import { overviewFixture, recapCase } from './recap/__fixtures__/v8';
+import { MemoriesFeature } from './MemoriesFeature';
+
+const SERVICE = 'hinatazaka46';
+const YEAR = 2026;
+const [A] = overviewFixture().members;
+const PATH_A = A.member_path;
+
+const ok = <T,>(data: T): PollResult<T> => ({ status: 'ok', data });
+const personalNotOffered = (year: number): RecapPersonal => ({
+    year, phase: 'partial', offered: false, people: 0, single: null, entries: [], footer: { people: 0, letters: 0, oyasumi: 0 },
+});
+
+/** A read the test answers itself. */
+function deferred<T>() {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+}
+
+function link(route: Parameters<ReturnType<typeof useAppStore.getState>['openMemoriesAt']>[1]) {
+    act(() => { useAppStore.getState().openMemoriesAt(SERVICE, route); });
+}
+
+beforeAll(async () => { await i18n.changeLanguage('ja'); });
+beforeEach(() => {
+    vi.mocked(clientLog).mockClear();
+    useAppStore.setState({ selectedServices: [SERVICE], activeService: SERVICE, activeFeatures: {}, memoriesDeepLink: null });
+    vi.mocked(fetchRecapYears).mockReset().mockResolvedValue(ok<RecapYears>({ years: [YEAR] }));
+    vi.mocked(fetchRecapMembers).mockReset().mockImplementation((_s, year) => Promise.resolve(ok<RecapOverview>({ ...overviewFixture(), year })));
+    vi.mocked(fetchMemberRecap).mockReset().mockResolvedValue(ok<RecapPayload>(recapCase('standard')));
+    vi.mocked(fetchPersonal).mockReset().mockImplementation((_s, year) => Promise.resolve(ok(personalNotOffered(year))));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('a recap link waits once', () => {
+    // Only the clock is faked from here on: the reads are answered by the test.
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+        vi.setSystemTime(new Date('2026-12-10T12:00:00+09:00'));
+    });
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it('a year link that opens Memories: one status node from the link to the list, its slow line counted from the link', async () => {
+        const years = deferred<PollResult<RecapYears>>();
+        vi.mocked(fetchRecapYears).mockReturnValueOnce(years.promise);
+        vi.mocked(fetchRecapMembers).mockReturnValueOnce(new Promise(() => {}));
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        const status = screen.getByRole('status');
+        await advance(2000);
+        await act(async () => { years.resolve(ok({ years: [YEAR] })); });
+        expect(fetchRecapMembers).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('status')).toBe(status);
+        await advance(999);
+        expect(screen.queryByText(i18n.t('memories.common.slow'))).toBeNull();
+        await advance(1);
+        // 3 s after the link, not after the year list answered.
+        expect(screen.getByText(i18n.t('memories.common.slow'))).toBeInTheDocument();
+        expect(screen.getAllByRole('status')).toEqual([status]);
+    });
+
+    it('a member link: the member\'s wait from the link on, one node, its slow line counted from the link', async () => {
+        const years = deferred<PollResult<RecapYears>>();
+        vi.mocked(fetchRecapYears).mockReturnValueOnce(years.promise);
+        vi.mocked(fetchMemberRecap).mockReturnValueOnce(new Promise(() => {}));
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        render(<MemoriesFeature service={SERVICE} />);
+        const status = screen.getByRole('status');
+        // Nothing is asked for before the year list answers.
+        expect(fetchMemberRecap).not.toHaveBeenCalled();
+        await advance(2000);
+        await act(async () => { years.resolve(ok({ years: [YEAR] })); });
+        expect(fetchMemberRecap).toHaveBeenCalledWith(SERVICE, YEAR, PATH_A, expect.anything());
+        expect(screen.getByRole('status')).toBe(status);
+        await advance(1000);
+        expect(screen.getByText(i18n.t('recap.entry.preparingSlow'))).toBeInTheDocument();
+        expect(screen.getAllByRole('status')).toEqual([status]);
+    });
+});

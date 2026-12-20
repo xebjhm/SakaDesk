@@ -15,18 +15,18 @@ function Committed({ id, children }: { id: string; children?: React.ReactNode })
 import { clientLog } from '../../utils/clientLog';
 // The pages are stubs: this file tests the router's deep-link handling, not the pages.
 // The year list answers at once with every year the links below name (the router opens no recap
-// year before the list offers it; until then it shows the recap's wait, `recap-wait`).
+// year before the list offers it; until then the entry is held, `years` null, and waits: `recap-wait`).
 vi.mock('./recap/api', () => ({ fetchRecapYears: vi.fn(() => Promise.resolve({ status: 'ok', data: { years: [2024, 2025, 2026] } })) }));
 vi.mock('./useMemoriesUiReporter', () => ({ useMemoriesUiReporter: vi.fn() }));
 vi.mock('./MemoriesHome', () => ({ MemoriesHome: () => <Committed id="memories-home" /> }));
 // Like the real entry, the stub keeps what it was mounted with (`recap-mounted`): a new route
 // must mount a new entry, not only hand new props to the old one.
 vi.mock('./recap/RecapEntry', () => ({
-    RecapEntry: ({ year, memberPath, openPersonal }: { year: number; memberPath?: string; openPersonal?: boolean }) => {
+    RecapEntry: ({ year, memberPath, openPersonal, years }: { year: number; memberPath?: string; openPersonal?: boolean; years?: readonly number[] | null }) => {
         const [mounted] = React.useState(() => `${year}|${memberPath ?? ''}|${openPersonal ? 'personal' : ''}`);
+        if (years === null) return <Committed id="recap-wait"><span data-testid="recap-mounted">{mounted}</span></Committed>;
         return <Committed id="recap-entry"><span data-testid="recap-year">{year}</span><span data-testid="recap-mounted">{mounted}</span></Committed>;
     },
-    RecapWait: () => <Committed id="recap-wait" />,
 }));
 vi.mock('./album/AlbumPage', () => ({ AlbumPage: () => <Committed id="memories-page-album" /> }));
 vi.mock('./onThisDay/OnThisDayPage', () => ({
@@ -95,7 +95,8 @@ describe('MemoriesFeature deep link', () => {
 
     it('a link to another recap year, member or the personal poster while a recap is open shows that route\'s page', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
-        expect(await screen.findByTestId('recap-mounted')).toHaveTextContent('2025||');
+        await screen.findByTestId('recap-entry');
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2025||');
         link('hinatazaka46', { page: 'recap', year: 2024 });
         expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||');
         link('hinatazaka46', { page: 'recap', year: 2024, memberPath: PATH });

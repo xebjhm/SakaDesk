@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
-import { RecapEntry, RecapWait } from './recap/RecapEntry';
+import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
 import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
@@ -179,14 +179,14 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     else if (openYear === null) card = { kind: 'closed' };
     else card = { kind: 'open', year: openYear, partial: avail.currentOpen && openYear === avail.year };
 
-    // A recap route opens no year before the list offers it. While the list is loading it waits on
-    // the recap's page (no year mounted, nothing asked for). When the list failed it lands on the
-    // hub, whose card says so and offers Retry (`shelf_failed`). A year the loaded list does not
-    // offer (the current year before Dec 1, a year without a recap: a stale or hand-made link)
-    // lands where the list itself puts the fan: the year it opens first (`year_not_offered`), or
-    // the hub when no year is open (`recap_not_open`). The page drawn follows at once; the route is
-    // rewritten, and each landing logs one line.
-    const waiting = route.page === 'recap' && shelfState.status === 'loading';
+    // A recap route opens no year before the list offers it. While the list is loading the entry
+    // is mounted held (`years` null: nothing asked for), showing the wait of the page it opens, so
+    // the wait that starts when a link arrives is the one that goes on until the recap shows. When
+    // the list failed it lands on the hub, whose card says so and offers Retry (`shelf_failed`).
+    // A year the loaded list does not offer (the current year before Dec 1, a year without a
+    // recap: a stale or hand-made link) lands where the list itself puts the fan: the year it
+    // opens first (`year_not_offered`), or the hub when no year is open (`recap_not_open`). The
+    // page drawn follows at once; the route is rewritten, and each landing logs one line.
     let landing: OpenRoute | null = null;
     let landingReason: 'shelf_failed' | 'year_not_offered' | 'recap_not_open' | null = null;
     if (route.page === 'recap' && shelfState.status === 'failed') {
@@ -220,12 +220,10 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     const seasonLeads = avail.season && card.kind === 'open' && card.year === avail.maxYear;
 
     let page: React.ReactNode;
-    if (shown.page === 'recap' && waiting) {
-        page = <RecapWait service={service} onBack={() => go(HOME)} />;
-    } else if (shown.page === 'recap') {
+    if (shown.page === 'recap') {
         // The entry copies its route into state on mount (the fan steps years and opens members
         // inside it), so each route, and each deep link even to the route already open, mounts a
-        // new one.
+        // new one. The key leaves out the year list's state: the held entry is the one that opens.
         page = (
             <RecapEntry
                 key={`${shown.year}|${shown.memberPath ?? ''}|${shown.personal === true}|${linkNonce ?? ''}`}
@@ -234,7 +232,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 memberPath={shown.memberPath}
                 openPersonal={shown.personal === true}
                 nickname={nickname}
-                years={offered}
+                years={shelfState.status === 'ready' ? offered : null}
                 onBack={() => go(HOME)}
             />
         );

@@ -464,6 +464,8 @@ describe('Memories feature', () => {
 
         describe('a route to a year the list would not offer', () => {
             const skips = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip');
+            /** The entries the router opened with the year list read (a held one, `years` null, asks for nothing). */
+            const opened = () => vi.mocked(RecapEntry).mock.calls.filter(([props]) => props.years !== null);
             /** The years whose personal poster was asked for. */
             const recordPersonal = () => {
                 const years: number[] = [];
@@ -486,7 +488,7 @@ describe('Memories feature', () => {
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, memberPath: 'x' }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 expect(membersYears).not.toContain(2026);
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2026)).toBe(true);
+                expect(opened().every(([props]) => props.year !== 2026)).toBe(true);
                 expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, memberPath: undefined, openPersonal: false });
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
             });
@@ -498,13 +500,13 @@ describe('Memories feature', () => {
                 const personalYears = recordPersonal();
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
                 await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025 }));
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2023)).toBe(true);
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
                 expect(membersYears).not.toContain(2023);
                 expect(personalYears).not.toContain(2023);
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
             });
 
-            it('while the shelf is loading, a recap route waits on the recap\'s page: nothing opened, nothing asked for', async () => {
+            it('while the shelf is loading, a recap route waits on the recap\'s page: the entry held, nothing asked for', async () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
@@ -518,13 +520,13 @@ describe('Memories feature', () => {
                 const wait = await screen.findByTestId('recap-entry');
                 expect(within(wait).getByRole('status')).toBeInTheDocument();
                 await waitFor(() => expect(answer).not.toBeNull());
-                expect(vi.mocked(RecapEntry)).not.toHaveBeenCalled();
+                expect(opened()).toEqual([]);
                 expect(membersYears).toEqual([]);
                 expect(personalYears).toEqual([]);
                 expect(skips()).toEqual([]);
                 act(() => answer?.());
                 await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025 }));
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2023)).toBe(true);
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
                 expect(personalYears).not.toContain(2023);
             });
 
@@ -537,7 +539,7 @@ describe('Memories feature', () => {
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
                 expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
                 expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-                expect(vi.mocked(RecapEntry)).not.toHaveBeenCalled();
+                expect(opened()).toEqual([]);
                 expect(membersYears).toEqual([]);
                 expect(personalYears).toEqual([]);
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'shelf_failed' }]]);
@@ -556,7 +558,7 @@ describe('Memories feature', () => {
                     ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
                     ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
                 ]);
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2023)).toBe(true);
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
             });
 
             it('with no year open, it lands on the home', async () => {
