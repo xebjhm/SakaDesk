@@ -347,3 +347,98 @@ async def test_the_breadcrumb_says_the_start_decided_a_shared_lead(svc):
     assert titles["空野 ひかり"] == "recap.titles.first"
     assert crumb["top_days_shared"] is True and crumb["decided_by"] == "start"
     assert "tie_break" not in crumb
+
+
+# --- a past year's ``first`` stops at that year (2026-12-20) ----------------------
+
+
+async def overview_of(svc, year: int) -> tuple[dict[str, str | None], dict]:
+    """Titles by name and the ``recap.title_first`` breadcrumb of ``year``."""
+    with capture_logs() as logs:
+        with time_machine.travel(NOW, tick=False):
+            o = await recap.build_members_overview(
+                SERVICE, svc, year, now=datetime.now(timezone.utc)
+            )
+    (crumb,) = [e for e in logs if e["event"] == "recap.title_first"]
+    return {x["name"]: x["title_key"] for x in o["members"]}, crumb
+
+
+def away_after_2025(svc) -> None:
+    """空野 ひかり since 2023-04-01, every day to the end of 2025, then away
+    until 2026-12-01; 海辺 しずく every day since 2024-01-15. By the end of
+    2025 ひかり has more days; by today しずく has."""
+    write_room(
+        svc,
+        HIKARI,
+        daily(date(2023, 4, 1), date(2025, 12, 31))
+        + daily(date(2026, 12, 1), date(2026, 12, 10), start_id=5000),
+    )
+    write_room(svc, SHIZUKU, daily(date(2024, 1, 15), date(2026, 12, 10)))
+    write_subs(svc, {"34": "2023-04-01", "40": "2024-01-15"})
+
+
+@pytest.mark.asyncio
+async def test_a_past_year_gives_first_by_the_days_up_to_its_end(svc):
+    away_after_2025(svc)
+    # today's numbers (the header): しずく has been with the fan longer
+    hikari = await header_days(svc, "空野ひかり")
+    shizuku = await header_days(svc, "海辺しずく")
+    assert hikari is not None and shizuku is not None and shizuku > hikari
+    titles_2025, crumb_2025 = await overview_of(svc, 2025)
+    assert titles_2025["空野 ひかり"] == "recap.titles.first"
+    assert titles_2025["海辺 しずく"] != "recap.titles.first"
+    assert crumb_2025["decided_by"] == "days"
+    # the current year follows today's numbers
+    titles_2026, _ = await overview_of(svc, 2026)
+    assert titles_2026["海辺 しずく"] == "recap.titles.first"
+    assert titles_2026["空野 ひかり"] != "recap.titles.first"
+
+
+@pytest.mark.asyncio
+async def test_a_past_years_member_stats_count_to_the_years_last_day(svc):
+    away_after_2025(svc)
+    s = next(x for x in await mi.list_members(svc) if x.name_norm == "海辺しずく")
+    tagged = await mf.get_person_facts(svc, s)
+    states = subscription_state.server_states(svc, view="recap")
+    subs = ri.load_subscriptions(svc)
+    past = recap._member_stats(s, tagged, 2025, NOW, states, subs)
+    now = recap._member_stats(s, tagged, 2026, NOW, states, subs)
+    # 2024-01-15 .. 2025-12-31 and 2024-01-15 .. 2026-12-10, every day
+    assert past.together == (date(2025, 12, 31) - date(2024, 1, 15)).days + 1
+    assert now.together == (date(2026, 12, 10) - date(2024, 1, 15)).days + 1
+    assert now.together == await header_days(svc, "海辺しずく")
+
+
+@pytest.mark.asyncio
+async def test_a_member_who_started_after_the_year_has_no_first_metric(svc):
+    write_room(svc, HIKARI, daily(date(2025, 1, 1), date(2026, 12, 10)))
+    # 海辺 しずく wrote in 2025 before her stored start (2026-02-01)
+    write_room(svc, SHIZUKU, daily(date(2025, 6, 1), date(2026, 12, 10)))
+    write_subs(svc, {"34": "2025-01-01", "40": "2026-02-01"})
+    s = next(x for x in await mi.list_members(svc) if x.name_norm == "海辺しずく")
+    tagged = await mf.get_person_facts(svc, s)
+    states = subscription_state.server_states(svc, view="recap")
+    st = recap._member_stats(s, tagged, 2025, NOW, states, ri.load_subscriptions(svc))
+    assert st.together is None and st.metrics["first"] is None
+
+
+@pytest.mark.asyncio
+async def test_the_withheld_rule_of_a_past_year_uses_the_bounded_days(svc):
+    """2025: 空野 ひかり (since 2024-06-01) is titled; 森川 つむぎ wrote every
+    day from 2023-04-01 to the end of 2024 and five times in January 2025
+    (tier ``none`` that year). By the end of 2025 つむぎ has more days than
+    ひかり, so ``first`` is withheld from the 2025 recap, even though ひかり
+    has more days by today."""
+    write_room(svc, HIKARI, daily(date(2024, 6, 1), date(2026, 12, 10)))
+    write_room(svc, SHIZUKU, daily(date(2025, 1, 1), date(2026, 12, 10)))
+    write_room(
+        svc,
+        TSUMUGI,
+        daily(date(2023, 4, 1), date(2024, 12, 31))
+        + daily(date(2025, 1, 1), date(2025, 1, 5), start_id=9000),
+    )
+    write_subs(svc, {"34": "2024-06-01", "40": "2025-01-01", "50": "2023-04-01"})
+    titles, crumb = await overview_of(svc, 2025)
+    assert titles["森川 つむぎ"] is None
+    assert "recap.titles.first" not in titles.values()
+    assert crumb["withheld"] is True and crumb["decided_by"] == "none"

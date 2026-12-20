@@ -147,15 +147,19 @@ either.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
-as the recap. The overview's ``first`` title goes by her together days (the
-memoir header's N, ``recap_inputs.together_of``); the subscription start
-breaks its ties and feeds the star order's subscription-age tie-break. It is
-withheld from every member when a listed member outside the titled tiers
-(tier ``none``) has a greater :func:`first_metric` than every titled one
+as the recap. The overview's ``first`` title goes by her together days
+(``recap_inputs.together_of``, the memoir header's N) counted up to the last
+day of the recap's year, or up to today in the current year
+(``recap_inputs.year_last_day``), so a past year's title does not change
+with what happened after it; a member whose start is after that year has
+no days in it. The subscription start breaks its ties and feeds the star
+order's subscription-age tie-break. It is withheld from every member when a
+listed member outside the titled tiers (tier ``none``) has a greater
+:func:`first_metric` (bounded the same way) than every titled one
 (:func:`first_withheld`); the other titles are then given as if ``first``
-did not exist. They
-and the quiet days scan every member, so their results are cached in
-process, keyed by every room's member-index ``data_hash``, the people
+did not exist. They and the quiet days scan every member, so their
+results are cached in process, keyed by every room's member-index
+``data_hash``, the people
 (rooms, subscription start), the JST date of ``now`` and, for the overview,
 the year, the oshi names, the stat of ``subscriptions.json`` and each
 person's standing with the server; for the quiet days, the year and the
@@ -273,7 +277,8 @@ _QUIET_LOCKS: dict[tuple[int, str, int], asyncio.Lock] = {}
 
 # Overview role titles, in tie-break order. ``first`` ("the one who's been
 # with you longest") goes by her together days N (``recap_inputs.together_of``,
-# the memoir header's number), the earlier start breaking a tie of N.
+# the memoir header's number, up to the recap year's last day), the earlier
+# start breaking a tie of N.
 TITLE_ORDER = (
     "morning",
     "nickname",
@@ -1117,9 +1122,10 @@ _FIRST_DAY_WEIGHT = 10_000_000
 
 def first_metric(days: int | None, start: date | None) -> float | None:
     """The ``first`` title's value: more together days lead, and of equal
-    days the earlier start. ``None`` (never titled ``first``) when the
-    memoir header hides her ``subscription_days`` chip: no start, ``until``
-    unknown, or N of 0."""
+    days the earlier start. ``days`` are her together days up to the recap
+    year's last day (:func:`_member_stats`). ``None`` (never titled
+    ``first``) without a start, with ``until`` unknown, or with N of 0 (also
+    for a start after the year)."""
     if days is None or days <= 0 or start is None:
         return None
     return float(days * _FIRST_DAY_WEIGHT - start.toordinal())
@@ -1190,8 +1196,10 @@ def _member_stats(
     """Her tier, title metrics, ★ and おやすみ counts of ``year``, and her
     first own message of the window. The ``first`` metric is
     :func:`first_metric` of her together days (``recap_inputs.together_of``
-    over ``states`` and ``subs``, exactly the memoir header's N) and her
-    subscription start. Blocking; no I/O."""
+    over ``states`` and ``subs``, the memoir header's recipe) counted up to
+    ``recap_inputs.year_last_day`` (Dec 31 of ``year``, or today in the
+    current year: then exactly the header's N) and her subscription start.
+    Blocking; no I/O."""
     start, end = ri.facts_window(year, now)
     window = [i for i in tagged if start <= i[1].ts <= end]  # promo included
     nonpromo = ri.window_items(tagged, year, now)  # the tier population
@@ -1201,7 +1209,16 @@ def _member_stats(
     sub = ri.parse_day(summary.subscription_start)
     si = ri.streak_inputs(subs, summary)
     ended = reach.person_ended(summary, tagged, states.lapsed, streaks=si.streaks)
-    together = ri.together_of(summary, tagged, sub, now, ended, states, si)
+    together = ri.together_of(
+        summary,
+        tagged,
+        sub,
+        now,
+        ended,
+        states,
+        si,
+        through=ri.year_last_day(year, now),
+    )
     days = together.days if together is not None and together.days > 0 else None
     metrics: dict[str, float | None] = {
         "morning": sum(1 for i in words if i[1].has_greeting("ohayo")),
@@ -1243,10 +1260,11 @@ async def members_overview_checked(
 
     Lists every person with at least one own non-promo message in the facts
     window of ``year`` (the recap's window, not cut by the subscription
-    start). The ``first`` title goes by her together days N, the number of
-    her memoir header (:func:`first_metric`; the earlier subscription start
-    breaks a tie of N); the star order's subscription-age tie-break reads
-    the subscription start. The server states (``states`` when the caller
+    start). The ``first`` title goes by her together days N, her memoir
+    header's recipe counted up to the year's last day (:func:`first_metric`,
+    :func:`_member_stats`; the earlier subscription start breaks a tie of
+    N); the star order's subscription-age tie-break reads the subscription
+    start. The server states (``states`` when the caller
     has read them, as the personal poster does) and ``subscriptions.json``
     are read once per build, and the cache key folds in the stat of
     ``subscriptions.json`` and each person's standing
