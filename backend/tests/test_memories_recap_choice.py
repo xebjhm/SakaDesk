@@ -528,6 +528,9 @@ def api_full(tmp_path):
     svc.mkdir(parents=True)
     write_room(svc, HIKARI, full_rows())
     write_images(svc, HIKARI, IMAGE_SIZES)
+    # a second member whose room really exists: "another member's room" cases
+    write_room(svc, SHIZUKU, full_rows(SHIZUKU))
+    write_images(svc, SHIZUKU, IMAGE_SIZES)
     write_subs(svc, {"34": "2024-07-24"})
     with (
         patch("backend.api.memories.get_output_dir", return_value=svc.parent),
@@ -588,6 +591,7 @@ def _members(svc):
 
 def _bad_bodies():
     own = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    shizuku = f"{SVC_NAME}/messages/{SHIZUKU[0]}/{SHIZUKU[1]}"
 
     def sentence(text):
         return json.dumps(
@@ -632,12 +636,33 @@ def _bad_bodies():
         ).encode("utf-8"),  # sentence without text
         json.dumps(
             {"photo": {"member_path": OTHER_ROOM, "message_id": 1}, "sentence": None}
-        ).encode("utf-8"),  # not one of her rooms
+        ).encode("utf-8"),  # a room nobody owns
+        json.dumps(
+            {"photo": {"member_path": shizuku, "message_id": 1}, "sentence": None}
+        ).encode("utf-8"),  # another member's room (photo)
+        json.dumps(
+            {
+                "photo": None,
+                "sentence": {"member_path": shizuku, "message_id": 1, "text": "あ"},
+            }
+        ).encode("utf-8"),  # another member's room (sentence)
         json.dumps(
             {"photo": {"member_path": ["a"], "message_id": 1}, "sentence": None}
         ).encode("utf-8"),  # path not a string (unhashable)
         b"x" * 4097,
     ]
+
+
+def test_the_second_members_room_is_real_and_her_own_choice_is_taken(api_full):
+    """The "another member's room" bodies above name a room the fixture holds."""
+    client, svc = api_full
+    other = chat(svc, SHIZUKU)
+    assert other == f"{SVC_NAME}/messages/{SHIZUKU[0]}/{SHIZUKU[1]}"
+    r = client.get(f"/api/memories/{SERVICE}/recap/2026", params={"member": other})
+    assert r.status_code == 200 and r.json()["member"]["id"] == "64"
+    body = {"photo": {"member_path": other, "message_id": 1}, "sentence": None}
+    assert client.put(_url(), params={"member": other}, json=body).status_code == 204
+    assert client.delete(_url(), params={"member": other}).status_code == 204
 
 
 @pytest.mark.parametrize("body", _bad_bodies(), ids=lambda b: f"{len(b)}b")

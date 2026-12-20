@@ -6,6 +6,7 @@ import { server } from '../../../__tests__/mocks/server'
 import { MessageBubble } from './MessageBubble'
 import { useAppStore } from '../../../store/appStore'
 import type { Message } from '../../../types'
+import { restoreTz } from '../../../__tests__/timeZone'
 
 // The translation and transcription hooks read their backend caches on mount: both are empty.
 beforeEach(() => {
@@ -18,7 +19,7 @@ beforeEach(() => {
 // Fix timezone to UTC for deterministic snapshot output
 const originalTZ = process.env.TZ
 beforeAll(() => { process.env.TZ = 'UTC' })
-afterAll(() => { process.env.TZ = originalTZ })
+afterAll(() => { restoreTz(originalTZ) })
 
 const createMessage = (overrides: Partial<Message> = {}): Message => ({
   id: 1,

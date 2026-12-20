@@ -39,6 +39,7 @@ from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.detector import VideoFrame
 from backend.services.memories.recap_period import Period
 from backend.tests import memories_archive as arch
+from backend.tests.contract_fixture import CONTRACT_DIR, check_contract
 from backend.tests.faces_fakes import (
     FakeEngine,
     face_at,
@@ -1326,10 +1327,7 @@ def test_letter_sentence_constant_is_a_sentence_of_letter():
     assert LETTER_SENTENCE in sens
 
 
-CONTRACT = (
-    Path(__file__).resolve().parents[2]
-    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v8.json"
-)
+CONTRACT = CONTRACT_DIR / "recap_v8.json"
 PHRASE = "今日もおつかれさまでした🌙"
 
 
@@ -1679,11 +1677,12 @@ def contract_variants(recaps: dict) -> set[str]:
 
 
 @pytest.mark.asyncio
-async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
+async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch, request):
     """Real v8 payloads for the frontend's next wave (``recap_v8.json``).
 
-    The JSON is committed. When the payload changes, this test rewrites it and
-    fails once so the change is reviewed before commit.
+    The JSON is committed. When the payload changes, this test fails and leaves
+    the file alone; regenerate it with ``SAKADESK_UPDATE_CONTRACT=1`` (see
+    ``backend/tests/contract_fixture.py``), review the diff and commit it.
     """
 
     async def oshi(service):
@@ -1822,13 +1821,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     assert str(tmp_path) not in text
     assert len(text.encode("utf-8")) < 500_000
-    old = CONTRACT.read_text(encoding="utf-8") if CONTRACT.exists() else None
-    if old != text:
-        CONTRACT.parent.mkdir(parents=True, exist_ok=True)
-        CONTRACT.write_text(text, encoding="utf-8")
-        pytest.fail(
-            "recap v8 contract fixture regenerated: review the diff and commit it"
-        )
+    check_contract(CONTRACT, text, request.node.nodeid)
 
 
 # --- one tier window everywhere (fix round 1) ------------------------------------
