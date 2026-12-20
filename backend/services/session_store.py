@@ -31,18 +31,22 @@ credential store returns right after a save:
   is kept and used.
 - **Quiet while a write keeps failing.** Each renewal and each stale read
   still tries the write (it is the only way the session gets stored), but
-  ``credential_retry_write_failed`` / ``credential_writeback_failed`` is
-  logged at most once per service per :data:`WRITE_FAILURE_LOG_INTERVAL_S`
-  (``failures``: the failures since the last line, this one included). The
-  first failure is always logged, and so is the first write of that
-  service's session that succeeds after failures:
-  ``credential_write_recovered`` (info, ``failures``: how many came before).
-  The interval runs on ``_clock`` (monotonic; tests replace it).
+  ``credential_retry_write_failed``, ``credential_writeback_failed`` and
+  ``credential_store_stale`` are each logged at most once per service and
+  event per :data:`WRITE_FAILURE_LOG_INTERVAL_S` (``failures`` for the two
+  write lines, ``count`` for the stale line: the occurrences since that
+  event's last line, this one included). The first occurrence of each event
+  is always logged, and so is the first write of that service's session
+  that succeeds after failures: ``credential_write_recovered`` (info,
+  ``failures``: how many came before), which also starts every event of
+  that service afresh. The interval runs on ``_clock`` (monotonic; tests
+  replace it).
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
   the remembered one, or that is the token this process's last save replaced
-  (whatever its expiry), is stale: ``credential_store_stale`` (warning), the
-  remembered session is written back once and a copy of it is returned. Any
+  (whatever its expiry), is stale: ``credential_store_stale`` (warning,
+  throttled as above), the remembered session is written back once and a
+  copy of it is returned. Any
   other token that expires at the same time or later is adopted
   (``credential_store_adopted``): memory never shadows a newer store.
 - **Returns copies.** A caller mutating the dict it got (pysaka's ``Client``
@@ -86,52 +90,67 @@ _LOCK = threading.Lock()
 """Held around every credential-store call of the process (see module doc)."""
 
 WRITE_FAILURE_LOG_INTERVAL_S = 600.0
-"""At most one failed-write warning per service in this many seconds."""
+"""At most one line per service and throttled event in this many seconds."""
 
 _clock: Callable[[], float] = time.monotonic
 """The clock of the failed-write interval (tests replace it)."""
 
 
 @dataclass
-class _WriteFailures:
-    total: int  # failures since the last successful write
-    unlogged: int  # failures since the last logged line
-    logged_at: float  # _clock() of the last logged line
+class _Throttle:
+    unlogged: int  # occurrences since the event's last logged line
+    logged_at: float  # _clock() of that line
 
 
-_write_failures: Dict[str, _WriteFailures] = {}
+# failed writes since the last successful write, per service
+_write_failures: Dict[str, int] = {}
+# per (service, event): when its last line was logged and what came since
+_throttles: Dict[tuple[str, str], _Throttle] = {}
 
 
-def _note_write_failed(event: str, service: str, error: Exception) -> None:
-    """Log ``event`` for a failed write unless one was logged for ``service``
-    less than :data:`WRITE_FAILURE_LOG_INTERVAL_S` ago (caller holds ``_LOCK``)."""
+def _throttled(service: str, event: str) -> int | None:
+    """Count one ``event`` of ``service``; the count to log, or ``None`` when a
+    line of that event was logged less than :data:`WRITE_FAILURE_LOG_INTERVAL_S`
+    ago (caller holds ``_LOCK``)."""
     now = _clock()
-    entry = _write_failures.get(service)
+    entry = _throttles.get((service, event))
     if entry is None:
-        entry = _WriteFailures(total=0, unlogged=0, logged_at=now)
-        _write_failures[service] = entry
+        entry = _Throttle(unlogged=0, logged_at=now)
+        _throttles[(service, event)] = entry
         due = True
     else:
         due = now - entry.logged_at >= WRITE_FAILURE_LOG_INTERVAL_S
-    entry.total += 1
     entry.unlogged += 1
     if not due:
-        return
-    logger.warning(
-        event,
-        service=service,
-        error_type=type(error).__name__,
-        failures=entry.unlogged,
-    )
+        return None
+    count = entry.unlogged
     entry.unlogged = 0
     entry.logged_at = now
+    return count
+
+
+def _note_write_failed(event: str, service: str, error: Exception) -> None:
+    """Count a failed write of ``service`` and log ``event`` when it is due
+    (:func:`_throttled`; caller holds ``_LOCK``)."""
+    _write_failures[service] = _write_failures.get(service, 0) + 1
+    failures = _throttled(service, event)
+    if failures is not None:
+        logger.warning(
+            event,
+            service=service,
+            error_type=type(error).__name__,
+            failures=failures,
+        )
 
 
 def _note_write_ok(service: str) -> None:
-    """End a failed-write streak of ``service`` with one line (caller holds ``_LOCK``)."""
-    entry = _write_failures.pop(service, None)
-    if entry is not None:
-        logger.info("credential_write_recovered", service=service, failures=entry.total)
+    """End a failed-write streak of ``service`` with one line and start every
+    throttled event of it afresh (caller holds ``_LOCK``)."""
+    failures = _write_failures.pop(service, None)
+    if failures is not None:
+        logger.info("credential_write_recovered", service=service, failures=failures)
+        for key in [k for k in _throttles if k[0] == service]:
+            del _throttles[key]
 
 
 @dataclass
@@ -332,7 +351,8 @@ def load(
       returned (``credential_store_differs``, debug, ``reason``
       ``unparseable_expiry``);
     - the read expires earlier than the remembered session: the read is stale
-      (``credential_store_stale``, warning); the remembered session is written
+      (``credential_store_stale``, warning, ``count``; throttled, see the
+      module doc); the remembered session is written
       back once (with its read-back) and a copy of it is returned. A write-back
       that raises logs ``credential_writeback_failed`` (warning, ``service``,
       ``error_type``, ``failures``; throttled, see the module doc) and the
@@ -391,7 +411,11 @@ def load(
             and remembered_exp is not None
             and read_exp < remembered_exp
         ):
-            logger.warning("credential_store_stale", read_is=read_is, **fields)
+            count = _throttled(service, "credential_store_stale")
+            if count is not None:
+                logger.warning(
+                    "credential_store_stale", read_is=read_is, count=count, **fields
+                )
             try:
                 _save_verified_locked(manager, service, copy.deepcopy(entry.session))
             except Exception as e:
@@ -458,3 +482,4 @@ def _reset_for_tests() -> None:
         _held_fp.clear()
         _previous_fp.clear()
         _write_failures.clear()
+        _throttles.clear()

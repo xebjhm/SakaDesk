@@ -347,6 +347,7 @@ ALLOWED_FIELDS = {
     "reason",
     "error_type",
     "failures",
+    "count",
 }
 
 
@@ -763,3 +764,44 @@ def test_a_failing_retry_write_is_counted_and_its_recovery_logged(monkeypatch):
         session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
     (recovered,) = _events(logs, "credential_write_recovered")
     assert recovered["service"] == H and recovered["failures"] == 1
+
+
+def test_a_store_that_keeps_reading_stale_warns_once_per_interval(monkeypatch):
+    """``credential_store_stale`` shares the rule: the first line, then at most
+    one per service per interval with the count since the last line."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    tm = AlwaysFailingWrites()
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    tm.failing = True
+    with capture_logs() as logs:
+        for _ in range(6):
+            tm.reads[H] = [stale(OLD)]
+            session_store.load(H, tm=tm)
+            clock.now += 60
+        clock.now += interval
+        tm.reads[H] = [stale(OLD)]
+        session_store.load(H, tm=tm)
+    lines = _events(logs, "credential_store_stale")
+    assert [e["count"] for e in lines] == [1, 6]
+    assert all(e["log_level"] == "warning" and e["service"] == H for e in lines)
+    _assert_no_secret(logs)
+
+
+def test_one_events_line_never_silences_anothers_first_line(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    # save 1 is lost, save 2 (its retry) raises, save 3 (a write-back) raises
+    tm = FailingSaves(fail_on=(2, 3))
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 1
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+        clock.now += 60  # well inside the interval
+        tm.reads[H] = [stale(OLD)]
+        session_store.load(H, tm=tm)  # its write-back fails too
+    assert [e["failures"] for e in _events(logs, "credential_retry_write_failed")] == [
+        1
+    ]
+    assert [e["failures"] for e in _events(logs, "credential_writeback_failed")] == [1]
