@@ -86,8 +86,10 @@ describe('Opening', () => {
         const star = screen.getAllByTestId('opening-star')[2];
         const chip = screen.getByText('一年の最初の一通');
         expect(star).toContainElement(chip);
-        // One line, never an ellipsis, never held to the cell's width (jsdom cannot measure: the
-        // widths per locale and roster are measured in a browser, see the m-fe2 report).
+        // One line, never an ellipsis, never held to the cell's width. jsdom cannot measure this. In
+        // headless Chromium, rosters of 2 to 200 stars in all five locales measured the chip whole on
+        // one line, covering no other caption and at least 108 stage px inside the stage at the edge
+        // columns (DESIGN_SYSTEM.md, the multi-member opening).
         expect(chip).toHaveClass('recap-star-label', 'whitespace-nowrap', 'text-muted');
         expect(chip).not.toHaveClass('truncate');
         expect(chip).not.toHaveClass('max-w-full');
