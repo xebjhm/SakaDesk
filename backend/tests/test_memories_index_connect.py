@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import sqlite3
+import sys
+from collections import Counter
 
 import pytest
+from structlog.testing import capture_logs
 
 from backend.services.memories import index as mi
 
@@ -42,6 +46,40 @@ def statements(monkeypatch):
 
     monkeypatch.setattr(mi.sqlite3, "connect", tracing)
     return seen
+
+
+@pytest.fixture
+def default_db(tmp_path, monkeypatch):
+    """The index at the app's default path: no ``set_db_path``, the data folder
+    from the environment, as ``platform.get_app_data_dir`` resolves it."""
+    monkeypatch.setattr(mi, "_db_path", None)
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(tmp_path / "appdata"))
+    return tmp_path / "appdata" / "memories_index.db"
+
+
+# C functions of a connection that give up the interpreter lock
+WATCHED = {"mkdir", "stat", "lstat", "connect", "scandir", "open"}
+
+
+def watched_calls(fn):
+    """``(fn(), {name: calls})`` of the :data:`WATCHED` C functions ``fn`` calls."""
+    seen: Counter[str] = Counter()
+
+    def profile(frame, event, arg):
+        if event == "c_call" and getattr(arg, "__name__", "") in WATCHED:
+            seen[arg.__name__] += 1
+
+    before = sys.getprofile()
+    sys.setprofile(profile)
+    try:
+        result = fn()
+    finally:
+        sys.setprofile(before)
+    return result, dict(seen)
+
+
+def database_file(conn):
+    return conn.execute("PRAGMA database_list").fetchone()[2]
 
 
 def drop_files(db):
@@ -136,3 +174,83 @@ def test_a_failed_schema_pass_is_tried_again(db, monkeypatch):
         mi._connect()
     with contextlib.closing(mi._connect()) as conn:
         assert "member_index" in tables(conn)
+
+
+# --- the app's default path ---------------------------------------------------------
+
+
+def test_a_bare_connection_at_the_default_path_is_one_stat_and_one_open(default_db):
+    mi._connect().close()
+    conn, calls = watched_calls(mi._connect)
+    with contextlib.closing(conn):
+        assert calls == {"stat": 1, "connect": 1}
+        assert os.path.samefile(database_file(conn), default_db)
+
+
+def test_a_bare_connection_at_a_set_path_is_one_stat_and_one_open(db):
+    mi._connect().close()
+    conn, calls = watched_calls(mi._connect)
+    conn.close()
+    assert calls == {"stat": 1, "connect": 1}
+
+
+def test_the_default_path_follows_the_data_folder_of_the_environment(
+    default_db, tmp_path, monkeypatch
+):
+    mi._connect().close()
+    other = tmp_path / "other" / "memories_index.db"
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(other.parent))
+    for _ in range(2):  # the schema pass, then a bare connection
+        with contextlib.closing(mi._connect()) as conn:
+            assert os.path.samefile(database_file(conn), other)
+            assert "member_index" in tables(conn)
+    monkeypatch.setenv("SAKADESK_DATA_DIR", str(default_db.parent))
+    with contextlib.closing(mi._connect()) as conn:
+        assert os.path.samefile(database_file(conn), default_db)
+
+
+def test_a_set_path_wins_over_the_default_path(default_db, tmp_path):
+    mi._connect().close()
+    mi.set_db_path(tmp_path / "set.db")
+    with contextlib.closing(mi._connect()) as conn:
+        assert os.path.samefile(database_file(conn), tmp_path / "set.db")
+
+
+def test_a_deleted_data_folder_comes_back_with_its_database(default_db):
+    mi._connect().close()
+    shutil.rmtree(default_db.parent)
+    with contextlib.closing(mi._connect()) as conn:
+        assert {"member_index", "message_facts"} <= tables(conn)
+    assert default_db.exists()
+
+
+@pytest.mark.parametrize("fixture", ["db", "default_db"])
+def test_a_bare_open_that_fails_is_tried_again_with_the_schema_pass(
+    fixture, request, monkeypatch, statements
+):
+    request.getfixturevalue(fixture)
+    mi._connect().close()
+    statements.clear()
+    tracing = mi.sqlite3.connect
+    opens = 0
+
+    def failing_once(*a, **kw):
+        nonlocal opens
+        opens += 1
+        if opens == 1:
+            raise sqlite3.OperationalError("unable to open database file")
+        return tracing(*a, **kw)
+
+    monkeypatch.setattr(mi.sqlite3, "connect", failing_once)
+    with capture_logs() as logs:
+        with contextlib.closing(mi._connect()) as conn:
+            assert "member_index" in tables(conn)
+    assert opens == 2
+    assert any("CREATE TABLE IF NOT EXISTS member_index" in s for s in statements)
+    assert [e for e in logs if e["event"] == "memory_index_bare_open_failed"] == [
+        {
+            "event": "memory_index_bare_open_failed",
+            "log_level": "warning",
+            "error_type": "OperationalError",
+        }
+    ]
