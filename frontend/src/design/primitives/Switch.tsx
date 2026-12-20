@@ -17,7 +17,9 @@ export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
     /**
      * Id of a line on the page that already shows `disabledReason` (a held group's or row's inline
      * reason). While held, the switch is described by that line in place of its own hidden copy, so
-     * the reason is read once; ignored while the switch is not held.
+     * the reason is read once; ignored while the switch is not held. The caller must render the
+     * element with this id whenever `disabledReason` is set: without it the held switch has no
+     * description at all.
      */
     reasonId?: string;
     /** `target` of the `control_blocked` breadcrumb a swallowed press leaves (as `Button`). */
