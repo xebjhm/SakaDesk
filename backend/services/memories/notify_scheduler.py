@@ -23,17 +23,23 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
    recorded ``empty`` only when every service's room listing was whole;
-   when one was not (its ``messages`` folder away, or the listing failed) the
-   day may only look empty and stays owed, unrecorded, and is asked again on
-   the next tick (``memories_notify_skip reason=rooms_unlisted``, info,
+   when one was not (its ``messages``, service or output folder away while
+   the index holds its rooms, or the listing failed or raised; see
+   :meth:`MemoriesNotifyScheduler._service_data`) the day may only look
+   empty and stays owed, unrecorded, and is asked again on the next tick
+   (``memories_notify_skip reason=rooms_unlisted``, info,
    ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`).
    Only that verdict waits: a moment found in the services that did list is
    sent on the same tick, and the day has no second toast, so when the
    service out of reach held the better moment the day's toast is the other
-   one; every explicit :class:`~notify_content.Skipped`
-   ``skipped`` (one row each, so the skip is not re-logged every tick). A
-   recap year without a recap at this tick records nothing: the occasion
-   stays owed while its window is open and every later tick asks again
+   one. A day still owed when the JST day ends lapses unrecorded, as a
+   missed slot does; the first tick of the next day writes one
+   ``memories_notify_skip reason=owed_lapsed`` with its ``occasion`` date
+   (kept in memory: after a restart there is no such line). Every explicit
+   :class:`~notify_content.Skipped` is recorded ``skipped`` (one row each,
+   so the skip is not re-logged every tick). A recap year without a recap
+   at this tick records nothing: the occasion stays owed while its window
+   is open and every later tick asks again
    (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
    service). A recap year missing from a years scan that could not read
    every room is owed and unrecorded the same way
@@ -116,7 +122,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -329,6 +335,8 @@ class MemoriesNotifyScheduler:
         # service -> when its recap_years_incomplete skip was last logged
         self._incomplete_log: dict[str, datetime] = {}
         self._otd_unlisted_log: datetime | None = None
+        # the JST day whose On This Day this instance last left owed
+        self._otd_owed: date | None = None
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -455,6 +463,7 @@ class MemoriesNotifyScheduler:
 
     async def _tick(self) -> TickResult:
         now = self._clock()
+        self._otd_lapsed(jst_today(now))
         settings = await self._load_settings()
         slot = parse_slot(settings.get("memories_notify_time"))
         notify_on = bool(settings.get("notifications_enabled", True))
@@ -634,12 +643,15 @@ class MemoriesNotifyScheduler:
                 )
                 unlisted = sum(1 for sd in data.values() if not sd.whole)
                 if otd is None and unlisted:
+                    self._otd_owed = occ.day
                     self._otd_unlisted(unlisted)
                 elif otd is None:
                     _skip("on_this_day", "*", "empty")
                     await self._record(occ, "empty")
+                    self._otd_owed = None
                 else:
                     counts.units.append(_Unit(otd, [_key(occ)]))
+                    self._otd_owed = None
             except Exception as exc:
                 self._failed("build", "on_this_day", "*", exc)
 
@@ -690,6 +702,24 @@ class MemoriesNotifyScheduler:
                     _quiet_skip("recap", service, "no_recap_yet", owed)
                 if incomplete:
                     self._years_incomplete(service, incomplete)
+
+    def _otd_lapsed(self, today: date) -> None:
+        """The On This Day this instance left owed on an earlier JST day was
+        never sent: it lapses unrecorded (a missed slot is caught up the same
+        day only). One ``memories_notify_skip reason=owed_lapsed`` with the
+        day's ``occasion`` date; kept in memory, so a restart in between
+        writes none."""
+        owed = self._otd_owed
+        if owed is None or owed >= today:
+            return
+        self._otd_owed = None
+        logger.info(
+            "memories_notify_skip",
+            kind="on_this_day",
+            service="*",
+            reason="owed_lapsed",
+            occasion=owed.isoformat(),
+        )
 
     def _otd_unlisted(self, count: int) -> None:
         """No On This Day moment while ``count`` services' room listings were
