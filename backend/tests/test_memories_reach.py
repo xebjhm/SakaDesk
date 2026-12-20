@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+import random
+from datetime import date, timedelta
 
 from backend.services.memories import reach as rc
-from backend.services.memories.recap_period import Streak
+from backend.services.memories.recap_period import Period, Streak, build_period
 
 TODAY = date(2026, 11, 10)
 LAST_OWN = date(2025, 12, 3)
@@ -66,3 +67,180 @@ def test_a_graduated_member_ignores_the_sighting():
 def test_a_running_subscription_is_today():
     assert rc.ended_of(False, True, LAST_OWN, seen_to=date(2026, 8, 1)) is None
     assert rc.reached_until(None, TODAY) == TODAY
+
+
+# --- "together for N days": the days the fan was subscribed -------------------------
+
+
+def span(first: date, last: date) -> list[date]:
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+def period(
+    start: str,
+    end: str,
+    *,
+    ended: bool = False,
+    off: tuple[date, ...] = (),
+    tail_off: tuple[date, ...] = (),
+) -> Period:
+    return Period(
+        start=date.fromisoformat(start),
+        end=date.fromisoformat(end),
+        ended=ended,
+        off=frozenset(off),
+        off_by_rule={},
+        days_subscribed=0,
+        days_with_messages=0,
+        messages=0,
+        tail_off=frozenset(tail_off),
+    )
+
+
+def daily(first: date, last: date) -> dict[date, int]:
+    return {d: 1 for d in span(first, last)}
+
+
+def calendar(start: date, until: date) -> int:
+    return (until - start).days + 1
+
+
+def test_without_a_break_it_is_the_calendar_count():
+    start, until = date(2025, 3, 1), date(2026, 11, 10)
+    periods = {
+        2025: period("2025-03-01", "2025-12-31"),
+        2026: period("2026-01-01", "2026-11-08"),  # quiet since: still running
+    }
+    got = rc.together_days(start, until, periods)
+    assert got.days == got.calendar == calendar(start, until)
+    assert got.left_out == {}
+
+
+def test_a_running_subscription_counts_up_to_today():
+    start, today = date(2026, 1, 1), date(2026, 11, 10)
+    p = {2026: period("2026-01-01", "2026-10-01")}  # 40 quiet days, not ended
+    assert rc.together_days(start, today, p).days == calendar(start, today)
+
+
+def test_an_ended_period_stops_at_its_end():
+    start, until = date(2026, 1, 1), date(2026, 10, 1)
+    p = {2026: period("2026-01-01", "2026-10-01", ended=True)}
+    assert rc.together_days(start, until, p).days == calendar(start, until)
+    # the last sighting reaches past her last message: those days stay out
+    later = rc.together_days(start, date(2026, 10, 20), p)
+    assert later.days == calendar(start, until)
+    assert later.left_out == {rc.LEFT_AFTER_END: 19}
+
+
+def _built(year: int, today: date, days, **kw) -> Period:
+    p = build_period(year, today, days, subscription_start=date(year, 1, 1), **kw)
+    assert p is not None
+    return p
+
+
+def test_a_recorded_break_is_left_out():
+    days = {
+        **daily(date(2026, 1, 1), date(2026, 3, 31)),
+        **daily(date(2026, 6, 1), date(2026, 11, 10)),
+    }
+    s1 = Streak(date(2026, 1, 1), date(2026, 1, 1), date(2026, 3, 31), True)
+    s2 = Streak(date(2026, 6, 1), date(2026, 6, 1), date(2026, 11, 10), True)
+    p = _built(2026, date(2026, 11, 10), days, streaks=(s1, s2))
+    assert p.off_by_rule["recorded"] == 61
+    got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p})
+    assert got.days == calendar(date(2026, 1, 1), date(2026, 11, 10)) - 61
+    assert got.left_out == {rc.LEFT_OFF: 61}
+
+
+def test_an_evidence_break_is_left_out():
+    days = {
+        **daily(date(2026, 1, 1), date(2026, 1, 31)),
+        **daily(date(2026, 3, 1), date(2026, 11, 10)),
+    }
+    p = _built(2026, date(2026, 11, 10), days, known_starts=(date(2026, 3, 1),))
+    assert p.off_by_rule["evidence"] == 28
+    got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p})
+    assert got.left_out == {rc.LEFT_OFF: 28}
+
+
+def test_an_inferred_break_is_left_out():
+    days = {
+        **daily(date(2026, 1, 1), date(2026, 4, 30)),
+        **daily(date(2026, 6, 1), date(2026, 11, 10)),
+    }
+    p = _built(2026, date(2026, 11, 10), days)
+    assert p.off_by_rule["inferred"] == 31
+    got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p})
+    assert got.days == calendar(date(2026, 1, 1), date(2026, 11, 10)) - 31
+
+
+def test_a_break_across_new_year_is_left_out():
+    start, until = date(2025, 6, 1), date(2026, 11, 10)
+    periods = {
+        2025: period("2025-06-01", "2025-12-10", ended=True),
+        2026: period("2026-02-15", "2026-11-10"),  # came back late: no Jan 1 start
+    }
+    got = rc.together_days(start, until, periods)
+    assert got.left_out == {rc.LEFT_AFTER_END: 21, rc.LEFT_BEFORE_START: 45}
+    assert got.days == calendar(start, until) - 66
+
+
+def test_early_january_stands_still_until_her_first_message():
+    start = date(2026, 1, 1)
+    periods = {2026: period("2026-01-01", "2026-12-31"), 2027: None}
+    jan5 = rc.together_days(start, date(2027, 1, 5), periods)
+    assert jan5.days == 365  # the whole of 2026, nothing of 2027 yet
+    assert jan5.left_out == {rc.LEFT_NO_PERIOD: 5}
+    assert rc.together_days(start, date(2027, 1, 1), periods).days == 365
+
+
+def test_the_first_day_clips_a_period_that_starts_before_it():
+    p = {
+        2026: period(
+            "2026-01-01",
+            "2026-11-10",
+            off=tuple(span(date(2026, 2, 1), date(2026, 2, 10))),
+        )
+    }
+    got = rc.together_days(date(2026, 2, 5), date(2026, 11, 10), p)
+    assert got.calendar == calendar(date(2026, 2, 5), date(2026, 11, 10))
+    assert got.left_out == {rc.LEFT_OFF: 6}  # Feb 5..10 only
+
+
+def test_a_tail_off_day_is_left_out_while_the_period_runs():
+    tail = tuple(span(date(2026, 10, 2), date(2026, 10, 20)))
+    p = {2026: period("2026-01-01", "2026-10-01", tail_off=tail)}
+    got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), p)
+    assert got.left_out == {rc.LEFT_TAIL_OFF: 19}
+
+
+def test_a_start_after_until_counts_nothing():
+    got = rc.together_days(date(2026, 11, 11), date(2026, 11, 10), {})
+    assert got.days == 0 and got.calendar == 0
+
+
+def test_never_more_than_the_calendar_count():
+    rng = random.Random(20261220)
+    today = date(2026, 11, 10)
+    for _ in range(300):
+        start = date(2022, 1, 1) + timedelta(days=rng.randrange(0, 1700))
+        days: dict[date, int] = {}
+        d = start - timedelta(days=rng.randrange(0, 60))
+        while d <= today:
+            if rng.random() < rng.choice((0.2, 0.6, 0.95)):
+                days[d] = 1
+            d += timedelta(days=rng.choice((1, 1, 1, 2, 9, 40)))
+        starts = tuple(
+            start + timedelta(days=rng.randrange(0, 1500))
+            for _ in range(rng.randrange(0, 3))
+        )
+        periods = {
+            y: build_period(
+                y, today, days, subscription_start=start, known_starts=starts
+            )
+            for y in range(start.year, today.year + 1)
+        }
+        until = today - timedelta(days=rng.randrange(0, 200))
+        got = rc.together_days(start, until, periods)
+        assert 0 <= got.days <= max(got.calendar, 0)
+        assert got.days + sum(got.left_out.values()) == max(got.calendar, 0)

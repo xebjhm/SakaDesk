@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **"Together for N days" now leaves out the days you were not
+  subscribed.** A member's memoir counts only the days you were with her,
+  in the same way as the year recap, so a pause in between no longer adds
+  to the number. In the first days of January the number waits for her
+  first message of the new year.
+
 ### Fixed
 - **An anniversary card you had earned could lock again after a
   subscription ended.** A member's binder now keeps every anniversary card

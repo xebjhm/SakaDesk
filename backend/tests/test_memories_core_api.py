@@ -127,8 +127,11 @@ def test_memoir_header_happy_path(out):
     assert r.status_code == 200
     body = r.json()
     assert body["member_path"] == MEMBER
-    # 2024-07-24 .. 2026-11-10 JST, inclusive
-    assert body["chips"]["subscription_days"] == 840
+    # the recap's model of 2024: two messages, the silence between them is
+    # inferred as not subscribed, the period runs on from 12-24 to the year's
+    # end; 2025 and 2026 hold no message of hers, so they count no day:
+    # 07-24 and 12-24 .. 12-31
+    assert body["chips"]["subscription_days"] == 9
     assert body["chips"]["nickname_count"] is None
 
 
