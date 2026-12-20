@@ -4222,6 +4222,8 @@ class TestAuthCacheInvalidation:
     @pytest.mark.asyncio
     async def test_refreshed_tokens_save_invalidates_the_cache(self):
         tm = MagicMock()
+        # The store reads back what was saved (session_store verifies it).
+        tm.load_session.return_value = {"access_token": "fresh"}
         client = self._client(new_token="fresh")
         svc = SyncService()
         with (

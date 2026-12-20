@@ -336,6 +336,7 @@ def test_notify_open_memories_accepts_delivered_and_refusals():
         ("download_refused", {"reason": "not_app_url"}, "info"),
         ("rail_reorder", {"target": "move_down", "outcome": "moved"}, "info"),
         ("rail_reorder", {"target": "move_up", "outcome": "blocked"}, "info"),
+        ("auth_recheck_failed", {"reason": "check_threw"}, "warning"),
         ("archive_stats_load", {"outcome": "ok"}, "info"),
         ("archive_stats_load", {"outcome": "failed"}, "info"),
         ("celebration", {"target": "first_sync", "outcome": "shown"}, "info"),

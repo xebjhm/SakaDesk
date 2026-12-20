@@ -88,6 +88,16 @@ def _reset_session_alert():
 
 
 @pytest.fixture(autouse=True)
+def _reset_session_store():
+    """session_store remembers saved sessions per process; never leak them between tests."""
+    from backend.services import session_store
+
+    session_store._reset_for_tests()
+    yield
+    session_store._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_face_models(request, monkeypatch):
     """Hermetic guard: only ``test_faces_integration.py`` may read the real model files.
 

@@ -1,0 +1,373 @@
+"""The one place the backend reads, saves and deletes a stored service session.
+
+Every caller goes through :func:`load`, :func:`save` and :func:`delete`
+(``backend/tests/test_session_store_guard.py`` fails on a direct call of the
+token manager's ``load_session`` / ``save_session`` / ``delete_session``
+outside this module). The module makes the app correct whatever the OS
+credential store returns right after a save:
+
+- **Serialised.** One process-wide :class:`threading.Lock` is held around each
+  store call (a load, a save with its read-back, a delete). It is never held
+  across an ``await``: every function here is synchronous. Other users of the
+  same credential store (the translation API key) take it through
+  :func:`credential_lock`.
+- **Remembers what this process saved.** After a save the module keeps its
+  own deep copy of that session per service, with the time of the save. A
+  delete, or a load that finds nothing stored, forgets it; a load that finds
+  a newer session replaces it.
+- **Verifies after writing.** Inside the same lock hold the saved session is
+  read back. A different access token logs ``credential_readback`` (warning)
+  and the session is saved once more and read back again (``attempt`` 2,
+  logged at info when it matches, at error when it still differs). When it
+  still differs the remembered session is the truth for this run. A clean
+  first read-back logs at debug. Only the first write of a save may raise
+  (then nothing new is remembered); a failing retry write, or a failing
+  write-back during a stale correction, is logged and the remembered session
+  is kept and used.
+- **Corrects a stale read.** :func:`load` compares the read with the
+  remembered session (see :func:`load`). A read whose expiry is earlier than
+  the remembered one, or that is the token this process's last save replaced
+  (whatever its expiry), is stale: ``credential_store_stale`` (warning), the
+  remembered session is written back once and a copy of it is returned. Any
+  other token that expires at the same time or later is adopted
+  (``credential_store_adopted``): memory never shadows a newer store.
+- **Returns copies.** A caller mutating the dict it got (pysaka's ``Client``
+  updates its cookie dict in place) never changes what is remembered.
+
+Breadcrumbs carry no secret: ``service``, ``attempt``, ``match``, expiry
+timestamps (``saved_exp``, ``read_exp``, ``remembered_exp``),
+``seconds_since_save`` (since this process saved the remembered session) or
+``seconds_since_adopt`` (since it adopted a newer stored one instead),
+``has_cookies``, ``reason``, ``error_type``, fingerprints
+(``fp_saved``, ``fp_read``: the first 8 hex characters of SHA-256 over the
+access token) and ``read_is``: ``previous`` (the token this process held for
+that service before its last save), ``other_service`` (a token this process
+saved for another service, or held for it before that save) or ``unknown``.
+Never a token, a cookie or their length.
+
+``tm`` is pysaka's ``TokenManager``; callers pass the one they got from
+``get_token_manager()`` (``None`` asks for it here).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import hashlib
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, Iterator, Optional, cast
+
+import structlog
+from pysaka import parse_jwt_expiry
+from pysaka.credentials import TokenManager, get_token_manager
+
+logger = structlog.get_logger(__name__)
+
+_LOCK = threading.Lock()
+"""Held around every credential-store call of the process (see module doc)."""
+
+
+@dataclass
+class _Remembered:
+    session: Dict[str, Any]
+    saved_at: float  # time.monotonic() of the save, or of adopting a newer read
+    adopted: bool = False  # True: remembered from a newer read, not saved here
+
+
+_remembered: Dict[str, _Remembered] = {}
+# Fingerprint of the access token this process last held per service (read
+# or saved), and the one it held before its last save. Fingerprints only:
+# they feed ``read_is`` and are never logged as a map.
+_held_fp: Dict[str, Optional[str]] = {}
+_previous_fp: Dict[str, Optional[str]] = {}
+
+
+def _fingerprint(token: Any) -> Optional[str]:
+    if not isinstance(token, str) or not token:
+        return None
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]
+
+
+def _token(session: Any) -> Any:
+    return session.get("access_token") if isinstance(session, dict) else None
+
+
+def _expiry(token: Any) -> Optional[int]:
+    if not isinstance(token, str) or not token:
+        return None
+    return parse_jwt_expiry(token)
+
+
+def _copy(session: Any) -> Optional[Dict[str, Any]]:
+    """A deep copy of a session dict; anything else is passed through unchanged."""
+    return cast(
+        Optional[Dict[str, Any]],
+        copy.deepcopy(session) if isinstance(session, dict) else session,
+    )
+
+
+def _read_is(service: str, read_fp: Optional[str]) -> str:
+    """Name what a differing read equals: ``previous``, ``other_service``, ``unknown``."""
+    if read_fp is None:
+        return "unknown"
+    if read_fp == _previous_fp.get(service):
+        return "previous"
+    for other, entry in _remembered.items():
+        if other != service and _fingerprint(_token(entry.session)) == read_fp:
+            return "other_service"
+    for other, prev in _previous_fp.items():
+        if other != service and prev == read_fp:
+            return "other_service"
+    return "unknown"
+
+
+def _note_held(service: str, session: Any) -> None:
+    _held_fp[service] = _fingerprint(_token(session))
+
+
+def _forget(service: str) -> None:
+    _remembered.pop(service, None)
+    _held_fp.pop(service, None)
+    _previous_fp.pop(service, None)
+
+
+def _readback_locked(tm: TokenManager, service: str) -> Any:
+    """One read-back after a save; a raising store reads back as nothing.
+
+    The save itself succeeded, so a read-back error never fails it: it logs
+    ``credential_readback_failed`` (``reason``: the error type) and counts as
+    a mismatch.
+    """
+    try:
+        return tm.load_session(service)
+    except Exception as e:
+        logger.warning(
+            "credential_readback_failed",
+            service=service,
+            reason=type(e).__name__,
+        )
+        return None
+
+
+def _save_verified_locked(
+    tm: TokenManager, service: str, session: Dict[str, Any]
+) -> None:
+    """Save ``session``, remember it, read it back (and save once more on a mismatch).
+
+    The caller holds ``_LOCK``. When the first write raises, the error
+    propagates: nothing was stored and nothing new is remembered (memory is
+    updated only after that write returned). When the retry write after a
+    mismatched read-back raises, it logs ``credential_retry_write_failed``
+    (warning, ``service``, ``error_type``) and returns normally. A read-back
+    that still differs after the retry is logged at error level. In both
+    cases the remembered session stays the truth for this run.
+    """
+    token = session.get("access_token")
+    saved_fp = _fingerprint(token)
+    saved_exp = _expiry(token)
+
+    def write() -> None:
+        # ``access_token`` is typed str but pysaka stores None as given
+        # (partial or cleared login credentials).
+        tm.save_session(
+            service,
+            cast(str, token),
+            session.get("refresh_token"),
+            session.get("cookies"),
+        )
+
+    write()
+    held_before = _held_fp.get(service)
+    if held_before != saved_fp:
+        _previous_fp[service] = held_before
+    _remembered[service] = _Remembered(copy.deepcopy(session), time.monotonic())
+    _held_fp[service] = saved_fp
+
+    for attempt in (1, 2):
+        read = _readback_locked(tm, service)
+        read_token = _token(read)
+        match = read_token == token
+        fields: Dict[str, Any] = {
+            "service": service,
+            "attempt": attempt,
+            "match": match,
+            "saved_exp": saved_exp,
+            "fp_saved": saved_fp,
+        }
+        if not match:
+            read_fp = _fingerprint(read_token)
+            fields.update(
+                read_exp=_expiry(read_token),
+                fp_read=read_fp,
+                has_cookies=bool(isinstance(read, dict) and read.get("cookies")),
+                read_is=_read_is(service, read_fp),
+            )
+        if match and attempt == 1:
+            logger.debug("credential_readback", **fields)
+            return
+        if match:
+            logger.info("credential_readback", **fields)
+            return
+        if attempt == 1:
+            logger.warning("credential_readback", **fields)
+            try:
+                write()
+            except Exception as e:
+                logger.warning(
+                    "credential_retry_write_failed",
+                    service=service,
+                    error_type=type(e).__name__,
+                )
+                return
+        else:
+            logger.error("credential_readback", **fields)
+
+
+def save(
+    service: str,
+    access_token: Optional[str],
+    refresh_token: Optional[str] = None,
+    cookies: Optional[Dict[Any, Any]] = None,
+    *,
+    tm: Optional[TokenManager] = None,
+) -> None:
+    """Save ``service``'s session, verify it by reading it back, remember it.
+
+    Logs ``credential_readback`` (see the module doc). Raises what the store's
+    first write raises; then nothing was stored and nothing new is
+    remembered. The read-back and the retry write never raise (a failing
+    retry logs ``credential_retry_write_failed`` and keeps the remembered
+    session).
+    """
+    manager = tm if tm is not None else get_token_manager()
+    session = {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "cookies": copy.deepcopy(cookies),
+    }
+    with _LOCK:
+        _save_verified_locked(manager, service, session)
+
+
+def load(
+    service: str, *, tm: Optional[TokenManager] = None
+) -> Optional[Dict[str, Any]]:
+    """Read ``service``'s stored session and correct a stale read.
+
+    With nothing remembered, or the same access token as remembered, the read
+    is returned. Otherwise:
+
+    - the store returns nothing: ``None``, the remembered session is forgotten
+      and never written back (``credential_store_missing``, info);
+    - the read is the token this process's last save replaced (``read_is``
+      ``previous``): it is stale whatever its expiry and is corrected like
+      an earlier-expiring read (below);
+    - an expiry on either side does not parse: no correction, the read is
+      returned (``credential_store_differs``, debug, ``reason``
+      ``unparseable_expiry``);
+    - the read expires earlier than the remembered session: the read is stale
+      (``credential_store_stale``, warning); the remembered session is written
+      back once (with its read-back) and a copy of it is returned. A write-back
+      that raises logs ``credential_writeback_failed`` (warning, ``service``,
+      ``error_type``) and the remembered copy is still returned;
+    - any other token that expires at the same time or later (another
+      program renewed it): the read is returned and remembered instead
+      (``credential_store_adopted``, info).
+
+    Always returns a copy. An error raised by the store's read propagates
+    and changes nothing remembered.
+    """
+    manager = tm if tm is not None else get_token_manager()
+    with _LOCK:
+        read = manager.load_session(service)
+        entry = _remembered.get(service)
+        if entry is None:
+            _note_held(service, read)
+            return _copy(read)
+        remembered_token = _token(entry.session)
+        read_token = _token(read)
+        if read and read_token == remembered_token:
+            return _copy(read)
+        since = round(time.monotonic() - entry.saved_at, 3)
+        since_key = "seconds_since_adopt" if entry.adopted else "seconds_since_save"
+        remembered_exp = _expiry(remembered_token)
+        if not read:
+            logger.info(
+                "credential_store_missing",
+                service=service,
+                remembered_exp=remembered_exp,
+                **{since_key: since},
+            )
+            _forget(service)
+            return None
+        read_fp = _fingerprint(read_token)
+        read_exp = _expiry(read_token)
+        fields: Dict[str, Any] = {
+            "service": service,
+            "read_exp": read_exp,
+            "remembered_exp": remembered_exp,
+            since_key: since,
+            "fp_saved": _fingerprint(remembered_token),
+            "fp_read": read_fp,
+            "has_cookies": bool(isinstance(read, dict) and read.get("cookies")),
+        }
+        read_is = _read_is(service, read_fp)
+        replaced = read_is == "previous"
+        if not replaced and (read_exp is None or remembered_exp is None):
+            logger.debug(
+                "credential_store_differs", reason="unparseable_expiry", **fields
+            )
+            _note_held(service, read)
+            return _copy(read)
+        if replaced or (
+            read_exp is not None
+            and remembered_exp is not None
+            and read_exp < remembered_exp
+        ):
+            logger.warning("credential_store_stale", read_is=read_is, **fields)
+            try:
+                _save_verified_locked(manager, service, copy.deepcopy(entry.session))
+            except Exception as e:
+                logger.warning(
+                    "credential_writeback_failed",
+                    service=service,
+                    error_type=type(e).__name__,
+                )
+            return _copy(_remembered[service].session)
+        logger.info("credential_store_adopted", **fields)
+        _remembered[service] = _Remembered(
+            copy.deepcopy(read), time.monotonic(), adopted=True
+        )
+        _note_held(service, read)
+        return _copy(read)
+
+
+def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
+    """Delete ``service``'s stored session and forget what was remembered for it.
+
+    Raises what the store's delete raises; the remembered session is
+    forgotten either way.
+    """
+    manager = tm if tm is not None else get_token_manager()
+    with _LOCK:
+        try:
+            manager.delete_session(service)
+        finally:
+            _forget(service)
+
+
+@contextlib.contextmanager
+def credential_lock() -> Iterator[None]:
+    """Hold the store lock around another credential-store call (never across an ``await``)."""
+    with _LOCK:
+        yield
+
+
+def _reset_for_tests() -> None:
+    """Forget everything remembered (test isolation)."""
+    with _LOCK:
+        _remembered.clear()
+        _held_fp.clear()
+        _previous_fp.clear()

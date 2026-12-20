@@ -118,6 +118,7 @@ ClientEvent = Literal[
     "setup_save_failed",
     "download_refused",
     "rail_reorder",
+    "auth_recheck_failed",
 ]
 
 ALLOWED_FIELDS = frozenset(
@@ -184,6 +185,7 @@ WARNING_EVENTS = frozenset(
         "conv_hydrate_failed",
         "conv_write_failed",
         "read_state_sync_failed",
+        "auth_recheck_failed",
     }
 )
 
