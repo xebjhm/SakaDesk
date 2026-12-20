@@ -26,6 +26,16 @@ describe('DesignPage', () => {
         }
     });
 
+    it('shows the info tip primitive with its note', () => {
+        render(<DesignPage />);
+        expect(screen.getByRole('heading', { name: 'Info tip' })).toBeInTheDocument();
+        const tip = screen.getByTestId('design-info-tip');
+        expect(tip).toHaveAccessibleName('About this sample');
+        expect(tip).toHaveAccessibleDescription(/how a figure is counted/);
+        fireEvent.click(tip);
+        expect(document.getElementById(tip.getAttribute('aria-describedby')!)!.closest('[data-info-tip]')).toHaveAttribute('data-state', 'open');
+    });
+
     it('previews a 3-year postcard stack and its backs with sample data (dev only)', () => {
         render(<DesignPage />);
         expect(screen.getByRole('heading', { name: 'Memories postcards (sample data)' })).toBeInTheDocument();

@@ -777,6 +777,9 @@
     "disabled": "無効",
     "close": "閉じる",
     "rail": "機能レール",
+    "infoTip": "インフォチップ",
+    "infoTipLabel": "このサンプルについて",
+    "infoTipNote": "数字の数え方などを短く添える注記です。ポインターを重ねたとき、フォーカスしたとき、押したときに表示されます。",
     "modal": "モーダル",
     "openModal": "モーダルを開く",
     "modalTitle": "サンプルモーダル",
@@ -955,7 +958,9 @@
       "chipNames": "名前を呼んでくれた {{count, number}} 回",
       "chipVoice": "ボイス合計 {{h}}時間{{m}}分",
       "chipVoiceMinutes": "ボイス合計 {{m}}分",
-      "chipVoiceHours": "ボイス合計 {{h}}時間"
+      "chipVoiceHours": "ボイス合計 {{h}}時間",
+      "daysInfoLabel": "日数の数え方",
+      "daysInfoNote": "ここでは、購読していた日だけを数えています。あいだにお休みした期間は含みません。記念カードの「100日目」や年ごとの記念日は、最初の日から暦のとおりに数えています。"
     },
     "favorites": {
       "title": "お気に入り",

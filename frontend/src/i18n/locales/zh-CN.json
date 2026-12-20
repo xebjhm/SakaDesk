@@ -777,6 +777,9 @@
     "disabled": "禁用",
     "close": "关闭",
     "rail": "功能栏",
+    "infoTip": "信息提示",
+    "infoTipLabel": "关于这个示例",
+    "infoTipNote": "用来简短说明数字怎么算的注释。鼠标移上、获得焦点或按下时显示。",
     "modal": "对话框",
     "openModal": "打开对话框",
     "modalTitle": "示例对话框",
@@ -955,7 +958,9 @@
       "chipNames": "她叫了你 {{count, number}} 次",
       "chipVoice": "语音共 {{h}} 小时 {{m}} 分",
       "chipVoiceMinutes": "语音共 {{m}} 分",
-      "chipVoiceHours": "语音共 {{h}} 小时"
+      "chipVoiceHours": "语音共 {{h}} 小时",
+      "daysInfoLabel": "天数怎么算",
+      "daysInfoNote": "这里只数有订阅的日子，中间停下来的时间不算在内。纪念卡的“第 100 天”和周年，则是从第一天起，按日历计算。"
     },
     "favorites": {
       "title": "收藏",
