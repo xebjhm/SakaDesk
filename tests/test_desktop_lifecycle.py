@@ -380,7 +380,7 @@ class TestFacesSelfCheckFlag:
         assert exits == [0]
         assert capsys.readouterr() == ("", "")
 
-    def test_failure_exits_one(self, monkeypatch, capsys):
+    def test_failure_exits_one_after_naming_the_stage(self, monkeypatch, capsys):
         from backend.services.memories.faces import selfcheck
 
         def broken():
@@ -388,12 +388,38 @@ class TestFacesSelfCheckFlag:
 
         exits = self._run(monkeypatch, ["--self-check-faces"], broken)
         assert exits == [1]
-        assert capsys.readouterr() == ("", "")
+        assert capsys.readouterr() == (
+            "",
+            "faces self-check failed: stage=video reason=check_failed\n",
+        )
 
-    def test_any_exception_exits_one(self, monkeypatch):
+    def test_an_unavailable_stack_names_its_reason(self, monkeypatch, capsys):
+        from backend.services.memories.faces import detector
+
+        def broken():
+            raise detector.FacesUnavailable("model_hash")
+
+        exits = self._run(monkeypatch, ["--self-check-faces"], broken)
+        assert exits == [1]
+        assert capsys.readouterr().err == (
+            "faces self-check failed: stage=load reason=model_hash\n"
+        )
+
+    def test_any_exception_exits_one(self, monkeypatch, capsys):
         def broken():
             raise RuntimeError("boom")
 
+        exits = self._run(monkeypatch, ["--self-check-faces"], broken)
+        assert exits == [1]
+        assert capsys.readouterr().err == (
+            "faces self-check failed: stage=run reason=RuntimeError\n"
+        )
+
+    def test_a_windowed_app_without_stderr_still_exits_one(self, monkeypatch):
+        def broken():
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(desktop.sys, "stderr", None)
         exits = self._run(monkeypatch, ["--self-check-faces"], broken)
         assert exits == [1]
 
