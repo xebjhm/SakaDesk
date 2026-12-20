@@ -26,7 +26,9 @@ interface Placement {
  * A small neutral disclosure of one short note (DESIGN_SYSTEM "Tooltips and info tips"): a
  * 24 × 24 `<button>` with lucide's circled i (16 px, quiet `text-secondary`, `text-primary` on
  * hover and focus; the app-wide focus ring), and the note in the dark app tooltip (`bg-toast
- * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at `max-w-xs`.
+ * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at `max-w-xs`, Japanese between
+ * phrases (`phrase-break`), never mid-word. In forced colours the note (`data-info-note`) gets an opaque
+ * `Canvas` background in `index.css`.
  *
  * The note shows on pointer hover, on keyboard focus and on a press; a press (click, Enter, Space)
  * toggles it pinned open. It hides on Escape (claimed with `preventDefault` only while open; focus
@@ -137,7 +139,8 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             <div
                 id={noteId}
                 role="tooltip"
-                className="max-w-xs break-words text-pretty rounded-md bg-toast px-2 py-1 text-caption text-viewer shadow-card"
+                data-info-note=""
+                className="max-w-xs break-words text-pretty phrase-break rounded-md bg-toast px-2 py-1 text-caption text-viewer shadow-card"
             >
                 {children}
             </div>

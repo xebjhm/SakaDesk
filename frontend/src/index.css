@@ -287,6 +287,11 @@
   [data-memoir-progress] > * {
     background-color: CanvasText;
   }
+  /* The InfoTip's note: forced colours turn its translucent dark token into Canvas but keep the
+     alpha, so the row behind it shows through; an opaque Canvas keeps the note readable. */
+  [data-info-note] {
+    background-color: Canvas;
+  }
   /* The voice slide's quiet call meter: track and the part played. */
   [data-voice-progress] {
     background-color: GrayText;
