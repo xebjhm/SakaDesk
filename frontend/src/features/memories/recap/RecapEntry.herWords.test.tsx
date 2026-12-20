@@ -38,7 +38,10 @@ describe('a real slide in English with no nickname set', () => {
         const her = await screen.findByTestId('memory-text');
         expect(her).toHaveAttribute('lang', 'ja');
         expect(her).toHaveTextContent('あけましておめでとう🎍あなた、今年もよろしくね！');
-        expect(her.querySelector('.underline')).toHaveTextContent('あなた');
+        // The span that stands where her placeholder was.
+        const standIns = her.querySelectorAll('[data-fan-nickname]');
+        expect(standIns).toHaveLength(1);
+        expect(standIns[0]).toHaveTextContent('あなた');
         expect(her).not.toHaveTextContent('you');
     });
 });
