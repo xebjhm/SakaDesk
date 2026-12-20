@@ -189,6 +189,8 @@ describe('InfoTip', () => {
         expect(note).toHaveClass('text-pretty', 'break-words');
         // Japanese breaks between phrases (word-break: auto-phrase), never mid-word
         expect(note).toHaveClass('phrase-break');
+        // forced colours give this note an opaque Canvas background (index.css keys on the mark)
+        expect(note).toHaveAttribute('data-info-note');
         expect(button).toHaveClass('text-secondary', 'hover:text-primary', 'focus-visible:text-primary', 'h-6', 'w-6');
         expect(layer).toHaveClass('transition-opacity', 'motion-reduce:transition-none');
         // the one accent is the app-wide keyboard focus ring (section 9), not a colour of the control

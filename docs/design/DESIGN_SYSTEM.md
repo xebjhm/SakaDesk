@@ -971,7 +971,8 @@ timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed
 clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
 placed again on scroll and resize while open. It fades in with `transition-opacity`
 (`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
-`shadow-card` hairline and the system colours; the button's focus shows as the `Highlight`
+`shadow-card` hairline and the system colours, on an opaque `Canvas` background (`[data-info-note]`:
+the token's alpha would otherwise let the row behind it show through); the button's focus shows as the `Highlight`
 outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
 
 ### Cross-group markers
@@ -1811,6 +1812,8 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
 - Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
 - Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
+- `InfoTip` note (`[data-info-note]`): an opaque `Canvas` background (forced colours keep the dark
+  token's alpha, so the row behind it would show through).
 - Months strip: the current month's frame (`[data-state="current"] > [data-months-frame]`) keeps
   its ring as a 2 px `Highlight` outline.
 - Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never
