@@ -2648,3 +2648,24 @@ def test_the_floor_leaves_one_breadcrumb_with_counts_and_booleans() -> None:
         rs.build_slides(replace(base, photos=(pic(1, date(2026, 9, 2), faces=_dim()),)))
     [crumb] = [e for e in logs if e.get("slide") == "photos"]
     assert crumb["hero_dim"] is True and crumb["cover_dim"] is None
+
+
+def test_two_form_quotas_round_each_form_and_may_exceed_what_is_left():
+    """``_quotas`` as its docstring says: one form takes ``left``; two forms
+    get ``round(left * n / total)`` each, at least 1, not capped together."""
+    from backend.services.memories.recap_slides_fan import _quotas
+    from backend.services.memories.recap_text import Address
+
+    one = Address("pronoun", ("あなた",), None, (9,))
+    assert _quotas(one, 4) == {"あなた": 4}
+    two = Address("two", ("ゆき", "あなた"), None, (5, 5))
+    assert _quotas(two, 3) == {"ゆき": 2, "あなた": 2}  # 4 in all for 3 left
+    floor = Address("shift", ("ゆき", "きみ"), 7, (99, 1))
+    assert _quotas(floor, 2) == {"ゆき": 2, "きみ": 1}
+
+
+def test_poster_sentences_and_weeks_are_public_names():
+    from backend.services.memories import recap_slides
+
+    assert {"POSTER_SENTENCES", "WEEKS"} <= set(recap_slides.__all__)
+    assert (recap_slides.POSTER_SENTENCES, recap_slides.WEEKS) == (8, 53)

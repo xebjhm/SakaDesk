@@ -1364,3 +1364,63 @@ def test_damaged_start_observed_values_log_once_per_load(tmp_path):
         _write_flags(tmp_path, [True, False, MISSING])
         load_streaks(tmp_path)
     assert _events(logs, "subscription_start_observed_repaired") == []
+
+
+# --- a re-subscription on the day the lapse was seen (0.5.1 H7) ----------------------
+
+
+def test_a_sighting_on_the_inactive_seen_day_stores_an_observed_start():
+    """``_sighting`` with ``inactive_seen`` = today and the API's start today
+    (a check runs once per day, so only a hand-edited or merged file reaches
+    it). The reported start is not after ``inactive_seen``, so the entry
+    starts on the day itself, marked ``start_observed``: an entry never
+    holds a day the app saw not active, and the inactive day is one. (A
+    later sighting of a start on the inactive day:
+    ``test_a_start_not_after_the_lapse_is_never_trusted``.)"""
+    from backend.services.memories.subscriptions import _sighting
+
+    streaks = [
+        {"start": "2025-06-01", "seen_from": "2026-01-10", "seen_to": "2026-01-10"}
+    ]
+    assert _sighting(streaks, "2026-12-05", "2026-12-05", "2026-12-05", 34)
+    assert streaks[-1] == {
+        "start": "2026-12-05",
+        "seen_from": "2026-12-05",
+        "seen_to": "2026-12-05",
+        "start_observed": True,
+    }
+
+
+def test_a_loaded_streak_row_is_what_its_type_says():
+    """0.5.1 Y2: ``recap_inputs.Subscriptions.streaks`` carries
+    ``subscriptions.StreakRow``: three ISO date strings and, only when the
+    start is observed, ``start_observed: True``."""
+    import typing
+
+    from backend.services.memories import recap_inputs
+    from backend.services.memories import subscriptions as subs_mod
+
+    hints = typing.get_type_hints(subs_mod.StreakRow)
+    assert hints == {
+        "start": str,
+        "seen_from": str,
+        "seen_to": str,
+        "start_observed": bool,
+    }
+    assert subs_mod.StreakRow.__required_keys__ == {"start", "seen_from", "seen_to"}
+    field = typing.get_type_hints(recap_inputs.Subscriptions)["streaks"]
+    assert field == dict[str, list[subs_mod.StreakRow]]
+    assert subs_mod._valid_streak(
+        {"start": "2025-03-10", "seen_from": "2025-03-10", "seen_to": "2025-04-01"}
+    ) == {"start": "2025-03-10", "seen_from": "2025-03-10", "seen_to": "2025-04-01"}
+    assert (
+        subs_mod._valid_streak(
+            {
+                "start": "2025-03-10",
+                "seen_from": "2025-03-10",
+                "seen_to": "2025-04-01",
+                "start_observed": True,
+            }
+        )["start_observed"]
+        is True
+    )

@@ -3070,6 +3070,9 @@ async def test_the_overview_never_remembers_a_failed_read(full, monkeypatch):
     assert incomplete(logs) == [
         {"reason": "facts_read_failed", "rooms": 1, "scan": "overview", "year": 2026}
     ]
+    # like the years, quiet-days and personal scans: a build not stored says so
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"]
+    assert outcomes == ["uncacheable"]
     with capture_logs() as logs:
         again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
     assert [m["member_id"] for m in again["members"]] == ["58"]
@@ -3233,3 +3236,64 @@ async def test_an_incomplete_quiet_scan_is_not_stored_and_heals(svc, monkeypatch
     with capture_logs() as logs:
         assert await build(svc, "空野ひかり", PARTIAL) == again
     assert cache_outcomes(logs) == ["hit"]
+
+
+def test_a_failed_stat_in_the_cache_key_is_logged_with_its_cause(tmp_path, monkeypatch):
+    """``recap._stat`` (0.5.1 L5): a missing file is the quiet ``-``; any
+    other ``OSError`` is also ``-`` (the key stays as it is) and logs
+    ``recap.stat_failed`` with ``error_type``."""
+    from pathlib import Path
+
+    from backend.services.memories import recap as rc
+
+    present = tmp_path / "letters.json"
+    present.write_text("{}", encoding="utf-8")
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "letters.json":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    with capture_logs() as logs:
+        assert rc._stat(tmp_path / "gone.json") == "-"
+        monkeypatch.setattr(Path, "stat", locked)
+        assert rc._stat(present) == "-"
+    assert [
+        (e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "recap.stat_failed"
+    ] == [("PermissionError", "warning")]
+
+
+@pytest.mark.asyncio
+async def test_a_member_recap_with_unreadable_letters_is_served_and_not_stored(
+    full, monkeypatch
+):
+    """0.5.1 L1, the member-recap path (``_letter_days`` with the recap's
+    health): a locked letters file is served, never stored; once it reads
+    again the recap is stored."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    write_room(full, HIKARI, full_rows(), letters=LETTERS)
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(letters_local, "read_archive_json", locked)
+        with capture_logs() as logs:
+            served = await build(full, "空野ひかり", FINAL)
+            await build(full, "空野ひかり", FINAL)
+    assert served["slides"]  # served, no RecapUnreadable
+    assert cache_outcomes(logs) == ["miss", "miss"]  # the first was not stored
+    assert {e["reason"] for e in incomplete(logs)} == {"letters_unreadable"}
+    with capture_logs() as logs:
+        healed = await build(full, "空野ひかり", FINAL)
+        assert await build(full, "空野ひかり", FINAL) == healed
+    assert cache_outcomes(logs) == ["miss", "hit"]
+    assert not incomplete(logs)

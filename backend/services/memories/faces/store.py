@@ -163,13 +163,23 @@ def _skipped(kind: Kind, rows: int) -> None:
         logger.warning("faces.store_skipped", kind=kind, rows=rows)
 
 
-def stamp(path: Path) -> Stamp | None:
-    """``(size, mtime_ns)`` of a file, ``None`` when it does not exist or cannot be read."""
+def read_stamp(path: Path) -> tuple[Stamp | None, str | None]:
+    """``(stamp, error_type)`` of a file: ``((size, mtime_ns), None)``;
+    ``(None, None)`` when it does not exist (``FileNotFoundError``, or
+    ``NotADirectoryError`` for a path below a file); ``(None, <class name>)``
+    when its ``stat`` raised any other ``OSError`` (e.g. a locked file)."""
     try:
         st = path.stat()
-    except OSError:
-        return None
-    return (st.st_size, st.st_mtime_ns)
+    except (FileNotFoundError, NotADirectoryError):
+        return None, None
+    except OSError as e:
+        return None, type(e).__name__
+    return (st.st_size, st.st_mtime_ns), None
+
+
+def stamp(path: Path) -> Stamp | None:
+    """``(size, mtime_ns)`` of a file, ``None`` when it does not exist or cannot be read."""
+    return read_stamp(path)[0]
 
 
 def _row(face: DetectedFace | StoredFace) -> np.ndarray:

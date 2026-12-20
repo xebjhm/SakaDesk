@@ -775,3 +775,40 @@ async def test_a_member_list_build_reads_the_subscription_history_once(
     assert len(rows) == 3
     assert sorted(_view_outcomes(logs, "binder")) == ["miss", "miss", "miss"]
     assert len(reads) == 1
+
+
+@pytest.mark.asyncio
+async def test_memoir_and_personal_poster_read_one_period_helper(svc, monkeypatch):
+    """The memoir's together days and the personal poster's reach take the
+    decided period of a year from ``recap_inputs.year_period``, the one
+    recipe, so the two can never drift."""
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories import recap_personal, subscription_state
+
+    real = ri.year_period
+    calls: list[tuple[str, int]] = []
+
+    def spy(summary, tagged, year, now, si, standing):
+        calls.append((summary.name_norm, year))
+        return real(summary, tagged, year, now, si, standing)
+
+    monkeypatch.setattr(ri, "year_period", spy)
+    s = await person(svc, "空野ひかり")
+    tagged = await mf.get_person_facts(svc, s)
+    states = subscription_state.server_states(svc, view=binder.VIEW)
+    si = ri.streak_inputs(ri.load_subscriptions(svc), s)
+    with time_machine.travel(NOW, tick=False):
+        now = datetime.now(timezone.utc)
+        start = binder.subscription_start(s)
+        ended = binder.person_ended(s, tagged, states.lapsed, streaks=si.streaks)
+        ri.together_of(s, tagged, start, now, ended, states, si)
+        header_years = [y for _, y in calls]
+        reach = recap_personal._reach(
+            ri.load_subscriptions(svc), s, tagged, 2026, now, states
+        )
+    assert header_years == list(range(start.year, 2027)) and 2026 in header_years
+    assert calls[len(header_years) :] == [("空野ひかり", 2026)]
+    from backend.services.memories.reach import person_standing
+
+    standing = person_standing(s, tagged, states)
+    assert reach.period == real(s, tagged, 2026, now, si, standing)

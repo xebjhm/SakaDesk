@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   January for her first message of the new year.
 
 ### Fixed
+- **"Been with you longest" counts the days you were really together.** A
+  member you left for a while and came back to could be given this title
+  over someone who stayed the whole time. It now goes by the days you were
+  subscribed.
 - **An anniversary card you had earned could lock again after a
   subscription ended.** A member's binder now counts up to the later of her
   last message and the last day SakaDesk saw your subscription running, so

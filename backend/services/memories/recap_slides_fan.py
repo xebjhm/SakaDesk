@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -142,7 +142,14 @@ def _ask_bubbles(
 
 
 def _quotas(address: Address, left: int) -> dict[str, int]:
-    """Bubbles per form: all for one form; for two, in proportion (each >= 1)."""
+    """Bubbles per form: ``left`` for one form; for two, ``round(left * n / total)``
+    per form, at least 1.
+
+    The two quotas are not capped together: rounding and the floor of 1 can
+    give more than ``left`` in all. The caller then stops at ``BUBBLES``
+    bubbles (``_Bubbles.add``), so the form whose lines come later in the pool
+    can end with fewer bubbles than its quota.
+    """
     if address.mode in ("two", "shift"):
         total = sum(address.counts) or 1
         return {
@@ -498,11 +505,14 @@ def slide_letter(
     }
 
 
+SentenceMode = Literal["sentence", "phrase"]
+
+
 @dataclass(frozen=True)
 class SentencePick:
     """The sentence of the year: her top line, or her most-said phrase."""
 
-    mode: str  # "sentence" | "phrase"
+    mode: SentenceMode
     text: str
     line: Line | None
     phrase: Phrase | None

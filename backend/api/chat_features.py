@@ -259,7 +259,7 @@ async def get_letters_local(service: str, path: str):
     if not parts:
         logger.warning("letters_local", outcome="wrong_service", service=service)
         raise HTTPException(status_code=400, detail="Path is not in this service")
-    outcome, letters, skipped, bad_images = await asyncio.to_thread(
+    outcome, letters, skipped, bad_images, error_type = await asyncio.to_thread(
         read_local_letters, output_dir, member_dir, service, parts
     )
     log = logger.warning if outcome == "invalid" or bad_images > 0 else logger.info
@@ -270,6 +270,7 @@ async def get_letters_local(service: str, path: str):
         count=len(letters),
         skipped=skipped,
         bad_images=bad_images,
+        error_type=error_type,
     )
     return LocalLettersResponse(letters=letters)
 

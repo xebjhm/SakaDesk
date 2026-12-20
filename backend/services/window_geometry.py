@@ -31,6 +31,10 @@ import platform
 from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
+import structlog
+
+logger = structlog.get_logger(__name__)
+
 # First-open window size in LOGICAL pixels: WinForms scales it to the monitor
 # DPI, so the window opens at the same apparent size at every display scale.
 BASE_LOGICAL: dict[str, int] = {"width": 1200, "height": 800}
@@ -158,6 +162,10 @@ def primary_work_size() -> Optional[tuple[int, int]]:
     """The primary monitor's usable size, or ``None`` when unknown
     (non-Windows / failure).
 
+    On Windows an unknown size logs ``window_geometry.work_size_unknown``:
+    ``reason="read_failed"`` (warning, ``error_type``) when the read raised,
+    ``reason="empty"`` (info) when it gave no positive size.
+
     Called before ``webview.start()``, while the process is not yet DPI aware,
     this is in LOGICAL pixels (3840 x 2160 at 175 % reads about 2194 x 1163),
     the unit ``create_window`` takes.
@@ -167,10 +175,16 @@ def primary_work_size() -> Optional[tuple[int, int]]:
     try:
         gsm = ctypes.windll.user32.GetSystemMetrics  # type: ignore[attr-defined]
         w, h = int(gsm(_SM_CXFULLSCREEN)), int(gsm(_SM_CYFULLSCREEN))
-        if w > 0 and h > 0:
-            return w, h
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - the first-open size falls back
+        logger.warning(
+            "window_geometry.work_size_unknown",
+            reason="read_failed",
+            error_type=type(e).__name__,
+        )
+        return None
+    if w > 0 and h > 0:
+        return w, h
+    logger.info("window_geometry.work_size_unknown", reason="empty")
     return None
 
 

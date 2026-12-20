@@ -8,8 +8,10 @@
   worker (``outcome="off"``), and a feed stops early when the worker turns
   off meanwhile (``outcome="stopped"``).
 - **One member never stops the others.** Each member's steps are contained:
-  the face store's ``sqlite3.Error`` counts in ``store_failed``, any other
-  error in ``failed`` (one ``faces.feed_member_failed`` with ``service`` and
+  the face store's ``sqlite3.Error`` counts in ``store_failed`` (one
+  ``faces.feed_store_failed`` warning with ``service`` and ``error_type``),
+  a facts read that was not whole in ``read_failed``, any other error in
+  ``failed`` (one ``faces.feed_member_failed`` warning with ``service`` and
   ``error_type``), and the feed goes on with the next member. Cancellation
   still propagates.
 - **What a pass reads.** Once per pass: the member list, the oshi names, the
@@ -23,8 +25,9 @@
   pool's job list (:func:`recap_inputs.face_jobs_for`: ``subscriptions.json``
   and her room's ``messages.json`` for the captions), two ``stat`` calls per
   pool file and one face-store read per kind. A member is remembered only
-  after a pass that reached her end: no failure, no store error, the worker
-  still available, every room hash known and no pool file missing on disk
+  after a pass that reached her end: no failure, no store error, a whole
+  facts read, the worker still available, every room hash known and no pool
+  file missing on disk
   (a file that arrives later is picked up by a later feed). The memo lives
   for the process.
 - **Season** (:func:`season_year`, JST): Dec 1 – Jan 31. December feeds the
@@ -47,8 +50,9 @@
 Logs carry codes, counts and milliseconds only: ``faces.feed`` (``service``,
 ``outcome``; after a pass also ``year``, ``members`` (fed), ``unchanged``,
 ``pool`` (jobs before the store filter), ``jobs`` (jobs queued),
-``store_failed``, ``failed`` and ``ms``), ``faces.feed_member_failed``
-(``service``, ``error_type``), ``faces.feed_failed`` (``service``,
+``store_failed``, ``read_failed``, ``failed`` and ``ms``),
+``faces.feed_store_failed`` and ``faces.feed_member_failed`` (``service``,
+``error_type``), ``faces.feed_failed`` (``service``,
 ``error_type``; at start-up ``stage="oshi_services"`` and ``error_type``
 when the oshi services cannot be read) and ``faces.feed_startup``
 (``outcome``; when done also ``services`` and ``jobs``).
@@ -166,10 +170,12 @@ async def feed_service(service: str, *, now: datetime, year: int | None = None) 
             continue
         priority = P_OSHI if s.name_norm in oshi else P_BACKGROUND
         try:
-            done = await _feed_member(fw, sdd, s, yr, now, model, priority, tally)
+            done = await _feed_member(
+                fw, service, sdd, s, yr, now, model, priority, tally
+            )
         except Exception as exc:  # noqa: BLE001 - one member never stops the others
             tally["failed"] += 1
-            logger.info(
+            logger.warning(
                 "faces.feed_member_failed",
                 service=service,
                 error_type=type(exc).__name__,
@@ -186,6 +192,7 @@ async def feed_service(service: str, *, now: datetime, year: int | None = None) 
         pool=tally["pool"],
         jobs=tally["jobs"],
         store_failed=tally["store_failed"],
+        read_failed=tally["read_failed"],
         failed=tally["failed"],
         outcome=outcome,
         ms=round((time.perf_counter() - started) * 1000),
@@ -195,6 +202,7 @@ async def feed_service(service: str, *, now: datetime, year: int | None = None) 
 
 async def _feed_member(
     fw: face_worker.FaceWorker,
+    service: str,
     sdd: Path,
     s: mi.MemberSummary,
     yr: int,
@@ -203,22 +211,34 @@ async def _feed_member(
     priority: int,
     tally: Counter[str],
 ) -> bool:
-    """Queue one member's pool; ``True`` when she may be remembered (nothing left out)."""
-    tagged = await mf.get_person_facts(sdd, s, date(yr, 1, 1), date(yr, 12, 31))
+    """Queue one member's pool; ``True`` when she may be remembered (nothing left out).
+
+    A facts read that was not whole (a failed query or a stale index) counts
+    in ``read_failed`` and is never remembered, whatever its rows gave.
+    """
+    health = mf.ReadHealth(parent=None)
+    tagged = await mf.get_person_facts(
+        sdd, s, date(yr, 1, 1), date(yr, 12, 31), health=health
+    )
+    if not health.whole:
+        tally["read_failed"] += 1
     window = await asyncio.to_thread(ri.window_items, tagged, yr, now)
     if recap.tier_for(len(window)) not in recap.RECAP_TIERS:
-        return True
+        return health.whole
     jobs = await asyncio.to_thread(ri.face_jobs_for, sdd, s, tagged, yr, now)
     try:
         todo, missing = await asyncio.to_thread(_todo, jobs, model)
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
         tally["store_failed"] += 1
+        logger.warning(
+            "faces.feed_store_failed", service=service, error_type=type(exc).__name__
+        )
         return False
     tally["members"] += 1
     tally["pool"] += len(jobs)
     if todo:
         tally["jobs"] += fw.enqueue(todo, priority)
-    return missing == 0
+    return missing == 0 and health.whole
 
 
 async def _feed_logged(service: str) -> int:

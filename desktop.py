@@ -40,20 +40,50 @@ def _run_faces_self_check(argv: list[str]) -> None:
     way (tooling/windows/build_windows.py). The call sits right after the
     updater check, before the pywebview and backend imports and before
     ``main()``: no window, tray, single-instance mutex, socket, server, log
-    file, network or user data is touched. Writes nothing to stdout or stderr
-    itself (a windowed executable has none): the exit code is the result.
+    file, network or user data is touched. The exit code is the result.
+    Before exiting 1 it writes one line to stderr when there is one (a
+    windowed executable may have none): ``faces self-check failed:
+    stage=<stage> reason=<code>`` (:func:`_faces_check_failure`), codes only.
     """
     if "--self-check-faces" not in argv:
         return
     import os
+    import sys
 
     try:
         from backend.services.memories.faces import selfcheck
 
         selfcheck.run()
-    except Exception:
+    except Exception as exc:
+        stage, reason = _faces_check_failure(exc)
+        if sys.stderr is not None:
+            sys.stderr.write(
+                f"faces self-check failed: stage={stage} reason={reason}\n"
+            )
+            sys.stderr.flush()
         os._exit(1)
     os._exit(0)
+
+
+def _faces_check_failure(exc: Exception) -> tuple[str, str]:
+    """``(stage, reason)`` of a failed face self-check: a ``SelfCheckFailed``
+    gives its ``stage`` (``photo`` / ``embed`` / ``writer`` / ``video``) and
+    ``check_failed``; a ``FacesUnavailable`` stage ``load`` and its
+    ``reason``; anything else stage ``run`` and the exception's class name.
+
+    The classes are matched themselves, taken from ``sys.modules``: nothing
+    is imported here, and an exception raised before their module was
+    imported cannot be one of them.
+    """
+    import sys
+
+    selfcheck = sys.modules.get("backend.services.memories.faces.selfcheck")
+    detector = sys.modules.get("backend.services.memories.faces.detector")
+    if selfcheck is not None and isinstance(exc, selfcheck.SelfCheckFailed):
+        return exc.stage, "check_failed"
+    if detector is not None and isinstance(exc, detector.FacesUnavailable):
+        return "load", exc.reason
+    return "run", type(exc).__name__
 
 
 _run_updater_self_check(_argv)
@@ -210,7 +240,8 @@ def _acquire_instance_mutex() -> bool:
             # wait-for-exit protection is then absent — surface it, but fail open.
             logger.warning("CreateMutexW returned NULL; instance mutex not held")
             return True
-        return kernel32.GetLastError() != _ERROR_ALREADY_EXISTS
+        last_error: int = kernel32.GetLastError()
+        return last_error != _ERROR_ALREADY_EXISTS
     except Exception:
         logger.warning("Failed to create instance mutex", exc_info=True)
         return True
@@ -1483,10 +1514,16 @@ def main() -> None:
             # webview.start() can return and the process (and its mutex) exits.
             window.events.closed += popup.destroy_on_main_closed
 
+        tray: TrayController  # made below; the quit handler stops it
+
+        def destroy_popup() -> None:
+            if popup is not None:
+                popup.destroy()
+
         on_quit = make_quit_handler(
             mark_quitting=_mark_quitting,
             stop_tray=lambda: tray.stop(),
-            destroy_popup=popup.destroy if popup is not None else (lambda: None),
+            destroy_popup=destroy_popup,
             destroy_window=window.destroy,
         )
 
