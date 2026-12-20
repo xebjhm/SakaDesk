@@ -2,12 +2,6 @@
 
 ## Open
 
-### A group can show "session expired" at startup although you are signed in
-When SakaDesk starts and several groups renew their sign-in at the same
-moment, one of them can keep a "session expired" mark on the left rail,
-although SakaDesk renews that sign-in a few minutes later. Restarting
-SakaDesk clears the mark. Present since 0.4.2.
-
 ### The poster's sentence search can miss a sentence with your nickname
 In the year poster's sentence picker, searching for your nickname can miss
 some sentences that contain it. Search for another word of the sentence
@@ -31,6 +25,15 @@ last message and the last day SakaDesk saw your subscription running, so a
 card you earned while SakaDesk saw it running stays earned. Where SakaDesk
 has not yet recorded a day it saw the subscription running, the binder still
 counts up to her last message, as before, until it records one.
+
+### A group could show "session expired" at startup although you were signed in (0.4.2–0.5.0)
+When several groups renewed their sign-in at the same moment at launch, one
+of them could show as expired on the left rail although its sign-in had just
+been renewed, and the mark stayed until SakaDesk was restarted. What made the
+Windows credential store answer with the earlier sign-in right after the new
+one was saved is not known. SakaDesk now checks what it stored and corrects it,
+and while a sign-in is still being renewed it shows no mark and looks again
+on its own. The mark is shown when a sign-in has ended.
 
 ### A chat could stay frozen if its last page was exactly 200 messages
 If a chat was synced from its very first message, its whole history was an

@@ -131,6 +131,8 @@ async def test_login_cancel_during_login_answers_409_and_true():
 @pytest.mark.asyncio
 async def test_login_cancel_after_success_keeps_credentials():
     tm = MagicMock()
+    # The store reads back what was saved (session_store verifies it).
+    tm.load_session.return_value = {"access_token": "fixture-token"}
     with patch("backend.services.auth_service.BrowserAuth") as mock_auth:
         mock_auth.login = AsyncMock(return_value={"access_token": "fixture-token"})
         with patch("backend.services.auth_service.get_token_manager", return_value=tm):

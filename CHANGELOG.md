@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The "your recap is ready" notice could be lost on a new install.** If
   SakaDesk first looked before your messages had been downloaded, the notice
   for that year never appeared. It now appears once the recap can be made.
+- **Your sign-in no longer shows as expired right after launch.** When
+  several groups renewed their sign-in at the same moment, one of them could
+  show as expired although it had just been renewed, and the mark stayed
+  until you restarted SakaDesk. SakaDesk now checks what it saved, corrects
+  it, and looks again on its own while a sign-in is being renewed.
 
 ## [0.5.0] - 2026-12-19
 
