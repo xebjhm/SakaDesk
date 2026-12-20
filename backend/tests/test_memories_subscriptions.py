@@ -1280,3 +1280,87 @@ async def test_an_observed_start_still_shows_the_break_for_a_past_year(tmp_path)
     now = datetime(2027, 1, 20, 3, tzinfo=timezone.utc)
     p = ri.member_period(2026, now, days, si, standing=standing)
     assert p is not None and p.ended is True  # the break keeps the silence rule
+
+
+# --- a damaged ``start_observed`` is never read as a reported start -----------------
+
+
+def _write_flags(tmp_path, flags):
+    """One group ``34`` whose streaks carry ``flags`` as ``start_observed`` (MISSING: absent)."""
+    rows = []
+    for i, flag in enumerate(flags):
+        row = {
+            "start": f"2026-0{i + 1}-01",
+            "seen_from": f"2026-0{i + 1}-01",
+            "seen_to": f"2026-0{i + 1}-10",
+        }
+        if flag is not MISSING:
+            row["start_observed"] = flag
+        rows.append(row)
+    path = tmp_path / "memories" / "subscriptions.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"groups": {"34": {"streaks": rows}}}), encoding="utf-8")
+
+
+MISSING = object()
+
+
+@pytest.mark.parametrize(
+    ("flag", "observed"),
+    [
+        (True, True),
+        (False, False),
+        (MISSING, False),
+        ("yes", True),
+        ("false", True),
+        ("", True),
+        (1, True),
+        (0, True),
+        (None, True),
+        ([], True),
+        ({}, True),
+    ],
+)
+def test_start_observed_value_shapes(tmp_path, flag, observed):
+    _write_flags(tmp_path, [flag])
+    (row,) = load_streaks(tmp_path)["34"]
+    assert row.get("start_observed", False) is observed
+    assert ("start_observed" in row) is observed  # False reads as absent
+
+
+def test_a_damaged_start_is_never_evidence(tmp_path):
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_inputs as ri
+
+    _write_flags(tmp_path, ["true"])
+    summary = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
+    si = ri.streak_inputs(ri.load_subscriptions(tmp_path), summary)
+    assert si.streaks[0].start_observed is True
+    assert date(2026, 1, 1) not in si.known_starts
+
+
+def test_damaged_start_observed_values_log_once_per_load(tmp_path):
+    _write_flags(tmp_path, ["yes", 1, True, False, MISSING])
+    with capture_logs() as logs:
+        rows = load_streaks(tmp_path)["34"]
+    assert [r.get("start_observed", False) for r in rows] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+    ]
+    damaged = _events(logs, "subscription_start_observed_repaired")
+    assert damaged == [
+        {
+            "event": "subscription_start_observed_repaired",
+            "log_level": "warning",
+            "group_id": "34",
+            "reason": "not_a_boolean",
+            "count": 2,
+        }
+    ]
+    with capture_logs() as logs:
+        _write_flags(tmp_path, [True, False, MISSING])
+        load_streaks(tmp_path)
+    assert _events(logs, "subscription_start_observed_repaired") == []
