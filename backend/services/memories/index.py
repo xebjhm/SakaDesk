@@ -38,7 +38,7 @@ from typing import Any, Optional
 import structlog
 
 from backend.services.chat_kind import GROUP_CHAT_IDS, is_group_chat
-from backend.services.memories import lexicon
+from backend.services.memories import lexicon, request_timing
 from backend.services.memories import selection as sel
 from backend.services.memories.member_profiles import load_birthdays
 from backend.services.memories.names import normalize_member_name
@@ -164,12 +164,22 @@ _ROW_READS = threading.Lock()
 
 @contextlib.contextmanager
 def row_reads() -> Iterator[None]:
-    """Hold the process-wide row-read lock (see ``_ROW_READS``). Blocking."""
+    """Hold the process-wide row-read lock (see ``_ROW_READS``). Blocking.
+
+    The wait for it is reported to ``request_timing`` (``row_lock_ms``).
+    """
+    waiting = time.perf_counter()
     with _ROW_READS:
+        request_timing.lock_waited(request_timing.LOCK_ROW, waiting)
         yield
 
 
 def _connect() -> sqlite3.Connection:
+    """A connection to the index database, its schema in place.
+
+    Each one is reported to ``request_timing`` (``connects``, ``connect_ms``).
+    """
+    started = time.perf_counter()
     conn = sqlite3.connect(_path())
     # busy_timeout first: the journal_mode switch itself can hit a locked DB.
     conn.execute("PRAGMA busy_timeout=5000")
@@ -182,6 +192,7 @@ def _connect() -> sqlite3.Connection:
         if name not in have:
             conn.execute(f"ALTER TABLE message_facts ADD COLUMN {name} {ddl}")
             logger.info("memory_index_column_added", column=name)
+    request_timing.connected(started)
     return conn
 
 
@@ -938,8 +949,14 @@ async def get_member_index(service_data_dir: Path, member_dir: Path) -> MemberIn
 async def _member_index(
     service_data_dir: Path, member_dir: Path
 ) -> tuple[MemberIndex, bool]:
-    """:func:`get_member_index` and whether it built (``_get_sync``'s flag)."""
+    """:func:`get_member_index` and whether it built (``_get_sync``'s flag).
+
+    The wait for the room's lock is reported to ``request_timing``
+    (``room_lock_ms``).
+    """
+    waiting = time.perf_counter()
     async with _room_lock(service_data_dir, member_dir):
+        request_timing.lock_waited(request_timing.LOCK_ROOM, waiting)
         return await _member_index_locked(service_data_dir, member_dir)
 
 

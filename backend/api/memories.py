@@ -7,7 +7,9 @@ facts or texts could not be read is 503 ``recap_unreadable``, and so is a
 poster picker route then. A timeline month not found while her facts could
 not be read is 503 ``month_unreadable``, not 404. Every route runs in one
 ``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
-warns once per request however many of its readers read it.
+warns once per request however many of its readers read it, and in one
+``request_timing.request_probe``, which logs ``memories.api.slow`` for a
+request of a second or more (see that module for the line).
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from backend.services.memories import (
     radio,
     recap_choice,
     recap_text,
+    request_timing,
     same_time,
     subscriptions,
     then_now,
@@ -70,6 +73,13 @@ from backend.services.service_utils import get_service_enum
 logger = structlog.get_logger(__name__)
 
 
+async def _timed_request(request: Request) -> AsyncIterator[None]:
+    """One ``request_timing.request_probe`` around the request, by route name."""
+    endpoint = request.scope.get("endpoint")
+    with request_timing.request_probe(getattr(endpoint, "__name__", "unknown")):
+        yield
+
+
 async def _one_subscriptions_warning() -> AsyncIterator[None]:
     """One ``subscriptions.read_warning_scope`` around the request."""
     with subscriptions.read_warning_scope():
@@ -79,7 +89,7 @@ async def _one_subscriptions_warning() -> AsyncIterator[None]:
 router = APIRouter(
     prefix="/api/memories",
     tags=["memories"],
-    dependencies=[Depends(_one_subscriptions_warning)],
+    dependencies=[Depends(_timed_request), Depends(_one_subscriptions_warning)],
 )
 
 MIN_YEAR = 2020

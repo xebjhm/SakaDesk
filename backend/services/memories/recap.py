@@ -184,7 +184,9 @@ face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
 ``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
 slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
-``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``;
+for the slow-request line of ``request_timing`` the overview names its
+phases ``list``, ``inputs``, ``key`` and ``view``),
 ``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
 ``without_days``, ``top_days_shared``, ``decided_by``, ``withheld``; see
 :func:`first_decision`), ``recap.years`` (``outcome`` ``hit`` /
@@ -248,6 +250,7 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import request_timing
 from backend.services.memories import subscription_state
 from backend.services.memories import subscriptions
 from backend.services.memories.reach import Standing
@@ -1335,7 +1338,9 @@ async def members_overview_checked(
     stored.
     """
     phase = phase_flags(year, now)
+    request_timing.phase("list")
     summaries = await mi.list_members(service_data_dir)
+    request_timing.phase("inputs")
     oshi = await oshi_mod.oshi_names(service)
     # once for the key and the build, as the memoir header does
     if states is None:
@@ -1350,6 +1355,7 @@ async def members_overview_checked(
     standings = [
         _standing_token(s, states) for s in sorted(summaries, key=people.person_key)
     ]
+    request_timing.phase("key")
     key = await _scan_key(
         "overview",
         service_data_dir,
@@ -1360,6 +1366,7 @@ async def members_overview_checked(
         sub_stat,
         *standings,
     )
+    request_timing.phase("view")
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)
