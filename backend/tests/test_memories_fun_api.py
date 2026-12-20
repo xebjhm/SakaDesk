@@ -784,21 +784,50 @@ def test_capsule_note_written_under_any_spelling_is_found_canonically(out):
 
 
 def test_every_route_resolves_the_service_through_canonical():
-    """Only ``_canonical`` itself calls ``_service_dir``: every route keys its
-    rows, caches and payloads by the canonical service id."""
+    """Every function of the memories API that takes a ``service`` calls
+    ``_canonical`` (every route keys its rows, caches and payloads by the
+    canonical service id), except ``_canonical`` and ``_service_dir``
+    themselves and ``_picker_lists``, a helper handed the canonical id by
+    its routes; none of those is a route. Only ``_canonical`` calls
+    ``_service_dir``."""
     import ast
     import inspect
 
     from backend.api import memories as api
 
     tree = ast.parse(inspect.getsource(api))
-    callers = {
-        fn.name
+    functions = [
+        fn
         for fn in ast.walk(tree)
         if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "_service_dir"
-    }
+    ]
+
+    def calls(fn, name):
+        return any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == name
+            for node in ast.walk(fn)
+        )
+
+    def is_route(fn):
+        return any(
+            isinstance(d, ast.Call)
+            and isinstance(d.func, ast.Attribute)
+            and isinstance(d.func.value, ast.Name)
+            and d.func.value.id == "router"
+            for d in fn.decorator_list
+        )
+
+    takes_service = [
+        fn
+        for fn in functions
+        if "service" in {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+    ]
+    helpers = {"_canonical", "_service_dir", "_picker_lists"}
+    raw = {fn.name for fn in takes_service if not calls(fn, "_canonical")}
+    assert raw == helpers
+    assert not [fn.name for fn in takes_service if fn.name in helpers and is_route(fn)]
+    assert sum(1 for fn in takes_service if is_route(fn)) >= 40  # the routes seen
+    callers = {fn.name for fn in functions if calls(fn, "_service_dir")}
     assert callers == {"_canonical"}
