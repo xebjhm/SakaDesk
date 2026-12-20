@@ -593,6 +593,13 @@ def _side_stats(sdir: Path, rooms: Sequence[str]) -> tuple[tuple[int, int], ...]
     return tuple(out)
 
 
+def _side_stats_of(
+    sdir: Path, rooms_of: Sequence[Sequence[str]]
+) -> list[tuple[tuple[int, int], ...]]:
+    """:func:`_side_stats` of each person's rooms, in one call. Blocking."""
+    return [_side_stats(sdir, rooms) for rooms in rooms_of]
+
+
 def _message_refs(payload: dict) -> list[dict]:
     """Every message object in the payload (faces, refs, yearly faces and photos)."""
     out: list[dict] = []
@@ -624,20 +631,45 @@ async def binder_hash(
     """
     if lapsed is None:
         lapsed = await read_lapsed(sdir)
+    return (await binder_hashes(sdir, [summary], now=now, lapsed=lapsed))[0]
+
+
+async def binder_hashes(
+    sdir: Path,
+    persons: Sequence[mi.MemberSummary],
+    *,
+    now: datetime,
+    lapsed: frozenset[str],
+) -> list[str]:
+    """:func:`binder_hash` of each person, in three worker hops for them all.
+
+    One hop stats every person's letters and profile-image indexes, one
+    stats ``subscriptions.json`` and one checks every room's index hash
+    (``people.person_hashes``; a room that is not current goes through
+    ``index.get_member_index`` after it). No hop without a person.
+    """
+    if not persons:
+        return []
     today = now.astimezone(JST).date()
-    stats = await asyncio.to_thread(_side_stats, sdir, summary.member_dirs)
-    subs_stat = await asyncio.to_thread(subscriptions.file_stat, sdir)
-    return view_hash(
-        cards_mod.CARDS_VERSION,
-        await people.room_hashes(sdir, summary),
-        today.isoformat(),
-        stats,
-        summary.subscription_start,
-        summary.birthday,
-        summary.graduated,
-        subs_state.still_subscribed(summary, lapsed),
-        subs_stat,
+    stats = await asyncio.to_thread(
+        _side_stats_of, sdir, [s.member_dirs for s in persons]
     )
+    subs_stat = await asyncio.to_thread(subscriptions.file_stat, sdir)
+    rooms = await people.person_hashes(sdir, persons)
+    return [
+        view_hash(
+            cards_mod.CARDS_VERSION,
+            room_hashes,
+            today.isoformat(),
+            side,
+            s.subscription_start,
+            s.birthday,
+            s.graduated,
+            subs_state.still_subscribed(s, lapsed),
+            subs_stat,
+        )
+        for s, room_hashes, side in zip(persons, rooms, stats)
+    ]
 
 
 async def binder_payload(
@@ -694,6 +726,7 @@ __all__ = [
     "IconEntry",
     "avatar_changes",
     "binder_hash",
+    "binder_hashes",
     "binder_payload",
     "build_binder",
     "evaluate_person",

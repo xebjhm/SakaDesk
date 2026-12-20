@@ -12,8 +12,8 @@
   row cancels the others and its error propagates). The assembled
   list is one more text-free ``view_cache`` row (view ``memoir_members``, key
   ``all``) whose hash covers :data:`MEMBERS_VERSION`, every person's
-  ``binder_hash`` (room hashes, the JST date, letters / icon stats, ...) and
-  the oshi set.
+  ``binder_hash`` (room hashes, the JST date, letters / icon stats, ...;
+  all of them from one ``binder.binder_hashes`` call) and the oshi set.
 - :func:`memoir_header` -- the header: name, current avatar, graduation and
   three chips. A chip is ``None`` when its value would be 0 or is unknown, so
   the UI hides it (spec 1.1: never show "0"). The chips are cached (view
@@ -66,7 +66,8 @@ proven) when a start and
 ``until`` are known, else one debug ``memories_skip`` (``view=memoir_header``,
 ``person``, ``reason`` = ``together_no_start`` / ``together_until_unknown``),
 and the debug ``memories_reach`` of ``binder.log_reach``
-(``view=memoir_header``).
+(``view=memoir_header``). For the slow-request line of ``request_timing``
+the list names its phases ``list``, ``inputs``, ``hashes`` and ``view``.
 """
 
 from __future__ import annotations
@@ -80,7 +81,12 @@ import structlog
 
 from backend.services.memories import binder
 from backend.services.memories import index as mi
-from backend.services.memories import people, subscription_state, subscriptions
+from backend.services.memories import (
+    people,
+    request_timing,
+    subscription_state,
+    subscriptions,
+)
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories.facts import Fact, aggregate, get_person_facts
 from backend.services.memories.reach import Ended, TogetherDays
@@ -112,14 +118,16 @@ def _newest_room(summary: mi.MemberSummary) -> str:
 
 async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dict:
     """The memoir's member list: ``{"members": [...]}``, oshi first, cached."""
+    request_timing.phase("list")
     summaries = await mi.list_members(sdir)
     oshi = await people.oshi_rooms(service, summaries)
     ordered = people.sort_people(summaries, oshi)
+    request_timing.phase("inputs")
     lapsed = await binder.read_lapsed(sdir)  # once for the whole list
     subs = await binder.read_subscriptions(sdir)  # once too, for every miss
-    hashes = [
-        await binder.binder_hash(sdir, s, now=now, lapsed=lapsed) for s in ordered
-    ]
+    request_timing.phase("hashes")
+    # one call for the whole list: three worker hops, whatever its length
+    hashes = await binder.binder_hashes(sdir, ordered, now=now, lapsed=lapsed)
     data_hash = view_hash(MEMBERS_VERSION, hashes, sorted(oshi))
     gate = asyncio.Semaphore(EVAL_CONCURRENCY)
 
@@ -158,6 +166,7 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
         logger.info("memories_memoir_members", count=len(rows), oshi=len(oshi))
         return {"members": rows}
 
+    request_timing.phase("view")
     return await cached_view(sdir, VIEW_MEMBERS, "all", data_hash, build)
 
 

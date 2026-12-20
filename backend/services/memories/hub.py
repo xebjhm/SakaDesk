@@ -98,7 +98,9 @@ unparsable birthday; ``reason=subscription_ended`` per dropped anniversary;
 ``reason=sync_metadata_unreadable``) when the numbers are built, and ``memories_hub``
 (``rule``, ``album``, ``members``, ``favorites``, ``voices``, ``days``,
 ``countdown``, ``same_time`` / ``capsule`` (bools), ``gacha_left``,
-``refreshing``) per call.
+``refreshing``) per call. For the slow-request line of ``request_timing``
+the board names its phases ``list``, ``hashes``, ``view`` (the cached
+numbers), ``today``, ``same_time`` and ``extras``.
 
 ``refreshing`` is True while a sync writes the service or its post-sync
 Memories refresh (member profiles, then the index) is pending
@@ -118,7 +120,7 @@ from pathlib import Path
 import structlog
 
 from backend.services.memories import binder, capsule, people, same_time, user_store
-from backend.services.memories import subscription_state
+from backend.services.memories import request_timing, subscription_state
 from backend.services.memories import index as mi
 from backend.services.memories.cards import anniversary_date, on_year, parse_birthday
 from backend.services.memories.gacha import MAX_PULLS
@@ -534,9 +536,11 @@ async def _gacha_left(service: str, today: date) -> int | None:
 async def build_hub(service: str, sdir: Path, *, now: datetime) -> dict:
     """The hub board for ``sdir``'s service; see the module docstring."""
     today = now.astimezone(JST).date()
+    request_timing.phase("list")
     summaries = await mi.list_members(sdir)
     oshi = await people.oshi_rooms(service, summaries)
     ordered = people.sort_people(summaries, oshi)
+    request_timing.phase("hashes")
     hashes = await people.person_hashes(sdir, summaries)
     lapsed = await asyncio.to_thread(lapsed_groups, sdir)
     data_hash = view_hash(
@@ -551,10 +555,14 @@ async def build_hub(service: str, sdir: Path, *, now: datetime) -> dict:
         )
         return {"counts": counts, "countdown": countdown}
 
+    request_timing.phase("view")
     numbers = await cached_view(sdir, VIEW, "all", data_hash, build)
     # Everything below is read after the cache and never cached.
+    request_timing.phase("today")
     moment = await _on_this_day(service, sdir, summaries, ordered, oshi, today)
+    request_timing.phase("same_time")
     line = await same_time.same_time(service, sdir, now=now)
+    request_timing.phase("extras")
     note = await _capsule_note(service, sdir, today, now)
     gacha_left = await _gacha_left(service, today)
     countdown = numbers["countdown"]
