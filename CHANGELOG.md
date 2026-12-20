@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A picked poster photo is never saved as the wrong one.** When a photo
   you picked for the year poster was kept but could not be shown yet, the
   page kept the earlier photo without a word, and Save wrote that one. It
-  now says so softly and holds Save until you pick a photo again.
+  now says so softly and holds Save until you pick a photo again, in the
+  styles that draw that photo; the others stay free to save.
 - **Notification settings say why they are held.** While Notifications is
   off, the switches under it could not be reached with the keyboard and gave
   no reason. They now stay reachable and say that turning on Notifications

@@ -47,8 +47,8 @@
  * being prepared, or her phrase is shown
  * before the payload holds its count (Reset in phrase mode; let go without the count when the
  * refetch fails, logged `save_released`), or a picked photo was stored but its refetch failed, so
- * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line, until the next
- * press, in a style that draws the chosen photo, the ones that offer Pick in `styleControls`; Save
+ * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line shown only there,
+ * until the next press, in a style that draws the chosen photo, the ones that offer Pick in `styleControls`; Save
  * never exports the earlier photo as the chosen one). Watch again logs the `flush`
  * answer. A photo that cannot be softened is drawn and saved as it is, with a line that says so (a
  * polite live region, always mounted, empty otherwise; one `soft_failed` per photo newly failed).
@@ -581,6 +581,9 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // "Preparing this photo…" line already shows and announces it) and a picked photo that could
     // not be shown (the page's alert line says it).
     const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') || photoBehind ? '' : saveHeld ?? '';
+    // The "chosen photo cannot be shown yet" line goes with the hold: only in a style that draws the
+    // chosen photo (it comes back when such a style is shown again while the photo is still not shown).
+    const shownError = error === 'photoUnshown' && !photoBehind ? null : error;
 
     const view = {
         layout: shown,
@@ -767,8 +770,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             <Button variant="ghost" onClick={() => leave(onBack)}>{t('recap.poster.backToList')}</Button>
                         </div>
 
-                        {error && (
-                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(error === 'photo' && !controls.photoSwaps ? PHOTO_FIXED_KEY : ERROR_KEY[error])}</p>
+                        {shownError && (
+                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(shownError === 'photo' && !controls.photoSwaps ? PHOTO_FIXED_KEY : ERROR_KEY[shownError])}</p>
                         )}
                     </div>
                 </div>
