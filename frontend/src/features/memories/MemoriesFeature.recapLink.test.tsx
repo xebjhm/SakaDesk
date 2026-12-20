@@ -112,6 +112,37 @@ describe('a recap link waits once', () => {
     });
 });
 
+describe('the held wait offers no year of its own', () => {
+    const steps = () => [i18n.t('recap.entry.olderYear'), i18n.t('recap.entry.newerYear')]
+        .flatMap((name) => screen.queryAllByRole('button', { name }));
+
+    it('a year link: no year steps while the list is read; then only the list\'s years are asked for', async () => {
+        const years = deferred<PollResult<RecapYears>>();
+        vi.mocked(fetchRecapYears).mockReturnValueOnce(years.promise);
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(steps()).toEqual([]);
+        await act(async () => { years.resolve(ok({ years: [2025, YEAR] })); });
+        const older = await screen.findByRole('button', { name: i18n.t('recap.entry.olderYear') });
+        await userEvent.click(older);
+        await waitFor(() => expect(fetchRecapMembers).toHaveBeenCalledTimes(2));
+        expect(vi.mocked(fetchRecapMembers).mock.calls.map(([, year]) => year)).toEqual([YEAR, 2025]);
+    });
+
+    it('a member link and a personal link: no year steps while the list is read', async () => {
+        for (const route of [{ page: 'recap', year: YEAR, memberPath: PATH_A }, { page: 'recap', year: YEAR, personal: true }] as const) {
+            vi.mocked(fetchRecapYears).mockReturnValueOnce(new Promise(() => {}));
+            link(route);
+            const { unmount } = render(<MemoriesFeature service={SERVICE} />);
+            expect(screen.getByRole('status')).toBeInTheDocument();
+            expect(steps()).toEqual([]);
+            expect(fetchRecapMembers).not.toHaveBeenCalled();
+            unmount();
+        }
+    });
+});
+
 describe('a recap link whose year list cannot be read', () => {
     it('keeps its target: Retry reads the list again and opens the linked member\'s recap of the linked year', async () => {
         vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
