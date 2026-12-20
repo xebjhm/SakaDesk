@@ -27,23 +27,27 @@ interface Placement {
  * 24 × 24 `<button>` with lucide's circled i (16 px, quiet `text-secondary`, `text-primary` on
  * hover and focus; the app-wide focus ring), and the note in the dark app tooltip (`bg-toast
  * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at `max-w-xs`, Japanese between
- * phrases (`phrase-break`), never mid-word. In forced colours the note (`data-info-note`) gets an opaque
- * `Canvas` background in `index.css`.
+ * phrases (`phrase-break`), never mid-word. In forced colours the note, like every `bg-toast`
+ * surface, is opaque `Canvas` with `CanvasText` and a hairline edge (`index.css`).
  *
  * The note shows on pointer hover, on keyboard focus and on a press; a press (click, Enter, Space)
  * toggles it pinned open. It hides on Escape (claimed with `preventDefault` only while open; focus
  * stays on the button), on blur, on pointer leave when not pinned, on a press outside, and while
  * its feature is hidden. A press on the note's own text (to read or select it) moves focus off the
- * button but keeps the note: that blur is skipped, and the note then hides when focus lands on
- * anything outside the button and the note (Tab), or on the next press outside. The pointer may move from the button onto the note: the note's layer
+ * button but keeps the note: that blur is skipped, and the note then hides on the next Tab (the
+ * capture `keydown`, as that Tab can leave the page without a `focusin`), when focus lands on
+ * anything outside the button and the note, or on the next press outside. The pointer may move from the button onto the note: the note's layer
  * touches the button (its 4 px gap is the layer's own padding), so leaving one for the other keeps
  * it. No timeout.
  *
+ * The note fades in and out (`duration-fast`, opacity and visibility on one transition, none with
+ * reduced motion); a closed note leaves hit testing at once and the accessibility tree once faded.
  * The note is `role="tooltip"` and the button's `aria-describedby`; it stays in the DOM while
  * hidden (`invisible`), so the description is read when the button takes focus. It is portaled to
  * `document.body`, `position: fixed` on `Z_INDEX.POPOVER` (above any dialog, as a portaled menu), centred on the button and clamped
  * inside the window (`clampToViewport`), so no ancestor's `overflow` clips it; it is placed again
- * on scroll and resize while open.
+ * on scroll and resize while open, and it closes (a pin ends) once the button leaves the visible
+ * area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button).
  */
 export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'data-testid': testId }) => {
     const noteId = useId();
@@ -81,10 +85,30 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
         if (open) place();
     }, [open, place]);
 
+    // The button left the visible area (the window, or a scrolling ancestor's box): the note,
+    // pinned or not, closes rather than stay clamped at the window's edge.
+    useEffect(() => {
+        const button = buttonRef.current;
+        if (!open || !button || typeof IntersectionObserver === 'undefined') return undefined;
+        const io = new IntersectionObserver((entries) => {
+            const last = entries[entries.length - 1];
+            if (last && !last.isIntersecting) hide();
+        });
+        io.observe(button);
+        return () => io.disconnect();
+    }, [open, hide]);
+
     useEffect(() => {
         if (!open) return;
         // Capture phase, like `Menu`: a tip inside a dialog closes before the dialog sees Escape.
         const onKey = (e: KeyboardEvent) => {
+            // Tab with focus off the button (after a press on the note): the Tab can leave the page
+            // without a `focusin` (the portal is the body's last node), so it hides here. Tab keeps
+            // its job; with focus on the button, the blur that follows hides it.
+            if (e.key === 'Tab') {
+                if (document.activeElement !== buttonRef.current) hide();
+                return;
+            }
             if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             e.preventDefault();
             hide();
@@ -131,7 +155,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             onMouseLeave={onLeave}
             style={{ position: 'fixed', left: placement.left, top: placement.top, zIndex: Z_INDEX.POPOVER }}
             className={cn(
-                'w-max max-w-xs transition-opacity duration-fast ease-standard motion-reduce:transition-none',
+                // Visibility rides the opacity transition: visible at the start of the fade in, hidden only at
+                // the end of the fade out. Hit testing stops at once; reduced motion drops both fades.
+                'w-max max-w-xs transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
                 placement.side === 'below' ? 'pt-1' : 'pb-1',
                 open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
             )}
@@ -139,7 +165,6 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             <div
                 id={noteId}
                 role="tooltip"
-                data-info-note=""
                 className="max-w-xs break-words text-pretty phrase-break rounded-md bg-toast px-2 py-1 text-caption text-viewer shadow-card"
             >
                 {children}
