@@ -27,7 +27,10 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recap year without a recap at this tick records nothing: the occasion
    stays owed while its window is open and every later tick asks again
    (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
-   service). The recap occasions of a service with a sync running or queued
+   service). A recap year missing from a years scan that could not read
+   every room is owed and unrecorded the same way
+   (``reason=recap_years_incomplete``, info, ``count`` per service, at most
+   once per service per :data:`FAILURE_LOG_INTERVAL`). The recap occasions of a service with a sync running or queued
    (:func:`sync_in_progress`, the sync coordinator's queue) are held the
    same way, unbuilt and unrecorded (``reason=sync_running``, debug,
    ``count`` per service), so the toast never says a recap is ready while
@@ -311,6 +314,8 @@ class MemoriesNotifyScheduler:
         self._bad_birthdays: set[tuple[str, str]] = set()
         # (stage, kind, error_type) -> (last logged at, suppressed since)
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
+        # service -> when its recap_years_incomplete skip was last logged
+        self._incomplete_log: dict[str, datetime] = {}
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -635,15 +640,38 @@ class MemoriesNotifyScheduler:
                     self._failed("build", "anniversary", service, exc)
             recaps = by_kind.get(("recap", service), [])
             if recaps and not self._recap_held(service, len(recaps)):
-                owed = 0
+                owed = incomplete = 0
                 for occ in recaps:
                     self._check()
                     try:
                         owed += await self._build_recap(ctx, service, sd, occ, counts)
+                    except nc.RecapYearsIncomplete:
+                        incomplete += 1
                     except Exception as exc:
                         self._failed("build", "recap", service, exc)
                 if owed:
                     _quiet_skip("recap", service, "no_recap_yet", owed)
+                if incomplete:
+                    self._years_incomplete(service, incomplete)
+
+    def _years_incomplete(self, service: str, count: int) -> None:
+        """``count`` recap occasions of ``service`` whose years scan was not
+        whole (:class:`~notify_content.RecapYearsIncomplete`): still owed,
+        nothing recorded, asked again on a later tick. ``memories_notify_skip
+        reason=recap_years_incomplete`` at info, at most once per service per
+        :data:`FAILURE_LOG_INTERVAL`."""
+        now = self._clock()
+        last = self._incomplete_log.get(service)
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._incomplete_log[service] = now
+        logger.info(
+            "memories_notify_skip",
+            kind="recap",
+            service=service,
+            reason="recap_years_incomplete",
+            count=count,
+        )
 
     def _recap_held(self, service: str, count: int) -> bool:
         """True while a sync of ``service`` runs or waits: its ``count`` recap

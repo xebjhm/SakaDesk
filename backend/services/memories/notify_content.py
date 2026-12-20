@@ -40,7 +40,8 @@ Contract with the scheduler (M4 Task 5):
   the scheduler records nothing and asks again on its next tick while the
   window is open. A year that may only look empty (a failed or stale room
   read) raises :class:`RecapYearsIncomplete` instead, which the scheduler
-  logs as a failed build and does not record either.
+  logs as its own quiet skip (``recap_years_incomplete``) and does not
+  record either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty``.
 - **Card baselines advance after the claim.** :func:`card_plans` never
@@ -507,7 +508,7 @@ async def recap_plan(
     logs the quiet ``no_recap_yet`` skip; nothing is logged here).
     :class:`RecapYearsIncomplete` instead when the year is not listed but a
     room read of the scan was not whole (the scheduler records nothing for
-    an error either). :class:`Skipped` (``no_recap``) only for an occasion
+    it either). :class:`Skipped` (``no_recap``) only for an occasion
     without a year.
     """
     year = occasion.number

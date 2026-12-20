@@ -383,13 +383,22 @@ async def test_a_recap_year_from_an_incomplete_scan_is_asked_again(h, monkeypatc
     stub_recap_years(monkeypatch, [], whole=False)  # a room could not be read
     h.settings["memories_notify_on_this_day"] = False
     h.clock.move(jst(2027, 1, 9, 8))
+    sched = h.make()
     with capture_logs() as logs:
-        await h.make().tick()
-    assert h.sent == []
-    failed = [e for e in logs if e["event"] == "memories_notify_failed"]
-    assert [(e["stage"], e["kind"], e["error_type"]) for e in failed] == [
-        ("build", "recap", "RecapYearsIncomplete")
+        await sched.tick()
+        h.clock.move(jst(2027, 1, 9, 8, 30))  # inside the interval: no line
+        await sched.tick()
+        h.clock.move(jst(2027, 1, 9, 9, 1))  # past it: one more line
+        await sched.tick()
+    assert h.sent == [] and rows() == {}
+    assert [e for e in logs if e["event"] == "memories_notify_failed"] == []
+    skips = [
+        (e["log_level"], e["kind"], e["service"], e["count"])
+        for e in logs
+        if e["event"] == "memories_notify_skip"
+        and e.get("reason") == "recap_years_incomplete"
     ]
+    assert skips == [("info", "recap", HINATA, 1)] * 2
     stub_recap_years(monkeypatch, [2026])  # the read works again
     h.clock.move(jst(2027, 1, 9, 9))
     await h.make().tick()
