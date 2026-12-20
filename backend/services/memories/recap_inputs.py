@@ -22,8 +22,9 @@ one year. Blocking: it runs in the recap's worker thread.
 - **Together days** (``together_of``): her N, the days ``reach.together_days``
   counts from her start to ``reach.reached_until``, over the decided period
   of every year (``year_period``) with the recorded streaks as proven. The
-  memoir header's ``subscription_days`` chip and the overview's ``first``
-  title both read it here.
+  memoir header's ``subscription_days`` chip (up to today) and the
+  overview's ``first`` title (up to the recap year's last day,
+  ``year_last_day``) both read it here.
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
@@ -222,6 +223,13 @@ def facts_window(year: int, now: datetime) -> tuple[datetime, datetime]:
     return start, min(now, datetime(year, 12, 31, 23, 59, 59, tzinfo=JST))
 
 
+def year_last_day(year: int, now: datetime) -> date:
+    """The JST date of the facts window's end: Dec 31 of ``year``, or today
+    while ``year`` is the current one (the earlier of the two), the day the
+    year's period runs to at most."""
+    return facts_window(year, now)[1].astimezone(JST).date()
+
+
 def window_items(tagged: Iterable[Item], year: int, now: datetime) -> list[Item]:
     """Her non-promo facts inside the facts window (the welcome included)."""
     start, end = facts_window(year, now)
@@ -408,10 +416,16 @@ def together_of(
     ended: Ended | None,
     states: ServerStates,
     si: StreakInputs,
+    *,
+    through: date | None = None,
 ) -> TogetherDays | None:
     """Her together days, or ``None`` when ``start`` or ``until`` is unknown.
 
-    ``until`` is ``reach.reached_until(ended, today JST)``; the period of
+    ``until`` is ``reach.reached_until(ended, today JST)``, and never later
+    than ``through`` when one is given (the overview's ``first`` title of a
+    year passes :func:`year_last_day`, so a past year's title does not move
+    with what happened after it; the memoir header passes none: its N runs
+    to today). A ``start`` after ``until`` counts no day. The period of
     each year from ``start`` to ``until`` is :func:`year_period` with her
     standing from ``states`` (``reach.person_standing``); the recorded
     streaks ``si.streaks`` count as proven (``reach.together_days``). The
@@ -421,6 +435,8 @@ def together_of(
     until = reached_until(ended, now.astimezone(JST).date())
     if start is None or until is None:
         return None
+    if through is not None:
+        until = min(until, through)
     standing = person_standing(summary, tagged, states)
     periods = {
         year: year_period(summary, tagged, year, now, si, standing)
