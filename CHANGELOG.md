@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the My year poster said "this year" in a few lines, also when you opened
   an earlier year or looked back in January. They say "the year" in
   Chinese, Cantonese and Japanese.
+- **Tooltips and small labels are readable in a Windows contrast theme.**
+  The dark tooltips and the little labels over photos let what lay behind
+  them show through; they are now drawn solid in the theme's colours, with
+  an edge.
 
 ## [0.5.0] - 2026-12-19
 
