@@ -654,7 +654,7 @@ class FaceWorker:
             if store.fresh(job.kind, *args):
                 return "skipped"
         except Exception as exc:  # noqa: BLE001 - sqlite3.Error: a locked or damaged db
-            return self._item_failed(job, "store", exc)
+            return self._item_failed(job, "store", type(exc).__name__)
         if self._stopping():
             return self._cancelled(job)
         try:
@@ -665,7 +665,7 @@ class FaceWorker:
             )
         except Exception as exc:  # noqa: BLE001 - one bad file never stops the worker
             self._failed.add((job.key, st))
-            return self._item_failed(job, "analyse", exc)
+            return self._item_failed(job, "analyse", type(exc).__name__)
         if res is None:
             after, stat_error = store.read_stamp(job.path)
             if stat_error is not None:
@@ -680,16 +680,16 @@ class FaceWorker:
             else:
                 store.put_video(*args, cast(VideoFaces | None, res))
         except Exception as exc:  # noqa: BLE001 - sqlite3.Error: a locked or damaged db
-            return self._item_failed(job, "store", exc)
+            return self._item_failed(job, "store", type(exc).__name__)
         return "done" if res is not None else "unreadable"
 
-    def _item_failed(self, job: FaceJob, stage: str, exc: BaseException | str) -> str:
-        """``faces.item_failed``; ``exc`` is the exception or its class name."""
+    def _item_failed(self, job: FaceJob, stage: str, error_type: str) -> str:
+        """``faces.item_failed`` with ``error_type``, the exception's class name."""
         logger.warning(
             "faces.item_failed",
             kind=job.kind,
             stage=stage,
-            error_type=exc if isinstance(exc, str) else type(exc).__name__,
+            error_type=error_type,
         )
         return "failed" if stage == "analyse" else "store_failed"
 
