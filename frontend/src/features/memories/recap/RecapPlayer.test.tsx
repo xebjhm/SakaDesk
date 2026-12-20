@@ -1104,14 +1104,17 @@ describe('RecapPlayer: robustness', () => {
     });
 
     it('announces from one live region that outlives the slides', () => {
-        render(player({ recap: noGate() }));
+        const { container } = render(player({ recap: noGate() }));
         const live = screen.getByTestId('recap-live');
         expect(live).toHaveAttribute('aria-live', 'polite');
         expect(live).toContainElement(screen.getByTestId('slide-first_words'));
         expect(screen.getByTestId('slide-first_words')).not.toHaveAttribute('aria-live');
+        // Exactly one: no second region inside or beside it.
+        expect(Array.from(container.querySelectorAll('[aria-live]'))).toEqual([live]);
         right();
         expect(screen.getByTestId('recap-live')).toBe(live);
         expect(live).toContainElement(screen.getByTestId('slide-her_day'));
+        expect(Array.from(container.querySelectorAll('[aria-live]'))).toEqual([live]);
     });
 
     it('takes focus back when the control that held it leaves with its slide', () => {
