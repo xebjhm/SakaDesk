@@ -1389,3 +1389,38 @@ def test_a_sighting_on_the_inactive_seen_day_stores_an_observed_start():
         "seen_to": "2026-12-05",
         "start_observed": True,
     }
+
+
+def test_a_loaded_streak_row_is_what_its_type_says():
+    """0.5.1 Y2: ``recap_inputs.Subscriptions.streaks`` carries
+    ``subscriptions.StreakRow``: three ISO date strings and, only when the
+    start is observed, ``start_observed: True``."""
+    import typing
+
+    from backend.services.memories import recap_inputs
+    from backend.services.memories import subscriptions as subs_mod
+
+    hints = typing.get_type_hints(subs_mod.StreakRow)
+    assert hints == {
+        "start": str,
+        "seen_from": str,
+        "seen_to": str,
+        "start_observed": bool,
+    }
+    assert subs_mod.StreakRow.__required_keys__ == {"start", "seen_from", "seen_to"}
+    field = typing.get_type_hints(recap_inputs.Subscriptions)["streaks"]
+    assert field == dict[str, list[subs_mod.StreakRow]]
+    assert subs_mod._valid_streak(
+        {"start": "2025-03-10", "seen_from": "2025-03-10", "seen_to": "2025-04-01"}
+    ) == {"start": "2025-03-10", "seen_from": "2025-03-10", "seen_to": "2025-04-01"}
+    assert (
+        subs_mod._valid_streak(
+            {
+                "start": "2025-03-10",
+                "seen_from": "2025-03-10",
+                "seen_to": "2025-04-01",
+                "start_observed": True,
+            }
+        )["start_observed"]
+        is True
+    )

@@ -229,7 +229,7 @@ def message_days(own: Iterable[Item]) -> dict[date, int]:
 class Subscriptions:
     """``subscriptions.json`` read once: streaks and stored starts per group id."""
 
-    streaks: dict[str, list[dict[str, str]]]
+    streaks: dict[str, list[subscriptions.StreakRow]]  # by group id, by start
     starts: dict[str, str]
 
 
