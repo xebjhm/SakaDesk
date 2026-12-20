@@ -816,6 +816,22 @@ def test_picker_sentences_order_dedupe_and_the_poster_bound():
     assert [x.text for x in got].count("ＡＢＣのお店に行ったよ") == 1
 
 
+def test_filter_sentences_folds_the_placeholder_of_either_width():
+    """A line stored with ``%%%`` or ``％％％`` is found by a filter holding either form.
+
+    The picker sends the fan's nickname as the half-width placeholder
+    (``pickerFilter.storedFilter``); NFKC folds the full-width one to it, on
+    the line and on the filter alike.
+    """
+    lines = [
+        ln(1, "2026-02-01", "%%%へ、ありがとう"),
+        ln(2, "2026-02-02", "％％％へ、ありがとう"),
+        ln(3, "2026-02-03", "空がきれい"),
+    ]
+    for q in ("%%%へ", "％％％へ", "%％%へ"):
+        assert [x.key[1] for x in recap_choice.filter_sentences(lines, q)] == [1, 2]
+
+
 def test_filter_sentences_nfkc_casefold_and_blank():
     lines = [
         ln(1, "2026-02-01", "ＡＢＣのお店に行ったよ"),
