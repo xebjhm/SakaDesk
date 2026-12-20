@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
 import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
+import { readWithQuietReread } from './recap/quietReread';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
 import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
 import { OnThisDayPage } from './onThisDay/OnThisDayPage';
@@ -19,7 +20,7 @@ import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 export type MemoriesRoute =
     | { page: 'home' }
     /** `personal`: open the personal year poster directly (only the home's "My year" sets it). */
-    | { page: 'recap'; year: number; memberPath?: string; personal?: true }
+    | { page: 'recap'; year: number; personal?: true }
     /** `monthDay` is `MM-DD`; `year` set = the detail (A) of that year. */
     | { page: 'onThisDay'; monthDay?: string; year?: number }
     | { page: 'album'; memberPath?: string }
@@ -85,7 +86,7 @@ interface MemoriesFeatureProps {
  * (`memoriesDeepLink`); the router opens it when it is for this service (on mount, while already
  * open on another page, or once a service switch reaches it), logs the page and clears the link.
  * The recap entry is keyed on its route and the link it came from, so a link that arrives while a
- * recap page is open (another year, a member, the personal poster, or the same route again) shows
+ * recap page is open (another year, the personal poster, or the same route again) shows
  * that route's page.
  */
 export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickname, initialRoute }) => {
@@ -150,22 +151,29 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         logMemoriesOpen(service);
     }, [service]);
 
-    useEffect(() => {
-        const controller = new AbortController();
-        void fetchRecapYears(service, controller.signal).then((res) => {
+    // A fast failure that can heal by itself (`healsBySelf`: a 503 while the index is stale during a
+    // sync, a network failure, a skipped poll) is read once more, quietly, after the calm wait
+    // (`REFRESH_WHILE_MS`): the shelf stays loading meanwhile (the card's loading state, a recap
+    // link's one held wait). Only a second failure is the failed state; a 4xx or a timeout is shown
+    // at once. A pressed Retry reads by the same recipe. Each read logs `recap_load` `years` with its
+    // `attempt` (0 its first read, 1 the quiet re-read); an unmount or a service change cancels the
+    // wait, logged as `aborted` with `reason` `wait_cancelled`.
+    useEffect(() => readWithQuietReread(
+        (signal) => fetchRecapYears(service, signal),
+        (res, readAttempt, again) => {
             if (res.status === 'ok') {
                 const years = Array.isArray(res.data.years) ? res.data.years.filter((y) => Number.isInteger(y)) : [];
-                logRecapLoad('years', years.length ? 'ok' : 'empty', { count: years.length });
+                logRecapLoad('years', years.length ? 'ok' : 'empty', { count: years.length, attempt: readAttempt });
                 setShelf({ service, attempt, state: { status: 'ready', years } });
-            } else if (res.status !== 'aborted') {
-                // A `skipped` poll (the same request already in flight) is a failure here too: the
-                // card offers a retry rather than spinning forever. `aborted` is our own cleanup.
-                logRecapLoad('years', res.status, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
+                return;
             }
-        });
-        return () => controller.abort();
-    }, [service, attempt]);
+            // A `skipped` poll (the same request already in flight) is a failure here too: the
+            // card offers a retry rather than spinning forever.
+            logRecapLoad('years', res.status, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), attempt: readAttempt });
+            if (!again) setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
+        },
+        () => logRecapLoad('years', 'aborted', { reason: 'wait_cancelled', attempt: 1 }),
+    ), [service, attempt]);
 
     // Unlocks are JST (Dec 1 opens the current year; from Jan 1 the year just ended comes first).
     const avail = recapAvailability();
@@ -183,8 +191,8 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // is mounted held (`years` null: nothing asked for), showing the wait of the page it opens, so
     // the wait that starts when a link arrives is the one that goes on until the recap shows. When
     // the list failed the entry shows the recap's failed state with Retry and keeps the route
-    // (`shelf_failed`, once per failed read): Retry reads the list again and goes on to the same
-    // member, poster or list. A year the loaded list does not offer (the current year before
+    // (`shelf_failed`, once per failed load of the year list (service and Retry count)): Retry
+    // reads the list again and goes on to the same poster or list. A year the loaded list does not offer (the current year before
     // Dec 1, a year without a recap: a stale or hand-made link) lands where the list itself puts
     // the fan: the year it opens first (`year_not_offered`), or the hub when no year is open
     // (`recap_not_open`). The page drawn follows at once; the route is rewritten, and each landing
@@ -233,10 +241,9 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         // new one. The key leaves out the year list's state: the held entry is the one that opens.
         page = (
             <RecapEntry
-                key={`${shown.year}|${shown.memberPath ?? ''}|${shown.personal === true}|${linkNonce ?? ''}`}
+                key={`${shown.year}|${shown.personal === true}|${linkNonce ?? ''}`}
                 service={service}
                 year={shown.year}
-                memberPath={shown.memberPath}
                 openPersonal={shown.personal === true}
                 nickname={nickname}
                 years={shelfState.status === 'ready' ? offered : null}

@@ -49,10 +49,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not read the recap years at first the click ended on the Memories home. It
   now opens that year after one calm wait, and offers Retry if the years
   could not be read.
+- **The year recap tries once more by itself before it says it could not
+  load.** When the recap could not be read for a moment, for example while
+  a sync was updating it, the Memories home offered Retry at once, and the
+  My year offer on the home stayed away for the whole visit. Both now wait
+  a few seconds and try again quietly. The home offers Retry only when that
+  second try fails too.
+- **A year recap that opens on its member list starts at the page's
+  title.** With the keyboard or a screen reader you began at the top of the
+  window; you now begin at the recap's heading, unless you had already moved
+  to a control.
 - **A recap that is no longer there does not offer Retry.** When a
   member's recap was no longer at its place, the page offered Retry, which
   could only fail again. It now says gently that this recap cannot be
   opened, with Back.
+- **Back from a recap that cannot be opened shows the member list afresh.**
+  The list came back as it was, with the row that had just led nowhere. It
+  is now read again, so a member whose place changed during a sync appears
+  where she is now.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
