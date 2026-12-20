@@ -20,9 +20,9 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 - **Favorites and sent letters** management
 - **Calendar navigation** for browsing messages by date
 - **Memories** — your archive as keepsakes: a moment from this day in past years (On This Day), a photo album by month, your favorites on a cork board, a photo calendar, a late-night voice radio, notes that come back a year later, and a memoir for each member with cards for her milestones, a month-by-month timeline and how long you have been together
-- **Year recap** — from December 1, a short story of each member's year from her messages, photos and voice, and a poster to save in one of four styles; plus a poster of your own year with every member of a group
+- **Year recap** — from December 1, a short story of a member's year told from her messages, photos and voice, with a poster to save in up to four styles; plus a poster of your own year with the members you followed in a group
 - **Memories reminders** — optional Windows notifications for On This Day, members' birthdays, your anniversaries and the year recap, and, if you turn it on, a new foil card in a binder
-- **Made on your computer** — Memories and the year recap are worked out by fixed rules on your PC, and faces in her photos are found by two small models that come with the app (OpenCV); no AI service is used for them and nothing from your messages leaves your computer for them
+- **Made on your computer** — Memories and the year recap are worked out by fixed rules on your PC, and faces in members' photos are found by two small models that come with the app (OpenCV); no AI service is used for them and nothing from your messages leaves your computer for them
 - **Notifications** panel for service alerts
 - **Internationalization** — English, Japanese, Traditional Chinese, Simplified Chinese, Cantonese
 - **Service-themed UI** with per-service color schemes
@@ -195,9 +195,9 @@ SakaDesk/
 │       ├── adaptive_sync.py # Adaptive sync scheduling
 │       ├── auth_service.py  # Authentication logic
 │       ├── blog_service.py  # Blog backup engine
+│       ├── call_popup.py    # Call popup decisions and controller
 │       ├── memories/        # Memories, the year recap and its rules
 │       │   └── faces/       # On-device face detection (OpenCV)
-│       ├── call_popup.py    # Call popup decisions and controller
 │       ├── notification_service.py # Native Windows toast delivery
 │       ├── path_resolver.py # Data path resolution
 │       ├── platform.py      # Cross-platform utilities
