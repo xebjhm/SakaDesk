@@ -1696,7 +1696,7 @@ def test_the_scan_routes_answer_503_for_an_incomplete_read(
     body = r.json()
     if op == "years":
         assert body["years"] == [2026]
-    elif op == "members":
-        assert [x["member_id"] for x in body["members"]] == ["58"]
+    elif op == "members":  # both members of the fixture
+        assert sorted(x["member_id"] for x in body["members"]) == ["58", "64"]
     else:
-        assert body["people"] == 1
+        assert body["people"] == 2
