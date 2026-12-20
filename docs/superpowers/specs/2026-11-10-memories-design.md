@@ -115,6 +115,8 @@ Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Ri
 ### 5.1 Common header
 Subscription days use the archived earliest start (§3.1). Chips hide when their data is missing.
 
+> **Note (2026-12-20, 0.5.1):** 訂閱 N 天 now leaves out the days without a subscription: a day counts when the year recap's period of its year counts it as subscribed (its not-subscribed days, the stretch after an ended period and the days before a period's start are left out; a year without her message counts none of its own). A day the app saw the subscription running (inside a recorded streak of her groups in `subscriptions.json`) always counts. The count still runs from the archived earliest start to the same last day as the 記念日 cards, and the chip hides when it is 0.
+
 ### 5.2 被叫名字的瞬間
 Every sentence containing `%%%` (one sentence each, split at `。！？\n`), rendered with the nickname underlined, newest first, filterable by year; each row shows date and her avatar at the time; click → the day's full context (film-strip view, §10). Members who never use `%%%` hide the chip.
 
