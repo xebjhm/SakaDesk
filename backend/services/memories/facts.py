@@ -674,10 +674,13 @@ async def get_person_facts(
     (``memory_facts_start_unsettled``). The dates are those of her fresh
     indexes, and for a room that gave no index now its stored row's date (the
     one the listing read); the start is :func:`index.earliest_welcome` of
-    them, the listing's own rule. So the mark means the summary was listed
-    before a room of hers had a row (a sync was writing it); a view built from
-    it is served and not stored. When the stored dates cannot be read there
-    is no mark.
+    them, the listing's own rule. So the mark means the listing saw other
+    dates than this read: usually a room of hers had no row yet when she was
+    listed (a sync was writing it); also when a rebuild changed a room's
+    welcome date after the listing, when the listing's own read of the stored
+    rows failed, or when another listing built her room just after this one
+    read the rows (``index.list_members``). A view built from it is served and
+    not stored. When the stored dates cannot be read here there is no mark.
     """
     tagged: list[tuple[str, Fact]] = []
     welcomes: dict[str, str] = {}
