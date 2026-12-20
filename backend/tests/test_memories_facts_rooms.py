@@ -1,0 +1,450 @@
+"""The facts of every room on one day (``people.service_facts_on``).
+
+The rooms whose index is current are checked and read in one worker hop over
+one connection; every other room is read as a single-room read reads it
+(``facts.get_facts_on``, build included). The result, the freshness and the
+read health are those of one single-room read per room. Members and texts are
+made up.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import sqlite3
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+import time_machine
+from structlog.testing import capture_logs
+
+from backend.services import app_state
+from backend.services.memories import facts as mf
+from backend.services.memories import hub, people, request_timing
+from backend.services.memories import index as mi
+from backend.services.memories import oshi as oshi_mod
+from backend.tests.memories_archive import msg, write_room, write_side_inputs
+
+SERVICE = "hinatazaka46"
+SVC_NAME = "日向坂46"
+NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # 12:00 JST on 11-10
+ROOMS = (
+    ("34 空野 ひかり", "58 空野 ひかり"),
+    ("41 海辺 しずく", "65 海辺 しずく"),
+    ("42 月丘 みのり", "66 月丘 みのり"),
+    ("40 雲井 つばさ", "64 雲井 つばさ"),
+    ("44 森川 つむぎ", "67 森川 つむぎ"),
+    ("94 雲井 つばさ", "64 雲井 つばさ"),  # the same person's second room
+)
+WHENS = [{"month_day": "11-10"}, {"day": date(2025, 11, 10)}]
+WHEN_IDS = ["month_day", "day"]
+
+
+def rel(n: int) -> str:
+    return f"messages/{ROOMS[n][0]}/{ROOMS[n][1]}"
+
+
+def rows(n: int, *, more: bool = False) -> list[dict]:
+    """Room ``n``'s messages: two on 11-10 (2024, 2025), one on another day."""
+    out = [
+        msg(10 * n + 1, "2024-11-10T03:00:00Z", content="おはよう"),
+        msg(10 * n + 2, f"2025-11-10T0{n}:30:00Z", content="今日もありがとう"),
+        msg(10 * n + 3, "2026-11-11T03:00:00Z", content="また明日"),
+    ]
+    if more:
+        out.append(msg(10 * n + 4, "2025-11-10T09:00:00Z", content="おやすみ"))
+    return out
+
+
+async def ready(sdir, count: int = len(ROOMS)):
+    """An archive of ``count`` rooms, each with a current index; its people."""
+    for n in range(count):
+        write_room(sdir, *ROOMS[n], rows(n))
+    write_side_inputs(sdir)
+    summaries = await mi.list_members(sdir)
+    for n in range(count):
+        await mi.get_member_index(sdir, sdir / rel(n))
+    return summaries
+
+
+def run_sql(statement: str, *args: object) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(mi._path())) as c, c:
+        return c.execute(statement, args).fetchall()
+
+
+def forget(sdir, *numbers: int) -> None:
+    """Drop the stored index and rows of these rooms."""
+    for n in numbers:
+        for table in ("member_index", "message_facts"):
+            run_sql(
+                f"DELETE FROM {table} WHERE service_dir=? AND member_dir=?",
+                str(sdir),
+                rel(n),
+            )
+
+
+async def per_room(sdir, summaries, **when):
+    """``service_facts_on`` spelled out: one single-room read per room."""
+    tagged = []
+    for s in summaries:
+        for room in s.member_dirs:
+            facts = await mf.get_facts_on(sdir, sdir / room, **when)
+            tagged.extend((s, room, f) for f in facts)
+    tagged.sort(key=lambda t: (t[2].ts, t[2].id, t[1]))
+    return tagged
+
+
+def plain(tagged):
+    return [(people.person_key(s), room, f) for s, room, f in tagged]
+
+
+def ids(tagged):
+    return sorted((room, f.id) for _, room, f in tagged)
+
+
+def ids_of(tagged, n: int) -> list[int]:
+    return [i for room, i in ids(tagged) if room == rel(n)]
+
+
+def events(logs, name):
+    return [e for e in logs if e["event"] == name]
+
+
+@pytest.fixture
+def db(tmp_path):
+    mi.set_db_path(tmp_path / "idx.db")
+    return tmp_path
+
+
+@pytest.fixture
+def every_request(monkeypatch):
+    """Log the slow-request line for every request, however fast."""
+    monkeypatch.setattr(request_timing, "SLOW_MS", 0)
+
+
+@pytest.fixture
+def faults(monkeypatch):
+    """Database errors on the index's connections, switched on by the test.
+
+    ``statements`` holds ``(kind, value)`` pairs. ``("read", room)`` fails
+    every ``SELECT`` of that room's fact rows, ``("write", room)`` the write
+    of that room's index row and ``("stored", service dir)`` the ``SELECT``
+    of all stored index rows of the service. ``connects`` is the number of
+    opens that fail, counted down.
+    """
+    state = SimpleNamespace(statements=set(), connects=0)
+
+    def fails(kind: str, text: str, parameters) -> bool:
+        if kind == "read":
+            return text.startswith("SELECT") and "FROM message_facts" in text
+        if kind == "write":
+            return text.startswith("INSERT OR REPLACE INTO member_index")
+        whole_service = len(parameters) == 1
+        return (
+            text.startswith("SELECT") and "FROM member_index" in text and whole_service
+        )
+
+    class Faulty(sqlite3.Connection):
+        def execute(self, sql, parameters=(), /):
+            for kind, value in state.statements:
+                if value in parameters and fails(kind, sql.lstrip(), parameters):
+                    raise sqlite3.OperationalError("disk I/O error")
+            return super().execute(sql, parameters)
+
+    real = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        if state.connects:
+            state.connects -= 1
+            raise sqlite3.OperationalError("unable to open database file")
+        return real(*args, factory=Faulty, **kwargs)
+
+    monkeypatch.setattr(mi.sqlite3, "connect", connect)
+    return state
+
+
+async def cost(sdir, summaries, **when) -> tuple[int, int, int]:
+    """``(hops, connections, rooms with a fact)`` of one call."""
+    with capture_logs() as logs:
+        with request_timing.request_probe("facts_on"):
+            got = await people.service_facts_on(sdir, summaries, **when)
+    (line,) = events(logs, "memories.api.slow")
+    return line["hops"], line["connects"], len({room for _, room, _ in got})
+
+
+# --- the cost of current rooms --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", WHENS, ids=WHEN_IDS)
+async def test_current_rooms_cost_two_hops_and_one_connection(db, every_request, when):
+    request_timing.install(asyncio.get_running_loop())
+    costs = []
+    for count in (2, 6):
+        sdir = db / str(count) / SVC_NAME
+        costs.append(await cost(sdir, await ready(sdir, count), **when))
+    assert costs == [(2, 1, 2), (2, 1, 6)]
+
+
+@pytest.mark.asyncio
+async def test_current_rooms_take_the_row_read_gate_once(db, monkeypatch):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir)
+    taken = []
+    real = mi.row_reads
+
+    def counting():
+        taken.append(1)
+        return real()
+
+    monkeypatch.setattr(mi, "row_reads", counting)
+    got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert len(got) == 2 * len(ROOMS) and len(taken) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_row_read_gate_is_free_while_a_room_is_built(db, monkeypatch):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir)
+    forget(sdir, 3, 4, 5)
+    held = []
+    real = mi._build
+
+    def spy(messages_path, base):
+        held.append(mi._ROW_READS.locked())
+        return real(messages_path, base)
+
+    monkeypatch.setattr(mi, "_build", spy)
+    got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert len(got) == 2 * len(ROOMS)
+    assert held == [False] * 3
+
+
+@pytest.mark.asyncio
+async def test_no_rooms_cost_no_connection(db, every_request):
+    request_timing.install(asyncio.get_running_loop())
+    sdir = db / SVC_NAME
+    await ready(sdir, 1)
+    with capture_logs() as logs:
+        with request_timing.request_probe("facts_on"):
+            assert await people.service_facts_on(sdir, [], month_day="11-10") == []
+    (line,) = events(logs, "memories.api.slow")
+    assert line["connects"] == 0
+    assert events(logs, "memory_facts_rooms") == []
+
+
+# --- the same result, freshness and health as one read per room -----------------------
+
+
+async def mixed(sdir):
+    """An archive whose rooms are in every state a read can meet.
+
+    Rooms 0, 1 and 3 are current; room 5 has new data since its build; rooms
+    2 and 4 have no stored index.
+    """
+    summaries = await ready(sdir)
+    forget(sdir, 2, 4)
+    write_room(sdir, *ROOMS[5], rows(5, more=True))
+    return summaries
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", WHENS, ids=WHEN_IDS)
+@pytest.mark.parametrize("syncing", [False, True], ids=["quiet", "syncing"])
+async def test_a_mix_of_rooms_reads_as_one_read_per_room(db, faults, when, syncing):
+    old_dir, new_dir = db / "old" / SVC_NAME, db / "new" / SVC_NAME
+    old_people, new_people = await mixed(old_dir), await mixed(new_dir)
+    # room 1's rows cannot be read, room 4's index cannot be written
+    faults.statements.update({("read", rel(1)), ("write", rel(4))})
+
+    async def read(fn, sdir, summaries):
+        with capture_logs() as logs, mf.collecting() as health:
+            with mi.sync_writing(sdir) if syncing else contextlib.nullcontext():
+                got = await fn(sdir, summaries, **when)
+        return got, health.rooms, logs
+
+    old, old_health, _ = await read(per_room, old_dir, old_people)
+    new, new_health, logs = await read(people.service_facts_on, new_dir, new_people)
+
+    assert plain(new) == plain(old)
+    assert new_health == old_health
+    assert new_health == {mf.FACTS_READ_FAILED: 1, mf.INDEX_STALE: 1}
+    # each state did what it stands for
+    per_day = 2 if "month_day" in when else 1
+    assert ids_of(new, 1) == [] and ids_of(new, 4) == []
+    assert [len(ids_of(new, n)) for n in (0, 2, 3)] == [per_day] * 3
+    # a sync keeps room 5's stored rows; without one she is built again
+    assert (54 in ids_of(new, 5)) is not syncing
+    built = sorted(e["member_id"] for e in events(logs, "memory_index_built"))
+    assert built == (["66", "67"] if syncing else ["64", "66", "67"])
+    assert len(events(logs, "memory_index_stale_served")) == (1 if syncing else 0)
+    (failed,) = events(logs, "memory_facts_read_failed")
+    assert failed == {
+        "event": "memory_facts_read_failed",
+        "log_level": "warning",
+        "member_id": "65",
+        "error_type": "OperationalError",
+    }
+    (stale,) = events(logs, "memory_facts_stale")
+    assert stale["member_id"] == "67"
+    (line,) = events(logs, "memory_facts_rooms")
+    assert line == {
+        "event": "memory_facts_rooms",
+        "log_level": "info",
+        "rooms": 6,
+        "fresh": 3,
+        "fallback": 3,
+        "failed": 1,
+        "count": 2 * per_day,
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_room_whose_stored_index_cannot_be_read_is_built_again(db):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    run_sql("UPDATE member_index SET payload='{bad' WHERE member_dir=?", rel(1))
+    with capture_logs() as logs:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert ids(got) == [(rel(0), 1), (rel(0), 2), (rel(1), 11), (rel(1), 12)]
+    assert [e["member_id"] for e in events(logs, "memory_index_built")] == ["65"]
+    (line,) = events(logs, "memory_facts_rooms")
+    assert (line["fresh"], line["fallback"]) == (1, 1)
+    ((payload,),) = run_sql(
+        "SELECT payload FROM member_index WHERE member_dir=?", rel(1)
+    )
+    assert json.loads(payload)["member_id"] == "65"
+
+
+@pytest.mark.asyncio
+async def test_a_room_without_messages_reads_as_a_single_room_does(db):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    (sdir / rel(1) / "messages.json").unlink()
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert ids(got) == [(rel(0), 1), (rel(0), 2)]
+    assert [e["member_id"] for e in events(logs, "memory_facts_unavailable")] == ["65"]
+    assert health.whole
+
+
+@pytest.mark.asyncio
+async def test_a_connection_that_cannot_be_opened_reads_room_by_room(db, faults):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 3)
+    faults.connects = 2  # the bare open and the schema pass that follows it
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert len(got) == 6 and health.whole
+    (ev,) = events(logs, "memory_facts_batch_failed")
+    assert ev == {
+        "event": "memory_facts_batch_failed",
+        "log_level": "warning",
+        "error_type": "OperationalError",
+    }
+    (line,) = events(logs, "memory_facts_rooms")
+    assert (line["rooms"], line["fresh"], line["fallback"]) == (3, 0, 3)
+
+
+@pytest.mark.asyncio
+async def test_stored_indexes_that_cannot_be_asked_prove_no_room_current(db, faults):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    faults.statements.add(("stored", str(sdir)))
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert len(got) == 4 and health.whole
+    (ev,) = events(logs, "memory_index_hashes_failed")
+    assert ev["scope"] == "db" and ev["error_type"] == "OperationalError"
+    (line,) = events(logs, "memory_facts_rooms")
+    assert (line["fresh"], line["fallback"]) == (0, 2)
+
+
+@pytest.mark.asyncio
+async def test_rows_that_are_no_facts_fail_that_room_only(db):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    run_sql("UPDATE message_facts SET ts_utc='x' WHERE member_dir=? AND id=11", rel(1))
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert ids(got) == [(rel(0), 1), (rel(0), 2)]
+    assert health.rooms == {mf.FACTS_READ_FAILED: 1}
+    (failed,) = events(logs, "memory_facts_read_failed")
+    assert failed["member_id"] == "65" and failed["error_type"] == "ValueError"
+
+
+@pytest.mark.asyncio
+async def test_rooms_facts_on_needs_exactly_one_argument(db):
+    with pytest.raises(ValueError):
+        await mf.get_rooms_facts_on(db, [])
+    with pytest.raises(ValueError):
+        await mf.get_rooms_facts_on(db, [], day=date(2026, 1, 1), month_day="01-01")
+
+
+@pytest.mark.asyncio
+async def test_rooms_facts_on_gives_one_list_per_room_in_the_order_asked(db):
+    sdir = db / SVC_NAME
+    await ready(sdir, 3)
+    forget(sdir, 1)
+    dirs = [sdir / rel(2), sdir / rel(0), sdir / rel(1)]
+    got = await mf.get_rooms_facts_on(sdir, dirs, day=date(2025, 11, 10))
+    assert [[f.id for f in facts] for facts in got] == [[22], [2], [12]]
+
+
+# --- the stored index of several rooms ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_current_indexes_are_the_stored_ones_of_rooms_without_new_data(db):
+    sdir = db / SVC_NAME
+    await ready(sdir, 3)
+    forget(sdir, 2)
+    write_room(sdir, *ROOMS[1], rows(1, more=True))
+    dirs = [sdir / rel(n) for n in range(3)]
+    with contextlib.closing(sqlite3.connect(mi._path())) as c:
+        got = mi.current_indexes(c, sdir, dirs)
+        assert mi.current_indexes(c, sdir, []) == []
+    assert [g is not None for g in got] == [True, False, False]
+    assert got[0] == await mi.get_member_index(sdir, dirs[0])
+    assert got[0].member_id == "58" and not got[0].cache_stale
+
+
+# --- the home ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def home(db, monkeypatch):
+    app_state.set_db_path(db / "app.db")
+    app_state.init_db()
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(oshi_mod, "oshi_names", no_oshi)
+    return db
+
+
+async def hub_hit(sdir) -> tuple[int, int]:
+    """``(hops, connections)`` of the home on a cache hit."""
+    with time_machine.travel(NOW, tick=True):
+        await hub.build_hub(SERVICE, sdir, now=datetime.now(timezone.utc))
+        with capture_logs() as logs:
+            with request_timing.request_probe("hub_route"):
+                await hub.build_hub(SERVICE, sdir, now=datetime.now(timezone.utc))
+    (line,) = events(logs, "memories.api.slow")
+    return line["hops"], line["connects"]
+
+
+@pytest.mark.asyncio
+async def test_the_homes_hit_costs_the_same_for_any_number_of_members(
+    home, every_request
+):
+    request_timing.install(asyncio.get_running_loop())
+    costs = []
+    for count in (2, 5):
+        sdir = home / str(count) / SVC_NAME
+        await ready(sdir, count)
+        costs.append(await hub_hit(sdir))
+    assert costs[0] == costs[1]

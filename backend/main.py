@@ -234,6 +234,15 @@ async def lifespan(app: FastAPI):
 
     desktop_bridge.set_server_loop(asyncio.get_running_loop())
 
+    # Worker hops started by a Memories request are timed for its slow-request
+    # line (memories.api.slow). Best effort: without it that line has hops=0.
+    from backend.services.memories import request_timing
+
+    try:
+        request_timing.install(asyncio.get_running_loop())
+    except Exception as exc:
+        logger.warning("request_timing_install_failed", error_type=type(exc).__name__)
+
     # Windows only: finish closing sockets the browser reset (aborted media
     # downloads) instead of leaving them half-open. Keeps the Proactor loop,
     # which login's Playwright subprocess needs. See proactor_resets.

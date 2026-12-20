@@ -192,7 +192,9 @@ face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
 ``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
 slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
-``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``;
+for the slow-request line of ``request_timing`` the overview names its
+phases ``list``, ``inputs``, ``key`` and ``view``),
 ``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
 ``without_days``, ``top_days_shared``, ``decided_by``, ``withheld``; see
 :func:`first_decision`), ``recap.years`` (``outcome`` ``hit`` /
@@ -256,6 +258,7 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import request_timing
 from backend.services.memories import subscription_state
 from backend.services.memories import subscriptions
 from backend.services.memories.reach import Standing
@@ -586,16 +589,29 @@ async def _scan_key(
     now: datetime,
     *extra: object,
 ) -> str | None:
-    """Cache key of a service-wide scan, or ``None`` when a room has no index."""
+    """Cache key of a service-wide scan, or ``None`` when a room has no index.
+
+    The rooms' hashes come from one ``index.data_hashes`` call: one worker
+    hop checks every room, and only a room that is not current goes through
+    ``index.get_member_index``.
+    """
     parts = [str(PAYLOAD_VERSION), str(RULES_VERSION), kind, str(service_data_dir)]
     parts.append(now.astimezone(JST).date().isoformat())
     parts += [str(x) for x in extra]
-    for s in sorted(summaries, key=people.person_key):
+    ordered = sorted(summaries, key=people.person_key)
+    hashes = iter(
+        await mi.data_hashes(
+            service_data_dir,
+            [service_data_dir / rel for s in ordered for rel in s.member_dirs],
+        )
+    )
+    for s in ordered:
         parts.append(repr(s))
-        for rel, idx in (await _room_indexes(service_data_dir, s)).items():
-            if not idx.data_hash:
+        for rel in s.member_dirs:
+            data_hash = next(hashes)
+            if not data_hash:
                 return None
-            parts += [rel, idx.data_hash]
+            parts += [rel, data_hash]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -1358,7 +1374,9 @@ async def members_overview_checked(
     stored.
     """
     phase = phase_flags(year, now)
+    request_timing.phase("list")
     summaries, listed = await mi.list_members_checked(service_data_dir)
+    request_timing.phase("inputs")
     oshi = await oshi_mod.oshi_names(service)
     # once for the key and the build, as the memoir header does
     if states is None:
@@ -1373,6 +1391,7 @@ async def members_overview_checked(
     standings = [
         _standing_token(s, states) for s in sorted(summaries, key=people.person_key)
     ]
+    request_timing.phase("key")
     key = (
         await _scan_key(
             "overview",
@@ -1387,6 +1406,7 @@ async def members_overview_checked(
         if listed
         else None
     )
+    request_timing.phase("view")
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)

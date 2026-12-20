@@ -38,7 +38,7 @@ from typing import Any, Optional
 import structlog
 
 from backend.services.chat_kind import GROUP_CHAT_IDS, is_group_chat
-from backend.services.memories import lexicon
+from backend.services.memories import lexicon, request_timing
 from backend.services.memories import selection as sel
 from backend.services.memories.member_profiles import load_birthdays
 from backend.services.memories.names import normalize_member_name
@@ -91,7 +91,26 @@ def set_db_path(path: Path) -> None:
 
 
 def _path() -> Path:
+    """The database path; at the default path the data folder is created."""
     return _db_path or (get_app_data_dir() / "memories_index.db")
+
+
+# ``platform.get_app_data_dir``'s override of the data folder.
+_DATA_DIR_ENV = "SAKADESK_DATA_DIR"
+
+# The default database path, by the value of the data-folder override, as
+# :func:`_path` gave it to the last schema pass there.
+_default_paths: dict[str | None, Path] = {}
+
+
+def _known_path() -> Path | None:
+    """The database path without a call to the file system.
+
+    The path of :func:`set_db_path`, else the default path a schema pass
+    resolved under the current value of the data-folder override; ``None``
+    before that pass.
+    """
+    return _db_path or _default_paths.get(os.environ.get(_DATA_DIR_ENV))
 
 
 # Column order of ``message_facts`` after the (service_dir, member_dir) key.
@@ -164,17 +183,99 @@ _ROW_READS = threading.Lock()
 
 @contextlib.contextmanager
 def row_reads() -> Iterator[None]:
-    """Hold the process-wide row-read lock (see ``_ROW_READS``). Blocking."""
+    """Hold the process-wide row-read lock (see ``_ROW_READS``). Blocking.
+
+    The wait for it is reported to ``request_timing`` (``row_lock_ms``).
+    """
+    waiting = time.perf_counter()
     with _ROW_READS:
+        request_timing.lock_waited(request_timing.LOCK_ROW, waiting)
         yield
 
 
+# Seconds a statement waits for a locked database (``busy_timeout=5000``).
+_BUSY_TIMEOUT_S = 5.0
+
+# Database files whose schema pass ran in this process: path -> the file's
+# ``(device, inode)`` when it ended. A connection to such a file is opened
+# bare (see :func:`_connect`).
+_schema_ready: dict[str, tuple[int, int]] = {}
+
+
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    """``(device, inode)`` of the non-empty file at ``path``, else ``None``."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if st.st_size else None
+
+
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(_path())
+    """A connection to the index database, its schema in place.
+
+    The schema pass (WAL mode, the tables, the dropped indexes, the added
+    columns) runs on the first connection of this process to a database
+    file, and again when the file at the path is missing, empty or another
+    file (deleted, replaced by an older one). Every other connection is
+    opened bare: WAL mode is kept in the file and the busy timeout is the
+    connection's own. Each statement of the pass releases the interpreter
+    lock, and a worker thread that gives the lock up while another thread
+    computes waits a switch interval or more to get it back; one cache hit
+    opens several connections.
+
+    A bare connection is two calls that release the lock: the ``stat`` that
+    identifies the file, on every connection, and the open. Its path comes
+    from :func:`_known_path`; :func:`_path`, which creates the data folder
+    at the default path, runs with the schema pass only. A bare open that
+    fails (``memory_index_bare_open_failed``, ``error_type``) is tried again
+    as a schema pass, which creates a missing data folder.
+
+    Limits. Another file is recognised by its device and inode numbers only:
+    a database written at a path this process has connected to (deleted,
+    then created again there) can get the numbers of the file it replaces
+    and is then opened bare, without its schema pass. A database that
+    replaces the index must be moved into place (``os.replace``). A file
+    deleted between the identity check and the bare open is opened as a new,
+    empty database: the statement of that caller fails once (no such table),
+    and the next connection runs the schema pass.
+
+    Each connection is reported to ``request_timing`` (``connects``,
+    ``connect_ms``).
+    """
+    started = time.perf_counter()
+    conn: sqlite3.Connection | None = None
+    path = _known_path()
+    if path is not None:
+        known = _schema_ready.get(str(path))
+        if known is not None and known == _file_identity(path):
+            try:
+                conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
+            except sqlite3.Error as e:
+                logger.warning(
+                    "memory_index_bare_open_failed", error_type=type(e).__name__
+                )
+    if conn is None:
+        default = _db_path is None
+        override = os.environ.get(_DATA_DIR_ENV)
+        path = _path()
+        conn = _connect_with_schema(path)
+        identity = _file_identity(path)
+        if identity is not None:
+            _schema_ready[str(path)] = identity
+            if default:
+                _default_paths[override] = path
+    request_timing.connected(started)
+    return conn
+
+
+def _connect_with_schema(path: Path) -> sqlite3.Connection:
+    """A connection to ``path`` after the schema pass (see :func:`_connect`)."""
+    conn = sqlite3.connect(path)
     # busy_timeout first: the journal_mode switch itself can hit a locked DB.
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(_SCHEMA)  # IF NOT EXISTS: cheap, survives a deleted DB
+    conn.executescript(_SCHEMA)  # IF NOT EXISTS: survives a deleted DB
     for name in _DROPPED_INDEXES:
         conn.execute(f"DROP INDEX IF EXISTS {name}")
     have = {row[1] for row in conn.execute("PRAGMA table_info(message_facts)")}
@@ -948,8 +1049,14 @@ async def get_member_index(service_data_dir: Path, member_dir: Path) -> MemberIn
 async def _member_index(
     service_data_dir: Path, member_dir: Path
 ) -> tuple[MemberIndex, bool]:
-    """:func:`get_member_index` and whether it built (``_get_sync``'s flag)."""
+    """:func:`get_member_index` and whether it built (``_get_sync``'s flag).
+
+    The wait for the room's lock is reported to ``request_timing``
+    (``room_lock_ms``).
+    """
+    waiting = time.perf_counter()
     async with _room_lock(service_data_dir, member_dir):
+        request_timing.lock_waited(request_timing.LOCK_ROOM, waiting)
         return await _member_index_locked(service_data_dir, member_dir)
 
 
@@ -1006,6 +1113,21 @@ def _fresh_hashes_sync(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
         )
         return [None] * len(member_dirs)
+    return [
+        match[1] if match is not None else None
+        for match in _current_hashes(service_data_dir, member_dirs, stored)
+    ]
+
+
+def _current_hashes(
+    service_data_dir: Path, member_dirs: Sequence[Path], stored: dict[str, str]
+) -> list[tuple[str, str] | None]:
+    """Per room, ``(member_dir, data_hash)`` when ``stored`` holds its current hash.
+
+    ``stored`` maps the stored ``member_dir`` to the stored hash. ``None``
+    for a room whose hash differs or is missing, and for the failures
+    :func:`_fresh_hashes_sync` lists (``scope=inputs|room``). Blocking.
+    """
     try:
         inputs = _load_inputs(service_data_dir, fresh_scan=False)
     except Exception as e:  # noqa: BLE001 - fall back per room, never fail the request
@@ -1013,7 +1135,7 @@ def _fresh_hashes_sync(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="inputs"
         )
         return [None] * len(member_dirs)
-    out: list[str | None] = []
+    out: list[tuple[str, str] | None] = []
     for d in member_dirs:
         try:
             base = _identity(service_data_dir, d, inputs)
@@ -1027,7 +1149,53 @@ def _fresh_hashes_sync(
             )
             out.append(None)
             continue
-        out.append(current if stored.get(base.member_dir) == current else None)
+        match = stored.get(base.member_dir) == current
+        out.append((base.member_dir, current) if match else None)
+    return out
+
+
+def current_indexes(
+    c: sqlite3.Connection, service_data_dir: Path, member_dirs: Sequence[Path]
+) -> list[MemberIndex | None]:
+    """Per room, its stored index when it is current, else ``None``. Blocking.
+
+    The cache hit of :func:`_get_sync` for several rooms over the caller's
+    connection ``c``: one side-input load, one stat per room and one
+    ``SELECT`` of the service's stored rows. A room is current when its
+    stored hash is the one its files give (:func:`_current_hashes`) and its
+    stored payload can be read. Nothing is built and no older row is served:
+    every other room gives ``None``, and the caller reads it through
+    :func:`get_member_index`. A database error logs
+    ``memory_index_hashes_failed`` (``scope=db``) and gives ``None`` for
+    every room; a payload that cannot be read logs
+    ``memory_index_cache_read_failed`` and gives ``None`` for its room.
+    """
+    if not member_dirs:
+        return []
+    try:
+        rows = c.execute(
+            "SELECT member_dir, data_hash, payload FROM member_index "
+            "WHERE service_dir=?",
+            (str(service_data_dir),),
+        ).fetchall()
+    except sqlite3.Error as e:
+        logger.warning(
+            "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
+        )
+        return [None] * len(member_dirs)
+    payloads = {row[0]: row[2] for row in rows}
+    stored = {row[0]: row[1] for row in rows}
+    out: list[MemberIndex | None] = []
+    for match in _current_hashes(service_data_dir, member_dirs, stored):
+        idx: MemberIndex | None = None
+        if match is not None:
+            try:
+                idx = MemberIndex.from_json(payloads[match[0]])
+            except (ValueError, KeyError, TypeError) as e:
+                logger.warning(
+                    "memory_index_cache_read_failed", error_type=type(e).__name__
+                )
+        out.append(idx)
     return out
 
 
