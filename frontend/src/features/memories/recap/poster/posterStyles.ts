@@ -160,7 +160,7 @@ export function styleControls(style: RecapPosterStyle, canChoose: boolean): Styl
     }
 }
 
-/** Whether a style draws one of her photos (the original-photo line, Soft focus, the image check). */
+/** Whether a style draws one of her photos (the original-photo line, Save's image check; Soft focus is `styleControls`'). */
 export const drawsPhoto = (style: RecapPosterStyle): boolean => style !== 'year_map';
 
 /** The style last chosen per member and year, for the app's life (never stored). */

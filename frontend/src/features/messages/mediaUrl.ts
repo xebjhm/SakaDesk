@@ -105,8 +105,8 @@ export interface ChatMediaBox {
 export const CHAT_MEDIA_BOX: ChatMediaBox = { width: CHAT_MEDIA_MAX_WIDTH, height: CHAT_MEDIA_MAX_HEIGHT };
 
 /**
- * The chat media box for a chat column `columnWidth` CSS px wide. A fixed 320 x 500 box made
- * photos and videos look small in the wide chat column of a large screen; it now takes
+ * The chat media box for a chat column `columnWidth` CSS px wide, so photos and videos do not
+ * look small in the wide chat column of a large screen: it takes
  * `CHAT_MEDIA_COLUMN_SHARE` of the column, in `CHAT_MEDIA_BOX_STEP` px steps, between 320 and
  * `CHAT_MEDIA_WIDE_MAX_WIDTH` wide, the height growing in proportion (320 x 500 to 480 x 750).
  */
@@ -138,11 +138,12 @@ export function fitChatMedia(width: number, height: number, box: ChatMediaBox): 
 }
 
 /**
- * The thumbnail width for a chat picture (UI health #8), or undefined to keep the original. Rule:
+ * The thumbnail width for a chat picture, or undefined to keep the original. Rule:
  * no visible difference and no extra backend work, so only the pre-generated `THUMB_PREGEN_WIDTH`
  * (480) is used, and only when the picture's place in `box` (fitted like MediaContainer) x `dpr`
- * fits in it: 320 / 160 would be derived on demand and 640 is rendered on demand only. At 200 %,
- * or in a wide column's larger box, chat photos keep their original. GIFs keep it too (a
+ * fits in it: 320 / 160 would be derived on demand and 640 is rendered on demand only. At 200 %
+ * chat photos keep their original; in a wide column's larger box so does any picture whose
+ * fitted longest side passes 480 px. GIFs keep it too (a
  * thumbnail is one still frame), and so do pictures without stored dimensions (their box is
  * unknown) or no larger than the thumbnail (it would only re-encode them).
  */

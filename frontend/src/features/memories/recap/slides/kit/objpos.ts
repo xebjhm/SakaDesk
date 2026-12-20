@@ -1,6 +1,6 @@
 /**
  * Where a photo is cropped (slide reference, "objpos"): on her face box when the payload has one
- * (her box in fractions, from the faces wave R3, or `null`). A photo without one takes the
+ * (her box in fractions, from the face analysis, or `null`). A photo without one takes the
  * fallback, which keeps a head near the top in view. `objectPositionAt` does the same for any
  * point, such as the cover clip's focus (her mean face centre).
  */

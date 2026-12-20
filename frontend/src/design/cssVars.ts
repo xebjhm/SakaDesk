@@ -176,7 +176,8 @@ export function groupTokenVars(groupId: GroupId): Record<string, string> {
         '--ds-group-ambient-1-opacity': String(a.orb1.opacity),
         '--ds-group-ambient-2-opacity': String(a.orb2.opacity),
         '--ds-group-ambient-3-opacity': String(a.orb3.opacity),
-        // Recap stage: tint, heat steps and the washes / ask shadow that read them (tokens/recap.ts).
+        // Recap stage: tint, heat steps and the washes / ask shadow that read them, the Memories wash
+        // and the accent (tokens/recap.ts).
         ...recapGroupVars(groupTokens[groupId].scale),
         // Memories paper wash (reads --ds-recap-tint above).
         ...memoriesGroupVars(),

@@ -1,5 +1,5 @@
 /**
- * The personal poster's fit (decisions §3.1). No line is cut and nothing overflows: the ladder
+ * The personal poster's fit (posters spec §4). No line is cut and nothing overflows: the ladder
  * steps the type down for the whole poster first, then lets a line wrap to two rows (dropping
  * that entry's note). The step is a number the page logs. Pure; widths are measured by an
  * injected function in export units (1080 wide).

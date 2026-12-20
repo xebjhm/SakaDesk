@@ -1,6 +1,7 @@
 /**
  * The poster style picker (posters spec §3.1): one pill per served style, in the served order,
- * as a labelled group; not drawn when one style is served. Held (`disabledReason`) while saving.
+ * as a labelled group; not drawn when one style is served. Held (`disabledReason`) while a save
+ * runs or Watch again waits for the latest write.
  * The selected pill carries the group colour (state); its label reads like the page's layout group.
  */
 import React, { useId } from 'react';

@@ -1,7 +1,8 @@
 /**
- * The recap stage's geometry, in design px (Ref §A.1, §B.11.1): the one place these numbers are
- * written. Imports neither React nor the copy module, so a pure layout rule (the sentence's side,
- * `vsplit`, the poster's fit) can read them without pulling either in.
+ * The recap stage's geometry, in design px (Ref §A.1, §B.11.1): where the slides read these
+ * numbers (the stage size is also a design token, `recap.stage` in `design/tokens/recap.ts`).
+ * Imports neither React nor the copy module, so a pure layout rule (the sentence's side,
+ * `vsplit`, the copy module's fits) can read them without pulling either in.
  */
 
 /** The recap stage's design grid: slides are laid out in these px and scaled as a whole. */
