@@ -931,17 +931,29 @@ async def _member_index(
     service_data_dir: Path, member_dir: Path
 ) -> tuple[MemberIndex, bool]:
     """:func:`get_member_index` and whether it built (``_get_sync``'s flag)."""
-    async with keyed_lock(("memory_index", str(service_data_dir), str(member_dir))):
+    async with _room_lock(service_data_dir, member_dir):
+        return await _member_index_locked(service_data_dir, member_dir)
 
-        def run() -> tuple[MemberIndex, bool]:
-            return _get_sync(
-                service_data_dir,
-                member_dir,
-                _load_inputs(service_data_dir, fresh_scan=False),
-                allow_stale=True,
-            )
 
-        return await asyncio.to_thread(run)
+def _room_lock(service_data_dir: Path, member_dir: Path) -> Any:
+    """The single-flight lock of one room's index build."""
+    return keyed_lock(("memory_index", str(service_data_dir), str(member_dir)))
+
+
+async def _member_index_locked(
+    service_data_dir: Path, member_dir: Path
+) -> tuple[MemberIndex, bool]:
+    """:func:`_member_index` for a caller that holds :func:`_room_lock`."""
+
+    def run() -> tuple[MemberIndex, bool]:
+        return _get_sync(
+            service_data_dir,
+            member_dir,
+            _load_inputs(service_data_dir, fresh_scan=False),
+            allow_stale=True,
+        )
+
+    return await asyncio.to_thread(run)
 
 
 def _fresh_hashes_sync(
@@ -1212,32 +1224,46 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     start her first messages would replace. Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
     same data of a room in one process (a build that failed or wrote nothing
-    is not tried again until her data changes). When at least one room was
-    really built, ``memory_members_settled`` (``rooms``: the rooms built) is
-    logged and the listing is read once more (folders from the scan just
-    made); otherwise the first listing is returned. On a settled index it
-    is one listing: one folder scan, one load of the side inputs.
+    is not tried again until her data changes). A room is remembered after
+    its attempt, under the room's build lock, so a second listing that found
+    the same room waits for that attempt and does not repeat it. When a gap
+    room has a stored row afterwards (whichever listing built it),
+    ``memory_members_settled`` (``rooms``: those rooms) is logged and the
+    listing is read once more (folders from the scan just made). Otherwise
+    ``memory_members_unsettled`` (``rooms``: the gap rooms) is logged and the
+    first listing is returned: a build failed or wrote nothing, or the rows
+    could not be read; such a person is listed with her stored start. On a
+    settled index it is one listing: one folder scan, one load of the side
+    inputs, and neither line.
     """
     out, gaps = await asyncio.to_thread(_list_members_with_gaps, service_data_dir)
     if not gaps:
         return out
-    built = 0
     for gap in gaps:
-        _remember_settle_tried(gap.key)
-        if await _build_for_listing(service_data_dir, gap.member_dir):
-            built += 1
-    if not built:
+        await _try_for_listing(service_data_dir, gap)
+    stored = await asyncio.to_thread(
+        _stored_welcome_dates, str(service_data_dir), [g.key[2] for g in gaps]
+    )
+    settled = len(stored[1]) if stored is not None else 0
+    if not settled:
         logger.info("memory_members_unsettled", rooms=len(gaps))
         return out
-    logger.info("memory_members_settled", rooms=built)
+    logger.info("memory_members_settled", rooms=settled)
     return await asyncio.to_thread(
         _list_members_sync, service_data_dir, fresh_scan=False
     )
 
 
-async def _build_for_listing(service_data_dir: Path, member_dir: Path) -> bool:
-    """:func:`get_member_index` of one room; whether it was really built."""
-    return (await _member_index(service_data_dir, member_dir))[1]
+async def _try_for_listing(service_data_dir: Path, gap: _Gap) -> None:
+    """Build one gap room for the listing unless a listing has tried it for
+    the same data, then remember it as tried."""
+    async with _room_lock(service_data_dir, gap.member_dir):
+        if gap.key in _settle_tried:
+            return
+        try:
+            await _member_index_locked(service_data_dir, gap.member_dir)
+        finally:
+            _remember_settle_tried(gap.key)
 
 
 def _prune(service_dir: str, present: set[str]) -> int:
