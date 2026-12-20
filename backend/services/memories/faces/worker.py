@@ -60,8 +60,10 @@
   (the analysis raised; ``faces.item_failed``, ``stage="analyse"``,
   ``error_type``; nothing stored, and remembered as above);
   ``store_failed`` (the store raised, e.g. a locked database;
-  ``faces.item_failed``, ``stage="store"``; not remembered, so a later job
-  tries again); ``cancelled`` (the worker is stopping: no database read,
+  ``faces.item_failed``, ``stage="store"``; or the file's ``stat`` raised
+  anything but "not found", e.g. a locked file, before or after the
+  analysis: ``stage="stat"``, nothing stored; not remembered, so a later
+  job tries again); ``cancelled`` (the worker is stopping: no database read,
   analysis or write starts, and a result that arrives is dropped;
   ``faces.item_cancelled``). These breadcrumbs are info or warning level;
   ``faces.item`` (debug) records every job.
@@ -102,7 +104,8 @@ name, a box or an embedding (``faces.state``, ``faces.loaded``,
 ``faces.queued``, ``faces.item`` (debug), ``faces.item_missing``,
 ``faces.item_failed``, ``faces.item_failed_before``, ``faces.item_cancelled``,
 ``faces.batch``, ``faces.pause``, ``faces.unavailable``,
-``faces.busy_check_failed``, ``faces.tmp_cleared``, ``faces.tmp_clear_failed``).
+``faces.busy_check_failed``, ``faces.tmp_cleared``, ``faces.tmp_clear_failed``,
+``faces.tmp_unlistable``).
 """
 
 from __future__ import annotations
@@ -188,6 +191,8 @@ def clear_leftover_copies(folder: Path) -> tuple[int, int]:
     No recursion; links (and a ``folder`` that is itself a link or junction)
     are left alone, so nothing outside the folder is touched. Errors are
     counted, not raised: a file that cannot go now goes at the next start.
+    A missing folder is ``(0, 0)``; one that cannot be listed is ``(0, 0)``
+    with one ``faces.tmp_unlistable`` warning (``error_type``).
     """
     removed = failed = 0
     try:
@@ -195,7 +200,10 @@ def clear_leftover_copies(folder: Path) -> tuple[int, int]:
             return 0, 0
         with os.scandir(folder) as it:
             entries = list(it)
-    except OSError:
+    except FileNotFoundError:
+        return 0, 0
+    except OSError as e:
+        logger.warning("faces.tmp_unlistable", error_type=type(e).__name__)
         return 0, 0
     for entry in entries:
         try:
@@ -632,7 +640,9 @@ class FaceWorker:
     def _outcome(self, engine: FaceEngine, job: FaceJob) -> str:
         if self._stopping():
             return self._cancelled(job)
-        st = store.stamp(job.path)
+        st, stat_error = store.read_stamp(job.path)
+        if stat_error is not None:
+            return self._item_failed(job, "stat", stat_error)
         if st is None:
             return self._missing(job, "before")
         if (job.key, st) in self._failed:
@@ -656,8 +666,12 @@ class FaceWorker:
         except Exception as exc:  # noqa: BLE001 - one bad file never stops the worker
             self._failed.add((job.key, st))
             return self._item_failed(job, "analyse", exc)
-        if res is None and store.stamp(job.path) is None:
-            return self._missing(job, "during")  # vanished: not "unreadable"
+        if res is None:
+            after, stat_error = store.read_stamp(job.path)
+            if stat_error is not None:
+                return self._item_failed(job, "stat", stat_error)
+            if after is None:
+                return self._missing(job, "during")  # vanished: not "unreadable"
         if self._stopping():
             return self._cancelled(job)
         try:
@@ -669,12 +683,13 @@ class FaceWorker:
             return self._item_failed(job, "store", exc)
         return "done" if res is not None else "unreadable"
 
-    def _item_failed(self, job: FaceJob, stage: str, exc: BaseException) -> str:
+    def _item_failed(self, job: FaceJob, stage: str, exc: BaseException | str) -> str:
+        """``faces.item_failed``; ``exc`` is the exception or its class name."""
         logger.warning(
             "faces.item_failed",
             kind=job.kind,
             stage=stage,
-            error_type=type(exc).__name__,
+            error_type=exc if isinstance(exc, str) else type(exc).__name__,
         )
         return "failed" if stage == "analyse" else "store_failed"
 
