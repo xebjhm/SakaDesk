@@ -857,6 +857,103 @@ describe('RecapEntry: a recap that cannot be opened', () => {
     });
 });
 
+// A Retry that is pressed holds focus, and the card it sits on goes away: what comes next takes the
+// focus that fell to the page (the page heading, the player, the poster's heading, Retry again),
+// never focus the fan moved elsewhere.
+describe('RecapEntry: focus after a Retry', () => {
+    const retry = () => screen.findByRole('button', { name: '再試行' });
+    const heading = () => screen.getByRole('heading', { level: 1 });
+
+    it('(c) the list\'s own Retry into the member list: the page heading', async () => {
+        serve();
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await userEvent.click(await retry());
+        await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
+
+    it('(c) the list\'s own Retry failing again: Retry again', async () => {
+        serve();
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        const first = await retry();
+        await userEvent.click(first);
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' })));
+        expect(document.activeElement).not.toBe(first);
+    });
+
+    it('(c) focus moved to Back while the list loads again stays on Back', async () => {
+        serve();
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers)
+            .mockResolvedValueOnce({ status: 'timeout' })
+            .mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await userEvent.click(await retry());
+        const back = screen.getByRole('button', { name: i18n.t('memories.common.back') });
+        back.focus();
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await screen.findByRole('button', { name: NAME_A });
+        expect(document.activeElement).toBe(back);
+    });
+
+    it.each([
+        ['her recap: the player', () => recapCase('standard'), () => screen.getByTestId('recap-root')],
+        ['the "not yet" card: the page heading', () => ({ ...recapCase('standard'), tier: 'full' as const, slides: [], poster: null }), () => heading()],
+    ])('(d) a member\'s Retry into %s', async (_case, body, target) => {
+        serve({ recap: body() });
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        await userEvent.click(await retry());
+        await waitFor(() => expect(document.activeElement).toBe(target()));
+    });
+
+    it('(d) a member\'s Retry failing again: Retry again', async () => {
+        serve();
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const first = await retry();
+        await userEvent.click(first);
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' })));
+        expect(document.activeElement).not.toBe(first);
+    });
+
+    describe('(e) the home\'s "My year"', () => {
+        const failFirst = () => { vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'timeout' }); };
+
+        it('Retry into the poster: the poster\'s heading', async () => {
+            serve();
+            failFirst();
+            server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+            render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+            await userEvent.click(await retry());
+            const page = await screen.findByTestId('personal-page');
+            await waitFor(() => expect(document.activeElement).toBe(page.querySelector('h1')));
+        });
+
+        it('Retry into the list (the poster not offered): the page heading', async () => {
+            serve();
+            failFirst();
+            server.use(personalHandler({ ...PERSONAL_VARIANTS['two-four'](), offered: false }));
+            render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+            await userEvent.click(await retry());
+            await screen.findByRole('button', { name: NAME_A });
+            await waitFor(() => expect(document.activeElement).toBe(heading()));
+        });
+
+        it('Retry failing again: Retry again', async () => {
+            serve();
+            vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
+            render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
+            const first = await retry();
+            await userEvent.click(first);
+            await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' })));
+            expect(document.activeElement).not.toBe(first);
+        });
+    });
+});
+
 describe('RecapEntry: choosing photos (spec §6.5)', () => {
     /** Timers and the monotonic clock faked too: these tests drive the wait's stages by hand, without msw. */
     const fakeAll = (over: Partial<RecapOverview> = {}) => {

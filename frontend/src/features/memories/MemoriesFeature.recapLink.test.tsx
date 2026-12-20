@@ -183,6 +183,47 @@ describe('a recap link whose year list cannot be read', () => {
     });
 });
 
+describe('focus after the year list\'s Retry', () => {
+    // The first read of the year list answers 503 (`beforeEach` below); the held failed card's
+    // Retry takes focus, as the real page does.
+    beforeEach(() => { vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 }); });
+    const retryAfter503 = async () => {
+        const retry = await screen.findByRole('button', { name: i18n.t('common.retry') });
+        await waitFor(() => expect(document.activeElement).toBe(retry));
+        return retry;
+    };
+
+    it('(a) a list link: once the member list shows, its heading takes the focus the gone Retry held', async () => {
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        await userEvent.click(await retryAfter503());
+        const row = await screen.findByRole('button', { name: new RegExp(A.name) });
+        expect(row).toBeInTheDocument();
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+    });
+
+    it('(a) focus the fan moved meanwhile stays where it is', async () => {
+        const members = deferred<PollResult<RecapOverview>>();
+        vi.mocked(fetchRecapMembers).mockReturnValueOnce(members.promise);
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        await userEvent.click(await retryAfter503());
+        const back = await screen.findByRole('button', { name: i18n.t('memories.common.back') });
+        back.focus();
+        await act(async () => { members.resolve(ok<RecapOverview>({ ...overviewFixture(), year: YEAR })); });
+        await screen.findByRole('button', { name: new RegExp(A.name) });
+        expect(document.activeElement).toBe(back);
+    });
+
+    it('(b) a member link: Retry into her recap puts focus on the player, as a normal open does', async () => {
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        render(<MemoriesFeature service={SERVICE} />);
+        await userEvent.click(await retryAfter503());
+        const root = await screen.findByTestId('recap-root');
+        await waitFor(() => expect(document.activeElement).toBe(root));
+    });
+});
+
 describe('focus after a recap link', () => {
     /** Where focus lands on a normal open (Memories on the recap list, a click on her row): its test id. */
     async function normalOpen(): Promise<string | null> {
