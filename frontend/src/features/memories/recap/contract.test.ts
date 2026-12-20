@@ -4,7 +4,10 @@
  * `__fixtures__/contract/recap_v8.json` is written by the backend test
  * `test_contract_fixture_for_the_frontend` (`backend/tests/test_memories_recap.py`) from real
  * `build_member_recap` / `build_members_overview` / `recap_years` output on synthetic archives,
- * so a payload change on either side fails here or there.
+ * so a payload change on either side fails here or there. The backend test never rewrites the
+ * file on its own: after a reviewed payload change, regenerate it with
+ * `SAKADESK_UPDATE_CONTRACT=1 uv run python -m pytest backend/tests/test_memories_recap.py -k contract_fixture`
+ * and commit it (see `backend/tests/contract_fixture.py`).
  *
  * Each shape below is typed `satisfies Shape<T>`, so `tsc` fails when a TS type gains or loses
  * a field the validator does not list; at run time every object must carry exactly the listed
