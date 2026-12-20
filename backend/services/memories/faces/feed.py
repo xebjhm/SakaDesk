@@ -222,8 +222,9 @@ async def _feed_member(
 ) -> bool:
     """Queue one member's pool; ``True`` when she may be remembered (nothing left out).
 
-    A facts read that was not whole (a failed query or a stale index) counts
-    in ``read_failed`` and is never remembered, whatever its rows gave.
+    A facts read that was not whole (a failed query, a stale index, or her
+    listed start not settled yet: ``start_unsettled``) counts in
+    ``read_failed`` and is never remembered, whatever its rows gave.
     """
     health = mf.ReadHealth(parent=None)
     tagged = await mf.get_person_facts(
