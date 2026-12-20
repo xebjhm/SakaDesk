@@ -2,7 +2,8 @@
  * Her voice this year (Ref §B.8): how long her calls ran together (her voice messages are her
  * calls in this app), how many there were, how many came late at night, the longest one; and one
  * of them on the right as an incoming call the reader can answer and hear again. The one slide of
- * the recap with sound and with buttons.
+ * the recap with sound, and the one besides the cover (▶, Poster, the clip's pause / play) with
+ * buttons.
  *
  * Nothing sounds until the reader presses answer: the slide first asks the player to hold
  * (`onHoldForMedia`), then plays the pick's audio as the one Memories voice (`useVoicePlayback`,

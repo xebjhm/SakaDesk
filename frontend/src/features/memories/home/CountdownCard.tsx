@@ -28,7 +28,7 @@ function withName(text: string, name: string): React.ReactNode[] {
 }
 
 /**
- * The hub's 誕生日・記念日 card in the today row (`home.html`): the next birthday or membership
+ * The hub's 誕生日・記念日 card in the today row: the next birthday or membership
  * anniversary of a current member, on a `PaperTile`. Before the day the days left lead as a
  * figure, then the occasion ("{name} 的生日", a gentler anniversary line) in serif and its date
  * quiet under it; the button's name is the whole sentence ("12 days until …'s birthday"), the

@@ -14,7 +14,10 @@ interface OpeningProps {
     overview: RecapOverview;
     /** The service whose year this is (handed to the slides like a member's recap). */
     serviceId: string;
-    /** Played through (`end`) or closed with Esc / ✕ (`close`); the entry shows the member list next. */
+    /**
+     * Played through (`end`), closed with Esc / ✕ (`close`), or left through the last slide's
+     * poster button (`personal`, just before `onPersonal`); the entry shows the member list next.
+     */
     onDone: (how: OpeningDone) => void;
     /** Opens the personal year poster from the last slide; absent when it is not offered. */
     onPersonal?: () => void;

@@ -1,5 +1,5 @@
 /**
- * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
+ * The year poster page (spec §8): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
  * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it), all
  * three bounded (`max-w-5xl`) and centred as one group; the preview grows up to 1.25× where its
@@ -43,19 +43,21 @@
  * (`aria-hidden`, outside any transformed ancestor, with the group's colours). Save renders that
  * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`, at its exact
  * font sizes, so every line breaks where the preview's does (`renderToCanvas`); it is held while
- * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
+ * Watch again waits for the latest write, a soft bitmap is being made, a picked photo is still
+ * being prepared, or her phrase is shown
  * before the payload holds its count (Reset in phrase mode; let go without the count when the
  * refetch fails, logged `save_released`), or a picked photo was stored but its refetch failed, so
  * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line, until the next
- * press; Save never exports the earlier photo as the chosen one). Watch again logs the `flush` answer. A photo that cannot be softened is
- * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
- * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
- * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
- * its own line asks for another photo, or for another style where the style offers no photo swap,
- * and goes when another photo or style is shown); the Year map draws none and is saved without
- * one. A Twelve months photo that cannot be loaded on screen is drawn as the quiet tile in both
- * copies for the rest of the visit, so the poster stays savable while at least one tile still
- * holds a photo; when none does, Save is refused like any style without her photo (an all-quiet
+ * press; Save never exports the earlier photo as the chosen one). Watch again logs the `flush`
+ * answer. A photo that cannot be softened is drawn and saved as it is, with a line that says so (a
+ * polite live region, always mounted, empty otherwise; one `soft_failed` per photo newly failed).
+ * Save is refused when a style that draws a photo has none drawn, or it cannot be decoded or read
+ * (never such a poster without her photo; its own line asks for another photo, or for another style
+ * where the style offers no photo swap, and goes when another photo or style is shown); the Year
+ * map draws none and is saved without one. A Twelve months photo that cannot be loaded on screen is
+ * drawn as the quiet tile in both copies for the rest of the visit, so the poster stays savable
+ * while at least one tile still holds a photo; when none does, Save is refused like any style
+ * without her photo (an all-quiet
  * poster is not worth saving; its line asks for another style). A save still running when the
  * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
  * afterwards, and its `save` line says `cancelled`. A save exports what the page shows when it
@@ -107,7 +109,7 @@ import { useMeasure } from './useMeasure';
 import { usePosterChoice, type ChoiceError } from './usePosterChoice';
 import { usePosterScale } from './usePosterScale';
 
-// The choice machine's timings, importable from the page as before.
+// The choice machine's timings, re-exported so the page's importers can read them here.
 export { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS } from './usePosterChoice';
 
 export type PosterSurface = 'end' | 'cover';

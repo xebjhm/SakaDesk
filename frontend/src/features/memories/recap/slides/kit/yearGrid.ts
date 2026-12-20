@@ -15,9 +15,9 @@ import type { RecapPeriod, YearMapData } from '../../api';
  *   (`period.open_to`, served: the grid never computes "today"): the day has not come yet. A day
  *   that has passed is never `future`, nor any day after an ended period (nothing more is to
  *   come). After the end of a period still running, a day up to `open_to` is `off` when the served
- *   `off` list holds it (a lapse the backend recorded after her last message), else `none` (she has
- *   been quiet since). `period.ended` is the backend's shared decision, read as is; see
- *   `coverTailCopy`.
+ *   `off` list holds it (a day after `period.end` the fan was not subscribed, recorded or proven by
+ *   a later start), else `none` (she has been quiet since). `period.ended` is the backend's shared
+ *   decision, read as is; see `coverTailCopy`.
  * - `heat`: she wrote that day (`level` 1–4).
  * - `off`: the fan was not subscribed that day (inside the period, or in a running period's tail).
  * - `none`: subscribed, and no message from her.
@@ -30,9 +30,9 @@ export interface DaySlot {
     state: DayState;
     /** Set for `heat`. */
     level: HeatLevel | null;
-    /** A pinned day's card number, over whatever its state is. */
+    /** A pinned day's card number, over its state; null on an `outside` or `future` day. */
     pin: number | null;
-    /** A day the fan starred one of her messages. */
+    /** A day the fan starred one of her messages; never set on an `outside` or `future` day. */
     star: boolean;
 }
 
@@ -94,7 +94,8 @@ const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, mon
 /**
  * The map's rows for `year`. Without a period every existing day is drawn as inside it (no
  * before / after / not-yet states) and `no_period` is reported; a pin whose date has no slot on
- * the map reports `bad_date`, a ★ day the same `bad_star` (both are dropped); a month range that
+ * the map, or falls on an `outside` or `future` day, reports `bad_date`, a ★ day the same
+ * `bad_star` (both are dropped); a month range that
  * cannot be drawn gives no rows and `bad_months`; cut points that cannot be used report
  * `bad_quartiles` (every message day then takes the lightest step); a `period.open_to` that is not
  * a `YYYY-MM-DD` on or after `period.end` reports `bad_open_to`, and every day after the end is

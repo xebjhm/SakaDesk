@@ -1,12 +1,13 @@
 /**
- * The poster page's choice machine (spec §8.3–8.4, R4 decisions §2): what the page shows of the
+ * The poster page's choice machine (recap 2.0 spec §8.3–8.4): what the page shows of the
  * fan's choice, and how a press is stored. The payload stays the only source of truth.
  *
  * - **A press shows at once.** A swap (Another sentence / photo), a picked sentence or Reset is
  *   shown through an override, held only between the press and the answer. Reset shows the app's
  *   pick at once: the app's photo (`appPhoto`) and the first entry of `poster.sentences` (the
- *   backend puts the app's pick first, her phrase in phrase mode; `NO_SENTENCE` for an empty list); `hasChoice` follows the press,
- *   so Reset's own button goes at once and comes back only when a failed write reverts.
+ *   backend puts the app's pick first, her phrase in phrase mode; `NO_SENTENCE` for an empty
+ *   list); `hasChoice` follows the press, so Reset's own button goes at once and comes back only
+ *   when a failed write reverts.
  * - **Latest press wins.** A press is stored with a `PUT` (Reset, or both parts the app's: a
  *   `DELETE`) after {@link CHOICE_DEBOUNCE_MS} of quiet, the latest press only; then the recap is
  *   refetched and handed to `onRecap`. Every press (and unmount) bumps a sequence number: a write
@@ -51,8 +52,9 @@
  * payload decided a timed-out write: `stored`, `not_stored`, or `unknown` when it could not be
  * fetched) and `choice_unapplied` (a stored part the rebuilt payload does not carry: `reason`
  * `photo` or `sentence`). A refetch that fails after a stored write leaves `pollJson`'s own
- * `poll_failed` line (the choice is stored; the next open shows it), plus `photo_wait` `gave_up`
- * when a photo was waiting and `photo_unshown` when that photo is not on screen. A refetched payload without a poster is handed up and nothing more is
+ * `poll_failed` line, or `poll_timeout` when it timed out (the choice is stored; the next open
+ * shows it), plus `photo_wait` `gave_up` when a photo was waiting and `photo_unshown` when that
+ * photo is not on screen. A refetched payload without a poster is handed up and nothing more is
  * done with it (`RecapEntry` then leaves the poster page), with a `no_poster` line.
  */
 import { useEffect, useRef, useState } from 'react';

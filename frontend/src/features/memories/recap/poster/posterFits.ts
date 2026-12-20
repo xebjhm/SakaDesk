@@ -1,12 +1,13 @@
 /**
  * The poster's two fits from one input, so the columns are made in one place only: her text cut
- * into columns by `vsplit` for the nickname as drawn (`showNickname ? nickname : ''`; a hidden
- * one is drawn, and so measured, as the mask), rows packed from those columns, and `fitPoster` /
- * `fitPaper` placing them. Both fits carry the lines they were fitted for (`fit.lines`,
- * `paper.lines`), and `PosterView` draws exactly those. Each fit says whether it holds her words
- * whole (`fits`), and `shownLayout` turns that into the layout drawn. Blur is not an input: it
- * never moves the text. Pure: the caller passes the measurer (`useMeasure(posterNickname(input))` in the app,
- * `estimateMeasure` in tests).
+ * into columns by `vsplit` for the nickname as drawn ({@link posterNickname}: the nickname when
+ * shown or when it is the fallback word, else '', a hidden one being drawn, and so measured, as
+ * the mask), rows packed from those columns, and `fitPoster` / `fitPaper` placing them. Both fits
+ * carry the lines they were fitted for (`fit.lines`, `paper.lines`), and `PosterView` draws
+ * exactly those. Each fit says whether it holds her words whole (`fits`), and `shownLayout` turns
+ * that into the layout drawn. Blur is not an input: it never moves the text. Pure: the caller
+ * passes the measurer (`useMeasure(posterNickname(input))` in the app, `estimateMeasure` in
+ * tests).
  */
 import { vsplit } from '../slides/kit/vsplit';
 import { fitPaper, fitPoster, packRows, type Measure, type PaperFit, type PosterFit, type PosterPhotoGeometry } from './fitPoster';

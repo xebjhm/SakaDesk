@@ -50,7 +50,11 @@ type View = { kind: 'player' } | { kind: 'poster'; surface: PosterSurface };
 const safeFaces = (faces: unknown): RecapFaces | undefined =>
     (RECAP_FACES as readonly unknown[]).includes(faces) ? (faces as RecapFaces) : undefined;
 
-/** The overview's wait: the staged Memories loading state (`ui_wait` surface `memories_recap`). */
+/**
+ * The entry's wait (the overview, a recap route before the year list answers, the home's "My year"
+ * while its poster is asked for): the staged Memories loading state (`ui_wait` surface
+ * `memories_recap`).
+ */
 const Status: React.FC = () => {
     const { t } = useTranslation();
     return (

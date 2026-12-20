@@ -17,7 +17,7 @@ type HubSurface = 'cork' | 'night';
 
 /**
  * The tile of a card with its own surface (no hairline on either): the favourites card is light
- * cork (the cork drawn as a ground layer at 30 % over the white tile, as in the mock), the radio
+ * cork (the cork drawn as a ground layer at 30 % over the white tile), the radio
  * card the night.
  */
 const SURFACE: Record<HubSurface, string> = {
@@ -34,7 +34,7 @@ interface HubCardFaceProps {
     desc?: React.ReactNode;
     /** The card's own surface: the text is ink on the cork and the night ink on the night. */
     surface?: HubSurface;
-    /** A quieter title (`text-secondary`) for a card that is not offered yet; default unchanged. */
+    /** A quieter title (`text-secondary`) for a parked card; without it the title takes the surface's ink. */
     quiet?: boolean;
 }
 

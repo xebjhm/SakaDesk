@@ -143,7 +143,8 @@ interface PinBase {
 
 /**
  * A pin on the year map. `quote` is her line of that day, or null when the day has none or the
- * line already shows on an earlier slide.
+ * line is already taken by a slide the backend builds before the map (first words, for you, the
+ * closing sentence, you, reminders, months, the letter: build order, not the order they play).
  */
 export type YearMapPin =
     | (PinBase & { kind: 'top_day'; quote: string | null; n: number })
@@ -275,7 +276,7 @@ export type RecapSlideKey = keyof SlideDataByKey;
 export type SlideDataOf<K extends RecapSlideKey> = SlideDataByKey[K];
 export type RecapSlide = { [K in RecapSlideKey]: { key: K; data: SlideDataOf<K> } }[RecapSlideKey];
 
-/** The fan's choice on the poster page (R4): which parts of the sentence slide are hers. */
+/** The fan's choice on the poster page: which parts of the sentence slide are hers. */
 export interface RecapPosterChosen {
     sentence: boolean;
     photo: boolean;
@@ -312,7 +313,7 @@ export interface RecapPoster {
 }
 
 /**
- * One page of the poster picker (R4): `GET …/recap/{year}/photos?member=&offset=` (48 a page,
+ * One page of the poster picker: `GET …/recap/{year}/photos?member=&offset=` (48 a page,
  * `RecapPhoto`) or `GET …/recap/{year}/sentences?member=&q=&offset=` (50 a page, `RecapSentence`;
  * `total` counts the lines left by the filter `q`). `next_offset` is null on the last page.
  */

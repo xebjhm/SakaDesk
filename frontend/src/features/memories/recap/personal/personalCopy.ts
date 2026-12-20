@@ -5,8 +5,8 @@
  * every name is drawn `lang="ja"` in the translator's word order. Pure.
  *
  * `personalTitle` is the one title function (the entry card, the opening's last slide, the
- * poster; the home page later): "…a year on the same slope" for the three 坂 groups, "…a year
- * walked together" for any other group (controller amendment, 2026-12-18).
+ * poster and the home's recap hero): "…a year on the same slope" for the three 坂 groups,
+ * "…a year walked together" for any other group.
  */
 import { getServiceDisplayName } from '../../../../data/services';
 import { walksTheSlope } from '../slopeGroups';
