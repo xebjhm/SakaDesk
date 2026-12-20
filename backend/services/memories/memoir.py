@@ -206,6 +206,7 @@ async def memoir_header(
         tagged = await get_person_facts(sdir, summary)
         start = binder.subscription_start(summary)
         subs = await asyncio.to_thread(ri.load_subscriptions, sdir)
+        ri.note_unreadable(subs, None)  # in this header's build
         si = ri.streak_inputs(subs, summary)
         ended = binder.person_ended(summary, tagged, states.lapsed, streaks=si.streaks)
         binder.log_reach(VIEW_HEADER, summary, ended, today)

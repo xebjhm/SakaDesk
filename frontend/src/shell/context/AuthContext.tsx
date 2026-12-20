@@ -113,7 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refreshRetryCountRef = useRef<Record<string, number>>({});
     const hasInitializedRef = useRef(false);
 
-    const checkAuth = useCallback(async (): Promise<AuthStatusSnapshot | null> => {
+    // `recheck`: started by the renewal re-check timer (below), with no user action.
+    const runCheck = useCallback(async (recheck: boolean): Promise<AuthStatusSnapshot | null> => {
         log(' Checking auth status for all services...');
         try {
             const res = await fetch('/api/auth/status');
@@ -196,13 +197,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return data.services;
         } catch (e) {
             console.error('[Auth] Auth check failed:', e);  // Keep error logging
-            // Force false on ANY check failure (incl. re-checks) so sync guards bail.
+            if (recheck) {
+                // One failed timer re-check says nothing about the groups that are signed in:
+                // keep isAuthenticated and every service's state, so sync is not paused for all.
+                clientLog('auth_recheck_failed', { reason: 'check_failed' });
+                return null;
+            }
+            // Force false on any other check failure (launch, focus, a user action) so sync guards bail.
             setIsAuthenticated(false);
             return null;
         } finally {
             setAuthCheckComplete(true);
         }
     }, [setActiveService]);
+
+    const checkAuth = useCallback(() => runCheck(false), [runCheck]);
 
     const scheduleRefreshForService = useCallback((serviceId: string, expiresAt: number) => {
         if (refreshTimersRef.current[serviceId]) {
@@ -340,21 +349,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
-    // The re-check schedule below must not restart when checkAuth's identity
-    // changes, so it calls the latest checkAuth through this ref.
-    const checkAuthRef = useRef(checkAuth);
+    // The re-check schedule below must not restart when the check's identity
+    // changes, so it calls the latest one through this ref.
+    const runCheckRef = useRef(runCheck);
     useEffect(() => {
-        checkAuthRef.current = checkAuth;
-    }, [checkAuth]);
+        runCheckRef.current = runCheck;
+    }, [runCheck]);
 
     // While any service is renewing, check the status again on the
     // RENEW_RECHECK_DELAYS_MS schedule and whenever the window becomes visible.
-    // A failed check keeps the schedule, also when checkAuth rejects
-    // (breadcrumb auth_recheck_failed); the checks stop (timer and listener
-    // removed) when nothing renews any more and on unmount.
+    // A failed check keeps the schedule, also when the check rejects
+    // (breadcrumb auth_recheck_failed, reason check_threw). A timer re-check
+    // whose status call fails keeps the signed-in state and every service's
+    // state (auth_recheck_failed, reason check_failed); a check on the window
+    // becoming visible fails like any other check. The checks stop (timer and
+    // listener removed) when nothing renews any more and on unmount.
     useEffect(() => {
         if (!anyRenewing) return;
-        const checkAuth = () => checkAuthRef.current();
+        const recheck = () => runCheckRef.current(true);
+        const checkAuth = () => runCheckRef.current(false);
         let cancelled = false;
         let step = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -364,7 +377,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             log(`renewing: re-checking status in ${Math.round(delay / 1000)} s`);
             timer = setTimeout(async () => {
                 try {
-                    await checkAuth();
+                    await recheck();
                 } catch {
                     clientLog('auth_recheck_failed', { reason: 'check_threw' });
                 } finally {
@@ -407,7 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
 
     // Update isAuthenticated based on serviceAuth. (Kept as state+effect rather than a
-    // pure derivation so the checkAuth catch can force it false on a re-check failure.)
+    // pure derivation so the check's catch can force it false on a failed check.)
     useEffect(() => {
         setIsAuthenticated(Object.values(serviceAuth).some(s => s.connected));
     }, [serviceAuth]);

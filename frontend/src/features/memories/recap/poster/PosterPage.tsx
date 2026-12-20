@@ -48,7 +48,8 @@
  * before the payload holds its count (Reset in phrase mode; let go without the count when the
  * refetch fails, logged `save_released`), or a picked photo was stored but its refetch failed, so
  * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line, until the next
- * press; Save never exports the earlier photo as the chosen one). Watch again logs the `flush`
+ * press, in a style that draws the chosen photo, the ones that offer Pick in `styleControls`; Save
+ * never exports the earlier photo as the chosen one). Watch again logs the `flush`
  * answer. A photo that cannot be softened is drawn and saved as it is, with a line that says so (a
  * polite live region, always mounted, empty otherwise; one `soft_failed` per photo newly failed).
  * Save is refused when a style that draws a photo has none drawn, or it cannot be decoded or read
@@ -565,9 +566,11 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         countWasPending.current = countPending;
         if (released && shownSentence.message_id === null && base.phraseCount === null && !isChoiceError(error)) log('save_released');
     });
+    // The earlier photo is drawn only where the shown style draws the chosen one (it offers Pick).
+    const photoBehind = choice.photoBehind && controls.pick !== null;
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
-        : choice.photoBehind
+        : photoBehind
             ? t('recap.poster.photoUnshown')
         : choice.awaiting
             ? t('recap.poster.preparingPhoto')
@@ -577,7 +580,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     // The live region beside Save repeats its reason, except a photo's wait (the preview's own
     // "Preparing this photo…" line already shows and announces it) and a picked photo that could
     // not be shown (the page's alert line says it).
-    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') || choice.photoBehind ? '' : saveHeld ?? '';
+    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') || photoBehind ? '' : saveHeld ?? '';
 
     const view = {
         layout: shown,

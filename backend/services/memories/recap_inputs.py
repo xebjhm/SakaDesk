@@ -242,18 +242,38 @@ def message_days(own: Iterable[Item]) -> dict[date, int]:
 
 @dataclass(frozen=True)
 class Subscriptions:
-    """``subscriptions.json`` read once: streaks and stored starts per group id."""
+    """``subscriptions.json`` read once: streaks and stored starts per group id.
+
+    ``unreadable``: the read failed (an ``OSError``; both maps are then
+    empty). Each consumer counts it where its read health lives
+    (:func:`note_unreadable`), so nothing built from it is stored.
+    """
 
     streaks: dict[str, list[subscriptions.StreakRow]]  # by group id, by start
     starts: dict[str, str]
+    unreadable: bool
 
 
 def load_subscriptions(service_data_dir: Path) -> Subscriptions:
-    """Read ``subscriptions.json`` once (``load_streaks`` and the stored starts)."""
+    """Read ``subscriptions.json`` once (``subscriptions.read_groups``): its
+    streaks, its stored starts and whether the read failed. Blocking."""
+    groups, unreadable = subscriptions.read_groups(service_data_dir)
     return Subscriptions(
-        streaks=subscriptions.load_streaks(service_data_dir),
-        starts=subscriptions.load_subscription_starts(service_data_dir),
+        streaks=subscriptions.streaks_of(groups),
+        starts=subscriptions.starts_of(groups),
+        unreadable=unreadable,
     )
+
+
+def note_unreadable(subs: Subscriptions, health: mf.ReadHealth | None) -> None:
+    """Count a failed read of ``subs`` (``subscriptions.UNREADABLE``) in
+    ``health``, else in the view build running (``facts.note_failed_read``)."""
+    if not subs.unreadable:
+        return
+    if health is not None:
+        health.note(subscriptions.UNREADABLE)
+    else:
+        mf.note_failed_read(subscriptions.UNREADABLE)
 
 
 def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInputs:
@@ -596,11 +616,13 @@ def face_jobs_for(
     is appended when it resolves and is not already a photo job.
     """
     own = own_items(window_items(tagged, year, now))
+    subs = load_subscriptions(service_data_dir)
+    note_unreadable(subs, None)  # counted in the view build running, if any
     period = member_period(
         year,
         now,
         message_days(own),
-        streak_inputs(load_subscriptions(service_data_dir), summary),
+        streak_inputs(subs, summary),
         standing=None,  # the period's days only
     )
     if period is None:

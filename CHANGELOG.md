@@ -12,14 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subscribed.** A member's memoir counts the days SakaDesk saw your
   subscription running, and otherwise reads the days the way the year
   recap does, so a pause in between no longer adds to the number. When
-  SakaDesk did not see those days, the number may wait in the first days of
-  January for her first message of the new year.
+  SakaDesk did not see those days, the number may stay the same in the
+  first days of January until her first message of the new year.
+- **High Contrast shows which controls are held.** With a Windows contrast
+  theme, a button or switch that is waiting on something else is now drawn in
+  the theme's grey with a dashed edge, so it no longer looks like one you can
+  press.
 
 ### Fixed
 - **"Been with you longest" counts the days you were really together.** A
   member you left for a while and came back to could be given this title
   over someone who stayed the whole time. It now goes by the days you were
-  subscribed.
+  subscribed. It is left out when a member who wrote only a few messages
+  that year has been with you longer.
 - **An anniversary card you had earned could lock again after a
   subscription ended.** A member's binder now counts up to the later of her
   last message and the last day SakaDesk saw your subscription running, so

@@ -34,6 +34,8 @@ pass them):
   superlatives are the role titles of the multi-member opening (Recap 2.0):
   a member holds at most one title, only one she truly leads ("said good
   morning most"), and the opening shows no list and no order.
+
+  > **Note (2026-12-20):** as built, titles go only to members of tier `short` and above, and "been with you longest" (`first`, by together days) goes to nobody when a listed member below that tier has been with the fan longer (`recap.first_withheld`); the other titles are then given as if it did not exist.
 - **Japanese sensibility in every locale.** Soft, indirect copy; Japanese copy
   never says 彼女.
 - **Every piece takes `year`.** Past years can be rebuilt at any time from the
@@ -286,9 +288,9 @@ letters (`letters_local`), and the opening's first message of the year.
 A member the fan marked as oshi adds 10 to the weight of an event about her
 alone.
 
-> Note (2026-12-20): the lines above and in the sketch that say 今年 (zh-TW) now
+> **Note (2026-12-20):** the lines above and in the sketch that say 今年 (zh-TW) now
 > read 這一年 (zh-CN 这一年, yue 呢一年, ja この一年) in the shipped copy, so that
-> a past year's poster is true; the original text is kept as written.
+> a past year's poster is true.
 
 An `anniv` event enters only when, on its date, the fan was still receiving
 that member's messages (the owner's ruling of the final review):

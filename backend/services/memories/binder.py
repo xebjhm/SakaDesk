@@ -352,7 +352,9 @@ async def read_subscriptions(sdir: Path) -> ri.Subscriptions:
     """``recap_inputs.load_subscriptions`` in a worker.
 
     Read once per request and passed down (like :func:`read_lapsed`), so a
-    build over several people parses ``subscriptions.json`` once.
+    build over several people parses ``subscriptions.json`` once. A failed
+    read travels with the value (``Subscriptions.unreadable``): each person's
+    build counts it (``recap_inputs.note_unreadable``), so it is not stored.
     """
     return await asyncio.to_thread(ri.load_subscriptions, sdir)
 
@@ -387,6 +389,7 @@ async def _gather(
     tagged = await get_person_facts(sdir, summary)
     if subs is None:
         subs = await read_subscriptions(sdir)
+    ri.note_unreadable(subs, None)  # in the binder build running, if any
     letters = await people.letters_of(service, sdir, summary)
     timeline = await people.avatar_timelines(sdir, summary)
     ended = person_ended(summary, tagged, lapsed, streaks=streaks_of(subs, summary))
