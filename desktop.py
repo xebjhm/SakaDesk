@@ -40,20 +40,43 @@ def _run_faces_self_check(argv: list[str]) -> None:
     way (tooling/windows/build_windows.py). The call sits right after the
     updater check, before the pywebview and backend imports and before
     ``main()``: no window, tray, single-instance mutex, socket, server, log
-    file, network or user data is touched. Writes nothing to stdout or stderr
-    itself (a windowed executable has none): the exit code is the result.
+    file, network or user data is touched. The exit code is the result.
+    Before exiting 1 it writes one line to stderr when there is one (a
+    windowed executable may have none): ``faces self-check failed:
+    stage=<stage> reason=<code>`` (:func:`_faces_check_failure`), codes only.
     """
     if "--self-check-faces" not in argv:
         return
     import os
+    import sys
 
     try:
         from backend.services.memories.faces import selfcheck
 
         selfcheck.run()
-    except Exception:
+    except Exception as exc:
+        stage, reason = _faces_check_failure(exc)
+        if sys.stderr is not None:
+            sys.stderr.write(
+                f"faces self-check failed: stage={stage} reason={reason}\n"
+            )
+            sys.stderr.flush()
         os._exit(1)
     os._exit(0)
+
+
+def _faces_check_failure(exc: Exception) -> tuple[str, str]:
+    """``(stage, reason)`` of a failed face self-check: a ``SelfCheckFailed``
+    gives its ``stage`` (``photo`` / ``embed`` / ``writer`` / ``video``) and
+    ``check_failed``; a ``FacesUnavailable`` stage ``load`` and its
+    ``reason``; anything else stage ``run`` and the exception's class name."""
+    stage = getattr(exc, "stage", None)
+    if type(exc).__name__ == "SelfCheckFailed" and isinstance(stage, str):
+        return stage, "check_failed"
+    reason = getattr(exc, "reason", None)
+    if type(exc).__name__ == "FacesUnavailable" and isinstance(reason, str):
+        return "load", reason
+    return "run", type(exc).__name__
 
 
 _run_updater_self_check(_argv)
