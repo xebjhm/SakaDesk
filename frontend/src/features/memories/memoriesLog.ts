@@ -52,13 +52,14 @@ export function logMemoriesPage(page: MemoriesPage): void {
  * `album_prefetch` the album's newest-month prefetch beside its months list (`albumPrefetch.ts`);
  * `letters` the fan's own sent letters, read to open one from the あなた shelf (`SentLetter`);
  * `day_years` the day view's 歷年同一天 mode (the same month-day across years).
+ * `recap` the recap page's route (the router's decision about its year).
  */
 export const MEMORIES_VIEWS = [
     'hub', 'on_this_day', 'day', 'album', 'favorites', 'memoir', 'binder', 'names', 'timeline',
     'album_members', 'album_month', 'album_colors', 'film_strip', 'timeline_month', 'memoir_members',
     'radio', 'radio_members', 'radio_program', 'radio_cassettes', 'gacha', 'calendar', 'calendar_months',
     'capsule', 'capsule_due', 'same_time', 'day24', 'then_now', 'album_pregen', 'album_prefetch',
-    'letters', 'day_years',
+    'letters', 'day_years', 'recap',
 ] as const;
 export type MemoriesView = (typeof MEMORIES_VIEWS)[number];
 
@@ -150,11 +151,15 @@ export function logMemoriesToggle(
  * `prefetch_reveal_held` the top band held its skeleton past the normal reveal delay while the
  * prefetch it will take was still in flight (a warm open, up to `PREFETCH_REVEAL_MS`).
  * `page_parked` a parked page's route was asked for and the hub opened instead (`target`: the page).
+ * Recap route (`target` `recap`): `year_not_offered` a recap route named a year the year list does
+ * not offer (the current year before Dec 1, a year without a recap), so the list's own year opened
+ * instead; `recap_not_open` no year is offered at all, so the hub opened.
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',
     'transcript_missing', 'pull_missing', 'day24_thin', 'note_empty', 'same_time_none',
     'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held', 'page_parked',
+    'year_not_offered', 'recap_not_open',
 ] as const;
 export type MemoriesSkipReason = (typeof MEMORIES_SKIP_REASONS)[number];
 
