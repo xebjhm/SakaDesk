@@ -1332,7 +1332,6 @@
       "play": "播放",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "你",
     "common": {
       "monthDay": "{{month}} 月 {{day}} 日",
       "hour": {

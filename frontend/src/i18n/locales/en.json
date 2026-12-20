@@ -1373,7 +1373,6 @@
       "play": "Play",
       "progress": "{{current}} of {{total}}"
     },
-    "youFallback": "you",
     "common": {
       "monthDay": "{{date, datetime}}",
       "hour": {

@@ -1332,7 +1332,6 @@
       "play": "再生",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "あなた",
     "common": {
       "monthDay": "{{month}}月{{day}}日",
       "hour": {
