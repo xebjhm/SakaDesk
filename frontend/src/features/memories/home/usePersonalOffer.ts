@@ -3,8 +3,7 @@ import { useTranslation } from '../../../i18n';
 import type { MemoriesRoute } from '../MemoriesFeature';
 import { logRecapLoad, outcomeOf } from '../memoriesLog';
 import { fetchPersonal, type RecapPersonal } from '../recap/personal/api';
-import { healsBySelf } from '../recap/quietReread';
-import { REFRESH_WHILE_MS } from '../shared/useMemoriesQuery';
+import { readWithQuietRetry } from '../recap/quietReread';
 import { personalTitle, type Part } from '../recap/personal/personalCopy';
 
 export interface PersonalOffer {
@@ -42,17 +41,14 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
     useEffect(() => {
         setOffered(null);
         if (year === null) return undefined;
-        const controller = new AbortController();
-        let wait: ReturnType<typeof setTimeout> | undefined;
-        const read = (attempt: 0 | 1) => {
-            void fetchPersonal(service, year, controller.signal).then((res) => {
-                // An answer that ends after the hero moved on (another year, unmount) sets and logs nothing.
-                if (controller.signal.aborted) return;
+        // An answer that ends after the hero moved on (another year, unmount) sets and logs nothing.
+        return readWithQuietRetry(
+            (signal) => fetchPersonal(service, year, signal),
+            (res, attempt) => {
                 const outcome = outcomeOf(res);
                 if (outcome === null) return;
                 if (res.status !== 'ok') {
                     logRecapLoad('personal', outcome, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), surface: 'home', attempt });
-                    if (attempt === 0 && healsBySelf(res)) wait = setTimeout(() => read(1), REFRESH_WHILE_MS);
                     return;
                 }
                 if (res.data.year !== year) {
@@ -61,13 +57,8 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
                 }
                 logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length, surface: 'home', attempt });
                 if (res.data.offered) setOffered({ service, year, people: res.data.people, single: res.data.single });
-            });
-        };
-        read(0);
-        return () => {
-            controller.abort();
-            clearTimeout(wait);
-        };
+            },
+        );
     }, [service, year]);
     return useMemo<PersonalOffer>(() => {
         // Until the effect clears it, a kept answer for another service or year is not this hero's.
