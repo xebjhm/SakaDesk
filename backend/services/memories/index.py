@@ -262,6 +262,7 @@ class _Inputs:
     open_solo_names: frozenset[str] = frozenset()  # name_norm in open 1:1 rooms
     rooms: _Rooms = ()
     scan_ok: bool = True
+    scan_missing: bool = False  # not ok because ``messages/`` is missing
 
 
 _Rooms = tuple[tuple[Path, tuple[Path, ...]], ...]
@@ -273,18 +274,24 @@ _ROOMS_TTL_SECONDS = 30.0
 _rooms_cache: dict[str, tuple[float, _Rooms]] = {}
 
 
-def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, bool]:
-    """``((group_dir, member_dirs), ...)`` with ``messages.json``; ``ok`` flag.
+_SCAN_OK = "ok"
+_SCAN_MISSING = "missing"  # ``messages/`` is not there
+_SCAN_FAILED = "failed"  # listing it raised another ``OSError``
 
-    ``ok`` is False when the listing failed or ``messages/`` is missing; the
-    caller must then not treat absent rooms as deleted. With ``fresh=False``
-    a successful scan younger than ``_ROOMS_TTL_SECONDS`` is reused.
+
+def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
+    """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
+    scan's status: ``ok``, ``missing`` (no ``messages/``) or ``failed``.
+
+    When it is not ``ok`` the caller must not treat absent rooms as deleted.
+    With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
+    is reused.
     """
     key = str(service_data_dir)
     if not fresh:
         hit = _rooms_cache.get(key)
         if hit is not None and hit[0] > time.monotonic():
-            return hit[1], True
+            return hit[1], _SCAN_OK
     root = service_data_dir / "messages"
     out: list[tuple[Path, tuple[Path, ...]]] = []
     try:
@@ -305,13 +312,13 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
         # Not "ok": never prune the cache because the folder is missing (e.g.
         # an unplugged output drive).
         logger.info("memory_index_no_messages_dir")
-        return (), False
+        return (), _SCAN_MISSING
     except OSError as e:
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
-        return tuple(out), False
+        return tuple(out), _SCAN_FAILED
     rooms = tuple(out)
     _rooms_cache[key] = (time.monotonic() + _ROOMS_TTL_SECONDS, rooms)
-    return rooms, True
+    return rooms, _SCAN_OK
 
 
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
@@ -330,7 +337,7 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
             "memory_index_sync_metadata_unreadable", error_type=type(e).__name__
         )
     service_id = get_service_identifier(service_data_dir.name) or ""
-    rooms, scan_ok = _scan_rooms(service_data_dir, fresh=fresh_scan)
+    rooms, scan = _scan_rooms(service_data_dir, fresh=fresh_scan)
     sizes: dict[str, int] = {}
     for group, members in rooms:
         sizes[_leading_id(group.name)] = sum(
@@ -352,7 +359,8 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
         room_sizes=sizes,
         open_solo_names=frozenset(open_solo),
         rooms=rooms,
-        scan_ok=scan_ok,
+        scan_ok=scan == _SCAN_OK,
+        scan_missing=scan == _SCAN_MISSING,
     )
 
 
@@ -1094,8 +1102,16 @@ def _list_members_with_gaps(
     service_data_dir: Path, *, fresh_scan: bool = True
 ) -> tuple[list[MemberSummary], list[_Gap], bool]:
     """The listing, the rooms worth building before it is used, and whether
-    the room listing it was made from was whole (:func:`_scan_rooms`'s
-    ``ok``). Blocking.
+    the room listing it was made from was whole. Blocking.
+
+    Whole when :func:`_scan_rooms` was ``ok``, and when ``messages/`` is
+    missing while the index holds no stored row for the service (nothing was
+    ever archived there: a new install before its first room, a group with
+    nothing in it), a whole, empty listing. Not whole when ``messages/`` is
+    missing while rows are stored, or the rows could not be read (the folder
+    is away), or the listing raised another ``OSError``.
+    ``memory_members_listed`` carries ``whole`` and, for those three states,
+    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``.
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
@@ -1119,6 +1135,7 @@ def _list_members_with_gaps(
             by_name.setdefault(ident.name_norm, []).append((ident, raw, m))
     stored = _stored_welcome_dates(str(service_data_dir))
     welcomes, indexed = stored if stored is not None else ({}, None)
+    whole, unlisted = _listing_whole(inputs, indexed)
     writing = is_sync_writing(service_data_dir)
     persons: list[tuple[str, list[tuple[MemberIndex, str, Path]], list[_Gap]]] = []
     tried: list[str] = []
@@ -1167,9 +1184,25 @@ def _list_members_with_gaps(
         "memory_members_listed",
         members=len(out),
         merged=merged,
-        whole=inputs.scan_ok,
+        whole=whole,
+        **({"reason": unlisted} if unlisted else {}),
     )
-    return out, gaps, inputs.scan_ok
+    return out, gaps, whole
+
+
+def _listing_whole(
+    inputs: _Inputs, indexed: set[str] | None
+) -> tuple[bool, str | None]:
+    """Whether a listing from ``inputs`` is whole, and the reason code when
+    its scan was not ``ok`` (see :func:`_list_members_with_gaps`).
+    ``indexed`` is the service's rooms with a stored row (None: unreadable)."""
+    if inputs.scan_ok:
+        return True, None
+    if inputs.scan_missing:
+        if indexed is not None and not indexed:
+            return True, "no_archive"
+        return False, "messages_away"
+    return False, "scan_failed"
 
 
 def _gaps_of(
@@ -1258,11 +1291,13 @@ async def list_members_checked(
     """Person-level view keyed by ``name_norm`` over 1:1 rooms only, and
     whether the room listing it was made from was whole.
 
-    Not whole when the service's ``messages`` folder is missing (a drive
-    away for a moment) or listing it failed (:func:`_scan_rooms`): a person
-    absent from such a listing may still be there, so a caller must not read
-    her absence as "not found". When the listing is read once more (below),
-    both listings must be whole.
+    Not whole when the service's ``messages`` folder is missing although
+    rooms of it were indexed (a drive away for a moment), or listing it
+    failed (:func:`_list_members_with_gaps`): a person absent from such a
+    listing may still be there, so a caller must not read her absence as
+    "not found". A missing folder of a service with no stored row (nothing
+    archived yet) is a whole, empty listing. When the listing is read once
+    more (below), both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the

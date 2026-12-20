@@ -414,7 +414,7 @@ async def test_list_members_checked_says_whether_the_room_listing_was_whole(
 
     def partial(service_data_dir, *, fresh=True):
         rooms, _ = real(service_data_dir, fresh=fresh)
-        return rooms[:1], False
+        return rooms[:1], "failed"
 
     monkeypatch.setattr(mi, "_scan_rooms", partial)
     members, whole = await mi.list_members_checked(svc)
@@ -429,8 +429,8 @@ async def test_a_listing_read_again_after_it_settled_is_whole_only_if_both_were(
     real = mi._scan_rooms
 
     def again_fails(service_data_dir, *, fresh=True):
-        rooms, ok = real(service_data_dir, fresh=fresh)
-        return rooms, ok and fresh
+        rooms, scan = real(service_data_dir, fresh=fresh)
+        return rooms, scan if fresh else "failed"
 
     monkeypatch.setattr(mi, "_scan_rooms", again_fails)
     with capture_logs() as logs:

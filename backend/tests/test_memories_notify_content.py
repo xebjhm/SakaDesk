@@ -805,11 +805,23 @@ async def test_recap_open_waits_out_a_failed_facts_read(svc, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_recap_open_of_a_service_with_nothing_archived_is_quietly_owed(svc):
+    """Nothing archived yet is a whole, empty listing: no recap yet, and no
+    warning on every tick."""
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    with time_machine.travel(dec1, tick=False), capture_logs() as logs:
+        assert await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ) is None
+    assert not [e for e in logs if e["log_level"] == "warning"]
+
+
+@pytest.mark.asyncio
 async def test_recap_open_waits_out_a_room_listing_that_is_not_whole(svc):
     room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     away = svc / "messages.away"
+    await mi.build_all(svc)  # her rooms were indexed, then the folder is away
     with time_machine.travel(dec1, tick=False):
         (svc / "messages").rename(away)
         try:

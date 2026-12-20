@@ -316,9 +316,19 @@ def test_unknown_export_token_is_404(store):
 # --- a member recap while the room listing is not whole ----------------------------
 
 
+def index_rooms(svc):
+    """Store an index row for every room of ``svc`` (blocking; no event loop)."""
+    inputs = mi._load_inputs(svc)
+    for _, rooms in inputs.rooms:
+        for room in rooms:
+            mi._get_sync(svc, room, inputs)
+
+
 @contextlib.contextmanager
 def messages_away(out):
-    """The service's ``messages`` folder away for the block (a drive asleep)."""
+    """The service's ``messages`` folder away for the block (a drive asleep),
+    after its rooms were indexed (so the index knows they were there)."""
+    index_rooms(out / SVC_NAME)
     root = out / SVC_NAME / "messages"
     away = root.with_name("messages.away")
     root.rename(away)
@@ -480,7 +490,7 @@ def test_a_404_comes_only_from_a_lookup_in_a_whole_listing(out, monkeypatch):
     def first_fails(service_data_dir, *, fresh=True):
         calls.append(fresh)
         if len(calls) == 1:
-            return (), False
+            return (), "failed"
         return real(service_data_dir, fresh=fresh)
 
     monkeypatch.setattr(mi, "_scan_rooms", first_fails)
@@ -527,3 +537,64 @@ async def test_the_quiet_days_scan_from_a_room_listing_that_is_not_whole_is_not_
     assert days == frozenset() and dict(health.rooms) == {"rooms_unlisted": 1}
     _, health = await recap._quiet_days_checked(svc, 2026, FINAL)
     assert health.whole
+
+
+# --- a service with nothing archived yet is whole and empty -------------------------
+
+
+@pytest.fixture
+def empty_out(tmp_path):
+    """A signed-in service with nothing archived: no ``messages`` folder, no
+    stored index row (a new install before its first room)."""
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / "out" / SVC_NAME
+    svc.mkdir(parents=True)
+    with patch("backend.api.memories.get_output_dir", return_value=svc.parent):
+        yield svc.parent
+
+
+def test_the_recap_scans_of_a_service_with_nothing_archived_are_empty_and_whole(
+    empty_out,
+):
+    with capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        members = get(f"/api/memories/{SERVICE}/recap/2026/members")
+        personal = get(f"/api/memories/{SERVICE}/recap/2026/personal")
+    assert (years.status_code, years.json()) == (200, {"years": []})
+    assert members.status_code == 200 and members.json()["members"] == []
+    assert personal.status_code == 200 and personal.json()["offered"] is False
+    assert not [e for e in logs if e["event"] == "recap.read_incomplete"]
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is True and e["reason"] == "no_archive" for e in listed
+    )
+
+
+def test_a_member_lookup_in_a_service_with_nothing_archived_is_404(empty_out):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    with capture_logs() as logs:
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=gone)
+        recap_r = get(f"/api/memories/{SERVICE}/recap/2026", member=gone)
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        404,
+        {"detail": "Member not found"},
+    )
+    assert recap_r.status_code == 404
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_service_whose_indexed_rooms_are_away_answers_503(out):
+    with messages_away(out), capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert (years.status_code, years.json()) == (503, {"detail": "recap_unreadable"})
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        503,
+        {"detail": "rooms_unlisted"},
+    )
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is False and e["reason"] == "messages_away" for e in listed
+    )
