@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
 import { SettingsModal } from './SettingsModal';
+import en from '../../i18n/locales/en.json';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 
 const base: AppSettings = {
@@ -86,21 +89,28 @@ describe('SettingsModal Memories notifications', () => {
         expect(save).toHaveBeenCalledWith({ memories_notify_time: '07:00' });
     });
 
-    it('disables every control while notifications are off', () => {
+    it('holds every control while notifications are off: the switches stay focusable and give the reason', () => {
+        vi.mocked(clientLog).mockClear();
         const save = renderModal({ ...base, notifications_enabled: false });
         for (const { name } of Object.values(SWITCHES)) {
             const toggle = screen.getByRole('switch', { name });
-            expect(toggle, name).toBeDisabled();
+            expect(toggle, name).not.toBeDisabled();
+            expect(toggle, name).toHaveAttribute('aria-disabled', 'true');
+            expect(toggle, name).toHaveAccessibleDescription(expect.stringContaining(en.settings.notificationsOffHeld));
             fireEvent.click(toggle);
         }
         expect(timeSelect()).toBeDisabled();
         expect(save).not.toHaveBeenCalled();
+        const blocked = vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'control_blocked');
+        expect(blocked).toHaveLength(Object.keys(SWITCHES).length);
+        expect(blocked.every(([, f]) => (f as { target: string }).target === 'notify_memories')).toBe(true);
     });
 
     it('enables the controls while notifications are on', () => {
         renderModal({ ...base, notifications_enabled: true });
         for (const { name } of Object.values(SWITCHES)) {
             expect(screen.getByRole('switch', { name }), name).not.toBeDisabled();
+            expect(screen.getByRole('switch', { name }), name).not.toHaveAttribute('aria-disabled');
         }
         expect(timeSelect()).not.toBeDisabled();
     });

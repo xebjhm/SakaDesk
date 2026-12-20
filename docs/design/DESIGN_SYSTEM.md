@@ -490,6 +490,11 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   caller that passes a bare `aria-disabled` without the prop gets the dimming
   only: the press still goes through. `?view=design` shows a held sample of
   each.
+- **A swallowed press is logged where it can be traced.** A press that a held
+  `Button`, `IconButton`, `Pill` or `Switch` ignores (and a press on a `Button`
+  while `loading`) leaves one `control_blocked` breadcrumb when the caller tags
+  the control with a `logTarget` code: `kind`, `reason` (`held` or `loading`)
+  and `target` (the tag). An untagged control logs nothing.
 - **Greying out is banned** (grey background, grey text): it looks broken.
 - **Forms never disable the submit button** (login, add service, setup). They validate
   on click and show what is missing. Setup logs a missing folder as `entry_validation` (`surface` `setup`, `reason` `missing_folder`).
@@ -1749,7 +1754,12 @@ always carry its ARIA attribute**, not only a tint or a ring. Keyboard focus kee
 because Tailwind's `outline-none` is a transparent outline: forced colours discard that colour
 and draw `Highlight`, 2 px outside the edge. The geometry tells the states apart: selected is
 inside, focused is outside, and a selected item that has focus gets a 4 px double ring outside
-the edge. Users who ask for more contrast also get a darker scrollbar thumb
+the edge. A held control (`aria-disabled="true"`, from a `disabledReason`, or native
+`disabled`) is told apart by more than its dimming: its text and icon turn `GrayText`, a button's
+edge becomes a 1 px dashed `GrayText` outline inside it (a selected held pill keeps its `Highlight`
+selection ring; a focused held button keeps the 2 px `Highlight` focus ring), and a `Switch` gets
+a dashed `GrayText` track edge and a `GrayText` thumb (on: a `GrayText` track with a `Canvas`
+thumb). Users who ask for more contrast also get a darker scrollbar thumb
 (`prefers-contrast: more`).
 
 **Rule of thumb: a mark that carries data or state must survive forced colours** (give it an edge

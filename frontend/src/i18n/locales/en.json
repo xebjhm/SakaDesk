@@ -127,6 +127,7 @@
     "notificationsDesc": "Show a Windows notification when members send new messages",
     "notificationsHideContent": "Hide message content in notifications",
     "notificationsHideContentDesc": "Notifications only say a member sent a new message",
+    "notificationsOffHeld": "Turn on Notifications above to choose this",
     "memoriesNotify": {
       "title": "Memories notifications",
       "desc": "Not shown while you are in Memories",
@@ -1674,6 +1675,7 @@
       "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",
       "choiceFailed": "Your choice could not be saved. Try again",
       "choiceUnconfirmed": "Could not confirm your choice was saved. Try again",
+      "photoUnshown": "The photo you picked can't be shown just yet. Please try picking it again",
       "heldSaving": "Saving the image…",
       "heldStoring": "Saving your choice…"
     },

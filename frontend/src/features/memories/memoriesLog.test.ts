@@ -8,7 +8,7 @@ import {
     MEMORIES_PAGES, MEMORIES_PAGE_CODES, MEMORIES_VIEWS, MEMORIES_LOAD_SURFACES, MEMORIES_TOGGLES, MEMORIES_SKIP_REASONS, MEMORIES_TOGGLE_REASONS,
     RECAP_LOAD_TARGETS, RECAP_LOAD_OUTCOMES, RECAP_LOAD_SURFACES, RECAP_PLAY_PHASES, RECAP_POSTER_PHASES, RECAP_POSTER_SURFACES, RECAP_POSTER_REASONS, RECAP_POSTER_OUTCOMES, RECAP_HOLD_REASONS,
     RECAP_STEP_REASONS, RECAP_COVER_VIDEO_REASONS, RECAP_LAYOUT_REASONS, RECAP_LAYOUT_FALLBACKS, RECAP_OPENING_PHASES, logMemoriesPage,
-    RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_OUTCOMES,
+    RECAP_PERSONAL_PHASES, RECAP_PERSONAL_SURFACES, RECAP_PERSONAL_REASONS, RECAP_PERSONAL_SKIP_REASONS, RECAP_PERSONAL_LOAD_REASONS, RECAP_PERSONAL_OUTCOMES,
     MEMORIES_RADIO_PHASES, MEMORIES_RADIO_REASONS, MEMORIES_RADIO_OUTCOMES,
     MEMORIES_GACHA_PHASES, MEMORIES_GACHA_REFUSALS, MEMORIES_GACHA_OUTCOMES,
     MEMORIES_CAPSULE_PHASES, MEMORIES_CAPSULE_OUTCOMES, MEMORIES_CAPSULE_ERROR_CODES,
@@ -67,7 +67,7 @@ function emitted(): Record<string, string[]> {
         'recap_opening.phase': [...RECAP_OPENING_PHASES],
         'recap_personal.phase': [...RECAP_PERSONAL_PHASES],
         'recap_personal.surface': [...RECAP_PERSONAL_SURFACES],
-        'recap_personal.reason': [...RECAP_PERSONAL_REASONS, ...RECAP_PERSONAL_SKIP_REASONS],
+        'recap_personal.reason': [...RECAP_PERSONAL_REASONS, ...RECAP_PERSONAL_SKIP_REASONS, ...RECAP_PERSONAL_LOAD_REASONS],
         'recap_personal.outcome': [...RECAP_PERSONAL_OUTCOMES],
         'notify_open_memories.target': NOTIFY_OPEN_MEMORIES_PAGES.map((p) => MEMORIES_PAGE_CODES[p]),
         'notify_open_memories.reason': [...NOTIFY_OPEN_MEMORIES_REASONS],
@@ -111,6 +111,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
             'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
+            'photo_unshown', 'save_recapture',
         ]);
         logRecapPoster('style', { style: 'year_map', member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'style', style: 'year_map', member_id: '58' });
@@ -135,7 +136,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_SURFACES]).toEqual(['end', 'cover']);
         expect([...RECAP_POSTER_REASONS]).toEqual([
             'vertical_right', 'vertical_left', 'horizontal', 'covers_face', 'paper', 'sentence', 'photo', 'render_failed', 'encode_failed', 'write_failed',
-            'photo_unreadable', 'paper_unfit', 'text_unfit',
+            'photo_unreadable', 'paper_unfit', 'text_unfit', 'choice_changed',
         ]);
         logRecapPoster('layout', { reason: 'paper_unfit', member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'layout', reason: 'paper_unfit', member_id: '58' });

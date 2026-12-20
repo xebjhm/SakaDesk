@@ -42,7 +42,8 @@
     "album_pregen",
     "album_prefetch",
     "letters",
-    "day_years"
+    "day_years",
+    "recap"
   ],
   "memories_load.outcome": [
     "ok",
@@ -83,7 +84,8 @@
     "album_pregen",
     "album_prefetch",
     "letters",
-    "day_years"
+    "day_years",
+    "recap"
   ],
   "memories_toggle.target": [
     "other_services",
@@ -153,7 +155,8 @@
     "album_pregen",
     "album_prefetch",
     "letters",
-    "day_years"
+    "day_years",
+    "recap"
   ],
   "memories_skip.reason": [
     "focus_missing",
@@ -168,7 +171,10 @@
     "prefetch_none",
     "prefetch_unused",
     "prefetch_reveal_held",
-    "page_parked"
+    "page_parked",
+    "year_not_offered",
+    "recap_not_open",
+    "shelf_failed"
   ],
   "memories_radio.phase": [
     "play",
@@ -342,7 +348,9 @@
     "style",
     "no_poster",
     "save_released",
-    "flush"
+    "flush",
+    "photo_unshown",
+    "save_recapture"
   ],
   "recap_poster.surface": [
     "end",
@@ -367,7 +375,8 @@
     "write_failed",
     "photo_unreadable",
     "paper_unfit",
-    "text_unfit"
+    "text_unfit",
+    "choice_changed"
   ],
   "recap_poster.outcome": [
     "handed_off",
@@ -394,7 +403,8 @@
     "save",
     "save_failed",
     "font_fallback",
-    "skip"
+    "skip",
+    "load_failed"
   ],
   "recap_personal.surface": [
     "list",

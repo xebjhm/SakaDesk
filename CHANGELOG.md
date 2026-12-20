@@ -30,6 +30,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   show as expired although it had just been renewed, and the mark stayed
   until you restarted SakaDesk. SakaDesk now checks what it saved, corrects
   it, and looks again on its own while a sign-in is being renewed.
+- **A recap notification opens the year it names.** Clicking a recap
+  notification while a recap was already open changed nothing on screen;
+  it now opens that year, member or your own poster.
+- **My year says when your poster could not load.** If your own year poster
+  could not be loaded from the Memories home, the member list appeared with
+  no word of why. It now says the recap could not load and offers Retry.
+- **A picked poster photo is never saved as the wrong one.** When a photo
+  you picked for the year poster was kept but could not be shown yet, the
+  page kept the earlier photo without a word, and Save wrote that one. It
+  now says so softly and holds Save until you pick a photo again.
+- **Notification settings say why they are held.** While Notifications is
+  off, the switches under it could not be reached with the keyboard and gave
+  no reason. They now stay reachable and say that turning on Notifications
+  lets you choose them.
 
 ## [0.5.0] - 2026-12-19
 

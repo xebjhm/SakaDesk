@@ -127,6 +127,7 @@
     "notificationsDesc": "成員傳嚟新訊息時顯示 Windows 通知",
     "notificationsHideContent": "通知唔顯示訊息內容",
     "notificationsHideContentDesc": "通知只會顯示有新訊息，唔顯示內容",
+    "notificationsOffHeld": "開咗上面嘅「通知」就揀得",
     "memoriesNotify": {
       "title": "回憶通知",
       "desc": "睇緊回憶嗰陣唔會通知",
@@ -1585,6 +1586,7 @@
       "saveFailedPhotoFixed": "有相而家用唔到，換個樣式試下",
       "choiceFailed": "記唔低呢個選擇，請再試一次",
       "choiceUnconfirmed": "確認唔到呢個選擇有冇記低，請再試一次",
+      "photoUnshown": "揀咗嘅相暫時仲未顯示到，再揀多次試下",
       "heldSaving": "儲存緊圖片…",
       "heldStoring": "記低緊你嘅選擇…"
     },

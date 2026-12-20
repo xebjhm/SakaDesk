@@ -28,7 +28,11 @@
  *   in exactly one `photo_wait` line, with the retries used as `count`: `settled` (the payload
  *   carries it as final), `gave_up` (out of retries, or a refetch failed), or `cancelled` (a newer
  *   photo swap or pick superseded it, Reset, a failed write, the payload after the write does
- *   not carry the photo (with `choice_unapplied` when the write was stored), or unmount).
+ *   not carry the photo (with `choice_unapplied` when the write was stored), or unmount). When
+ *   the refetch after its stored write fails, the payload still holds the earlier photo: the
+ *   screen keeps showing it, `photoBehind` is set and `onChoiceError('unshown')` is called (one
+ *   `photo_unshown` line), so the page never saves the earlier photo as the chosen one; the next
+ *   press (a new pick, a swap, Reset) or an adopted payload clears it.
  * - **Flush** (Watch again): a press still waiting for its debounce is sent now, and the answer
  *   of the latest press's write is awaited (bounded by the write's own timeout, and after a
  *   timed-out write also by the deciding refetch's): `clean` (nothing was pressed since the
@@ -46,9 +50,9 @@
  * `swap`, `pick`, `reset`, `choice_failed`, `photo_wait`, `choice_decided` (which way the refetched
  * payload decided a timed-out write: `stored`, `not_stored`, or `unknown` when it could not be
  * fetched) and `choice_unapplied` (a stored part the rebuilt payload does not carry: `reason`
- * `photo` or `sentence`). A refetch that fails after a stored write leaves only `pollJson`'s own
+ * `photo` or `sentence`). A refetch that fails after a stored write leaves `pollJson`'s own
  * `poll_failed` line (the choice is stored; the next open shows it), plus `photo_wait` `gave_up`
- * when a photo was waiting. A refetched payload without a poster is handed up and nothing more is
+ * when a photo was waiting and `photo_unshown` when that photo is not on screen. A refetched payload without a poster is handed up and nothing more is
  * done with it (`RecapEntry` then leaves the poster page), with a `no_poster` line.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -105,11 +109,13 @@ function carries(r: RecapPayload, d: Draft): boolean {
 }
 
 /**
- * Why a choice write left the screen reverted: `failed` (the server refused it, the network
- * dropped it, or a timed-out write is missing from the refetched payload) or `unconfirmed` (it
- * timed out and the refetch failed too, so it may have been stored).
+ * Why the screen does not show the fan's latest press: `failed` (the write did not stick: the
+ * server refused it, the network dropped it, or a timed-out write is missing from the refetched
+ * payload), `unconfirmed` (it timed out and the refetch failed too, so it may have been stored),
+ * or `unshown` (a picked photo was stored but the refetch that would show it failed: the earlier
+ * photo is still drawn).
  */
-export type ChoiceError = 'failed' | 'unconfirmed';
+export type ChoiceError = 'failed' | 'unconfirmed' | 'unshown';
 
 export interface PosterChoiceInput {
     /** The member's recap; its `poster` is not null. */
@@ -120,7 +126,7 @@ export interface PosterChoiceInput {
     onRecap: (next: RecapPayload) => void;
     /** The photo shown while the fan has chosen none (the page's opening pick, decided once). */
     appPhoto: RecapPhoto;
-    /** A write left the screen reverted (the page shows the line of that kind), or a press cleared it (null). */
+    /** The screen does not show the latest press (the page shows the line of that kind), or a press cleared it (null). */
     onChoiceError: (error: ChoiceError | null) => void;
 }
 
@@ -140,6 +146,11 @@ export interface PosterChoice {
     settling: boolean;
     /** The choice the page holds has a part of the fan's (Reset is offered): the latest press, else the payload. */
     hasChoice: boolean;
+    /**
+     * A picked photo was stored but could not be shown (its refetch failed): the photo drawn is the
+     * earlier one, not the fan's choice. Cleared by the next press or an adopted payload.
+     */
+    photoBehind: boolean;
     /** Send a press still waiting for its debounce and await the latest write's answer (Watch again). */
     flush: () => Promise<FlushResult>;
     /** Show and store this sentence (Another sentence), logged `swap`. */
@@ -161,6 +172,8 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     // A press is on its way to the payload (`PosterChoice.settling`). State, not a ref: the page
     // holds Save on it while her phrase is shown without its count.
     const [settling, setSettling] = useState(false);
+    // A stored photo pick whose refetch failed (`PosterChoice.photoBehind`).
+    const [photoBehind, setPhotoBehind] = useState(false);
     // Latest press wins: every press (and unmount) bumps it; an answer for an older one is dropped.
     const seq = useRef(0);
     const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -244,6 +257,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
     function adopt(next: RecapPayload) {
         ahead.current = false;
         setSettling(false);
+        setPhotoBehind(false);
         live.current.onRecap(next);
         if (!next.poster) {
             logRecapPoster('no_poster', { member_id: live.current.memberId });
@@ -273,10 +287,18 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         const got = await fetchLatest(mine);
         if (got === 'stale') return;
         // A failed refetch: the choice is stored and the next open shows it; a picked photo stops
-        // waiting, and so does Save (the page shows what it has).
+        // waiting, and so does Save (the page shows what it has). A picked photo the payload does
+        // not carry yet stays off screen: the page says so and holds Save (`photoBehind`).
         if (got === 'failed') {
+            const waited = awaitingRef.current;
+            const behind = waited !== null && !samePhoto(slideSentence(recapRef.current).photo, waited.photo);
             endWait('gave_up');
             setSettling(false);
+            if (behind) {
+                logRecapPoster('photo_unshown', { member_id: live.current.memberId });
+                setPhotoBehind(true);
+                live.current.onChoiceError('unshown');
+            }
         } else {
             if (stored) logUnapplied(got, stored);
             adopt(got);
@@ -288,6 +310,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         live.current.onChoiceError(error);
         setOverride(null);
         setSettling(false);
+        setPhotoBehind(false);
         endWait('cancelled');
         setDraft(fromPayload(to));
     }
@@ -348,6 +371,7 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
         setDraft(next);
         setOverride((o) => ({ ...o, ...show }));
         setSettling(true);
+        setPhotoBehind(false);
         live.current.onChoiceError(null);
         const mine = ++seq.current;
         // The older press's answer no longer matters to a flush (this one supersedes it).
@@ -458,6 +482,6 @@ export function usePosterChoice({ recap, service, memberPath, onRecap, appPhoto,
 
     const hasChoice = draft.photo !== null || draft.sentence !== null;
     return {
-        shownSentence, shownPhoto, awaiting: awaiting !== null, settling, hasChoice, flush, swapSentence, swapPhoto, reset, pickPhoto, pickSentence,
+        shownSentence, shownPhoto, awaiting: awaiting !== null, settling, hasChoice, photoBehind, flush, swapSentence, swapPhoto, reset, pickPhoto, pickSentence,
     };
 }

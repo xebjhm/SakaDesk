@@ -577,8 +577,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <Switch
                                 checked={notificationsHideContent}
                                 onCheckedChange={(v) => save('notificationsHideContent', { notifications_hide_content: v })}
-                                disabled={!notificationsEnabled}
-                                aria-disabled={!notificationsEnabled}
+                                disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                logTarget="notify_hide_content"
                                 aria-label={t('settings.notificationsHideContent')}
                             />
                         }
@@ -623,7 +623,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <Switch
                                     checked={appSettings[key] ?? fallback}
                                     onCheckedChange={(v) => save(`memoriesNotify.${id}`, { [key]: v })}
-                                    disabled={!notificationsEnabled}
+                                    disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                    logTarget="notify_memories"
                                     aria-label={t(`settings.memoriesNotify.${id}`)}
                                 />
                             }
@@ -741,6 +742,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     className={DANGER_GHOST}
                                     onClick={() => setConfirm('clean')}
                                     loading={isClearing}
+                                    logTarget="settings_clean_blog_cache"
                                 >
                                     {t('settings.cleanBlogCache')}
                                 </Button>
@@ -910,7 +912,7 @@ function UpdatesSection({ autoDownload, onToggleAutoDownload, saveError }: {
             error={saveError}
         >
             <div className="mt-2 flex items-center gap-3">
-                <Button variant="secondary" size="sm" onClick={handleCheckNow} loading={checking}>
+                <Button variant="secondary" size="sm" onClick={handleCheckNow} loading={checking} logTarget="settings_check_updates">
                     <RefreshCw aria-hidden="true" className="h-4 w-4" />
                     {t('settings.checkForUpdates')}
                 </Button>
@@ -1252,6 +1254,7 @@ function AiTab() {
                                         onClick={handleTestConnection}
                                         loading={testing}
                                         disabledReason={!apiKeyInput && !hasApiKey ? t('translation.settings.testErrorNoKey') : undefined}
+                                        logTarget="translation_test"
                                     >
                                         {t('translation.settings.testConnection')}
                                     </Button>

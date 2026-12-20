@@ -33,6 +33,13 @@ vi.mock('./slideRegistry', async (importOriginal) => {
     return { ...real, SLIDE_REGISTRY: fakeRegistry(real.SLIDE_KEYS) };
 });
 
+// The real page header, wrapped so a test can read every subtitle a render gave it.
+vi.mock('../shared/PageHeader', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../shared/PageHeader')>();
+    return { ...real, PageHeader: vi.fn(real.PageHeader) };
+});
+import { PageHeader } from '../shared/PageHeader';
+
 const loadLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_load');
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play');
 const opens = () => playLogs().filter(([, f]) => (f as { phase?: string }).phase === 'open');
@@ -137,6 +144,25 @@ describe('RecapEntry', () => {
         await userEvent.click(screen.getByRole('button', { name: '前の年' }));
         await waitFor(() => expect(seen.members).toContain(2025));
         expect(screen.getByText('2025年')).toBeInTheDocument();
+    });
+
+    it('never draws one year\'s list or partial line under another year, not even for one render', async () => {
+        // 2026 is partial with A to open; 2025 is final, and its list never answers.
+        server.use(http.get('/api/memories/:service/recap/:year/members', ({ params }) => (
+            Number(params.year) === 2026 ? HttpResponse.json(overview({ year: 2026, phase: 'partial' })) : new Promise<never>(() => {})
+        )));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await screen.findByRole('button', { name: NAME_A });
+        expect(screen.getByText(i18n.t('recap.entry.partial', { year: 2026 }))).toBeInTheDocument();
+        vi.mocked(PageHeader).mockClear();
+        await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+        expect(screen.getByText('2025年')).toBeInTheDocument();
+        // Every render after the step: no partial line (2026's) under 2025, and no row of 2026.
+        const subtitles = vi.mocked(PageHeader).mock.calls.map(([props]) => props.subtitle);
+        expect(subtitles.length).toBeGreaterThan(0);
+        expect(subtitles.every((sub) => sub === undefined)).toBe(true);
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(screen.getByRole('status')).toBeInTheDocument();
     });
 
     it('opens the player for a member and returns on close', async () => {
@@ -693,6 +719,23 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
+    it('an incomplete read (503) of the member list: the failure copy with Retry, logged with its status', async () => {
+        let incomplete = true;
+        serve({ overview: (year) => (incomplete ? null : overview({ year })) });
+        server.use(http.get('/api/memories/:service/recap/:year/members', ({ params }) => (
+            incomplete
+                ? HttpResponse.json({ detail: 'recap_unreadable' }, { status: 503 })
+                : HttpResponse.json(overview({ year: Number(params.year) }))
+        )));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'members', outcome: 'rejected', error_code: 503 }]);
+        incomplete = false;
+        await userEvent.click(screen.getByRole('button', { name: '再試行' }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+    });
+
     it('timeout: its own copy and hint with Retry, never the failure copy (overview and member)', async () => {
         serve();
         vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'timeout' });
@@ -1096,16 +1139,37 @@ describe('the personal poster opened from the home', () => {
     });
 
     it.each([
-        ['timeout', { status: 'timeout' }],
-        ['rejected', { status: 'rejected', httpStatus: 503 }],
-        ['failed', { status: 'failed' }],
-        ['skipped', { status: 'skipped' }],
-    ] as const)('a %s personal load drops the home intent with its own reason code', async (reason, res) => {
+        ['timeout', { status: 'timeout' }, 'timeout'],
+        ['rejected', { status: 'rejected', httpStatus: 503 }, 'error'],
+        ['failed', { status: 'failed' }, 'error'],
+        ['skipped', { status: 'skipped' }, 'error'],
+    ] as const)('a %s personal load shows the quiet failed state with Retry, never the list, and logs its reason', async (reason, res, kind) => {
         vi.mocked(fetchPersonal).mockResolvedValueOnce(res as PollResult<RecapPersonal>);
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
         serveTwo();
-        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
-        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason }));
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveAttribute('data-kind', kind);
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
         expect(screen.queryByTestId('personal-page')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'load_failed', surface: 'home', reason });
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'skip' }));
+        // Retry asks again and opens the poster.
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }));
+        expect(await screen.findByTestId('personal-page')).toBeInTheDocument();
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it('Back from the failed "My year" state returns to the home', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'failed', error: new Error('x') } as PollResult<RecapPersonal>);
+        serveTwo();
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        await screen.findByRole('alert');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
+        expect(onBack).toHaveBeenCalledOnce();
     });
 
     it('an answer for another year logs year_mismatch, never ok, and offers nothing', async () => {
