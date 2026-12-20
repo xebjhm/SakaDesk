@@ -151,7 +151,8 @@ async def test_a_member_without_a_start_is_never_titled_first(svc):
             "year": 2026,
             "with_days": 1,
             "without_days": 1,
-            "tie_break": False,
+            "top_days_shared": False,
+            "decided_by": "days",
             "withheld": False,
             "log_level": "debug",
         }
@@ -301,3 +302,48 @@ def test_nothing_is_withheld_without_a_titled_metric():
     quiet = [recap.first_metric(900, date(2023, 4, 1))]
     assert recap.first_withheld([], quiet) is False
     assert recap.first_withheld([None, None], quiet) is False
+
+
+# --- the ``recap.title_first`` breadcrumb says what decided ----------------------
+
+D1, D2 = date(2023, 4, 1), date(2024, 1, 15)
+
+
+@pytest.mark.parametrize(
+    ("rows", "holder", "withheld", "expected"),
+    [
+        # more days decide
+        ([("a", 500, D2), ("b", 400, D1)], "a", False, (False, "days")),
+        # the largest N is shared: the earlier start decides
+        ([("a", 400, D1), ("b", 400, D2)], "a", False, (True, "start")),
+        # the same N and the same start: the star order decides
+        ([("a", 400, D1), ("b", 400, D1)], "b", False, (True, "order")),
+        # a shared N below the top does not count as shared
+        ([("a", 500, D1), ("b", 400, D1), ("c", 400, D2)], "a", False, (False, "days")),
+        # a co-leader without a start has no metric: days alone decided
+        ([("a", 400, D1), ("b", 400, None)], "a", False, (True, "days")),
+        # no title
+        ([("a", 400, D1)], None, False, (False, "none")),
+        ([], None, False, (False, "none")),
+        # withheld
+        ([("a", 400, D1), ("b", 400, D2)], None, True, (True, "none")),
+    ],
+)
+def test_first_decision_names_what_decided(rows, holder, withheld, expected):
+    assert recap.first_decision(rows, holder, withheld) == expected
+
+
+@pytest.mark.asyncio
+async def test_the_breadcrumb_says_the_start_decided_a_shared_lead(svc):
+    """Two members who wrote every day of the same stretch, subscribed on
+    different days before it: the same N, the earlier start holds ``first``."""
+    write_room(svc, HIKARI, daily(date(2025, 1, 1), date(2026, 12, 10)))
+    write_room(svc, SHIZUKU, daily(date(2025, 1, 1), date(2026, 12, 10)))
+    write_subs(svc, {"34": "2024-12-01", "40": "2024-12-20"})
+    hikari = await header_days(svc, "空野ひかり")
+    shizuku = await header_days(svc, "海辺しずく")
+    assert hikari is not None and hikari == shizuku
+    titles, _, crumb = await overview_rows(svc)
+    assert titles["空野 ひかり"] == "recap.titles.first"
+    assert crumb["top_days_shared"] is True and crumb["decided_by"] == "start"
+    assert "tie_break" not in crumb

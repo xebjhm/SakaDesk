@@ -173,7 +173,8 @@ slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
 ``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
-``without_days``, ``tie_break``, ``withheld``), ``recap.years`` (``outcome`` ``hit`` /
+``without_days``, ``top_days_shared``, ``decided_by``, ``withheld``; see
+:func:`first_decision`), ``recap.years`` (``outcome`` ``hit`` /
 ``miss`` / ``uncacheable``), ``recap.choice_unreadable``,
 ``recap.cache_read_failed``,
 ``recap.cache_write_failed`` and ``recap.stat_failed`` (``error_type``),
@@ -1144,6 +1145,36 @@ def first_withheld(
     return top_titled is not None and top_quiet is not None and top_quiet > top_titled
 
 
+def first_decision(
+    rows: Sequence[tuple[str, int | None, date | None]],
+    holder: str | None,
+    withheld: bool,
+) -> tuple[bool, str]:
+    """``(top_days_shared, decided_by)`` of the ``recap.title_first`` breadcrumb.
+
+    ``rows`` are the titled-tier members' ``(member_id, together days,
+    subscription start)``; ``holder`` is the member titled ``first``, if any.
+    ``top_days_shared``: more than one member has the largest N.
+    ``decided_by`` says what decided the title among the members with the
+    holder's N and a :func:`first_metric`: ``days`` (she alone has it),
+    ``start`` (the earliest start among them is hers alone), ``order`` (the
+    same N and start: the star order of :func:`assign_titles`), or ``none``
+    when nobody holds ``first`` or it is withheld.
+    """
+    known = [d for _, d, _ in rows if d is not None]
+    shared = len(known) > 1 and known.count(max(known)) > 1
+    held = next((r for r in rows if r[0] == holder), None)
+    if withheld or held is None:
+        return shared, "none"
+    _, days, start = held
+    tied = [r for r in rows if r[1] == days and first_metric(r[1], r[2]) is not None]
+    if len(tied) <= 1:
+        return shared, "days"
+    if sum(1 for r in tied if r[2] == start) == 1:
+        return shared, "start"
+    return shared, "order"
+
+
 @dataclass(frozen=True)
 class _MemberStats:
     tier: str
@@ -1315,15 +1346,21 @@ def _overview_sync(
     if withheld:  # a listed member with fewer messages has been with the fan longer
         eligible = {k: {**m, "first": None} for k, m in eligible.items()}
     titles = assign_titles(eligible, [k for k in star_order if k in eligible])
-    days = [st.together for _, st in stats if st.tier != "none"]
-    known = [n for n in days if n is not None]
+    rows = [
+        (s.member_ids[0], st.together, ri.parse_day(s.subscription_start))
+        for s, st in stats
+        if st.tier != "none"
+    ]
+    known = [n for _, n, _ in rows if n is not None]
+    holder = next((k for k, t in titles.items() if t == "first"), None)
+    top_days_shared, decided_by = first_decision(rows, holder, withheld)
     logger.debug(
         "recap.title_first",
         year=year,
         with_days=len(known),
-        without_days=len(days) - len(known),
-        # the lead of N is shared: the start, then the star order decides
-        tie_break=len(known) > 1 and known.count(max(known)) > 1,
+        without_days=len(rows) - len(known),
+        top_days_shared=top_days_shared,
+        decided_by=decided_by,
         withheld=withheld,
     )
     members = [
