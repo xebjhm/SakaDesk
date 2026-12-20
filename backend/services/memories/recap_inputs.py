@@ -18,6 +18,11 @@ one year. Blocking: it runs in the recap's worker thread.
   server and her last own message) whenever ``member_period`` is given a
   ``standing``; that decision keeps the silence rule only for a past year the
   server's state cannot settle (see ``reach.period_ended``).
+- **Together days** (``together_of``): her N, the days ``reach.together_days``
+  counts from her start to ``reach.reached_until``, over the decided period
+  of every year (``year_period``) with the recorded streaks as proven. The
+  memoir header's ``subscription_days`` chip and the overview's ``first``
+  title both read it here.
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
@@ -112,7 +117,15 @@ from backend.services.memories import selection as sel
 from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_lexicon import QUIET_CAUSE
-from backend.services.memories.reach import Standing, period_ended
+from backend.services.memories.reach import (
+    Ended,
+    Standing,
+    TogetherDays,
+    period_ended,
+    person_standing,
+    reached_until,
+    together_days,
+)
 from backend.services.memories.recap_period import (
     Period,
     Streak,
@@ -135,6 +148,7 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 
     from backend.services.memories.faces import store
     from backend.services.memories.faces.worker import FaceJob
+    from backend.services.memories.subscription_state import ServerStates
     from backend.services.memories.user_store import RecapChoice
 
 logger = structlog.get_logger(__name__)
@@ -355,6 +369,35 @@ def year_period(
         standing=standing,
         member_id=summary.member_ids[0] if summary.member_ids else None,
     )
+
+
+def together_of(
+    summary: mi.MemberSummary,
+    tagged: Sequence[Item],
+    start: date | None,
+    now: datetime,
+    ended: Ended | None,
+    states: ServerStates,
+    si: StreakInputs,
+) -> TogetherDays | None:
+    """Her together days, or ``None`` when ``start`` or ``until`` is unknown.
+
+    ``until`` is ``reach.reached_until(ended, today JST)``; the period of
+    each year from ``start`` to ``until`` is :func:`year_period` with her
+    standing from ``states`` (``reach.person_standing``); the recorded
+    streaks ``si.streaks`` count as proven (``reach.together_days``). The
+    one recipe behind the memoir header's ``subscription_days`` chip and
+    the overview's ``first`` title. No I/O.
+    """
+    until = reached_until(ended, now.astimezone(JST).date())
+    if start is None or until is None:
+        return None
+    standing = person_standing(summary, tagged, states)
+    periods = {
+        year: year_period(summary, tagged, year, now, si, standing)
+        for year in range(start.year, until.year + 1)
+    }
+    return together_days(start, until, periods, proven=si.streaks)
 
 
 def room_loader(

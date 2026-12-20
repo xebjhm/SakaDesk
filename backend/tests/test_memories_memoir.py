@@ -799,9 +799,16 @@ async def test_memoir_and_personal_poster_read_one_period_helper(svc, monkeypatc
     si = ri.streak_inputs(ri.load_subscriptions(svc), s)
     with time_machine.travel(NOW, tick=False):
         now = datetime.now(timezone.utc)
-        periods = memoir._periods(s, tagged, now, states, si, range(2025, 2027))
+        start = binder.subscription_start(s)
+        ended = binder.person_ended(s, tagged, states.lapsed, streaks=si.streaks)
+        ri.together_of(s, tagged, start, now, ended, states, si)
+        header_years = [y for _, y in calls]
         reach = recap_personal._reach(
             ri.load_subscriptions(svc), s, tagged, 2026, now, states
         )
-    assert calls == [("空野ひかり", 2025), ("空野ひかり", 2026), ("空野ひかり", 2026)]
-    assert reach.period == periods[2026]
+    assert header_years == list(range(start.year, 2027)) and 2026 in header_years
+    assert calls[len(header_years) :] == [("空野ひかり", 2026)]
+    from backend.services.memories.reach import person_standing
+
+    standing = person_standing(s, tagged, states)
+    assert reach.period == real(s, tagged, 2026, now, si, standing)

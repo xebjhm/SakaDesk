@@ -413,7 +413,8 @@ async def test_the_overview_and_the_personal_poster_read_it_once(quiet):
     ):
         now = datetime.now(timezone.utc)
         await recap.build_members_overview(SERVICE, quiet, 2026, now=now)
-        assert spy.call_count == 0  # the overview decides no "ended"
+        # once per build for the ``first`` title's together days, not per member
+        assert spy.call_count == 1
         spy.reset_mock()
         await rp.personal_poster_checked(SERVICE, quiet, 2026, now=now)
         assert spy.call_count == 1
