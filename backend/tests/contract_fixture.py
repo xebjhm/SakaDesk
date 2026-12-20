@@ -11,6 +11,7 @@ reviewed, intentional payload change, regenerate and commit the file:
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 
 import pytest
@@ -22,11 +23,13 @@ CONTRACT_DIR = (
 UPDATE_ENV = "SAKADESK_UPDATE_CONTRACT"
 
 
-def check_contract(path: Path, text: str) -> None:
+def check_contract(path: Path, text: str, nodeid: str) -> None:
     """Fail when ``text`` differs from the committed ``path``.
 
-    With ``SAKADESK_UPDATE_CONTRACT=1`` the file is written instead and the
-    test passes; without it the file is never written.
+    ``nodeid`` is the calling test's ``request.node.nodeid``: the failure
+    message quotes the command that regenerates this one fixture, run from
+    the repository root. With ``SAKADESK_UPDATE_CONTRACT=1`` the file is
+    written instead and the test passes; without it the file is never written.
     """
     if os.environ.get(UPDATE_ENV) == "1":
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,7 +39,11 @@ def check_contract(path: Path, text: str) -> None:
     if old != text:
         pytest.fail(
             f"contract fixture {path.name} differs from the payload the backend "
-            f"builds. If the change is intended, regenerate it with "
-            f"{UPDATE_ENV}=1 uv run python -m pytest <this test>, then review "
-            f"the diff and commit it."
+            f"builds. If the change is intended, regenerate it, review the diff "
+            f"and commit it. Command: {regenerate_command(nodeid)}"
         )
+
+
+def regenerate_command(nodeid: str) -> str:
+    """The shell command that rewrites the fixture of the test ``nodeid``."""
+    return f"{UPDATE_ENV}=1 uv run python -m pytest {shlex.quote(nodeid)}"

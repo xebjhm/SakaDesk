@@ -1677,7 +1677,7 @@ def contract_variants(recaps: dict) -> set[str]:
 
 
 @pytest.mark.asyncio
-async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
+async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch, request):
     """Real v8 payloads for the frontend's next wave (``recap_v8.json``).
 
     The JSON is committed. When the payload changes, this test fails and leaves
@@ -1821,7 +1821,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     assert str(tmp_path) not in text
     assert len(text.encode("utf-8")) < 500_000
-    check_contract(CONTRACT, text)
+    check_contract(CONTRACT, text, request.node.nodeid)
 
 
 # --- one tier window everywhere (fix round 1) ------------------------------------

@@ -1108,7 +1108,7 @@ PERSONAL_CONTRACT = CONTRACT_DIR / "personal_v1.json"
 
 
 @pytest.mark.asyncio
-async def test_personal_contract_fixture_for_the_frontend(two, tmp_path):
+async def test_personal_contract_fixture_for_the_frontend(two, tmp_path, request):
     """Real personal poster payloads for the frontend's contract test (``personal_v1.json``).
 
     The JSON is committed and read by ``recap/contract.test.ts``. When the
@@ -1169,7 +1169,7 @@ async def test_personal_contract_fixture_for_the_frontend(two, tmp_path):
     text = json.dumps(posters, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     assert str(tmp_path) not in text
     assert "ゆき" not in text  # no letter text in the payload
-    check_contract(PERSONAL_CONTRACT, text)
+    check_contract(PERSONAL_CONTRACT, text, request.node.nodeid)
 
 
 # --- the loader's guarantees: aware datetimes, each member once -----------------------
