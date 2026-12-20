@@ -299,6 +299,8 @@ Frontend helper `frontend/src/utils/clientLog.ts`: `clientLog(event, fields)` is
 | `settings.incomingCall` | 來電 | 着信 | Incoming calls | 来电 | 來電 |
 | `settings.incomingCallDesc` | 打開有未聽語音的成員聊天室時，以來電方式播放最新語音 | 未再生のボイスがあるメンバーのトークを開くと、最新のボイスを着信として再生します | When you open a member's chat with an unheard voice message, play the newest one as an incoming call | 打开有未听语音的成员聊天室时，以来电方式播放最新语音 | 打開有未聽語音嘅成員聊天室時，以來電方式播放最新語音 |
 
+> **Note (2026-12-20, 0.5.1):** `call.decline` reads 稍後 / あとで / Not now / 稍后 / 遲啲. A declined call stays in the chat and can be heard later, so the button before answering says that instead of a refusal. `call.hangUp` is unchanged.
+
 ---
 
 ## 7. Testing

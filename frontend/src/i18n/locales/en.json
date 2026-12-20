@@ -186,7 +186,7 @@
     "incoming": "Incoming call…",
     "ended": "Call ended",
     "answer": "Answer",
-    "decline": "Decline",
+    "decline": "Not now",
     "hangUp": "Hang up"
   },
   "time": {
@@ -1535,7 +1535,7 @@
       "night": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "night_other": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "nightAll": "Every one of them came between {{from}} p.m. and {{to}} a.m.",
-      "reject": "Decline",
+      "reject": "Not now",
       "reasonPaused": "The recap is paused.",
       "longest": "The longest call: {{date}}, {{duration}}.",
       "status": "Call · {{date}}, {{time}} · {{duration}}",
