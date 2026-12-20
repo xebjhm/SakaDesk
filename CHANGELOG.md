@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **An anniversary card you had earned could lock again after a
+  subscription ended.** A member's binder now keeps every anniversary card
+  you reached while you were subscribed, also after the subscription has
+  come to an end.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

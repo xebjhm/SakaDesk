@@ -360,7 +360,7 @@ async def test_header_cache_follows_the_subscription_state(svc):
     assert running["chips"]["subscription_days"] == 10
     assert ended["chips"]["subscription_days"] == 5
     assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
-    assert memoir.HEADER_VERSION == 2
+    assert memoir.HEADER_VERSION == 3
 
 
 @pytest.mark.asyncio

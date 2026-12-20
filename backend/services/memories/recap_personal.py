@@ -530,9 +530,9 @@ async def build_personal_poster(
 
     ``people`` are the members of :func:`recap.build_members_overview`: every
     member with at least one own message in the year. Each person's cards
-    are evaluated as of ``now`` with the binder's start date and the server's
-    subscription state (``binder.person_ended``, the binder's own
-    function). Avatar changes and keyword hits play no part here. One
+    are evaluated as of ``now`` with the binder's start date, the server's
+    subscription state and her groups' streaks (``binder.person_ended``, the
+    binder's own function, so a card ends on the binder's day). Avatar changes and keyword hits play no part here. One
     ``recap.personal`` line per call: outcome, year, counts and
     milliseconds.
 
@@ -603,6 +603,10 @@ async def build_personal_poster(
         )
         start = binder.subscription_start(summary)
         facts = await mf.get_person_facts(service_data_dir, summary, health=health)
+        ended = binder.person_ended(
+            summary, facts, lapsed, streaks=ri.streak_inputs(subs, summary).streaks
+        )
+        binder.log_reach("personal", summary, ended)
         inputs = cards_mod.CardInputs(
             facts=facts,
             today=today,
@@ -611,7 +615,7 @@ async def build_personal_poster(
             graduated=summary.graduated,
             letters=dated,
             avatar_changes=(),
-            ended=binder.person_ended(summary, facts, lapsed),
+            ended=ended,
         )
         cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
         starts[mid] = start
