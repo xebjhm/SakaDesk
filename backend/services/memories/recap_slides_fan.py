@@ -434,18 +434,19 @@ def slide_letter(
 ) -> dict[str, Any] | None:
     """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
 
-    The letter's text is always shown whole (exempt from §5.4); a highlight
-    span whose sentence ``reserved`` holds is dropped. ``highlights`` are
-    ``[start, end)`` UTF-16 code units into ``text`` as served (with
-    ``%%%``), by start; ``chars`` counts the whole letter as she typed it,
-    even when ``text`` is shortened (``own_chars``: no whitespace, the
-    nickname placeholder counts 0). Without a letter: up to
-    three ``year_text.notes`` (score order) that are not reserved, at most 40
-    display columns, one per date, each addressing the fan plainly
+    The letter is shown even when another slide holds one of its sentences
+    (exempt from §5.4), with middle paragraphs elided as （中略） towards
+    ``LETTER_LIMIT_COLS`` (``shorten_letter``); a highlight span whose sentence ``reserved`` holds
+    is dropped. ``highlights`` are ``[start, end)`` UTF-16 code units into
+    ``text`` as served (with ``%%%``), by start; ``chars`` counts the whole
+    letter as she typed it, even when ``text`` is shortened (``own_chars``:
+    no whitespace, the nickname placeholder counts 0). Without a letter: up
+    to three ``year_text.notes`` (score order) that are not reserved, at most
+    40 display columns, one per date, each addressing the fan plainly
     (``you_word`` is ``plain``: her name slot or a kana second-person word,
     never a bare 君 alone; a skipped note logs ``recap.note_skipped`` with
-    ``note_kun_only`` / ``note_no_you``); ``None`` below two, else the notes are
-    reserved.
+    ``note_kun_only`` / ``note_no_you``); ``None`` below two, else the notes
+    are reserved.
     """
     letter = inp.year_text.letter
     if letter is not None:

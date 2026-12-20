@@ -887,7 +887,7 @@ class SyncService:
                     # the window that sync_member did not write (it returned
                     # 0) has her cursor cleared through update_sync_state, so
                     # the next sync fetches the room in full and sync_member
-                    # writes every row of hers, as before this rule existed.
+                    # writes every row of hers.
                     # "rows_before_cursor": every such row is older than her
                     # cursor and sync_member filtered by it (pysaka keeps rows
                     # at/after it), i.e. the row became visible after the fetch
@@ -1094,8 +1094,9 @@ class SyncService:
                     # sync_member records their cursor from what it writes, so
                     # anything not in this fetch is lost forever.
                     # sync_member records no cursor for a listed member with no
-                    # row in the room (she posts elsewhere), which kept the room
-                    # "mixed" and re-read in full on every sync. So after a full
+                    # row in the room (she posts elsewhere), which on its own
+                    # would keep the room "mixed" and re-read in full on every
+                    # sync. So after a full
                     # fetch whose member loop finished, such a member gets the
                     # room's newest published_at minus SYNC_OVERLAP_SECONDS as
                     # her cursor, and every later sync moves it forward the same
@@ -1705,9 +1706,12 @@ class SyncService:
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
-                # the metadata save): archive the earliest subscription start
-                # for Memories. Never fails the sync; auth and rate-limit
-                # errors are logged inside and surface elsewhere.
+                # the metadata save): archive each group's earliest
+                # subscription start and, for a group the server states
+                # active, a streak sighting for Memories. Never fails the
+                # sync: auth and rate-limit errors stop the archive and are
+                # logged inside (the sync surfaces auth failures elsewhere),
+                # anything else is logged as subscription_starts_failed.
                 await self._archive_subscription_starts(
                     client,
                     session,

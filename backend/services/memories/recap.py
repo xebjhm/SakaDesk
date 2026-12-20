@@ -90,15 +90,16 @@ person (sorted room folders) and year. ``data_hash`` folds ``PAYLOAD_VERSION``,
 ``subscriptions.json``, every room's member-index ``data_hash``, ``phase``,
 the JST date of ``now`` (a partial recap can change daily) and the faces
 token (:func:`_faces_token`: ``faces-off``, or the worker's model id and the
-face store's generation), and the fan's choice row
-(``recap_choice.token``: ``-`` without one; a row that cannot be read
-(a store error or a damaged row) builds without it, uncached, and logs
-``recap.choice_unreadable``). The
-choice row is read once per request (:func:`_read_choice`) and passed to
-the job list and the build. The faces token is read again once the face wait is
-over and before the build reads the store, and the payload is stored under
-the hash it gives: it includes the recap's own job writes, and a store write
-during the build makes the next request miss.
+face store's generation), the fan's choice row (``recap_choice.token``:
+``-`` without one; a row that cannot be read (a store error or a damaged
+row) builds without it, uncached, and logs ``recap.choice_unreadable``) and
+her standing with the server (:func:`_standing_token`: graduated,
+subscribed now, stated active). The choice row is read once per request
+(:func:`_read_choice`) and passed to the job list and the build. The faces
+token is read again once the face wait is over and before the build reads
+the store, and the payload is stored under the hash it gives: it includes
+the recap's own job writes, and a store write during the build makes the
+next request miss.
 
 Invalidation rule: a cached recap is served only while its inputs and its
 rules are unchanged. New messages or favourites change a room's index hash; a
@@ -106,11 +107,12 @@ new subscription sighting changes the stat of ``subscriptions.json``; a new
 JST day or phase changes the date and phase; any face-store write or a
 change of the faces' model or availability changes the faces token; a
 changed word list changes the lexicon fingerprint; a stored or cleared
-poster choice changes the choice token; a changed contract bumps
+poster choice changes the choice token; a change in her standing with the
+server changes the standing token; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
-fourteen rule modules' sources. Each room's ``letters.json`` is part of the
+sixteen rule modules' sources. Each room's ``letters.json`` is part of the
 hash (its stat): the Title page counts the fan's letters.
 ``transcriptions.json`` is not read and is not part of it. The personal
 poster's scan key adds the same stat (``recap_personal``).
@@ -123,8 +125,9 @@ and texts with a ``facts.ReadHealth``: when a fact query failed or a
 (the route answers 503); when a room's index is stale (its rows could not be
 written, so the table holds older rows) or a ``letters.json`` of hers
 could not be read (``people.LETTERS_UNREADABLE``) the build is returned once
-and not stored; and when the quiet-days scan it used was not whole, it takes no quiet
-day from that scan and is not stored either (``quiet_days_incomplete``).
+and not stored; and when the quiet-days scan it used was not whole, it takes no
+quiet day from that scan and is not stored either
+(``quiet_days_incomplete``).
 The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
 store nothing when any of their room reads was not whole
@@ -156,12 +159,14 @@ paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
 ``recap.faces_failed``, ``recap.build`` (with the face counts),
 ``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
 background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
-``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
+``recap.built``, ``recap.quiet_days``, ``recap.overview``,
+``recap.overview_cache`` (``outcome`` ``hit``), ``recap.titles``,
 ``recap.title_first`` (debug: ``with_days``, ``without_days``, ``tie_break``),
-``recap.years``, ``recap.choice_unreadable`` (``error_type``),
-``recap.read_incomplete`` (``reason``, ``rooms``), the
-choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``,
-``reason``) / ``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
+``recap.years``, ``recap.choice_unreadable``, ``recap.cache_read_failed``,
+``recap.cache_write_failed`` and ``recap.stat_failed`` (``error_type``),
+``recap.read_incomplete`` (``reason``, ``rooms``), the choice's
+``recap.choice_applied`` / ``recap.choice_stale`` (``part``, ``reason``) /
+``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
 (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.picker_cache_skipped`` (``reason`` ``faces_failed``),
 ``recap.picker_skipped`` (``reason`` ``no_period``) and
@@ -237,7 +242,7 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 logger = structlog.get_logger(__name__)
 
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
-# Bump when a rule module changes (any of the fourteen recap modules; the
+# Bump when a rule module changes (any of the sixteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
 RULES_VERSION = 35
 
@@ -924,12 +929,13 @@ async def build_member_recap(
     Facts come only from :func:`facts.get_person_facts`; the composition runs
     in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
     the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial``, a face step failed, the choice row could not be read or one
-    of her rooms' index is stale (a failed import of the face modules is
-    faces off, and cached). :class:`RecapUnreadable` when a fact query or a
-    text read of one of her rooms failed (nothing is stored). When the
-    quiet-days scan it used was not whole, the build takes no quiet day from
-    it and is not stored (``recap.read_incomplete``
+    ``partial``, a face step failed, the choice row could not be read, one
+    of her rooms lacks an index hash or one of her rooms' index is stale (a
+    failed import of the face modules is faces off, and cached).
+    :class:`RecapUnreadable` when a fact query or a text read of one of her
+    rooms failed (nothing is stored). When the quiet-days scan it used was
+    not whole, the build takes no quiet day from it and is not stored
+    (``recap.read_incomplete``
     ``reason=quiet_days_incomplete``).
     """
     started = _clock()

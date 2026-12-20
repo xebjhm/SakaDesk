@@ -2,13 +2,15 @@
 
 Functions on plain data: no model, no network, no randomness. All are pure
 except ``image_size``, which reads an image file's header and logs when it
-cannot. Face data (``Photo.faces``) is optional; without it a photo is
-scored on its ``photo_score`` alone, with it the full face-aware formula
-applies.
+cannot. Face data (``Photo.faces``) is optional; without it a photo's
+``quality`` is its ``photo_score`` alone (``base_score`` still adds the
+favourite term), with it the full face-aware formula applies.
 
-Tie-break for every pick and every ordering in this module (``_rank``): the
-higher score first, then the newer ``ts``, then the higher ``key``
-(``(member_dir, id)`` compared as a tuple).
+Tie-break for every scored pick and ordering in this module (``_rank``;
+``face_pool`` and ``pick_video`` order the same way on their own scores):
+the higher score first, then the newer ``ts``, then the higher ``key``
+(``(member_dir, id)`` compared as a tuple). ``face_pool`` returns its
+photos in time order.
 
 Brightness floor (``_floor``, applied by each pick to its own candidates
 after that pick's exclusions): a photo whose stored luma says near-black
@@ -123,7 +125,11 @@ def _is_portrait(p: Photo) -> bool:
 
 
 def _fills_stage(p: Photo) -> bool:
-    """True when the closing slide draws ``p`` full-stage: ``w >= HERO_FILL_RATIO * h``."""
+    """True when ``p``'s known size fills the stage: ``w >= HERO_FILL_RATIO * h``.
+
+    ``False`` when the size is unknown, although the frontend draws such a
+    photo as a landscape (``objpos.ts``).
+    """
     return p.w is not None and p.h is not None and p.w >= HERO_FILL_RATIO * p.h
 
 
@@ -398,7 +404,7 @@ def text_overlap(p: Photo) -> float:
     zone 0-36 %). The face box is first clipped to the picture, as
     ``photo_json`` serves and the frontend draws it. The face band is
     ``FACE_HALF`` x its width on each side of its centre. The right side is
-    kept unless the left one overlaps at least ``SIDE_MARGIN`` less. The
+    kept unless the left one overlaps more than ``SIDE_MARGIN`` less. The
     band is clipped to the stage before the share is taken. 0 without face
     data or size, or when the box lies outside the picture.
     """

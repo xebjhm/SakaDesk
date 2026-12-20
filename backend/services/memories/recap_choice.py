@@ -1,4 +1,4 @@
-"""The fan's poster choice applied to a recap (spec §8.3, R4 decisions §2).
+"""The fan's poster choice applied to a recap (spec §8.3).
 
 A rule module (``test_memories_recap_rules_version.RULE_MODULES``): a change
 here bumps ``recap.RULES_VERSION``.

@@ -504,8 +504,7 @@ async def archive_subscription_starts(
             updated += 1
         state = active.get(key)
         if state is not True:
-            # Only a stated active subscription proves the day. Unreleased dev
-            # builds may have written one such false sighting; no release did.
+            # Only a stated active subscription proves the day.
             logger.info(
                 "subscription_sighting_skipped",
                 group_id=gid,
