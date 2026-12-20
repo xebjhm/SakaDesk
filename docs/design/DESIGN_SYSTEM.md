@@ -969,7 +969,9 @@ move onto the note: its layer touches the button (the 4 px gap is the layer's ow
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
 `Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
 clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
-placed again on scroll and resize while open. It fades in and out on `duration-fast`: opacity and
+placed again on scroll and resize while open, and it closes (a pin ends) once the button leaves
+the visible area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button),
+so a note never stays clamped at the edge without its button. It fades in and out on `duration-fast`: opacity and
 visibility share one transition (`transition-[opacity,visibility]`), so visibility turns visible as
 the fade in starts and hidden only once the fade out ends; a closed note leaves hit testing at once
 (`pointer-events-none`) and the accessibility tree once faded. With reduced motion there is no fade

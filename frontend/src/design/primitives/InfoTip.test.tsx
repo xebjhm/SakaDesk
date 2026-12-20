@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FeatureActiveContext } from '../featureActive';
@@ -159,6 +159,71 @@ describe('InfoTip', () => {
         fireEvent.click(button);
         fireEvent.pointerDown(note);
         expect(isOpen(note)).toBe(true);
+    });
+
+    describe('when its button scrolls out of view', () => {
+        let observed: { callback: IntersectionObserverCallback; targets: Element[]; disconnected: boolean }[] = [];
+        class FakeObserver {
+            readonly entry: (typeof observed)[number];
+            constructor(callback: IntersectionObserverCallback) {
+                this.entry = { callback, targets: [], disconnected: false };
+                observed.push(this.entry);
+            }
+            observe(target: Element) { this.entry.targets.push(target); }
+            unobserve() {}
+            disconnect() { this.entry.disconnected = true; }
+            takeRecords() { return []; }
+        }
+        const live = () => observed.filter((o) => !o.disconnected);
+        /** The live observer reports the button in or out of the visible area. */
+        const report = (isIntersecting: boolean) => {
+            const [o] = live();
+            act(() => {
+                o.callback([{ isIntersecting, target: o.targets[0] } as IntersectionObserverEntry], {} as IntersectionObserver);
+            });
+        };
+
+        afterEach(() => {
+            observed = [];
+            vi.unstubAllGlobals();
+        });
+
+        it('a pinned note closes (its pin ends) when the button leaves the visible area, and opens again when it is back', () => {
+            vi.stubGlobal('IntersectionObserver', FakeObserver);
+            const { button, note } = setup();
+            // nothing is watched while the note is closed
+            expect(live()).toHaveLength(0);
+            fireEvent.click(button);
+            expect(isOpen(note)).toBe(true);
+            expect(live()).toHaveLength(1);
+            expect(live()[0].targets).toEqual([button]);
+            // still in view: it follows the button as before
+            report(true);
+            expect(isOpen(note)).toBe(true);
+            report(false);
+            expect(isOpen(note)).toBe(false);
+            // the watch stops with it
+            expect(live()).toHaveLength(0);
+            // the pin ended too: a hover shows it again and a pointer leave hides it
+            fireEvent.mouseEnter(button);
+            expect(isOpen(note)).toBe(true);
+            fireEvent.mouseLeave(button, { relatedTarget: document.body });
+            expect(isOpen(note)).toBe(false);
+            // back in view: one press opens (pins) it again
+            fireEvent.click(button);
+            expect(isOpen(note)).toBe(true);
+            report(true);
+            expect(isOpen(note)).toBe(true);
+        });
+
+        it('stops watching on unmount', () => {
+            vi.stubGlobal('IntersectionObserver', FakeObserver);
+            const { unmount } = render(<InfoTip label={LABEL}>{NOTE}</InfoTip>);
+            fireEvent.click(screen.getByRole('button', { name: LABEL }));
+            expect(live()).toHaveLength(1);
+            unmount();
+            expect(live()).toHaveLength(0);
+        });
     });
 
     it('escapes clipping ancestors: the note is portaled to the body and placed on the popover layer', () => {

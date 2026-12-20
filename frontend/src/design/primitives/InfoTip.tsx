@@ -45,7 +45,8 @@ interface Placement {
  * hidden (`invisible`), so the description is read when the button takes focus. It is portaled to
  * `document.body`, `position: fixed` on `Z_INDEX.POPOVER` (above any dialog, as a portaled menu), centred on the button and clamped
  * inside the window (`clampToViewport`), so no ancestor's `overflow` clips it; it is placed again
- * on scroll and resize while open.
+ * on scroll and resize while open, and it closes (a pin ends) once the button leaves the visible
+ * area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button).
  */
 export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'data-testid': testId }) => {
     const noteId = useId();
@@ -82,6 +83,19 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
     useLayoutEffect(() => {
         if (open) place();
     }, [open, place]);
+
+    // The button left the visible area (the window, or a scrolling ancestor's box): the note,
+    // pinned or not, closes rather than stay clamped at the window's edge.
+    useEffect(() => {
+        const button = buttonRef.current;
+        if (!open || !button || typeof IntersectionObserver === 'undefined') return undefined;
+        const io = new IntersectionObserver((entries) => {
+            const last = entries[entries.length - 1];
+            if (last && !last.isIntersecting) hide();
+        });
+        io.observe(button);
+        return () => io.disconnect();
+    }, [open, hide]);
 
     useEffect(() => {
         if (!open) return;
