@@ -3333,6 +3333,8 @@ async def test_a_failed_read_in_the_face_job_listing_is_counted(
         with capture_logs() as logs:
             p = await build(full, "空野ひかり", FINAL)
     assert p["faces"] == "partial"
+    # one request, one state: the build's breadcrumb says what the answer says
+    assert [e["faces"] for e in logs if e["event"] == "recap.build"] == ["partial"]
     incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
     assert [(e["reason"], e["scan"]) for e in incomplete] == [
         ("texts_unreadable", "face_jobs")
