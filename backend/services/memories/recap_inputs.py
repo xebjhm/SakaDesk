@@ -430,9 +430,9 @@ def together_of(
 
     ``until`` is ``reach.reached_until(ended, today JST)``, and never later
     than ``through`` when one is given (the overview's ``first`` title of a
-    year passes :func:`year_last_day`, so a past year's title does not move
-    with what happened after it; the memoir header passes none: its N runs
-    to today). A ``start`` after ``until`` counts no day. The period of
+    year passes :func:`year_last_day`, so a past year's days are counted
+    only up to its last day, not up to today; the memoir header passes none:
+    its N runs to today). A ``start`` after ``until`` counts no day. The period of
     each year from ``start`` to ``until`` is :func:`year_period` with her
     standing from ``states`` (``reach.person_standing``); the recorded
     streaks ``si.streaks`` count as proven (``reach.together_days``). The
