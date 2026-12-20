@@ -530,19 +530,26 @@ describe('Memories feature', () => {
                 expect(personalYears).not.toContain(2023);
             });
 
-            it('a failed shelf lands on the home with its failed card and Retry, and says so once', async () => {
+            it('a failed shelf keeps the recap route with its failed state and Retry, and says so once', async () => {
                 at('2026-11-10T12:00:00');
                 shelf = null;
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
                 const personalYears = recordPersonal();
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
-                expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
-                expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+                const retry = await screen.findByRole('button', { name: 'Retry' });
+                const entry = screen.getByTestId('recap-entry');
+                expect(entry).toContainElement(retry);
+                expect(screen.queryByTestId('memories-recap-failed')).toBeNull();
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2023, openPersonal: true, years: null, yearsFailure: 'error' });
                 expect(opened()).toEqual([]);
                 expect(membersYears).toEqual([]);
                 expect(personalYears).toEqual([]);
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'shelf_failed' }]]);
+                // Back leaves to the home, as before.
+                await userEvent.click(within(entry).getByRole('button', { name: i18n.t('memories.common.back') }));
+                expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
+                expect(skips()).toHaveLength(1);
             });
 
             it('logs one line for each landing, a second identical link included', async () => {

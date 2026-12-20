@@ -69,7 +69,7 @@ function logOpened(page: MemoriesRoute['page']): void {
     else logMemoriesPage(page);
 }
 
-type ShelfState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; years: number[] };
+type ShelfState = { status: 'loading' } | { status: 'failed'; failure: 'timeout' | 'error' } | { status: 'ready'; years: number[] };
 const LOADING: ShelfState = { status: 'loading' };
 
 interface MemoriesFeatureProps {
@@ -161,7 +161,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 // A `skipped` poll (the same request already in flight) is a failure here too: the
                 // card offers a retry rather than spinning forever. `aborted` is our own cleanup.
                 logRecapLoad('years', res.status, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setShelf({ service, attempt, state: { status: 'failed' } });
+                setShelf({ service, attempt, state: { status: 'failed', failure: res.status === 'timeout' ? 'timeout' : 'error' } });
             }
         });
         return () => controller.abort();
@@ -182,17 +182,24 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // A recap route opens no year before the list offers it. While the list is loading the entry
     // is mounted held (`years` null: nothing asked for), showing the wait of the page it opens, so
     // the wait that starts when a link arrives is the one that goes on until the recap shows. When
-    // the list failed it lands on the hub, whose card says so and offers Retry (`shelf_failed`).
-    // A year the loaded list does not offer (the current year before Dec 1, a year without a
-    // recap: a stale or hand-made link) lands where the list itself puts the fan: the year it
-    // opens first (`year_not_offered`), or the hub when no year is open (`recap_not_open`). The
-    // page drawn follows at once; the route is rewritten, and each landing logs one line.
+    // the list failed the entry shows the recap's failed state with Retry and keeps the route
+    // (`shelf_failed`, once per failed read): Retry reads the list again and goes on to the same
+    // member, poster or list. A year the loaded list does not offer (the current year before
+    // Dec 1, a year without a recap: a stale or hand-made link) lands where the list itself puts
+    // the fan: the year it opens first (`year_not_offered`), or the hub when no year is open
+    // (`recap_not_open`). The page drawn follows at once; the route is rewritten, and each landing
+    // logs one line.
+    const shelfFailed = route.page === 'recap' && shelfState.status === 'failed';
+    const failedKey = shelfFailed ? `${service}|${attempt}` : null;
+    const loggedFailure = useRef<string | null>(null);
+    useEffect(() => {
+        if (failedKey === null || loggedFailure.current === failedKey) return;
+        loggedFailure.current = failedKey;
+        logMemoriesSkip('recap', 'shelf_failed');
+    }, [failedKey]);
     let landing: OpenRoute | null = null;
-    let landingReason: 'shelf_failed' | 'year_not_offered' | 'recap_not_open' | null = null;
-    if (route.page === 'recap' && shelfState.status === 'failed') {
-        landing = HOME;
-        landingReason = 'shelf_failed';
-    } else if (route.page === 'recap' && shelfState.status === 'ready' && !offered.includes(route.year)) {
+    let landingReason: 'year_not_offered' | 'recap_not_open' | null = null;
+    if (route.page === 'recap' && shelfState.status === 'ready' && !offered.includes(route.year)) {
         landing = openYear === null ? HOME : { page: 'recap', year: openYear };
         landingReason = openYear === null ? 'recap_not_open' : 'year_not_offered';
     }
@@ -233,6 +240,8 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 openPersonal={shown.personal === true}
                 nickname={nickname}
                 years={shelfState.status === 'ready' ? offered : null}
+                yearsFailure={shelfState.status === 'failed' ? shelfState.failure : null}
+                onRetryYears={() => setAttempt((n) => n + 1)}
                 onBack={() => go(HOME)}
             />
         );
