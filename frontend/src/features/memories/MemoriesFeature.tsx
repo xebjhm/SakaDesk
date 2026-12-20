@@ -179,28 +179,49 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     else if (openYear === null) card = { kind: 'closed' };
     else card = { kind: 'open', year: openYear, partial: avail.currentOpen && openYear === avail.year };
 
+    // A recap route to a year the list would not offer (the current year before Dec 1, a year
+    // without a recap: a stale or hand-made link) never opens: it lands where the list itself puts
+    // the fan, the year it opens first, or the hub when no year is open. The page drawn follows at
+    // once; the route is rewritten and the decision logged once per landing.
+    const landing: OpenRoute | null = route.page === 'recap' && !offered.includes(route.year)
+        ? (openYear === null ? HOME : { page: 'recap', year: openYear })
+        : null;
+    const shown = landing ?? route;
+    const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landing.page === 'recap' ? landing.year : 'home'}` : null;
+    const loggedLanding = useRef<string | null>(null);
+    useEffect(() => {
+        if (landing === null || landingKey === null) return;
+        if (loggedLanding.current !== landingKey) {
+            loggedLanding.current = landingKey;
+            logMemoriesSkip('recap', landing.page === 'home' ? 'recap_not_open' : 'year_not_offered');
+        }
+        setState((s) => (s.service === service ? { ...s, route: landing } : s));
+    // The landing is decided by its key (the route's year and where it lands).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [landingKey]);
+
     // The season's hero leads only with the season's own year (the year just ended in January, this
     // year in December): an older shelf year, or a load still running or failed, keeps the quiet card.
     const seasonLeads = avail.season && card.kind === 'open' && card.year === avail.maxYear;
 
     let page: React.ReactNode;
-    if (route.page === 'recap') {
+    if (shown.page === 'recap') {
         // The entry copies its route into state on mount (the fan steps years and opens members
         // inside it), so each route, and each deep link even to the route already open, mounts a
         // new one.
         page = (
             <RecapEntry
-                key={`${route.year}|${route.memberPath ?? ''}|${route.personal === true}|${linkNonce ?? ''}`}
+                key={`${shown.year}|${shown.memberPath ?? ''}|${shown.personal === true}|${linkNonce ?? ''}`}
                 service={service}
-                year={route.year}
-                memberPath={route.memberPath}
-                openPersonal={route.personal === true}
+                year={shown.year}
+                memberPath={shown.memberPath}
+                openPersonal={shown.personal === true}
                 nickname={nickname}
                 years={offered}
                 onBack={() => go(HOME)}
             />
         );
-    } else if (route.page === 'home') {
+    } else if (shown.page === 'home') {
         page = (
             <MemoriesHome
                 service={service}
@@ -211,20 +232,20 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
                 go={go}
             />
         );
-    } else if (route.page === 'onThisDay') {
-        page = <OnThisDayPage service={service} route={route} go={go} />;
-    } else if (route.page === 'album') {
-        page = <AlbumPage service={service} route={route} go={go} />;
-    } else if (route.page === 'favorites') {
-        page = <FavoritesPage service={service} route={route} go={go} />;
-    } else if (route.page === 'radio') {
-        page = <RadioPage service={service} route={route} go={go} />;
-    } else if (route.page === 'calendar') {
-        page = <CalendarAlbumPage service={service} route={route} go={go} />;
-    } else if (route.page === 'day') {
-        page = <DayPage service={service} route={route} go={go} />;
+    } else if (shown.page === 'onThisDay') {
+        page = <OnThisDayPage service={service} route={shown} go={go} />;
+    } else if (shown.page === 'album') {
+        page = <AlbumPage service={service} route={shown} go={go} />;
+    } else if (shown.page === 'favorites') {
+        page = <FavoritesPage service={service} route={shown} go={go} />;
+    } else if (shown.page === 'radio') {
+        page = <RadioPage service={service} route={shown} go={go} />;
+    } else if (shown.page === 'calendar') {
+        page = <CalendarAlbumPage service={service} route={shown} go={go} />;
+    } else if (shown.page === 'day') {
+        page = <DayPage service={service} route={shown} go={go} />;
     } else {
-        page = <MemoirPage service={service} route={route} go={go} />;
+        page = <MemoirPage service={service} route={shown} go={go} />;
     }
     return <NicknameProvider nickname={nickname}>{page}</NicknameProvider>;
 };

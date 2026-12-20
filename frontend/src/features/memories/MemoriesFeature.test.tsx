@@ -441,6 +441,52 @@ describe('Memories feature', () => {
             expect(screen.queryByTestId('memories-recap-failed')).toBeNull();
         });
 
+        describe('a route to a year the list would not offer', () => {
+            const skips = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip');
+
+            it('before Dec 1, the current year lands on the year the list opens, and says so', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, memberPath: 'x' }} />);
+                await waitFor(() => expect(membersYears).toContain(2025));
+                expect(membersYears).not.toContain(2026);
+                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2026)).toBe(true);
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, memberPath: undefined, openPersonal: false });
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+            });
+
+            it('a past year without a recap lands on the shelf\'s year once the shelf answers', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025 }));
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+            });
+
+            it('with no year open, it lands on the home', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = [];
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
+                expect(await screen.findByText('Opens here on December 1.')).toBeInTheDocument();
+                expect(screen.queryByTestId('recap-entry')).toBeNull();
+                expect(skips()).toContainEqual(['memories_skip', { target: 'recap', reason: 'recap_not_open' }]);
+            });
+
+            it('an offered year opens as asked, with nothing logged', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
+                await waitFor(() => expect(membersYears).toContain(2025));
+                await screen.findByTestId('recap-entry');
+                expect(skips()).toEqual([]);
+            });
+        });
+
         it('before Dec 1 opens the shelf year even when it is not the default year', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2023];
