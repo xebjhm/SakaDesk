@@ -72,6 +72,8 @@ describe('forced colours (UI health #6)', () => {
         // The memoir hero's binder progress: track and earned part.
         ['[data-memoir-progress]', 'background-color: GrayText;'],
         ['[data-memoir-progress] > *', 'background-color: CanvasText;'],
+        // The InfoTip's note: the dark tooltip's token is translucent, and forced colours keep its alpha.
+        ['[data-info-note]', 'background-color: Canvas;'],
         // The voice slide's call meter: track and played part.
         ['[data-voice-progress]', 'background-color: GrayText;'],
         ['[data-voice-progress] > *', 'background-color: CanvasText;'],
