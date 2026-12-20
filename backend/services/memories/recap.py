@@ -951,7 +951,10 @@ async def build_member_recap(
     rooms failed (nothing is stored). When the quiet-days scan it used was
     not whole, the build takes no quiet day from it and is not stored
     (``recap.read_incomplete``
-    ``reason=quiet_days_incomplete``).
+    ``reason=quiet_days_incomplete``). When ``subscriptions.json`` could not
+    be read the build is returned once and not stored (``recap.read_incomplete``
+    ``reason=subscriptions_unreadable``; its ``rooms`` counts failed reads of
+    that file, not rooms).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -1521,8 +1524,11 @@ async def build_picker_lists(
     hash, one of her rooms' index is stale, the face store cannot be read or a
     face step failed (a failed import of the face modules is faces off, and
     cached). :class:`RecapUnreadable` when a fact query or a text read of one
-    of her rooms failed (nothing is stored). Each read that was not whole logs
-    ``recap.read_incomplete`` with ``scan="picker"``.
+    of her rooms failed (nothing is stored). When ``subscriptions.json`` could
+    not be read the lists are returned once and not stored. Each read that was
+    not whole logs ``recap.read_incomplete`` with ``scan="picker"`` (for
+    ``reason=subscriptions_unreadable`` its ``rooms`` counts failed reads of
+    that file, not rooms).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
