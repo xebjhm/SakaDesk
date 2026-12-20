@@ -758,3 +758,47 @@ def test_then_now_first_meet_errors(out):
     assert get(f"{THEN_NOW}/first-meet").status_code == 422
     url = "/api/memories/nope/then-now/first-meet"
     assert get(url, member=MEMBER).status_code == 400
+
+
+# --- uniform service boundary (0.5.1 H1) ------------------------------------------
+
+
+def test_gacha_pulls_under_any_spelling_share_one_row(out):
+    """A pull through ``HINATAZAKA46`` is keyed by the canonical id, so the
+    lowercase route (what the app sends) sees it."""
+    assert post("/api/memories/HINATAZAKA46/gacha/pull").status_code == 200
+    state = get(f"/api/memories/{SERVICE}/gacha").json()
+    assert state["pulls_left"] == 2 and len(state["today"]) == 1
+    assert get("/api/memories/Hinatazaka46/gacha").json()["pulls_left"] == 2
+
+
+def test_capsule_note_written_under_any_spelling_is_found_canonically(out):
+    with time_machine.travel(NOW, tick=False):
+        r = client.post(
+            "/api/memories/HinataZaka46/capsule",
+            json={"anchor": {"kind": "day", "date": "2025-01-06"}, "body": "ゆき🌸"},
+        )
+    assert r.status_code == 200
+    notes = get(f"/api/memories/{SERVICE}/capsule", date="2025-01-06").json()
+    assert [n["body"] for n in notes["notes"]] == ["ゆき🌸"]
+
+
+def test_every_route_resolves_the_service_through_canonical():
+    """Only ``_canonical`` itself calls ``_service_dir``: every route keys its
+    rows, caches and payloads by the canonical service id."""
+    import ast
+    import inspect
+
+    from backend.api import memories as api
+
+    tree = ast.parse(inspect.getsource(api))
+    callers = {
+        fn.name
+        for fn in ast.walk(tree)
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in ast.walk(fn)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_service_dir"
+    }
+    assert callers == {"_canonical"}
