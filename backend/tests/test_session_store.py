@@ -834,3 +834,83 @@ def test_after_a_recovery_each_throttled_event_logs_its_first_line_at_once(
         1,
     ]
     _assert_no_secret(logs)
+
+
+# --- held-back stale lines are never lost ---------------------------------------
+
+
+def _corrected_stale_reads(tm, clock, n):
+    """``n`` stale reads of ``H`` a minute apart, each corrected by a write-back
+    that succeeds (so no recovery line starts the event afresh)."""
+    for _ in range(n):
+        tm.reads[H] = [stale(OLD)]
+        loaded = session_store.load(H, tm=tm)
+        assert loaded is not None and loaded["access_token"] == NEW
+        clock.now += 60
+
+
+@pytest.mark.parametrize("call", ["load", "save", "delete"])
+def test_held_back_stale_reads_are_logged_by_the_next_call_after_the_interval(
+    monkeypatch, tm, call
+):
+    """A stale read corrected without a failed write keeps the event throttled;
+    when no stale read follows, the next credential-store call of the service
+    after the interval logs what was held back, as one line with the count."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    with capture_logs() as logs:
+        _corrected_stale_reads(tm, clock, 4)  # the first logged, three held back
+        session_store.load(H, tm=tm)  # a clean read inside the interval: nothing
+        session_store.load(N, tm=tm)  # another service: nothing of H's
+    assert [e["count"] for e in _events(logs, "credential_store_stale")] == [1]
+    clock.now += interval
+    with capture_logs() as logs:
+        session_store.load(N, tm=tm)  # another service still logs nothing of H's
+        if call == "load":
+            session_store.load(H, tm=tm)
+        elif call == "save":
+            session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)
+        else:
+            session_store.delete(H, tm=tm)
+        session_store.load(H, tm=tm)  # written once
+    (line,) = _events(logs, "credential_store_stale")
+    assert line["service"] == H and line["count"] == 3 and line["reason"] == "held"
+    assert line["log_level"] == "warning"
+    _assert_no_secret(logs)
+
+
+def test_held_back_stale_reads_ride_on_the_next_stale_line(monkeypatch, tm):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    with capture_logs() as logs:
+        _corrected_stale_reads(tm, clock, 3)
+        clock.now += interval
+        _corrected_stale_reads(tm, clock, 1)  # due: this one and the two held
+    lines = _events(logs, "credential_store_stale")
+    assert [(e["count"], e.get("reason")) for e in lines] == [(1, None), (3, None)]
+
+
+def test_a_recovery_logs_the_stale_reads_it_would_forget(monkeypatch):
+    """A recovery starts every event afresh; the stale reads held back until
+    then are logged first, inside the interval too."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    tm = AlwaysFailingWrites()
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    with capture_logs() as logs:
+        tm.failing = True
+        for _ in range(3):  # stale, and each write-back fails
+            tm.reads[H] = [stale(OLD)]
+            session_store.load(H, tm=tm)
+            clock.now += 60
+        tm.failing = False
+        session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)  # recovers
+    lines = _events(logs, "credential_store_stale")
+    assert [(e["count"], e.get("reason")) for e in lines] == [(1, None), (2, "held")]
+    (recovered,) = _events(logs, "credential_write_recovered")
+    assert recovered["failures"] == 3
+    _assert_no_secret(logs)
