@@ -506,3 +506,48 @@ async def test_fact_jst_date_filters_and_bad_ids(clock_member):
         encoding="utf-8",
     )
     assert mf.load_texts(svc, d) == {3: ""}
+
+
+def test_read_health_note_counts_under_the_lock(monkeypatch):
+    """``ReadHealth.note`` changes every counter of the chain only while it
+    holds ``_NOTE_LOCK`` (reads in parallel threads share one ``Counter``)."""
+    import threading
+
+    held = {"now": False, "changes": 0}
+
+    class Recording:
+        def __init__(self):
+            self._lock = threading.Lock()
+
+        def __enter__(self):
+            self._lock.acquire()
+            held["now"] = True
+
+        def __exit__(self, *exc):
+            held["now"] = False
+            self._lock.release()
+
+    class CheckedCounter(dict):
+        def __setitem__(self, key, value):
+            assert held["now"], "counted outside the lock"
+            held["changes"] += 1
+            super().__setitem__(key, value)
+
+        def __missing__(self, key):
+            return 0
+
+    monkeypatch.setattr(mf, "_NOTE_LOCK", Recording())
+    parent = mf.ReadHealth(rooms=CheckedCounter(), parent=None)
+    child = mf.ReadHealth(rooms=CheckedCounter(), parent=parent)
+    threads = [
+        threading.Thread(
+            target=lambda: [child.note(mf.INDEX_STALE) for _ in range(200)]
+        )
+        for _ in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert child.rooms[mf.INDEX_STALE] == parent.rooms[mf.INDEX_STALE] == 800
+    assert held["changes"] == 1600
