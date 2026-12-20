@@ -292,11 +292,14 @@ describe('useAuth: a failed re-check while one group renews', () => {
         expect(recheckFailed()).toHaveLength(1)
     })
 
-    it('a rejected launch check still ends signed out', async () => {
-        stubBoth(new Error('offline'))
+    it('a rejected check started any other way still ends signed out', async () => {
+        stubBoth({ [OTHER]: authenticated() }, new Error('offline'))
         const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
         await flush()
-        expect(result.current.authCheckComplete).toBe(true)
+        expect(result.current.isAuthenticated).toBe(true)
+        await act(async () => {
+            expect(await result.current.checkAuth()).toBeNull()
+        })
         expect(result.current.isAuthenticated).toBe(false)
         expect(recheckFailed()).toEqual([])
     })
