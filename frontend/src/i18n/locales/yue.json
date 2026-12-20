@@ -1312,9 +1312,9 @@
     "opening": {
       "label": "年度回顧・開場",
       "starsTitle": "我嘅{{year}}",
-      "starsNarration": "今年，喺你天空入面嘅佢哋。",
-      "firstChip": "今年第一封",
-      "starsLabel": "今年嘅星星",
+      "starsNarration": "呢一年，喺你天空入面嘅佢哋。",
+      "firstChip": "呢一年第一封",
+      "starsLabel": "呢一年嘅星星",
       "titlesTitle": "每一個人，各自嘅光",
       "titlesNarration": "跟住落嚟，一個一個慢慢睇。"
     },
@@ -1606,14 +1606,14 @@
       "dateDay": "{{month}}.{{day}}",
       "countedDate": "{{year}}.{{month}}.{{day}}",
       "line": {
-        "firstNewyear": "新年一到，{{who}} 就傳嚟今年第一封",
-        "firstPlain": "今年第一封，係 {{who}} 傳嚟嘅",
+        "firstNewyear": "新年一到，{{who}} 就傳嚟呢一年第一封",
+        "firstPlain": "呢一年第一封，係 {{who}} 傳嚟嘅",
         "began": "{{who}} 嘅訊息，由呢日開始",
         "annivYears": "同 {{who}} 嘅 {{count, number}} 週年",
         "annivDays": "同 {{who}} 嘅第 {{n, number}} 日",
         "letterFirst": "第一次寫信畀 {{who}}",
         "letterN": "寫畀 {{who}} 嘅第 {{n, number}} 封信",
-        "letterLongest": "寫咗今年最長嘅一封信",
+        "letterLongest": "寫咗呢一年最長嘅一封信",
         "letterMonth": "呢個月寫咗 {{n, number}} 封信",
         "voiceHour": "{{who}} 嘅聲音，加埋夠一個鐘",
         "countMessages": "{{who}} 嘅第 {{n, number}} 則訊息",
@@ -1626,7 +1626,7 @@
       "note": {
         "countedFrom": "由 {{date}} 計起",
         "letterLongest": "{{n, number}} 個字，畀 {{who}}",
-        "letterMonth": "今年寫得最多嘅一個月",
+        "letterMonth": "呢一年寫得最多嘅一個月",
         "birthday": "嗰日都收到訊息"
       },
       "foot": "呢一年 ・ {{parts}}",
