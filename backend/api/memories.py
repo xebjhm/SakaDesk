@@ -54,11 +54,11 @@ from backend.services.memories.recap import (
     PickerLists,
     RecapUnreadable,
     build_member_recap,
-    build_members_overview,
     build_picker_lists,
-    recap_years,
+    members_overview_checked,
+    recap_years_checked,
 )
-from backend.services.memories.recap_personal import build_personal_poster
+from backend.services.memories.recap_personal import personal_poster_checked
 from backend.services.memories.recap_slides_base import sentence_json
 from backend.services.service_utils import get_service_enum
 
@@ -155,38 +155,61 @@ async def _read_capped(request: Request, cap: int) -> list[bytes] | None:
     return chunks
 
 
+def _scan_incomplete(op: str) -> HTTPException:
+    """A service-wide recap scan whose reads were not whole: 503 ``recap_unreadable``.
+
+    Logged ``memories.api.reject`` (``reason`` ``read_incomplete``, ``op`` the
+    scan). The scan stored nothing, so Retry builds it again.
+    """
+    logger.warning("memories.api.reject", reason="read_incomplete", op=op)
+    return HTTPException(status_code=503, detail="recap_unreadable")
+
+
 @router.get("/{service}/recap/years")
 async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     """Years with a recap for this service (the shelf of yearbooks), ascending.
 
     Registered before ``/{service}/recap/{year}`` so ``years`` is not read as a year.
-    Years before ``MIN_YEAR`` are dropped (the recap API refuses them).
+    Years before ``MIN_YEAR`` are dropped (the recap API refuses them). 503
+    ``recap_unreadable`` when a room read was not whole (``_scan_incomplete``).
     """
     now = datetime.now(timezone.utc)
     service_data_dir = _service_dir(service)
-    years = await recap_years(service_data_dir, now=now)
+    years, whole = await recap_years_checked(service_data_dir, now=now)
+    if not whole:
+        raise _scan_incomplete("years")
     return {"years": [y for y in years if y >= MIN_YEAR]}
 
 
 @router.get("/{service}/recap/{year}/members")
 async def recap_members(service: str, year: int) -> dict:
     """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
-    role title) and ``opening`` (``recap.build_members_overview``)."""
+    role title) and ``opening`` (``recap.members_overview_checked``). 503
+    ``recap_unreadable`` when a room read was not whole (``_scan_incomplete``)."""
     now = datetime.now(timezone.utc)
     service_data_dir = _service_dir(service)
     _check_year(year, now)
-    return await build_members_overview(service, service_data_dir, year, now=now)
+    out, whole = await members_overview_checked(
+        service, service_data_dir, year, now=now
+    )
+    if not whole:
+        raise _scan_incomplete("members")
+    return out
 
 
 @router.get("/{service}/recap/{year}/personal")
 async def recap_personal(service: str, year: int) -> dict:
-    """The personal year poster (``recap_personal.build_personal_poster``):
+    """The personal year poster (``recap_personal.personal_poster_checked``):
     ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
-    ``footer``."""
+    ``footer``. 503 ``recap_unreadable`` when a room read was not whole
+    (``_scan_incomplete``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    return await build_personal_poster(service, service_data_dir, year, now=now)
+    out, whole = await personal_poster_checked(service, service_data_dir, year, now=now)
+    if not whole:
+        raise _scan_incomplete("personal")
+    return out
 
 
 @router.get("/{service}/recap/{year}")

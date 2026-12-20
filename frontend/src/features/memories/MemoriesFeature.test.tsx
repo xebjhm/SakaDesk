@@ -419,6 +419,28 @@ describe('Memories feature', () => {
             await waitFor(() => expect(membersYears).toEqual([2024]));
         });
 
+        it('an incomplete shelf read (503) leaves the home usable, without the recap offer until a read succeeds', async () => {
+            at('2026-12-10T12:00:00');
+            vi.mocked(clientLog).mockClear();
+            vi.mocked(RecapHero).mockClear();
+            let incomplete = true;
+            server.use(http.get('/api/memories/:service/recap/years', () => (
+                incomplete ? HttpResponse.json({ detail: 'recap_unreadable' }, { status: 503 }) : HttpResponse.json({ years: [2025] })
+            )));
+            render(<MemoriesFeature service="hinatazaka46" />);
+            // No hero and no year to open; the card says the recap could not load and offers Retry.
+            expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
+            expect(vi.mocked(RecapHero)).not.toHaveBeenCalled();
+            expect(screen.queryByRole('button', { name: /Year recap/ })).toBeNull();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'rejected', error_code: 503 });
+            // Every other card still opens its page.
+            expect(screen.getByRole('button', { name: /Album/ })).toBeEnabled();
+            incomplete = false;
+            await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            await waitFor(() => expect(vi.mocked(RecapHero)).toHaveBeenCalled());
+            expect(screen.queryByTestId('memories-recap-failed')).toBeNull();
+        });
+
         it('before Dec 1 opens the shelf year even when it is not the default year', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2023];
