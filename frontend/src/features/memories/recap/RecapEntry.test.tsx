@@ -1139,16 +1139,37 @@ describe('the personal poster opened from the home', () => {
     });
 
     it.each([
-        ['timeout', { status: 'timeout' }],
-        ['rejected', { status: 'rejected', httpStatus: 503 }],
-        ['failed', { status: 'failed' }],
-        ['skipped', { status: 'skipped' }],
-    ] as const)('a %s personal load drops the home intent with its own reason code', async (reason, res) => {
+        ['timeout', { status: 'timeout' }, 'timeout'],
+        ['rejected', { status: 'rejected', httpStatus: 503 }, 'error'],
+        ['failed', { status: 'failed' }, 'error'],
+        ['skipped', { status: 'skipped' }, 'error'],
+    ] as const)('a %s personal load shows the quiet failed state with Retry, never the list, and logs its reason', async (reason, res, kind) => {
         vi.mocked(fetchPersonal).mockResolvedValueOnce(res as PollResult<RecapPersonal>);
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
         serveTwo();
-        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={() => {}} />);
-        await waitFor(() => expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'skip', surface: 'home', reason }));
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveAttribute('data-kind', kind);
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
         expect(screen.queryByTestId('personal-page')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_personal', { phase: 'load_failed', surface: 'home', reason });
+        expect(vi.mocked(clientLog)).not.toHaveBeenCalledWith('recap_personal', expect.objectContaining({ phase: 'skip' }));
+        // Retry asks again and opens the poster.
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }));
+        expect(await screen.findByTestId('personal-page')).toBeInTheDocument();
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it('Back from the failed "My year" state returns to the home', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'failed', error: new Error('x') } as PollResult<RecapPersonal>);
+        serveTwo();
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        await screen.findByRole('alert');
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
+        expect(onBack).toHaveBeenCalledOnce();
     });
 
     it('an answer for another year logs year_mismatch, never ok, and offers nothing', async () => {
