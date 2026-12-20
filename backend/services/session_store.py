@@ -44,8 +44,11 @@ credential store returns right after a save:
   credential-store call of that service (a load, a save or a delete) after
   it ends with one ``credential_store_stale`` (warning, ``reason``
   ``held``, ``count``: the stale reads held back), and a recovery that
-  starts the events afresh logs that line first. There is no timer. The
-  interval runs on ``_clock`` (monotonic; tests replace it).
+  starts the events afresh logs that line first. The held line does not
+  restart the interval (the next stale read still gets its own line with
+  its details), so the stale event writes at most two lines per interval.
+  There is no timer. The interval runs on ``_clock`` (monotonic; tests
+  replace it).
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
   the remembered one, or that is the token this process's last save replaced
@@ -139,9 +142,10 @@ _STALE = "credential_store_stale"
 
 def _log_held_stale(service: str, *, due_only: bool = True) -> None:
     """Log the stale reads of ``service`` held back since its last
-    ``credential_store_stale`` line, as one line (``reason`` ``held``), once
-    that line is :data:`WRITE_FAILURE_LOG_INTERVAL_S` old, or at once when
-    not ``due_only``; the next line then waits out the interval again
+    ``credential_store_stale`` detail line, as one line (``reason``
+    ``held``), once that line is :data:`WRITE_FAILURE_LOG_INTERVAL_S` old, or
+    at once when not ``due_only``. It zeroes the count and leaves the time of
+    the detail line alone, so the next stale read still gets its own line
     (caller holds ``_LOCK``)."""
     entry = _throttles.get((service, _STALE))
     if entry is None or entry.unlogged == 0:
@@ -151,7 +155,6 @@ def _log_held_stale(service: str, *, due_only: bool = True) -> None:
         return
     logger.warning(_STALE, service=service, reason="held", count=entry.unlogged)
     entry.unlogged = 0
-    entry.logged_at = now
 
 
 @contextlib.contextmanager
@@ -359,7 +362,8 @@ def save(
     first write raises; then nothing was stored and nothing new is
     remembered. The read-back and the retry write never raise (a failing
     retry logs ``credential_retry_write_failed`` and keeps the remembered
-    session).
+    session). Ends with the held-back stale line when one is due, also when
+    it raises (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     session = {
@@ -469,7 +473,8 @@ def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
     """Delete ``service``'s stored session and forget what was remembered for it.
 
     Raises what the store's delete raises; the remembered session is
-    forgotten either way.
+    forgotten either way. Ends with the held-back stale line when one is
+    due (see the module doc).
     """
     manager = tm if tm is not None else get_token_manager()
     with _LOCK, _ending_with_held_stale(service):
