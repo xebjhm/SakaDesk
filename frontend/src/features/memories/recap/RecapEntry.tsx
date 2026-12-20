@@ -103,8 +103,9 @@ const Status: React.FC = () => {
  * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry; for
  * `cannotOpen` a gentle line that the recap cannot be opened, with no Retry (it would fail the
  * same). Back is the page header's (`EntryPage`), never a second one on the card. With `takeFocus`
- * (a card that replaces a wait) Retry, or for `cannotOpen` the page heading, takes focus when focus
- * had fallen to `<body>` (the wait's Back was focused). Exported for the gallery's `failed` entry shot.
+ * (a card that replaces a wait: a member's, the list's, "My year"'s, the year list's) Retry, or for
+ * `cannotOpen` the page heading, takes focus when focus had fallen to `<body>` (the wait's Back, or
+ * the Retry pressed before it, was focused). Exported for the gallery's `failed` entry shot.
  */
 export const Failed: React.FC<{ failure: LoadFailure; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
     const { t } = useTranslation();
@@ -279,7 +280,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * Esc, its end without a poster, the poster page's Back or Esc, the page header's Back to the list
  * from her wait, failed load or quiet card, the wait's own Back from its very-slow stage) returns
  * focus to that member's row; a member's failed load offers Retry. When the multi-member
- * opening ends, focus goes to the list's heading.
+ * opening ends, or a Retry (the year list's, the list's own, "My year"'s) leads to the list, focus
+ * that fell to the page goes to the list's heading; a Retry into a recap or the poster leaves it to
+ * that page (the player, the poster's heading), and one that fails again to the new Retry.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
  * failed load is logged and never shown there. With `openPersonal` (the home's "My year") the
@@ -522,23 +525,25 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (overview.status !== 'loading') returnFocus.current = null;
     }, [selected, overview]);
 
-    // The opening ended or was closed: the list mounts with nothing focused. Its heading takes
-    // focus, unless the fan already moved it elsewhere.
-    const afterOpening = useRef(false);
+    // The opening ended or was closed, or a Retry was pressed (the year list's, the list's own or
+    // "My year"'s: its card is gone): the list then shows with nothing focused. Once it has loaded,
+    // its heading takes focus, unless the fan already moved it elsewhere (or a failed card's Retry
+    // took it again).
+    const headingOwed = useRef(false);
     useEffect(() => {
-        if (!afterOpening.current) return;
-        afterOpening.current = false;
+        if (!headingOwed.current || listRef.current === null || overview.status === 'loading') return;
+        headingOwed.current = false;
         const active = document.activeElement;
         if (active && active !== document.body) return;
-        listRef.current?.querySelector<HTMLElement>('h1')?.focus();
-    }, [openingSeen]);
+        listRef.current.querySelector<HTMLElement>('h1')?.focus();
+    }, [openingSeen, overview, held, yearsFailure, personalFailed, awaitingPoster]);
 
     // The router's year list could not be read: the recap's failed state with Retry, on the
     // entry's page (Back returns to the home). The route is kept, so Retry goes on to it.
     if (yearsFailure !== null) {
         return (
             <EntryPage key="years" service={service} onBack={onBack}>
-                <Failed failure={yearsFailure} onRetry={() => onRetryYears?.()} takeFocus />
+                <Failed failure={yearsFailure} onRetry={() => { headingOwed.current = true; onRetryYears?.(); }} takeFocus />
             </EntryPage>
         );
     }
@@ -622,7 +627,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     if (personalFailed !== null) {
         return (
             <EntryPage key="list" service={service} onBack={onBack}>
-                <Failed failure={personalFailed} onRetry={() => { setPersonalFailed(null); setPersonalAttempt((n) => n + 1); }} takeFocus />
+                <Failed failure={personalFailed} onRetry={() => { headingOwed.current = true; setPersonalFailed(null); setPersonalAttempt((n) => n + 1); }} takeFocus />
             </EntryPage>
         );
     }
@@ -643,7 +648,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 onPersonal={offered ? () => setPersonalOpen('opening') : undefined}
                 personalTitle={offeredTitle}
                 onDone={() => {
-                    afterOpening.current = true;
+                    headingOwed.current = true;
                     setOpeningSeen((prev) => new Set(prev).add(seenYear));
                 }}
             />
@@ -672,7 +677,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             subtitle={overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 ? t('recap.entry.partial', { year }) : undefined}
         >
             {overview.status === 'loading' && <Status />}
-            {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => setAttempt((n) => n + 1)} />}
+            {overview.status === 'error' && <Failed failure={overview.failure} onRetry={() => { headingOwed.current = true; setAttempt((n) => n + 1); }} takeFocus />}
             {offered && offeredTitle && (
                 <div className="mx-auto w-full max-w-md">
                     <PersonalCard title={offeredTitle} year={year} onOpen={() => setPersonalOpen('list')} />
