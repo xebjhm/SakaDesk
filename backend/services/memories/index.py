@@ -1039,6 +1039,17 @@ class MemberSummary:
 
 
 def _list_members_sync(service_data_dir: Path) -> list[MemberSummary]:
+    return _list_members_with_gaps(service_data_dir)[0]
+
+
+def _list_members_with_gaps(
+    service_data_dir: Path,
+) -> tuple[list[MemberSummary], list[str]]:
+    """The listing, and the rooms whose person fell back to the stored start.
+
+    Blocking. The second value lists every room (POSIX, relative) of a person
+    none of whose rooms has a cached welcome date.
+    """
     inputs = _load_inputs(service_data_dir)
     by_name: dict[str, list[tuple[MemberIndex, str]]] = {}
     for _, members in inputs.rooms:
@@ -1050,9 +1061,12 @@ def _list_members_sync(service_data_dir: Path) -> list[MemberSummary]:
             by_name.setdefault(ident.name_norm, []).append((ident, raw))
     welcomes = _cached_welcome_dates(str(service_data_dir))
     out: list[MemberSummary] = []
+    gaps: list[str] = []
     for name_norm, rooms in by_name.items():
         rooms.sort(key=lambda r: (int(r[0].group_id or 0), r[0].member_dir))
         joined = [welcomes[r.member_dir] for r, _ in rooms if r.member_dir in welcomes]
+        if not joined:
+            gaps.extend(r.member_dir for r, _ in rooms)
         starts = joined or [
             r.subscription_start for r, _ in rooms if r.subscription_start
         ]
@@ -1071,7 +1085,7 @@ def _list_members_sync(service_data_dir: Path) -> list[MemberSummary]:
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
     logger.info("memory_members_listed", members=len(out), merged=merged)
-    return out
+    return out, gaps
 
 
 def _cached_welcome_dates(service_dir: str) -> dict[str, str]:
@@ -1100,8 +1114,28 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
     earliest stored subscription start. Reads folder names, side inputs and
-    one cached column; never messages.
+    one cached column; never messages, except once for a person who would
+    take the stored start: her rooms whose index is not current (a fresh
+    index, new data) are built first (:func:`get_member_index`), so a view
+    is never built from a stored start that a welcome day already earlier
+    in her rooms would replace. When one was built the listing is read
+    again and ``memory_members_settled`` (``rooms``) is logged. A room that
+    is current without a welcome date keeps the stored start and builds
+    nothing.
     """
+    out, gaps = await asyncio.to_thread(_list_members_with_gaps, service_data_dir)
+    if not gaps:
+        return out
+    dirs = [service_data_dir / room for room in gaps]
+    fresh = await asyncio.to_thread(_fresh_hashes_sync, service_data_dir, dirs)
+    built = 0
+    for d, current in zip(dirs, fresh):
+        if current is None:
+            await get_member_index(service_data_dir, d)
+            built += 1
+    if not built:
+        return out
+    logger.info("memory_members_settled", rooms=built)
     return await asyncio.to_thread(_list_members_sync, service_data_dir)
 
 
