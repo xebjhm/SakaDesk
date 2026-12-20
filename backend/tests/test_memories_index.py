@@ -418,8 +418,27 @@ async def test_list_members_checked_says_whether_the_room_listing_was_whole(
         return rooms[:1], "failed"
 
     monkeypatch.setattr(mi, "_scan_rooms", partial)
-    members, whole = await mi.list_members_checked(svc)
+    with capture_logs() as logs:
+        members, whole = await mi.list_members_checked(svc)
     assert whole is False and len(members) == 1
+    reasons = [e["reason"] for e in logs if e["event"] == "memory_members_listed"]
+    assert reasons and set(reasons) == {"scan_failed"}
+
+
+@pytest.mark.asyncio
+async def test_a_missing_folder_with_unreadable_stored_rows_is_not_whole(
+    tmp_path, monkeypatch
+):
+    """The stored rows could not be read, so nothing says the service never
+    had rooms: a missing ``messages`` folder is then away, not empty."""
+    mi.set_db_path(tmp_path / "idx.db")
+    svc, _ = _hinata(tmp_path)
+    (svc / "messages").rename(svc / "messages.away")
+    monkeypatch.setattr(mi, "_stored_welcome_dates", lambda *a, **kw: None)
+    with capture_logs() as logs:
+        assert await mi.list_members_checked(svc) == ([], False)
+    (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert (ev["whole"], ev["reason"]) == (False, "messages_away")
 
 
 @pytest.mark.asyncio
