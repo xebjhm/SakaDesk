@@ -490,6 +490,10 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   caller that passes a bare `aria-disabled` without the prop gets the dimming
   only: the press still goes through. `?view=design` shows a held sample of
   each.
+- **A swallowed press is logged.** A press that a held `Button`, `IconButton`,
+  `Pill` or `Switch` ignores (and a press on a `Button` while `loading`) leaves
+  one `control_blocked` breadcrumb: `kind`, `reason` (`held` or `loading`) and
+  `target`, the caller's `logTarget` code (`unknown` without one).
 - **Greying out is banned** (grey background, grey text): it looks broken.
 - **Forms never disable the submit button** (login, add service, setup). They validate
   on click and show what is missing. Setup logs a missing folder as `entry_validation` (`surface` `setup`, `reason` `missing_folder`).

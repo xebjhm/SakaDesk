@@ -725,7 +725,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         )}
 
                         <div className="flex flex-col items-start gap-2">
-                            <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
+                            <Button variant="primary" loading={saving} disabledReason={saveHeld} logTarget="poster_save" onClick={() => { void save(); }}>
                                 {t('recap.poster.save')}
                             </Button>
                             {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
