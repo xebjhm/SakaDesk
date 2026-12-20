@@ -1101,7 +1101,12 @@ def _list_members_with_gaps(
     room has **no stored index row at all** (a fresh index), no sync is
     writing the service, and the listing has not tried it for the same data
     (``_settle_tried``). It is decided from the inputs and the one column read
-    this listing loads anyway; a database error on that read is no gap.
+    this listing loads anyway; a database error on that read is no gap. A
+    room the listing has tried although that read found no row for it (a
+    build that failed or wrote nothing, or another listing's build that
+    finished after the read) has its welcome date read again, one small read
+    of those rooms only (``memory_members_rechecked``: info when it gave a
+    date, else debug); a date found there is her start.
     """
     inputs = _load_inputs(service_data_dir, fresh_scan=fresh_scan)
     by_name: dict[str, list[tuple[MemberIndex, str, Path]]] = {}
@@ -1115,13 +1120,30 @@ def _list_members_with_gaps(
     stored = _stored_welcome_dates(str(service_data_dir))
     welcomes, indexed = stored if stored is not None else ({}, None)
     writing = is_sync_writing(service_data_dir)
-    out: list[MemberSummary] = []
-    gaps: list[_Gap] = []
+    persons: list[tuple[str, list[tuple[MemberIndex, str, Path]], list[_Gap]]] = []
+    tried: list[str] = []
     for name_norm, rooms in by_name.items():
         rooms.sort(key=lambda r: (int(r[0].group_id or 0), r[0].member_dir))
         joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
+        person_gaps: list[_Gap] = []
         if joined is None and indexed is not None and not writing:
-            gaps.extend(_gaps_of(service_data_dir, rooms, indexed))
+            person_gaps, person_tried = _gaps_of(service_data_dir, rooms, indexed)
+            tried.extend(person_tried)
+        persons.append((name_norm, rooms, person_gaps))
+    if tried:
+        again = _stored_welcome_dates(str(service_data_dir), tried)
+        dated = again[0] if again is not None else {}
+        if dated:
+            logger.info("memory_members_rechecked", rooms=len(tried), dated=len(dated))
+        else:
+            logger.debug("memory_members_rechecked", rooms=len(tried), dated=0)
+        welcomes = {**welcomes, **dated}
+    out: list[MemberSummary] = []
+    gaps: list[_Gap] = []
+    for name_norm, rooms, person_gaps in persons:
+        joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
+        if joined is None:
+            gaps.extend(person_gaps)
         starts = (
             [joined]
             if joined is not None
@@ -1154,9 +1176,12 @@ def _gaps_of(
     service_data_dir: Path,
     rooms: Sequence[tuple[MemberIndex, str, Path]],
     indexed: set[str],
-) -> list[_Gap]:
-    """The rooms of one person without a welcome date that are worth a build."""
+) -> tuple[list[_Gap], list[str]]:
+    """The rooms of one person without a welcome date that are worth a build,
+    and those of her rooms without a stored row (in ``indexed``) that a
+    listing has tried for the same data already (``member_dir``)."""
     out: list[_Gap] = []
+    tried: list[str] = []
     for ident, _, path in rooms:
         if ident.member_dir in indexed:
             continue
@@ -1165,9 +1190,11 @@ def _gaps_of(
         except OSError:
             continue  # the build would fail the same way
         key = (str(_path()), str(service_data_dir), ident.member_dir, data)
-        if key not in _settle_tried:
+        if key in _settle_tried:
+            tried.append(ident.member_dir)
+        else:
             out.append(_Gap(path, key))
-    return out
+    return out, tried
 
 
 def earliest_welcome(
@@ -1243,11 +1270,10 @@ async def list_members_checked(
     one cached column; never messages, except for a person none of whose
     rooms has a cached welcome date: her rooms with no stored index row at
     all (a fresh index) are built first, so a view is not built from a stored
-    start her first messages would replace. One case still returns the
-    stored start once: another listing finishes the room's build between
-    this listing's read of the stored rows and its check of the tried rooms;
-    a view built from that listing is marked ``start_unsettled``
-    (``facts.get_person_facts``) and not stored. Not while a sync writes the
+    start her first messages would replace. A room another listing has
+    tried meanwhile (its build may have finished after this listing read
+    the stored rows) has its welcome date read again
+    (:func:`_list_members_with_gaps`). Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
     same data of a room in one process (a build that failed or wrote nothing
     is not tried again until her data changes). A room is remembered after
