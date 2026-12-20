@@ -957,7 +957,7 @@ delay.
 (how a figure is counted): a disclosure, so neutral. Its control is a 24 × 24 `<button>` with
 lucide's circled i (`Info`, 16 px) in `text-secondary`, `text-primary` on hover and focus, with the
 app-wide 2 px focus ring; `label` is its accessible name. The note wraps at `max-w-xs` (20 rem,
-`text-pretty break-words`), is `role="tooltip"` and the button's `aria-describedby`, and stays in
+`text-pretty break-words`, and `phrase-break` so Japanese breaks between phrases, never mid-word), is `role="tooltip"` and the button's `aria-describedby`, and stays in
 the DOM while hidden (`invisible`), so it is read as the description when the button takes focus
 (never through a live region). It shows on hover, on keyboard focus and on a press; a press (click,
 Enter, Space) pins it open, a second press hides it. It hides on Escape (claimed only while open,
