@@ -11,9 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Your sign-in no longer shows as expired right after launch.** When
   several groups renewed their sign-in at the same moment, one of them could
   show as expired although it had just been renewed, and the mark stayed
-  until you restarted SakaDesk. SakaDesk now checks what it saved and looks
-  again on its own, so the mark only appears when a sign-in has really
-  ended.
+  until you restarted SakaDesk. SakaDesk now checks what it saved, corrects
+  it, and looks again on its own while a sign-in is being renewed.
 
 ## [0.5.0] - 2026-12-19
 

@@ -29,7 +29,7 @@ been renewed, and the mark stayed until SakaDesk was restarted. What made the
 Windows credential store answer with the earlier sign-in right after the new
 one was saved is not known. SakaDesk now checks what it stored and corrects it,
 and while a sign-in is still being renewed it shows no mark and looks again
-on its own, so a mark appears only when a sign-in has really ended.
+on its own. The mark is shown when a sign-in has ended.
 
 ### A chat could stay frozen if its last page was exactly 200 messages
 If a chat was synced from its very first message, its whole history was an
