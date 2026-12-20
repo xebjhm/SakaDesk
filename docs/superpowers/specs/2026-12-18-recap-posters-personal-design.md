@@ -106,7 +106,7 @@ poster that is free to share.
   is the app's phrase, e.g. "the day she wrote most", "her birthday"; her line
   is not drawn). Order: the slide's pin order, then by date.
 
-  > **Note (2026-12-20):** as built (`poster/posterStyles.ts` `mapPins`), pins of one date are merged into one card first; the three cards are chosen by the slide's pin order (a date ranks by its first kind, ties by date) and drawn in date order. A letter pin's label keeps the letter's length, a number and none of her words.
+  > **Note (2026-12-20):** as built (`poster/posterStyles.ts` `mapPins`), pins of one date are merged into one card first; the three cards are chosen by the slide's pin order (a date ranks by its best-ranked kind: the lowest pin-order index among its pins; ties by date) and drawn in date order. A letter pin's label keeps the letter's length, a number and none of her words.
 - Under the grid, one quiet footnote: "{n} messages ・ {k} photos" (each part
   only when above zero). No "N of M days" line.
 - Offered whenever the recap has a `year_map` slide (always, today).
