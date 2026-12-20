@@ -8,11 +8,6 @@ moment, one of them can keep a "session expired" mark on the left rail,
 although SakaDesk renews that sign-in a few minutes later. Restarting
 SakaDesk clears the mark. Present since 0.4.2.
 
-### An earned anniversary card can show as locked again
-After a subscription ends, an anniversary card you had already earned in a
-member's binder can show as locked again, because the days together are
-counted again from the days her messages reached you.
-
 ### The poster's sentence search can miss a sentence with your nickname
 In the year poster's sentence picker, searching for your nickname can miss
 some sentences that contain it. Search for another word of the sentence
@@ -27,6 +22,15 @@ The recap's pages are labelled for screen readers, but listening to the whole
 story with Windows Narrator has not been tested yet.
 
 ## Resolved
+
+### An earned anniversary card could lock again (0.5.0)
+After a subscription ended, an anniversary card you had already earned in a
+member's binder could show as locked again, because the binder then counted
+only up to her last message. The binder now counts up to the later of her
+last message and the last day SakaDesk saw your subscription running, so a
+card you earned while SakaDesk saw it running stays earned. Where SakaDesk
+has not yet recorded a day it saw the subscription running, the binder still
+counts up to her last message, as before, until it records one.
 
 ### A chat could stay frozen if its last page was exactly 200 messages
 If a chat was synced from its very first message, its whole history was an

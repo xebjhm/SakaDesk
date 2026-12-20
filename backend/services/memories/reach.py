@@ -6,11 +6,14 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
 - :func:`ended_of` / :func:`reached_until` -- *the last day the fan was
   still receiving her messages*: a graduated member's last own message; else,
   when the server reports the subscription as ended
-  (``subscription_state.still_subscribed`` false), her last own message in
-  the archive; else (subscribed now) today. No silence heuristic and no
-  per-day check: a break in between is not subtracted. The binder's
-  anniversary cards (:mod:`cards`) and the memoir header's "together" days
-  (:mod:`memoir`) count up to it.
+  (``subscription_state.still_subscribed`` false), the later of her last own
+  message in the archive and the last day the app saw the subscription
+  active (:func:`last_sighting`: the latest ``seen_to`` over the streaks of
+  her groups in ``subscriptions.json``), never after today; else (subscribed
+  now) today. So an anniversary earned while subscribed stays earned after
+  the subscription ends. No silence heuristic and no per-day check. The
+  binder's anniversary cards (:mod:`cards`) count up to it, and the memoir
+  header's "together" days (:func:`together_days`) end on it.
 - :func:`period_ended` -- whether her recap period of a year has *ended*:
   the one decision the recap's payload (``period.ended``), its months
   range, its year grid, the poster styles and the personal poster's
@@ -26,6 +29,24 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   server explicitly states the subscription active now and no subscription
   start after the end is known (that would prove a break); otherwise the
   silence rule. With an own message after the end, the silence rule.
+- :func:`together_days` -- the memoir header's "together for N days": the
+  days from the first day to :func:`reached_until` on which the fan was
+  subscribed. A day *proven* subscribed counts (``recap_period``'s meaning:
+  a date in ``[start, seen_to]`` of a streak recorded for one of her
+  groups, an observed start included). Any other day follows the recap's
+  own model, her decided period of each year (``recap_inputs.member_period``
+  with her standing): a day inside the period and not one of its
+  not-subscribed days (``off``), or after the period's end while it has not
+  ended and not one of ``tail_off``. So, unless proven, a year without a
+  period counts no day, and the days before a period's start and after an
+  ended period's end count none either: every not-subscribed day the recap
+  finds (recorded, evidence, inferred) is left out, and a break across New
+  Year too (the recap never claims a proven day, so a proven day is never
+  one of them). N is never larger than the calendar count. Without a
+  sighting it stands still in the first days of January until her first
+  message of the year (no period yet), and a year's days count from its
+  period's start (January 1 when her first message of the year comes
+  within ``recap_period.LEADING_GAP_DAYS``, else that message).
 - :class:`Reach` / :func:`unreached` -- the personal year poster's stricter
   per-day check (:mod:`recap_personal`), on top of the earned cards: the day
   must lie in her recap period of that year (the decided one) and not on
@@ -34,13 +55,13 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from backend.services.memories.facts import Fact
-from backend.services.memories.recap_period import Period
+from backend.services.memories.recap_period import Period, Streak
 from backend.services.memories.subscription_state import (
     ServerStates,
     known_active,
@@ -54,6 +75,13 @@ NO_PERIOD = "anniv_no_period"
 AFTER_GRADUATION = "anniv_after_graduation"
 UNSUBSCRIBED = "anniv_unsubscribed"
 
+# why ``together_days`` left a day out
+LEFT_NO_PERIOD = "no_period"  # her year has no period (no own message of hers yet)
+LEFT_BEFORE_START = "before_start"  # before the period's start
+LEFT_OFF = "off"  # a not-subscribed day of the period (any of the three rules)
+LEFT_AFTER_END = "after_end"  # after the end of a period that has ended
+LEFT_TAIL_OFF = "tail_off"  # a not-subscribed day after the end of a running period
+
 # why ``period_ended`` decided as it did (the ``recap_period_ended_by_state`` reason)
 RUNNING = "running"
 SERVER_ENDED = "server_ended"
@@ -64,14 +92,28 @@ SILENCE = "silence"
 
 @dataclass(frozen=True)
 class Ended:
-    """The fan no longer receives her messages: why, and her last own day.
+    """The fan no longer receives her messages: why, her last own day, the last sighting.
 
     ``reason`` is ``anniv_after_graduation`` or ``anniv_unsubscribed``;
-    ``last_day`` is the JST date of her last own message, ``None`` without one.
+    ``last_day`` is the JST date of her last own message, ``None`` without one;
+    ``seen_to`` is the last day the app saw the subscription active
+    (:func:`last_sighting`), ``None`` without a streak. :func:`reached_until`
+    reads ``seen_to`` only for ``anniv_unsubscribed``.
     """
 
     reason: str
     last_day: date | None
+    seen_to: date | None = None
+
+    def by_sighting(self, today: date) -> bool:
+        """True when :func:`reached_until` of ``today`` returns the last
+        sighting itself: not her last own day, and not the cap at today."""
+        return (
+            self.reason == UNSUBSCRIBED
+            and self.seen_to is not None
+            and self.seen_to <= today
+            and (self.last_day is None or self.seen_to > self.last_day)
+        )
 
 
 def last_own_day(facts: Iterable[Fact]) -> date | None:
@@ -80,12 +122,25 @@ def last_own_day(facts: Iterable[Fact]) -> date | None:
     return max(days, default=None)
 
 
-def ended_of(graduated: bool, subscribed: bool, last_own: date | None) -> Ended | None:
-    """``None`` while the fan still receives her messages (subscribed, not graduated)."""
+def last_sighting(streaks: Iterable[Streak]) -> date | None:
+    """The last day the app saw the subscription active: the latest ``seen_to``."""
+    return max((s.seen_to for s in streaks), default=None)
+
+
+def ended_of(
+    graduated: bool,
+    subscribed: bool,
+    last_own: date | None,
+    seen_to: date | None = None,
+) -> Ended | None:
+    """``None`` while the fan still receives her messages (subscribed, not graduated).
+
+    ``seen_to`` (:func:`last_sighting`) is kept only on an ended subscription.
+    """
     if graduated:
         return Ended(AFTER_GRADUATION, last_own)
     if not subscribed:
-        return Ended(UNSUBSCRIBED, last_own)
+        return Ended(UNSUBSCRIBED, last_own, seen_to)
     return None
 
 
@@ -93,18 +148,24 @@ def person_ended(
     summary: MemberSummary,
     tagged: Sequence[tuple[str, Fact]],
     lapsed: frozenset[str],
+    *,
+    streaks: Iterable[Streak],
 ) -> Ended | None:
-    """:func:`ended_of` for her: graduation, the server's state, her last own day.
+    """:func:`ended_of` for her: graduation, the server's state, her last own
+    day and the last sighting of her groups' subscription.
 
     ``lapsed`` holds the groups the server reports as no longer subscribed
-    (``subscription_state.lapsed_groups``). ``None`` while the fan still
-    receives her messages. The binder's anniversary cards, the memoir
-    header and the personal poster read it (as ``binder.person_ended``).
+    (``subscription_state.lapsed_groups``); ``streaks`` are the recorded
+    streaks of her groups (``recap_inputs.streak_inputs``). ``None`` while
+    the fan still receives her messages. The binder's anniversary cards, the
+    memoir header and the personal poster read it (as
+    ``binder.person_ended``), so all three end on the same day.
     """
     return ended_of(
         summary.graduated,
         still_subscribed(summary, lapsed),
         last_own_day(f for _, f in tagged),
+        last_sighting(streaks),
     )
 
 
@@ -118,10 +179,11 @@ def person_standing(
     (``subscription_state.known_active``), all from one ``states`` read.
 
     The recap's period of a year decides its ``ended`` from it
-    (``recap_inputs.decided_period``).
+    (``recap_inputs.decided_period``). :func:`period_ended` reads only
+    ``ended.reason``, so ``ended`` carries no sighting here.
     """
     return Standing(
-        person_ended(summary, tagged, states.lapsed),
+        person_ended(summary, tagged, states.lapsed, streaks=()),
         last_own_day(f for _, f in tagged),
         known_active=known_active(summary, states.active),
     )
@@ -130,13 +192,19 @@ def person_standing(
 def reached_until(ended: Ended | None, today: date) -> date | None:
     """The last day the fan was still receiving her messages, at most ``today``.
 
-    ``today`` while she still does; else her last own day (``None`` without one).
+    ``today`` while she still does. For an ended subscription
+    (``anniv_unsubscribed``) the later of her last own day and the last
+    sighting (``Ended.seen_to``); for a graduated member her last own day.
+    ``None`` when neither is known.
     """
     if ended is None:
         return today
-    if ended.last_day is None:
+    day = ended.last_day
+    if ended.reason == UNSUBSCRIBED and ended.seen_to is not None:
+        day = ended.seen_to if day is None else max(day, ended.seen_to)
+    if day is None:
         return None
-    return min(ended.last_day, today)
+    return min(day, today)
 
 
 @dataclass(frozen=True)
@@ -200,6 +268,74 @@ def _ended_reason(standing: Standing) -> str | None:
 
 
 @dataclass(frozen=True)
+class TogetherDays:
+    """The result of :func:`together_days`.
+
+    ``days`` is N; ``calendar`` the calendar count ``(until - start).days +
+    1`` (0 when ``start`` is after ``until``); ``left_out`` the days left out
+    per cause (``LEFT_*`` codes, only the causes that left a day out), so
+    ``days + sum(left_out.values()) == calendar``; ``proven_extra`` the days
+    in ``days`` that count only because they are proven (the period rule
+    alone would leave them out).
+    """
+
+    days: int
+    calendar: int
+    left_out: dict[str, int]
+    proven_extra: int = 0
+
+
+def _left_out(day: date, period: Period | None) -> str | None:
+    """Why :func:`together_days` leaves ``day`` out; ``None`` when it counts."""
+    if period is None:
+        return LEFT_NO_PERIOD
+    if day < period.start:
+        return LEFT_BEFORE_START
+    if day <= period.end:
+        return LEFT_OFF if day in period.off else None
+    if period.ended:
+        return LEFT_AFTER_END
+    return LEFT_TAIL_OFF if day in period.tail_off else None
+
+
+def together_days(
+    start: date,
+    until: date,
+    periods: Mapping[int, Period | None],
+    *,
+    proven: Iterable[Streak],
+) -> TogetherDays:
+    """The days ``d`` with ``start <= d <= until`` on which the fan was subscribed.
+
+    ``start`` is her first day (``binder.subscription_start``), ``until``
+    :func:`reached_until`; ``periods`` her decided period of each calendar
+    year (``recap_inputs.member_period`` with her standing; a missing or
+    ``None`` year has none); ``proven`` the recorded streaks of her groups
+    (``recap_inputs.StreakInputs.streaks``). Each day counts at most once:
+    when it lies in ``[s.start, s.seen_to]`` of a streak ``s`` of ``proven``,
+    or when, with ``P`` its year's period, ``P.start <= d <= P.end`` and
+    ``d`` is not in ``P.off``, or ``P.end < d``, ``P`` has not ended and
+    ``d`` is not in ``P.tail_off`` (see the module docstring for what
+    follows from it). Pure.
+    """
+    ranges = [(s.start, s.seen_to) for s in proven]
+    left: dict[str, int] = {}
+    days = extra = 0
+    calendar = max((until - start).days + 1, 0)
+    for i in range(calendar):
+        day = start + timedelta(days=i)
+        why = _left_out(day, periods.get(day.year))
+        if why is None:
+            days += 1
+        elif any(a <= day <= b for a, b in ranges):
+            days += 1
+            extra += 1
+        else:
+            left[why] = left.get(why, 0) + 1
+    return TogetherDays(days, calendar, left, extra)
+
+
+@dataclass(frozen=True)
 class Reach:
     """When the fan was receiving one member's messages in one year (the poster).
 
@@ -243,6 +379,11 @@ def unreached(reach: Reach | None, day: date) -> str | None:
 __all__ = [
     "AFTER_GRADUATION",
     "GRADUATED",
+    "LEFT_AFTER_END",
+    "LEFT_BEFORE_START",
+    "LEFT_NO_PERIOD",
+    "LEFT_OFF",
+    "LEFT_TAIL_OFF",
     "NO_PERIOD",
     "QUIET_STILL_RUNNING",
     "RUNNING",
@@ -252,11 +393,14 @@ __all__ = [
     "Ended",
     "Reach",
     "Standing",
+    "TogetherDays",
     "ended_of",
     "last_own_day",
+    "last_sighting",
     "period_ended",
     "person_ended",
     "person_standing",
     "reached_until",
+    "together_days",
     "unreached",
 ]

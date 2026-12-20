@@ -195,6 +195,16 @@ def _mark(health: ReadHealth | None, reason: str) -> None:
         target.note(reason)
 
 
+def note_failed_read(reason: str) -> None:
+    """Count a failed read (``reason``, a code) in the build of this context, if any.
+
+    For readers outside this module whose failure must keep a view build
+    from being stored (``view_cache.cached_view``), e.g. an unreadable
+    ``subscriptions.json``.
+    """
+    _mark(None, reason)
+
+
 @dataclass(frozen=True)
 class Fact:
     """One ``message_facts`` row."""
