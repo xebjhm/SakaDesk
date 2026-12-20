@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from structlog.testing import capture_logs
@@ -917,3 +918,29 @@ def test_an_unexpected_room_error_falls_back_instead_of_failing(tmp_path, monkey
     assert [e["scope"] for e in logs if e["event"] == "memory_index_hashes_failed"] == [
         "inputs"
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_group_folder_gone_mid_scan_of_a_fresh_index_is_not_whole(
+    tmp_path, monkeypatch
+):
+    """Only the absence of ``messages/`` itself is "missing": a group folder
+    that vanishes during the scan is a failed scan, even with no stored row."""
+    mi.set_db_path(tmp_path / "idx.db")
+    svc, _ = _hinata(tmp_path)
+    root = svc / "messages"
+    real = mi.os.scandir
+
+    def group_gone(path):
+        if Path(path) != root:
+            raise FileNotFoundError(path)
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", group_gone)
+    with capture_logs() as logs:
+        members, whole = await mi.list_members_checked(svc)
+    assert (members, whole) == ([], False)
+    (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert ev["reason"] == "scan_failed"
+    assert not [e for e in logs if e["event"] == "memory_index_no_messages_dir"]
+    assert [e["error_type"] for e in logs if e["event"] == "memory_index_scan_failed"]
