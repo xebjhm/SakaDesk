@@ -30,7 +30,8 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    service). A recap year missing from a years scan that could not read
    every room is owed and unrecorded the same way
    (``reason=recap_years_incomplete``, info, ``count`` per service, at most
-   once per service per :data:`FAILURE_LOG_INTERVAL`). The recap occasions of a service with a sync running or queued
+   once per service per :data:`FAILURE_LOG_INTERVAL`). The recap occasions
+   of a service with a sync running or queued
    (:func:`sync_in_progress`, the sync coordinator's queue) are held the
    same way, unbuilt and unrecorded (``reason=sync_running``, debug,
    ``count`` per service), so the toast never says a recap is ready while
@@ -77,9 +78,9 @@ per-service birthday / anniversary block, each recap occasion, each
 per-service card check and each delivery unit catches its own error, so one
 bad file, builder or claim never silences the others. ``memories_notify_failed``
 carries ``stage`` (``list`` / ``selected`` / ``build`` / ``cards`` /
-``deliver`` / ``send`` inside a tick; ``tick`` / ``prune`` for the loop; ``card_request`` for
-:func:`request_card_check`), ``kind``, ``service``, ``error_type`` and
-``where`` (the innermost frame as ``module:function:line``; code, never
+``deliver`` / ``send`` inside a tick; ``tick`` / ``prune`` for the loop;
+``card_request`` for :func:`request_card_check`), ``kind``, ``service``,
+``error_type`` and ``where`` (the innermost frame as ``module:function:line``; code, never
 data). A repeat of the same (``stage``, ``kind``, ``error_type``) is logged
 at most once per :data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the
 failures suppressed since the last line. A failed card check keeps its

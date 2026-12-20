@@ -724,12 +724,12 @@ def read_fan_letters(
     for that room and counts as a failed read, :data:`LETTERS_UNREADABLE`, in
     ``health``, else in the view build of this context
     (``facts.note_failed_read``), so nothing built from the lower count is
-    stored. Each a ``memories_skip`` warning (``view=letters``, ``count``,
-    ``member_id``) per reason: ``unreadable`` (rooms, with ``error_type``,
-    one line per error type), ``invalid`` (rooms whose file is malformed,
-    oversized or outside the output dir: nothing for that room),
-    ``bad_entries`` (letters the reader skipped) and ``bad_images`` (images it
-    refused). The caller owns the letter's text: keep its length, never the
+    stored. Each of these reasons logs one ``memories_skip`` warning
+    (``view=letters``, ``count``, ``member_id``): ``unreadable`` (rooms, with
+    ``error_type``, one line per error type), ``invalid`` (rooms whose file
+    is malformed, oversized or outside the output dir: nothing for that
+    room), ``bad_entries`` (letters the reader skipped) and ``bad_images``
+    (images it refused). The caller owns the letter's text: keep its length, never the
     text.
     """
     out: list[tuple[datetime, str, int, LocalLetter]] = []
