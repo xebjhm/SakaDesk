@@ -399,7 +399,8 @@
     "save",
     "save_failed",
     "font_fallback",
-    "skip"
+    "skip",
+    "load_failed"
   ],
   "recap_personal.surface": [
     "list",

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A recap notification opens the year it names.** Clicking a recap
   notification while a recap was already open changed nothing on screen;
   it now opens that year, member or your own poster.
+- **My year says when your poster could not load.** If your own year poster
+  could not be loaded from the Memories home, the member list appeared with
+  no word of why. It now says the recap could not load and offers Retry.
 
 ## [0.5.0] - 2026-12-19
 
