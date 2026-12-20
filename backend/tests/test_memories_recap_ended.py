@@ -415,7 +415,7 @@ async def test_the_overview_and_the_personal_poster_read_it_once(quiet):
         await recap.build_members_overview(SERVICE, quiet, 2026, now=now)
         assert spy.call_count == 0  # the overview decides no "ended"
         spy.reset_mock()
-        await rp.build_personal_poster(SERVICE, quiet, 2026, now=now)
+        await rp.personal_poster_checked(SERVICE, quiet, 2026, now=now)
         assert spy.call_count == 1
 
 
@@ -529,7 +529,7 @@ async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
         time_machine.travel(now, tick=False),
         capture_logs() as logs,
     ):
-        await rp.build_personal_poster(
+        await rp.personal_poster_checked(
             SERVICE, svc, 2026, now=datetime.now(timezone.utc)
         )
     assert any(
