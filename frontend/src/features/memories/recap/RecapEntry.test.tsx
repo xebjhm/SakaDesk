@@ -936,6 +936,8 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
         expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        // Focus stays on the heading that held it through the load (the card takes it only from <body>).
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
         expect(membersLines()).toContainEqual({ target: 'members', outcome: 'rejected', error_code: 503, reason: 'after_cannot_open' });
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
