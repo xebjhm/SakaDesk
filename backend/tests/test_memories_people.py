@@ -133,6 +133,7 @@ async def test_unknown_room_is_none(svc):
 @pytest.mark.asyncio
 async def test_a_room_while_the_room_listing_is_not_whole_raises(svc):
     """No "not found" from a listing that was not whole: she may be there."""
+    await mi.build_all(svc)  # her rooms were indexed, then the folder is away
     (svc / "messages").rename(svc / "messages.away")
     with capture_logs() as logs, pytest.raises(people.RoomsUnlisted):
         await people.resolve_person(svc, f"{SVC_NAME}/{SORA_ROOM}")
