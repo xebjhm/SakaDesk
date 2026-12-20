@@ -1298,7 +1298,7 @@
       "choose": "想回顾和谁的这一年？",
       "partial": "{{year}}年，到目前为止",
       "loadFailed": "无法加载回顾。",
-      "cannotOpen": "这份回顾无法打开。",
+      "cannotOpen": "这份回顾似乎无法打开。",
       "oshi": "推し",
       "emptyTitle": "给明年的你",
       "emptyTitlePast": "给往后的你",

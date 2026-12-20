@@ -1298,7 +1298,7 @@
       "choose": "想回顧同邊個嘅呢一年？",
       "partial": "{{year}}年，到而家為止",
       "loadFailed": "載入唔到回顧。",
-      "cannotOpen": "呢份回顧開唔到。",
+      "cannotOpen": "呢份回顧好似開唔到。",
       "oshi": "推し",
       "emptyTitle": "俾明年嘅你",
       "emptyTitlePast": "俾之後嘅你",
