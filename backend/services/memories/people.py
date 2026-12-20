@@ -21,7 +21,9 @@ API:
   ``person_key(summary)``, ``chat_path(sdir, room)``, ``member_id(summary)``
   (the id logs use for a person).
 - ``async resolve_person(sdir, member_path)`` -- the person owning the room
-  at ``member_path`` (a chat path of any of her rooms), or ``None``.
+  at ``member_path`` (a chat path of any of her rooms), or ``None``;
+  :class:`RoomsUnlisted` when no listed person owns it and the room listing
+  was not whole.
 - ``async oshi_rooms(service, summaries)``, ``sort_people(summaries, oshi)``.
 - ``media_url_of(service, media_file)``, ``media_url_for(service, fact)``,
   ``media_file_for(fact)``.
@@ -102,6 +104,13 @@ class ForeignServiceError(ArchiveReadError):
     """A member path inside the output dir but in another service's folder."""
 
 
+class RoomsUnlisted(RuntimeError):
+    """No listed person owns the room, and the room listing was not whole
+    (``index.list_members_checked``): she may be there, so this is no
+    "not found". The state heals by itself (a drive back, a listing that
+    works again), so the caller answers "cannot be read just now"."""
+
+
 # --- service / paths --------------------------------------------------------------
 
 
@@ -148,7 +157,14 @@ async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | Non
     same dir as :func:`output_dir` for a ``service_data_dir`` result) with
     ``resolve_within``: a path that escapes it raises ``ArchiveReadError``; a
     path in another service's folder raises :class:`ForeignServiceError` (a
-    subclass). A valid room no person owns gives ``None``.
+    subclass). A valid room no person owns gives ``None`` when the listing she
+    was looked up in was whole, and raises :class:`RoomsUnlisted` when it was
+    not: a "not found" only ever comes from a whole listing. A person found
+    in a listing that was not whole is returned and served: she may lack a
+    room the failed listing missed (so a write naming that room is refused
+    as not hers), and a view built for her is keyed by the rooms it was
+    built from, so it never stands in for her whole person. One group folder
+    that keeps failing to list does not take every member page down.
     """
     root = sdir.parent
     resolved = resolve_within(root, root / member_path)
@@ -156,14 +172,17 @@ async def resolve_person(sdir: Path, member_path: str) -> mi.MemberSummary | Non
         room = resolved.relative_to(sdir.resolve()).as_posix()
     except ValueError:
         raise ForeignServiceError("other service") from None
-    summaries = await mi.list_members(sdir)
+    summaries, whole = await mi.list_members_checked(sdir)
     found = next((s for s in summaries if room in s.member_dirs), None)
     logger.info(
         "memories_person_resolved",
         found=found is not None,
+        whole=whole,
         rooms=len(found.member_dirs) if found else 0,
         member_id=member_id(found) if found else None,
     )
+    if found is None and not whole:
+        raise RoomsUnlisted("rooms unlisted")
     return found
 
 
@@ -818,6 +837,7 @@ __all__ = [
     "person_key",
     "read_fan_letters",
     "resolve_person",
+    "RoomsUnlisted",
     "person_hashes",
     "room_hashes",
     "service_data_dir",

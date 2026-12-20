@@ -67,6 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The list came back as it was, with the row that had just led nowhere. It
   is now read again, so a member whose place changed during a sync appears
   where she is now.
+- **The year recap no longer looks empty while your archive is out of
+  reach.** When the folder that holds your messages could not be reached
+  for a moment, the recap could show no years at all. It now says it could
+  not load and offers Retry, which finds them once the folder is back.
+- **The day's On This Day notification no longer goes missing when your
+  archive was out of reach at its time.** If the folder that holds your
+  messages could not be reached when the day's notification was due, the
+  day was passed over for good. It now waits and arrives later that day,
+  once the folder is back, still only once.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.

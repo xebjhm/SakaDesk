@@ -1234,15 +1234,16 @@ async def test_an_anniversary_after_her_messages_stopped_is_left_out_and_logged(
 async def test_a_graduated_members_anniversary_after_her_last_message_is_left_out(
     two, monkeypatch
 ):
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def graduated(sdir):
+        listed, whole = await real(sdir)
         return [
             dataclasses.replace(s, graduated=True) if s.member_ids[0] == "58" else s
-            for s in await real(sdir)
-        ]
+            for s in listed
+        ], whole
 
-    monkeypatch.setattr(mi, "list_members", graduated)
+    monkeypatch.setattr(mi, "list_members_checked", graduated)
     write_room(
         two,
         HIKARI_ROOM,

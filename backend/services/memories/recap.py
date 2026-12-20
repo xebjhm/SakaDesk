@@ -137,7 +137,14 @@ counted in the reading build's ``ReadHealth`` (``recap_inputs.note_unreadable``)
 the member recap and the picker lists are returned once and not stored.
 The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
-store nothing when any of their room reads was not whole, or a person's
+store nothing when the room listing they are built from was not whole
+(``rooms_unlisted``: the ``messages`` folder away or its listing failed;
+such a scan neither reads nor stores a cached answer; a listing that keeps
+failing keeps these scans at 503, look for ``memory_members_listed`` with
+``reason`` ``scan_failed`` or ``messages_away`` and ``memory_index_scan_failed``,
+since a recap from a short listing would claim more than the data proves),
+when any of their
+room reads was not whole, or when a person's
 listed start was not the one her welcome dates give (``start_unsettled``)
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
 ``recap_personal.personal_poster_checked`` say so to their callers; the
@@ -148,9 +155,10 @@ whole, and its route serves it (not stored, so the next request reads
 again); with any other reason it is refused as above. Each such build logs
 ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
-``start_unsettled`` / ``letters_unreadable`` / ``subscriptions_unreadable`` /
-``quiet_days_incomplete``) with
-the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
+``start_unsettled`` / ``rooms_unlisted`` / ``letters_unreadable`` /
+``subscriptions_unreadable`` / ``quiet_days_incomplete``) with
+the number of rooms (of listings for ``rooms_unlisted``) and its
+``member_id`` and ``year``, or its ``scan``. A
 ``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
 in that build's, so a cached view that used such an answer is not stored
 either.
@@ -314,6 +322,16 @@ def _read_incomplete(health: mf.ReadHealth, **ids: object) -> None:
     """One ``recap.read_incomplete`` per reason of a build whose reads were not whole."""
     for reason, rooms in sorted(health.rooms.items()):
         logger.warning("recap.read_incomplete", reason=reason, rooms=rooms, **ids)
+
+
+def _listing_health(listed: bool) -> mf.ReadHealth:
+    """The read health of a service-wide scan, holding one
+    :data:`facts.ROOMS_UNLISTED` when the room listing it is built from was
+    not whole (``index.list_members_checked``)."""
+    health = mf.ReadHealth()
+    if not listed:
+        health.note(mf.ROOMS_UNLISTED)
+    return health
 
 
 # --- pure rules -----------------------------------------------------------------
@@ -815,20 +833,24 @@ async def _quiet_days_locked(
     subs: ri.Subscriptions | None,
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     started = time.perf_counter()
-    summaries = await mi.list_members(service_data_dir)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
     stat = (
         subs.stat
         if subs is not None
         else await asyncio.to_thread(_subscriptions_stat, service_data_dir)
     )
-    key = await _scan_key("quiet", service_data_dir, summaries, now, year, stat)
+    key = (
+        await _scan_key("quiet", service_data_dir, summaries, now, year, stat)
+        if listed
+        else None
+    )
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.quiet_days", outcome="hit", year=year, days=len(hit))
         return frozenset(hit), mf.ReadHealth()
     candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
-    health = mf.ReadHealth()
+    health = _listing_health(listed)
     if subs is None:
         subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     ri.note_unreadable(subs, health)
@@ -1328,14 +1350,15 @@ async def members_overview_checked(
     nobody when a listed member of tier ``none`` has been with the fan
     longer (:func:`first_withheld`); only title keys are
     returned, never ranks or values. Cached in process (see the module
-    docstring). Also returns whether every read was whole (every room read,
-    and the read of ``subscriptions.json``): when not, a member whose facts
+    docstring). Also returns whether every read was whole (the room listing,
+    every room read, and the read of ``subscriptions.json``): when not, a
+    member the listing missed or whose facts
     could not be read is left out, a failed read of ``subscriptions.json``
     leaves every member's streaks and stored starts out, and nothing is
     stored.
     """
     phase = phase_flags(year, now)
-    summaries = await mi.list_members(service_data_dir)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
     oshi = await oshi_mod.oshi_names(service)
     # once for the key and the build, as the memoir header does
     if states is None:
@@ -1350,22 +1373,26 @@ async def members_overview_checked(
     standings = [
         _standing_token(s, states) for s in sorted(summaries, key=people.person_key)
     ]
-    key = await _scan_key(
-        "overview",
-        service_data_dir,
-        summaries,
-        now,
-        year,
-        sorted(oshi),
-        sub_stat,
-        *standings,
+    key = (
+        await _scan_key(
+            "overview",
+            service_data_dir,
+            summaries,
+            now,
+            year,
+            sorted(oshi),
+            sub_stat,
+            *standings,
+        )
+        if listed
+        else None
     )
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)
         return copy.deepcopy(hit), True
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
-    health = mf.ReadHealth()
+    health = _listing_health(listed)
     if subs is None:
         subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     ri.note_unreadable(subs, health)
@@ -1506,15 +1533,16 @@ async def recap_years_checked(
     window and count as the recap and :func:`build_members_overview`).
     Ascending; the current year is included once it qualifies (the frontend
     decides when it opens). The recap notifications gate on this list. Also
-    returns whether the list is whole: every room read was whole. The list
+    returns whether the list is whole: the room listing it is built from
+    (``index.list_members_checked``) and every room read were whole. The list
     reads no person's start, so a start that is not settled yet
     (``start_unsettled`` alone) leaves it whole, but it is not stored and
     ``recap.years`` logs ``outcome`` ``unsettled`` (a stored list logs
-    ``miss``); when a room read was not whole, the list may lack a year,
-    nothing is stored and ``outcome`` is ``uncacheable``.
+    ``miss``); when the listing or a room read was not whole, the list may
+    lack a year, nothing is stored and ``outcome`` is ``uncacheable``.
     """
-    summaries = await mi.list_members(service_data_dir)
-    key = await _scan_key("years", service_data_dir, summaries, now)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
+    key = await _scan_key("years", service_data_dir, summaries, now) if listed else None
     hit = _scan_get(key)
     if hit is not None:
         logger.info(
@@ -1522,7 +1550,7 @@ async def recap_years_checked(
         )
         return list(hit), True
     years: set[int] = set()
-    health = mf.ReadHealth()
+    health = _listing_health(listed)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         years |= await asyncio.to_thread(_recap_years_of, s, tagged, now)
