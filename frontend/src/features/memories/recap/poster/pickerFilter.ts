@@ -4,7 +4,11 @@
  * @module pickerFilter
  */
 
-/** The placeholder her stored lines hold where the fan's nickname is shown. */
+/**
+ * The placeholder her stored lines hold where the fan's nickname is shown. Some lines hold the
+ * full-width form (`％％％`); the route matches on NFKC-folded text on both sides, so the
+ * half-width form sent here finds either.
+ */
 const NICKNAME_PLACEHOLDER = '%%%';
 
 /** The longest filter the sentences route accepts (after trimming), in UTF-16 code units. */
