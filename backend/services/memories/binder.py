@@ -5,7 +5,9 @@
   one person-wide icon sequence deduplicated by content hash, the
   subscription start, her birthday and the last day the fan was still
   receiving her messages, :func:`person_ended` over the server's state and
-  her groups' streaks in ``subscriptions.json``), computes the Christmas / Valentine
+  her groups' streaks in ``subscriptions.json``, :func:`read_subscriptions`:
+  read once per request by callers that cover several people, like
+  :func:`read_lapsed`), computes the Christmas / Valentine
   keyword hits with one ``load_texts`` per room (only for facts on 02-14 and
   12-24/25), and evaluates the cards.
 - :func:`binder_payload` renders the cards as the text-free ``/memoir/cards``
@@ -346,9 +348,17 @@ async def read_lapsed(sdir: Path) -> frozenset[str]:
 person_ended = reach.person_ended
 
 
-async def read_streaks(sdir: Path, summary: mi.MemberSummary) -> tuple[Streak, ...]:
-    """The recorded streaks of her groups (``recap_inputs.streak_inputs``), in a worker."""
-    subs = await asyncio.to_thread(ri.load_subscriptions, sdir)
+async def read_subscriptions(sdir: Path) -> ri.Subscriptions:
+    """``recap_inputs.load_subscriptions`` in a worker.
+
+    Read once per request and passed down (like :func:`read_lapsed`), so a
+    build over several people parses ``subscriptions.json`` once.
+    """
+    return await asyncio.to_thread(ri.load_subscriptions, sdir)
+
+
+def streaks_of(subs: ri.Subscriptions, summary: mi.MemberSummary) -> tuple[Streak, ...]:
+    """The recorded streaks of her groups (``recap_inputs.streak_inputs``)."""
     return ri.streak_inputs(subs, summary).streaks
 
 
@@ -372,13 +382,14 @@ async def _gather(
     summary: mi.MemberSummary,
     now: datetime,
     lapsed: frozenset[str],
+    subs: ri.Subscriptions | None,
 ) -> tuple[cards_mod.CardInputs, people.AvatarTimeline]:
     tagged = await get_person_facts(sdir, summary)
+    if subs is None:
+        subs = await read_subscriptions(sdir)
     letters = await people.letters_of(service, sdir, summary)
     timeline = await people.avatar_timelines(sdir, summary)
-    ended = person_ended(
-        summary, tagged, lapsed, streaks=await read_streaks(sdir, summary)
-    )
+    ended = person_ended(summary, tagged, lapsed, streaks=streaks_of(subs, summary))
     log_reach(VIEW, summary, ended, now.astimezone(JST).date())
     inputs = cards_mod.CardInputs(
         facts=tagged,
@@ -460,8 +471,9 @@ async def _evaluate(
     summary: mi.MemberSummary,
     now: datetime,
     lapsed: frozenset[str],
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[list[cards_mod.Card], cards_mod.CardInputs, people.AvatarTimeline]:
-    inputs, timeline = await _gather(service, sdir, summary, now, lapsed)
+    inputs, timeline = await _gather(service, sdir, summary, now, lapsed, subs)
     cards, hidden = await asyncio.to_thread(cards_mod.evaluate_counted, inputs)
     _log(summary, cards, hidden, inputs)
     return cards, inputs, timeline
@@ -474,15 +486,16 @@ async def evaluate_person(
     *,
     now: datetime,
     lapsed: frozenset[str] | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> list[cards_mod.Card]:
     """The person's cards (:func:`cards.evaluate`) as of ``now``.
 
-    ``lapsed`` is :func:`read_lapsed` when the caller already has it (read
-    here otherwise).
+    ``lapsed`` is :func:`read_lapsed` and ``subs`` :func:`read_subscriptions`
+    when the caller already has them (read here otherwise).
     """
     if lapsed is None:
         lapsed = await read_lapsed(sdir)
-    cards, _, _ = await _evaluate(service, sdir, summary, now, lapsed)
+    cards, _, _ = await _evaluate(service, sdir, summary, now, lapsed, subs)
     return cards
 
 
@@ -632,12 +645,14 @@ async def binder_payload(
     now: datetime,
     data_hash: str | None = None,
     lapsed: frozenset[str] | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> dict:
     """The text-free ``/memoir/cards`` payload, cached per person.
 
     ``data_hash`` is :func:`binder_hash` and ``lapsed`` :func:`read_lapsed`
     when the caller already has them (computed here otherwise; the lapsed
-    set is read once for both). A hit evaluates nothing.
+    set is read once for both); ``subs`` is :func:`read_subscriptions` (read
+    on a miss otherwise). A hit evaluates nothing.
 
     Raises ``ValueError`` when ``data_hash`` is given without ``lapsed``: the
     hash was computed from one read of the lapsed set, and a second read here
@@ -654,7 +669,9 @@ async def binder_payload(
     known = lapsed  # narrowed for the closure
 
     async def build() -> dict:
-        cards, inputs, timeline = await _evaluate(service, sdir, summary, now, known)
+        cards, inputs, timeline = await _evaluate(
+            service, sdir, summary, now, known, subs
+        )
         # one message object per face over every fact: keep it off the loop
         return await asyncio.to_thread(_payload, service, sdir, cards, inputs, timeline)
 
@@ -683,6 +700,7 @@ __all__ = [
     "person_avatar_changes",
     "person_ended",
     "read_lapsed",
-    "read_streaks",
+    "read_subscriptions",
+    "streaks_of",
     "subscription_start",
 ]
