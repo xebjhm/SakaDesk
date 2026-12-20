@@ -248,3 +248,131 @@ def test_one_load_reads_the_file_once_and_carries_the_failure(stayed, monkeypatc
     assert bad == ri.Subscriptions({}, {}, unreadable=True)
     (stayed / "memories" / "subscriptions.json").unlink()
     assert ri.load_subscriptions(stayed) == ri.Subscriptions({}, {}, unreadable=False)
+
+
+# --- each reader's own guard: the other readers already hold a good answer ----------
+
+
+def _outcomes(logs, event: str) -> list[str]:
+    return [e["outcome"] for e in logs if e["event"] == event]
+
+
+def _incomplete(logs) -> list[tuple[str | None, str]]:
+    return [
+        (e.get("scan"), e["reason"])
+        for e in logs
+        if e["event"] == "recap.read_incomplete"
+    ]
+
+
+def _hikari_of(summaries):
+    return next(x for x in summaries if x.name_norm == "空野ひかり")
+
+
+@pytest.mark.asyncio
+async def test_the_memoir_header_counts_its_own_failed_read(stayed, monkeypatch):
+    s = _hikari_of(await mi.list_members(stayed))
+
+    async def header() -> list[tuple[str, str]]:
+        with capture_logs() as logs:
+            await memoir.memoir_header(
+                ft.SERVICE, stayed, s, now=ft.NOW.astimezone(timezone.utc)
+            )
+        return _views(logs)
+
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        assert await header() == [("memoir_header", "transient")]
+    assert await header() == [("memoir_header", "miss")]
+    assert await header() == [("memoir_header", "hit")]
+
+
+@pytest.mark.asyncio
+async def test_the_binder_counts_its_own_failed_read(
+    svc,  # noqa: F811
+    monkeypatch,
+):
+    tb._sighted(svc, "2026-08-01")
+    tb.server_groups(svc, tb.ENDED)
+    s = await tb.kumoi(svc)
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        with capture_logs() as logs:
+            bad = await binder.build_binder(tb.SERVICE, svc, s, now=tb.NOW)
+    assert _views(logs) == [("binder", "transient")]
+    assert not tb.cards_of(bad)["anniv.y2"]["earned"]
+    with capture_logs() as logs:
+        good = await binder.build_binder(tb.SERVICE, svc, s, now=tb.NOW)
+    assert _views(logs) == [("binder", "miss")]
+    assert tb.cards_of(good)["anniv.y2"]["earned"]
+
+
+@pytest.mark.asyncio
+async def test_the_personal_poster_counts_its_own_failed_read(stayed, monkeypatch):
+    """The overview is already stored from a good read: only the poster's
+    own read of the history fails."""
+    await ft.overview(stayed)
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        assert await _personal(stayed) == ["uncacheable"]
+    assert await _personal(stayed) == ["miss"]
+    assert await _personal(stayed) == ["hit"]
+
+
+@pytest.mark.asyncio
+async def test_the_member_recap_counts_its_own_failed_read(stayed, monkeypatch):
+    """The quiet-day scan is already stored from a good read: only the
+    recap build's own read of the history fails."""
+    s = _hikari_of(await mi.list_members(stayed))
+    with time_machine.travel(ft.NOW, tick=False):
+        await recap._quiet_days_checked(stayed, 2026, datetime.now(timezone.utc))
+
+    async def build() -> tuple[list[str], list[str]]:
+        with capture_logs() as logs:
+            with time_machine.travel(ft.NOW, tick=False):
+                await recap.build_member_recap(
+                    ft.SERVICE, stayed, s, 2026, now=datetime.now(timezone.utc)
+                )
+        return _outcomes(logs, "recap.cache"), _outcomes(logs, "recap.quiet_days")
+
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        assert await build() == (["miss"], ["hit"])
+    assert await build() == (["miss"], ["hit"])  # nothing of the failed read was kept
+    assert await build() == (["hit"], [])
+
+
+@pytest.mark.asyncio
+async def test_the_quiet_day_scan_counts_its_failed_read(stayed, monkeypatch):
+    async def scan() -> tuple[list[str], bool]:
+        with capture_logs() as logs:
+            with time_machine.travel(ft.NOW, tick=False):
+                _, health = await recap._quiet_days_checked(
+                    stayed, 2026, datetime.now(timezone.utc)
+                )
+        return _outcomes(logs, "recap.quiet_days"), health.whole
+
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        assert await scan() == (["uncacheable"], False)
+    assert await scan() == (["miss"], True)
+    assert await scan() == (["hit"], True)
+
+
+@pytest.mark.asyncio
+async def test_the_picker_lists_count_their_failed_read(stayed, monkeypatch):
+    s = _hikari_of(await mi.list_members(stayed))
+
+    async def lists():
+        with capture_logs() as logs:
+            with time_machine.travel(ft.NOW, tick=False):
+                await recap.build_picker_lists(
+                    ft.SERVICE, stayed, s, 2026, now=datetime.now(timezone.utc)
+                )
+        return _outcomes(logs, "recap.picker_cache"), _incomplete(logs)
+
+    with monkeypatch.context() as mp:
+        _unreadable(mp)
+        assert await lists() == (["miss"], [("picker", subs_mod.UNREADABLE)])
+    assert await lists() == (["miss"], [])  # nothing of the failed read was kept
+    assert await lists() == (["hit"], [])
