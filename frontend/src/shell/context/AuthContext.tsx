@@ -24,6 +24,12 @@ export interface ServiceAuthState {
     error: string | null;
     /** Whether the user was ever authenticated (helps detect expired sessions) */
     wasEverConnected: boolean;
+    /**
+     * The token expired and the backend will retry its renewal (`token_expired`
+     * without `session_expired`). Not connected, but never shown as a lost
+     * session: no rail mark, no login prompt.
+     */
+    renewing: boolean;
 }
 
 /** Map of service IDs to their authentication states. */
@@ -33,8 +39,18 @@ export type ServiceAuthRecord = Record<string, ServiceAuthState>;
  * Auth context value providing authentication state and actions.
  * Use the `useAuth` hook to access this in components.
  */
-/** `GET /api/auth/status` per service, as `checkAuth` read it (`expires_at` in epoch seconds). */
-export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; expires_at?: number }>;
+/**
+ * `GET /api/auth/status` per service, as `checkAuth` read it (`expires_at` in epoch seconds).
+ * `session_expired: true` means the session is dead; `token_expired` without it
+ * means "not renewed this time, will retry" (the backend's `_settle` contract).
+ */
+export type AuthStatusSnapshot = Record<string, { authenticated: boolean; token_expired?: boolean; session_expired?: boolean; expires_at?: number }>;
+
+/**
+ * While a service is renewing, the status is checked again after these delays
+ * (the backend's retry cooldown is 60 s); the last delay repeats.
+ */
+const RENEW_RECHECK_DELAYS_MS = [65_000, 120_000, 300_000] as const;
 
 export interface AuthContextValue {
     isAuthenticated: boolean | null;
@@ -67,6 +83,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  * - Automatic token refresh scheduling
  * - Per-service connection tracking
  * - Session expiry detection
+ * - Re-checking the status while a service is renewing
+ *   (`RENEW_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
+ *
+ * Every status replaces the earlier one per service, with one exception: a
+ * disconnected service (for example one sync found expired) stays
+ * disconnected when a status reads it authenticated with the same token
+ * expiry; only a new token clears it.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
     const setActiveService = useAppStore((s) => s.setActiveService);
@@ -95,12 +118,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 const newServiceAuth: ServiceAuthRecord = {};
 
                 for (const [serviceId, status] of Object.entries(data.services)) {
-                    const wasEverConnected = status.authenticated || status.token_expired === true;
                     const connected = status.authenticated === true;
+                    const dead = !connected && status.session_expired === true;
+                    const renewing = !connected && !dead && status.token_expired === true;
+                    const wasEverConnected = connected || dead || renewing;
                     const newExpiresAt = status.expires_at ? status.expires_at * 1000 : null;
 
                     const prevState = prev[serviceId];
-                    const wasDisconnected = prevState?.wasEverConnected === true && prevState?.connected === false;
+                    const wasDisconnected = prevState?.wasEverConnected === true
+                        && prevState?.connected === false
+                        && prevState?.renewing !== true;
                     const tokenChanged = prevState?.tokenExpiresAt !== newExpiresAt;
 
                     if (wasDisconnected && connected && !tokenChanged) {
@@ -117,14 +144,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         newServiceAuth[serviceId] = {
                             connected,
                             tokenExpiresAt: newExpiresAt,
-                            error: status.token_expired ? 'Session expired' : null,
+                            error: dead ? 'Session expired' : null,
                             wasEverConnected: wasEverConnected || (prevState?.wasEverConnected ?? false),
+                            renewing,
                         };
 
                         if (connected) {
                             log(`${serviceId}: connected, expires at ${status.expires_at ? new Date(status.expires_at * 1000).toLocaleTimeString() : 'unknown'}`);
-                        } else if (status.token_expired) {
-                            log(`${serviceId}: disconnected (token expired)`);
+                        } else if (dead) {
+                            log(`${serviceId}: disconnected (session expired)`);
+                        } else if (renewing) {
+                            log(`${serviceId}: renewing (token expired, the backend retries)`);
                         } else {
                             log(`${serviceId}: not connected`);
                         }
@@ -267,6 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 connected: false,
                 error: error || 'Session expired. Please re-login.',
                 wasEverConnected: true,
+                renewing: false,
             },
         }));
     }, []);
@@ -293,6 +324,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
         }
     }, [serviceAuth, scheduleRefreshForService]);
+
+    const anyRenewing = useMemo(
+        () => Object.values(serviceAuth).some(s => s.renewing === true),
+        [serviceAuth]
+    );
+
+    // The re-check schedule below must not restart when checkAuth's identity
+    // changes, so it calls the latest checkAuth through this ref.
+    const checkAuthRef = useRef(checkAuth);
+    useEffect(() => {
+        checkAuthRef.current = checkAuth;
+    }, [checkAuth]);
+
+    // While any service is renewing, check the status again on the
+    // RENEW_RECHECK_DELAYS_MS schedule and whenever the window becomes visible.
+    // A failed check keeps the schedule; the checks stop (timer and listener
+    // removed) when nothing renews any more and on unmount.
+    useEffect(() => {
+        if (!anyRenewing) return;
+        const checkAuth = () => checkAuthRef.current();
+        let cancelled = false;
+        let step = 0;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleNext = () => {
+            const delay = RENEW_RECHECK_DELAYS_MS[Math.min(step, RENEW_RECHECK_DELAYS_MS.length - 1)];
+            step += 1;
+            log(`renewing: re-checking status in ${Math.round(delay / 1000)} s`);
+            timer = setTimeout(async () => {
+                await checkAuth();
+                if (!cancelled) scheduleNext();
+            }, delay);
+        };
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') {
+                log('renewing: window visible, re-checking status');
+                void checkAuth();
+            }
+        };
+        scheduleNext();
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            cancelled = true;
+            if (timer) clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, [anyRenewing]);
 
     // Cleanup all timers on unmount
     useEffect(() => {
@@ -325,7 +402,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isServiceDisconnected = useCallback(
         (serviceId: string) => {
             const state = serviceAuth[serviceId];
-            return state?.wasEverConnected === true && state?.connected === false;
+            return state?.wasEverConnected === true && state?.connected === false && state?.renewing !== true;
         },
         [serviceAuth]
     );
@@ -360,7 +437,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const disconnectedServices = useMemo(
         () => Object.entries(serviceAuth)
-            .filter(([_, state]) => state.wasEverConnected && !state.connected)
+            .filter(([_, state]) => state.wasEverConnected && !state.connected && !state.renewing)
             .map(([serviceId]) => serviceId),
         [serviceAuth]
     );
