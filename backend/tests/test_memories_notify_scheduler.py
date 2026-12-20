@@ -250,8 +250,8 @@ async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_log
     await s.tick()
     assert h.sent == [] and rows() == {}
     assert not skips(safe_logs, "empty")
-    owed = skips(safe_logs, "rooms_unlisted")
-    assert [(e["kind"], e["count"]) for e in owed] == [("on_this_day", 1)]
+    owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
+    assert [e["count"] for e in owed] == [1]
     away.rename(svc / "messages")
     h.clock.move(jst(2026, 11, 10, 12, 10))
     await s.tick()
@@ -259,6 +259,81 @@ async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_log
     await s.tick()
     assert kinds(h.sent) == ["on_this_day"]
     assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
+    """Two ticks while the archive is out of reach: nothing sent, nothing
+    recorded; then ``put_back()`` and two more ticks: sent once."""
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
+    assert len(owed) == 1  # one line, throttled
+    put_back()
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_the_service_folder_is_away_stays_owed(
+    h, svc, safe_logs
+):
+    await mi.build_all(svc)  # her room was indexed, then the folder is away
+    away = svc.with_name("away")
+    svc.rename(away)
+    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(svc))
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
+    h, out, svc, safe_logs
+):
+    await mi.build_all(svc)  # an unplugged drive takes the output folder
+    away = out.with_name("out.away")
+    out.rename(away)
+    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(out))
+
+
+@pytest.mark.asyncio
+async def test_a_card_check_waits_for_a_whole_listing(h, svc, safe_logs):
+    """No card check from a listing that is not whole; the first-tick check
+    stays due and runs once the folder is back."""
+    await mi.build_all(svc)
+    away = svc.with_name("away")
+    svc.rename(away)
+    s = h.make()
+    await s.tick()
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
+    away.rename(svc)
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert [e["service"] for e in checks] == [HINATA]
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_its_listing_raises_stays_owed(
+    h, svc, safe_logs, monkeypatch
+):
+    await mi.build_all(svc)
+    real = mi.list_members_checked
+    broken = [True]
+
+    async def listing(sdir):
+        if broken[0]:
+            raise OSError("listing failed")
+        return await real(sdir)
+
+    monkeypatch.setattr(mi, "list_members_checked", listing)
+    await _owed_then_sent_once(h, safe_logs, lambda: broken.__setitem__(0, False))
+    assert failures(safe_logs, "list") == [("*", HINATA)]  # throttled
 
 
 @pytest.mark.asyncio
