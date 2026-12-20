@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not read the recap years at first the click ended on the Memories home. It
   now opens that year after one calm wait, and offers Retry if the years
   could not be read.
+- **A year recap that opens on its member list starts at the page's
+  title.** With the keyboard or a screen reader you began at the top of the
+  window; you now begin at the recap's heading, unless you had already moved
+  to a control.
 - **A recap that is no longer there does not offer Retry.** When a
   member's recap was no longer at its place, the page offered Retry, which
   could only fail again. It now says gently that this recap cannot be

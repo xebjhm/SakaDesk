@@ -280,7 +280,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * focus to that member's row; a member's failed load offers Retry. When the multi-member
  * opening ends, or a Retry (the year list's, the list's own, "My year"'s) leads to the list, focus
  * that fell to the page goes to the list's heading; a Retry into a recap or the poster leaves it to
- * that page (the player, the poster's heading), and one that fails again to the new Retry.
+ * that page (the player, the poster's heading), and one that fails again to the new Retry. The
+ * list shown for the first time in the entry (no opening to play, no failure) hands focus that is
+ * on `<body>` to its heading too; focus on a control stays there.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
  * failed load is logged and never shown there. With `openPersonal` (the home's "My year") the
@@ -535,6 +537,18 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (active && active !== document.body) return;
         listRef.current.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen, overview, held, yearsFailure, personalFailed, awaitingPoster]);
+
+    // The year's list shown for the first time in this entry (a link or the home card that opens
+    // straight onto it, with no opening to play and no failure): its heading takes focus that is
+    // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
+    const listShown = useRef(false);
+    useEffect(() => {
+        if (listShown.current || listRef.current === null || overview.status !== 'ok') return;
+        listShown.current = true;
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        listRef.current.querySelector<HTMLElement>('h1')?.focus();
+    });
 
     // The router's year list could not be read: the recap's failed state with Retry, on the
     // entry's page (Back returns to the home). The route is kept, so Retry goes on to it.
