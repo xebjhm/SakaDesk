@@ -640,6 +640,7 @@ def _build_sync(
     standing: Standing,
     subs: ri.Subscriptions,
     health: mf.ReadHealth | None = None,
+    faces_listed: bool = True,
 ) -> tuple[dict, bool]:
     """Blocking: the v8 payload of one member-year and whether a face step failed.
 
@@ -652,7 +653,9 @@ def _build_sync(
     (``reach.person_standing``), from which the period's ``ended`` is
     decided (``recap_inputs.decided_period``); ``subs`` the request's one
     load of ``subscriptions.json`` (a failed read counts in ``health``);
-    ``health`` counts a room whose texts could not be read.
+    ``health`` counts a room whose texts could not be read; ``faces_listed``
+    is False when a read of the face-job listing failed, so ``faces`` is
+    ``partial`` instead of ``ready`` (in the payload and in ``recap.build``).
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
@@ -684,6 +687,8 @@ def _build_sync(
     off = period.off_by_rule if period is not None else {}
     tail = period.tail_off_by_rule if period is not None else {}
     faces = stats.faces if stats else ("ready" if faces_model else "unavailable")
+    if not faces_listed and faces == "ready":
+        faces = "partial"  # jobs a whole listing would queue may be missing
     if stats:
         logger.info(
             "recap.identity",
@@ -1119,14 +1124,13 @@ async def build_member_recap(
         standing,
         subs,
         health,
+        listing.whole,
     )
     if not health.whole:
         _read_incomplete(health, member_id=member_id, year=year)
         if mf.TEXTS_UNREADABLE in health.rooms:
             raise RecapUnreadable(mf.TEXTS_UNREADABLE)
     faces_failed = faces_failed or build_failed
-    if not listing.whole and payload["faces"] == "ready":
-        payload["faces"] = "partial"  # jobs a whole listing would queue may be missing
     reason = "faces_partial" if payload["faces"] == "partial" else None
     reason = reason or ("faces_failed" if faces_failed else None)
     if reason is not None:
