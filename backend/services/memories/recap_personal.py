@@ -532,9 +532,9 @@ async def personal_poster_checked(
     member with at least one own message in the year. Each person's cards
     are evaluated as of ``now`` with the binder's start date, the server's
     subscription state and her groups' streaks (``binder.person_ended``, the
-    binder's own function, so a card ends on the binder's day). Avatar changes and keyword hits play no part here. One
-    ``recap.personal`` line per call: outcome, year, counts and
-    milliseconds.
+    binder's own function, so a card ends on the binder's day). Avatar
+    changes and keyword hits play no part here. One ``recap.personal`` line
+    per call: outcome, year, counts and milliseconds.
 
     The rules' input invariants hold here: letter times come from
     :func:`archive_urls.parse_iso` (aware or dropped), the opening's first

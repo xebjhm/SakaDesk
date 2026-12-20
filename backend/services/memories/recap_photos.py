@@ -285,7 +285,8 @@ def pick_hero(
     *,
     text_overlap: Callable[[Photo], float] | None = None,
 ) -> Photo | None:
-    """The sentence's photo: base, nearness, and when it fills the stage a bonus less text overlap."""
+    """The sentence's photo: base, nearness, and when it fills the stage a
+    bonus less text overlap."""
     pool = pick_pool(photos)
     return max(
         pool,

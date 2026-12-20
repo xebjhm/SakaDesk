@@ -49,8 +49,9 @@ their inputs and the routes page them:
 - ``picker_sentences``: ``year_text.candidates`` plus ``starred_low``,
   without the lines whose ``sig`` is longer than ``POSTER_SIG_MAX`` or whose
   text the poster cannot take (``recap_text.poster_text_ok``, the bound the
-  ``PUT …/choice`` route applies), de-duplicated on ``(key, text)``; ★ first, then score descending, then
-  date, then message id descending, then text, then the room folder.
+  ``PUT …/choice`` route applies), de-duplicated on ``(key, text)``; ★
+  first, then score descending, then date, then message id descending, then
+  text, then the room folder.
 - ``filter_sentences``: the lines whose text, NFKC-normalised and
   casefolded, contains the query so normalised (stripped first); an empty
   query keeps every line.
