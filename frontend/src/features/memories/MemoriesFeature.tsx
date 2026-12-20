@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
 import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
-import { readWithQuietRetry } from './recap/quietReread';
+import { readWithQuietReread } from './recap/quietReread';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
 import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
 import { OnThisDayPage } from './onThisDay/OnThisDayPage';
@@ -158,7 +158,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // at once. A pressed Retry reads by the same recipe. Each read logs `recap_load` `years` with its
     // `attempt` (0 its first read, 1 the quiet re-read); an unmount or a service change cancels the
     // wait, logged as `aborted` with `reason` `wait_cancelled`.
-    useEffect(() => readWithQuietRetry(
+    useEffect(() => readWithQuietReread(
         (signal) => fetchRecapYears(service, signal),
         (res, readAttempt, again) => {
             if (res.status === 'ok') {

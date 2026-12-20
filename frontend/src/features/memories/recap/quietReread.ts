@@ -26,7 +26,7 @@ export type ReadAttempt = 0 | 1;
  * (an effect's cleanup): it aborts the read in flight and clears a pending wait; when it drops a
  * pending wait, `onWaitCancelled` runs once, so the caller can log that the re-read never ran.
  */
-export function readWithQuietRetry<T>(
+export function readWithQuietReread<T>(
     read: (signal: AbortSignal) => Promise<PollResult<T>>,
     onAnswer: (res: PollResult<T>, attempt: ReadAttempt, again: boolean) => void,
     onWaitCancelled: () => void,

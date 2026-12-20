@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import type { MemoriesRoute } from '../MemoriesFeature';
-import { logRecapLoad, outcomeOf } from '../memoriesLog';
+import { logRecapLoad } from '../memoriesLog';
 import { fetchPersonal, type RecapPersonal } from '../recap/personal/api';
-import { readWithQuietRetry } from '../recap/quietReread';
+import { readWithQuietReread } from '../recap/quietReread';
 import { personalTitle, type Part } from '../recap/personal/personalCopy';
 
 export interface PersonalOffer {
@@ -44,13 +44,12 @@ export function usePersonalOffer(service: string, year: number | null, go: (r: M
         setOffered(null);
         if (year === null) return undefined;
         // An answer that ends after the hero moved on (another year, unmount) sets and logs nothing.
-        return readWithQuietRetry(
+        return readWithQuietReread(
             (signal) => fetchPersonal(service, year, signal),
             (res, attempt) => {
-                const outcome = outcomeOf(res);
-                if (outcome === null) return;
+                // The helper never passes an aborted answer on, so every answer here logs one line.
                 if (res.status !== 'ok') {
-                    logRecapLoad('personal', outcome, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), surface: 'home', attempt });
+                    logRecapLoad('personal', res.status, { ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}), surface: 'home', attempt });
                     return;
                 }
                 if (res.data.year !== year) {
