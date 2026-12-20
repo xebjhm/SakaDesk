@@ -39,7 +39,7 @@
     message. A day the app proves subscribed (in ``[start, seen_to]`` of a
     streak of her groups in ``subscriptions.json``) always counts. Any
     other day follows the year recap's own model: each year's decided
-    period (``recap_inputs.member_period`` with
+    period (``recap_inputs.year_period`` with
     ``reach.person_standing``) leaves out its not-subscribed days, the
     stretch after an ended period and the days before a period's start; a
     year without an own message of hers so far counts only its proven

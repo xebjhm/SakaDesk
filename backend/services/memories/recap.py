@@ -17,7 +17,7 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   messages per JST date, with the streaks and stored starts of her groups
   from ``subscriptions.json``; ``None`` when she has no message in the window.
   Its ``ended`` is the shared decision (``reach.period_ended`` through
-  ``recap_inputs.member_period``): graduation and the server's subscription
+  ``recap_inputs.year_period``): graduation and the server's subscription
   state (``sync_metadata.json``, read once per request) correct the
   silence rule, so the payload's ``period.ended``, the months range, the
   year grid and the poster styles all read one value. ``period.open_to`` is
@@ -646,17 +646,11 @@ def _build_sync(
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
     own = ri.own_items(window)
-    days = ri.message_days(own)
     subs = ri.load_subscriptions(service_data_dir)
     ri.note_unreadable(subs, health)
     member_id = summary.member_ids[0] if summary.member_ids else None
-    period = ri.member_period(
-        year,
-        now,
-        days,
-        ri.streak_inputs(subs, summary),
-        standing=standing,
-        member_id=member_id,
+    period = ri.year_period(
+        summary, window, year, now, ri.streak_inputs(subs, summary), standing
     )
     slides: list[dict[str, Any]] = []
     poster: dict[str, Any] | None = None
@@ -757,8 +751,8 @@ def _member_quiet_days(
         return False, None
     own = ri.own_items(window)
     days = ri.message_days(own)
-    period = ri.member_period(
-        year, now, days, ri.streak_inputs(subs, summary), standing=None
+    period = ri.year_period(
+        summary, window, year, now, ri.streak_inputs(subs, summary), None
     )
     # a recap tier always has a message, hence a period; guard all the same
     return True, None if period is None else ri.quiet_candidates(period, days, own)
@@ -1508,12 +1502,13 @@ def _picker_sync(
     own = ri.own_items(ri.window_items(tagged, year, now))
     subs = ri.load_subscriptions(service_data_dir)
     ri.note_unreadable(subs, health)
-    period = ri.member_period(
+    period = ri.year_period(
+        summary,
+        tagged,
         year,
         now,
-        ri.message_days(own),
         ri.streak_inputs(subs, summary),
-        standing=None,  # the lists read the period's days, never its "ended"
+        None,  # the lists read the period's days, never its "ended"
     )
     if period is None:
         member_id = summary.member_ids[0] if summary.member_ids else None

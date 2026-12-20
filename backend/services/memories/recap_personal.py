@@ -15,7 +15,7 @@ The rules run in four steps:
   date is not after the last day the fan was still receiving her messages,
   ``reach.reached_until``) and, stricter, when the fan was still receiving
   her messages on that very date (:func:`reach.unreached`): the date lies
-  in her recap period (:func:`recap_inputs.member_period`, running on to
+  in her recap period (:func:`recap_inputs.year_period`, running on to
   the year's last day so far while the period has not ended) and is not one
   of its not-subscribed days (``off``, or ``tail_off`` after her last
   message), and, for a graduated member, it is not after her last own
