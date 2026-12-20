@@ -422,7 +422,8 @@ def set_recap_choice(
 
     Logs ``choice_set`` with ``photo`` / ``sentence`` (the parts stored) and
     ``photo_dropped`` / ``sentence_dropped`` (a stored part replaced with
-    ``None``), booleans only.
+    ``None``), booleans only; both parts ``None`` goes through
+    :func:`clear_recap_choice`, which logs ``choice_clear`` instead.
     """
     if photo is None and sentence is None:
         clear_recap_choice(service, person_key, year)

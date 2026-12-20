@@ -4,7 +4,9 @@ One poster per group and year that belongs to the fan. The year is drawn as
 a rising line with up to nine of the fan's own moments on it. Every entry
 comes from a deterministic rule over the fan's own data: the members' cards
 as :mod:`cards` earns them, the fan's letters, and the opening's first
-message of the year. No rule compares members with each other.
+message of the year. No entry ranks members against each other: the first
+message of the year names the member who wrote first, and a tie between
+entries only decides which one is drawn.
 
 The rules run in four steps:
 
@@ -34,9 +36,10 @@ The rules run in four steps:
   frontend's line names as her, both, or "with n people". A merged
   anniversary whose members share one known start date carries the note
   ``counted_from``.
-- ``pick_events`` puts ``first_of_year`` first, then takes by weight while
-  the caps hold (§4.3 step 2). Ties go to the earlier date, then the lower
-  member id. The caps are nine entries in all, two per calendar month, three
+- ``pick_events`` puts ``first_of_year`` first, then the rest by weight,
+  taking each entry while the caps hold (§4.3 step 2). Ties go to the
+  earlier date, then the lower member id (an entry without one first), then
+  the key and the number. The caps are nine entries in all, two per calendar month, three
   per kind, and, once the year has three or more people, two per member
   alone. The chosen entries are drawn by date (§4.3 step 3), and
   ``letter_month`` sits on the first of its month, month only.

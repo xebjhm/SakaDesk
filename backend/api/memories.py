@@ -300,7 +300,7 @@ def _parse_choice_body(
 async def recap_choice_set_route(
     service: str, year: int, request: Request, member: str = Query(...)
 ) -> Response:
-    """Store the fan's poster choice for one member-year (R4 decisions §2).
+    """Store the fan's poster choice for one member-year (recap 2.0 spec §8.3).
 
     Body ``{"photo": {"member_path", "message_id"} | null, "sentence":
     {"member_path", "message_id", "text"} | null}``; a malformed body is 400

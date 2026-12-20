@@ -26,8 +26,8 @@ nearest float32 and a frame's ``t`` is rounded to hundredths on the way out.
 Any change of a blob's layout must change ``detector.MODEL_ID``, because the
 model string is the only version a row carries.
 
-A row whose blob is not a whole number of records (for a photo: exactly ``n``
-records) is malformed. :func:`fresh` answers ``False`` for it, so the worker
+A row whose blob does not hold exactly its count of records (``n`` for a photo,
+``frames`` for a video) is malformed. :func:`fresh` answers ``False`` for it, so the worker
 analyses the file again and the write replaces it; the readers skip it and
 leave one ``faces.store_skipped`` warning (``kind`` and a count, nothing
 else). Rows that :func:`embeddings` leaves out because they lie under
