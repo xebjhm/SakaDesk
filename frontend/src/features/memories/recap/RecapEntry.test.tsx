@@ -896,6 +896,22 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         expect(seen.members).toEqual([2026]);
     });
 
+    it('focus the fan moved elsewhere while the list is read again stays there', async () => {
+        serve();
+        answerMember404();
+        render(<><button type="button">elsewhere</button><RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} /></>);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        await back();
+        const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+        elsewhere.focus();
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await screen.findByRole('button', { name: NAME_A });
+        expect(document.activeElement).toBe(elsewhere);
+    });
+
     it('a list read again without her row leaves focus on the heading', async () => {
         serve();
         answerMember404();
