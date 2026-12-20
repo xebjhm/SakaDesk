@@ -1130,10 +1130,11 @@ async def test_personal_contract_fixture_for_the_frontend(two, tmp_path, request
     single = tmp_path / "single" / SVC_NAME
     single.mkdir(parents=True)
     # twenty short letters, ten of them in June: a month-only letter_month entry
+    short_text = "ありがとう🌸"  # invented; checked absent below
     short_letters = [
         {
             "id": 100 + i,
-            "text": "ありがとう🌸",
+            "text": short_text,
             "created_at": f"2026-{6 if i < 10 else 9:02d}-{1 + i % 10:02d}T12:00:00Z",
         }
         for i in range(20)
@@ -1168,7 +1169,9 @@ async def test_personal_contract_fixture_for_the_frontend(two, tmp_path, request
     assert posters["not_offered"]["entries"] == []
     text = json.dumps(posters, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     assert str(tmp_path) not in text
-    assert "ゆき" not in text  # no letter text in the payload
+    # no letter text in the payload: neither the long letter nor the short ones
+    for letter_text in (LONG_LETTER, "ゆき", short_text, "ありがとう"):
+        assert letter_text not in text
     check_contract(PERSONAL_CONTRACT, text, request.node.nodeid)
 
 
