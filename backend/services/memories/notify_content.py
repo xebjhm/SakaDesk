@@ -601,6 +601,7 @@ async def card_plans(
     toasts: list[CardToast] = []
     silent: list[BaselineAdvance] = []
     lapsed = await binder.read_lapsed(sdir)  # once for every person
+    subs = await binder.read_subscriptions(sdir)  # once too
     for person in people.sort_people(summaries, oshi):
         mid = people.member_id(person)
         if mid is None:
@@ -612,7 +613,7 @@ async def card_plans(
             continue
         counts["evaluated"] += 1
         cards = await binder.evaluate_person(
-            service, sdir, person, now=ctx.now, lapsed=lapsed
+            service, sdir, person, now=ctx.now, lapsed=lapsed, subs=subs
         )
         current = earned_keys(cards)
         if "first.message" not in current:

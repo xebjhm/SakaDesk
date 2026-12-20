@@ -119,6 +119,7 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
     oshi = await people.oshi_rooms(service, summaries)
     ordered = people.sort_people(summaries, oshi)
     lapsed = await binder.read_lapsed(sdir)  # once for the whole list
+    subs = await binder.read_subscriptions(sdir)  # once too, for every miss
     hashes = [
         await binder.binder_hash(sdir, s, now=now, lapsed=lapsed) for s in ordered
     ]
@@ -129,7 +130,13 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
         async with gate:
             # a per-person binder cache hit evaluates nothing
             payload = await binder.binder_payload(
-                service, sdir, s, now=now, data_hash=binder_hash, lapsed=lapsed
+                service,
+                sdir,
+                s,
+                now=now,
+                data_hash=binder_hash,
+                lapsed=lapsed,
+                subs=subs,
             )
             timeline = await people.avatar_timelines(sdir, s)
         return {

@@ -190,9 +190,9 @@ async def test_a_change_in_one_room_reevaluates_only_that_person(svc, monkeypatc
     evaluated: list[str] = []
     real = binder._evaluate
 
-    async def counting(service, sdir, summary, now, lapsed):
+    async def counting(service, sdir, summary, now, lapsed, subs=None):
         evaluated.append(summary.name_norm)
-        return await real(service, sdir, summary, now, lapsed)
+        return await real(service, sdir, summary, now, lapsed, subs)
 
     monkeypatch.setattr(binder, "_evaluate", counting)
     await memoir.list_memoir_members(SERVICE, svc, now=NOW)
@@ -230,7 +230,9 @@ async def test_member_evaluations_run_with_bounded_concurrency(
         )
     active = peak = 0
 
-    async def slow(service, sdir, summary, *, now, data_hash=None, lapsed=None):
+    async def slow(
+        service, sdir, summary, *, now, data_hash=None, lapsed=None, subs=None
+    ):
         nonlocal active, peak
         active += 1
         peak = max(peak, active)
@@ -249,7 +251,9 @@ async def test_member_evaluations_run_with_bounded_concurrency(
 async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
     cancelled = []
 
-    async def payload(service, sdir, summary, *, now, data_hash=None, lapsed=None):
+    async def payload(
+        service, sdir, summary, *, now, data_hash=None, lapsed=None, subs=None
+    ):
         if summary.name_norm == "空野ひかり":
             raise RuntimeError("boom")
         try:
@@ -747,3 +751,27 @@ async def test_a_counted_chip_leaves_no_skip(gap):
     with capture_logs() as logs:
         await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
     assert _together_skips(logs) == []
+
+
+@pytest.mark.asyncio
+async def test_a_member_list_build_reads_the_subscription_history_once(
+    svc, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+
+    write_room(
+        svc, "50 月丘 みのり", "70 月丘 みのり", [msg(1, "2026-01-05T03:00:00Z")]
+    )
+    reads = []
+    real = subs_mod.load_streaks
+
+    def counting(sdir):
+        reads.append(1)
+        return real(sdir)
+
+    monkeypatch.setattr(subs_mod, "load_streaks", counting)
+    with capture_logs() as logs:
+        rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
+    assert len(rows) == 3
+    assert sorted(_view_outcomes(logs, "binder")) == ["miss", "miss", "miss"]
+    assert len(reads) == 1
