@@ -65,6 +65,10 @@ see ``index._ROW_READS``):
   is unavailable or the read fails (``memory_facts_read_failed``).
 - ``facts_on_month_day(sdir, mdir, month_day)`` -- the ``MM-DD`` query without
   the freshness check (blocking).
+- ``async get_rooms_facts_on(sdir, mdirs, *, day=None, month_day=None) ->
+  list[list[Fact]]`` -- ``get_facts_on`` of several rooms, one list per room:
+  the rooms whose index is current are checked and read in one worker hop
+  over one connection, every other room by ``get_facts_on``.
 - ``facts_at_clock(sdir, mdir, start_minute, end_minute) -> list[Fact]`` --
   facts whose JST time of day ``hour*60+minute`` lies in
   ``[start_minute, end_minute]`` (minutes of the day, 0..1439) on any date,
@@ -120,6 +124,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import functools
 import json
 import threading
 import time
@@ -318,7 +323,7 @@ def _row_to_fact(row: tuple) -> Fact:
 _SELECT = f"SELECT {', '.join(mi.FACT_COLUMNS)} FROM message_facts"
 
 
-def facts_in_range(
+def _range_query(
     service_data_dir: Path,
     member_dir: Path,
     start: date | None = None,
@@ -327,11 +332,8 @@ def facts_in_range(
     types: Iterable[str] | None = None,
     include_promo: bool = True,
     until: datetime | None = None,
-) -> list[Fact]:
-    """Facts with ``start <= jst_date <= end`` (and ``ts <= until``). Blocking.
-
-    Reads the cache as is; use :func:`get_facts` to rebuild a stale index first.
-    """
+) -> tuple[str, list[object]]:
+    """SQL + args of :func:`facts_in_range`."""
     where = ["service_dir=?", "member_dir=?"]
     args: list[object] = [str(service_data_dir), mi._rel(service_data_dir, member_dir)]
     if start is not None:
@@ -349,7 +351,32 @@ def facts_in_range(
     if until is not None:
         where.append("ts_utc<=?")
         args.append(mi._utc_iso(until))
-    sql = f"{_SELECT} WHERE {' AND '.join(where)} ORDER BY ts_utc, id"
+    return f"{_SELECT} WHERE {' AND '.join(where)} ORDER BY ts_utc, id", args
+
+
+def facts_in_range(
+    service_data_dir: Path,
+    member_dir: Path,
+    start: date | None = None,
+    end: date | None = None,
+    *,
+    types: Iterable[str] | None = None,
+    include_promo: bool = True,
+    until: datetime | None = None,
+) -> list[Fact]:
+    """Facts with ``start <= jst_date <= end`` (and ``ts <= until``). Blocking.
+
+    Reads the cache as is; use :func:`get_facts` to rebuild a stale index first.
+    """
+    sql, args = _range_query(
+        service_data_dir,
+        member_dir,
+        start,
+        end,
+        types=types,
+        include_promo=include_promo,
+        until=until,
+    )
     with mi.row_reads(), contextlib.closing(mi._connect()) as c:
         rows = c.execute(sql, args).fetchall()
     return [_row_to_fact(r) for r in rows]
@@ -360,15 +387,26 @@ def facts_for_date(service_data_dir: Path, member_dir: Path, day: date) -> list[
     return facts_in_range(service_data_dir, member_dir, day, day)
 
 
-def facts_on_month_day(
+def _month_day_query(
     service_data_dir: Path, member_dir: Path, month_day: str
-) -> list[Fact]:
-    """Facts whose JST date is ``MM-DD`` in any year, by ``(ts, id)``. Blocking."""
+) -> tuple[str, list[object]]:
+    """SQL + args of :func:`facts_on_month_day`."""
     sql = (
         f"{_SELECT} WHERE service_dir=? AND member_dir=? AND substr(jst_date, 6)=? "
         "ORDER BY ts_utc, id"
     )
-    args = (str(service_data_dir), mi._rel(service_data_dir, member_dir), month_day)
+    return sql, [
+        str(service_data_dir),
+        mi._rel(service_data_dir, member_dir),
+        month_day,
+    ]
+
+
+def facts_on_month_day(
+    service_data_dir: Path, member_dir: Path, month_day: str
+) -> list[Fact]:
+    """Facts whose JST date is ``MM-DD`` in any year, by ``(ts, id)``. Blocking."""
+    sql, args = _month_day_query(service_data_dir, member_dir, month_day)
     with mi.row_reads(), contextlib.closing(mi._connect()) as c:
         rows = c.execute(sql, args).fetchall()
     return [_row_to_fact(r) for r in rows]
@@ -550,6 +588,122 @@ async def get_facts_on(
     if day is not None:
         return await _read(idx, facts_for_date, service_data_dir, member_dir, day)
     return await _read(idx, facts_on_month_day, service_data_dir, member_dir, month_day)
+
+
+@dataclass(frozen=True)
+class _RoomRead:
+    """One current room's part of :func:`_current_rooms_facts`.
+
+    ``error_type`` is the exception type of a failed read (``facts`` is then
+    empty), else ``None``.
+    """
+
+    member_id: str
+    facts: list[Fact]
+    error_type: str | None = None
+
+
+def _current_rooms_facts(
+    service_data_dir: Path,
+    member_dirs: Sequence[Path],
+    query: Callable[[Path, Path], tuple[str, list[object]]],
+) -> list[_RoomRead | None]:
+    """Per room, the facts of its ``query`` when its index is current, else ``None``. Blocking.
+
+    One connection: ``index.current_indexes`` checks every room, then the
+    current ones are read under one ``index.row_reads()``, each with the SQL
+    + args ``query(service_data_dir, member_dir)`` gives. A room whose read
+    fails gives its error type and no facts; the other rooms keep theirs.
+    Raises when the connection cannot be opened.
+    """
+    out: list[_RoomRead | None] = [None] * len(member_dirs)
+    with contextlib.closing(mi._connect()) as c:
+        current = mi.current_indexes(c, service_data_dir, member_dirs)
+        if not any(idx is not None for idx in current):
+            return out
+        with mi.row_reads():
+            for n, (d, idx) in enumerate(zip(member_dirs, current)):
+                if idx is None:
+                    continue
+                try:
+                    sql, args = query(service_data_dir, d)
+                    facts = [_row_to_fact(r) for r in c.execute(sql, args).fetchall()]
+                except Exception as e:  # noqa: BLE001 - one room's failed read
+                    out[n] = _RoomRead(idx.member_id, [], type(e).__name__)
+                else:
+                    out[n] = _RoomRead(idx.member_id, facts)
+    return out
+
+
+async def get_rooms_facts_on(
+    service_data_dir: Path,
+    member_dirs: Sequence[Path],
+    *,
+    day: date | None = None,
+    month_day: str | None = None,
+) -> list[list[Fact]]:
+    """:func:`get_facts_on` of several rooms: one list per room, in the order given.
+
+    The rooms whose index is current are checked and read in one worker hop
+    over one connection (:func:`_current_rooms_facts`), whatever their
+    number, each with the query of its single-room read
+    (:func:`facts_for_date` for ``day``, :func:`facts_on_month_day` for
+    ``month_day``). Every other room (new data, no stored index, files that
+    cannot be read) is then read by :func:`get_facts_on`, which builds it or
+    serves its stored index while a sync writes; so is every room when the
+    hop fails (``memory_facts_batch_failed``, ``error_type``). A current
+    room whose read fails gives ``[]``, logs ``memory_facts_read_failed`` and
+    counts as :data:`FACTS_READ_FAILED` in this context's build
+    (:func:`_mark`), as a single-room read does. Logs one
+    ``memory_facts_rooms`` (``rooms``; ``fresh``: read in the hop;
+    ``fallback``: read one at a time; ``failed`` and ``count``: failed reads
+    and facts of the hop). ``ValueError`` unless exactly one of ``day`` /
+    ``month_day`` is given.
+    """
+    query: Callable[[Path, Path], tuple[str, list[object]]]
+    if day is not None and month_day is None:
+        query = functools.partial(_range_query, start=day, end=day)
+    elif month_day is not None and day is None:
+        query = functools.partial(_month_day_query, month_day=month_day)
+    else:
+        raise ValueError("pass exactly one of day or month_day")
+    if not member_dirs:
+        return []
+    try:
+        reads = await asyncio.to_thread(
+            _current_rooms_facts, service_data_dir, member_dirs, query
+        )
+    except Exception as e:  # noqa: BLE001 - a cache read must never raise
+        logger.warning("memory_facts_batch_failed", error_type=type(e).__name__)
+        reads = [None] * len(member_dirs)
+    out: list[list[Fact]] = []
+    fresh = failed = count = 0
+    for d, read in zip(member_dirs, reads):
+        if read is None:
+            out.append(
+                await get_facts_on(service_data_dir, d, day=day, month_day=month_day)
+            )
+            continue
+        fresh += 1
+        if read.error_type is not None:
+            failed += 1
+            logger.warning(
+                "memory_facts_read_failed",
+                member_id=read.member_id,
+                error_type=read.error_type,
+            )
+            _mark(None, FACTS_READ_FAILED)
+        count += len(read.facts)
+        out.append(read.facts)
+    logger.info(
+        "memory_facts_rooms",
+        rooms=len(out),
+        fresh=fresh,
+        fallback=len(out) - fresh,
+        failed=failed,
+        count=count,
+    )
+    return out
 
 
 async def get_facts_at_clock(
