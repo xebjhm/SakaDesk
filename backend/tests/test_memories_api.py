@@ -598,3 +598,39 @@ def test_a_service_whose_indexed_rooms_are_away_answers_503(out):
     assert listed and all(
         e["whole"] is False and e["reason"] == "messages_away" for e in listed
     )
+
+
+def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypatch):
+    """One group folder that fails to list must not take her page down: she
+    is in the listing, so her memoir is served."""
+    real = mi._scan_rooms
+
+    def failed_but_she_is_there(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms, "failed"
+
+    monkeypatch.setattr(mi, "_scan_rooms", failed_but_she_is_there)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert r.status_code == 200
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+    resolved = [e for e in logs if e["event"] == "memories_person_resolved"]
+    assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
+
+
+def test_an_unlisted_scan_never_answers_from_a_stored_whole_entry(out, monkeypatch):
+    """The same people as a stored whole scan, from a listing that was not
+    whole: no cache hit, 503."""
+    assert get(f"/api/memories/{SERVICE}/recap/years").json() == {"years": [2026]}
+    real = mi.list_members_checked
+
+    async def same_people_not_whole(sdir):
+        listed, _ = await real(sdir)
+        return listed, False
+
+    monkeypatch.setattr(mi, "list_members_checked", same_people_not_whole)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/years")
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.years"]
+    assert outcomes == ["uncacheable"]
