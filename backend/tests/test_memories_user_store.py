@@ -609,3 +609,52 @@ def test_recap_choice_write_error_is_logged_and_reraised(db, op):
     assert e["event"] == "memories_user_store"
     assert e["op"] == op and e["error_type"] == "OperationalError"
     assert PERSON not in json.dumps(e, ensure_ascii=False, default=str)
+
+
+def _choice_reads(logs):
+    return [
+        {k: v for k, v in e.items() if k not in ("event", "timestamp")}
+        for e in logs
+        if e["event"] == "memories_user_store" and e.get("op") == "choice_read"
+    ]
+
+
+def test_a_choice_stored_under_her_old_room_set_is_logged_as_orphaned():
+    """0.5.1 L11: a new room changes her person key, so the row stored under
+    the old key is no longer read; one line says so (no keys, no paths)."""
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+    grown = PERSON + "|71 空野 ひかり"
+    with capture_logs() as logs:
+        assert us.recap_choice(SVC, grown, 2026) is None
+        assert us.recap_choice(SVC, "40 雲井 つばさ", 2026) is None  # quiet
+        assert us.recap_choice(SVC, grown, 2025) is None  # other year: quiet
+    assert _choice_reads(logs) == [
+        {
+            "op": "choice_read",
+            "outcome": "orphaned",
+            "service": SVC,
+            "year": 2026,
+            "log_level": "info",
+        }
+    ]
+
+
+def test_a_half_filled_part_reads_as_no_part_and_is_logged():
+    """0.5.1 L11: a row whose photo has a path but no id (hand-edited or
+    damaged) reads as "no photo" and logs one line naming the part."""
+    us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=LINE, now=NOW)
+    with closing(app_state.connect()) as c, c:
+        c.execute(
+            "UPDATE memories_recap_choice SET photo_message_id=NULL, sentence_text=NULL"
+        )
+    with capture_logs() as logs:
+        got = us.recap_choice(SVC, PERSON, 2026)
+    assert got is not None and got.photo is None and got.sentence is None
+    assert [(e["outcome"], e["part"], e["log_level"]) for e in _choice_reads(logs)] == [
+        ("half_part", "photo", "warning"),
+        ("half_part", "sentence", "warning"),
+    ]
+    with capture_logs() as logs:
+        us.set_recap_choice(SVC, PERSON, 2026, photo=PHOTO, sentence=None, now=NOW)
+        us.recap_choice(SVC, PERSON, 2026)
+    assert _choice_reads(logs) == []  # a whole part and an empty part: quiet
