@@ -118,6 +118,8 @@ ClientEvent = Literal[
     "setup_save_failed",
     "download_refused",
     "rail_reorder",
+    # a press swallowed by a held Button, IconButton, Pill or Switch (design/primitives/heldPress.ts)
+    "control_blocked",
 ]
 
 ALLOWED_FIELDS = frozenset(

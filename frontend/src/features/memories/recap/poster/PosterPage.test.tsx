@@ -1047,6 +1047,7 @@ describe('PosterPage', () => {
             expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
             await user().click(save);
             expect(savePng).not.toHaveBeenCalled();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('control_blocked', { kind: 'button', reason: 'held', target: 'poster_save' });
             expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'gave_up', count: 0, member_id: '58' }]]);
             expect(phases('photo_unshown')).toEqual([['recap_poster', { phase: 'photo_unshown', member_id: '58' }]]);
             // Picking it again: stored and shown, the line goes and Save is free.
