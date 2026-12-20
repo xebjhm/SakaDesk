@@ -7,6 +7,7 @@ import { memoriesCapsuleEmpty } from '../../__tests__/mocks/handlers';
 import i18n from '../../i18n';
 import { SERVICE_FEATURES, getAvailableFeatures } from '../../config/features';
 import { MemoriesFeature } from './MemoriesFeature';
+import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
@@ -515,6 +516,22 @@ describe('Memories feature', () => {
                 expect(membersYears).toEqual([]);
                 expect(personalYears).toEqual([]);
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'shelf_failed' }]]);
+            });
+
+            it('logs one line for each landing, a second identical link included', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                useAppStore.setState({ memoriesDeepLink: null });
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                await waitFor(() => expect(skips()).toHaveLength(1));
+                act(() => { useAppStore.getState().openMemoriesAt('hinatazaka46', { page: 'recap', year: 2023 }); });
+                await waitFor(() => expect(skips()).toHaveLength(2));
+                expect(skips()).toEqual([
+                    ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
+                    ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
+                ]);
+                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year !== 2023)).toBe(true);
             });
 
             it('with no year open, it lands on the home', async () => {
