@@ -53,7 +53,6 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
-from backend.services.memories import index as mi
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
     PickerLists,
@@ -83,6 +82,9 @@ router = APIRouter(
 )
 
 MIN_YEAR = 2020
+# The 503 code of a member lookup in a room listing that was not whole, for a
+# route that has no "cannot be read just now" code of its own (``_person``).
+ROOMS_UNLISTED = "rooms_unlisted"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 
@@ -119,18 +121,22 @@ async def _person(
     member: str,
     *,
     unlisted_op: str | None = None,
+    unlisted_detail: str = ROOMS_UNLISTED,
     **log_fields: object,
 ) -> MemberSummary:
     """The person owning the room at the chat-style ``member`` path.
 
-    A path that escapes the output dir is 400; a path in another service or a
-    room no person owns is 404 (``people.resolve_person``). With
-    ``unlisted_op`` (the route's op code), a room no person owns while the
-    room listing is not whole (``index.rooms_listed_whole``: one more folder
-    listing, only on that path) is 503 ``recap_unreadable`` instead
-    (``memories.api.reject``, ``reason`` ``rooms_unlisted``): the state heals
-    by itself, so Retry can reach her. ``log_fields`` (ids and codes only,
-    e.g. ``year``) are added to the not-found and the unlisted breadcrumbs.
+    A path that escapes the output dir is 400; a path in another service is
+    404, and so is a room no person owns in a whole room listing
+    (``people.resolve_person``). A room no listed person owns while the
+    listing she was looked up in was not whole (``people.RoomsUnlisted``: the
+    ``messages`` folder away for a moment, or the listing failed) is 503 with
+    ``unlisted_detail``, the route's own code for "cannot be read just now"
+    (``rooms_unlisted`` for a route without one), logged
+    ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
+    ``unlisted_op``, else the ``view`` of ``log_fields``): the state heals by
+    itself, so Retry can reach her. ``log_fields`` (ids and codes only, e.g.
+    ``year``) are added to the not-found and the unlisted breadcrumbs.
     """
     try:
         summary = await people.resolve_person(service_data_dir, member)
@@ -140,17 +146,13 @@ async def _person(
     except ArchiveReadError:
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
+    except people.RoomsUnlisted:
+        op = unlisted_op if unlisted_op is not None else log_fields.get("view")
+        logger.warning(
+            "memories.api.reject", reason=ROOMS_UNLISTED, op=op, **log_fields
+        )
+        raise HTTPException(status_code=503, detail=unlisted_detail) from None
     if summary is None:
-        if unlisted_op is not None and not await mi.rooms_listed_whole(
-            service_data_dir
-        ):
-            logger.warning(
-                "memories.api.reject",
-                reason="rooms_unlisted",
-                op=unlisted_op,
-                **log_fields,
-            )
-            raise HTTPException(status_code=503, detail="recap_unreadable")
         logger.info("memories.api.member_not_found", **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
@@ -269,13 +271,18 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``texts_unreadable``) when her facts or texts could not be read
     (``recap.RecapUnreadable``; nothing was cached, so Retry builds again),
     and (``reason`` ``rooms_unlisted``) when no listed person owns the room
-    while the room listing was not whole (the ``messages`` folder away for a
-    moment, or the listing failed). 404 when no person owns the room and the
-    listing was whole."""
+    while the room listing was not whole (``_person``). 404 when no person
+    owns the room and the listing was whole."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, unlisted_op="recap", year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="recap",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     try:
         return await build_member_recap(
             service, service_data_dir, summary, year, now=now
@@ -360,7 +367,13 @@ async def recap_choice_set_route(
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="choice_set",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     chunks = await _read_capped(request, CHOICE_BODY_MAX)
     if chunks is None:
         raise _bad_body()
@@ -386,7 +399,13 @@ async def recap_choice_clear_route(
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="choice_clear",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     with _store_guard("choice_clear"):
         await user_store.aclear_recap_choice(service, people.person_key(summary), year)
     return Response(status_code=204)
@@ -445,7 +464,13 @@ async def recap_picker_photos_route(
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
     _check_offset(offset)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="picker",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     lists = await _picker_lists(service, service_data_dir, summary, year, now)
     # the cached Photo dicts are only sliced here and serialised, never mutated
     items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
@@ -492,7 +517,13 @@ async def recap_picker_sentences_route(
     _check_year(year, now)
     _check_offset(offset)
     query = _check_query(q)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="picker",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     lists = await _picker_lists(service, service_data_dir, summary, year, now)
     items, total, nxt = await asyncio.to_thread(_sentence_page, lists, query, offset)
     logger.info(
@@ -575,7 +606,13 @@ async def memoir_timeline_month(
     if not timeline.MONTH_RE.match(month):
         logger.warning("memories.api.reject", reason="bad_month")
         raise HTTPException(status_code=400, detail="Invalid month")
-    summary = await _person(service_data_dir, member, view="timeline")
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="timeline_month",
+        unlisted_detail="month_unreadable",
+        view="timeline",
+    )
     try:
         return await timeline.timeline_month(
             service, service_data_dir, summary, month, now=now
@@ -1101,7 +1138,8 @@ async def capsule_create_route(service: str, request: Request) -> dict:
     "card_key", "date"}, "body": str}``. A malformed body or anchor is 400
     ``bad_body``; an empty or over-long note 400 ``bad_note``; a card
     ``member`` no person owns (or another service's) 404, one escaping the
-    output dir 400.
+    output dir 400, and one no listed person owns while the room listing was
+    not whole 503 ``rooms_unlisted`` (as ``_person``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -1117,6 +1155,11 @@ async def capsule_create_route(service: str, request: Request) -> dict:
             )
     except capsule.CapsuleError as e:
         raise _capsule_reject(e) from None
+    except people.RoomsUnlisted:
+        logger.warning(
+            "memories.api.reject", reason=ROOMS_UNLISTED, op="capsule_create"
+        )
+        raise HTTPException(status_code=503, detail=ROOMS_UNLISTED) from None
     except people.ForeignServiceError:
         logger.warning("memories.api.reject", reason="other_service")
         raise HTTPException(status_code=404, detail="Member not found") from None

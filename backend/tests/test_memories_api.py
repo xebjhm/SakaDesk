@@ -347,7 +347,146 @@ def test_member_recap_of_a_room_that_is_gone_is_404(out):
     assert not [e for e in logs if e["event"] == "memories.api.reject"]
 
 
-def test_the_memoir_keeps_its_404_while_the_room_listing_is_not_whole(out):
-    with messages_away(out):
-        r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+# Every route that looks a member up: (method, path, query, body, detail, op).
+# ``detail`` is the 503 code of the route (or its page) for "cannot be read just
+# now"; ``rooms_unlisted`` where the route has none of its own.
+_R = f"/api/memories/{SERVICE}"
+_CARD = {"kind": "card", "card_key": "first_message", "date": "2026-01-01"}
+MEMBER_ROUTES = [
+    ("GET", f"{_R}/recap/2026", {}, None, "recap_unreadable", "recap"),
+    (
+        "PUT",
+        f"{_R}/recap/2026/choice",
+        {},
+        EMPTY_CHOICE,
+        "recap_unreadable",
+        "choice_set",
+    ),
+    ("DELETE", f"{_R}/recap/2026/choice", {}, None, "recap_unreadable", "choice_clear"),
+    ("GET", f"{_R}/recap/2026/photos", {}, None, "recap_unreadable", "picker"),
+    ("GET", f"{_R}/recap/2026/sentences", {}, None, "recap_unreadable", "picker"),
+    ("GET", f"{_R}/memoir/cards", {}, None, "rooms_unlisted", "binder"),
+    ("GET", f"{_R}/memoir", {}, None, "rooms_unlisted", "memoir"),
+    ("GET", f"{_R}/memoir/names", {}, None, "rooms_unlisted", "names"),
+    ("GET", f"{_R}/memoir/timeline", {}, None, "rooms_unlisted", "timeline"),
+    (
+        "GET",
+        f"{_R}/memoir/timeline/2026-01",
+        {},
+        None,
+        "month_unreadable",
+        "timeline_month",
+    ),
+    ("GET", f"{_R}/day", {"date": "2026-01-01"}, None, "rooms_unlisted", "day"),
+    (
+        "GET",
+        f"{_R}/day/years",
+        {"month_day": "01-01"},
+        None,
+        "rooms_unlisted",
+        "day_years",
+    ),
+    ("GET", f"{_R}/album/months", {}, None, "rooms_unlisted", "album"),
+    ("GET", f"{_R}/album/month/2026-01", {}, None, "rooms_unlisted", "album"),
+    ("GET", f"{_R}/album/colors", {}, None, "rooms_unlisted", "album"),
+    ("PUT", f"{_R}/album/cover", None, "cover", "rooms_unlisted", "album_cover"),
+    (
+        "DELETE",
+        f"{_R}/album/cover",
+        {"month": "2026-01"},
+        None,
+        "rooms_unlisted",
+        "album_cover",
+    ),
+    ("GET", f"{_R}/favorites", {}, None, "rooms_unlisted", "favorites"),
+    (
+        "GET",
+        f"{_R}/radio/program",
+        {"program": "chrono"},
+        None,
+        "rooms_unlisted",
+        "radio",
+    ),
+    ("GET", f"{_R}/radio/cassettes", {}, None, "rooms_unlisted", "radio"),
+    ("GET", f"{_R}/calendar/months", {}, None, "rooms_unlisted", "calendar"),
+    ("GET", f"{_R}/calendar/2026-01", {}, None, "rooms_unlisted", "calendar"),
+    (
+        "GET",
+        f"{_R}/capsule",
+        {"card": "first_message"},
+        None,
+        "rooms_unlisted",
+        "capsule",
+    ),
+    ("POST", f"{_R}/capsule", None, "note", "rooms_unlisted", "capsule_create"),
+    ("GET", f"{_R}/memoir/day24", {}, None, "rooms_unlisted", "day24"),
+    ("GET", f"{_R}/then-now/first-meet", {}, None, "rooms_unlisted", "then_now"),
+]
+
+
+def _ask(method, path, query, body, member):
+    """One request naming ``member`` (in the query, or in the body's anchor)."""
+    params = None if query is None else {**query, "member": member}
+    if body == "cover":
+        body = {
+            "member": member,
+            "month": "2026-01",
+            "room": "messages/1 x/2 x",
+            "id": 1,
+        }
+    elif body == "note":
+        body = {"anchor": {**_CARD, "member": member}, "body": "メモ"}
+    with time_machine.travel(FINAL, tick=False):
+        return client.request(method, path, params=params, json=body)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    MEMBER_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in MEMBER_ROUTES],
+)
+def test_a_member_lookup_while_the_room_listing_is_not_whole_is_503(
+    out, method, path, query, body, detail, op
+):
+    with messages_away(out), capture_logs() as logs:
+        r = _ask(method, path, query, body, MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": detail})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", op)]
+    assert not [e for e in logs if e["event"] == "memories.api.member_not_found"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    MEMBER_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in MEMBER_ROUTES],
+)
+def test_a_member_lookup_of_a_gone_room_in_a_whole_listing_is_404(
+    out, method, path, query, body, detail, op
+):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/999 海辺 しずく"
+    with capture_logs() as logs:
+        r = _ask(method, path, query, body, gone)
     assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_404_comes_only_from_a_lookup_in_a_whole_listing(out, monkeypatch):
+    """The listing she was looked up in failed; a later folder listing would be
+    whole again. The answer follows the listing she was looked up in."""
+    real = mi._scan_rooms
+    calls = []
+
+    def first_fails(service_data_dir, *, fresh=True):
+        calls.append(fresh)
+        if len(calls) == 1:
+            return (), False
+        return real(service_data_dir, fresh=fresh)
+
+    monkeypatch.setattr(mi, "_scan_rooms", first_fails)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", "recap")]
+    assert len(calls) == 1  # no second listing to ask whether the first was whole

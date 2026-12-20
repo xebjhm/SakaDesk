@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from structlog.testing import capture_logs
 
 from backend.services.memories import index as mi
 
@@ -392,6 +393,50 @@ async def test_list_members_merges_rooms_and_skips_communal(tmp_path):
 @pytest.mark.asyncio
 async def test_list_members_empty_service(tmp_path):
     assert await mi.list_members(tmp_path) == []
+
+
+@pytest.mark.asyncio
+async def test_list_members_checked_says_whether_the_room_listing_was_whole(
+    tmp_path, monkeypatch
+):
+    svc, _ = _hinata(tmp_path)
+    members, whole = await mi.list_members_checked(svc)
+    assert whole is True and len(members) == 3
+    # the messages folder away (a drive asleep): empty, and not whole
+    (svc / "messages").rename(svc / "messages.away")
+    with capture_logs() as logs:
+        assert await mi.list_members_checked(svc) == ([], False)
+    (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert ev["whole"] is False
+    (svc / "messages.away").rename(svc / "messages")
+    # a listing that failed part way: what it read, and not whole
+    real = mi._scan_rooms
+
+    def partial(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms[:1], False
+
+    monkeypatch.setattr(mi, "_scan_rooms", partial)
+    members, whole = await mi.list_members_checked(svc)
+    assert whole is False and len(members) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_listing_read_again_after_it_settled_is_whole_only_if_both_were(
+    tmp_path, monkeypatch
+):
+    svc, _ = _hinata(tmp_path)  # a fresh index: the listing settles, then reads again
+    real = mi._scan_rooms
+
+    def again_fails(service_data_dir, *, fresh=True):
+        rooms, ok = real(service_data_dir, fresh=fresh)
+        return rooms, ok and fresh
+
+    monkeypatch.setattr(mi, "_scan_rooms", again_fails)
+    with capture_logs() as logs:
+        members, whole = await mi.list_members_checked(svc)
+    assert any(e["event"] == "memory_members_settled" for e in logs)
+    assert whole is False and len(members) == 3
 
 
 @pytest.mark.asyncio

@@ -381,6 +381,24 @@ async def test_card_anchor_whose_person_is_gone_resurfaces_alone(svc, monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_card_anchor_while_the_rooms_are_unlisted_resurfaces_alone(
+    svc, monkeypatch
+):
+    await write_card(svc)
+
+    async def unlisted(sdir, path):
+        raise people.RoomsUnlisted("x")
+
+    monkeypatch.setattr(people, "resolve_person", unlisted)
+    with capture_logs() as logs:
+        got = await resurface(svc, datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc))
+    (item,) = got["notes"]
+    assert item["message"] is None and item["member_path"] is None
+    skips = [e["reason"] for e in logs if e["event"] == "memories_skip"]
+    assert "rooms_unlisted" in skips and "card_person_missing" not in skips
+
+
+@pytest.mark.asyncio
 async def test_note_without_a_message_that_day_resurfaces_alone(svc):
     note = await write_day(svc, day=date(2023, 1, 1))
     with capture_logs() as logs:

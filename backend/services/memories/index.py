@@ -314,14 +314,6 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
     return rooms, True
 
 
-async def rooms_listed_whole(service_data_dir: Path) -> bool:
-    """Whether a fresh listing of the service's room folders is whole
-    (:func:`_scan_rooms`'s ``ok``: the ``messages`` folder is there and the
-    listing did not fail). One folder listing, in a worker thread."""
-    _, ok = await asyncio.to_thread(_scan_rooms, service_data_dir)
-    return ok
-
-
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
     closed: set[str] = set()
     try:
@@ -1067,8 +1059,9 @@ class MemberSummary:
 
 def _list_members_sync(
     service_data_dir: Path, *, fresh_scan: bool = True
-) -> list[MemberSummary]:
-    return _list_members_with_gaps(service_data_dir, fresh_scan=fresh_scan)[0]
+) -> tuple[list[MemberSummary], bool]:
+    out, _, whole = _list_members_with_gaps(service_data_dir, fresh_scan=fresh_scan)
+    return out, whole
 
 
 # Rooms the listing tried to settle (built, failed or skipped), keyed by
@@ -1099,8 +1092,10 @@ class _Gap:
 
 def _list_members_with_gaps(
     service_data_dir: Path, *, fresh_scan: bool = True
-) -> tuple[list[MemberSummary], list[_Gap]]:
-    """The listing, and the rooms worth building before it is used. Blocking.
+) -> tuple[list[MemberSummary], list[_Gap], bool]:
+    """The listing, the rooms worth building before it is used, and whether
+    the room listing it was made from was whole (:func:`_scan_rooms`'s
+    ``ok``). Blocking.
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
@@ -1146,8 +1141,13 @@ def _list_members_with_gaps(
         )
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
-    logger.info("memory_members_listed", members=len(out), merged=merged)
-    return out, gaps
+    logger.info(
+        "memory_members_listed",
+        members=len(out),
+        merged=merged,
+        whole=inputs.scan_ok,
+    )
+    return out, gaps, inputs.scan_ok
 
 
 def _gaps_of(
@@ -1221,7 +1221,21 @@ def stored_welcome_dates(
 
 
 async def list_members(service_data_dir: Path) -> list[MemberSummary]:
-    """Person-level view keyed by ``name_norm`` over 1:1 rooms only.
+    """The person-level listing (:func:`list_members_checked`) alone."""
+    return (await list_members_checked(service_data_dir))[0]
+
+
+async def list_members_checked(
+    service_data_dir: Path,
+) -> tuple[list[MemberSummary], bool]:
+    """Person-level view keyed by ``name_norm`` over 1:1 rooms only, and
+    whether the room listing it was made from was whole.
+
+    Not whole when the service's ``messages`` folder is missing (a drive
+    away for a moment) or listing it failed (:func:`_scan_rooms`): a person
+    absent from such a listing may still be there, so a caller must not read
+    her absence as "not found". When the listing is read once more (below),
+    both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
@@ -1248,9 +1262,11 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     settled index it is one listing: one folder scan, one load of the side
     inputs, and neither line.
     """
-    out, gaps = await asyncio.to_thread(_list_members_with_gaps, service_data_dir)
+    out, gaps, whole = await asyncio.to_thread(
+        _list_members_with_gaps, service_data_dir
+    )
     if not gaps:
-        return out
+        return out, whole
     for gap in gaps:
         await _try_for_listing(service_data_dir, gap)
     stored = await asyncio.to_thread(
@@ -1259,11 +1275,12 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     settled = len(stored[1]) if stored is not None else 0
     if not settled:
         logger.info("memory_members_unsettled", rooms=len(gaps))
-        return out
+        return out, whole
     logger.info("memory_members_settled", rooms=settled)
-    return await asyncio.to_thread(
+    again, again_whole = await asyncio.to_thread(
         _list_members_sync, service_data_dir, fresh_scan=False
     )
+    return again, whole and again_whole
 
 
 async def _try_for_listing(service_data_dir: Path, gap: _Gap) -> None:
