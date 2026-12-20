@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
-import { RecapEntry } from './recap/RecapEntry';
+import { RecapEntry, RecapWait } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
 import { defaultRecapYear, offeredRecapYears, recapAvailability } from './recap/availability';
 import { logMemoriesOpen, logMemoriesPage, logMemoriesSkip, logRecapLoad } from './memoriesLog';
@@ -179,24 +179,34 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     else if (openYear === null) card = { kind: 'closed' };
     else card = { kind: 'open', year: openYear, partial: avail.currentOpen && openYear === avail.year };
 
-    // A recap route to a year the list would not offer (the current year before Dec 1, a year
-    // without a recap: a stale or hand-made link) never opens: it lands where the list itself puts
-    // the fan, the year it opens first, or the hub when no year is open. The page drawn follows at
-    // once; the route is rewritten and the decision logged once per landing.
-    const landing: OpenRoute | null = route.page === 'recap' && !offered.includes(route.year)
-        ? (openYear === null ? HOME : { page: 'recap', year: openYear })
-        : null;
+    // A recap route opens no year before the list offers it. While the list is loading it waits on
+    // the recap's page (no year mounted, nothing asked for). When the list failed it lands on the
+    // hub, whose card says so and offers Retry (`shelf_failed`). A year the loaded list does not
+    // offer (the current year before Dec 1, a year without a recap: a stale or hand-made link)
+    // lands where the list itself puts the fan: the year it opens first (`year_not_offered`), or
+    // the hub when no year is open (`recap_not_open`). The page drawn follows at once; the route is
+    // rewritten and the decision logged once.
+    const waiting = route.page === 'recap' && shelfState.status === 'loading';
+    let landing: OpenRoute | null = null;
+    let landingReason: 'shelf_failed' | 'year_not_offered' | 'recap_not_open' | null = null;
+    if (route.page === 'recap' && shelfState.status === 'failed') {
+        landing = HOME;
+        landingReason = 'shelf_failed';
+    } else if (route.page === 'recap' && shelfState.status === 'ready' && !offered.includes(route.year)) {
+        landing = openYear === null ? HOME : { page: 'recap', year: openYear };
+        landingReason = openYear === null ? 'recap_not_open' : 'year_not_offered';
+    }
     const shown = landing ?? route;
-    const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landing.page === 'recap' ? landing.year : 'home'}` : null;
+    const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landingReason}` : null;
     const loggedLanding = useRef<string | null>(null);
     useEffect(() => {
-        if (landing === null || landingKey === null) return;
+        if (landing === null || landingKey === null || landingReason === null) return;
         if (loggedLanding.current !== landingKey) {
             loggedLanding.current = landingKey;
-            logMemoriesSkip('recap', landing.page === 'home' ? 'recap_not_open' : 'year_not_offered');
+            logMemoriesSkip('recap', landingReason);
         }
         setState((s) => (s.service === service ? { ...s, route: landing } : s));
-    // The landing is decided by its key (the route's year and where it lands).
+    // The landing is decided by its key (the route's year and why it lands).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [landingKey]);
 
@@ -205,7 +215,9 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     const seasonLeads = avail.season && card.kind === 'open' && card.year === avail.maxYear;
 
     let page: React.ReactNode;
-    if (shown.page === 'recap') {
+    if (shown.page === 'recap' && waiting) {
+        page = <RecapWait service={service} onBack={() => go(HOME)} />;
+    } else if (shown.page === 'recap') {
         // The entry copies its route into state on mount (the fan steps years and opens members
         // inside it), so each route, and each deep link even to the route already open, mounts a
         // new one.

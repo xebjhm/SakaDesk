@@ -153,13 +153,14 @@ export function logMemoriesToggle(
  * `page_parked` a parked page's route was asked for and the hub opened instead (`target`: the page).
  * Recap route (`target` `recap`): `year_not_offered` a recap route named a year the year list does
  * not offer (the current year before Dec 1, a year without a recap), so the list's own year opened
- * instead; `recap_not_open` no year is offered at all, so the hub opened.
+ * instead; `recap_not_open` no year is offered at all, so the hub opened; `shelf_failed` the year
+ * list could not be read, so the hub opened (its card offers Retry).
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',
     'transcript_missing', 'pull_missing', 'day24_thin', 'note_empty', 'same_time_none',
     'card_missing', 'prefetch_none', 'prefetch_unused', 'prefetch_reveal_held', 'page_parked',
-    'year_not_offered', 'recap_not_open',
+    'year_not_offered', 'recap_not_open', 'shelf_failed',
 ] as const;
 export type MemoriesSkipReason = (typeof MEMORIES_SKIP_REASONS)[number];
 

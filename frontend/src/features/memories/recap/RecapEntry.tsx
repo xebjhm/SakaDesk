@@ -128,6 +128,15 @@ export const EntryPage = React.forwardRef<HTMLDivElement, {
 EntryPage.displayName = 'EntryPage';
 
 /**
+ * A recap route's wait while the year list has not answered (the router opens no year before the
+ * list offers it): the entry page with the recap's loading state, so the page stays put when the
+ * entry takes over. Back returns to the home.
+ */
+export const RecapWait: React.FC<{ service: string; onBack: () => void }> = ({ service, onBack }) => (
+    <EntryPage service={service} onBack={onBack}><Status /></EntryPage>
+);
+
+/**
  * The quiet card's title: 来年のあなたへ for the current year; a past year (where
  * "next year" has already come) uses a wording true in any year.
  */
