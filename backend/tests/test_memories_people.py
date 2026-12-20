@@ -568,7 +568,9 @@ async def test_letters_of_oldest_first_across_rooms(svc):
         (NEW_ROOM, 9, date(2025, 6, 1)),
         (OLD_ROOM, 5, date(2026, 1, 2)),
     ]
-    assert not [e for e in logs if e["event"] == "memories_skip"]
+    # the reader's skipped entry (the "x" id) reaches the log as a count
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["reason"], e["count"]) for e in skips] == [("bad_entries", 1)]
 
 
 @pytest.mark.asyncio
@@ -582,6 +584,66 @@ async def test_letters_of_missing_empty_and_invalid(svc):
         assert await people.letters_of(SERVICE, svc, s) == []
     (ev,) = [e for e in logs if e["event"] == "memories_skip"]
     assert ev["view"] == "letters" and ev["reason"] == "invalid"
+
+
+@pytest.mark.asyncio
+async def test_letters_bad_images_reach_the_log(svc, monkeypatch):
+    from backend.services import letters_local
+
+    letters = [{**LETTERS[1], "image_file": "letters/4.jpg"}]
+    (svc / OLD_ROOM / "letters.json").write_text(
+        json.dumps({"letters": letters}), encoding="utf-8"
+    )
+    real = letters_local.archive_file_ok
+
+    def refuse_images(output_dir, path):
+        if path.name == "4.jpg":
+            raise ArchiveReadError("outside output dir")
+        return real(output_dir, path)
+
+    monkeypatch.setattr(letters_local, "archive_file_ok", refuse_images)
+    s = await kumoi(svc)
+    with capture_logs() as logs:
+        assert len(await people.letters_of(SERVICE, svc, s)) == 1
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["reason"], e["count"], e["log_level"]) for e in skips] == [
+        ("bad_images", 1, "warning")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_letters_file_logs_its_cause_and_is_never_cached(
+    svc, monkeypatch
+):
+    """A locked ``letters.json`` is ``unreadable`` with its ``error_type``,
+    not ``invalid``, and counts as a failed read of the build, so the view
+    that used the lower count is not stored."""
+    from pathlib import Path
+
+    (svc / OLD_ROOM / "letters.json").write_text(
+        json.dumps({"letters": LETTERS[:1]}), encoding="utf-8"
+    )
+    s = await kumoi(svc)
+    real = Path.is_file
+
+    def locked(self):
+        if self.name == "letters.json" and self.parent.parent.name == "40 雲井 つばさ":
+            raise PermissionError("locked")  # her old room's file only
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_file", locked)
+    health = mf.ReadHealth(parent=None)
+    with capture_logs() as logs:
+        assert await people.letters_of(SERVICE, svc, s, health=health) == []
+        with mf.collecting() as build:
+            await people.letters_of(SERVICE, svc, s)
+    skips = [e for e in logs if e["event"] == "memories_skip"]
+    assert [(e["reason"], e.get("error_type"), e["count"]) for e in skips] == [
+        ("unreadable", "PermissionError", 1)
+    ] * 2
+    assert all(e["member_id"] == s.member_ids[0] for e in skips)
+    assert health.rooms == {people.LETTERS_UNREADABLE: 1}
+    assert build.rooms == {people.LETTERS_UNREADABLE: 1}
 
 
 # --- log hygiene ----------------------------------------------------------------------------

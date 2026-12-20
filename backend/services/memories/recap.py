@@ -121,8 +121,9 @@ and texts with a ``facts.ReadHealth``: when a fact query failed or a
 ``messages.json`` could not be read for one of her rooms,
 :func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
 (the route answers 503); when a room's index is stale (its rows could not be
-written, so the table holds older rows) the build is returned once and not
-stored; and when the quiet-days scan it used was not whole, it takes no quiet
+written, so the table holds older rows) or a ``letters.json`` of hers
+could not be read (``people.LETTERS_UNREADABLE``) the build is returned once
+and not stored; and when the quiet-days scan it used was not whole, it takes no quiet
 day from that scan and is not stored either (``quiet_days_incomplete``).
 The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
@@ -131,7 +132,7 @@ store nothing when any of their room reads was not whole
 ``recap_personal.personal_poster_checked`` say so to their callers; the
 routes then answer 503). Each such build logs ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
-``quiet_days_incomplete``) with
+``letters_unreadable`` / ``quiet_days_incomplete``) with
 the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
 ``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
 in that build's, so a cached view that used such an answer is not stored
@@ -818,10 +819,14 @@ async def _room_indexes(
 
 
 async def _letter_days(
-    service: str, service_data_dir: Path, summary: mi.MemberSummary
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    health: mf.ReadHealth | None = None,
 ) -> tuple[date, ...]:
-    """JST dates of the fan's letters to her (``people.letters_of``), for the facts."""
-    rows = await people.letters_of(service, service_data_dir, summary)
+    """JST dates of the fan's letters to her (``people.letters_of``), for the
+    facts; a letters file that could not be read counts in ``health``."""
+    rows = await people.letters_of(service, service_data_dir, summary, health)
     return tuple(d for _, _, d in rows)
 
 
@@ -997,7 +1002,7 @@ async def build_member_recap(
                 member_id=member_id,
                 year=year,
             )
-        letters = await _letter_days(service, service_data_dir, summary)
+        letters = await _letter_days(service, service_data_dir, summary, health)
     settled = False
     if fw is not None and recap_tier:
         waited = _clock()
