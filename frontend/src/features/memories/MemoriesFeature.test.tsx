@@ -9,6 +9,7 @@ import { SERVICE_FEATURES, getAvailableFeatures } from '../../config/features';
 import { MemoriesFeature } from './MemoriesFeature';
 import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
+import type { RecapPersonal } from './recap/personal/api';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
@@ -468,7 +469,12 @@ describe('Memories feature', () => {
                 const years: number[] = [];
                 server.use(http.get('/api/memories/:service/recap/:year/personal', ({ params }) => {
                     years.push(Number(params.year));
-                    return HttpResponse.json({ year: Number(params.year), offered: false });
+                    // A whole payload, as the backend always sends: a year not offered (no entries).
+                    const body: RecapPersonal = {
+                        year: Number(params.year), phase: 'partial', offered: false, people: 0, single: null,
+                        entries: [], footer: { people: 0, letters: 0, oyasumi: 0 },
+                    };
+                    return HttpResponse.json(body);
                 }));
                 return years;
             };
