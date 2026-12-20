@@ -1091,6 +1091,13 @@ describe('PosterPage', () => {
             expect(save()).not.toHaveAttribute('aria-disabled');
             await user().click(save());
             await waitFor(() => expect(savePng).toHaveBeenCalled());
+            // Twelve months draws her months, never the chosen photo, and offers no Pick: free.
+            await user().click(screen.getByRole('button', { name: '十二か月' }));
+            expect(save()).not.toHaveAttribute('aria-disabled');
+            // The Title page draws the Sentence style's chosen photo and offers Pick: held, with its reason.
+            await user().click(screen.getByRole('button', { name: '扉ページ' }));
+            expect(save()).toHaveAttribute('aria-disabled', 'true');
+            expect(save()).toHaveAccessibleDescription(held);
             // Back in Sentence the earlier photo is still drawn: held again, with its reason.
             await user().click(screen.getByRole('button', { name: 'ひとこと' }));
             expect(save()).toHaveAttribute('aria-disabled', 'true');
