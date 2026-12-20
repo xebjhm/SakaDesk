@@ -25,7 +25,8 @@ function leafKeys(value: unknown, prefix = ''): string[] {
 /**
  * A plural form folded into its base key. i18next looks a counted key up as `key_<category>`
  * and then as `key`; English has the categories `one` and `other`, the four CJK locales only
- * `other`, so `count_one` + `count_other` in English and `count` in Japanese are the same key.
+ * `other`, so `count` + `count_other` in English and `count` in Japanese are the same key.
+ * Folding alone would hide a broken set; `brokenPlurals` below checks each set on its own.
  */
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 const baseKey = (key: string) => key.replace(PLURAL, '');
@@ -40,6 +41,33 @@ function missingKeys(files: Record<string, unknown>): Record<string, string[]> {
     for (const [name, keys] of Object.entries(sets)) {
         const lacking = [...all].filter((k) => !keys.has(k)).sort();
         if (lacking.length > 0) out[name] = lacking;
+    }
+    return out;
+}
+
+/**
+ * Each locale's broken plural sets, by its own CLDR categories (`Intl.PluralRules`): a suffix the
+ * locale does not use (`count_one` in Japanese), a `_one` without its `_other`, or (where `one`
+ * is a category) an `_other` with neither `_one` nor the bare key that i18next falls back to.
+ */
+function brokenPlurals(files: Record<string, unknown>): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const [name, data] of Object.entries(files)) {
+        const keys = new Set(leafKeys(data));
+        const categories = new Set<string>(new Intl.PluralRules(name).resolvedOptions().pluralCategories);
+        const bad: string[] = [];
+        for (const key of keys) {
+            const m = PLURAL.exec(key);
+            if (!m) continue;
+            const base = key.slice(0, m.index);
+            const suffix = m[1];
+            if (!categories.has(suffix)) bad.push(`${key}: "${suffix}" is not a plural category of ${name}`);
+            else if (suffix === 'one' && !keys.has(`${base}_other`)) bad.push(`${key}: no ${base}_other`);
+            else if (suffix === 'other' && categories.has('one') && !keys.has(`${base}_one`) && !keys.has(base)) {
+                bad.push(`${key}: no ${base}_one or ${base}`);
+            }
+        }
+        if (bad.length > 0) out[name] = bad.sort();
     }
     return out;
 }
@@ -68,5 +96,26 @@ describe('locale key parity (whole files)', () => {
             'zh-TW': { n: { count_other: '{{count}} 天' } },
         };
         expect(missingKeys(files)).toEqual({ 'zh-TW': ['m'] });
+    });
+
+    it('every plural set is whole in its own locale', () => {
+        // On failure the diff names each locale and its broken keys.
+        expect(brokenPlurals(locales)).toEqual({});
+    });
+
+    it('names a plural set that lost a form', () => {
+        const files = {
+            en: {
+                ok: '{{count}} day', ok_other: '{{count}} days',
+                pair_one: '{{count}} day', pair_other: '{{count}} days',
+                lone_one: '{{count}} day',
+                orphan_other: '{{count}} days',
+            },
+            ja: { ok_other: '{{count}} 日', stray_one: '{{count}} 日' },
+        };
+        expect(brokenPlurals(files)).toEqual({
+            en: ['lone_one: no lone_other', 'orphan_other: no orphan_one or orphan'],
+            ja: ['stray_one: "one" is not a plural category of ja'],
+        });
     });
 });
