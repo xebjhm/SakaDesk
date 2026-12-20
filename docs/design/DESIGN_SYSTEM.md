@@ -962,7 +962,9 @@ the DOM while hidden (`invisible`), so it is read as the description when the bu
 (never through a live region). It shows on hover, on keyboard focus and on a press; a press (click,
 Enter, Space) pins it open, a second press hides it. It hides on Escape (claimed only while open,
 in the capture phase like `Menu`; focus stays on the button), on blur, on pointer leave when not
-pinned, on a press outside, and while its feature is hidden (`useFeatureActive()`). The pointer can
+pinned, on a press outside, and while its feature is hidden (`useFeatureActive()`). A press on the
+note's own text (to read or select it) keeps it open: the blur that follows is skipped, and the note
+hides once focus lands outside the button and the note (Tab) or on the next press outside. The pointer can
 move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
 `Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and

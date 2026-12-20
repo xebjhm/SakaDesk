@@ -31,7 +31,9 @@ interface Placement {
  * The note shows on pointer hover, on keyboard focus and on a press; a press (click, Enter, Space)
  * toggles it pinned open. It hides on Escape (claimed with `preventDefault` only while open; focus
  * stays on the button), on blur, on pointer leave when not pinned, on a press outside, and while
- * its feature is hidden. The pointer may move from the button onto the note: the note's layer
+ * its feature is hidden. A press on the note's own text (to read or select it) moves focus off the
+ * button but keeps the note: that blur is skipped, and the note then hides when focus lands on
+ * anything outside the button and the note (Tab), or on the next press outside. The pointer may move from the button onto the note: the note's layer
  * touches the button (its 4 px gap is the layer's own padding), so leaving one for the other keeps
  * it. No timeout.
  *
@@ -46,6 +48,8 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
     const active = useFeatureActive();
     const buttonRef = useRef<HTMLButtonElement>(null);
     const layerRef = useRef<HTMLDivElement>(null);
+    // The last press while open was on the note: the button's blur that follows keeps the note.
+    const pressedNote = useRef(false);
     const [shown, setShown] = useState(false);
     const [pinned, setPinned] = useState(false);
     const [placement, setPlacement] = useState<Placement>({ left: 0, top: 0, side: 'below' });
@@ -64,6 +68,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
         const button = buttonRef.current?.getBoundingClientRect();
         const layer = layerRef.current?.getBoundingClientRect();
         if (!button || !layer) return;
+        // Below needs the note plus the clamp's 8 px margin from the window's bottom edge.
         const side = button.bottom + layer.height + 8 > window.innerHeight ? 'above' : 'below';
         const y = side === 'below' ? button.bottom : button.top - layer.height;
         const { left, top } = clampToViewport(button.left + button.width / 2 - layer.width / 2, y, layer);
@@ -82,18 +87,28 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             e.preventDefault();
             hide();
         };
+        // A pointerdown comes before the blur it causes, so the blur can tell a press on the note.
         const onDown = (e: PointerEvent) => {
+            const target = e.target as Node;
+            pressedNote.current = layerRef.current?.contains(target) ?? false;
+            if (pressedNote.current || buttonRef.current?.contains(target)) return;
+            hide();
+        };
+        // Focus that moves to anything else (Tab after a press on the note) hides it.
+        const onFocusIn = (e: FocusEvent) => {
             const target = e.target as Node;
             if (buttonRef.current?.contains(target) || layerRef.current?.contains(target)) return;
             hide();
         };
         document.addEventListener('keydown', onKey, true);
         document.addEventListener('pointerdown', onDown);
+        document.addEventListener('focusin', onFocusIn);
         window.addEventListener('resize', place);
         window.addEventListener('scroll', place, true);
         return () => {
             document.removeEventListener('keydown', onKey, true);
             document.removeEventListener('pointerdown', onDown);
+            document.removeEventListener('focusin', onFocusIn);
             window.removeEventListener('resize', place);
             window.removeEventListener('scroll', place, true);
         };
@@ -139,8 +154,13 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
                 data-testid={testId}
                 onMouseEnter={() => setShown(true)}
                 onMouseLeave={onLeave}
-                onFocus={() => setShown(true)}
-                onBlur={hide}
+                onFocus={() => {
+                    pressedNote.current = false;
+                    setShown(true);
+                }}
+                onBlur={() => {
+                    if (!pressedNote.current) hide();
+                }}
                 onClick={() => {
                     if (pinned) hide();
                     else {
