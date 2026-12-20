@@ -75,7 +75,7 @@ describe('Opening', () => {
         // Member names are her identity: marked Japanese.
         expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         // The first message of the year is a label on her star, not a rank.
-        expect(stars[2]).toHaveTextContent('今年最初の一通');
+        expect(stars[2]).toHaveTextContent('一年の最初の一通');
         // Every star keeps that label's line, so the stars of a row stay on one line.
         expect(new Set(stars.map((s) => s.children.length))).toEqual(new Set([3]));
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'show', count: 4 }]);
@@ -93,7 +93,7 @@ describe('Opening', () => {
         expect(stars).toHaveLength(60);
         // No first message in this roster: no star reserves the label line (only the star and its name).
         expect(stars[0].children).toHaveLength(2);
-        const grid = screen.getByRole('list', { name: '今年の星々' });
+        const grid = screen.getByRole('list', { name: 'この一年の星々' });
         const cols = Number(grid.getAttribute('data-cols'));
         const rows = Number(grid.getAttribute('data-rows'));
         expect(cols * rows).toBeGreaterThanOrEqual(60);

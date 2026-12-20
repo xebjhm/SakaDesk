@@ -1312,9 +1312,9 @@
     "opening": {
       "label": "年度回顾・开场",
       "starsTitle": "我的{{year}}",
-      "starsNarration": "今年，在你天空里的她们。",
-      "firstChip": "今年的第一封",
-      "starsLabel": "今年的星星",
+      "starsNarration": "这一年，在你天空里的她们。",
+      "firstChip": "这一年的第一封",
+      "starsLabel": "这一年的星星",
       "titlesTitle": "每一个人，各自的光",
       "titlesNarration": "接下来，一个一个慢慢看。"
     },
@@ -1606,14 +1606,14 @@
       "dateDay": "{{month}}.{{day}}",
       "countedDate": "{{year}}.{{month}}.{{day}}",
       "line": {
-        "firstNewyear": "新年一到，{{who}} 传来今年的第一封",
-        "firstPlain": "今年的第一封，来自 {{who}}",
+        "firstNewyear": "新年一到，{{who}} 传来这一年的第一封",
+        "firstPlain": "这一年的第一封，来自 {{who}}",
         "began": "{{who}} 的消息，从这一天开始",
         "annivYears": "和 {{who}} 的 {{count, number}} 周年",
         "annivDays": "和 {{who}} 的第 {{n, number}} 天",
         "letterFirst": "第一次写信给 {{who}}",
         "letterN": "写给 {{who}} 的第 {{n, number}} 封信",
-        "letterLongest": "写了今年最长的一封信",
+        "letterLongest": "写了这一年最长的一封信",
         "letterMonth": "这个月写了 {{n, number}} 封信",
         "voiceHour": "{{who}} 的声音，累计满一小时",
         "countMessages": "{{who}} 的第 {{n, number}} 条消息",
@@ -1626,7 +1626,7 @@
       "note": {
         "countedFrom": "从 {{date}} 算起",
         "letterLongest": "{{n, number}} 个字，给 {{who}}",
-        "letterMonth": "今年写得最多的一个月",
+        "letterMonth": "这一年写得最多的一个月",
         "birthday": "这天也收到了消息"
       },
       "foot": "这一年 ・ {{parts}}",
