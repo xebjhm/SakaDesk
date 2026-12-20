@@ -111,6 +111,8 @@ __all__ = [
     "SentencePick",
     "the_sentence",
     "POSTER_STYLES",
+    "POSTER_SENTENCES",
+    "WEEKS",
     "poster_facts",
     "poster_phrase",
     "poster_styles",

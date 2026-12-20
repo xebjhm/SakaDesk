@@ -2662,3 +2662,10 @@ def test_two_form_quotas_round_each_form_and_may_exceed_what_is_left():
     assert _quotas(two, 3) == {"ゆき": 2, "あなた": 2}  # 4 in all for 3 left
     floor = Address("shift", ("ゆき", "きみ"), 7, (99, 1))
     assert _quotas(floor, 2) == {"ゆき": 2, "きみ": 1}
+
+
+def test_poster_sentences_and_weeks_are_public_names():
+    from backend.services.memories import recap_slides
+
+    assert {"POSTER_SENTENCES", "WEEKS"} <= set(recap_slides.__all__)
+    assert (recap_slides.POSTER_SENTENCES, recap_slides.WEEKS) == (8, 53)

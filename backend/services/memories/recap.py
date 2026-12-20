@@ -123,8 +123,9 @@ and texts with a ``facts.ReadHealth``: when a fact query failed or a
 (the route answers 503); when a room's index is stale (its rows could not be
 written, so the table holds older rows) the build is returned once and not
 stored; and when the quiet-days scan it used was not whole, it takes no quiet
-day from that scan and is not stored either (``quiet_days_incomplete``). The in-process scans (the quiet days, the members overview, the
-years shelf, the personal poster) answer from what they could read and
+day from that scan and is not stored either (``quiet_days_incomplete``).
+The in-process scans (the quiet days, the members overview, the years
+shelf, the personal poster) answer from what they could read and
 store nothing when any of their room reads was not whole
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
 ``recap_personal.personal_poster_checked`` say so to their callers; the
@@ -160,8 +161,8 @@ choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``,
 ``recap.picker_cache_skipped`` (``reason`` ``faces_failed``),
 ``recap.picker_skipped`` (``reason`` ``no_period``) and
 ``recap.picker_built`` (``photos``, ``missing_files``: pictures left out
-because their file is missing, ``sentences``, ``elapsed_ms``) (and the slide modules' ``recap.select`` /
-``recap.slide_skipped``).
+because their file is missing, ``sentences``, ``elapsed_ms``) (and the
+slide modules' ``recap.select`` / ``recap.slide_skipped``).
 
 The poster picker's lists (:func:`build_picker_lists`, spec §8.3): every
 picture of her period whose file exists and every sentence the picker
