@@ -25,7 +25,10 @@ describe('recap year wording', () => {
     for (const [name, data] of Object.entries(locales)) {
         it(`${name}: no recap.* string says 今年`, () => {
             const recap = (data as Record<string, unknown>).recap;
-            const bad = leaves(recap, 'recap')
+            const all = leaves(recap, 'recap');
+            // the walk found the namespace: an empty walk would pass vacuously
+            expect(all.length).toBeGreaterThan(100);
+            const bad = all
                 .filter(([, text]) => text.includes('今年'))
                 .map(([key]) => key);
             expect(bad).toEqual([]);
