@@ -38,7 +38,9 @@ describe('MemoirHeader', () => {
         const info = screen.getByTestId('memoir-together-info');
         // beside the figure, in the same flex item, so the name and the figure wrap as before
         expect(together).toContainElement(info);
-        expect(together).toHaveClass('inline-flex', 'items-center');
+        expect(together).toHaveClass('inline-flex', 'items-end');
+        // bottom-aligned: level with the phrase's small words, so the note opens below the line, not over it
+        expect(together).not.toHaveClass('items-center');
         expect(info).toHaveAccessibleName('天數怎麼算');
         expect(info).toHaveAccessibleDescription('這裡只數有訂閱的日子，中間停下來的時間不算在內。紀念卡的「第 100 天」和週年，則是從第一天起，照日曆計算。');
         // the drawn phrase is unchanged by the button (it has no text of its own)
