@@ -118,6 +118,7 @@ from backend.services import app_state, notification_service, settings_store, ui
 from backend.services.memories import binder, people
 from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
+from backend.services.memories import subscriptions
 from backend.services.memories.cards import parse_birthday
 from backend.services.memories.notify_rules import (
     SETTING_FOR_KIND,
@@ -434,7 +435,15 @@ class MemoriesNotifyScheduler:
     # --- one tick -------------------------------------------------------------------
 
     async def tick(self) -> TickResult:
-        """One evaluation (public for tests); see the module docstring."""
+        """One evaluation (public for tests); see the module docstring.
+
+        It runs in one ``subscriptions.read_warning_scope``: an unreadable
+        ``subscriptions.json`` warns once per tick.
+        """
+        with subscriptions.read_warning_scope():
+            return await self._tick()
+
+    async def _tick(self) -> TickResult:
         now = self._clock()
         settings = await self._load_settings()
         slot = parse_slot(settings.get("memories_notify_time"))
