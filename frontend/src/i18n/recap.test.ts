@@ -154,7 +154,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.opening.firstChip', 'recap.opening.titlesTitle', 'recap.opening.titlesNarration',
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
-    'recap.player.progress', 'recap.youFallback',
+    'recap.player.progress',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
     ...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS, ...PERSONAL_KEYS,

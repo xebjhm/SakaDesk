@@ -562,7 +562,8 @@ describe('RecapEntry', () => {
             expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent('あなた');
         });
 
-        describe.each(['en', 'zh-TW'] as const)('in %s, her words keep her own language', (lng) => {
+        // The UI language's own word for "you", which her words never show in place of the nickname.
+        describe.each([['en', 'you'], ['zh-TW', '你']] as const)('in %s, her words keep her own language', (lng, uiYou) => {
             beforeAll(async () => { await i18n.changeLanguage(lng); });
             afterAll(async () => { await i18n.changeLanguage('ja'); });
 
@@ -579,13 +580,13 @@ describe('RecapEntry', () => {
             it('a blank nickname is 「あなた」 inside her sentence, in the story and on both copies of the poster', async () => {
                 const story = await openPoster();
                 expect(story).toContain('あなた');
-                expect(story).not.toContain(i18n.t('recap.youFallback'));
+                expect(story).not.toContain(uiYou);
                 const texts = screen.getAllByTestId('poster-text');
                 // The preview and the copy Save draws.
                 expect(texts).toHaveLength(2);
                 for (const text of texts) {
                     expect(text).toHaveTextContent('あなた');
-                    expect(text).not.toHaveTextContent(i18n.t('recap.youFallback'));
+                    expect(text).not.toHaveTextContent(uiYou);
                 }
                 // The foot, the app's own line, names no fallback word in any language.
                 for (const foot of screen.getAllByTestId('poster-foot')) {
