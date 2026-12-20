@@ -969,8 +969,11 @@ move onto the note: its layer touches the button (the 4 px gap is the layer's ow
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
 `Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
 clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
-placed again on scroll and resize while open. It fades in with `transition-opacity`
-(`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
+placed again on scroll and resize while open. It fades in and out on `duration-fast`: opacity and
+visibility share one transition (`transition-[opacity,visibility]`), so visibility turns visible as
+the fade in starts and hidden only once the fade out ends; a closed note leaves hit testing at once
+(`pointer-events-none`) and the accessibility tree once faded. With reduced motion there is no fade
+either way (`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
 `shadow-card` hairline and the system colours, on an opaque `Canvas` background (`[data-info-note]`:
 the token's alpha would otherwise let the row behind it show through); the button's focus shows as the `Highlight`
 outline. Use: the memoir header's "together for N days" (`memoir-together-info`).

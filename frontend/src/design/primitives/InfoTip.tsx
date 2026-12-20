@@ -39,6 +39,8 @@ interface Placement {
  * touches the button (its 4 px gap is the layer's own padding), so leaving one for the other keeps
  * it. No timeout.
  *
+ * The note fades in and out (`duration-fast`, opacity and visibility on one transition, none with
+ * reduced motion); a closed note leaves hit testing at once and the accessibility tree once faded.
  * The note is `role="tooltip"` and the button's `aria-describedby`; it stays in the DOM while
  * hidden (`invisible`), so the description is read when the button takes focus. It is portaled to
  * `document.body`, `position: fixed` on `Z_INDEX.POPOVER` (above any dialog, as a portaled menu), centred on the button and clamped
@@ -131,7 +133,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             onMouseLeave={onLeave}
             style={{ position: 'fixed', left: placement.left, top: placement.top, zIndex: Z_INDEX.POPOVER }}
             className={cn(
-                'w-max max-w-xs transition-opacity duration-fast ease-standard motion-reduce:transition-none',
+                // Visibility rides the opacity transition: visible at the start of the fade in, hidden only at
+                // the end of the fade out. Hit testing stops at once; reduced motion drops both fades.
+                'w-max max-w-xs transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
                 placement.side === 'below' ? 'pt-1' : 'pb-1',
                 open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
             )}

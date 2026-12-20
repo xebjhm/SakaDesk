@@ -180,6 +180,28 @@ describe('InfoTip', () => {
         expect(isOpen(screen.getByRole('tooltip'))).toBe(false);
     });
 
+    it('fades in and out on the same duration token, and a closed note is out of hit testing and the accessibility tree', () => {
+        const { button, note } = setup();
+        const layer = note.closest('[data-info-tip]') as HTMLElement;
+        // Opacity and visibility share one transition: visibility turns visible at the start of the
+        // fade in and hidden only at the end of the fade out, so the note fades both ways.
+        expect(layer).toHaveClass('transition-[opacity,visibility]', 'duration-fast', 'ease-standard');
+        expect(layer).not.toHaveClass('transition-opacity');
+        // closed: no hit testing at once, and hidden (out of the accessibility tree) after the fade
+        expect(layer).toHaveClass('pointer-events-none', 'invisible', 'opacity-0');
+        fireEvent.click(button);
+        expect(layer).toHaveClass('visible', 'opacity-100');
+        expect(layer).not.toHaveClass('pointer-events-none', 'invisible', 'opacity-0');
+        fireEvent.click(button);
+        expect(layer).toHaveClass('pointer-events-none', 'invisible', 'opacity-0');
+    });
+
+    it('with reduced motion there is no fade either way: the whole transition is dropped', () => {
+        const { note } = setup();
+        const layer = note.closest('[data-info-tip]') as HTMLElement;
+        expect(layer).toHaveClass('motion-reduce:transition-none');
+    });
+
     it('stays neutral: the dark app tooltip and quiet ink, never the accent or the group colour', () => {
         const { button, note } = setup();
         const layer = note.closest('[data-info-tip]') as HTMLElement;
@@ -192,7 +214,6 @@ describe('InfoTip', () => {
         // forced colours give this note an opaque Canvas background (index.css keys on the mark)
         expect(note).toHaveAttribute('data-info-note');
         expect(button).toHaveClass('text-secondary', 'hover:text-primary', 'focus-visible:text-primary', 'h-6', 'w-6');
-        expect(layer).toHaveClass('transition-opacity', 'motion-reduce:transition-none');
         // the one accent is the app-wide keyboard focus ring (section 9), not a colour of the control
         const classes = [...button.classList, ...note.classList, ...layer.classList, ...button.querySelector('svg')!.classList]
             .filter((c) => c !== 'focus-visible:ring-accent');
