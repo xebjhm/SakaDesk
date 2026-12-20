@@ -17,7 +17,8 @@ one year. Blocking: it runs in the recap's worker thread.
   (``decided_period``: ``reach.period_ended`` over her standing with the
   server and her last own message) whenever ``member_period`` is given a
   ``standing``; that decision keeps the silence rule only for a past year the
-  server's state cannot settle (see ``reach.period_ended``).
+  server's state cannot settle (see ``reach.period_ended``). Every reader
+  takes it from ``year_period``, the one place that derives it.
 - **Together days** (``together_of``): her N, the days ``reach.together_days``
   counts from her start to ``reach.reached_until``, over the decided period
   of every year (``year_period``) with the recorded streaks as proven. The
@@ -352,7 +353,8 @@ def member_period(
     With a ``standing`` its ``ended`` is the shared decision
     (:func:`decided_period`); every caller that reads ``ended`` passes one.
     ``None`` keeps the silence rule, for callers that read only the period's
-    days (the quiet-day scan, the face jobs, the picker lists).
+    days (the quiet-day scan, the face jobs, the picker lists). Called only
+    by :func:`year_period`.
     """
     today = now.astimezone(JST).date()
     period = build_period(
@@ -374,13 +376,19 @@ def year_period(
     year: int,
     now: datetime,
     si: StreakInputs,
-    standing: Standing,
+    standing: Standing | None,
 ) -> Period | None:
-    """Her decided period of ``year`` from her tagged facts, as the recap
-    builds it: :func:`member_period` over the :func:`message_days` of her
-    :func:`own_items` of the :func:`window_items` of ``year``, with
-    ``standing`` (``reach.person_standing``) and her first member id. The
-    memoir's together days and the personal poster's reach read it here."""
+    """Her period of ``year`` from her tagged facts: :func:`member_period`
+    over the :func:`message_days` of her :func:`own_items` of the
+    :func:`window_items` of ``year``, with ``standing``
+    (``reach.person_standing``) and her first member id. The one place a
+    member's period of a year is derived (``tagged`` may also be the year's
+    :func:`window_items` already: the window of a window is itself). With a
+    ``standing`` its ``ended`` is decided; ``None`` keeps the silence rule
+    for callers that read only the period's days. The member recap, the
+    memoir's together days (:func:`together_of`), the personal poster's
+    reach, the quiet-day scan, the picker lists and the face jobs read it
+    here."""
     own = own_items(window_items(tagged, year, now))
     return member_period(
         year,
@@ -618,13 +626,8 @@ def face_jobs_for(
     own = own_items(window_items(tagged, year, now))
     subs = load_subscriptions(service_data_dir)
     note_unreadable(subs, None)  # counted in the view build running, if any
-    period = member_period(
-        year,
-        now,
-        message_days(own),
-        streak_inputs(subs, summary),
-        standing=None,  # the period's days only
-    )
+    # the period's days only: no standing
+    period = year_period(summary, tagged, year, now, streak_inputs(subs, summary), None)
     if period is None:
         return []
     items = period_items(own, period)

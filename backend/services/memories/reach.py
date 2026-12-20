@@ -34,7 +34,7 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   subscribed. A day *proven* subscribed counts (``recap_period``'s meaning:
   a date in ``[start, seen_to]`` of a streak recorded for one of her
   groups, an observed start included). Any other day follows the recap's
-  own model, her decided period of each year (``recap_inputs.member_period``
+  own model, her decided period of each year (``recap_inputs.year_period``
   with her standing): a day inside the period and not one of its
   not-subscribed days (``off``), or after the period's end while it has not
   ended and not one of ``tail_off``. So, unless proven, a year without a
@@ -331,7 +331,7 @@ def together_days(
 
     ``start`` is her first day (``binder.subscription_start``), ``until``
     :func:`reached_until`; ``periods`` her decided period of each calendar
-    year (``recap_inputs.member_period`` with her standing; a missing or
+    year (``recap_inputs.year_period`` with her standing; a missing or
     ``None`` year has none); ``proven`` the recorded streaks of her groups
     (``recap_inputs.StreakInputs.streaks``). Each day counts at most once:
     when it lies in ``[s.start, s.seen_to]`` of a streak ``s`` of ``proven``,
@@ -375,7 +375,7 @@ class Reach:
     """When the fan was receiving one member's messages in one year (the poster).
 
     ``period`` is her recap period of the year
-    (:func:`recap_inputs.member_period`; ``None`` without a message): its
+    (:func:`recap_inputs.year_period`; ``None`` without a message): its
     ``off`` days are the days the fan was not subscribed. While the period
     has not ended it runs on to ``open_to``, the year's last day so far
     (``min(today, Dec 31)``); ``period.ended`` is the shared decision
