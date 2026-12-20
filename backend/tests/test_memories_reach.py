@@ -30,38 +30,45 @@ def test_an_ended_subscription_reaches_to_the_last_sighting():
     gone = rc.ended_of(False, False, LAST_OWN, seen_to=date(2026, 8, 1))
     assert gone == rc.Ended(rc.UNSUBSCRIBED, LAST_OWN, date(2026, 8, 1))
     assert rc.reached_until(gone, TODAY) == date(2026, 8, 1)
-    assert gone.by_sighting
+    assert gone.by_sighting(TODAY)
 
 
 def test_her_last_message_wins_when_it_is_later():
     gone = rc.ended_of(False, False, LAST_OWN, seen_to=date(2025, 11, 1))
     assert rc.reached_until(gone, TODAY) == LAST_OWN
-    assert not gone.by_sighting
+    assert not gone.by_sighting(TODAY)
 
 
 def test_without_a_streak_it_is_her_last_message_as_before():
     gone = rc.ended_of(False, False, LAST_OWN)
     assert rc.reached_until(gone, TODAY) == LAST_OWN
-    assert not gone.by_sighting
+    assert not gone.by_sighting(TODAY)
     assert rc.reached_until(rc.ended_of(False, False, None), TODAY) is None
 
 
 def test_a_sighting_without_her_message_still_reaches():
     gone = rc.ended_of(False, False, None, seen_to=date(2026, 2, 1))
     assert rc.reached_until(gone, TODAY) == date(2026, 2, 1)
-    assert gone.by_sighting
+    assert gone.by_sighting(TODAY)
 
 
 def test_a_sighting_after_today_is_capped():
     gone = rc.ended_of(False, False, LAST_OWN, seen_to=date(2027, 1, 5))
     assert rc.reached_until(gone, TODAY) == TODAY
+    assert not gone.by_sighting(TODAY)  # the day is today's cap, not the sighting
+    assert gone.by_sighting(date(2027, 1, 5))  # on the sighting day itself
+
+
+def test_her_last_message_after_today_is_never_by_sighting():
+    gone = rc.ended_of(False, False, date(2027, 2, 1), seen_to=date(2027, 1, 5))
+    assert not gone.by_sighting(TODAY)
 
 
 def test_a_graduated_member_ignores_the_sighting():
     grad = rc.ended_of(True, False, LAST_OWN, seen_to=date(2026, 8, 1))
     assert grad.reason == rc.AFTER_GRADUATION
     assert rc.reached_until(grad, TODAY) == LAST_OWN
-    assert not grad.by_sighting
+    assert not grad.by_sighting(TODAY)
 
 
 def test_a_running_subscription_is_today():

@@ -701,3 +701,49 @@ async def test_header_shows_the_first_day_when_it_is_proven(svc):
     first_day = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)  # 11-01 JST
     header = await memoir.memoir_header(SERVICE, svc, s, now=first_day)
     assert header["chips"]["subscription_days"] == 1
+
+
+def _together_skips(logs):
+    return [
+        e
+        for e in logs
+        if e["event"] == "memories_skip" and e.get("view") == "memoir_header"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_chip_without_a_start_leaves_a_trace(gap):
+    s = dataclasses.replace(await person(gap, "空野ひかり"), subscription_start=None)
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _together_skips(logs) == [
+        {
+            "event": "memories_skip",
+            "log_level": "debug",
+            "view": "memoir_header",
+            "person": "58",
+            "reason": "together_no_start",
+        }
+    ]
+    assert not any(e["event"] == "memories_memoir_days" for e in logs)
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_chip_without_a_last_day_leaves_a_trace(tmp_path, oshi):
+    mi.set_db_path(tmp_path / "idx.db")
+    sdir = tmp_path / "out" / SVC_NAME
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", [])
+    write_side_inputs(sdir, sub_starts={"34": "2026-11-01"})
+    lapse(sdir, "34")
+    s = await person(sdir, "空野ひかり")
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, sdir, s, now=GAP_NOW)
+    assert [e["reason"] for e in _together_skips(logs)] == ["together_until_unknown"]
+
+
+@pytest.mark.asyncio
+async def test_a_counted_chip_leaves_no_skip(gap):
+    s = await person(gap, "空野ひかり")
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _together_skips(logs) == []
