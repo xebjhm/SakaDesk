@@ -281,7 +281,10 @@ _SCAN_FAILED = "failed"  # listing it raised another ``OSError``
 
 def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
     """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
-    scan's status: ``ok``, ``missing`` (no ``messages/``) or ``failed``.
+    scan's status: ``ok``, ``missing`` (``messages/`` itself is not there) or
+    ``failed`` (any other ``OSError``, also a ``FileNotFoundError`` below the
+    root, such as a group folder gone during the scan; the rooms read so far
+    are returned).
 
     When it is not ``ok`` the caller must not treat absent rooms as deleted.
     With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
@@ -299,6 +302,15 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             group_entries = sorted(
                 (g for g in groups if g.is_dir()), key=lambda g: g.name
             )
+    except FileNotFoundError:
+        # Not "ok": never prune the cache because the folder is missing (e.g.
+        # an unplugged output drive). Only the root's absence is "missing".
+        logger.info("memory_index_no_messages_dir")
+        return (), _SCAN_MISSING
+    except OSError as e:
+        logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
+        return (), _SCAN_FAILED
+    try:
         for g in group_entries:
             with os.scandir(g.path) as entries:
                 names = sorted(e.name for e in entries if e.is_dir())
@@ -308,12 +320,8 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             )
             if members:
                 out.append((group, members))
-    except FileNotFoundError:
-        # Not "ok": never prune the cache because the folder is missing (e.g.
-        # an unplugged output drive).
-        logger.info("memory_index_no_messages_dir")
-        return (), _SCAN_MISSING
     except OSError as e:
+        # also a group folder gone during the scan: a failed scan, not "missing"
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
         return tuple(out), _SCAN_FAILED
     rooms = tuple(out)
