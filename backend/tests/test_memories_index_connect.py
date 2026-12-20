@@ -176,6 +176,30 @@ def test_a_failed_schema_pass_is_tried_again(db, monkeypatch):
         assert "member_index" in tables(conn)
 
 
+def test_a_schema_pass_that_fails_part_way_is_run_again(db, monkeypatch):
+    with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(OLD_FACTS)  # an older database: the pass has columns to add
+    real = sqlite3.connect
+    failed = []
+
+    class FailingOnce(sqlite3.Connection):
+        def execute(self, sql, parameters=(), /):
+            if "table_info" in sql and not failed:
+                failed.append(sql)
+                raise sqlite3.OperationalError("disk I/O error")
+            return super().execute(sql, parameters)
+
+    monkeypatch.setattr(
+        mi.sqlite3, "connect", lambda *a, **kw: real(*a, factory=FailingOnce, **kw)
+    )
+    with pytest.raises(sqlite3.OperationalError):
+        mi._connect()
+    assert len(failed) == 1 and db.stat().st_size > 0
+    with contextlib.closing(mi._connect()) as conn:
+        assert {"is_welcome", "is_qa"} <= columns(conn)
+        assert "member_index" in tables(conn)
+
+
 # --- the app's default path ---------------------------------------------------------
 
 
