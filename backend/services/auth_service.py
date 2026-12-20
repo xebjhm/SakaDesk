@@ -562,16 +562,13 @@ class AuthService:
 
         The refresh already rotated the session cookie, so the save must land
         before the caller's ``refresh_gate`` opens; a cancellation (status-path
-        timeout) waits for the save, then propagates.
+        timeout) waits for the save, then propagates, unless the save raised:
+        then its error does (``session_store.finish_off_loop`` with
+        ``error_survives_cancel``).
         """
-        save = asyncio.ensure_future(
-            asyncio.to_thread(self._save_refreshed, service, client)
+        return await session_store.finish_off_loop(
+            self._save_refreshed, service, client, error_survives_cancel=True
         )
-        try:
-            return await asyncio.shield(save)
-        except asyncio.CancelledError:
-            await save
-            raise
 
     async def login_with_browser(self, service: str, attempt: Optional[str] = None):
         """
