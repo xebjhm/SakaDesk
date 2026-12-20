@@ -1264,16 +1264,9 @@ async def test_recap_years_is_cached_until_the_data_or_day_changes(full, monkeyp
 
 @pytest.mark.asyncio
 async def test_scans_without_a_room_index_are_not_cached(full, monkeypatch):
-    real = mi.get_member_index
-
-    async def no_hash(service_data_dir, member_dir):
-        return dataclasses.replace(
-            await real(service_data_dir, member_dir), data_hash=""
-        )
-
-    monkeypatch.setattr(mi, "get_member_index", no_hash)
-    # no room passes the one-hop freshness check, so each one is asked for
-    monkeypatch.setattr(mi, "_fresh_hashes_sync", lambda sdir, dirs: [None] * len(dirs))
+    # a second room whose messages cannot be read: her index has no hash
+    room = write_room(full, SHIZUKU, [m(1, "2026-02-01 20:00", "話🌷")])
+    (room / "messages.json").write_text("{", encoding="utf-8")
     reads = _count_fact_reads(monkeypatch)
     with time_machine.travel(PARTIAL, tick=False):
         now = datetime.now(timezone.utc)
