@@ -299,7 +299,7 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
  * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
  * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
  * `attempt` (the home's years read and the hero's personal read only): 0 the first read, 1 the
- * quiet re-read after a first failure that can heal by itself.
+ * quiet re-read after a first fast failure that can heal by itself (not a 4xx, not a timeout).
  */
 export function logRecapLoad(
     target: RecapLoadTarget,

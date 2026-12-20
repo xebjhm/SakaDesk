@@ -133,15 +133,24 @@ describe('usePersonalOffer reads once more, quietly', () => {
     });
 
     it('a second failure logs and gives no offer; nothing is read a third time', async () => {
-        vi.mocked(fetchPersonal).mockResolvedValue({ status: 'timeout' } as never);
+        vi.mocked(fetchPersonal).mockResolvedValue({ status: 'failed', error: new Error('x') } as never);
         const { result } = renderHook(() => usePersonalOffer('hinatazaka46', 2026, go));
         await advance(REFRESH_WHILE_MS * 3);
         expect(fetchPersonal).toHaveBeenCalledTimes(2);
         expect(result.current.offered).toBe(false);
         expect(lines()).toEqual([
-            { target: 'personal', outcome: 'timeout', surface: 'home', attempt: 0 },
-            { target: 'personal', outcome: 'timeout', surface: 'home', attempt: 1 },
+            { target: 'personal', outcome: 'failed', surface: 'home', attempt: 0 },
+            { target: 'personal', outcome: 'failed', surface: 'home', attempt: 1 },
         ]);
+    });
+
+    it('a timeout has already waited its whole limit: no offer, and it is not read again', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValue({ status: 'timeout' } as never);
+        const { result } = renderHook(() => usePersonalOffer('hinatazaka46', 2026, go));
+        await advance(REFRESH_WHILE_MS * 2);
+        expect(fetchPersonal).toHaveBeenCalledTimes(1);
+        expect(result.current.offered).toBe(false);
+        expect(lines()).toEqual([{ target: 'personal', outcome: 'timeout', surface: 'home', attempt: 0 }]);
     });
 
     it.each([400, 404])('a %i is not read again', async (status) => {
@@ -153,7 +162,7 @@ describe('usePersonalOffer reads once more, quietly', () => {
     });
 
     it('another year during the wait cancels the old year\'s re-read', async () => {
-        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'timeout' } as never).mockResolvedValue(ok({ year: 2025 }));
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 } as never).mockResolvedValue(ok({ year: 2025 }));
         const { rerender } = renderHook(({ y }) => usePersonalOffer('hinatazaka46', y, go), { initialProps: { y: 2026 } });
         await advance(0);
         rerender({ y: 2025 });
@@ -162,7 +171,7 @@ describe('usePersonalOffer reads once more, quietly', () => {
     });
 
     it('unmounting during the wait cancels the re-read', async () => {
-        vi.mocked(fetchPersonal).mockResolvedValue({ status: 'timeout' } as never);
+        vi.mocked(fetchPersonal).mockResolvedValue({ status: 'rejected', httpStatus: 503 } as never);
         const { unmount } = renderHook(() => usePersonalOffer('hinatazaka46', 2026, go));
         await advance(0);
         unmount();
