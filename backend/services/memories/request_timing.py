@@ -10,12 +10,14 @@ probe (a context variable, so worker threads started with
   also holds the sending of the response.
 - :class:`TimedExecutor`, installed as the event loop's default executor by
   :func:`install`, times each worker hop the request starts
-  (``asyncio.to_thread``, ``loop.run_in_executor(None, ...)``): the wait for
-  a worker thread to start the call (``queue``), the call itself (``run``),
-  the CPU time its thread got during the call (``cpu``) and the time from
-  the end of the call to the request's next step on the event loop
-  (``resume``): its next hop, its next phase mark or its end, whichever
-  comes first. The reading is taken at that step, so a timed hop wakes the
+  (``asyncio.to_thread``, ``loop.run_in_executor(None, ...)``): the time
+  from the submit until the call starts on a worker thread (``queue``: the
+  wait for a free thread, and that thread's wait for the interpreter lock),
+  the call itself (``run``), the CPU time its thread got during the call
+  (``cpu``, from the thread CPU clock) and the time from the end of the
+  call to the request's next step on the event loop (``resume``): its next
+  hop, its next phase mark or its end, whichever comes first. The reading
+  is taken at that step, so a timed hop wakes the
   loop once, as an untimed one does. ``resume`` holds the loop thread's wait
   to run the request again and what the request does on the loop until that
   step. For calls that run one after the other it is exact. Calls that
@@ -40,13 +42,29 @@ A request that ends at or above :data:`SLOW_MS` logs one info
 - ``connects``, ``connect_ms``: index database connections opened;
 - ``row_lock_ms``, ``room_lock_ms``: time waited for the two locks.
 
-How to read it: ``run_ms`` far above ``cpu_ms`` with the lock waits near 0
-means the worker threads waited inside their calls (for the interpreter lock
-or the disk); a high ``resume_ms`` means the event loop thread was kept
-waiting, or the request itself worked or waited there between its hops; a
-high ``queue_ms`` means no worker thread was free. Work the request starts
-in background tasks counts until the request ends. A faster request logs
-nothing.
+How to read it, per hop (divide the sums by ``hops``):
+
+- ``run_ms`` far above ``cpu_ms`` with the lock waits near 0: the worker
+  threads waited inside their calls (for the interpreter lock or the disk).
+- ``queue_ms`` and ``resume_ms`` of a few milliseconds per hop: the
+  interpreter lock. A chain of calls that do nothing, on an idle pool beside
+  one thread computing in Python, measured about 7 ms of queue and 9 ms of
+  resume per hop on a Linux machine (the switch interval is 5 ms), against
+  0.03 and 0.04 ms without that thread.
+- ``queue_ms`` far above that per hop, or close to ``total_ms``: no worker
+  thread was free.
+- ``resume_ms`` far above that per hop: the event loop thread was kept
+  busy, or the request itself worked or waited there between its hops (a
+  wait for a room lock is in it).
+- For calls that run one after the other, ``total_ms - queue_ms - run_ms -
+  resume_ms`` is the request's time on the event loop thread before its
+  first hop and between a phase mark and the hop after it.
+- ``cpu_ms`` is a coarse count on Windows, where the thread CPU clock moves
+  in timer ticks: the lines of one Windows build read 297, 297 and 31, that
+  is 19, 19 and 2 ticks of 15.625 ms. Read it over many hops.
+
+Work the request starts in background tasks counts until the request ends.
+A faster request logs nothing.
 """
 
 from __future__ import annotations
