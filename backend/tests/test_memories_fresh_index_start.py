@@ -345,3 +345,91 @@ def test_a_stored_room_that_cannot_be_built_now_keeps_the_recap_routes_up(svc):
             for route in ("recap/years", "recap/2026/members", "recap/2026/personal")
         }
     assert codes == dict.fromkeys(codes, 200)
+
+
+# --- two listings at once, and the unsettled line --------------------------------
+
+
+@pytest.mark.asyncio
+async def test_two_listings_at_once_over_a_fresh_room_give_the_same_start(
+    svc, monkeypatch
+):
+    """The second listing finds the room while the first one builds it: it
+    waits for that build, does not repeat it, and lists again too."""
+    import asyncio
+    import threading
+
+    building = threading.Event()
+    release = threading.Event()
+    listed = threading.Event()
+    real_get, real_list = mi._get_sync, mi._list_members_with_gaps
+    builds: list[int] = []
+    listings: list[int] = []
+
+    def held_get(*a, **k):
+        builds.append(1)
+        building.set()
+        release.wait(5)
+        return real_get(*a, **k)
+
+    def counted_list(*a, **k):
+        out = real_list(*a, **k)
+        listings.append(1)
+        if len(listings) == 2:
+            listed.set()
+        return out
+
+    monkeypatch.setattr(mi, "_get_sync", held_get)
+    monkeypatch.setattr(mi, "_list_members_with_gaps", counted_list)
+    first = asyncio.ensure_future(mi.list_members(svc))
+    assert await asyncio.to_thread(building.wait, 5)
+    second = asyncio.ensure_future(mi.list_members(svc))
+    assert await asyncio.to_thread(listed.wait, 5)  # it listed during the build
+    release.set()
+    (a,), (b,) = await asyncio.wait_for(asyncio.gather(first, second), 10)
+    assert a.subscription_start == b.subscription_start == WELCOME_DAY
+    assert len(builds) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_unsettled_line_counts_the_gap_rooms_of_a_listing_that_settles_none(
+    svc, monkeypatch
+):
+    # settles: the settled line only
+    with capture_logs() as logs:
+        await mi.list_members(svc)
+    assert _count(logs, "memory_members_unsettled") == 0
+    assert [e["rooms"] for e in logs if e["event"] == "memory_members_settled"] == [1]
+    # a settled index: neither line
+    with capture_logs() as logs:
+        await mi.list_members(svc)
+    assert not [
+        e
+        for e in logs
+        if e["event"].startswith("memory_members_")
+        and e["event"] != "memory_members_listed"
+    ]
+    # a second person whose fresh room cannot be built: one line, her one room
+    other = "91 海辺 しずく", "150 海辺 しずく"
+    arch.write_room(svc, *other, ROWS[:2])
+    arch.write_side_inputs(svc, sub_starts={"90": LATER_START, "91": "2025-11-03"})
+    (svc / "messages" / other[0] / other[1] / "messages.json").write_text(
+        "{not json", encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        listed = await mi.list_members(svc)
+    assert [e["rooms"] for e in logs if e["event"] == "memory_members_unsettled"] == [1]
+    assert _count(logs, "memory_members_settled") == 0
+    assert [s.subscription_start for s in listed] == [WELCOME_DAY, "2025-11-03"]
+    # the room tried once is not a gap again for the same data: no line
+    with capture_logs() as logs:
+        await mi.list_members(svc)
+    assert _count(logs, "memory_members_unsettled") == 0
+    # while a sync writes, nothing is tried and nothing is logged
+    monkeypatch.setattr(mi, "is_sync_writing", lambda sdir: True)
+    (svc / "messages" / other[0] / other[1] / "messages.json").write_text(
+        "{still not json", encoding="utf-8"
+    )
+    with capture_logs() as logs:
+        await mi.list_members(svc)
+    assert _count(logs, "memory_members_unsettled") == 0
