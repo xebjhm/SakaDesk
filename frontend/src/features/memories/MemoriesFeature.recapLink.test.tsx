@@ -180,3 +180,16 @@ describe('focus after a recap link', () => {
         await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('recap-root')));
     });
 });
+
+describe('a link to a member with no recap that year', () => {
+    it('shows the quiet card, never a failed state with Retry', async () => {
+        vi.mocked(fetchMemberRecap).mockResolvedValue(ok<RecapPayload>({ ...recapCase('standard'), tier: 'none', slides: [], poster: null }));
+        link({ page: 'recap', year: YEAR, memberPath: PATH_B });
+        render(<MemoriesFeature service={SERVICE} />);
+        expect(await screen.findByText(i18n.t('recap.entry.emptyTitle'))).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByRole('button', { name: i18n.t('common.retry') })).toBeNull();
+        // Its focus target, as on a normal open of her: the page's heading.
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    });
+});
