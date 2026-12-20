@@ -3,8 +3,9 @@
 - :func:`evaluate_person` gathers the inputs of :func:`cards.evaluate`
   (``facts.get_person_facts``, the fan's letters, real avatar changes from
   one person-wide icon sequence deduplicated by content hash, the
-  subscription start, her birthday and whether the fan still receives her
-  messages, :func:`person_ended`), computes the Christmas / Valentine
+  subscription start, her birthday and the last day the fan was still
+  receiving her messages, :func:`person_ended` over the server's state and
+  her groups' streaks in ``subscriptions.json``), computes the Christmas / Valentine
   keyword hits with one ``load_texts`` per room (only for facts on 02-14 and
   12-24/25), and evaluates the cards.
 - :func:`binder_payload` renders the cards as the text-free ``/memoir/cards``
@@ -21,7 +22,10 @@ Logs (ids, codes, counts and scores only; ``person`` = first member id):
 - one ``memories_skip`` (``view=binder``, ``reason`` =
   ``anniv_after_graduation`` / ``anniv_unsubscribed``, ``count``) per
   evaluation and reason, for the passed anniversary slots after the last day
-  she reached the fan (``cards.unreached_counts``); an unreadable
+  she reached the fan (``cards.unreached_counts``); one debug
+  ``memories_reach`` (``view=binder``, ``person``, ``decided_by=sighting``)
+  when the last sighting of the subscription, not her last own message,
+  decides that day (:func:`log_reach`); an unreadable
   ``sync_metadata.json`` logs ``sync_metadata_unreadable`` once per
   request (:func:`read_lapsed`, read once and passed down);
 - one ``memories_select`` (``view=binder``, ``rule`` = card key, ``score`` =
@@ -59,9 +63,12 @@ from backend.services.archive_urls import (
 from backend.services.memories import cards as cards_mod
 from backend.services.memories import index as mi
 from backend.services.memories import people
+from backend.services.memories import recap_inputs as ri
 from backend.services.memories import subscription_state as subs_state
+from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact, get_person_facts, load_texts
 from backend.services.memories.lexicon import CHRISTMAS_RE, VALENTINE_RE
+from backend.services.memories.recap_period import Streak
 from backend.services.memories import reach
 from backend.services.memories.selection import JST, normalize
 from backend.services.memories.view_cache import cached_view, view_hash
@@ -339,6 +346,23 @@ async def read_lapsed(sdir: Path) -> frozenset[str]:
 person_ended = reach.person_ended
 
 
+async def read_streaks(sdir: Path, summary: mi.MemberSummary) -> tuple[Streak, ...]:
+    """The recorded streaks of her groups (``recap_inputs.streak_inputs``), in a worker."""
+    subs = await asyncio.to_thread(ri.load_subscriptions, sdir)
+    return ri.streak_inputs(subs, summary).streaks
+
+
+def log_reach(view: str, summary: mi.MemberSummary, ended: reach.Ended | None) -> None:
+    """One debug breadcrumb when the last sighting decides ``reach.reached_until``."""
+    if ended is not None and ended.by_sighting:
+        logger.debug(
+            "memories_reach",
+            view=view,
+            person=_member_id(summary),
+            decided_by="sighting",
+        )
+
+
 async def _gather(
     service: str,
     sdir: Path,
@@ -349,6 +373,10 @@ async def _gather(
     tagged = await get_person_facts(sdir, summary)
     letters = await people.letters_of(service, sdir, summary)
     timeline = await people.avatar_timelines(sdir, summary)
+    ended = person_ended(
+        summary, tagged, lapsed, streaks=await read_streaks(sdir, summary)
+    )
+    log_reach(VIEW, summary, ended)
     inputs = cards_mod.CardInputs(
         facts=tagged,
         today=now.astimezone(JST).date(),
@@ -358,7 +386,7 @@ async def _gather(
         letters=letters,
         avatar_changes=await person_avatar_changes(sdir, summary),
         keyword_hits=await keyword_hits(sdir, tagged),
-        ended=person_ended(summary, tagged, lapsed),
+        ended=ended,
     )
     return inputs, timeline
 
@@ -567,9 +595,11 @@ async def binder_hash(
 
     :data:`cards.CARDS_VERSION`, the rooms' index hashes, the JST date, the
     letters and profile-image index stats, the start date, birthday,
-    graduation and whether the server still reports her subscription as
+    graduation, whether the server still reports her subscription as
     running (``subscription_state.still_subscribed`` over ``lapsed``, read
-    here when not given; the anniversaries count up to its end). Views that
+    here when not given) and the stat of ``subscriptions.json``
+    (``subscriptions.file_stat``: its streaks' last sighting ends the
+    anniversaries of an ended subscription). Views that
     embed card results (the memoir list through :func:`binder_payload`, the
     timeline month) reuse it.
     """
@@ -577,6 +607,7 @@ async def binder_hash(
         lapsed = await read_lapsed(sdir)
     today = now.astimezone(JST).date()
     stats = await asyncio.to_thread(_side_stats, sdir, summary.member_dirs)
+    subs_stat = await asyncio.to_thread(subscriptions.file_stat, sdir)
     return view_hash(
         cards_mod.CARDS_VERSION,
         await people.room_hashes(sdir, summary),
@@ -586,6 +617,7 @@ async def binder_hash(
         summary.birthday,
         summary.graduated,
         subs_state.still_subscribed(summary, lapsed),
+        subs_stat,
     )
 
 
@@ -644,8 +676,10 @@ __all__ = [
     "evaluate_person",
     "keyword_hits",
     "icon_entries",
+    "log_reach",
     "person_avatar_changes",
     "person_ended",
     "read_lapsed",
+    "read_streaks",
     "subscription_start",
 ]

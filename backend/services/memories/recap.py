@@ -210,6 +210,7 @@ from backend.services.memories import people
 from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
 from backend.services.memories import subscription_state
+from backend.services.memories import subscriptions
 from backend.services.memories.reach import Standing
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
@@ -231,7 +232,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the fourteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 34
+RULES_VERSION = 35
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -374,8 +375,8 @@ def _stat(path: Path) -> str:
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
-def _subscriptions_stat(service_data_dir: Path) -> str:
-    return _stat(service_data_dir / "memories" / "subscriptions.json")
+# the stat every cache hash over subscriptions.json shares
+_subscriptions_stat = subscriptions.file_stat
 
 
 def _letters_stat(service_data_dir: Path, rooms: Mapping[str, Any]) -> str:

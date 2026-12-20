@@ -6,11 +6,14 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
 - :func:`ended_of` / :func:`reached_until` -- *the last day the fan was
   still receiving her messages*: a graduated member's last own message; else,
   when the server reports the subscription as ended
-  (``subscription_state.still_subscribed`` false), her last own message in
-  the archive; else (subscribed now) today. No silence heuristic and no
-  per-day check: a break in between is not subtracted. The binder's
-  anniversary cards (:mod:`cards`) and the memoir header's "together" days
-  (:mod:`memoir`) count up to it.
+  (``subscription_state.still_subscribed`` false), the later of her last own
+  message in the archive and the last day the app saw the subscription
+  active (:func:`last_sighting`: the latest ``seen_to`` over the streaks of
+  her groups in ``subscriptions.json``), never after today; else (subscribed
+  now) today. So an anniversary earned while subscribed stays earned after
+  the subscription ends. No silence heuristic and no per-day check. The
+  binder's anniversary cards (:mod:`cards`) count up to it, and the memoir
+  header's "together" days (:func:`together_days`) end on it.
 - :func:`period_ended` -- whether her recap period of a year has *ended*:
   the one decision the recap's payload (``period.ended``), its months
   range, its year grid, the poster styles and the personal poster's
@@ -40,7 +43,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from backend.services.memories.facts import Fact
-from backend.services.memories.recap_period import Period
+from backend.services.memories.recap_period import Period, Streak
 from backend.services.memories.subscription_state import (
     ServerStates,
     known_active,
@@ -64,14 +67,28 @@ SILENCE = "silence"
 
 @dataclass(frozen=True)
 class Ended:
-    """The fan no longer receives her messages: why, and her last own day.
+    """The fan no longer receives her messages: why, her last own day, the last sighting.
 
     ``reason`` is ``anniv_after_graduation`` or ``anniv_unsubscribed``;
-    ``last_day`` is the JST date of her last own message, ``None`` without one.
+    ``last_day`` is the JST date of her last own message, ``None`` without one;
+    ``seen_to`` is the last day the app saw the subscription active
+    (:func:`last_sighting`), ``None`` without a streak. :func:`reached_until`
+    reads ``seen_to`` only for ``anniv_unsubscribed``.
     """
 
     reason: str
     last_day: date | None
+    seen_to: date | None = None
+
+    @property
+    def by_sighting(self) -> bool:
+        """True when the last sighting, not her last own message, decides
+        :func:`reached_until` (before the cap at today)."""
+        return (
+            self.reason == UNSUBSCRIBED
+            and self.seen_to is not None
+            and (self.last_day is None or self.seen_to > self.last_day)
+        )
 
 
 def last_own_day(facts: Iterable[Fact]) -> date | None:
@@ -80,12 +97,25 @@ def last_own_day(facts: Iterable[Fact]) -> date | None:
     return max(days, default=None)
 
 
-def ended_of(graduated: bool, subscribed: bool, last_own: date | None) -> Ended | None:
-    """``None`` while the fan still receives her messages (subscribed, not graduated)."""
+def last_sighting(streaks: Iterable[Streak]) -> date | None:
+    """The last day the app saw the subscription active: the latest ``seen_to``."""
+    return max((s.seen_to for s in streaks), default=None)
+
+
+def ended_of(
+    graduated: bool,
+    subscribed: bool,
+    last_own: date | None,
+    seen_to: date | None = None,
+) -> Ended | None:
+    """``None`` while the fan still receives her messages (subscribed, not graduated).
+
+    ``seen_to`` (:func:`last_sighting`) is kept only on an ended subscription.
+    """
     if graduated:
         return Ended(AFTER_GRADUATION, last_own)
     if not subscribed:
-        return Ended(UNSUBSCRIBED, last_own)
+        return Ended(UNSUBSCRIBED, last_own, seen_to)
     return None
 
 
@@ -93,18 +123,24 @@ def person_ended(
     summary: MemberSummary,
     tagged: Sequence[tuple[str, Fact]],
     lapsed: frozenset[str],
+    *,
+    streaks: Iterable[Streak],
 ) -> Ended | None:
-    """:func:`ended_of` for her: graduation, the server's state, her last own day.
+    """:func:`ended_of` for her: graduation, the server's state, her last own
+    day and the last sighting of her groups' subscription.
 
     ``lapsed`` holds the groups the server reports as no longer subscribed
-    (``subscription_state.lapsed_groups``). ``None`` while the fan still
-    receives her messages. The binder's anniversary cards, the memoir
-    header and the personal poster read it (as ``binder.person_ended``).
+    (``subscription_state.lapsed_groups``); ``streaks`` are the recorded
+    streaks of her groups (``recap_inputs.streak_inputs``). ``None`` while
+    the fan still receives her messages. The binder's anniversary cards, the
+    memoir header and the personal poster read it (as
+    ``binder.person_ended``), so all three end on the same day.
     """
     return ended_of(
         summary.graduated,
         still_subscribed(summary, lapsed),
         last_own_day(f for _, f in tagged),
+        last_sighting(streaks),
     )
 
 
@@ -118,10 +154,11 @@ def person_standing(
     (``subscription_state.known_active``), all from one ``states`` read.
 
     The recap's period of a year decides its ``ended`` from it
-    (``recap_inputs.decided_period``).
+    (``recap_inputs.decided_period``). :func:`period_ended` reads only
+    ``ended.reason``, so ``ended`` carries no sighting here.
     """
     return Standing(
-        person_ended(summary, tagged, states.lapsed),
+        person_ended(summary, tagged, states.lapsed, streaks=()),
         last_own_day(f for _, f in tagged),
         known_active=known_active(summary, states.active),
     )
@@ -130,13 +167,19 @@ def person_standing(
 def reached_until(ended: Ended | None, today: date) -> date | None:
     """The last day the fan was still receiving her messages, at most ``today``.
 
-    ``today`` while she still does; else her last own day (``None`` without one).
+    ``today`` while she still does. For an ended subscription
+    (``anniv_unsubscribed``) the later of her last own day and the last
+    sighting (``Ended.seen_to``); for a graduated member her last own day.
+    ``None`` when neither is known.
     """
     if ended is None:
         return today
-    if ended.last_day is None:
+    day = ended.last_day
+    if ended.reason == UNSUBSCRIBED and ended.seen_to is not None:
+        day = ended.seen_to if day is None else max(day, ended.seen_to)
+    if day is None:
         return None
-    return min(ended.last_day, today)
+    return min(day, today)
 
 
 @dataclass(frozen=True)
@@ -254,6 +297,7 @@ __all__ = [
     "Standing",
     "ended_of",
     "last_own_day",
+    "last_sighting",
     "period_ended",
     "person_ended",
     "person_standing",
