@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { useAppStore } from '../../store/appStore';
@@ -35,6 +35,7 @@ const SERVICE = 'hinatazaka46';
 const YEAR = 2026;
 const [A] = overviewFixture().members;
 const PATH_A = A.member_path;
+const PATH_B = '日向坂46/messages/12 月丘 みのり/12 月丘 みのり';
 
 const ok = <T,>(data: T): PollResult<T> => ({ status: 'ok', data });
 const personalNotOffered = (year: number): RecapPersonal => ({
@@ -135,5 +136,47 @@ describe('a recap link whose year list cannot be read', () => {
         expect(await screen.findByText(i18n.t('memories.common.timeout'))).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
         expect(await screen.findByTestId('memories-home')).toBeInTheDocument();
+    });
+});
+
+describe('focus after a recap link', () => {
+    /** Where focus lands on a normal open (Memories on the recap list, a click on her row): its test id. */
+    async function normalOpen(): Promise<string | null> {
+        const { unmount } = render(<MemoriesFeature service={SERVICE} initialRoute={{ page: 'recap', year: YEAR }} />);
+        await userEvent.click(await screen.findByRole('button', { name: new RegExp(A.name) }));
+        const root = await screen.findByTestId('recap-root');
+        await waitFor(() => expect(document.activeElement).toBe(root));
+        const target = document.activeElement?.getAttribute('data-testid') ?? null;
+        unmount();
+        return target;
+    }
+
+    it('with Memories closed, a member link lands focus where a normal open does (the player)', async () => {
+        const normal = await normalOpen();
+        expect(normal).toBe('recap-root');
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        render(<MemoriesFeature service={SERVICE} />);
+        const root = await screen.findByTestId('recap-root');
+        await waitFor(() => expect(document.activeElement).toBe(root));
+        expect(document.activeElement?.getAttribute('data-testid')).toBe(normal);
+    });
+
+    it('with a recap already open, a link to another member lands focus on the new player', async () => {
+        render(<MemoriesFeature service={SERVICE} initialRoute={{ page: 'recap', year: YEAR, memberPath: PATH_A }} />);
+        const first = await screen.findByTestId('recap-root');
+        await waitFor(() => expect(document.activeElement).toBe(first));
+        link({ page: 'recap', year: YEAR, memberPath: PATH_B });
+        await waitFor(() => expect(vi.mocked(fetchMemberRecap).mock.lastCall?.[2]).toBe(PATH_B));
+        const root = await screen.findByTestId('recap-root');
+        expect(root).not.toBe(first);
+        await waitFor(() => expect(document.activeElement).toBe(root));
+    });
+
+    it('with a recap already open, a link to the same member opens it afresh with focus on the player', async () => {
+        render(<MemoriesFeature service={SERVICE} initialRoute={{ page: 'recap', year: YEAR, memberPath: PATH_A }} />);
+        const first = await screen.findByTestId('recap-root');
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        await waitFor(() => expect(screen.getByTestId('recap-root')).not.toBe(first));
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('recap-root')));
     });
 });
