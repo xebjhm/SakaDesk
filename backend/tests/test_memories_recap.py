@@ -3070,6 +3070,9 @@ async def test_the_overview_never_remembers_a_failed_read(full, monkeypatch):
     assert incomplete(logs) == [
         {"reason": "facts_read_failed", "rooms": 1, "scan": "overview", "year": 2026}
     ]
+    # like the years, quiet-days and personal scans: a build not stored says so
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"]
+    assert outcomes == ["uncacheable"]
     with capture_logs() as logs:
         again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
     assert [m["member_id"] for m in again["members"]] == ["58"]

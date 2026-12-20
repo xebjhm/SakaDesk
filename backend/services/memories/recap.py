@@ -1156,11 +1156,6 @@ async def members_overview_checked(
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)
         return copy.deepcopy(hit), True
-    logger.info(
-        "recap.overview_cache",
-        outcome="miss" if key else "uncacheable",
-        year=year,
-    )
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
     health = mf.ReadHealth()
     for s in summaries:
@@ -1175,6 +1170,11 @@ async def members_overview_checked(
         _scan_put(key, copy.deepcopy(out))
     else:
         _read_incomplete(health, scan="overview", year=year)
+    logger.info(
+        "recap.overview_cache",
+        outcome="miss" if key and health.whole else "uncacheable",
+        year=year,
+    )
     return out, health.whole
 
 
