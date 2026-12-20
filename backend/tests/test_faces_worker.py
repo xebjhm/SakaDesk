@@ -473,6 +473,55 @@ async def test_a_file_that_vanishes_during_analysis_is_missing_not_unreadable(tm
 
 
 @pytest.mark.asyncio
+async def test_a_file_whose_stat_fails_is_its_own_case_not_missing(
+    tmp_path, monkeypatch
+):
+    """A ``stat`` that raises anything but "not found" (a locked file) is
+    ``faces.item_failed`` ``stage="stat"`` with ``error_type``, counted
+    ``store_failed`` (tried again later), never ``faces.item_missing``."""
+    eng = FakeEngine(photos={"locked.jpg": None})
+    w = make(eng)
+    (j,) = jobs(tmp_path, ["locked.jpg"])
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "locked.jpg":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", locked)
+    try:
+        with capture_logs() as logs:
+            w.enqueue([j], P_RECAP)
+            w.start()
+            assert await w.wait_for([j], 5.0) is False  # store_failed: not settled
+        snap = w.snapshot()
+    finally:
+        await w.stop()
+    assert (snap["store_failed"], snap["missing"]) == (1, 0)
+    assert logged(logs, "faces.item_failed", stage="stat", error_type="PermissionError")
+    assert not [e for e in logs if e["event"] == "faces.item_missing"]
+
+
+def test_read_stamp_tells_a_missing_file_from_a_failed_stat(tmp_path, monkeypatch):
+    present = tmp_path / "a.jpg"
+    present.write_bytes(b"x")
+    assert store.read_stamp(present) == (store.stamp(present), None)
+    assert store.read_stamp(tmp_path / "gone.jpg") == (None, None)
+    assert store.read_stamp(present / "below") == (None, None)  # not a directory
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "a.jpg":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", locked)
+    assert store.read_stamp(present) == (None, "PermissionError")
+    assert store.stamp(present) is None
+
+
+@pytest.mark.asyncio
 async def test_wait_for_never_mistakes_dropped_jobs_for_done(tmp_path):
     """Found by a parallel run: unavailable between a state and a queue check."""
     w = make(FakeEngine())
@@ -548,6 +597,24 @@ def test_clearing_leftovers_ignores_errors(tmp_path, monkeypatch):
 
     monkeypatch.setattr(fw.os, "unlink", refuse)
     assert fw.clear_leftover_copies(d) == (0, 1)
+
+
+def test_a_temp_folder_that_cannot_be_listed_is_logged(tmp_path, monkeypatch):
+    d = tmp_path / "faces_tmp"
+    d.mkdir()
+
+    def refuse(path):
+        raise PermissionError("invented")
+
+    with capture_logs() as logs:
+        assert fw.clear_leftover_copies(tmp_path / "absent") == (0, 0)  # quiet
+        monkeypatch.setattr(fw.os, "scandir", refuse)
+        assert fw.clear_leftover_copies(d) == (0, 0)
+    assert [
+        (e["event"], e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "faces.tmp_unlistable"
+    ] == [("faces.tmp_unlistable", "PermissionError", "warning")]
 
 
 @pytest.mark.asyncio
