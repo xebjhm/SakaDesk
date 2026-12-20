@@ -861,6 +861,83 @@ describe('RecapEntry: a recap that cannot be opened', () => {
     });
 });
 
+// Back from "cannot be opened": the row that led nowhere may be stale (her folder moved during a
+// sync), so the year's member list is read again, with the list's ordinary loading and failed states.
+describe('RecapEntry: Back from a recap that cannot be opened reads the list again', () => {
+    const answerMember404 = () => server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
+        new URL(request.url).searchParams.has('member') ? HttpResponse.json({ detail: 'x' }, { status: 404 }) : undefined
+    )));
+    const membersLines = () => loadLogs().map(([, f]) => f as Record<string, unknown>).filter((f) => f.target === 'members');
+    const back = () => userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+
+    it('shows the list\'s loading state, then the list read again, logged with its reason', async () => {
+        const seen = serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        // The list's ordinary loading state, never the row kept from before.
+        expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads + 1);
+        // Focus by the page's rule for returning to the list: the heading meanwhile, then her row.
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+        expect(membersLines()).toEqual([
+            { target: 'members', outcome: 'ok', count: 1 },
+            { target: 'members', outcome: 'ok', count: 1, reason: 'after_cannot_open' },
+        ]);
+        expect(seen.members).toEqual([2026]);
+    });
+
+    it('a list read again without her row leaves focus on the heading', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [{ ...OPEN_B, title_key: null }] }) });
+        await back();
+        await screen.findByRole('button', { name: NAME_B });
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    });
+
+    it('a failed read again is the list\'s ordinary failed state with Retry', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        await back();
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        expect(membersLines()).toContainEqual({ target: 'members', outcome: 'rejected', error_code: 503, reason: 'after_cannot_open' });
+        await userEvent.click(screen.getByRole('button', { name: '再試行' }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+    });
+
+    it('Back from her other failures (a timeout) keeps the list as it is, with no read again', async () => {
+        serve();
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByRole('alert');
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads);
+    });
+});
+
 // A Retry that is pressed holds focus, and the card it sits on goes away: what comes next takes the
 // focus that fell to the page (the page heading, the player, the poster's heading, Retry again),
 // never focus the fan moved elsewhere.
