@@ -127,7 +127,10 @@ written, so the table holds older rows) or a ``letters.json`` of hers
 could not be read (``people.LETTERS_UNREADABLE``) the build is returned once
 and not stored; and when the quiet-days scan it used was not whole, it takes no
 quiet day from that scan and is not stored either
-(``quiet_days_incomplete``).
+(``quiet_days_incomplete``). A ``subscriptions.json`` that could not be read
+(``subscriptions.UNREADABLE``, carried on ``recap_inputs.Subscriptions``) is
+counted in the reading build's ``ReadHealth`` (``recap_inputs.note_unreadable``):
+the member recap and the picker lists are returned once and not stored.
 The in-process scans (the quiet days, the members overview, the years
 shelf, the personal poster) answer from what they could read and
 store nothing when any of their room reads was not whole
@@ -135,7 +138,8 @@ store nothing when any of their room reads was not whole
 ``recap_personal.personal_poster_checked`` say so to their callers; the
 routes then answer 503). Each such build logs ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
-``letters_unreadable`` / ``quiet_days_incomplete``) with
+``letters_unreadable`` / ``subscriptions_unreadable`` /
+``quiet_days_incomplete``) with
 the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
 ``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
 in that build's, so a cached view that used such an answer is not stored
@@ -638,6 +642,7 @@ def _build_sync(
     own = ri.own_items(window)
     days = ri.message_days(own)
     subs = ri.load_subscriptions(service_data_dir)
+    ri.note_unreadable(subs, health)
     member_id = summary.member_ids[0] if summary.member_ids else None
     period = ri.member_period(
         year,
@@ -792,6 +797,7 @@ async def _quiet_days_locked(
     eligible = 0
     health = mf.ReadHealth()
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         ok, found = await asyncio.to_thread(
@@ -1234,6 +1240,7 @@ async def members_overview_checked(
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
     health = mf.ReadHealth()
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         st = await asyncio.to_thread(_member_stats, s, tagged, year, now, states, subs)
@@ -1429,6 +1436,7 @@ def _picker_sync(
     """
     own = ri.own_items(ri.window_items(tagged, year, now))
     subs = ri.load_subscriptions(service_data_dir)
+    ri.note_unreadable(subs, health)
     period = ri.member_period(
         year,
         now,

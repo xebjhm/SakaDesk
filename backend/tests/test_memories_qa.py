@@ -116,7 +116,7 @@ def test_recap_longest_metric_skips_qa():
 
     facts = [(ROOM_REL, f) for f in FACTS]
     stats = recap._member_stats(
-        summary, facts, 2026, now, NO_STATES, ri.Subscriptions({}, {})
+        summary, facts, 2026, now, NO_STATES, ri.Subscriptions({}, {}, unreadable=False)
     )
     assert stats.metrics["longest"] == 400
 

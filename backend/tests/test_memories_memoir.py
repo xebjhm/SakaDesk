@@ -763,13 +763,13 @@ async def test_a_member_list_build_reads_the_subscription_history_once(
         svc, "50 月丘 みのり", "70 月丘 みのり", [msg(1, "2026-01-05T03:00:00Z")]
     )
     reads = []
-    real = subs_mod.load_streaks
+    real = subs_mod.streaks_of
 
-    def counting(sdir):
+    def counting(groups):
         reads.append(1)
-        return real(sdir)
+        return real(groups)
 
-    monkeypatch.setattr(subs_mod, "load_streaks", counting)
+    monkeypatch.setattr(subs_mod, "streaks_of", counting)
     with capture_logs() as logs:
         rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
     assert len(rows) == 3

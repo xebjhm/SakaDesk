@@ -270,7 +270,7 @@ def test_this_year_ended_per_the_server_drops_the_days_after_her_last_message():
 
 def test_a_reach_without_a_message_has_no_period():
     s = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
-    subs = rp.ri.Subscriptions({}, {})
+    subs = rp.ri.Subscriptions({}, {}, unreadable=False)
     now = datetime(2026, 7, 30, 3, 0, tzinfo=timezone.utc)
     r = rp._reach(subs, s, [], 2026, now, subscription_state.NO_STATES)
     assert r.period is None and r.last_own is None

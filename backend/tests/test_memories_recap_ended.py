@@ -426,7 +426,7 @@ async def test_the_personal_poster_decides_with_the_same_rule(quiet):
         s = await summary_of(quiet, "空野ひかり")
         now = datetime.now(timezone.utc)
         tagged = await rp.mf.get_person_facts(quiet, s)
-    subs = rp.ri.Subscriptions({}, {})
+    subs = rp.ri.Subscriptions({}, {}, unreadable=False)
     reach = rp._reach(subs, s, tagged, 2026, now, NO_STATES)
     assert reach.period is not None and reach.period.ended is False
     ended = rp._reach(
