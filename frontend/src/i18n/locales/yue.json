@@ -777,6 +777,9 @@
     "disabled": "停用",
     "close": "關閉",
     "rail": "功能列",
+    "infoTip": "資訊提示",
+    "infoTipLabel": "關於呢個範例",
+    "infoTipNote": "用嚟簡短講解數字點樣計嘅註記。滑鼠移埋、攞到焦點或者撳落去嗰陣顯示。",
     "modal": "對話框",
     "openModal": "打開對話框",
     "modalTitle": "示範對話框",
@@ -955,7 +958,9 @@
       "chipNames": "佢叫咗你 {{count, number}} 次",
       "chipVoice": "語音共 {{h}} 個鐘 {{m}} 分",
       "chipVoiceMinutes": "語音共 {{m}} 分",
-      "chipVoiceHours": "語音共 {{h}} 個鐘"
+      "chipVoiceHours": "語音共 {{h}} 個鐘",
+      "daysInfoLabel": "日數點樣計",
+      "daysInfoNote": "呢度只數有訂閱嘅日子，中間停低咗嘅時間唔計在內。紀念卡嘅「第 100 日」同週年，就由第一日起，跟日曆計。"
     },
     "favorites": {
       "title": "收藏",
