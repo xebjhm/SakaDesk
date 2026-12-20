@@ -3297,3 +3297,51 @@ async def test_a_member_recap_with_unreadable_letters_is_served_and_not_stored(
         assert await build(full, "空野ひかり", FINAL) == healed
     assert cache_outcomes(logs) == ["miss", "hit"]
     assert not incomplete(logs)
+
+
+# --- a failed read in the face-job listing (0.5.1 M-BE B15) ----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_in_the_face_job_listing_is_counted(
+    full, faces_on, monkeypatch
+):
+    """The listing reads ``subscriptions.json`` (and caption texts) on its own.
+    A failed read there logs ``recap.read_incomplete`` (``scan`` ``face_jobs``)
+    and the answer's faces are ``partial``, never ``ready``: it is served, not
+    stored, and the next request lists the jobs again."""
+    real_jobs, real_load = ri.face_jobs_for, ri.load_subscriptions
+    listing = {"on": False}
+
+    def jobs(*a, **k):
+        listing["on"] = True
+        try:
+            return real_jobs(*a, **k)
+        finally:
+            listing["on"] = False
+
+    def load(sdir):
+        if listing["on"]:
+            return ri.Subscriptions({}, {}, unreadable=True)
+        return real_load(sdir)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ri, "face_jobs_for", jobs)
+        mp.setattr(ri, "load_subscriptions", load)
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "partial"
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert [(e["reason"], e["scan"]) for e in incomplete] == [
+        ("subscriptions_unreadable", "face_jobs")
+    ]
+    assert [e["reason"] for e in logs if e["event"] == "recap.cache_skipped"] == [
+        "faces_partial"
+    ]
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert again["faces"] == "ready"
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"

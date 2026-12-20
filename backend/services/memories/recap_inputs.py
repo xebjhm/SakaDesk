@@ -633,21 +633,24 @@ def face_jobs_for(
     now: datetime,
     *,
     choice: RecapChoice | None = None,
+    health: mf.ReadHealth | None = None,
 ) -> list[FaceJob]:
     """Blocking: ``face_jobs`` of one person's year (``[]`` without a period).
 
     The fan's chosen photo (``chosen_photo_item``: the message and its file)
-    is appended when it resolves and is not already a photo job.
+    is appended when it resolves and is not already a photo job. A failed
+    read of ``subscriptions.json`` or of a room's texts counts in ``health``,
+    else in the view build running (``facts.note_failed_read``).
     """
     own = own_items(window_items(tagged, year, now))
     subs = load_subscriptions(service_data_dir)
-    note_unreadable(subs, None)  # counted in the view build running, if any
+    note_unreadable(subs, health)
     # the period's days only: no standing
     period = year_period(summary, tagged, year, now, streak_inputs(subs, summary), None)
     if period is None:
         return []
     items = period_items(own, period)
-    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir))
+    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir, health))
     found, _ = chosen_photo_item(
         service_data_dir, choice, items, chat_paths(service_data_dir, summary)
     )

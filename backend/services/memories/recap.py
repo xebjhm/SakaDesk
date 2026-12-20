@@ -53,7 +53,11 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   ``waited_ms``). The worker is read again after the wait, so
   one that could not load builds without faces. The fan's chosen photo,
   when it is outside the pool, is one more job of that list
-  (:func:`recap_inputs.face_jobs_for`). ``faces`` is ``ready`` when
+  (:func:`recap_inputs.face_jobs_for`). A failed read of that listing
+  (``subscriptions.json`` or a caption's room texts) logs
+  ``recap.read_incomplete`` (``scan`` ``face_jobs``) and makes ``faces``
+  ``partial`` for that answer, so it is served and not stored, and the next
+  request lists the jobs again. Otherwise ``faces`` is ``ready`` when
   no existing pool file, nor the chosen photo outside the pool, lacks a
   fresh row (``recap.build``'s ``faces_missing`` counts the pool,
   ``extra_missing`` the chosen photo), or the worker finished with every
@@ -872,19 +876,21 @@ def _face_todo(
     now: datetime,
     model: str,
     choice: RecapChoice | None,
+    listing: mf.ReadHealth,
 ) -> tuple[int, list[FaceJob]] | None:
     """Blocking: ``(jobs listed, jobs still to do)``; ``None`` when a step failed.
 
     The jobs listed are the pool's jobs plus the fan's chosen photo outside
     the pool, when there is one (``recap.faces_wait`` logs the count as
-    ``pool``).
+    ``pool``). A failed read of the listing (``subscriptions.json``, a
+    room's texts) counts in ``listing``.
 
     Listing the pool's jobs or reading the store may fail (any exception):
     that leaves one ``recap.faces_failed`` (``stage="jobs"``).
     """
     try:
         jobs = ri.face_jobs_for(
-            service_data_dir, summary, tagged, year, now, choice=choice
+            service_data_dir, summary, tagged, year, now, choice=choice, health=listing
         )
         return len(jobs), ri.pending_jobs(jobs, model)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
@@ -1006,6 +1012,7 @@ async def build_member_recap(
     recap_tier = tier_for(len(window)) in RECAP_TIERS
     pool = 0
     todo: list[FaceJob] = []
+    listing = mf.ReadHealth()  # the face-job listing's own reads
     if fw is not None and recap_tier:
         # Queued before the quiet-days scan, so the worker runs during it.
         listed = await asyncio.to_thread(
@@ -1017,7 +1024,10 @@ async def build_member_recap(
             now,
             fw.model_id,
             choice,
+            listing,
         )
+        if not listing.whole:
+            _read_incomplete(listing, member_id=member_id, year=year, scan="face_jobs")
         if listed is None:
             faces_failed, fw = True, None
         else:
@@ -1093,6 +1103,8 @@ async def build_member_recap(
         if mf.TEXTS_UNREADABLE in health.rooms:
             raise RecapUnreadable(mf.TEXTS_UNREADABLE)
     faces_failed = faces_failed or build_failed
+    if not listing.whole and payload["faces"] == "ready":
+        payload["faces"] = "partial"  # jobs a whole listing would queue may be missing
     reason = "faces_partial" if payload["faces"] == "partial" else None
     reason = reason or ("faces_failed" if faces_failed else None)
     if reason is not None:
