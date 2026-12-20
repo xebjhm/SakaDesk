@@ -96,7 +96,10 @@ describe('forced colours (UI health #6)', () => {
         // Every mention of the utility, and the bare ones the `.bg-toast` rule matches (no variant
         // prefix such as `hover:`, no opacity suffix such as `/50`).
         const all = scanTree(SRC, count(/bg-toast/g), nonTest);
-        const bare = scanTree(SRC, count(/(?<![\w:/-])bg-toast(?![\w/-])/g), nonTest);
+        // The bare utility: no variant prefix (`hover:`), no important mark (`!`, emitted as `.\!bg-toast`),
+        // no opacity suffix (`/50`).
+        const BARE = /(?<![\w:/!-])bg-toast(?![\w/-])/g;
+        const bare = scanTree(SRC, count(BARE), nonTest);
 
         it('finds the users by walking the sources (the tooltips, the chips, the InfoTip note)', () => {
             expect(Object.keys(all)).toEqual(expect.arrayContaining([
@@ -115,6 +118,12 @@ describe('forced colours (UI health #6)', () => {
         it('the rule wins over the utility: same specificity, later than the utilities layer', () => {
             expect(css.indexOf('@tailwind utilities')).toBeGreaterThan(-1);
             expect(css.indexOf('@tailwind utilities')).toBeLessThan(css.indexOf('@media (forced-colors: active)'));
+        });
+
+        it('counts as bare only what the `.bg-toast` rule matches', () => {
+            const fixture = "'rounded-pill bg-toast px-2' 'hover:bg-toast' '!bg-toast' 'bg-toast/50' 'bg-toast-strong'";
+            expect(fixture.match(BARE)).toHaveLength(1);
+            expect(count(BARE)('!bg-toast')).toBe(0);
         });
 
         it('every non-test user writes the bare utility, so the one rule covers it', () => {
