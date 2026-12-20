@@ -100,7 +100,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import structlog
 
@@ -582,11 +582,14 @@ def face_jobs_for(
     return jobs
 
 
+FaceState = Literal["ready", "partial", "unavailable"]
+
+
 @dataclass(frozen=True)
 class FaceData:
     """The pool with its stored faces (see ``attach_faces`` in the module docstring)."""
 
-    state: str  # "ready" | "partial" | "unavailable"
+    state: FaceState
     photos: tuple[Photo, ...]
     videos: tuple[Video, ...]
     missing: int  # existing pool files without a fresh row

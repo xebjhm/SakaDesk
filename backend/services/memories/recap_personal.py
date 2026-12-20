@@ -78,7 +78,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -113,7 +113,22 @@ NEWYEAR_BEFORE_HOUR = 1
 
 # card key -> (kind, event key, n, weight); ``anniv.y{k}`` and the birthday
 # stack are read by :func:`_card_event` itself.
-_CARD_EVENTS: Mapping[str, tuple[str, str, int | None, int]] = {
+# the closed set of ``Event.kind``
+EventKind = Literal[
+    "began",
+    "anniv",
+    "letter_first",
+    "letter_n",
+    "voice_hour",
+    "count",
+    "moment",
+    "birthday",
+    "letter_longest",
+    "letter_month",
+    "first_of_year",
+]
+
+_CARD_EVENTS: Mapping[str, tuple[EventKind, str, int | None, int]] = {
     "first.message": ("began", "began", None, 90),
     "anniv.d1000": ("anniv", "anniv.days", 1000, 85),
     "anniv.d500": ("anniv", "anniv.days", 500, 80),
@@ -189,7 +204,7 @@ class PersonalInputs:
 
 @dataclass(frozen=True)
 class Event:
-    kind: str
+    kind: EventKind
     key: str
     n: int | None
     day: date

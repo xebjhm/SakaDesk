@@ -538,3 +538,50 @@ async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
         and e.get("reason") == "anniv_unsubscribed"
         for e in logs
     )
+
+
+def test_an_unknown_end_reason_is_logged_and_still_reads_as_server_ended():
+    """0.5.1 Y1: ``Ended.reason`` is a closed set; a reason outside it that
+    reaches ``_ended_reason`` (a hand-built value) keeps the old answer and
+    logs ``reach.ended_reason_unknown``."""
+    import typing
+
+    from structlog.testing import capture_logs
+
+    from backend.services.memories import reach
+
+    assert set(typing.get_args(reach.EndReason)) == {
+        reach.AFTER_GRADUATION,
+        reach.UNSUBSCRIBED,
+    }
+    day = date(2026, 12, 5)
+    with capture_logs() as logs:
+        odd = reach.Standing(reach.Ended("anniv_elsewhere", day), day)  # type: ignore[arg-type]
+        assert reach._ended_reason(odd) == reach.SERVER_ENDED
+        known = reach.Standing(reach.Ended(reach.UNSUBSCRIBED, day), day)
+        assert reach._ended_reason(known) == reach.SERVER_ENDED
+        grad = reach.Standing(reach.Ended(reach.AFTER_GRADUATION, day), day)
+        assert reach._ended_reason(grad) == reach.GRADUATED
+    assert [
+        (e["event"], e["log_level"]) for e in logs if e["event"].startswith("reach.")
+    ] == [("reach.ended_reason_unknown", "warning")]
+
+
+def test_closed_code_sets_match_the_values_built():
+    """0.5.1 Y1: the ``Literal`` sets of FaceData.state, SentencePick.mode,
+    recap_personal.Event.kind and Card.shelf hold every value the code builds."""
+    import typing
+
+    from backend.services.memories import cards, recap_inputs, recap_personal
+    from backend.services.memories import recap_slides_fan as fan
+
+    assert typing.get_args(recap_inputs.FaceState) == (
+        "ready",
+        "partial",
+        "unavailable",
+    )
+    assert typing.get_args(fan.SentenceMode) == ("sentence", "phrase")
+    assert typing.get_args(cards.Shelf) == cards.SHELVES
+    kinds = set(typing.get_args(recap_personal.EventKind))
+    assert {k for k, *_ in recap_personal._CARD_EVENTS.values()} <= kinds
+    assert {"birthday", "letter_longest", "letter_month", "first_of_year"} <= kinds
