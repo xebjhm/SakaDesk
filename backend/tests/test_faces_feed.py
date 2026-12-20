@@ -46,6 +46,7 @@ def world(monkeypatch, tmp_path):
     rec.fresh = set()  # member dirs whose files are all analysed already
     rec.broken = set()  # member dirs whose face-store read raises
     rec.facts_broken = set()  # member dirs whose facts read raises
+    rec.facts_failed = set()  # member dirs whose fact query fails (noted, no rows)
     rec.jobs_broken = set()  # member dirs whose job list raises
     rec.hashes = {}  # member dir -> index hash (default "h1")
     rec.hash_reads = 0  # data_hashes calls (one per pass)
@@ -61,10 +62,13 @@ def world(monkeypatch, tmp_path):
     async def oshi(service):
         return {OSHI}
 
-    async def facts(sdd, s, start=None, end=None):
+    async def facts(sdd, s, start=None, end=None, *, health=None):
         rec.fact_reads.append((s.name_norm, start, end))
         if s.name_norm in rec.facts_broken:
             raise sqlite3.OperationalError("invented")
+        if s.name_norm in rec.facts_failed:
+            health.note(feed.mf.FACTS_READ_FAILED)
+            return []
         return [s.name_norm]
 
     async def hashes(sdd, member_dirs):
@@ -91,7 +95,8 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(
         feed.ri,
         "window_items",
-        lambda tagged, y, now: tagged * (0 if tagged[0] == SHORT else 200),
+        lambda tagged, y, now: tagged
+        * (0 if not tagged or tagged[0] == SHORT else 200),
     )
     monkeypatch.setattr(feed.ri, "face_jobs_for", jobs_for)
     monkeypatch.setattr(feed.ri, "pending_jobs", pending)
@@ -133,6 +138,7 @@ async def test_oshi_first_and_only_recap_tiers(world):
         "pool": 2,
         "jobs": 2,
         "store_failed": 0,
+        "read_failed": 0,
         "failed": 0,
         "outcome": "queued",
         "log_level": "info",
@@ -171,6 +177,14 @@ async def test_a_store_error_skips_one_member_only(world):
     assert world.calls == [(P_BACKGROUND, [OTHER])]
     (ev,) = feed_events(logs)
     assert (ev["members"], ev["pool"], ev["jobs"], ev["store_failed"]) == (1, 1, 1, 1)
+    assert [e for e in logs if e["event"] == "faces.feed_store_failed"] == [
+        {
+            "event": "faces.feed_store_failed",
+            "service": "hinatazaka46",
+            "error_type": "OperationalError",
+            "log_level": "warning",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -196,7 +210,7 @@ async def test_one_member_failing_never_stops_the_others(world, step):
             "event": "faces.feed_member_failed",
             "service": "hinatazaka46",
             "error_type": error,
-            "log_level": "info",
+            "log_level": "warning",
         }
     ]
 
@@ -302,6 +316,21 @@ async def test_a_failed_member_is_not_remembered(world, step):
     getattr(world, step).add(OSHI)
     await feed.feed_service("hinatazaka46", now=DEC)
     getattr(world, step).clear()
+    world.fact_reads.clear()
+    assert await feed.feed_service("hinatazaka46", now=DEC) == 1
+    assert [r[0] for r in world.fact_reads] == [OSHI]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_fact_query_is_not_remembered_as_fed(world):
+    """Her fact query failed: no rows, so no recap tier, but she is not
+    remembered and the pass counts her in ``read_failed``."""
+    world.facts_failed.add(OSHI)
+    with capture_logs() as logs:
+        assert await feed.feed_service("hinatazaka46", now=DEC) == 1
+    (ev,) = feed_events(logs)
+    assert (ev["members"], ev["read_failed"], ev["failed"]) == (1, 1, 0)
+    world.facts_failed.clear()
     world.fact_reads.clear()
     assert await feed.feed_service("hinatazaka46", now=DEC) == 1
     assert [r[0] for r in world.fact_reads] == [OSHI]
