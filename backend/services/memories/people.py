@@ -56,7 +56,7 @@ import asyncio
 import hashlib
 import sqlite3
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -74,6 +74,7 @@ from backend.services.archive_urls import (
 )
 from backend.services.letters_local import LocalLetter, read_local_letters
 from backend.services.log_throttle import LogThrottle
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories.facts import (
@@ -87,6 +88,8 @@ from backend.services.service_utils import get_service_display_name, validate_se
 
 logger = structlog.get_logger(__name__)
 
+# the failed-read code of a letters.json that exists but could not be read
+LETTERS_UNREADABLE = "letters_unreadable"
 MEDIA_TYPES = frozenset({"picture", "video"})
 # pysaka writes a room's media to ``<room>/<type>/<id>.<ext>`` (the folder a
 # ``media_file`` points into); these are the album's media folders.
@@ -707,56 +710,90 @@ async def media_dir_mtimes(
 
 
 def read_fan_letters(
-    service: str, sdir: Path, summary: mi.MemberSummary
+    service: str,
+    sdir: Path,
+    summary: mi.MemberSummary,
+    health: mf.ReadHealth | None = None,
 ) -> list[tuple[datetime, str, int, LocalLetter]]:
     """The fan's letters to her, oldest first: ``(created, room, id, letter)``.
 
     One synchronous reader for every caller. ``created`` is an aware
     datetime (:func:`archive_urls.parse_iso`); rows sort by ``(created, room,
-    id)``. ``missing`` and ``empty`` files give nothing; an ``invalid`` file
-    gives nothing for that room, and one ``memories_skip`` line counts them
-    (``view=letters``, ``reason=invalid``). The caller owns the letter's text:
-    keep its length, never the text.
+    id)``. ``missing`` and ``empty`` files give nothing. A file that exists
+    but could not be read (an ``OSError``, e.g. a locked file) gives nothing
+    for that room and counts as a failed read, :data:`LETTERS_UNREADABLE`, in
+    ``health``, else in the view build of this context
+    (``facts.note_failed_read``), so nothing built from the lower count is
+    stored. Each of these reasons logs one ``memories_skip`` warning
+    (``view=letters``, ``count``, ``member_id``): ``unreadable`` (rooms, with
+    ``error_type``, one line per error type), ``invalid`` (rooms whose file
+    is malformed, oversized or outside the output dir: nothing for that
+    room), ``bad_entries`` (letters the reader skipped) and ``bad_images``
+    (images it refused). The caller owns the letter's text: keep its length, never the
+    text.
     """
     out: list[tuple[datetime, str, int, LocalLetter]] = []
-    invalid = 0
+    unreadable: Counter[str] = Counter()
+    counts: Counter[str] = Counter()
     for room in summary.member_dirs:
-        outcome, letters, _, _ = read_local_letters(
+        outcome, letters, skipped, bad_images, error_type = read_local_letters(
             sdir.parent, sdir / room, service, room.split("/")
         )
-        if outcome == "invalid":
-            invalid += 1
+        if outcome == "invalid" and error_type is not None:
+            unreadable[error_type] += 1
+            if health is not None:
+                health.note(LETTERS_UNREADABLE)
+            else:
+                mf.note_failed_read(LETTERS_UNREADABLE)
+        elif outcome == "invalid":
+            counts["invalid"] += 1
+        counts["bad_entries"] += skipped
+        counts["bad_images"] += bad_images
         for letter in letters:
             created = parse_iso(letter.created_at)
             if created is not None:  # always parseable: the reader skips others
                 out.append((created, room, letter.id, letter))
-    if invalid:
+    mid = member_id(summary)
+    for error_type, count in sorted(unreadable.items()):
         logger.warning(
             "memories_skip",
             view="letters",
-            reason="invalid",
-            count=invalid,
-            member_id=member_id(summary),
+            reason="unreadable",
+            error_type=error_type,
+            count=count,
+            member_id=mid,
         )
+    for reason in ("invalid", "bad_entries", "bad_images"):
+        if counts[reason]:
+            logger.warning(
+                "memories_skip",
+                view="letters",
+                reason=reason,
+                count=counts[reason],
+                member_id=mid,
+            )
     out.sort(key=lambda row: row[:3])
     return out
 
 
 async def letters_of(
-    service: str, sdir: Path, summary: mi.MemberSummary
+    service: str,
+    sdir: Path,
+    summary: mi.MemberSummary,
+    health: mf.ReadHealth | None = None,
 ) -> list[tuple[str, int, date]]:
     """``(room, letter_id, JST date)`` of the fan's letters to her, oldest first.
 
-    ``missing`` and ``empty`` files give nothing; an ``invalid`` file gives
-    nothing for that room plus ``memories_skip`` (``view=letters``,
-    ``reason=invalid``).
+    :func:`read_fan_letters` in a worker (its skips, failed reads and
+    ``health`` apply).
     """
-    rows = await asyncio.to_thread(read_fan_letters, service, sdir, summary)
+    rows = await asyncio.to_thread(read_fan_letters, service, sdir, summary, health)
     return [(room, lid, ts.astimezone(JST).date()) for ts, room, lid, _ in rows]
 
 
 __all__ = [
     "AvatarTimeline",
+    "LETTERS_UNREADABLE",
     "MEDIA_SUBDIRS",
     "album_scope",
     "media_dir_mtimes",

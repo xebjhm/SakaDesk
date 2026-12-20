@@ -43,7 +43,6 @@ configure_logging(
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
-import contextlib  # noqa: E402
 from collections.abc import Sequence  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
@@ -184,7 +183,8 @@ async def _start_face_worker(services: Sequence[str]) -> None:
     (``worker.start``). Never raises. Anything failing up to the start
     means faces are off for this session: ``faces_worker_start_failed``
     (``stage="start"``, ``error_type``), a worker left half-started is
-    stopped and dropped, and no feed is scheduled. A start-up feed that
+    stopped and dropped (a stop that fails too logs ``stage="cleanup"``),
+    and no feed is scheduled. A start-up feed that
     cannot be scheduled logs ``stage="feed"`` (its coroutine is closed) and
     keeps the worker: syncs and recaps still feed it. The app starts as
     usual either way.
@@ -201,8 +201,14 @@ async def _start_face_worker(services: Sequence[str]) -> None:
         logger.warning(
             "faces_worker_start_failed", stage="start", error_type=type(exc).__name__
         )
-        with contextlib.suppress(Exception):
+        try:
             await _stop_face_worker()
+        except Exception as stop_exc:  # noqa: BLE001 - the app starts either way
+            logger.warning(
+                "faces_worker_start_failed",
+                stage="cleanup",
+                error_type=type(stop_exc).__name__,
+            )
         return
     coro = faces_feed.feed_at_startup(services)
     try:

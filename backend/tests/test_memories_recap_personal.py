@@ -1280,7 +1280,7 @@ async def test_a_member_the_index_does_not_know_or_a_repeated_one_is_skipped(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now):
+    async def fake(service, sdir, year, *, now, states=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
@@ -1325,14 +1325,14 @@ async def test_the_loader_drops_a_letter_the_reader_let_through_without_an_aware
     real = people.read_local_letters
 
     def lax(*args, **kwargs):
-        outcome, letters, a, b = real(*args, **kwargs)
+        outcome, letters, a, b, error_type = real(*args, **kwargs)
         naive = [
             lt.model_copy(
                 update={"created_at": "2026-06-06T13:00:00", "id": lt.id + 100}
             )
             for lt in letters
         ]
-        return outcome, [*letters, *naive], a, b
+        return outcome, [*letters, *naive], a, b, error_type
 
     monkeypatch.setattr(people, "read_local_letters", lax)
     payload = await personal(two, FINAL)
@@ -1353,7 +1353,7 @@ async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now):
+    async def fake(service, sdir, year, *, now, states=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
@@ -1495,3 +1495,27 @@ async def test_the_last_sighting_leaves_the_poster_as_it_was(two, monkeypatch):
     recap._scan_cache.clear()
     as_before = await personal(two, PARTIAL)
     assert sighted == as_before
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_letters_file_is_served_but_not_cached(two, monkeypatch):
+    """A letters file that could not be read (0.5.1 L1) leaves the poster
+    unstored: the next open reads it again."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    monkeypatch.setattr(letters_local, "read_archive_json", locked)
+    with capture_logs() as logs:
+        await personal(two, FINAL)
+        await personal(two, FINAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.personal"]
+    assert outcomes == ["uncacheable", "uncacheable"]
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert {e["reason"] for e in incomplete} == {"letters_unreadable"}

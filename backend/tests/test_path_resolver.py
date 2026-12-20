@@ -239,3 +239,20 @@ def test_an_emptied_output_dir_forgets_the_last_good_custom_dir(tmp_path):
     assert path_resolver.output_dir_from_settings(settings, default) == default
     with patch.object(path_resolver, "_read_settings", side_effect=OSError("busy")):
         assert path_resolver.output_dir_from_settings(settings, default) == default
+
+
+def test_find_folder_by_id_docstring_example_is_an_invented_name():
+    """The docstring's example folder name is one of the invented roster names
+    (never a real person's)."""
+    import re
+
+    invented = {
+        "空野 ひかり",
+        "海辺 しずく",
+        "月丘 みのり",
+        "雲井 つばさ",
+        "森川 つむぎ",
+    }
+    doc = find_folder_by_id.__doc__ or ""
+    examples = re.findall(r'"\d+ ([^"]+)"', doc)
+    assert examples and set(examples) <= invented

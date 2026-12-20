@@ -46,7 +46,16 @@ MAX_JSON_BYTES = 20 * 1024 * 1024
 
 
 class ArchiveReadError(Exception):
-    """An archive file is unreadable, too large, malformed or outside the output dir."""
+    """An archive file is unreadable, too large, malformed or outside the output dir.
+
+    ``error_type`` is the class name of the ``OSError`` that kept an existing
+    file from being read (e.g. ``PermissionError`` for a locked file), else
+    ``None``.
+    """
+
+    def __init__(self, message: str, *, error_type: str | None = None) -> None:
+        super().__init__(message)
+        self.error_type = error_type
 
 
 class _Missing:
@@ -108,8 +117,8 @@ def archive_file_ok(output_dir: Path, path: Path) -> bool:
     resolved = resolve_within(output_dir, path)
     try:
         return resolved.is_file()
-    except OSError:
-        raise ArchiveReadError("unreadable") from None
+    except OSError as e:
+        raise ArchiveReadError("unreadable", error_type=type(e).__name__) from None
 
 
 def read_archive_json(output_dir: Path, path: Path) -> object:
@@ -127,7 +136,9 @@ def read_archive_json(output_dir: Path, path: Path) -> object:
             raise ArchiveReadError("too large")
         with open(resolved, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError, RecursionError):
+    except OSError as e:
+        raise ArchiveReadError("unreadable", error_type=type(e).__name__) from None
+    except (ValueError, RecursionError):
         raise ArchiveReadError("unreadable") from None
 
 

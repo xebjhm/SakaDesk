@@ -36,8 +36,10 @@
   ``person_key|month``, hash over :data:`TIMELINE_VERSION`,
   ``binder.binder_hash`` and the month); her words are attached after the
   cache read. A month outside her first..last month raises
-  :class:`MonthOutOfRange` (the API answers 404); a malformed month raises
-  ``ValueError``.
+  :class:`MonthOutOfRange` (the API answers 404); a month not found while a
+  fact query of hers failed raises :class:`MonthUnreadable` instead
+  (``memories_skip`` ``reason=facts_read_failed``; the API answers 503); a
+  malformed month raises ``ValueError``.
 
 Logs (ids, codes, counts and scores only; ``person`` = first member id):
 ``memories_select`` (``view=timeline``, ``rule`` = slot, ``score`` =
@@ -59,6 +61,7 @@ from pathlib import Path
 import structlog
 
 from backend.services.memories import binder
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import people
 from backend.services.memories.facts import Fact, get_person_facts
@@ -83,6 +86,11 @@ _Tagged = tuple[str, Fact]
 
 class MonthOutOfRange(LookupError):
     """The month lies outside the person's first..last month."""
+
+
+class MonthUnreadable(RuntimeError):
+    """Her facts could not be read, so the month cannot be told apart from
+    one outside her range; nothing was stored (the API answers 503)."""
 
 
 def _member_id(summary: mi.MemberSummary) -> str | None:
@@ -324,8 +332,19 @@ async def timeline_month(
     data_hash = view_hash(TIMELINE_VERSION, b_hash, month)
 
     async def build() -> dict:
-        tagged = await get_person_facts(sdir, summary)
+        # counts in the view build too (its parent), so nothing failed is stored
+        health = mf.ReadHealth()
+        tagged = await get_person_facts(sdir, summary, health=health)
         month_facts = await asyncio.to_thread(_month_facts, tagged, month)
+        if month_facts is None and mf.FACTS_READ_FAILED in health.rooms:
+            logger.warning(
+                "memories_skip",
+                view=VIEW,
+                person=_member_id(summary),
+                reason=mf.FACTS_READ_FAILED,
+                month=month,
+            )
+            raise MonthUnreadable(month)
         if month_facts is None:
             logger.info(
                 "memories_skip",

@@ -119,6 +119,7 @@ import asyncio
 import contextlib
 import contextvars
 import json
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -144,6 +145,9 @@ TEXTS_UNREADABLE = "texts_unreadable"
 _BUILD: contextvars.ContextVar[ReadHealth | None] = contextvars.ContextVar(
     "memories_read_health", default=None
 )
+# Reads of one build run in parallel worker threads and share its counters;
+# ``ReadHealth.note`` counts under this lock so no count is lost.
+_NOTE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -154,7 +158,7 @@ class ReadHealth:
     :data:`TEXTS_UNREADABLE` to the number of room reads that hit it. Empty
     when every read was whole. ``parent`` is the health of the view build
     this one was made in (``_BUILD`` at construction); :meth:`note` counts
-    in it too, and so up the chain.
+    in it too, and so up the chain, under ``_NOTE_LOCK``.
     """
 
     rooms: Counter[str] = field(default_factory=Counter)
@@ -163,10 +167,11 @@ class ReadHealth:
     )
 
     def note(self, reason: str) -> None:
-        h: ReadHealth | None = self
-        while h is not None:
-            h.rooms[reason] += 1
-            h = h.parent
+        with _NOTE_LOCK:
+            h: ReadHealth | None = self
+            while h is not None:
+                h.rooms[reason] += 1
+                h = h.parent
 
     @property
     def whole(self) -> bool:
@@ -179,13 +184,25 @@ def collecting() -> Iterator[ReadHealth]:
     and tasks started inside it included) that is given no explicit health
     counts in it, and in the enclosing build's. Unset again on exit, also on
     an exception or a cancellation.
+
+    It sees only reads that inherit this context (tasks and
+    ``asyncio.to_thread``): a read in a plain ``threading.Thread`` or a
+    ``loop.run_in_executor`` call started inside it is not counted.
+
+    A pending build closed from outside its own context (a coroutine closed
+    at shutdown) cannot reset the token: that ``ValueError`` is caught and
+    logged ``memories_read_health_reset_skipped`` (debug); the build's own
+    context, where the value was set, is not used again.
     """
     health = ReadHealth()
     token = _BUILD.set(health)
     try:
         yield health
     finally:
-        _BUILD.reset(token)
+        try:
+            _BUILD.reset(token)
+        except ValueError:  # the token belongs to another context
+            logger.debug("memories_read_health_reset_skipped", reason="other_context")
 
 
 def _mark(health: ReadHealth | None, reason: str) -> None:

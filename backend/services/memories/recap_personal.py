@@ -51,7 +51,7 @@ caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
 room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
 stated groups, lapsed and active (``subscription_state.server_states``, read
-once per call). A payload built while a room read was not whole (in the
+once per call and handed to the overview). A payload built while a room read was not whole (in the
 overview, ``recap.members_overview_checked``, or a person's facts read with
 a ``facts.ReadHealth``) is returned but not cached (``recap.read_incomplete``
 ``scan=personal`` for the person reads). Each call logs
@@ -78,7 +78,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -113,7 +113,22 @@ NEWYEAR_BEFORE_HOUR = 1
 
 # card key -> (kind, event key, n, weight); ``anniv.y{k}`` and the birthday
 # stack are read by :func:`_card_event` itself.
-_CARD_EVENTS: Mapping[str, tuple[str, str, int | None, int]] = {
+# the closed set of ``Event.kind``
+EventKind = Literal[
+    "began",
+    "anniv",
+    "letter_first",
+    "letter_n",
+    "voice_hour",
+    "count",
+    "moment",
+    "birthday",
+    "letter_longest",
+    "letter_month",
+    "first_of_year",
+]
+
+_CARD_EVENTS: Mapping[str, tuple[EventKind, str, int | None, int]] = {
     "first.message": ("began", "began", None, 90),
     "anniv.d1000": ("anniv", "anniv.days", 1000, 85),
     "anniv.d500": ("anniv", "anniv.days", 500, 80),
@@ -189,7 +204,7 @@ class PersonalInputs:
 
 @dataclass(frozen=True)
 class Event:
-    kind: str
+    kind: EventKind
     key: str
     n: int | None
     day: date
@@ -465,17 +480,22 @@ def _letters_token(
 
 
 def _fan_letters(
-    service: str, service_data_dir: Path, summary: mi.MemberSummary, member_id: str
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    member_id: str,
+    health: mf.ReadHealth,
 ) -> tuple[list[tuple[str, int, date]], list[FanLetter]]:
     """The fan's letters to her: the cards' rows and the poster's lengths.
 
     Both come from :func:`people.read_fan_letters`, the reader behind
     :func:`people.letters_of`, so the cards' rows and its skip line are the
-    binder's own. Every ``created`` there is aware
+    binder's own; a letters file that could not be read counts in
+    ``health``. Every ``created`` there is aware
     (:func:`archive_urls.parse_iso`), so every ``FanLetter.created`` is aware.
     The letter's text is measured (``own_chars``) and dropped.
     """
-    rows = read_fan_letters(service, service_data_dir, summary)
+    rows = read_fan_letters(service, service_data_dir, summary, health)
     dated = [
         (room, lid, created.astimezone(JST).date()) for created, room, lid, _ in rows
     ]
@@ -496,21 +516,15 @@ def _reach(
 ) -> Reach:
     """Blocking: her :class:`reach.Reach` of ``year`` from her facts (no text read).
 
-    The period is the recap's own (:func:`recap_inputs.member_period` over her
+    The period is the recap's own (:func:`recap_inputs.year_period`: her
     own non-promo messages of the year), with the recap's decided ``ended``
     (:func:`reach.person_standing` over ``states``, the server's stated
     groups); ``last_own`` is her last own message in the archive
     (``reach.last_own_day``).
     """
-    own = ri.own_items(ri.window_items(tagged, year, now))
     standing = person_standing(summary, tagged, states)
-    period = ri.member_period(
-        year,
-        now,
-        ri.message_days(own),
-        ri.streak_inputs(subs, summary),
-        standing=standing,
-        member_id=summary.member_ids[0] if summary.member_ids else None,
+    period = ri.year_period(
+        summary, tagged, year, now, ri.streak_inputs(subs, summary), standing
     )
     today = now.astimezone(JST).date()
     return Reach(
@@ -532,9 +546,9 @@ async def personal_poster_checked(
     member with at least one own message in the year. Each person's cards
     are evaluated as of ``now`` with the binder's start date, the server's
     subscription state and her groups' streaks (``binder.person_ended``, the
-    binder's own function, so a card ends on the binder's day). Avatar changes and keyword hits play no part here. One
-    ``recap.personal`` line per call: outcome, year, counts and
-    milliseconds.
+    binder's own function, so a card ends on the binder's day). Avatar
+    changes and keyword hits play no part here. One ``recap.personal`` line
+    per call: outcome, year, counts and milliseconds.
 
     The rules' input invariants hold here: letter times come from
     :func:`archive_urls.parse_iso` (aware or dropped), the opening's first
@@ -579,7 +593,7 @@ async def personal_poster_checked(
         )
         return copy.deepcopy(hit), True
     overview, whole = await recap.members_overview_checked(
-        service, service_data_dir, year, now=now
+        service, service_data_dir, year, now=now, states=states
     )
     health = mf.ReadHealth()
     by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}
@@ -602,7 +616,7 @@ async def personal_poster_checked(
             continue
         members.append(Member(mid, row["name"], bool(row["oshi"])))
         dated, fan = await asyncio.to_thread(
-            _fan_letters, service, service_data_dir, summary, mid
+            _fan_letters, service, service_data_dir, summary, mid, health
         )
         start = binder.subscription_start(summary)
         facts = await mf.get_person_facts(service_data_dir, summary, health=health)

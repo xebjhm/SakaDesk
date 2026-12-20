@@ -352,7 +352,17 @@ class RecapChoice:
 
 
 def recap_choice(service: str, person_key: str, year: int) -> RecapChoice | None:
-    """The stored choice of one person-year, or ``None``."""
+    """The stored choice of one person-year, or ``None``.
+
+    The row is keyed by her room set (``people.person_key``), so a new or
+    renamed room leaves a row under the old key that is no longer read: when
+    there is no row but one of the same service-year shares a room with
+    ``person_key``, one ``choice_read`` line logs ``outcome="orphaned"``
+    (info; the row is kept). A part with some but not all of its columns
+    (hand-edited or damaged) reads as no part and logs
+    ``outcome="half_part"`` with ``part`` (warning). Service and year only:
+    keys, paths and text are never logged.
+    """
     with _db("choice_read") as c:
         row = c.execute(
             "SELECT photo_path, photo_message_id, sentence_path, sentence_message_id, "
@@ -360,7 +370,21 @@ def recap_choice(service: str, person_key: str, year: int) -> RecapChoice | None
             "WHERE service=? AND person_key=? AND year=?",
             (service, person_key, year),
         ).fetchone()
+        others = (
+            c.execute(
+                "SELECT person_key FROM memories_recap_choice "
+                "WHERE service=? AND year=? AND person_key<>?",
+                (service, year, person_key),
+            ).fetchall()
+            if row is None
+            else []
+        )
     if row is None:
+        rooms = set(person_key.split("|"))
+        if any(rooms & set(str(k).split("|")) for (k,) in others):
+            logger.info(
+                _EVENT, op="choice_read", outcome="orphaned", service=service, year=year
+            )
         return None
     p_path, p_mid, s_path, s_mid, s_text, set_at = row
     photo = (p_path, p_mid) if p_path is not None and p_mid is not None else None
@@ -369,6 +393,19 @@ def recap_choice(service: str, person_key: str, year: int) -> RecapChoice | None
         if s_path is not None and s_mid is not None and s_text is not None
         else None
     )
+    for part, cols, whole in (
+        ("photo", (p_path, p_mid), photo),
+        ("sentence", (s_path, s_mid, s_text), sentence),
+    ):
+        if whole is None and any(v is not None for v in cols):
+            logger.warning(
+                _EVENT,
+                op="choice_read",
+                outcome="half_part",
+                part=part,
+                service=service,
+                year=year,
+            )
     return RecapChoice(photo=photo, sentence=sentence, set_at=_from_iso(set_at))
 
 
