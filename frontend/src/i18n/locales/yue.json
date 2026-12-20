@@ -1585,6 +1585,7 @@
       "saveFailedPhotoFixed": "有相而家用唔到，換個樣式試下",
       "choiceFailed": "記唔低呢個選擇，請再試一次",
       "choiceUnconfirmed": "確認唔到呢個選擇有冇記低，請再試一次",
+      "photoUnshown": "揀咗嘅相暫時仲未顯示到，再揀多次試下",
       "heldSaving": "儲存緊圖片…",
       "heldStoring": "記低緊你嘅選擇…"
     },

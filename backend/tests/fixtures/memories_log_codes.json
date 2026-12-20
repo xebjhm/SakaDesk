@@ -347,7 +347,8 @@
     "style",
     "no_poster",
     "save_released",
-    "flush"
+    "flush",
+    "photo_unshown"
   ],
   "recap_poster.surface": [
     "end",

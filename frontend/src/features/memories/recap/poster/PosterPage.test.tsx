@@ -970,6 +970,40 @@ describe('PosterPage', () => {
             expect(phases('photo_wait')).toEqual(cancelled(0));
         });
 
+        it('stored but its refetch failed: one soft alert line, Save held (never the old photo as the chosen one), a new pick clears it', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            servePicker(recap);
+            let gets = 0;
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => {
+                    gets += 1;
+                    return gets === 1 ? HttpResponse.json({ detail: 'x' }, { status: 500 }) : HttpResponse.json(withChosenPhoto(recap, { ...picked, face }, 'ready'));
+                }),
+            );
+            renderPage({ recap });
+            await pick();
+            const alert = await screen.findByRole('alert');
+            expect(alert).toHaveTextContent('選んだ写真をまだ表示できないようです');
+            expect(screen.getAllByRole('alert')).toHaveLength(1);
+            // The old photo is still drawn: Save is held with that reason, and nothing is exported.
+            expect(previewSrc()).toBe(old.media_url);
+            const save = screen.getByRole('button', { name: '画像を保存' });
+            expect(save).toHaveAttribute('aria-disabled', 'true');
+            expect(save).toHaveAccessibleDescription('選んだ写真をまだ表示できないようです。もう一度選んでみてください');
+            expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
+            await user().click(save);
+            expect(savePng).not.toHaveBeenCalled();
+            expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'gave_up', count: 0, member_id: '58' }]]);
+            expect(phases('photo_unshown')).toEqual([['recap_poster', { phase: 'photo_unshown', member_id: '58' }]]);
+            // Picking it again: stored and shown, the line goes and Save is free.
+            await pickPhotoInDialog(3);
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+            await act(async () => { await vi.advanceTimersByTimeAsync(CHOICE_DEBOUNCE_MS); });
+            await waitFor(() => expect(previewSrc()).toBe(picked.media_url));
+            expect(screen.getByRole('button', { name: '画像を保存' })).not.toHaveAttribute('aria-disabled');
+        });
+
         it('unmount ends a wait cancelled, once', async () => {
             const { unmount } = await waiting([stillAnalysing()]);
             unmount();

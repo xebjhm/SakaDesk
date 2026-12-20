@@ -45,7 +45,9 @@
  * font sizes, so every line breaks where the preview's does (`renderToCanvas`); it is held while
  * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
  * before the payload holds its count (Reset in phrase mode; let go without the count when the
- * refetch fails, logged `save_released`). Watch again logs the `flush` answer. A photo that cannot be softened is
+ * refetch fails, logged `save_released`), or a picked photo was stored but its refetch failed, so
+ * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line, until the next
+ * press; Save never exports the earlier photo as the chosen one). Watch again logs the `flush` answer. A photo that cannot be softened is
  * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
  * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
  * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
@@ -98,7 +100,7 @@ import { YearMapPoster } from './styles/YearMapPoster';
 import { TITLE } from './styles/styleGeometry';
 import { useSoftFocus, type SoftRequest } from './useSoftFocus';
 import { useMeasure } from './useMeasure';
-import { usePosterChoice } from './usePosterChoice';
+import { usePosterChoice, type ChoiceError } from './usePosterChoice';
 import { usePosterScale } from './usePosterScale';
 
 // The choice machine's timings, importable from the page as before.
@@ -124,7 +126,7 @@ export interface PosterPageProps {
     onBack: () => void;
 }
 
-type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed';
+type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed' | 'photoUnshown';
 
 const ERROR_KEY: Record<PageError, string> = {
     render: 'recap.poster.saveFailedRender',
@@ -132,13 +134,17 @@ const ERROR_KEY: Record<PageError, string> = {
     photo: 'recap.poster.saveFailedPhoto',
     choice: 'recap.poster.choiceFailed',
     choiceUnconfirmed: 'recap.poster.choiceUnconfirmed',
+    photoUnshown: 'recap.poster.photoUnshown',
 };
 
 /** The photo line of a style that offers no photo swap: try another style, never another photo. */
 const PHOTO_FIXED_KEY = 'recap.poster.saveFailedPhotoFixed';
 
-/** The two lines a choice write leaves standing until the next press or Reset. */
-const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed';
+/** The lines a choice write leaves standing until the next press or Reset. */
+const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed' || e === 'photoUnshown';
+
+/** The page's line for a choice error of the machine. */
+const CHOICE_ERROR: Record<ChoiceError, PageError> = { failed: 'choice', unconfirmed: 'choiceUnconfirmed', unshown: 'photoUnshown' };
 
 /** `r` as if no photo were chosen: the app's own opening photo is read from it. */
 const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poster!, chosen: { ...r.poster!.chosen, photo: false } } });
@@ -206,7 +212,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     };
     const choice = usePosterChoice({
         recap, service, memberPath, onRecap, appPhoto: opening.app,
-        onChoiceError: (error) => setError((e) => (error ? (error === 'unconfirmed' ? 'choiceUnconfirmed' : 'choice') : isChoiceError(e) ? null : e)),
+        onChoiceError: (error) => setError((e) => (error ? CHOICE_ERROR[error] : isChoiceError(e) ? null : e)),
     });
     const { shownSentence, shownPhoto } = choice;
     const base = slideSentence(recap);
@@ -525,14 +531,17 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     });
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
+        : choice.photoBehind
+            ? t('recap.poster.photoUnshown')
         : choice.awaiting
             ? t('recap.poster.preparingPhoto')
             : countPending
                 ? t('recap.poster.heldStoring')
                 : soft && controls.soft && softened.status === 'pending' ? t('recap.poster.preparingSoft') : undefined;
-    // The live region beside Save repeats its reason, except a photo's wait: the preview's own
-    // "Preparing this photo…" line already shows and announces that one.
-    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
+    // The live region beside Save repeats its reason, except a photo's wait (the preview's own
+    // "Preparing this photo…" line already shows and announces it) and a picked photo that could
+    // not be shown (the page's alert line says it).
+    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') || choice.photoBehind ? '' : saveHeld ?? '';
 
     const view = {
         layout: shown,

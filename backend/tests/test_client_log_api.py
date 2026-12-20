@@ -1138,6 +1138,7 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "no_poster",
         "save_released",
         "flush",
+        "photo_unshown",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert codes["recap_poster.style"] == [

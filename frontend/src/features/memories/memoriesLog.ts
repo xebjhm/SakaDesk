@@ -391,6 +391,7 @@ export function logRecapPlay(
 export const RECAP_POSTER_PHASES = [
     'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
     'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
+    'photo_unshown',
 ] as const;
 export type RecapPosterPhase = (typeof RECAP_POSTER_PHASES)[number];
 /** Where the poster page was opened from: the end of the story, or the cover's Poster. */
@@ -454,7 +455,9 @@ export type RecapPosterOutcome = (typeof RECAP_POSTER_OUTCOMES)[number];
  * payload holds no poster, so the page closes (`RecapEntry` leaves it); `save_released` Save, held
  * for her phrase's count, was let go without it (the refetch after a stored write failed: the
  * phrase is drawn without its count); `flush` Watch again's wait for the latest write answered
- * (`outcome` `clean`, `stored` or `failed`). Every line may carry
+ * (`outcome` `clean`, `stored` or `failed`); `photo_unshown` a picked photo was stored but the
+ * refetch that would show it failed, so the earlier photo stays drawn and Save is held until the
+ * next press. Every line may carry
  * `member_id`. Ids, codes, counts and booleans only: never a text, a name, a nickname or a file
  * name.
  */
