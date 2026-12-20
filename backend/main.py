@@ -468,7 +468,7 @@ async def _deferred_blog_backup():
         services = [
             g.value
             for g in Group
-            if session_store.load(g.value, tm=tm) and _is_blog_supported(g.value)
+            if await session_store.aload(g.value, tm=tm) and _is_blog_supported(g.value)
         ]
         if services:
             # start() skips services already running (e.g. frontend toggle)

@@ -8,9 +8,14 @@ credential store returns right after a save:
 
 - **Serialised.** One process-wide :class:`threading.Lock` is held around each
   store call (a load, a save with its read-back, a delete). It is never held
-  across an ``await``: every function here is synchronous. Other users of the
-  same credential store (the translation API key) take it through
-  :func:`credential_lock`.
+  across an ``await``: :func:`load`, :func:`save` and :func:`delete` are
+  synchronous. Other users of the same credential store (the translation API
+  key) take it through :func:`credential_lock`.
+- **Off the event loop.** The lock and the store can both block, so a caller
+  on the event loop never calls them there: it reads with :func:`aload` and
+  runs a save or delete (with what must follow it) through
+  :func:`finish_off_loop`, both in a worker thread. Callers already in a
+  worker thread call the synchronous functions.
 - **Remembers what this process saved.** After a save the module keeps its
   own deep copy of that session per service, with the time of the save. A
   delete, or a load that finds nothing stored, forgets it; a load that finds
@@ -51,19 +56,22 @@ Never a token, a cookie or their length.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import hashlib
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, Optional, cast
+from typing import Any, Callable, Dict, Iterator, Optional, TypeVar, cast
 
 import structlog
 from pysaka import parse_jwt_expiry
 from pysaka.credentials import TokenManager, get_token_manager
 
 logger = structlog.get_logger(__name__)
+
+_T = TypeVar("_T")
 
 _LOCK = threading.Lock()
 """Held around every credential-store call of the process (see module doc)."""
@@ -356,6 +364,31 @@ def delete(service: str, *, tm: Optional[TokenManager] = None) -> None:
             manager.delete_session(service)
         finally:
             _forget(service)
+
+
+async def aload(
+    service: str, *, tm: Optional[TokenManager] = None
+) -> Optional[Dict[str, Any]]:
+    """:func:`load` in a worker thread, for callers on the event loop."""
+    return await asyncio.to_thread(load, service, tm=tm)
+
+
+async def finish_off_loop(fn: Callable[..., _T], *args: Any) -> _T:
+    """Run the blocking ``fn(*args)`` (a save or delete and what must follow
+    it) in a worker thread, for callers on the event loop.
+
+    A store write cannot be taken back once started, so a cancellation of
+    the caller waits for ``fn`` to finish, then propagates. What ``fn`` raises
+    propagates.
+    """
+    job = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        if not job.done():
+            with contextlib.suppress(Exception):
+                await job
+        raise
 
 
 @contextlib.contextmanager
