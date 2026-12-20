@@ -638,6 +638,7 @@ def _build_sync(
     choice: RecapChoice | None,
     letter_days: tuple[date, ...],
     standing: Standing,
+    subs: ri.Subscriptions,
     health: mf.ReadHealth | None = None,
 ) -> tuple[dict, bool]:
     """Blocking: the v8 payload of one member-year and whether a face step failed.
@@ -649,13 +650,13 @@ def _build_sync(
     (``None`` without one); ``letter_days`` the JST dates of the fan's letters
     (:func:`_letter_days`); ``standing`` her :class:`reach.Standing`
     (``reach.person_standing``), from which the period's ``ended`` is
-    decided (``recap_inputs.decided_period``); ``health`` counts a room whose
-    texts could not be read.
+    decided (``recap_inputs.decided_period``); ``subs`` the request's one
+    load of ``subscriptions.json`` (a failed read counts in ``health``);
+    ``health`` counts a room whose texts could not be read.
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
     own = ri.own_items(window)
-    subs = ri.load_subscriptions(service_data_dir)
     ri.note_unreadable(subs, health)
     member_id = summary.member_ids[0] if summary.member_ids else None
     period = ri.year_period(
@@ -776,10 +777,15 @@ async def _quiet_days(
 
 
 async def _quiet_days_checked(
-    service_data_dir: Path, year: int, now: datetime
+    service_data_dir: Path,
+    year: int,
+    now: datetime,
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     """The service's collective quiet days of ``year`` (see the module docstring),
     and the scan's read health (empty for an answer from the cache).
+    ``subs`` is the caller's load of ``subscriptions.json`` when it has one
+    (loaded on a miss otherwise).
 
     One scan per ``(service, year)`` at a time (a lock; the second caller
     reads the cache). Each member's candidate days come from her facts; only
@@ -788,11 +794,14 @@ async def _quiet_days_checked(
     """
     lock_key = (id(asyncio.get_running_loop()), str(service_data_dir), year)
     async with _QUIET_LOCKS.setdefault(lock_key, asyncio.Lock()):
-        return await _quiet_days_locked(service_data_dir, year, now)
+        return await _quiet_days_locked(service_data_dir, year, now, subs)
 
 
 async def _quiet_days_locked(
-    service_data_dir: Path, year: int, now: datetime
+    service_data_dir: Path,
+    year: int,
+    now: datetime,
+    subs: ri.Subscriptions | None,
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
@@ -805,7 +814,8 @@ async def _quiet_days_locked(
     candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
     health = mf.ReadHealth()
-    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    if subs is None:
+        subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
@@ -877,6 +887,7 @@ def _face_todo(
     model: str,
     choice: RecapChoice | None,
     listing: mf.ReadHealth,
+    subs: ri.Subscriptions,
 ) -> tuple[int, list[FaceJob]] | None:
     """Blocking: ``(jobs listed, jobs still to do)``; ``None`` when a step failed.
 
@@ -890,7 +901,14 @@ def _face_todo(
     """
     try:
         jobs = ri.face_jobs_for(
-            service_data_dir, summary, tagged, year, now, choice=choice, health=listing
+            service_data_dir,
+            summary,
+            tagged,
+            year,
+            now,
+            choice=choice,
+            health=listing,
+            subs=subs,
         )
         return len(jobs), ri.pending_jobs(jobs, model)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
@@ -1009,6 +1027,8 @@ async def build_member_recap(
         raise RecapUnreadable(mf.FACTS_READ_FAILED)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
     standing = await asyncio.to_thread(reach.person_standing, summary, tagged, states)
+    # one load for the face-job listing, the quiet days and the build
+    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     recap_tier = tier_for(len(window)) in RECAP_TIERS
     pool = 0
     todo: list[FaceJob] = []
@@ -1025,6 +1045,7 @@ async def build_member_recap(
             fw.model_id,
             choice,
             listing,
+            subs,
         )
         if not listing.whole:
             _read_incomplete(listing, member_id=member_id, year=year, scan="face_jobs")
@@ -1038,7 +1059,7 @@ async def build_member_recap(
     letters: tuple[date, ...] = ()
     quiet_whole = True
     if recap_tier:
-        quiet, scan = await _quiet_days_checked(service_data_dir, year, now)
+        quiet, scan = await _quiet_days_checked(service_data_dir, year, now, subs)
         if not scan.whole:
             # a day another member's unread room hid (or showed) is not known:
             # take none, and do not store this build
@@ -1096,6 +1117,7 @@ async def build_member_recap(
         choice,
         letters,
         standing,
+        subs,
         health,
     )
     if not health.whole:
@@ -1267,6 +1289,7 @@ async def members_overview_checked(
     *,
     now: datetime,
     states: subscription_state.ServerStates | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[dict, bool]:
     """The multi-member opening payload: tiers, oshi, distinct role titles.
 
@@ -1278,6 +1301,7 @@ async def members_overview_checked(
     N); the star order's subscription-age tie-break reads the subscription
     start. The server states (``states`` when the caller
     has read them, as the personal poster does) and ``subscriptions.json``
+    (``subs`` when the caller has loaded it, as the personal poster does)
     are read once per build, and the cache key folds in the stat of
     ``subscriptions.json`` and each person's standing
     (:func:`_standing_token`).
@@ -1321,7 +1345,8 @@ async def members_overview_checked(
         return copy.deepcopy(hit), True
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
     health = mf.ReadHealth()
-    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    if subs is None:
+        subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)

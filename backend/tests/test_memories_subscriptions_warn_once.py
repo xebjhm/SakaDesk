@@ -107,3 +107,35 @@ async def test_worker_threads_share_the_scope_of_their_request(stayed, monkeypat
                 *(asyncio.to_thread(subs_mod.read_groups, stayed) for _ in range(4))
             )
     assert len(_events(logs, "subscription_starts_unreadable")) == 1
+
+
+# --- one build reads the file once ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_personal_poster_and_its_opening_load_the_history_once(
+    stayed,  # noqa: F811
+    monkeypatch,
+):
+    from datetime import datetime, timezone
+
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories import recap_personal
+
+    loads: list[str] = []
+    real = ri.load_subscriptions
+
+    def counted(sdir):
+        loads.append(sdir.name)
+        return real(sdir)
+
+    monkeypatch.setattr(ri, "load_subscriptions", counted)
+    with capture_logs() as logs:
+        with time_machine.travel(ft.NOW, tick=False):
+            await recap_personal.personal_poster_checked(
+                ft.SERVICE, stayed, 2026, now=datetime.now(timezone.utc)
+            )
+    assert [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"] == [
+        "miss"
+    ]
+    assert len(loads) == 1
