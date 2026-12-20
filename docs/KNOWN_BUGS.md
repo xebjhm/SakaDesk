@@ -2,12 +2,6 @@
 
 ## Open
 
-### A group can show "session expired" at startup although you are signed in
-When SakaDesk starts and several groups renew their sign-in at the same
-moment, one of them can keep a "session expired" mark on the left rail,
-although SakaDesk renews that sign-in a few minutes later. Restarting
-SakaDesk clears the mark. Present since 0.4.2.
-
 ### An earned anniversary card can show as locked again
 After a subscription ends, an anniversary card you had already earned in a
 member's binder can show as locked again, because the days together are
@@ -27,6 +21,33 @@ The recap's pages are labelled for screen readers, but listening to the whole
 story with Windows Narrator has not been tested yet.
 
 ## Resolved
+
+### A group could show "session expired" at startup although you were signed in (0.4.2–0.5.0)
+When several groups renewed their sign-in at the same moment at launch, the
+Windows credential store sometimes answered a read right after a save with
+the session from before the renewal (3 of 15 such launches in the debug
+logs). SakaDesk then reported that group's sign-in as expired, kept the old
+session for several minutes, and the left rail kept the mark until restart.
+
+Fixed in 0.5.1:
+
+- The app no longer trusts a stale read. Every read, save and delete of a
+  stored session goes through one serialised store
+  (`backend/services/session_store.py`). It remembers the session it saved,
+  and a later read that returns an older one is corrected: the saved session
+  is written back and used.
+- It verifies its saves. Each save is read back; a mismatch is saved once
+  more and logged.
+- The rail checks again. A sign-in that is still being renewed shows no
+  mark, and the status is checked again after 65 s, 2 min, then every
+  5 min and when the window comes back into view, so a later renewal (or a
+  session that really ended) shows up without a restart.
+
+Not known: why the store returned the earlier value. Offline probes on the
+same Windows machine did not reproduce it. If it happens again, the
+breadcrumbs `credential_readback` and `credential_store_stale` record it
+(expiry times, short fingerprints, and `read_is`: the service's previous
+token, another service's token, or neither), never the token itself.
 
 ### A chat could stay frozen if its last page was exactly 200 messages
 If a chat was synced from its very first message, its whole history was an
