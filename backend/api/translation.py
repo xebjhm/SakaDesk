@@ -298,7 +298,7 @@ async def _get_provider_from_config() -> TranslationProvider:
     # missing one).
     if provider_name == "gemini" and (not model or model not in _valid_model_ids()):
         model = DEFAULT_GEMINI_MODEL
-    api_key = _load_api_key_for(provider_name, provider_name)
+    api_key = await asyncio.to_thread(_load_api_key_for, provider_name, provider_name)
 
     if not provider_name:
         raise CodedHTTPException(
@@ -447,16 +447,18 @@ async def configure(request: ConfigureRequest):
     await update_config(_update)
 
     # Store API key securely in keyring, bound to the provider it is for.
+    # The credential store (and its lock) is only touched in a worker thread.
     if request.api_key:
-        _save_api_key(request.api_key, seen.get("after"))
+        await asyncio.to_thread(_save_api_key, request.api_key, seen.get("after"))
     elif "provider" in provided:
         # A key is only valid for the provider it was saved for: clear it when
         # the provider is cleared or changed without a new key. (An omitted
         # provider leaves it alone.)
         if request.provider is None or (
-            _stored_key_provider(seen.get("before")) not in (None, request.provider)
+            await asyncio.to_thread(_stored_key_provider, seen.get("before"))
+            not in (None, request.provider)
         ):
-            _delete_api_key()
+            await asyncio.to_thread(_delete_api_key)
             logger.info("llm_key_cleared", reason="provider_changed")
 
     logger.info("Translation provider configured", provider=request.provider)
@@ -470,7 +472,7 @@ async def clear_api_key():
     Provider/model settings are left intact; only the secret is removed. Used by
     the settings "Clear API key" action for users who want to wipe the key.
     """
-    _delete_api_key()
+    await asyncio.to_thread(_delete_api_key)
     logger.info("Cleared stored LLM API key")
     return {"ok": True}
 
@@ -493,8 +495,8 @@ async def test_connection(request: TestConnectionRequest):
     if not api_key:
         config = await load_config()
         if config.get("translation_provider") == request.provider:
-            api_key = _load_api_key_for(
-                request.provider, config.get("translation_provider")
+            api_key = await asyncio.to_thread(
+                _load_api_key_for, request.provider, config.get("translation_provider")
             )
         else:
             logger.info("translation_test_refused", reason="provider_mismatch")
