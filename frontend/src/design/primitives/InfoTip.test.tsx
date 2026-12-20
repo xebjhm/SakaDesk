@@ -146,6 +146,33 @@ describe('InfoTip', () => {
         expect(isOpen(note)).toBe(false);
     });
 
+    it('after a press on the note, one Tab hides it even when that Tab moves focus out of the page', async () => {
+        const user = userEvent.setup();
+        const { button, note } = setup();
+        await user.click(button);
+        await user.pointer({ keys: '[MouseLeft]', target: note });
+        expect(document.activeElement).toBe(document.body);
+        expect(isOpen(note)).toBe(true);
+        // The portal is the body's last node: a real Tab from here can leave the page with no focusin.
+        const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+        act(() => { document.body.dispatchEvent(tab); });
+        expect(isOpen(note)).toBe(false);
+        // Tab keeps its job: focus moves on as usual
+        expect(tab.defaultPrevented).toBe(false);
+    });
+
+    it('Tab while the button has focus leaves the note to the usual path (focus moves on, the blur hides it)', async () => {
+        const { button, note } = setup();
+        button.focus();
+        fireEvent.click(button);
+        // the keydown alone does not hide it: the button still has focus
+        fireEvent.keyDown(button, { key: 'Tab' });
+        expect(isOpen(note)).toBe(true);
+        await userEvent.tab();
+        expect(screen.getByRole('button', { name: 'elsewhere' })).toHaveFocus();
+        expect(isOpen(note)).toBe(false);
+    });
+
     it('a press outside hides it', () => {
         const { button, note } = setup();
         fireEvent.click(button);

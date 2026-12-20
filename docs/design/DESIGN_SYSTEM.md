@@ -439,7 +439,7 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
 - Use Tailwind's `tabular-nums` for stats, times and counters.
 - Headings that wrap use `text-balance` (EmptyState, landing); long prose
   `text-pretty` (blog bodies); Japanese titles `phrase-break`
-  (`word-break: auto-phrase`, blog reader and feed cards). Never on `*`: both
+  (`word-break: auto-phrase`, blog reader and feed cards, and the `InfoTip` note). Never on `*`: both
   have a layout cost.
 
 ## 9. Buttons and states
@@ -964,7 +964,9 @@ Enter, Space) pins it open, a second press hides it. It hides on Escape (claimed
 in the capture phase like `Menu`; focus stays on the button), on blur, on pointer leave when not
 pinned, on a press outside, and while its feature is hidden (`useFeatureActive()`). A press on the
 note's own text (to read or select it) keeps it open: the blur that follows is skipped, and the note
-hides once focus lands outside the button and the note (Tab) or on the next press outside. The pointer can
+hides on the next Tab (the capture `keydown` hides it on Tab whenever the button does not have focus,
+as that Tab can leave the page without a `focusin`), once focus lands outside the button and the
+note, or on the next press outside. The pointer can
 move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
 `Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
