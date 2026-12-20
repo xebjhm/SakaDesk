@@ -42,6 +42,8 @@ Principles:
 | `MemberRail` | The member list of the memoir and the album: rows on the paper; the selected row is a white tile with an accent bar; the oshi heart keeps the oshi pink; the count sits at the right edge. |
 | Text tabs | Page-level views ("Binder / Timeline") are underlined text tabs in the display serif. Filters stay pills. |
 
+> **Note (2026-12-20):** as built, the radio is a paper page like the others: its `PageHeader` (`tone="night"`) and the station's own surface carry the night (`PaperGround`'s `night` tone is not used by any page). `Figure` has four sizes (`xl`, `lg`, `md`, `sm`) and an `ink` tone besides the accent.
+
 Each piece is previewed on the design page (`?view=design`) and documented in
 `docs/design/DESIGN_SYSTEM.md` ("Memories paper").
 
@@ -78,6 +80,9 @@ Each piece is previewed on the design page (`?view=design`) and documented in
   from assistive technology); the
   parked gacha card is dashed with its "Coming soon" corner label (as built)
   and one line, without a figure.
+
+  > **Note (2026-12-20):** as built, the favourites card's cork carries a washi strip at its top right, not a pin.
+
 - At the minimum window (960 × 640) the hero's photo fan is not drawn and the
   hero keeps its text and buttons.
 
@@ -113,6 +118,8 @@ Each piece is previewed on the design page (`?view=design`) and documented in
   months are not drawn. Today has an accent ring. Sundays and holidays keep
   their red, Saturdays their blue, holiday names as today.
 
+  > **Note (2026-12-20):** as built, a day with messages shows up to five member dots at the lower right, never a digit (the count is only in the cell's accessible name).
+
 ### 3.4 Album
 
 - Header: title "Album", subtitle "{n} pictures ・ leaf through them month by
@@ -121,6 +128,8 @@ Each piece is previewed on the design page (`?view=design`) and documented in
 - Each month starts with a `MonthHeading` (with its count). The month's
   featured photo is a `PhotoCard`; the grid keeps its behaviour, with the
   shared radius. The colour scrubber at the right edge stays.
+
+  > **Note (2026-12-20):** as built, the month's featured photo is the album's polaroid cover (`album/PolaroidCover.tsx`), not a `PhotoCard`.
 
 ### 3.5 The other pages
 

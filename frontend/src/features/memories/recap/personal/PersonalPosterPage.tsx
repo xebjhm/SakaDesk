@@ -1,5 +1,5 @@
 /**
- * The personal year poster page (spec §4.4, decisions §3.1): a heading, the preview, the Show my
+ * The personal year poster page (spec §4.4): a heading, the preview, the Show my
  * nickname switch (only when the fan has one), Save and Back to the list (the generic Back when
  * opened from the home's "My year", which it returns to). As the member poster
  * page: the heading takes focus on open, Save holds the page and says why in a live line, a

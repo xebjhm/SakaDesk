@@ -498,13 +498,16 @@ def poster_text_ok(text: str) -> bool:
     1–``POSTER_TEXT_MAX`` (120) characters (code points, as ``len`` counts
     them, not UTF-16 units) and encodable as UTF-8 (no lone surrogate). A
     sentence reaches the poster with a key of at most ``POSTER_SIG_MAX``
-    letters, so a longer text is marks (emoji,
-    punctuation, spaces); past about 120 characters the paper layout cannot
-    draw the whole text, and the poster must never show her sentence cut.
-    The app's own pick and its alternatives (``_sentences``), the sentence
-    picker (``recap_choice.picker_sentences``), the ``PUT …/choice`` route
-    and a stored choice (``recap_choice.resolve_sentence``) all apply it, so
-    nothing the app offers is refused and nothing longer is drawn.
+    letters, so a longer text is marks (emoji, punctuation, spaces); past
+    about 120 characters the paper layout cannot draw the whole text, and the
+    poster must never show her sentence cut. The app's own sentence picks
+    and their alternatives (``_sentences``), the sentence picker
+    (``recap_choice.picker_sentences``), the ``PUT …/choice`` route and a
+    stored choice (``recap_choice.resolve_sentence``) all apply it, so
+    nothing the app offers is refused. A phrase-mode pick
+    (``recap_slides_fan.the_sentence`` from ``phrase_ranking``) is not
+    checked here: its key is at most 22 letters, so only a phrase spelled
+    with more than about a hundred marks could exceed the bound.
     """
     if not 1 <= len(text) <= POSTER_TEXT_MAX:
         return False

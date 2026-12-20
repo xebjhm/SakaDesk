@@ -27,7 +27,9 @@ gift caption, a closing sentence or phrase, the ``only_name`` example, a
 pin quote, ★ text or letter highlight left out under §5.4),
 ``recap.month_line`` (``month``, ``candidates``, ``too_wide``, ``taken``:
 a month of the range left without a line), ``recap.address`` (``mode``,
-``forms``, ``shift_month``), ``recap.slide_floor`` (``count``),
+``forms``, ``shift_month``), ``recap.note_skipped`` (``slide``,
+``reason``, ``message_id``: a letter note without a plain "you"),
+``recap.slide_floor`` (``count``),
 ``recap.poster_styles`` (one boolean per style and ``facts``, the number of
 facts) and ``recap_choice``'s ``recap.choice_applied`` and ``recap.choice_skipped``
 (``reason``: ``slide_floor`` here when a resolved choice is dropped with
@@ -321,9 +323,11 @@ def build_slides(
     Slides that reserve lines are built in the order of §5.4 — first words,
     gift captions, the sentence, you, reminders, months, letter notes (and
     letter highlights checked), year-map pin quotes, star texts. A fact is
-    never changed by a pick: ``first_words`` is always shown, the gifts
-    yield only to her first words, and every later line yields to what is
-    shown before it. The sentence is decided once, after the gifts and
+    never changed by a pick: ``first_words`` yields to nothing (it is shown
+    whenever she wrote a text), the gifts yield only to her first words, and
+    every later line yields to what is shown before it, except the
+    sentence's last resorts (``sentence_repeat`` / ``phrase_repeat``). The
+    sentence is decided once, after the gifts and
     before the photos (its date steers the hero photo; the same pick goes to
     ``slide_sentence`` and ``poster_block``, which also reads the built
     slides and the month photos), and reserves its text only when

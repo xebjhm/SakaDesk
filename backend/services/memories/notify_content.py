@@ -25,7 +25,7 @@ Copy rules (spec 1, binding):
 Strings are the ``memories_notify`` backend section (``get_strings``), in the
 UI language (``resolve_ui_language``).
 
-Contract with the scheduler (M4 Task 5):
+Contract with the scheduler (``notify_scheduler``):
 
 - **Explicit skips.** :func:`birthday_plans`, :func:`anniversary_plans` and
   :func:`recap_plan` return a :class:`Skipped` (occasion + reason code) for

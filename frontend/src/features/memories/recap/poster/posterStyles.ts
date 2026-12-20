@@ -54,7 +54,7 @@ export interface MapPin {
 
 /**
  * The Year map's pinned days (§3.3): the slide's pins merged by date (`yearMapPinCards`), the first
- * {@link MAP_PINS} by the slide's kind order (a date ranks by its first kind), ties by date, then
+ * {@link MAP_PINS} by the slide's kind order (a date ranks by its best-ranked kind), ties by date, then
  * drawn by date. Date and label only: no quote and no detail (a letter pin's label keeps its count).
  */
 export function mapPins(pins: readonly YearMapPin[]): MapPin[] {
@@ -160,7 +160,7 @@ export function styleControls(style: RecapPosterStyle, canChoose: boolean): Styl
     }
 }
 
-/** Whether a style draws one of her photos (the original-photo line, Soft focus, the image check). */
+/** Whether a style draws one of her photos (the original-photo line, Save's image check; Soft focus is `styleControls`'). */
 export const drawsPhoto = (style: RecapPosterStyle): boolean => style !== 'year_map';
 
 /** The style last chosen per member and year, for the app's life (never stored). */

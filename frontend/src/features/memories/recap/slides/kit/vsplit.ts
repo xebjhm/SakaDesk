@@ -4,12 +4,12 @@
  * at which the widest column fits.
  *
  * A cut is never allowed before a small kana, ん, を, a closing bracket or a mark, after an opening
- * bracket, inside an emoji sequence (a joined or modified emoji, a flag, a keycap, a tag
- * sequence), between two ASCII letters, inside a listed word ({@link KEEP_TOGETHER} or
- * {@link ATTACHED}, longest match first over both), before an attached word unless a pause comes
- * before it, or between an honorific お / ご and what it honours (a kanji right after it, or a word
- * it begins), or before a particle that leans on the word before a run of emoji (の always; は が
- * を に で と も へ や when no hiragana follows it: 花火😊の夏).
+ * bracket, inside an emoji sequence (a joined or modified emoji, a flag, a keycap, a tag sequence),
+ * between two ASCII characters neither of which is a space, inside a listed word
+ * ({@link KEEP_TOGETHER} or {@link ATTACHED}, longest match first over both), before an attached word
+ * unless a pause comes before it, or between an honorific お / ご and what it honours (a kanji right
+ * after it, or a word it begins), or before a particle that leans on the word before a run of emoji
+ * (の always; は が を に で と も へ や when no hiragana follows it: 花火😊の夏).
  *
  * Among the allowed cuts the score prefers a pause (、。！？, her own space, the end of a run of
  * emoji or ♡ ♥ ☆ ★ ♪ unless a leaning particle follows it, or the へ of an opening address: the nickname, さん / ちゃん / くん, へ),
@@ -18,20 +18,23 @@
  * the nickname or the end of a listed word; を is a particle wherever it stands; し and て are not
  * particles: after a kanji they are a verb's kana). A reasonless cut before a hiragana that leans
  * on what comes before (a word the rules can see, or a kanji's single kana that is not a particle:
- * 話し|たい) costs most (`glue`); one inside any other hiragana run costs (`run`). A cut with a
- * reason (a pause or another) may stray ±.6 of a column from its even width, one without ±.45; only
- * when no cut with a reason lies within that reach may a pause stray up to ±.85 (a far pause is a
- * fallback). When a column comes out narrower than .45 of the even width (a stub), the sentence is
- * laid out again with one column fewer, taken when its ladder size is not smaller.
+ * 話し|たい) costs most (`glue`); one inside any other hiragana run costs (`run`). A cut's stray
+ * is the worse of its distance from its even point and its column's distance from the even width,
+ * as a share of a column: a cut with a reason (a pause or another) may stray .6, one without .45;
+ * only when no cut with a reason lies within that reach may a pause stray up to .85 (a far pause is
+ * a fallback). With no cut within reach at all, the first allowed cut at or past the even point is
+ * taken (a last-resort cut, counted as reasonless). When a column comes out narrower than .45 of
+ * the even width (a stub), the sentence is laid out again with one column fewer, taken when its
+ * ladder size is not smaller.
  *
- * Review follow-up rules:
+ * Further rules:
  * 1. きみ is a listed word only where the pronoun ends (the backend's `_YOU_END`): 好きみたい and
  *    続きみたい hold no きみ, so no cut is drawn between the kanji and its kana.
  * 2. The opening address needs a real stop after へ: before の or a particle (%%%への…, %%%へも…)
  *    the へ is a plain particle and the cut after it is no pause.
  * 3. One column fewer when a cut has no reason: a layout with a plain or last-resort cut (and no
  *    stub) is laid out again with one column fewer, taken when its size is not smaller and it has
- *    fewer reasonless cuts and no stub of its own. The stub rule above stays as it is.
+ *    fewer reasonless cuts and no stub of its own. The stub rule above applies as well.
  * 4. An emoji run that trails her words starts no column: no cut right before a pictograph or a
  *    regional indicator unless what precedes it (past joiners and modifiers) is itself emoji, a
  *    pause mark (、。！？!?) or a space. A cut inside a long emoji run stays allowed.
