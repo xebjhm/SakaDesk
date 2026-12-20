@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -505,11 +505,14 @@ def slide_letter(
     }
 
 
+SentenceMode = Literal["sentence", "phrase"]
+
+
 @dataclass(frozen=True)
 class SentencePick:
     """The sentence of the year: her top line, or her most-said phrase."""
 
-    mode: str  # "sentence" | "phrase"
+    mode: SentenceMode
     text: str
     line: Line | None
     phrase: Phrase | None

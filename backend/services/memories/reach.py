@@ -58,7 +58,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, Literal
+
+import structlog
 
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_period import Period, Streak
@@ -71,9 +73,13 @@ from backend.services.memories.subscription_state import (
 if TYPE_CHECKING:
     from backend.services.memories.index import MemberSummary
 
+logger = structlog.get_logger(__name__)
+
 NO_PERIOD = "anniv_no_period"
-AFTER_GRADUATION = "anniv_after_graduation"
-UNSUBSCRIBED = "anniv_unsubscribed"
+AFTER_GRADUATION: Final = "anniv_after_graduation"
+UNSUBSCRIBED: Final = "anniv_unsubscribed"
+# the closed set of ``Ended.reason``
+EndReason = Literal["anniv_after_graduation", "anniv_unsubscribed"]
 
 # why ``together_days`` left a day out
 LEFT_NO_PERIOD = "no_period"  # her year has no period (no own message of hers yet)
@@ -101,7 +107,7 @@ class Ended:
     reads ``seen_to`` only for ``anniv_unsubscribed``.
     """
 
-    reason: str
+    reason: EndReason
     last_day: date | None
     seen_to: date | None = None
 
@@ -261,10 +267,20 @@ def period_ended(
 
 
 def _ended_reason(standing: Standing) -> str | None:
-    """``graduated`` / ``server_ended`` when the fan no longer receives her messages."""
+    """``graduated`` / ``server_ended`` when the fan no longer receives her messages.
+
+    A reason outside :data:`EndReason` (only a hand-built ``Ended`` can hold
+    one) still reads as ``server_ended`` and logs
+    ``reach.ended_reason_unknown`` (warning).
+    """
     if standing.ended is None:
         return None
-    return GRADUATED if standing.ended.reason == AFTER_GRADUATION else SERVER_ENDED
+    reason = standing.ended.reason
+    if reason == AFTER_GRADUATION:
+        return GRADUATED
+    if reason != UNSUBSCRIBED:
+        logger.warning("reach.ended_reason_unknown")
+    return SERVER_ENDED
 
 
 @dataclass(frozen=True)
@@ -390,6 +406,7 @@ __all__ = [
     "SERVER_ENDED",
     "SILENCE",
     "UNSUBSCRIBED",
+    "EndReason",
     "Ended",
     "Reach",
     "Standing",

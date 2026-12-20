@@ -84,13 +84,25 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from backend.services.memories.facts import Fact, is_new_year_midnight, select
 from backend.services.memories.reach import Ended, reached_until
 from backend.services.memories.selection import JST
 
-SHELVES = (
+# the closed set of ``Card.shelf``, in shelf order
+Shelf = Literal[
+    "first",
+    "anniversary",
+    "numbers",
+    "special",
+    "records",
+    "moments",
+    "you",
+    "change",
+    "graduation",
+]
+SHELVES: tuple[Shelf, ...] = (
     "first",
     "anniversary",
     "numbers",
@@ -177,7 +189,7 @@ _Day = date  # ``date`` is also a field name of :class:`Card`
 @dataclass(frozen=True)
 class Card:
     key: str
-    shelf: str
+    shelf: Shelf
     earned: bool
     foil: bool = False
     rare: bool = False
@@ -317,7 +329,7 @@ def _by_day(tagged: Sequence[_Tagged]) -> dict[date, list[_Tagged]]:
 
 def _earned_at(
     key: str,
-    shelf: str,
+    shelf: Shelf,
     t: _Tagged,
     *,
     foil: bool = False,
@@ -340,7 +352,7 @@ def _earned_at(
 
 
 def _nth(
-    key: str, shelf: str, items: Sequence[_Tagged], n: int, *, foil: bool = False
+    key: str, shelf: Shelf, items: Sequence[_Tagged], n: int, *, foil: bool = False
 ) -> Card:
     """Earned on the ``n``-th item, else a silhouette with ``(count, n)``."""
     if len(items) >= n:
@@ -349,7 +361,7 @@ def _nth(
 
 
 def _first(
-    key: str, shelf: str, items: Sequence[_Tagged], *, foil: bool = False
+    key: str, shelf: Shelf, items: Sequence[_Tagged], *, foil: bool = False
 ) -> Card:
     """Earned on the first item, else a silhouette (no progress)."""
     if items:
@@ -634,7 +646,7 @@ def _join_day_card(
 
 
 def _day_card(
-    key: str, shelf: str, day: date, face: _Tagged | None, detail: Mapping[str, int]
+    key: str, shelf: Shelf, day: date, face: _Tagged | None, detail: Mapping[str, int]
 ) -> Card:
     """An earned card about ``day`` whose face may be missing (a day of
     welcome messages only)."""
@@ -923,6 +935,7 @@ __all__ = [
     "CardInputs",
     "CardYear",
     "MessageKey",
+    "Shelf",
     "anniversary_date",
     "earned_keys",
     "evaluate",
