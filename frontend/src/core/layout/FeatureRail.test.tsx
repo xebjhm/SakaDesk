@@ -5,9 +5,14 @@ import i18n from '../../i18n';
 import { useAppStore } from '../../store/appStore';
 import { FeatureRail } from './FeatureRail';
 
-const auth = vi.hoisted(() => ({ connected: true }));
+const auth = vi.hoisted(() => ({ connected: true, renewing: false }));
 vi.mock('../../shell/hooks/useAuth', () => ({
-    useAuth: () => ({ isServiceConnected: () => auth.connected, checkAuth: vi.fn(), isServiceDisconnected: () => false }),
+    useAuth: () => ({
+        isServiceConnected: () => auth.connected,
+        isServiceRenewing: () => auth.renewing,
+        checkAuth: vi.fn(),
+        isServiceDisconnected: () => false,
+    }),
 }));
 vi.mock('../../shell/components/LoginModal', () => ({
     LoginModal: ({ featureId }: { featureId: string }) => <div data-testid="login">{featureId}</div>,
@@ -55,6 +60,18 @@ describe('FeatureRail', () => {
         expect(screen.getByTestId('login')).toHaveTextContent('messages');
         expect(useAppStore.getState().getActiveFeature('hinatazaka46')).toBe('blogs');
         auth.connected = true;
+    });
+
+    it('opens a paid feature without a login modal while the sign-in is renewing', async () => {
+        auth.connected = false;
+        auth.renewing = true;
+        useAppStore.setState({ activeFeatures: { hinatazaka46: 'blogs' } });
+        render(<FeatureRail service="hinatazaka46" />);
+        await userEvent.click(screen.getByRole('button', { name: 'Messages' }));
+        expect(screen.queryByTestId('login')).toBeNull();
+        expect(useAppStore.getState().getActiveFeature('hinatazaka46')).toBe('messages');
+        auth.connected = true;
+        auth.renewing = false;
     });
 
     it('resets the blog view when blogs is clicked', async () => {

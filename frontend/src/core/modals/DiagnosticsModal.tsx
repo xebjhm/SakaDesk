@@ -179,7 +179,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
     const frontendBundle = useMemo(() => getFrontendBundle(), []);
 
     // Get live auth status from context
-    const { connectedServices, disconnectedServices, isServiceConnected, isServiceDisconnected, getServiceExpiresAt, getScheduledRefreshServices } = useAuth();
+    const { connectedServices, disconnectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, getServiceExpiresAt, getScheduledRefreshServices } = useAuth();
 
     // Helper to format remaining time
     const formatRemainingTime = (expiresAtMs: number | null): string => {
@@ -381,7 +381,8 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                             ).map(serviceId => {
                                                 const service = getServiceById(serviceId);
                                                 const displayName = service?.displayName ?? serviceId;
-                                                const connected = isServiceConnected(serviceId);
+                                                // A renewing sign-in is still signed in: shown as connected.
+                                                const connected = isServiceConnected(serviceId) || isServiceRenewing(serviceId);
                                                 const disconnected = isServiceDisconnected(serviceId);
                                                 const expiresAt = getServiceExpiresAt(serviceId);
                                                 const scheduledServices = getScheduledRefreshServices();

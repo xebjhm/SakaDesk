@@ -63,6 +63,8 @@ export interface AuthContextValue {
     connectedServices: string[];
     isServiceConnected: (serviceId: string) => boolean;
     isServiceDisconnected: (serviceId: string) => boolean;
+    /** The token expired and the backend retries its renewal: signed in, not yet connected, needs no login. */
+    isServiceRenewing: (serviceId: string) => boolean;
     getServiceError: (serviceId: string) => string | null;
     clearServiceError: (serviceId: string) => void;
     disconnectedServices: string[];
@@ -399,6 +401,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [serviceAuth]
     );
 
+    const isServiceRenewing = useCallback(
+        (serviceId: string) => serviceAuth[serviceId]?.renewing === true,
+        [serviceAuth]
+    );
+
     const isServiceDisconnected = useCallback(
         (serviceId: string) => {
             const state = serviceAuth[serviceId];
@@ -453,6 +460,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             connectedServices,
             isServiceConnected,
             isServiceDisconnected,
+            isServiceRenewing,
             getServiceError,
             clearServiceError,
             disconnectedServices,
@@ -462,7 +470,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }),
         [
             isAuthenticated, authCheckComplete, authStatus, authError, setAuthError,
-            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected,
+            checkAuth, connectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing,
             getServiceError, clearServiceError, disconnectedServices,
             markServiceDisconnected, getServiceExpiresAt, getScheduledRefreshServices,
         ]
