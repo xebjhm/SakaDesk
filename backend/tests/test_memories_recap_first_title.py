@@ -283,3 +283,21 @@ async def test_a_quiet_member_without_a_start_does_not_withhold_first(svc):
     assert tiers["森川 つむぎ"] == "none"
     assert titles["空野 ひかり"] == "recap.titles.first"
     assert crumb["withheld"] is False
+
+
+def test_equal_days_withhold_first_only_for_a_quiet_member_who_started_earlier():
+    """Of equal together days the earlier start leads (``first_metric``): a
+    quiet member with the earlier start withholds ``first``, one with the
+    later start does not."""
+    titled = [recap.first_metric(400, date(2024, 6, 1))]
+    earlier = recap.first_metric(400, date(2024, 4, 3))
+    later = recap.first_metric(400, date(2024, 8, 1))
+    assert recap.first_withheld(titled, [earlier]) is True
+    assert recap.first_withheld(titled, [later]) is False
+    assert recap.first_withheld(titled, [later, None]) is False
+
+
+def test_nothing_is_withheld_without_a_titled_metric():
+    quiet = [recap.first_metric(900, date(2023, 4, 1))]
+    assert recap.first_withheld([], quiet) is False
+    assert recap.first_withheld([None, None], quiet) is False
