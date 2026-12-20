@@ -52,7 +52,8 @@ const Photo: React.FC<{ url: string | null; name: string }> = ({ url, name }) =>
 /**
  * The memoir's member hero (spec 3.2, 5.1; DESIGN_SYSTEM "Memories paper"): her photo as a tilted
  * `PhotoCard`, her serif name (`h2`, `lang="ja"`), "together for N days" as the
- * page's key `Figure` (in the accent) with a neutral `InfoTip` right after it that says how the days
+ * page's key `Figure` (in the accent) with a neutral `InfoTip` right after it, level with the bottom of
+ * the line (its note opens below the line, never over it), that says how the days
  * are counted (only the subscribed days; the anniversary cards follow the calendar from the first
  * day), both only when there is a day count, then one quiet line of facts, each only when it exists:
  * the names fact (a text button to the names tab), the voice time ({@link voiceChip}) and, when
@@ -109,7 +110,9 @@ export const MemoirHeader: React.FC<MemoirHeaderProps> = ({ header, progress = n
                     <h2 lang="ja" className="min-w-0 max-w-full truncate font-display text-memories-page-title font-semibold text-primary">{header.name}</h2>
                     {days !== null && (
                         // The figure and its hint are one flex item: the row wraps the name and the pair, never between them.
-                        <span data-testid="memoir-together" className="inline-flex items-center gap-1">
+                        // The hint sits at the bottom of the figure's box (level with the phrase's small words), so its
+                        // note opens below the line; the figure gives the item its baseline, so the row does not move.
+                        <span data-testid="memoir-together" className="inline-flex items-end gap-1">
                             <Figure value={days} phrase={t('memories.paper.togetherDays', { count: days })} size="sm" />
                             <InfoTip label={t('memories.memoir.daysInfoLabel')} data-testid="memoir-together-info">
                                 {t('memories.memoir.daysInfoNote')}
