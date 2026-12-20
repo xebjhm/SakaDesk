@@ -33,7 +33,8 @@ interface RecapEntryProps {
      * to the newest open one (JST unlocks) is offered. `null` while the router's year list is not
      * read yet: the entry asks for nothing and shows the wait of the page it is opening (the
      * member's, the "My year" poster's or the list's), the same mounted wait that goes on when the
-     * list answers, so a deep link waits once.
+     * list answers, so a deep link waits once. Meanwhile no year steps are drawn: the only year is
+     * the route's until the list offers others.
      */
     years?: readonly number[] | null;
     /**
@@ -273,13 +274,14 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
-    // The router's year list is not read yet (or failed): nothing is asked for meanwhile.
+    // The router's year list is not read yet (or failed): nothing is asked for meanwhile, and the
+    // only year is the route's (no year steps: the router's list is the only source of a year).
     const held = years === null;
     const yearList = useMemo(() => {
-        const list = new Set(years ?? offeredRecapYears(recapAvailability(), null));
+        const list = new Set(held ? [] : years ?? offeredRecapYears(recapAvailability(), null));
         list.add(initialYear);
         return [...list].sort((a, b) => a - b);
-    }, [years, initialYear]);
+    }, [held, years, initialYear]);
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
@@ -641,7 +643,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             ref={listRef}
             service={service}
             onBack={onBack}
-            right={yearSteps}
+            right={held ? undefined : yearSteps}
             subtitle={overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 ? t('recap.entry.partial', { year }) : undefined}
         >
             {overview.status === 'loading' && <Status />}
