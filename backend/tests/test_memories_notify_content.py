@@ -805,6 +805,25 @@ async def test_recap_open_waits_out_a_failed_facts_read(svc, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_recap_open_waits_out_a_room_listing_that_is_not_whole(svc):
+    room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    away = svc / "messages.away"
+    with time_machine.travel(dec1, tick=False):
+        (svc / "messages").rename(away)
+        try:
+            with capture_logs() as logs, pytest.raises(nc.RecapYearsIncomplete):
+                await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+        finally:
+            away.rename(svc / "messages")
+        plan = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+    reasons = [e["reason"] for e in logs if e["event"] == "recap.read_incomplete"]
+    assert reasons == ["rooms_unlisted"]
+    assert plan.title == "2026年の、ここまで"
+
+
+@pytest.mark.asyncio
 async def test_recap_ready(svc, monkeypatch):
     stub_recap_years(monkeypatch, [2026])
     (ready,) = nr.recap_occasions(HINATA, date(2027, 1, 5), SLOT)

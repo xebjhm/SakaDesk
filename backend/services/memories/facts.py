@@ -143,6 +143,8 @@ INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
 # a person whose listed start is not the one her rooms' welcome dates give now
 START_UNSETTLED = "start_unsettled"
+# a scan built from a room listing that was not whole (``index.list_members_checked``)
+ROOMS_UNLISTED = "rooms_unlisted"
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -161,7 +163,9 @@ class ReadHealth:
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
     :data:`TEXTS_UNREADABLE` to the number of room reads that hit it,
     :data:`START_UNSETTLED` to the number of person reads whose listed start
-    is not the one her welcome dates give, and the
+    is not the one her welcome dates give, :data:`ROOMS_UNLISTED` to the
+    number of service-wide scans whose room listing was not whole (counted
+    by the recap scans, ``recap``), and the
     codes other readers count through :meth:`note` to their own failed reads:
     ``people.LETTERS_UNREADABLE`` (a room's ``letters.json``) and
     ``subscriptions.UNREADABLE`` (``subscriptions_unreadable``: failed reads
