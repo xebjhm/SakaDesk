@@ -155,11 +155,10 @@ either.
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
 as the recap. The overview's ``first`` title goes by her together days
-(``recap_inputs.together_of``, the memoir header's N) counted up to the last
-day of the recap's year, or up to today in the current year
-(``recap_inputs.year_last_day``), so a past year's title does not change
-with what happened after it; a member whose start is after that year has
-no days in it. The subscription start breaks its ties and feeds the star
+(``recap_inputs.together_of``, the memoir header's N) counted only up to
+the last day of the recap's year, not up to today (in the current year: up
+to today; ``recap_inputs.year_last_day``); a member whose start is after
+that year has no days in it. The subscription start breaks its ties and feeds the star
 order's subscription-age tie-break. It is withheld from every member when a
 listed member outside the titled tiers (tier ``none``) has a greater
 :func:`first_metric` (bounded the same way) than every titled one
