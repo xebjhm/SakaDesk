@@ -689,13 +689,36 @@ describe('RecapEntry', () => {
             expect(document.activeElement).toBe(elsewhere);
         });
 
-        it('leaves focus alone on the single-member path (no opening, nothing to hand focus back from)', async () => {
+        it('on the single-member path (no opening) the list\'s heading takes focus that is on <body> when the list first shows', async () => {
             serve();
             render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
             await screen.findByRole('button', { name: NAME_A });
             const heading = screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
-            expect(document.activeElement).not.toBe(heading);
-            expect(document.activeElement).toBe(document.body);
+            await waitFor(() => expect(document.activeElement).toBe(heading));
+        });
+
+        it('on the single-member path, focus the fan put on a control stays there when the list first shows', async () => {
+            serve();
+            render(<><button type="button">elsewhere</button><RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} /></>);
+            const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+            elsewhere.focus();
+            await screen.findByRole('button', { name: NAME_A });
+            expect(document.activeElement).toBe(elsewhere);
+        });
+
+        it('a year with nobody to look back on: its heading takes focus that is on <body>', async () => {
+            serve({ overview: (year) => overview({ year, members: [] }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await screen.findByText('来年のあなたへ');
+            await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+        });
+
+        it('while the opening plays the heading does not take focus; the opening keeps its own', async () => {
+            serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            expect(screen.queryByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') })).toBeNull();
+            expect(document.activeElement?.closest('[data-testid="recap-entry"]')).toBeNull();
         });
     });
 

@@ -181,3 +181,24 @@ describe('focus after the year list\'s Retry', () => {
         expect(document.activeElement).toBe(back);
     });
 });
+
+describe('focus after a recap link that opens straight onto the list', () => {
+    it('with no opening to play and no failure, the list\'s heading takes the focus that was on <body>', async () => {
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        await screen.findByRole('button', { name: new RegExp(A.name) });
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+    });
+
+    it('focus on a control stays there', async () => {
+        const members = deferred<PollResult<RecapOverview>>();
+        vi.mocked(fetchRecapMembers).mockReturnValueOnce(members.promise);
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        const back = await screen.findByRole('button', { name: i18n.t('memories.common.back') });
+        back.focus();
+        await act(async () => { members.resolve(ok<RecapOverview>({ ...overviewFixture(), year: YEAR })); });
+        await screen.findByRole('button', { name: new RegExp(A.name) });
+        expect(document.activeElement).toBe(back);
+    });
+});
