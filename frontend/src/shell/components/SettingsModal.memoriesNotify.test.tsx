@@ -34,6 +34,16 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
     return onSaveSettings;
 }
 
+/** As renderModal, with a rerender that takes the next settings. */
+function renderModalWith(appSettings: AppSettings) {
+    const props = {
+        outputDirInput: '/out', onSelectFolder: () => {}, onSaveSettings: vi.fn().mockResolvedValue(true), onClose: () => {},
+        activeService: 'hinatazaka46', onVerifyAndFix: () => {}, onDeepResync: () => {},
+    };
+    const view = render(<SettingsModal appSettings={appSettings} {...props} />);
+    return { rerender: (next: AppSettings) => view.rerender(<SettingsModal appSettings={next} {...props} />) };
+}
+
 const timeSelect = () => screen.getByRole('combobox', { name: 'Time' }) as HTMLSelectElement;
 
 function stubZone(timeZone: string) {
@@ -104,6 +114,56 @@ describe('SettingsModal Memories notifications', () => {
         const blocked = vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'control_blocked');
         expect(blocked).toHaveLength(Object.keys(SWITCHES).length);
         expect(blocked.every(([, f]) => (f as { target: string }).target === 'notify_memories')).toBe(true);
+    });
+
+    it('says once, under the heading and before the held controls, why they are held; each reads it once', () => {
+        renderModal({ ...base, notifications_enabled: false });
+        const heading = screen.getByText('Memories notifications');
+        const section = heading.closest('section')!;
+        const line = within(section).getByText(en.settings.notificationsOffHeld);
+        expect(line).toHaveClass('text-small', 'text-muted');
+        const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+        expect(follows(line, timeSelect())).toBe(true);
+        // The Memories controls share this one line (the hide-content row has its own).
+        const memoriesLines = screen.getAllByText(en.settings.notificationsOffHeld).filter((el) => follows(heading, el));
+        expect(memoriesLines).toEqual([line]);
+        for (const { name } of Object.values(SWITCHES)) {
+            const toggle = screen.getByRole('switch', { name });
+            expect(toggle.getAttribute('aria-describedby')?.split(' '), name).toContain(line.id);
+            const description = toggle.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
+            expect(description.split(en.settings.notificationsOffHeld), name).toHaveLength(2);
+        }
+        expect(timeSelect().getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
+        expect(timeSelect()).toHaveAccessibleDescription(expect.stringContaining(en.settings.notificationsOffHeld));
+    });
+
+    it('says in the time row why the time is held when every timed kind is off, and the select reads it', () => {
+        const reason = en.settings.memoriesNotify.timeIdleHeld;
+        const { rerender } = renderModalWith({
+            ...base,
+            memories_notify_on_this_day: false,
+            memories_notify_birthday: false,
+            memories_notify_anniversary: false,
+            memories_notify_recap: false,
+        });
+        const line = screen.getByText(reason);
+        expect(line).toHaveClass('text-small', 'text-muted');
+        expect(line.closest('section')).toContainElement(timeSelect());
+        expect(timeSelect()).toBeDisabled();
+        expect(timeSelect().getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
+        expect(timeSelect()).toHaveAccessibleDescription(expect.stringContaining(reason));
+        expect(timeSelect()).toHaveAccessibleDescription(expect.stringContaining(en.settings.memoriesNotify.timeDesc));
+        expect(screen.queryByText(en.settings.notificationsOffHeld)).not.toBeInTheDocument();
+        rerender({ ...base, memories_notify_on_this_day: false });
+        expect(screen.queryByText(reason)).not.toBeInTheDocument();
+        expect(timeSelect()).not.toHaveAccessibleDescription(expect.stringContaining(reason));
+    });
+
+    it('shows no held line while the controls are free', () => {
+        renderModal({ ...base, notifications_enabled: true });
+        expect(screen.queryByText(en.settings.notificationsOffHeld)).not.toBeInTheDocument();
+        expect(screen.queryByText(en.settings.memoriesNotify.timeIdleHeld)).not.toBeInTheDocument();
+        expect(timeSelect()).toHaveAccessibleDescription(expect.stringContaining(en.settings.memoriesNotify.timeDesc));
     });
 
     it('enables the controls while notifications are on', () => {

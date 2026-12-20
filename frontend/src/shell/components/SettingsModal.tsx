@@ -6,6 +6,7 @@ import { Modal, Button, Switch, Input, Select, Spinner } from '../../design/prim
 import { useDelayedLoading } from '../../design/loading';
 import { logDialogLoad, type DialogLoadSurface, type DialogLoadReason } from '../../design/dialog/dialogLog';
 import { cn } from '../../utils/classnames';
+import { joinIds } from '../../design/primitives/joinIds';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingRow } from './SettingRow';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
@@ -446,6 +447,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
 
     const syncModeLabelId = useId();
+    // The inline reason lines of the held notification controls (DESIGN_SYSTEM.md §9): the held
+    // controls are described by the line in place of their own hidden copy, so it is read once.
+    const hideContentHeldId = useId();
+    const memoriesHeldId = useId();
+    const memoriesTimeHeldId = useId();
+    const memoriesTimeDescId = useId();
+    const memoriesTimeErrorId = useId();
+    const notificationsOffHeld = t('settings.notificationsOffHeld');
+    // Why the time is held: Notifications is off (the Memories group's line says it), or every
+    // timed kind is off (the time row's own line says it); null while it is free.
+    const memoriesTimeHeld = !notificationsEnabled ? 'notificationsOff' : memoriesTimeIdle ? 'idle' : null;
     const percentFormat = useMemo(() => new Intl.NumberFormat(i18n.language, { style: 'percent' }), [i18n.language]);
     const groupMarker = useGroupMarker(activeService, 'settings_row');
     const syncMode = !appSettings.auto_sync_enabled ? 'off' : appSettings.adaptive_sync_enabled ? 'smart' : 'fixed';
@@ -577,21 +589,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <Switch
                                 checked={notificationsHideContent}
                                 onCheckedChange={(v) => save('notificationsHideContent', { notifications_hide_content: v })}
-                                disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                disabledReason={notificationsEnabled ? undefined : notificationsOffHeld}
+                                reasonId={hideContentHeldId}
                                 logTarget="notify_hide_content"
                                 aria-label={t('settings.notificationsHideContent')}
                             />
                         }
-                    />
+                    >
+                        {!notificationsEnabled && <p id={hideContentHeldId} className="max-w-md text-small text-muted">{notificationsOffHeld}</p>}
+                    </SettingRow>
 
                     <section className="flex flex-col gap-1">
                         <h3 className={FIELD_LABEL}>{t('settings.memoriesNotify.title')}</h3>
                         <p className="max-w-md text-small text-muted">{t('settings.memoriesNotify.desc')}</p>
+                        {/* Every control below is held for this one reason while Notifications is off. */}
+                        {!notificationsEnabled && <p id={memoriesHeldId} className="max-w-md text-small text-muted">{notificationsOffHeld}</p>}
                     </section>
 
                     <SettingRow
                         label={t('settings.memoriesNotify.time')}
                         error={rowError('memoriesNotify.time')}
+                        errorId={memoriesTimeErrorId}
+                        descriptionId={memoriesTimeDescId}
                         description={
                             <>
                                 <span className="block">{t('settings.memoriesNotify.timeDesc')}</span>
@@ -603,7 +622,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 aria-label={t('settings.memoriesNotify.time')}
                                 value={memoriesTime}
                                 onChange={(e) => save('memoriesNotify.time', { memories_notify_time: e.target.value })}
-                                disabled={!notificationsEnabled || memoriesTimeIdle}
+                                // Natively disabled, not aria-disabled: a held native select would
+                                // still open and seem to take a pick. Its reason is the inline line.
+                                disabled={memoriesTimeHeld !== null}
+                                aria-describedby={joinIds(
+                                    memoriesTimeDescId,
+                                    memoriesTimeHeld === 'notificationsOff' && memoriesHeldId,
+                                    memoriesTimeHeld === 'idle' && memoriesTimeHeldId,
+                                    rowError('memoriesNotify.time') && memoriesTimeErrorId,
+                                )}
                                 className="w-auto"
                             >
                                 {memoriesTimeOptions(memoriesTime).map((hhmm) => (
@@ -611,7 +638,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 ))}
                             </Select>
                         }
-                    />
+                    >
+                        {memoriesTimeHeld === 'idle' && <p id={memoriesTimeHeldId} className="max-w-md text-small text-muted">{t('settings.memoriesNotify.timeIdleHeld')}</p>}
+                    </SettingRow>
 
                     {MEMORIES_NOTIFY_KINDS.map(({ id, key, fallback }) => (
                         <SettingRow
@@ -623,7 +652,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <Switch
                                     checked={appSettings[key] ?? fallback}
                                     onCheckedChange={(v) => save(`memoriesNotify.${id}`, { [key]: v })}
-                                    disabledReason={notificationsEnabled ? undefined : t('settings.notificationsOffHeld')}
+                                    disabledReason={notificationsEnabled ? undefined : notificationsOffHeld}
+                                    reasonId={memoriesHeldId}
                                     logTarget="notify_memories"
                                     aria-label={t(`settings.memoriesNotify.${id}`)}
                                 />
