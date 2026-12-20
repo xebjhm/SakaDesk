@@ -12,8 +12,16 @@ probe (a context variable, so worker threads started with
   :func:`install`, times each worker hop the request starts
   (``asyncio.to_thread``, ``loop.run_in_executor(None, ...)``): the wait for
   a worker thread to start the call (``queue``), the call itself (``run``),
-  the CPU time its thread got during the call (``cpu``) and the wait of the
-  finished call for the event loop (``resume``).
+  the CPU time its thread got during the call (``cpu``) and the time from
+  the end of the call to the request's next step on the event loop
+  (``resume``): its next hop, its next phase mark or its end, whichever
+  comes first. The reading is taken at that step, so a timed hop wakes the
+  loop once, as an untimed one does. ``resume`` holds the loop thread's wait
+  to run the request again and what the request does on the loop until that
+  step. For calls that run one after the other it is exact. Calls that
+  overlap (started together) each count until that step, whichever of the
+  request's tasks takes it: a finished call then also counts its wait for
+  the calls still running, and the sum can exceed the wall time.
 - ``index._connect`` reports every connection it opens (:func:`connected`);
   ``index.row_reads`` and ``index.get_member_index`` report the time they
   waited for the row-read lock and for the room's build lock
@@ -34,10 +42,11 @@ A request that ends at or above :data:`SLOW_MS` logs one info
 
 How to read it: ``run_ms`` far above ``cpu_ms`` with the lock waits near 0
 means the worker threads waited inside their calls (for the interpreter lock
-or the disk); a high ``resume_ms`` means the event loop thread itself was
-kept waiting; a high ``queue_ms`` means no worker thread was free. Work the
-request starts in background tasks counts until the request ends. A faster
-request logs nothing.
+or the disk); a high ``resume_ms`` means the event loop thread was kept
+waiting, or the request itself worked or waited there between its hops; a
+high ``queue_ms`` means no worker thread was free. Work the request starts
+in background tasks counts until the request ends. A faster request logs
+nothing.
 """
 
 from __future__ import annotations
@@ -66,9 +75,8 @@ LOCK_ROOM = "room"
 class _Probe:
     """What one request measured. Worker threads add under ``lock``."""
 
-    def __init__(self, route: str, loop: asyncio.AbstractEventLoop | None) -> None:
+    def __init__(self, route: str) -> None:
         self.route = route
-        self.loop = loop
         self.lock = threading.Lock()
         self.closed = False
         self.started = time.perf_counter()
@@ -80,6 +88,8 @@ class _Probe:
         self.run = 0.0
         self.cpu = 0.0
         self.resume = 0.0
+        # when each call ended whose resume time is not taken yet
+        self.ended: list[float] = []
         self.connects = 0
         self.connect = 0.0
         self.locks = {LOCK_ROW: 0.0, LOCK_ROOM: 0.0}
@@ -90,6 +100,16 @@ class _Probe:
         )
         self.phase = name
         self.phase_started = now
+
+    def take_resume(self, now: float) -> None:
+        """Count the time from the end of each finished call to ``now``.
+
+        Called at a step of the request on the event loop, with ``now`` read
+        under ``lock``.
+        """
+        for ended in self.ended:
+            self.resume += now - ended
+        self.ended.clear()
 
 
 _probe: contextvars.ContextVar[_Probe | None] = contextvars.ContextVar(
@@ -115,18 +135,15 @@ def request_probe(route: str) -> Iterator[None]:
     context than the one that opened it cannot reset its token: that is a
     debug ``memories_request_probe_reset_skipped``.
     """
-    try:
-        loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-    probe = _Probe(route, loop)
+    probe = _Probe(route)
     token = _probe.set(probe)
     try:
         yield
     finally:
-        ended = time.perf_counter()
         with probe.lock:
+            ended = time.perf_counter()
             probe.closed = True
+            probe.take_resume(ended)
             probe.enter_phase("", ended)
         try:
             _probe.reset(token)
@@ -152,11 +169,17 @@ def request_probe(route: str) -> Iterator[None]:
 
 
 def phase(name: str) -> None:
-    """Name the part of the request that runs from here on (a short code)."""
+    """Name the part of the request that runs from here on (a short code).
+
+    A phase mark is a step of the request on the event loop: it takes the
+    resume time of the request's finished calls (``_Probe.take_resume``).
+    """
     probe = _open()
     if probe is not None:
         with probe.lock:
-            probe.enter_phase(name, time.perf_counter())
+            now = time.perf_counter()
+            probe.take_resume(now)
+            probe.enter_phase(name, now)
 
 
 def connected(started: float) -> None:
@@ -184,11 +207,10 @@ def lock_waited(kind: str, started: float) -> None:
 class _Hop:
     """One timed call on a worker thread."""
 
-    def __init__(self, probe: _Probe, fn: Callable[..., Any]) -> None:
+    def __init__(self, probe: _Probe, fn: Callable[..., Any], submitted: float) -> None:
         self.probe = probe
         self.fn = fn
-        self.submitted = time.perf_counter()
-        self.ended: float | None = None
+        self.submitted = submitted
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
         began = time.perf_counter()
@@ -197,34 +219,22 @@ class _Hop:
             return self.fn(*args, **kwargs)
         finally:
             cpu = time.thread_time() - cpu_began
-            self.ended = time.perf_counter()
+            ended = time.perf_counter()
             with self.probe.lock:
                 self.probe.hops += 1
                 self.probe.queue += began - self.submitted
-                self.probe.run += self.ended - began
+                self.probe.run += ended - began
                 self.probe.cpu += cpu
-
-    def done(self, _future: Future[Any]) -> None:
-        """Future callback (worker thread): have the loop note when it got here."""
-        loop = self.probe.loop
-        if self.ended is None or loop is None:  # cancelled before it ran
-            return
-        try:
-            loop.call_soon_threadsafe(self.resumed)
-        except RuntimeError:  # the loop is closed
-            pass
-
-    def resumed(self) -> None:
-        if self.ended is not None:
-            waited = time.perf_counter() - self.ended
-            with self.probe.lock:
-                self.probe.resume += waited
+                if not self.probe.closed:
+                    self.probe.ended.append(ended)
 
 
 class TimedExecutor(ThreadPoolExecutor):
     """A thread pool that times the calls an open request probe submits.
 
-    A call submitted without an open probe goes straight to the pool.
+    A call submitted without an open probe goes straight to the pool. A
+    submit is a step of its request: it takes the resume time of the
+    request's finished calls (``_Probe.take_resume``).
     """
 
     def submit(
@@ -233,12 +243,10 @@ class TimedExecutor(ThreadPoolExecutor):
         probe = _open()
         if probe is None:
             return super().submit(fn, *args, **kwargs)
-        hop = _Hop(probe, fn)
-        future = super().submit(hop.run, *args, **kwargs)
-        # Added before asyncio wraps the future, so ``resumed`` is queued on
-        # the loop ahead of the callback that wakes the awaiting task.
-        future.add_done_callback(hop.done)
-        return future
+        with probe.lock:
+            now = time.perf_counter()
+            probe.take_resume(now)
+        return super().submit(_Hop(probe, fn, now).run, *args, **kwargs)
 
 
 _installed: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
