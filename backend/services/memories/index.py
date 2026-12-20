@@ -1122,7 +1122,9 @@ def _list_members_with_gaps(
     build that failed or wrote nothing, or another listing's build that
     finished after the read) has its welcome date read again, one small read
     of those rooms only (``memory_members_rechecked``: info when it gave a
-    date, else debug); a date found there is her start.
+    date, else debug); a date found there counts for her start. Her other
+    gaps are kept either way, so they are still built and the listing read
+    again.
     """
     inputs = _load_inputs(service_data_dir, fresh_scan=fresh_scan)
     by_name: dict[str, list[tuple[MemberIndex, str, Path]]] = {}
@@ -1158,9 +1160,10 @@ def _list_members_with_gaps(
     out: list[MemberSummary] = []
     gaps: list[_Gap] = []
     for name_norm, rooms, person_gaps in persons:
+        # her untried rooms are built even when a tried one gave a date: one
+        # of them may hold an earlier welcome day
+        gaps.extend(person_gaps)
         joined = earliest_welcome((r.member_dir for r, _, _ in rooms), welcomes)
-        if joined is None:
-            gaps.extend(person_gaps)
         starts = (
             [joined]
             if joined is not None
@@ -1305,10 +1308,15 @@ async def list_members_checked(
     one cached column; never messages, except for a person none of whose
     rooms has a cached welcome date: her rooms with no stored index row at
     all (a fresh index) are built first, so a view is not built from a stored
-    start her first messages would replace. A room another listing has
-    tried meanwhile (its build may have finished after this listing read
-    the stored rows) has its welcome date read again
-    (:func:`_list_members_with_gaps`). Not while a sync writes the
+    start her first messages would replace. A room another listing built
+    between this listing's read of the stored rows and its check of the
+    tried rooms has its welcome date read again
+    (:func:`_list_members_with_gaps`), so that case gives her start. One case
+    still returns the stored start once: a listing's build is cancelled
+    after the room was remembered as tried while its worker thread still
+    writes the row; the re-read then finds no row, and a view built from
+    that listing is marked ``start_unsettled`` (``facts.get_person_facts``)
+    and not stored. Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
     same data of a room in one process (a build that failed or wrote nothing
     is not tried again until her data changes). A room is remembered after
