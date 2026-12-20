@@ -561,12 +561,15 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
     const listShown = useRef(false);
     // A year whose list has been shown in this visit counts as opened: a later read of the same
-    // list (Back from "cannot be opened") with two or more members never leads into the opening.
+    // list (Back from "cannot be opened", a year step away and back) with two or more members never
+    // leads into the opening. The list page can mount without the overview changing (its answer
+    // came while the "My year" poster, a member or a wait was drawn over it), so the effect also
+    // follows every state that draws something else in its place.
     useEffect(() => {
         if (listRef.current === null || overview.status !== 'ok' || openingSeen.has(year)) return;
         const shownYear = year;
         setOpeningSeen((prev) => new Set(prev).add(shownYear));
-    }, [overview, year, openingSeen]);
+    }, [overview, year, openingSeen, selected, personalOpen, offered, personalFailed, awaitingPoster, yearsFailure]);
     useEffect(() => {
         if (listShown.current || listRef.current === null || overview.status !== 'ok') return;
         listShown.current = true;

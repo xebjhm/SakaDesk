@@ -959,6 +959,27 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         expect(screen.queryByTestId('opening-star')).toBeNull();
     });
 
+    it('a list answered while the "My year" poster is open counts as shown: Back never leads into the opening', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve();
+        answerMember404();
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        // The card is drawn under the list's loading pane; the poster opens before the list answers.
+        await userEvent.click(await screen.findByTestId('recap-personal-open'));
+        await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') });
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await back();
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [A, OPEN_B] }) });
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+    });
+
     it('the personal poster is not read again on Back', async () => {
         serve();
         answerMember404();
