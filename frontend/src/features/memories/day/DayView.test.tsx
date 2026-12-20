@@ -20,8 +20,6 @@ import { NicknameProvider } from '../shared/useNickname';
 import { dayMessage, dayPayload, dayYearsPayload, YUZUHA, SORANO, UMIBE } from './__fixtures__';
 import { restoreTz } from '../../../__tests__/timeZone';
 
-const FILE_TZ = process.env.TZ;
-
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 // MessageBubble asks for cached translations and transcripts of what it shows (and saves a translation).
 beforeEach(() => {
@@ -101,9 +99,21 @@ describe('DayView', () => {
         expect(screen.queryByRole('menu')).toBeNull();
     });
 
-    it('runs the tests after the UTC+8 one in the zone the file started in', () => {
-        expect(process.env.TZ).toBe(FILE_TZ);
-        expect('TZ' in process.env).toBe(FILE_TZ !== undefined);
+    it('puts the zone back as the UTC+8 test does: unset stays unset, a set zone comes back', () => {
+        const outer = process.env.TZ;
+        onTestFinished(() => { restoreTz(outer); });
+        // Unset before: after the restore the variable is gone, not the string "undefined".
+        delete process.env.TZ;
+        const unset = process.env.TZ;
+        process.env.TZ = 'Asia/Taipei';
+        restoreTz(unset);
+        expect('TZ' in process.env).toBe(false);
+        // Set before: the same zone comes back.
+        process.env.TZ = 'America/Los_Angeles';
+        const set = process.env.TZ;
+        process.env.TZ = 'Asia/Taipei';
+        restoreTz(set);
+        expect(process.env.TZ).toBe('America/Los_Angeles');
     });
 
     it('lets a bubble translate with the message path and service', async () => {
