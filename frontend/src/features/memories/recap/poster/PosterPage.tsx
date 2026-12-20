@@ -52,7 +52,9 @@
  * its own line asks for another photo, or for another style where the style offers no photo swap,
  * and goes when another photo or style is shown); the Year map draws none and is saved without
  * one. A Twelve months photo that cannot be loaded on screen is drawn as the quiet tile in both
- * copies for the rest of the visit, so the poster stays savable. A save still running when the
+ * copies for the rest of the visit, so the poster stays savable while at least one tile still
+ * holds a photo; when none does, Save is refused like any style without her photo (an all-quiet
+ * poster is not worth saving; its line asks for another style). A save still running when the
  * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
  * afterwards, and its `save` line says `cancelled`.
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
@@ -224,8 +226,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         [recap, canChoose, shownPhoto, shownSentence.text, drawn],
     );
     // The Twelve months photos that cannot be loaded on screen, kept for the visit: each is drawn as
-    // the quiet tile (as is one with no file), in both copies, so the poster stays savable and the
-    // preview shows what Save writes.
+    // the quiet tile (as is one with no file), in both copies, so the preview shows what Save writes
+    // and the poster stays savable while one tile still holds a photo (none: Save is refused).
     const [unreadable, setUnreadable] = useState<ReadonlySet<string>>(() => new Set());
     const tiles = useMemo(
         () => data.tiles.map((tile): MonthTile => (tile.kind === 'photo' && (tile.photo.media_url === '' || unreadable.has(photoKey(tile.photo)))

@@ -191,7 +191,9 @@ the fourth, one line in every locale (`lang="ja"`). The marks helpers live in
   that month, before the subscription, still to come, a photo that cannot be
   read or has no file), is one quiet paper tile (`bg-recap-letter` at
   `opacity-60`, no outline, no shadow, label kept); this replaces "left
-  blank". So the poster stays savable when a photo is unreadable; `photo_error`
+  blank". So the poster stays savable when a photo is unreadable, as long as
+  one tile still holds a photo; with none, Save is refused like any style
+  without her photo (an all-quiet poster is not worth saving). `photo_error`
   is logged once per photo.
 - **Soft focus** (`poster/softFocus.ts`) blurs by 0.45 % of the export width
   of the photo's own box (`SOFT_RADIUS_SHARE`), never below 1.6 export px

@@ -2232,6 +2232,23 @@ describe('poster styles', () => {
         expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months', soft: false });
     });
 
+    it('twelve months stays savable while one tile still holds a photo; with none, Save is refused (an all-quiet poster is not saved)', async () => {
+        const r = twelveFull();
+        renderPage({ recap: r });
+        await userEvent.click(style('十二か月'));
+        const photos = r.poster!.photos.slice(0, 12);
+        for (const photo of photos.slice(0, 11)) failTile(photo.media_url);
+        expect(preview().getAllByTestId('poster-photo')).toHaveLength(1);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+        failTile(photos[11].media_url);
+        expect(preview().queryAllByTestId('poster-photo')).toHaveLength(0);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(screen.getByTestId('poster-error')).toHaveTextContent(FIXED);
+        expect(savePng).toHaveBeenCalledOnce();
+        expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable', style: 'twelve_months' });
+    });
+
     it('twelve unreadable photos log twelve lines, no more on re-render, and Save says to try another style', async () => {
         const r = twelveFull();
         renderPage({ recap: r });
