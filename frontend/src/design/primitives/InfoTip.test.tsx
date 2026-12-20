@@ -74,7 +74,7 @@ describe('InfoTip', () => {
 
     it('Enter and Space press it too', async () => {
         const { button, note } = setup();
-        button.focus();
+        act(() => { button.focus(); });
         // focus already shows it; Enter pins it, Enter again hides it
         await userEvent.keyboard('{Enter}');
         expect(isOpen(note)).toBe(true);
@@ -86,7 +86,7 @@ describe('InfoTip', () => {
 
     it('Escape hides it, keeps focus on the button and claims the key only while it is open', () => {
         const { button, note } = setup();
-        button.focus();
+        act(() => { button.focus(); });
         fireEvent.click(button);
         expect(isOpen(note)).toBe(true);
         const open = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -163,7 +163,7 @@ describe('InfoTip', () => {
 
     it('Tab while the button has focus leaves the note to the usual path (focus moves on, the blur hides it)', async () => {
         const { button, note } = setup();
-        button.focus();
+        act(() => { button.focus(); });
         fireEvent.click(button);
         // the keydown alone does not hide it: the button still has focus
         fireEvent.keyDown(button, { key: 'Tab' });
