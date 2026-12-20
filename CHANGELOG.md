@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A recap notification opens the year it names.** Clicking a recap
+  notification while a recap was already open changed nothing on screen;
+  it now opens that year, member or your own poster.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

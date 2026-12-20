@@ -84,6 +84,9 @@ interface MemoriesFeatureProps {
  * The Memories router. A notification click stores a deep link in the app store
  * (`memoriesDeepLink`); the router opens it when it is for this service (on mount, while already
  * open on another page, or once a service switch reaches it), logs the page and clears the link.
+ * The recap entry is keyed on its route and the link it came from, so a link that arrives while a
+ * recap page is open (another year, a member, the personal poster, or the same route again) shows
+ * that route's page.
  */
 export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickname, initialRoute }) => {
     useMemoriesUiReporter();
@@ -106,6 +109,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     if (pending) setState({ service, route: openRoute(pending.route), linkNonce: pending.nonce });
     else if (state.service !== service) setState({ service, route: HOME, linkNonce: null });
     const route = pending ? openRoute(pending.route) : state.service === service ? state.route : HOME;
+    const linkNonce = pending ? pending.nonce : state.linkNonce;
 
     // A route given on mount opens without a `go`: log it like one (once, also under StrictMode).
     // A deep link present on mount is logged by the effect below instead.
@@ -181,8 +185,12 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
 
     let page: React.ReactNode;
     if (route.page === 'recap') {
+        // The entry copies its route into state on mount (the fan steps years and opens members
+        // inside it), so each route, and each deep link even to the route already open, mounts a
+        // new one.
         page = (
             <RecapEntry
+                key={`${route.year}|${route.memberPath ?? ''}|${route.personal === true}|${linkNonce ?? ''}`}
                 service={service}
                 year={route.year}
                 memberPath={route.memberPath}
