@@ -253,6 +253,7 @@ describe('useAuth: a failed re-check while one group renews', () => {
         vi.useRealTimers()
         vi.unstubAllGlobals()
         vi.restoreAllMocks()
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     })
 
     /** Each /api/auth/status call answers the next entry: both services' statuses, or a rejection. */
@@ -300,6 +301,17 @@ describe('useAuth: a failed re-check while one group renews', () => {
         await act(async () => {
             expect(await result.current.checkAuth()).toBeNull()
         })
+        expect(result.current.isAuthenticated).toBe(false)
+        expect(recheckFailed()).toEqual([])
+    })
+
+    it('a rejected check on the window becoming visible ends signed out, unlike the timer\'s re-check', async () => {
+        stubBoth({ [OTHER]: authenticated(), [SVC]: renewing() }, new Error('offline'))
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        expect(result.current.isAuthenticated).toBe(true)
+        setVisibility('visible')
+        await flush()
         expect(result.current.isAuthenticated).toBe(false)
         expect(recheckFailed()).toEqual([])
     })

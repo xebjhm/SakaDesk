@@ -1104,6 +1104,30 @@ describe('PosterPage', () => {
             expect(save()).toHaveAccessibleDescription(held);
         });
 
+        it('says the chosen photo cannot be shown yet only in a style that draws it', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const every = { ...recap, poster: { ...recap.poster!, styles: ['sentence', 'title_page', 'year_map', 'twelve_months'] } } as RecapPayload;
+            servePicker(every);
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json({ detail: 'x' }, { status: 500 })),
+            );
+            renderPage({ recap: every });
+            await pick();
+            const line = '選んだ写真をまだ表示できないようです';
+            expect(await screen.findByRole('alert')).toHaveTextContent(line);
+            // The Year map and Twelve months draw no chosen photo: no Pick, no line.
+            await user().click(screen.getByRole('button', { name: '一年の地図' }));
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+            await user().click(screen.getByRole('button', { name: '十二か月' }));
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+            // The Title page draws the chosen photo: the line is back while it is still not shown.
+            await user().click(screen.getByRole('button', { name: '扉ページ' }));
+            expect(screen.getByTestId('poster-error')).toHaveTextContent(line);
+            await user().click(screen.getByRole('button', { name: 'ひとこと' }));
+            expect(screen.getByTestId('poster-error')).toHaveTextContent(line);
+        });
+
         it('unmount ends a wait cancelled, once', async () => {
             const { unmount } = await waiting([stillAnalysing()]);
             unmount();

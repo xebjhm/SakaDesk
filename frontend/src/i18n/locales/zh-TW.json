@@ -136,6 +136,7 @@
       "time": "通知時間",
       "timeDesc": "每日的「那一天」、生日提醒、紀念日與12月回顧通知的時間（生日當天為0點，1月的完整回顧從1月1日0點起）",
       "timeHint": "日本時間（你所在地區為 {{local}}）",
+      "timeIdleHeld": "開啟在這個時間送出的任一通知後就能選擇",
       "birthday": "生日",
       "birthdayDesc": "當天0點，以及7天前和前一天提醒",
       "anniversary": "會員紀念日",
@@ -186,7 +187,7 @@
     "incoming": "來電中…",
     "ended": "通話結束",
     "answer": "接聽",
-    "decline": "拒接",
+    "decline": "稍後",
     "hangUp": "掛斷"
   },
   "time": {
@@ -1297,6 +1298,7 @@
       "choose": "想回顧和誰的這一年？",
       "partial": "{{year}}年，到目前為止",
       "loadFailed": "無法載入回顧。",
+      "cannotOpen": "這份回顧似乎無法開啟。",
       "oshi": "推し",
       "emptyTitle": "給明年的你",
       "emptyTitlePast": "給往後的你",
@@ -1331,7 +1333,6 @@
       "play": "播放",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "你",
     "common": {
       "monthDay": "{{month}} 月 {{day}} 日",
       "hour": {
@@ -1469,7 +1470,7 @@
       "title": "<c>這一年，</c><c>她打給你 {{count, number}} 次。</c>",
       "night": "其中 {{count, number}} 次，在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
       "nightAll": "每一通，都在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
-      "reject": "拒接",
+      "reject": "稍後",
       "reasonPaused": "回顧暫停中。",
       "longest": "最長的一通：{{date}}，{{duration}}。",
       "status": "來電 ・ {{date}} {{time}} ・ {{duration}}",

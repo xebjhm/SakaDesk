@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
 import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf } from '../memoriesLog';
+import type { PollResult } from '../../../utils/pollJson';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -17,6 +18,7 @@ import { yearHeadingKey } from './slopeGroups';
 import { safeMemberId } from './safeMemberId';
 import { PageHeader } from '../shared/PageHeader';
 import { PaperGround } from '../shared/PaperGround';
+import { HER_YOU } from '../shared/nicknameMask';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -29,16 +31,45 @@ interface RecapEntryProps {
     nickname?: string;
     /**
      * The years the chooser offers, ascending (`offeredRecapYears`). When unset, every year up
-     * to the newest open one (JST unlocks) is offered.
+     * to the newest open one (JST unlocks) is offered. `null` while the router's year list is not
+     * read yet: the entry asks for nothing and shows the wait of the page it is opening (the
+     * member's, the "My year" poster's or the list's), the same mounted wait that goes on when the
+     * list answers, so a deep link waits once. Meanwhile no year steps are drawn: the only year is
+     * the route's until the list offers others.
      */
-    years?: readonly number[];
+    years?: readonly number[] | null;
+    /**
+     * The router's year list could not be read (`years` is then `null`): the recap's failed state
+     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same member,
+     * poster or list; Back returns to the home.
+     */
+    yearsFailure?: 'timeout' | 'error' | null;
+    /** Reads the router's year list again (Retry of {@link yearsFailure}). */
+    onRetryYears?: () => void;
     /** Open the personal poster as soon as it is offered (the home's "My year"); Back then returns to the home. */
     openPersonal?: boolean;
     onBack: () => void;
 }
 
-/** A failed load says why: `timeout` (the poll gave up waiting) or any other `error`. */
-type Load<T> = { status: 'loading' } | { status: 'ok'; data: T } | { status: 'error'; failure: 'timeout' | 'error' };
+/**
+ * Why a load failed: `timeout` (the poll gave up waiting), `cannotOpen` (a 404 or 400: the request
+ * names no person, or asks in a way that cannot succeed, so asking again would fail the same) or
+ * any other `error` (a 503, a network failure: Retry may succeed).
+ */
+type LoadFailure = 'timeout' | 'error' | 'cannotOpen';
+type Load<T> = { status: 'loading' } | { status: 'ok'; data: T } | { status: 'error'; failure: LoadFailure };
+
+/** The failure of a finished, unanswered load (`outcomeOf` not `ok`). */
+function failureOf(res: PollResult<unknown>, outcome: string): LoadFailure {
+    if (res.status === 'rejected' && (res.httpStatus === 404 || res.httpStatus === 400)) return 'cannotOpen';
+    return outcome === 'timeout' ? 'timeout' : 'error';
+}
+
+/** The breadcrumb fields of a failed load: the HTTP status of a rejected one, and `cannot_open` when no Retry is offered. */
+function failureLog(res: PollResult<unknown>): { error_code?: number; reason?: 'cannot_open' } {
+    if (res.status !== 'rejected') return {};
+    return failureOf(res, 'rejected') === 'cannotOpen' ? { error_code: res.httpStatus, reason: 'cannot_open' } : { error_code: res.httpStatus };
+}
 
 /** A member recap load, tagged with the member path it was requested for. */
 type MemberLoad = { path: string | null; load: Load<RecapPayload> };
@@ -69,20 +100,27 @@ const Status: React.FC = () => {
 };
 
 /**
- * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry. Back is the
- * page header's (`EntryPage`), never a second one on the card. With `takeFocus` (a member's load,
- * whose card replaces the wait) Retry takes focus when focus had fallen to `<body>` (the wait's
- * Back was focused). Exported for the gallery's `failed` entry shot.
+ * A failed load: the recap failure copy, or the Memories timeout copy, each with Retry; for
+ * `cannotOpen` a gentle line that the recap cannot be opened, with no Retry (it would fail the
+ * same). Back is the page header's (`EntryPage`), never a second one on the card. With `takeFocus`
+ * (a card that replaces a wait) Retry, or for `cannotOpen` the page heading, takes focus when focus
+ * had fallen to `<body>` (the wait's Back was focused). Exported for the gallery's `failed` entry shot.
  */
-export const Failed: React.FC<{ failure: 'timeout' | 'error'; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
+export const Failed: React.FC<{ failure: LoadFailure; onRetry: () => void; takeFocus?: boolean }> = ({ failure, onRetry, takeFocus = false }) => {
     const { t } = useTranslation();
     const boxRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (takeFocus && document.activeElement === document.body) boxRef.current?.querySelector<HTMLElement>('button')?.focus();
+        if (!takeFocus || document.activeElement !== document.body) return;
+        const target = failure === 'cannotOpen'
+            ? boxRef.current?.closest('[data-testid="recap-entry"]')?.querySelector<HTMLElement>('h1')
+            : boxRef.current?.querySelector<HTMLElement>('button');
+        target?.focus();
     // On mount only: the card that replaced the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-    const block = failure === 'timeout' ? (
+    const block = failure === 'cannotOpen' ? (
+        <StatusBlock kind="error" surface="memories_recap" variant="pane" title={t('recap.entry.cannotOpen')} />
+    ) : failure === 'timeout' ? (
         <StatusBlock
             kind="timeout"
             surface="memories_recap"
@@ -130,15 +168,6 @@ export const EntryPage = React.forwardRef<HTMLDivElement, {
     );
 });
 EntryPage.displayName = 'EntryPage';
-
-/**
- * A recap route's wait while the year list has not answered (the router opens no year before the
- * list offers it): the entry page with the recap's loading state, so the page stays put when the
- * entry takes over. Back returns to the home.
- */
-export const RecapWait: React.FC<{ service: string; onBack: () => void }> = ({ service, onBack }) => (
-    <EntryPage service={service} onBack={onBack}><Status /></EntryPage>
-);
 
 /**
  * The quiet card's title: 来年のあなたへ for the current year; a past year (where
@@ -268,13 +297,16 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
  * the list and the partial line are only ever drawn for the year they were loaded for.
  */
-export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
+export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
+    // The router's year list is not read yet (or failed): nothing is asked for meanwhile, and the
+    // only year is the route's (no year steps: the router's list is the only source of a year).
+    const held = years === null;
     const yearList = useMemo(() => {
-        const list = new Set(years ?? offeredRecapYears(recapAvailability(), null));
+        const list = new Set(held ? [] : years ?? offeredRecapYears(recapAvailability(), null));
         list.add(initialYear);
         return [...list].sort((a, b) => a - b);
-    }, [years, initialYear]);
+    }, [held, years, initialYear]);
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
@@ -299,7 +331,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Its wait: while the poster is being opened the page shows the loading state, never the list.
     const [awaitingPoster, setAwaitingPoster] = useState(openPersonal === true);
     // Its failed load: the quiet failed state with Retry (Back returns to the home), never the list.
-    const [personalFailed, setPersonalFailed] = useState<'timeout' | 'error' | null>(null);
+    const [personalFailed, setPersonalFailed] = useState<LoadFailure | null>(null);
     const [personalAttempt, setPersonalAttempt] = useState(0);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
@@ -310,10 +342,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Bumped on every open, so reopening a member remounts the player.
     const [run, setRun] = useState(0);
     const [view, setView] = useState<View>({ kind: 'player' });
-    // The one place that decides the fan's word: their nickname, or the story's fallback word when
-    // they set none (`fallback`). The story and the poster both draw `word`.
+    // The one place that decides the fan's word inside her words: their nickname, or 「あなた」
+    // (`HER_YOU`, in every UI language) when they set none (`fallback`). The story and the poster
+    // both draw `word`.
     const ownNickname = nickname?.trim() ?? '';
-    const fan = { word: ownNickname || t('recap.youFallback'), fallback: ownNickname === '' };
+    const fan = { word: ownNickname || HER_YOU, fallback: ownNickname === '' };
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
@@ -322,6 +355,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        if (held) return;
         const controller = new AbortController();
         setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
@@ -336,14 +370,15 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 }
                 setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
-                logRecapLoad('members', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setOverview({ year, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
+                logRecapLoad('members', outcome, failureLog(res));
+                setOverview({ year, load: { status: 'error', failure: failureOf(res, outcome) } });
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt]);
+    }, [service, year, attempt, held]);
 
     useEffect(() => {
+        if (held) return;
         const controller = new AbortController();
         // The home's "My year" finds the poster not offered (the list shows instead): one breadcrumb, codes only.
         const dropHomeIntent = () => {
@@ -366,8 +401,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 if (!(res.data.year === year && res.data.offered)) dropHomeIntent();
                 setPersonal({ status: 'ok', data: res.data });
             } else {
-                logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                const failure = outcome === 'timeout' ? 'timeout' : 'error';
+                logRecapLoad('personal', outcome, failureLog(res));
+                const failure = failureOf(res, outcome);
                 // The home's "My year": its failed load is shown (Retry asks again), with its reason code.
                 if (personalFromHome.current && outcome !== 'ok' && outcome !== 'aborted') {
                     logRecapPersonal('load_failed', { surface: 'home', reason: outcome });
@@ -377,7 +412,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt, personalAttempt]);
+    }, [service, year, attempt, personalAttempt, held]);
 
     const offered = personal.status === 'ok' && personal.data.year === year && personal.data.offered ? personal.data : null;
     const offeredTitle = useMemo(
@@ -401,7 +436,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [personalOpen]);
 
     useEffect(() => {
-        if (!selected) return;
+        if (!selected || held) return;
         const controller = new AbortController();
         const startedAt = performance.now();
         let hold: ReturnType<typeof setTimeout> | undefined;
@@ -431,8 +466,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 });
                 commit({ status: 'ok', data: res.data });
             } else {
-                logRecapLoad('member', outcome, { wait_ms: waitMs, ...(res.status === 'rejected' ? { error_code: res.httpStatus } : {}) });
-                commit({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+                logRecapLoad('member', outcome, { wait_ms: waitMs, ...failureLog(res) });
+                commit({ status: 'error', failure: failureOf(res, outcome) });
             }
         });
         return () => {
@@ -445,7 +480,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
     // The nickname only labels the breadcrumb; it never refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [service, year, selected, memberAttempt]);
+    }, [service, year, selected, memberAttempt, held]);
 
     // Closing drops the payload, so reopening (even the same member) loads and opens it afresh.
     const openMember = (path: string | null) => {
@@ -497,6 +532,16 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (active && active !== document.body) return;
         listRef.current?.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen]);
+
+    // The router's year list could not be read: the recap's failed state with Retry, on the
+    // entry's page (Back returns to the home). The route is kept, so Retry goes on to it.
+    if (yearsFailure !== null) {
+        return (
+            <EntryPage key="years" service={service} onBack={onBack}>
+                <Failed failure={yearsFailure} onRetry={() => onRetryYears?.()} takeFocus />
+            </EntryPage>
+        );
+    }
 
     if (selected) {
         // A member's wait, failure and quiet card: the list's page, Back (to the list) in its header.
@@ -572,8 +617,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         );
     }
 
-    // The home's "My year" whose poster failed to load: the recap's failed state with Retry, on the
-    // list's page (Back returns to the home), never the list.
+    // The home's "My year" whose poster failed to load: the recap's failed state (Retry, or none when
+    // it cannot be opened), on the list's page (Back returns to the home), never the list.
     if (personalFailed !== null) {
         return (
             <EntryPage key="list" service={service} onBack={onBack}>
@@ -623,7 +668,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
             ref={listRef}
             service={service}
             onBack={onBack}
-            right={yearSteps}
+            right={held ? undefined : yearSteps}
             subtitle={overview.status === 'ok' && overview.data.phase === 'partial' && members.length > 0 ? t('recap.entry.partial', { year }) : undefined}
         >
             {overview.status === 'loading' && <Status />}

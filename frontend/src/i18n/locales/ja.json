@@ -136,6 +136,7 @@
       "time": "通知の時刻",
       "timeDesc": "毎日の「あの日」、誕生日のお知らせ、記念日、12月のふりかえりの時刻（当日の誕生日は0時、1月の完成は1月1日0時から）",
       "timeHint": "日本時間。お住まいの地域では {{local}}",
+      "timeIdleHeld": "この時刻に届く通知をひとつオンにすると選べます",
       "birthday": "誕生日",
       "birthdayDesc": "当日の0時と、7日前・前日のお知らせ",
       "anniversary": "メンバーシップ記念日",
@@ -186,7 +187,7 @@
     "incoming": "着信中…",
     "ended": "通話終了",
     "answer": "応答",
-    "decline": "拒否",
+    "decline": "あとで",
     "hangUp": "終了"
   },
   "time": {
@@ -1297,6 +1298,7 @@
       "choose": "誰との一年を振り返りますか？",
       "partial": "{{year}}年の、ここまで",
       "loadFailed": "読み込めませんでした。",
+      "cannotOpen": "この振り返りは開けないようです。",
       "oshi": "推し",
       "emptyTitle": "来年のあなたへ",
       "emptyTitlePast": "これからのあなたへ",
@@ -1331,7 +1333,6 @@
       "play": "再生",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "あなた",
     "common": {
       "monthDay": "{{month}}月{{day}}日",
       "hour": {
@@ -1469,7 +1470,7 @@
       "title": "<c>この一年、</c><c>{{count, number}}回の電話がありました。</c>",
       "night": "そのうち{{count, number}}回は、夜{{from}}時から深夜{{to}}時のあいだでした。",
       "nightAll": "どの電話も、夜{{from}}時から深夜{{to}}時のあいだでした。",
-      "reject": "拒否",
+      "reject": "あとで",
       "reasonPaused": "振り返りは一時停止中です。",
       "longest": "いちばん長い電話は{{date}}、{{duration}}でした。",
       "status": "着信 ・ {{date}} {{time}} ・ {{duration}}",

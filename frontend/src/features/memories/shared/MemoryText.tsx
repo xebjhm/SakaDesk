@@ -29,8 +29,8 @@ function push(out: React.ReactNode[], node: React.ReactNode): void {
 /**
  * Her words as she wrote them: `lang="ja"`, line breaks kept (`whitespace-pre-wrap`) and long
  * runs wrapped (`break-words`), the nickname placeholder replaced with the fan's nickname
- * (`replaceNickname` semantics), each replacement optionally underlined. Without a nickname the
- * placeholder shows 『＊＊＊』.
+ * (`replaceNickname` semantics), each replacement optionally underlined (an underlined one is a
+ * span marked `data-fan-nickname`). Without a nickname the placeholder shows 『＊＊＊』.
  */
 export const MemoryText: React.FC<MemoryTextProps> = ({
     text, nickname, underlineNickname = false, className, as = 'p',
@@ -43,7 +43,7 @@ export const MemoryText: React.FC<MemoryTextProps> = ({
     let key = 0;
     for (const part of splitNickname(text)) {
         if (part.placeholder) {
-            push(body, underlineNickname ? <span key={key++} className={UNDERLINE}>{name}</span> : name);
+            push(body, underlineNickname ? <span key={key++} data-fan-nickname className={UNDERLINE}>{name}</span> : name);
             continue;
         }
         push(body, part.text);
