@@ -1221,7 +1221,11 @@ async def list_members(service_data_dir: Path) -> list[MemberSummary]:
     one cached column; never messages, except for a person none of whose
     rooms has a cached welcome date: her rooms with no stored index row at
     all (a fresh index) are built first, so a view is not built from a stored
-    start her first messages would replace. Not while a sync writes the
+    start her first messages would replace. One case still returns the
+    stored start once: another listing finishes the room's build between
+    this listing's read of the stored rows and its check of the tried rooms;
+    a view built from that listing is marked ``start_unsettled``
+    (``facts.get_person_facts``) and not stored. Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
     same data of a room in one process (a build that failed or wrote nothing
     is not tried again until her data changes). A room is remembered after
