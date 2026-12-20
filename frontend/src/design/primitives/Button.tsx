@@ -100,7 +100,10 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
      * A caller's own `aria-describedby` is kept in front of the reason.
      */
     disabledReason?: string;
-    /** `target` of the `control_blocked` breadcrumb a swallowed press leaves; `^[a-z0-9_]{1,40}$`. */
+    /**
+     * `target` of the `control_blocked` breadcrumb a swallowed press leaves (`^[a-z0-9_]{1,40}$`);
+     * without it a swallowed press logs nothing.
+     */
     logTarget?: string;
 }
 

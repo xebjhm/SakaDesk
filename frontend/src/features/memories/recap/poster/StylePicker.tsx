@@ -29,7 +29,7 @@ export const StylePicker: React.FC<{
             <span id={labelId} className="text-small font-semibold text-primary">{t('recap.poster.styleLabel')}</span>
             <div className="flex flex-wrap gap-2">
                 {styles.map((s) => (
-                    <Pill key={s} selected={s === value} disabledReason={disabledReason} onClick={() => onChange(s)}>
+                    <Pill key={s} selected={s === value} disabledReason={disabledReason} logTarget="poster_style" onClick={() => onChange(s)}>
                         {t(LABEL[s])}
                     </Pill>
                 ))}
