@@ -269,6 +269,10 @@ class TestCredentialStorage:
     def test_save_credentials_calls_token_manager(self, auth_service):
         """_save_credentials should delegate to TokenManager.save_session."""
         with patch("backend.services.auth_service.get_token_manager") as mock_tm:
+            # The store reads back what was saved (session_store verifies it).
+            mock_tm.return_value.load_session.return_value = {
+                "access_token": "access_tok"
+            }
             creds = {
                 "access_token": "access_tok",
                 "refresh_token": "refresh_tok",

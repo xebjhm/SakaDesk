@@ -22,6 +22,7 @@ from backend.services.platform import (
 )
 from backend.services.settings_store import read_settings_file
 from pysaka.credentials import get_token_manager
+from backend.services import session_store
 from pysaka import Group, get_jwt_remaining_seconds
 
 from backend.version import APP_VERSION
@@ -463,7 +464,7 @@ def _collect_diagnostics(refresh_disk_usage: bool = False) -> DiagnosticsRespons
         tm = get_token_manager()
         groups_configured = []
         for group in Group:
-            session_data = tm.load_session(group.value)
+            session_data = session_store.load(group.value, tm=tm)
             if session_data and session_data.get("access_token"):
                 groups_configured.append(group.value)
                 # Get expiry info from first valid token

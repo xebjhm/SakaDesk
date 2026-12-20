@@ -1,0 +1,521 @@
+"""backend.services.session_store: one serialised, verified session store.
+
+The fake token manager below stands in for pysaka's ``TokenManager``: it
+keeps sessions in a dict and can be scripted to return a stale value on a
+read, or to drop a write, the two forms seen at launch in 0.5.0.
+"""
+
+import base64
+import copy
+import hashlib
+import json
+import threading
+import time
+from typing import Any, Callable, Optional
+
+import pytest
+from structlog.testing import capture_logs
+
+from backend.services import session_store
+
+H = "hinatazaka46"
+N = "nogizaka46"
+S = "sakurazaka46"
+Y = "yodel"
+
+
+def _b64(obj: dict) -> str:
+    raw = json.dumps(obj).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def jwt(exp: float, tag: str) -> str:
+    """A token whose payload carries ``exp`` (pysaka parses it unverified)."""
+    return f"{_b64({'alg': 'none'})}.{_b64({'exp': int(exp), 'jti': tag})}.sig"
+
+
+NOW = time.time()
+OLD = jwt(NOW - 1800, "old")
+NEW = jwt(NOW + 3600, "new")
+NEWER = jwt(NOW + 7200, "newer")
+
+
+def fp(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]
+
+
+class FakeTM:
+    """In-memory TokenManager. ``reads[group]`` scripts the next load results;
+    ``drop_saves[group]`` counts writes to ignore (a lost write)."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, dict[str, Any]] = {}
+        self.reads: dict[str, list[Callable[[], Optional[dict]]]] = {}
+        self.drop_saves: dict[str, int] = {}
+        self.saves: list[str] = []
+        self.loads: list[str] = []
+        self.deletes: list[str] = []
+
+    def save_session(self, group, access_token, refresh_token=None, cookies=None):
+        self.saves.append(group)
+        if self.drop_saves.get(group, 0) > 0:
+            self.drop_saves[group] -= 1
+            return
+        self.data[group] = copy.deepcopy(
+            {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "cookies": cookies,
+            }
+        )
+
+    def load_session(self, group):
+        self.loads.append(group)
+        scripted = self.reads.get(group)
+        if scripted:
+            return scripted.pop(0)()
+        value = self.data.get(group)
+        return copy.deepcopy(value) if value is not None else None
+
+    def delete_session(self, group):
+        self.deletes.append(group)
+        self.data.pop(group, None)
+
+    def put(self, group: str, token: str, cookies: Optional[dict] = None) -> None:
+        """Seed the store as if another program wrote it."""
+        self.data[group] = {
+            "access_token": token,
+            "refresh_token": None,
+            "cookies": cookies if cookies is not None else {"session": "c"},
+        }
+
+
+def stale(token: str) -> Callable[[], dict]:
+    return lambda: {
+        "access_token": token,
+        "refresh_token": None,
+        "cookies": {"session": "c"},
+    }
+
+
+@pytest.fixture
+def tm() -> FakeTM:
+    return FakeTM()
+
+
+def _events(logs, name):
+    return [e for e in logs if e["event"] == name]
+
+
+# --- save and read-back -----------------------------------------------------
+
+
+def test_clean_save_reads_back_once_and_logs_debug(tm):
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    assert tm.saves == [H]
+    assert tm.loads == [H]
+    (event,) = _events(logs, "credential_readback")
+    assert event["log_level"] == "debug"
+    assert event["match"] is True
+    assert event["attempt"] == 1
+    assert event["fp_saved"] == fp(NEW)
+
+
+def test_readback_mismatch_once_is_healed_by_a_second_save(tm):
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 1
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    assert tm.saves == [H, H]
+    assert tm.data[H]["access_token"] == NEW
+    first, second = _events(logs, "credential_readback")
+    assert first["log_level"] == "warning"
+    assert first["match"] is False and first["attempt"] == 1
+    assert first["fp_read"] == fp(OLD)
+    assert second["match"] is True and second["attempt"] == 2
+    assert second["log_level"] == "info"
+
+
+def test_readback_mismatch_twice_logs_error_and_memory_wins(tm):
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 2
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    assert tm.saves == [H, H]
+    events = _events(logs, "credential_readback")
+    assert [e["log_level"] for e in events] == ["warning", "error"]
+    assert events[-1]["match"] is False
+    # The store still holds the old token; the remembered session is the truth.
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+
+
+def test_save_failure_propagates(tm):
+    def boom(*a, **k):
+        raise OSError("store unavailable")
+
+    tm.save_session = boom  # type: ignore[method-assign]
+    with pytest.raises(OSError):
+        session_store.save(H, NEW, tm=tm)
+
+
+# --- load corrections -------------------------------------------------------
+
+
+def test_load_without_memory_returns_the_read(tm):
+    tm.put(H, OLD)
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == OLD
+
+
+def test_stale_read_is_corrected_and_written_back(tm):
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    tm.reads[H] = [stale(OLD)]
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+    (event,) = _events(logs, "credential_store_stale")
+    assert event["log_level"] == "warning"
+    assert event["fp_read"] == fp(OLD)
+    assert event["fp_saved"] == fp(NEW)
+    assert "seconds_since_save" in event
+    # Written back once, with its read-back.
+    assert tm.saves == [H, H]
+    assert tm.data[H]["access_token"] == NEW
+    assert _events(logs, "credential_readback")[-1]["match"] is True
+
+
+def test_newer_token_from_elsewhere_is_adopted(tm):
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    tm.put(H, NEWER)
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEWER
+    assert tm.saves == [H]  # never written back over a newer store
+    assert _events(logs, "credential_store_adopted")
+    # Remembered now: a later stale read of NEW is corrected to NEWER.
+    tm.reads[H] = [stale(NEW)]
+    again = session_store.load(H, tm=tm)
+    assert again is not None and again["access_token"] == NEWER
+
+
+def test_same_expiry_other_token_is_adopted(tm):
+    same_exp = jwt(NOW + 3600, "other")
+    session_store.save(H, NEW, tm=tm)
+    tm.put(H, same_exp)
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == same_exp
+    assert tm.saves == [H]
+
+
+def test_missing_read_is_not_resurrected(tm):
+    session_store.save(H, NEW, tm=tm)
+    tm.data.pop(H)
+    with capture_logs() as logs:
+        assert session_store.load(H, tm=tm) is None
+    (event,) = _events(logs, "credential_store_missing")
+    assert event["log_level"] == "info"
+    assert tm.saves == [H]  # nothing written back
+    # Forgotten: a later stale read is returned as is.
+    tm.put(H, OLD)
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == OLD
+
+
+@pytest.mark.parametrize("side", ["read", "remembered"])
+def test_unparseable_expiry_is_left_alone(tm, side):
+    if side == "remembered":
+        session_store.save(H, "opaque-token", tm=tm)
+        tm.put(H, OLD)
+        expected = OLD
+    else:
+        session_store.save(H, NEW, tm=tm)
+        tm.put(H, "opaque-token")
+        expected = "opaque-token"
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == expected
+    assert tm.saves == [H]
+    (event,) = _events(logs, "credential_store_differs")
+    assert event["reason"] == "unparseable_expiry"
+
+
+def test_returned_dicts_are_copies(tm):
+    cookies = {"session": "c"}
+    session_store.save(H, NEW, None, cookies, tm=tm)
+    cookies["session"] = "changed-by-caller"
+    tm.reads[H] = [stale(OLD)]
+    first = session_store.load(H, tm=tm)
+    assert first is not None
+    assert first["cookies"] == {"session": "c"}
+    first["cookies"]["session"] = "mutated"  # pysaka's Client does this
+    first["access_token"] = "mutated"
+    tm.reads[H] = [stale(OLD)]
+    second = session_store.load(H, tm=tm)
+    assert second is not None
+    assert second["access_token"] == NEW
+    assert second["cookies"] == {"session": "c"}
+
+
+def test_delete_forgets(tm):
+    session_store.save(H, NEW, tm=tm)
+    session_store.delete(H, tm=tm)
+    assert tm.deletes == [H]
+    tm.put(H, OLD)
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == OLD
+
+
+# --- read_is ----------------------------------------------------------------
+
+
+def test_read_is_previous(tm):
+    tm.put(H, OLD)
+    session_store.load(H, tm=tm)  # the process holds OLD
+    tm.drop_saves[H] = 2
+    with capture_logs() as logs:
+        session_store.save(H, NEW, tm=tm)
+    first = _events(logs, "credential_readback")[0]
+    assert first["read_is"] == "previous"
+
+
+def test_read_is_other_service(tm):
+    other = jwt(NOW + 3500, "other-service")
+    session_store.save(S, other, tm=tm)
+    tm.put(H, OLD)
+    session_store.load(H, tm=tm)
+    tm.reads[H] = [stale(other)]
+    with capture_logs() as logs:
+        session_store.save(H, NEW, tm=tm)
+    first = _events(logs, "credential_readback")[0]
+    assert first["read_is"] == "other_service"
+
+
+def test_read_is_other_service_previous_token(tm):
+    """The value another service held before its own save counts too."""
+    other_old = jwt(NOW - 900, "other-old")
+    tm.put(S, other_old)
+    session_store.load(S, tm=tm)
+    session_store.save(S, jwt(NOW + 3500, "other-new"), tm=tm)
+    session_store.save(H, NEW, tm=tm)
+    tm.reads[H] = [stale(other_old)]
+    with capture_logs() as logs:
+        session_store.load(H, tm=tm)
+    (event,) = _events(logs, "credential_store_stale")
+    assert event["read_is"] == "other_service"
+
+
+def test_read_is_unknown(tm):
+    session_store.save(H, NEW, tm=tm)
+    tm.reads[H] = [stale(jwt(NOW - 60, "never-seen"))]
+    with capture_logs() as logs:
+        session_store.load(H, tm=tm)
+    (event,) = _events(logs, "credential_store_stale")
+    assert event["read_is"] == "unknown"
+
+
+def test_stale_read_of_own_previous_is_previous(tm):
+    tm.put(H, OLD)
+    session_store.load(H, tm=tm)
+    session_store.save(H, NEW, tm=tm)
+    tm.reads[H] = [stale(OLD)]
+    with capture_logs() as logs:
+        session_store.load(H, tm=tm)
+    (event,) = _events(logs, "credential_store_stale")
+    assert event["read_is"] == "previous"
+    assert event["read_exp"] < event["remembered_exp"]
+
+
+# --- breadcrumbs carry no secret -------------------------------------------
+
+ALLOWED_FIELDS = {
+    "event",
+    "log_level",
+    "service",
+    "attempt",
+    "match",
+    "saved_exp",
+    "read_exp",
+    "remembered_exp",
+    "seconds_since_save",
+    "has_cookies",
+    "fp_saved",
+    "fp_read",
+    "read_is",
+    "reason",
+}
+
+
+def test_no_secret_in_any_logged_field(tm):
+    secret_cookie = "cookie-value-must-not-leak"
+    tokens = [OLD, NEW, NEWER, "opaque-token"]
+    with capture_logs() as logs:
+        tm.put(H, OLD, cookies={"session": secret_cookie})
+        session_store.load(H, tm=tm)
+        tm.drop_saves[H] = 2
+        session_store.save(H, NEW, None, {"session": secret_cookie}, tm=tm)
+        tm.reads[H] = [stale(OLD)]
+        session_store.load(H, tm=tm)
+        tm.put(H, NEWER, cookies={"session": secret_cookie})
+        session_store.load(H, tm=tm)
+        tm.put(H, "opaque-token")
+        session_store.load(H, tm=tm)
+        tm.data.pop(H)
+        session_store.load(H, tm=tm)
+        session_store.delete(H, tm=tm)
+    store_events = [e for e in logs if e["event"].startswith("credential_")]
+    assert {e["event"] for e in store_events} >= {
+        "credential_readback",
+        "credential_store_stale",
+        "credential_store_adopted",
+        "credential_store_differs",
+        "credential_store_missing",
+    }
+    for event in store_events:
+        assert set(event) <= ALLOWED_FIELDS, set(event) - ALLOWED_FIELDS
+        for value in event.values():
+            text = str(value)
+            assert secret_cookie not in text
+            for token in tokens:
+                assert token not in text
+
+
+# --- concurrency ------------------------------------------------------------
+
+
+class OverlapDetectingTM(FakeTM):
+    """Fails the test if two store calls ever overlap (the lock is missing)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._active = 0
+        self._guard = threading.Lock()
+        self.overlaps = 0
+
+    def _enter(self):
+        with self._guard:
+            self._active += 1
+            if self._active > 1:
+                self.overlaps += 1
+        time.sleep(0.0005)  # widen the window (worker threads, not async code)
+
+    def _leave(self):
+        with self._guard:
+            self._active -= 1
+
+    def save_session(self, *a, **k):
+        self._enter()
+        try:
+            super().save_session(*a, **k)
+        finally:
+            self._leave()
+
+    def load_session(self, group):
+        self._enter()
+        try:
+            return super().load_session(group)
+        finally:
+            self._leave()
+
+
+def test_eight_threads_four_services_end_consistent():
+    tm = OverlapDetectingTM()
+    services = [H, N, S, Y]
+    final: dict[str, str] = {}
+    errors: list[BaseException] = []
+
+    def worker(index: int) -> None:
+        service = services[index % 4]
+        try:
+            for round_ in range(15):
+                token = jwt(NOW + 3600 + round_, f"{service}-{index}-{round_}")
+                if index < 4:
+                    session_store.save(service, token, None, {"session": "c"}, tm=tm)
+                    final[service] = token
+                loaded = session_store.load(service, tm=tm)
+                assert loaded is None or loaded["access_token"].count(".") == 2
+        except BaseException as e:  # pragma: no cover - surfaced below
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert tm.overlaps == 0
+    for service in services:
+        loaded = session_store.load(service, tm=tm)
+        assert loaded is not None
+        assert loaded["access_token"] == final[service]
+        assert tm.data[service]["access_token"] == final[service]
+
+
+def test_credential_lock_is_the_store_lock(tm):
+    """Other credential-store callers (the translation key) share the lock."""
+    with session_store.credential_lock():
+        acquired = session_store._LOCK.acquire(blocking=False)
+    assert acquired is False
+
+
+def test_translation_key_store_calls_hold_the_store_lock():
+    from unittest.mock import MagicMock, patch
+
+    from backend.api import translation
+
+    held: list[bool] = []
+    store = MagicMock()
+
+    def record(*_a, **_k):
+        held.append(session_store._LOCK.locked())
+        return {"api_key": "k"}  # no provider recorded: a read, then a write
+
+    store.load.side_effect = record
+    store.save.side_effect = record
+    store.delete.side_effect = record
+    manager = MagicMock(store=store)
+    with (
+        patch.object(translation, "get_token_manager", return_value=manager),
+        patch.object(translation, "_invalidate_key_status_cache"),
+    ):
+        translation._save_api_key("k", "gemini")
+        translation._load_api_key()
+        translation._stored_key_provider("gemini")
+        translation._delete_api_key()
+    assert held == [True] * 5
+    assert not session_store._LOCK.locked()
+
+
+def test_load_error_propagates_and_keeps_memory(tm):
+    session_store.save(H, NEW, tm=tm)
+
+    def boom(group):
+        raise RuntimeError("store unavailable")
+
+    real_load = tm.load_session
+    tm.load_session = boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        session_store.load(H, tm=tm)
+    tm.load_session = real_load  # type: ignore[method-assign]
+    tm.reads[H] = [stale(OLD)]
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+
+
+def test_readback_error_does_not_fail_the_save(tm):
+    calls = {"n": 0}
+    real_load = tm.load_session
+
+    def flaky(group):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("read-back failed")
+        return real_load(group)
+
+    tm.load_session = flaky  # type: ignore[method-assign]
+    with capture_logs() as logs:
+        session_store.save(H, NEW, tm=tm)
+    assert _events(logs, "credential_readback_failed")[0]["reason"] == "RuntimeError"
+    assert [e["attempt"] for e in _events(logs, "credential_readback")] == [1, 2]
+    assert tm.saves == [H, H]
