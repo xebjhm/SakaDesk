@@ -4,7 +4,8 @@ A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
 ``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
 facts or texts could not be read is 503 ``recap_unreadable``, and so is a
-poster picker route then.
+poster picker route then. A timeline month not found while her facts could
+not be read is 503 ``month_unreadable``, not 404.
 """
 
 from __future__ import annotations
@@ -516,7 +517,9 @@ async def memoir_timeline(service: str, member: str = Query(...)) -> dict:
 async def memoir_timeline_month(
     service: str, month: str, member: str = Query(...)
 ) -> dict:
-    """One timeline month. A malformed ``month`` is 400; one outside her range 404."""
+    """One timeline month. A malformed ``month`` is 400; one outside her range
+    404; 503 ``month_unreadable`` when her facts could not be read
+    (``timeline.MonthUnreadable``; nothing was stored, so Retry builds again)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     if not timeline.MONTH_RE.match(month):
@@ -530,6 +533,11 @@ async def memoir_timeline_month(
     except timeline.MonthOutOfRange:
         logger.info("memories.api.month_not_found", month=month)
         raise HTTPException(status_code=404, detail="Month not found") from None
+    except timeline.MonthUnreadable:
+        logger.warning(
+            "memories.api.reject", reason="facts_read_failed", op="timeline_month"
+        )
+        raise HTTPException(status_code=503, detail="month_unreadable") from None
 
 
 @router.get("/{service}/on-this-day")
