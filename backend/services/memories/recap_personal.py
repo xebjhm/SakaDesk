@@ -43,7 +43,7 @@ The rules run in four steps:
 - ``build_personal`` makes the route's payload (§5). Fewer than four
   entries are not offered (§4.3 step 4).
 
-These functions are pure: no I/O and no clock. ``build_personal_poster`` is
+These functions are pure: no I/O and no clock. ``personal_poster_checked`` is
 the loader. It takes the year's people from the members overview, evaluates
 each person's cards as of ``now`` and her recap period, and reads the fan's
 letters (their lengths, never their text). It builds in a worker thread and
@@ -521,14 +521,6 @@ def _reach(
 def _ms(started: float) -> int:
     """Milliseconds since ``started`` (a ``time.perf_counter`` value)."""
     return round((time.perf_counter() - started) * 1000)
-
-
-async def build_personal_poster(
-    service: str, service_data_dir: Path, year: int, *, now: datetime
-) -> dict[str, Any]:
-    """The personal year poster of ``year`` (:func:`personal_poster_checked`)."""
-    payload, _ = await personal_poster_checked(service, service_data_dir, year, now=now)
-    return payload
 
 
 async def personal_poster_checked(
