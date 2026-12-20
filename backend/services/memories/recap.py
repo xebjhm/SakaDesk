@@ -1232,8 +1232,11 @@ async def members_overview_checked(
     nobody when a listed member of tier ``none`` has been with the fan
     longer (:func:`first_withheld`); only title keys are
     returned, never ranks or values. Cached in process (see the module
-    docstring). Also returns whether every room read was whole: when not, a
-    member whose facts could not be read is left out and nothing is stored.
+    docstring). Also returns whether every read was whole (every room read,
+    and the read of ``subscriptions.json``): when not, a member whose facts
+    could not be read is left out, a failed read of ``subscriptions.json``
+    leaves every member's streaks and stored starts out, and nothing is
+    stored.
     """
     phase = phase_flags(year, now)
     summaries = await mi.list_members(service_data_dir)
