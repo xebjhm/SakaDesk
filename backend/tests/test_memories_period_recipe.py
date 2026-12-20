@@ -32,25 +32,47 @@ ALLOWED_CALLERS = {
 
 
 def _calls(tree: ast.AST, module: str) -> list[tuple[str, str, int]]:
-    """``(callee, module:function, line)`` of every call of a guarded name."""
+    """``(callee, module:function, line)`` of every use of a guarded name.
+
+    A use is a call or any other read of it: ``ri.member_period`` (whatever
+    the module's alias), the bare name, a name bound by ``from ... import
+    member_period`` (``as`` aliases included) and ``getattr(obj,
+    "member_period")``.
+    """
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for n in node.names:
+                if n.name in ALLOWED_CALLERS:
+                    aliases[n.asname or n.name] = n.name
     found: list[tuple[str, str, int]] = []
+
+    def guarded(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Attribute) and node.attr in ALLOWED_CALLERS:
+            return node.attr
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            return node.id if node.id in ALLOWED_CALLERS else aliases.get(node.id)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in ALLOWED_CALLERS
+        ):
+            return str(node.args[1].value)
+        return None
 
     def visit(node: ast.AST, where: str) -> None:
         for child in ast.iter_child_nodes(node):
             inner = where
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 inner = f"{module}:{child.name}"
-            if isinstance(child, ast.Call):
-                func = child.func
-                name = (
-                    func.attr
-                    if isinstance(func, ast.Attribute)
-                    else func.id
-                    if isinstance(func, ast.Name)
-                    else None
-                )
-                if name in ALLOWED_CALLERS:
-                    found.append((name, inner, child.lineno))
+            name = guarded(child)
+            if name is not None:
+                found.append((name, inner, child.lineno))
+                if isinstance(child, ast.Attribute):
+                    continue  # its value is the module, not another use
             visit(child, inner)
 
     visit(tree, f"{module}:<module>")
@@ -81,6 +103,24 @@ def test_the_guard_catches_a_reader_that_derives_its_own_period():
         "    return ri.member_period(year, now, days, si, standing=None)\n"
     )
     assert _calls(tree, "recap") == [("member_period", "recap:build", 2)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from backend.services.memories.recap_inputs import member_period as mp\n"
+        "def build(a):\n"
+        "    return mp(a)\n",
+        "import backend.services.memories.recap_inputs as r2\n"
+        "def build(a):\n"
+        "    return r2.member_period(a)\n",
+        "def build(a):\n    derive = ri.member_period\n    return derive(a)\n",
+        "def build(a):\n    return getattr(ri, 'member_period')(a)\n",
+    ],
+)
+def test_the_guard_follows_aliases(source):
+    uses = [(c, w) for c, w, _ in _calls(ast.parse(source), "recap")]
+    assert ("member_period", "recap:build") in uses
 
 
 @pytest.mark.asyncio
