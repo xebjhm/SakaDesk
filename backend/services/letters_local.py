@@ -52,8 +52,9 @@ def read_local_letters(
     ``missing`` (no file), ``invalid`` (unreadable, oversized, outside the
     output directory or not ``{"letters": [...]}``), ``empty`` or ``found``.
     ``error_type`` is the class name of the ``OSError`` that kept an existing
-    file from being read (``ArchiveReadError.error_type``), else ``None``. Entries without an
-    integer id or a parseable ``created_at`` are skipped and counted.
+    file from being read (``ArchiveReadError.error_type``), else ``None``.
+    Entries without an integer id or a parseable ``created_at`` are skipped
+    and counted.
     ``image_url`` is set only for a canonical ``letters/<id>.<ext>`` file that
     exists inside the output directory; images that fail the containment or
     filesystem check are counted in ``bad_images``. Letters come back oldest
