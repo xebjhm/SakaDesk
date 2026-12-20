@@ -11,8 +11,12 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    dir is resolved once, in a thread;
 2. stops when shutdown has begun or :meth:`~MemoriesNotifyScheduler.stop`
    was called (``reason=shutting_down``);
-3. lists every service with a data dir (once per tick; the listing is shared
-   by every builder), then keeps only the groups the fan currently has
+3. lists every service with the checked listing (once per tick; the listing
+   is shared by every builder) and keeps those with a data dir or a listing
+   that was not whole (a folder away while the index holds its rooms, or a
+   listing that failed or raised; such a service is kept with no people,
+   see :meth:`~MemoriesNotifyScheduler._service_data`), then keeps only the
+   groups the fan currently has
    selected (:func:`read_selected_services`, see *Selected groups* below);
    builds the candidate occasions (``notify_rules``) from those and keeps
    only those whose window is open now;
@@ -57,7 +61,13 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    stored data gives, at the latest :data:`MAX_SLEEP_S` later;
 8. runs the card checks that are due: every service with data on the first
    tick after start, and each service :data:`CARD_CHECK_DELAY_S` after
-   :meth:`request_card_check` (a finished sync). They run whatever the
+   :meth:`request_card_check` (a finished sync). A due check of a service
+   whose listing was not whole is held (no check from a short listing, so no
+   baseline moves; ``memories_notify_skip kind=card reason=rooms_unlisted``,
+   info, at most once per service per :data:`FAILURE_LOG_INTERVAL`): it uses
+   up its due mark, never sets the wake, and is asked again on every later
+   tick at the loop's ordinary pace, running once on the first tick whose
+   listing is whole. They run whatever the
    settings: with ``notifications_enabled`` or ``memories_notify_cards`` off
    they advance the baselines **silently** (no toast, no ledger row), so
    turning notifications back on never floods old cards. A group that is not
@@ -104,11 +114,14 @@ to retry :data:`CARD_CHECK_DELAY_S` later.
 The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
 midnight / due card check, at most :data:`MAX_SLEEP_S`, or until woken
-(:func:`memories_notify_settings_changed`, :func:`request_card_check`).
+(:func:`memories_notify_settings_changed`, :func:`request_card_check`). A
+day's On This Day and a card check held for a listing that is not whole set
+no wake of their own: they are tried again at that ordinary pace.
 
-Logs carry ids, codes and counts only: ``memories_notify_tick``,
+Logs carry ids, codes and counts only, and one date: ``memories_notify_tick``,
 ``memories_notify_skip`` (``kind``, ``service``, ``reason``, ``count`` /
-``member_id``), ``memories_notify_failed`` (``stage``, ``error_type``, plus
+``member_id`` / ``occasion``, the JST date of a lapsed On This Day),
+``memories_notify_failed`` (``stage``, ``error_type``, plus
 ``kind`` / ``service``), ``memories_card_check`` and
 ``memories_notify_wake_requested``. Never a title, body, name, route or path.
 (``binder.subscription_start`` itself logs a bad stored start at most once
