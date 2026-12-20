@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import type { MultiGroupAuthStatus } from '../../types';
 import { useAppStore } from '../../store/appStore';
+import { clientLog } from '../../utils/clientLog';
 
 // Debug logging for auth flows - enable via localStorage for troubleshooting
 const AUTH_DEBUG = typeof localStorage !== 'undefined' && localStorage.getItem('DEBUG_AUTH') === 'true';
@@ -348,7 +349,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // While any service is renewing, check the status again on the
     // RENEW_RECHECK_DELAYS_MS schedule and whenever the window becomes visible.
-    // A failed check keeps the schedule; the checks stop (timer and listener
+    // A failed check keeps the schedule, also when checkAuth rejects
+    // (breadcrumb auth_recheck_failed); the checks stop (timer and listener
     // removed) when nothing renews any more and on unmount.
     useEffect(() => {
         if (!anyRenewing) return;
@@ -361,14 +363,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             step += 1;
             log(`renewing: re-checking status in ${Math.round(delay / 1000)} s`);
             timer = setTimeout(async () => {
-                await checkAuth();
-                if (!cancelled) scheduleNext();
+                try {
+                    await checkAuth();
+                } catch {
+                    clientLog('auth_recheck_failed', { reason: 'check_threw' });
+                } finally {
+                    if (!cancelled) scheduleNext();
+                }
             }, delay);
         };
         const onVisibility = () => {
             if (document.visibilityState === 'visible') {
                 log('renewing: window visible, re-checking status');
-                void checkAuth();
+                checkAuth().catch(() => {
+                    clientLog('auth_recheck_failed', { reason: 'check_threw' });
+                });
             }
         };
         scheduleNext();

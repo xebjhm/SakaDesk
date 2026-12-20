@@ -3,6 +3,9 @@ import { renderHook, act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from '../context/AuthContext'
 
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }))
+import { clientLog } from '../../utils/clientLog'
+
 vi.mock('../../store/appStore', () => ({
     useAppStore: (select: (s: unknown) => unknown) => select({
         activeService: null,
@@ -100,6 +103,30 @@ describe('useAuth: a service whose renewal will be retried', () => {
         expect(fetches.statusCalls()).toBe(4)
         await advance(300_000)
         expect(fetches.statusCalls()).toBe(5)
+    })
+
+    it('keeps the schedule when a check rejects, with one breadcrumb and no unhandled rejection', async () => {
+        const fetches = stubStatuses(renewing(), new Error('offline'), renewing())
+        // checkAuth's own error log throws, so the check itself rejects.
+        const consoleError = vi.spyOn(console, 'error').mockImplementationOnce(() => {
+            throw new Error('log failed')
+        })
+        const unhandled = vi.fn()
+        process.on('unhandledRejection', unhandled)
+        try {
+            renderHook(() => useAuth(), { wrapper: Wrapper })
+            await flush()
+            await advance(65_000)
+            expect(fetches.statusCalls()).toBe(2) // this check rejected
+            expect(clientLog).toHaveBeenCalledWith('auth_recheck_failed', { reason: 'check_threw' })
+            await advance(120_000)
+            expect(fetches.statusCalls()).toBe(3) // the chain survived
+            await advance(0)
+            expect(unhandled).not.toHaveBeenCalled()
+        } finally {
+            process.off('unhandledRejection', unhandled)
+            consoleError.mockRestore()
+        }
     })
 
     it('stops checking once the re-check reads authenticated', async () => {
