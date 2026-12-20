@@ -22,7 +22,12 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recorded), so turning a toggle on later the same day still delivers;
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
-   recorded ``empty``; every explicit :class:`~notify_content.Skipped`
+   recorded ``empty`` only when every service's room listing was whole;
+   when one was not (its ``messages`` folder away, or the listing failed) the
+   day may only look empty and stays owed, unrecorded, and is asked again on
+   the next tick (``memories_notify_skip reason=rooms_unlisted``, info,
+   ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`);
+   every explicit :class:`~notify_content.Skipped`
    ``skipped`` (one row each, so the skip is not re-logged every tick). A
    recap year without a recap at this tick records nothing: the occasion
    stays owed while its window is open and every later tick asks again
@@ -240,6 +245,7 @@ class _Unit:
 class _ServiceData:
     sdir: Path
     summaries: Sequence[mi.MemberSummary]
+    whole: bool = True  # the room listing was whole (``mi.list_members_checked``)
 
 
 @dataclass
@@ -319,6 +325,7 @@ class MemoriesNotifyScheduler:
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
         # service -> when its recap_years_incomplete skip was last logged
         self._incomplete_log: dict[str, datetime] = {}
+        self._otd_unlisted_log: datetime | None = None
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -494,7 +501,8 @@ class MemoriesNotifyScheduler:
         return result
 
     async def _service_data(self, base: Path) -> dict[str, _ServiceData]:
-        """Every service with a data dir and its people (listing runs in a thread)."""
+        """Every service with a data dir, its people, and whether its room
+        listing was whole (listing runs in a thread)."""
         out: dict[str, _ServiceData] = {}
         for service in self._services:
             self._check()
@@ -506,11 +514,11 @@ class MemoriesNotifyScheduler:
             try:
                 if not await asyncio.to_thread(sdir.is_dir):
                     continue
-                summaries = await mi.list_members(sdir)
+                summaries, whole = await mi.list_members_checked(sdir)
             except Exception as exc:
                 self._failed("list", "*", service, exc)
                 continue
-            out[service] = _ServiceData(sdir, summaries)
+            out[service] = _ServiceData(sdir, summaries, whole)
         self._check()
         return out
 
@@ -609,7 +617,10 @@ class MemoriesNotifyScheduler:
                 otd = await nc.on_this_day_plan(
                     ctx, list(data), occ, base=base, listed=listed
                 )
-                if otd is None:
+                unlisted = sum(1 for sd in data.values() if not sd.whole)
+                if otd is None and unlisted:
+                    self._otd_unlisted(unlisted)
+                elif otd is None:
                     _skip("on_this_day", "*", "empty")
                     await self._record(occ, "empty")
                 else:
@@ -664,6 +675,25 @@ class MemoriesNotifyScheduler:
                     _quiet_skip("recap", service, "no_recap_yet", owed)
                 if incomplete:
                     self._years_incomplete(service, incomplete)
+
+    def _otd_unlisted(self, count: int) -> None:
+        """No On This Day moment while ``count`` services' room listings were
+        not whole: the day may only look empty, so it stays owed, unrecorded,
+        and is asked again on a later tick. ``memories_notify_skip
+        reason=rooms_unlisted`` at info, at most once per
+        :data:`FAILURE_LOG_INTERVAL`."""
+        now = self._clock()
+        last = self._otd_unlisted_log
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._otd_unlisted_log = now
+        logger.info(
+            "memories_notify_skip",
+            kind="on_this_day",
+            service="*",
+            reason="rooms_unlisted",
+            count=count,
+        )
 
     def _years_incomplete(self, service: str, count: int) -> None:
         """``count`` recap occasions of ``service`` whose years scan was not

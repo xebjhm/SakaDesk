@@ -238,6 +238,40 @@ async def test_no_moment_today_records_empty(h, safe_logs):
 
 
 @pytest.mark.asyncio
+async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_logs):
+    """A listing that was not whole cannot say there is no moment today: the
+    day is not recorded, and the toast goes out once the folder is back."""
+    await mi.build_all(svc)  # her room was indexed, then the folder is away
+    away = svc / "messages.away"
+    (svc / "messages").rename(away)
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = skips(safe_logs, "rooms_unlisted")
+    assert [(e["kind"], e["count"]) for e in owed] == [("on_this_day", 1)]
+    away.rename(svc / "messages")
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_with_nothing_archived_records_empty(h, svc, safe_logs):
+    """Nothing archived yet is a whole, empty listing: the day is empty."""
+    (svc / "messages").rename(svc / "messages.gone")
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "empty"}
+    assert not skips(safe_logs, "rooms_unlisted")
+
+
+@pytest.mark.asyncio
 async def test_slot_setting_moves_the_fire(h):
     h.settings["memories_notify_time"] = "18:00"
     s = h.make()
@@ -1018,13 +1052,13 @@ async def test_shutdown_between_units_stops_delivery(out, clock, monkeypatch):
 @pytest.mark.asyncio
 async def test_shutdown_while_building_stops(h, monkeypatch):
     s = h.make()
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def listing(sdir):
         shutdown_state.begin_shutdown()
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     await s.tick()
     assert h.sent == [] and rows() == {}
 
@@ -1656,14 +1690,14 @@ async def test_one_service_listing_error_does_not_abort_the_tick(
     out, svc, clock, monkeypatch, safe_logs
 ):
     (out / "櫻坂46").mkdir(parents=True)
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def listing(sdir):
         if sdir.name == "櫻坂46":
             raise ValueError("bad group id")
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     hh = Harness(clock)
     await hh.make(services=("sakurazaka46", HINATA)).tick()
     assert kinds(hh.sent) == ["on_this_day"]
@@ -1941,14 +1975,14 @@ async def test_failing_selection_reader_falls_back_and_is_logged(two_groups, saf
 
 @pytest.mark.asyncio
 async def test_members_are_listed_once_per_tick(two_groups, monkeypatch):
-    real = mi.list_members
+    real = mi.list_members_checked
     calls: list[str] = []
 
     async def listing(sdir):
         calls.append(sdir.name)
         return await real(sdir)
 
-    monkeypatch.setattr(mi, "list_members", listing)
+    monkeypatch.setattr(mi, "list_members_checked", listing)
     await two_groups.make(services=(HINATA, SAKURA)).tick()
     assert kinds(two_groups.sent) == ["birthday", "on_this_day"]
     assert sorted(calls) == sorted([HINATA_NAME, SAKURA_NAME])

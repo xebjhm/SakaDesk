@@ -44,7 +44,8 @@ Contract with the scheduler (``notify_scheduler``):
   logs as its own quiet skip (``recap_years_incomplete``) and does not
   record either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
-  has a moment today: the scheduler records ``empty``.
+  has a moment today: the scheduler records ``empty`` when every service's
+  room listing was whole, and otherwise leaves the day owed.
 - **Card baselines advance after the claim.** :func:`card_plans` never
   writes a baseline; it returns a :class:`CardCheck` whose advances the
   scheduler applies (a toast's only after its keys are claimed), so a
