@@ -26,8 +26,9 @@ type Offered = { service: string; year: number; people: number; single: RecapPer
  * only an `ok` payload of this year that is `offered`. Every answer logs `recap_load` `personal`
  * with `surface` `home` (so it is told apart from the recap page's own load): `ok` / `empty`, an
  * `ok` answer for another year as `year_mismatch`, or the failure's outcome, each with its `attempt`.
- * A first failure that can heal by itself (`healsBySelf`) is read once more, quietly, after the
- * calm wait (`REFRESH_WHILE_MS`, attempt 1); a second failure, or a 4xx, gives no offer. An aborted
+ * A first fast failure that can heal by itself (`healsBySelf`) is read once more, quietly, after
+ * the calm wait (`REFRESH_WHILE_MS`, attempt 1); a second failure, a 4xx or a timeout gives no
+ * offer. An aborted
  * request, or one that ends after the hero moved on (another year, unmount, which also cancel the
  * wait and the re-read), logs nothing. Without an offer the hero keeps the
  * recap's own line. The title is drawn at render from the kept `people` / `single`, so a language

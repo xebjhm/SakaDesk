@@ -77,11 +77,10 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
     });
 
     it.each([
-        ['a timeout', { status: 'timeout' }],
         ['a network failure', { status: 'failed', error: new Error('x') }],
         ['a skipped poll', { status: 'skipped' }],
     ] as const)('after %s, only a second failure shows the failed card', async (_case, first) => {
-        vi.mocked(fetchRecapYears).mockResolvedValueOnce(first).mockResolvedValueOnce({ status: 'timeout' });
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce(first).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
         render(<MemoriesFeature service={SERVICE} />);
         await advance(0);
         expect(card()).toBe('loading');
@@ -89,6 +88,37 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
         expect(card()).toBe('failed');
         expect(fetchRecapYears).toHaveBeenCalledTimes(2);
         expect(yearsLines().map((f) => (f as { attempt?: number }).attempt)).toEqual([0, 1]);
+    });
+
+    it('a timeout has already waited its whole limit: the failed card at once, never a second read', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' });
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        expect(card()).toBe('failed');
+        await advance(REFRESH_WHILE_MS);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+        expect(yearsLines()).toEqual([{ target: 'years', outcome: 'timeout', attempt: 0 }]);
+    });
+
+    it('a pressed Retry follows the same recipe: its read, one quiet re-read after the calm wait, then the card', async () => {
+        vi.mocked(fetchRecapYears)
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockResolvedValueOnce(ok<RecapYears>({ years: [YEAR] }));
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(REFRESH_WHILE_MS);
+        expect(card()).toBe('failed');
+        act(() => { screen.getByRole('button', { name: 'retry' }).click(); });
+        await advance(0);
+        expect(card()).toBe('loading');
+        await advance(REFRESH_WHILE_MS - 1);
+        expect(card()).toBe('loading');
+        expect(fetchRecapYears).toHaveBeenCalledTimes(3);
+        await advance(1);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(4);
+        expect(card()).toBe('open');
+        expect(yearsLines().map((f) => (f as { attempt?: number }).attempt)).toEqual([0, 1, 0, 1]);
     });
 
     it.each([400, 404])('a %i cannot heal: the failed card at once, never a second read', async (status) => {

@@ -147,7 +147,7 @@ describe('a recap link whose year list cannot be read', () => {
     });
 
     it('a list link keeps its year; Back leaves to the home', async () => {
-        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' });
         link({ page: 'recap', year: YEAR });
         render(<MemoriesFeature service={SERVICE} />);
         expect(await screen.findByText(i18n.t('memories.common.timeout'))).toBeInTheDocument();
