@@ -329,12 +329,17 @@ class MemoriesNotifyScheduler:
         self._stopping = False
         self._first_card_check = True
         self._card_pending: dict[str, datetime] = {}
+        # services whose due card check is held until a listing is whole; kept
+        # apart from ``_card_pending`` so a held check never sets the wake
+        self._card_held: set[str] = set()
         self._bad_birthdays: set[tuple[str, str]] = set()
         # (stage, kind, error_type) -> (last logged at, suppressed since)
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
         # service -> when its recap_years_incomplete skip was last logged
         self._incomplete_log: dict[str, datetime] = {}
         self._otd_unlisted_log: datetime | None = None
+        # service -> when its held card check was last logged
+        self._card_held_log: dict[str, datetime] = {}
         # the JST day whose On This Day this instance last left owed
         self._otd_owed: date | None = None
 
@@ -800,14 +805,18 @@ class MemoriesNotifyScheduler:
         counts: _Counts,
     ) -> None:
         """Run the due card checks of every service in ``data`` whose room
-        listing was whole; one that was not stays due (a first-tick check gets
-        a due mark) and is checked on the first tick whose listing is whole
-        (``memories_notify_skip reason=rooms_unlisted``, debug). A service in
+        listing was whole. A due check of a service whose listing was not
+        whole is held: it uses up its due mark (a mark sets the loop's wake)
+        and is asked again on every later tick, at the loop's ordinary pace
+        (at most :data:`MAX_SLEEP_S` apart, sooner after a sync or at the
+        slot), until it runs on the first tick whose listing is whole (see
+        :meth:`_card_hold`). A service in
         ``live``: card toasts become delivery units whose advance waits for the
         claim; any other (notifications or cards off, group not selected):
         every advance is applied at once, silently (no toast, no ledger row)."""
         ready = now - timedelta(seconds=CARD_CHECK_DELAY_S)
         due = {s for s, at in self._card_pending.items() if at <= ready}
+        due |= self._card_held
         if self._first_card_check:
             due |= set(data)
         self._first_card_check = False
@@ -816,12 +825,9 @@ class MemoriesNotifyScheduler:
             mark = self._card_pending.get(service)
             sd = data.get(service)
             if sd is not None and not sd.whole:
-                # Not whole: no check from a short listing. The check stays due
-                # (a first-tick check gets a due mark), so it runs on the first
-                # tick whose listing is whole.
-                self._card_pending.setdefault(service, ready)
-                _quiet_skip("card", service, "rooms_unlisted", 1)
+                self._card_hold(service, mark, ready, now)
                 continue
+            self._card_held.discard(service)
             try:
                 if sd is not None:
                     await self._check_service_cards(
@@ -837,6 +843,23 @@ class MemoriesNotifyScheduler:
             if mark is not None and mark <= ready:
                 if self._card_pending.get(service) == mark:
                     del self._card_pending[service]
+
+    def _card_hold(
+        self, service: str, mark: datetime | None, ready: datetime, now: datetime
+    ) -> None:
+        """Hold the due card check of ``service``, whose listing was not whole:
+        no check from a short listing, so no baseline moves. A due mark is used
+        up (it would set the wake to one second); a mark not due yet stays.
+        ``memories_notify_skip kind=card reason=rooms_unlisted`` at info, at
+        most once per service per :data:`FAILURE_LOG_INTERVAL`."""
+        self._card_held.add(service)
+        if mark is not None and mark <= ready:
+            del self._card_pending[service]
+        last = self._card_held_log.get(service)
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._card_held_log[service] = now
+        _skip("card", service, "rooms_unlisted")
 
     async def _check_service_cards(
         self,
