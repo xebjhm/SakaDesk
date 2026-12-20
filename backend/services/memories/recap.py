@@ -371,9 +371,15 @@ _CACHE_SCHEMA = (
 
 
 def _stat(path: Path) -> str:
+    """``size:mtime_ns`` of ``path`` for a cache key, ``-`` when it cannot be
+    stat'ed. A missing file is the quiet case; any other ``OSError`` logs
+    ``recap.stat_failed`` (``error_type``)."""
     try:
         st = path.stat()
-    except OSError:
+    except FileNotFoundError:
+        return "-"
+    except OSError as e:
+        logger.warning("recap.stat_failed", error_type=type(e).__name__)
         return "-"
     return f"{st.st_size}:{st.st_mtime_ns}"
 
