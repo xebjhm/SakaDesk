@@ -448,7 +448,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [personalOpen]);
 
     useEffect(() => {
-        if (!selected || held) return;
+        if (!selected) return;
         const controller = new AbortController();
         const startedAt = performance.now();
         let hold: ReturnType<typeof setTimeout> | undefined;
@@ -492,7 +492,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
     // The nickname only labels the breadcrumb; it never refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [service, year, selected, memberAttempt, held]);
+    }, [service, year, selected, memberAttempt]);
 
     // Closing drops the payload, so reopening (even the same member) loads and opens it afresh.
     const openMember = (path: string | null) => {
