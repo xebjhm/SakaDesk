@@ -54,10 +54,13 @@ where its own read health lives (:data:`UNREADABLE`) and nothing built from
 it is stored; :func:`load_subscription_starts` counts it in the view build
 running (``facts.note_failed_read``). A missing file is no failed read: it
 reads as no groups. A failed read logs ``subscription_starts_unreadable``
-(warning) each time, except inside :func:`read_warning_scope` (one per
-Memories request, one per notify tick): there only the scope's first failed
-read warns and the others are counted in one debug
+(warning) each time, except inside :func:`read_warning_scope`: there only
+the scope's first failed read warns and the others are counted in one debug
 ``subscription_starts_unreadable_repeats`` (``count``) when the scope ends.
+A scope is opened around each Memories HTTP request (a router dependency in
+``backend.api.memories``), each notify tick
+(``notify_scheduler.MemoriesNotifyScheduler.tick``) and each face-feed pass
+of one service (``faces.feed.feed_service``).
 Logs carry codes, counts and exception class names only.
 """
 
@@ -122,7 +125,10 @@ _warn_scope: contextvars.ContextVar[_WarnScope | None] = contextvars.ContextVar(
 
 @contextlib.contextmanager
 def read_warning_scope() -> Iterator[None]:
-    """Warn about an unreadable file once in this context (a request, a tick).
+    """Warn about an unreadable file once in this context.
+
+    Opened around a Memories request, a notify tick and a face-feed pass (see
+    the module docstring).
 
     Tasks and ``asyncio.to_thread`` calls started inside share it. A scope
     closed from another context cannot reset its token: that is a debug

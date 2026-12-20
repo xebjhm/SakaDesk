@@ -1965,3 +1965,39 @@ async def test_prefs_read_error_falls_back(out, monkeypatch, safe_logs):
         e for e in safe_logs if e["event"] == "memories_notify_selected_fallback"
     ]
     assert fallback["reason"] == "unreadable"
+
+
+# --- an unreadable subscriptions.json warns once per tick --------------------------------
+
+
+def _subscriptions_unreadable(monkeypatch):
+    from backend.services.memories import subscriptions as subs_mod
+
+    real = subs_mod._read_strict
+
+    def strict(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    monkeypatch.setattr(subs_mod, "_read_strict", strict)
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
+    _subscriptions_unreadable(monkeypatch)
+    s = h.make()
+    for n in range(2):
+        with capture_logs() as logs:
+            await s.tick()
+        warnings = [e for e in logs if e["event"] == "subscription_starts_unreadable"]
+        assert len(warnings) == 1  # each tick warns again, once
+        repeats = [
+            e["count"]
+            for e in logs
+            if e["event"] == "subscription_starts_unreadable_repeats"
+        ]
+        if n == 0:  # the first tick read it more than once
+            assert len(repeats) == 1 and repeats[0] > 0
+        else:
+            assert len(repeats) <= 1

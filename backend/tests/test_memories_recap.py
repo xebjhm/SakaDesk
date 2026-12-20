@@ -3366,3 +3366,32 @@ async def test_one_member_recap_build_loads_the_history_once(
     p = await build(full, "空野ひかり", FINAL)
     assert p["faces"] == "ready"
     assert len(loads) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_warns_once_per_feed_pass(
+    full, faces_on, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+    from backend.services.memories.faces import feed
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(feed.people, "service_data_dir", lambda service: full)
+    monkeypatch.setattr(feed.oshi_mod, "oshi_names", no_oshi)
+    real = subs_mod._read_strict
+
+    def strict(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    monkeypatch.setattr(subs_mod, "_read_strict", strict)
+    for _ in range(2):
+        with capture_logs() as logs:
+            with time_machine.travel(FINAL, tick=False):
+                await feed.feed_service(SERVICE, now=FINAL, year=2026)
+        events = [e["event"] for e in logs]
+        assert events.count("subscription_starts_unreadable") == 1
+        assert events.count("subscription_starts_unreadable_repeats") == 1
