@@ -454,3 +454,78 @@ async def test_a_failed_stored_read_in_the_check_gives_no_mark(svc, monkeypatch)
         lines += _count(logs, "memory_facts_start_unsettled")
     assert lines == 0
     assert outcomes == ["miss", "hit"]
+
+
+# --- the recap routes while her start settles ------------------------------------
+
+
+@contextlib.contextmanager
+def _client(svc):
+    """A test client over ``svc`` at ``NOW``; logs of its requests captured."""
+    import time_machine
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    with (
+        patch("backend.api.memories.get_output_dir", return_value=svc.parent),
+        time_machine.travel(NOW, tick=False),
+    ):
+        yield TestClient(app)
+
+
+def _years_outcomes(logs) -> list[str]:
+    return [e["outcome"] for e in logs if e["event"] == "recap.years"]
+
+
+def _rejects(logs) -> list[tuple[str, str]]:
+    return [(e["reason"], e["op"]) for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_the_years_are_served_while_her_start_settles_and_not_stored(svc):
+    """The year list reads no start: a start that is not settled yet is
+    served, and not stored, so the next request reads again."""
+    with mi.sync_writing(svc), _client(svc) as client:
+        answers, outcomes, rejects = [], [], []
+        for _ in range(3):
+            with capture_logs() as logs:
+                r = client.get(f"/api/memories/{SERVICE}/recap/years")
+            answers.append((r.status_code, r.json()))
+            outcomes += _years_outcomes(logs)
+            rejects += _rejects(logs)
+    assert answers == [(200, {"years": [2025]})] * 3
+    assert outcomes == ["unsettled", "miss", "hit"]
+    assert rejects == []
+
+
+def test_the_members_overview_still_refuses_while_her_start_settles(svc):
+    with mi.sync_writing(svc), _client(svc) as client:
+        codes = []
+        for _ in range(2):
+            with capture_logs() as logs:
+                r = client.get(f"/api/memories/{SERVICE}/recap/2025/members")
+            codes.append((r.status_code, _rejects(logs)))
+    assert codes == [
+        (503, [("read_incomplete", "members")]),
+        (200, []),
+    ]
+
+
+def test_the_years_refuse_when_another_reason_comes_with_her_start(svc, monkeypatch):
+    from backend.services.memories import facts as mf
+
+    def query(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with mi.sync_writing(svc), _client(svc) as client:
+        with monkeypatch.context() as mp:
+            mp.setattr(mf, "facts_in_range", query)
+            with capture_logs() as logs:
+                r = client.get(f"/api/memories/{SERVICE}/recap/years")
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    reasons = sorted(e["reason"] for e in logs if e["event"] == "recap.read_incomplete")
+    assert reasons == ["facts_read_failed", "start_unsettled"]
+    assert _rejects(logs) == [("read_incomplete", "years")]
+    assert _years_outcomes(logs) == ["uncacheable"]

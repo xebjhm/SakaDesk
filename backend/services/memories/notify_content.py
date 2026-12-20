@@ -508,7 +508,8 @@ async def recap_plan(
     logs the quiet ``no_recap_yet`` skip; nothing is logged here).
     :class:`RecapYearsIncomplete` instead when the year is not listed but a
     room read of the scan was not whole (the scheduler records nothing for
-    it either). :class:`Skipped` (``no_recap``) only for an occasion
+    it either); a person's start that is not settled yet, alone, is no such
+    read (the list reads no start), so that tick gives ``None``. :class:`Skipped` (``no_recap``) only for an occasion
     without a year.
     """
     year = occasion.number
