@@ -17,9 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **An anniversary card you had earned could lock again after a
-  subscription ended.** A member's binder now keeps every anniversary card
-  you reached while you were subscribed, also after the subscription has
-  come to an end.
+  subscription ended.** A member's binder now counts up to the later of her
+  last message and the last day SakaDesk saw your subscription running, so
+  those cards stay earned after the subscription has come to an end. Until
+  SakaDesk has seen the subscription running, it still counts up to her
+  last message.
 
 ## [0.5.0] - 2026-12-19
 
