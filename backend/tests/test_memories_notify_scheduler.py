@@ -2282,3 +2282,22 @@ async def test_a_card_check_from_a_partial_listing_is_held_and_moves_no_baseline
     h.clock.move(jst(2026, 11, 10, 13))
     await s.tick()
     assert app_state.get_card_baseline(HINATA, "58") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setting", ["memories_notify_on_this_day", "notifications_enabled"]
+)
+async def test_no_lapse_line_for_a_day_switched_off_after_it_was_owed(
+    h, svc, safe_logs, setting
+):
+    await mi.build_all(svc)
+    svc.rename(svc.with_name("away"))
+    s = h.make()
+    await s.tick()  # owed
+    h.settings[setting] = False
+    h.clock.move(jst(2026, 11, 10, 13))
+    await s.tick()  # the fan switched it off: no longer asked
+    h.clock.move(jst(2026, 11, 11, 0, 5))
+    await s.tick()
+    assert not skips(safe_logs, "owed_lapsed")

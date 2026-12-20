@@ -484,11 +484,14 @@ class MemoriesNotifyScheduler:
             ]
             ctx = await nc.load_context(settings, now)
             if not notify_on:
+                self._otd_owed = None  # not asked any more: nothing lapses
                 if occasions:
                     _quiet_skip("*", "*", "notifications_off", len(occasions))
                 await self._check_cards(ctx, data, set(), now, counts)
                 return self._result(now, slot, counts)
             occasions = self._drop_kinds_off(occasions, settings)
+            if not any(o.kind == "on_this_day" for o in occasions):
+                self._otd_owed = None  # not asked any more: nothing lapses
             occasions = await self._drop_done(occasions)
             counts.due = len(occasions)
             await self._build(ctx, shown, base, occasions, counts)
@@ -713,7 +716,8 @@ class MemoriesNotifyScheduler:
         never sent: it lapses unrecorded (a missed slot is caught up the same
         day only). One ``memories_notify_skip reason=owed_lapsed`` with the
         day's ``occasion`` date; kept in memory, so a restart in between
-        writes none."""
+        writes none. A day the fan switched off after it was left owed (On
+        This Day or notifications off) is no longer asked and writes none."""
         owed = self._otd_owed
         if owed is None or owed >= today:
             return
