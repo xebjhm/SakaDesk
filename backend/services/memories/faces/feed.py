@@ -76,6 +76,7 @@ from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import subscriptions
 from backend.services.memories.faces import store
 from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.worker import (
@@ -137,8 +138,16 @@ def _todo(jobs: list[FaceJob], model: str) -> tuple[list[FaceJob], int]:
 async def feed_service(service: str, *, now: datetime, year: int | None = None) -> int:
     """Queue the pools of one service's recap members; returns the jobs queued.
 
-    ``year`` overrides the season (``now`` must be aware).
+    ``year`` overrides the season (``now`` must be aware). The pass runs in one
+    ``subscriptions.read_warning_scope``: an unreadable ``subscriptions.json``
+    warns once per pass.
     """
+    with subscriptions.read_warning_scope():
+        return await _feed_pass(service, now=now, year=year)
+
+
+async def _feed_pass(service: str, *, now: datetime, year: int | None) -> int:
+    """One pass of :func:`feed_service`."""
     fw = face_worker.active()
     if fw is None or not fw.available():
         _log_quiet(service, "off")
@@ -213,8 +222,9 @@ async def _feed_member(
 ) -> bool:
     """Queue one member's pool; ``True`` when she may be remembered (nothing left out).
 
-    A facts read that was not whole (a failed query or a stale index) counts
-    in ``read_failed`` and is never remembered, whatever its rows gave.
+    A facts read that was not whole (a failed query, a stale index, or her
+    listed start not settled yet: ``start_unsettled``) counts in
+    ``read_failed`` and is never remembered, whatever its rows gave.
     """
     health = mf.ReadHealth(parent=None)
     tagged = await mf.get_person_facts(

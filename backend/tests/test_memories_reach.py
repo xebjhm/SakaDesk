@@ -157,6 +157,7 @@ def test_a_recorded_break_is_left_out():
     got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p}, proven=())
     assert got.days == calendar(date(2026, 1, 1), date(2026, 11, 10)) - 61
     assert got.left_out == {rc.LEFT_OFF: 61}
+    assert got.off_by_rule == {"recorded": 61}
 
 
 def test_an_evidence_break_is_left_out():
@@ -168,6 +169,7 @@ def test_an_evidence_break_is_left_out():
     assert p.off_by_rule["evidence"] == 28
     got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p}, proven=())
     assert got.left_out == {rc.LEFT_OFF: 28}
+    assert got.off_by_rule == {"evidence": 28}
 
 
 def test_an_inferred_break_is_left_out():
@@ -179,6 +181,7 @@ def test_an_inferred_break_is_left_out():
     assert p.off_by_rule["inferred"] == 31
     got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), {2026: p}, proven=())
     assert got.days == calendar(date(2026, 1, 1), date(2026, 11, 10)) - 31
+    assert got.off_by_rule == {"inferred": 31}
 
 
 def test_a_break_across_new_year_is_left_out():
@@ -310,3 +313,46 @@ def test_a_proven_day_outside_start_and_until_does_not_count():
     p = {2026: None}
     got = rc.together_days(start, until, p, proven=[seen("2026-01-01", "2026-12-31")])
     assert got.days == got.calendar == 31 and got.proven_extra == 31
+
+
+def test_off_days_are_split_by_the_rule_that_made_them_off():
+    """A recorded break, an evidence break and an inferred one in one year:
+    ``off_by_rule`` names each and sums to ``left_out["off"]``; the tail's
+    off days are split the same way; N is unchanged by the split."""
+    days = {
+        **daily(date(2026, 1, 1), date(2026, 1, 31)),
+        **daily(date(2026, 3, 1), date(2026, 4, 30)),  # Feb: evidence (start Mar 1)
+        **daily(date(2026, 6, 1), date(2026, 7, 31)),  # May: inferred
+        **daily(date(2026, 9, 1), date(2026, 10, 1)),  # Aug: recorded
+    }
+    s1 = Streak(date(2026, 6, 1), date(2026, 6, 1), date(2026, 7, 31), True)
+    s2 = Streak(date(2026, 9, 1), date(2026, 9, 1), date(2026, 10, 1), True)
+    today = date(2026, 11, 10)
+    p = _built(2026, today, days, streaks=(s1, s2), known_starts=(date(2026, 3, 1),))
+    got = rc.together_days(date(2026, 1, 1), today, {2026: p}, proven=())
+    assert got.off_by_rule == {"evidence": 28, "inferred": 31, "recorded": 31}
+    assert sum(got.off_by_rule.values()) == got.left_out[rc.LEFT_OFF]
+    assert got.days + sum(got.left_out.values()) == got.calendar
+    assert got.tail_off_by_rule == {}
+
+
+def test_tail_off_days_are_split_by_rule():
+    days = daily(date(2026, 1, 1), date(2026, 10, 25))  # quiet since: still running
+    today = date(2026, 11, 10)
+    p = _built(2026, today, days, known_starts=(date(2026, 11, 5),))
+    got = rc.together_days(date(2026, 1, 1), today, {2026: p}, proven=())
+    assert got.left_out.get(rc.LEFT_TAIL_OFF) == 10  # Oct 26 .. Nov 4
+    assert got.tail_off_by_rule == {"evidence": 10}
+    assert got.off_by_rule == {}
+
+
+def test_a_hand_built_period_without_rules_reads_as_unknown():
+    p = {
+        2026: period(
+            "2026-01-01",
+            "2026-11-10",
+            off=tuple(span(date(2026, 2, 1), date(2026, 2, 3))),
+        )
+    }
+    got = rc.together_days(date(2026, 1, 1), date(2026, 11, 10), p, proven=())
+    assert got.off_by_rule == {"unknown": 3}

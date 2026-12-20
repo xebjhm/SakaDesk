@@ -516,6 +516,8 @@ async def test_header_days_leave_out_an_inferred_break(gap):
             "calendar": 314,
             "days": 283,
             "left_out": {"off": 31},
+            "off_by_rule": {"inferred": 31},
+            "tail_off_by_rule": {},
             "proven_extra": 0,
         }
     ]
@@ -781,7 +783,9 @@ async def test_a_member_list_build_reads_the_subscription_history_once(
 async def test_memoir_and_personal_poster_read_one_period_helper(svc, monkeypatch):
     """The memoir's together days and the personal poster's reach take the
     decided period of a year from ``recap_inputs.year_period``, the one
-    recipe, so the two can never drift."""
+    recipe, so the two can never drift. The header goes through
+    ``memoir._chips``, the function that builds its chip, so the test fails
+    when the header stops using the shared recipe."""
     from backend.services.memories import recap_inputs as ri
     from backend.services.memories import recap_personal, subscription_state
 
@@ -801,12 +805,13 @@ async def test_memoir_and_personal_poster_read_one_period_helper(svc, monkeypatc
         now = datetime.now(timezone.utc)
         start = binder.subscription_start(s)
         ended = binder.person_ended(s, tagged, states.lapsed, streaks=si.streaks)
-        ri.together_of(s, tagged, start, now, ended, states, si)
+        chips, together = memoir._chips(s, tagged, start, now, ended, states, si)
         header_years = [y for _, y in calls]
         reach = recap_personal._reach(
             ri.load_subscriptions(svc), s, tagged, 2026, now, states
         )
     assert header_years == list(range(start.year, 2027)) and 2026 in header_years
+    assert together is not None and chips["subscription_days"] == together.days
     assert calls[len(header_years) :] == [("空野ひかり", 2026)]
     from backend.services.memories.reach import person_standing
 

@@ -729,8 +729,8 @@ def read_fan_letters(
     ``error_type``, one line per error type), ``invalid`` (rooms whose file
     is malformed, oversized or outside the output dir: nothing for that
     room), ``bad_entries`` (letters the reader skipped) and ``bad_images``
-    (images it refused). The caller owns the letter's text: keep its length, never the
-    text.
+    (images it refused). The caller owns the letter's text: keep its length,
+    never the text.
     """
     out: list[tuple[datetime, str, int, LocalLetter]] = []
     unreadable: Counter[str] = Counter()

@@ -58,7 +58,7 @@ async def get_profile(service: str):
     try:
         tm = get_token_manager()
         group = get_service_enum(service)
-        session_data = session_store.load(group.value, tm=tm)
+        session_data = await session_store.aload(group.value, tm=tm)
 
         if not session_data or not session_data.get("access_token"):
             return ProfileResponse(error="Not authenticated")

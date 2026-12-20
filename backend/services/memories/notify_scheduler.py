@@ -80,11 +80,12 @@ bad file, builder or claim never silences the others. ``memories_notify_failed``
 carries ``stage`` (``list`` / ``selected`` / ``build`` / ``cards`` /
 ``deliver`` / ``send`` inside a tick; ``tick`` / ``prune`` for the loop;
 ``card_request`` for :func:`request_card_check`), ``kind``, ``service``,
-``error_type`` and ``where`` (the innermost frame as ``module:function:line``; code, never
-data). A repeat of the same (``stage``, ``kind``, ``error_type``) is logged
-at most once per :data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the
-failures suppressed since the last line. A failed card check keeps its
-pending mark, re-armed to retry :data:`CARD_CHECK_DELAY_S` later.
+``error_type`` and ``where`` (the innermost frame as
+``module:function:line``; code, never data). A repeat of the same
+(``stage``, ``kind``, ``error_type``) is logged at most once per
+:data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the failures suppressed
+since the last line. A failed card check keeps its pending mark, re-armed
+to retry :data:`CARD_CHECK_DELAY_S` later.
 
 The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
@@ -117,6 +118,7 @@ from backend.services import app_state, notification_service, settings_store, ui
 from backend.services.memories import binder, people
 from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
+from backend.services.memories import subscriptions
 from backend.services.memories.cards import parse_birthday
 from backend.services.memories.notify_rules import (
     SETTING_FOR_KIND,
@@ -433,7 +435,15 @@ class MemoriesNotifyScheduler:
     # --- one tick -------------------------------------------------------------------
 
     async def tick(self) -> TickResult:
-        """One evaluation (public for tests); see the module docstring."""
+        """One evaluation (public for tests); see the module docstring.
+
+        It runs in one ``subscriptions.read_warning_scope``: an unreadable
+        ``subscriptions.json`` warns once per tick.
+        """
+        with subscriptions.read_warning_scope():
+            return await self._tick()
+
+    async def _tick(self) -> TickResult:
         now = self._clock()
         settings = await self._load_settings()
         slot = parse_slot(settings.get("memories_notify_time"))

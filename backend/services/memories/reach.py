@@ -34,7 +34,7 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   subscribed. A day *proven* subscribed counts (``recap_period``'s meaning:
   a date in ``[start, seen_to]`` of a streak recorded for one of her
   groups, an observed start included). Any other day follows the recap's
-  own model, her decided period of each year (``recap_inputs.member_period``
+  own model, her decided period of each year (``recap_inputs.year_period``
   with her standing): a day inside the period and not one of its
   not-subscribed days (``off``), or after the period's end while it has not
   ended and not one of ``tail_off``. So, unless proven, a year without a
@@ -56,7 +56,7 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -292,13 +292,19 @@ class TogetherDays:
     per cause (``LEFT_*`` codes, only the causes that left a day out), so
     ``days + sum(left_out.values()) == calendar``; ``proven_extra`` the days
     in ``days`` that count only because they are proven (the period rule
-    alone would leave them out).
+    alone would leave them out). ``off_by_rule`` / ``tail_off_by_rule``
+    split ``left_out[LEFT_OFF]`` / ``left_out[LEFT_TAIL_OFF]`` by the period
+    rule that made each day off (``Period.off_rule``: ``recorded`` /
+    ``evidence`` / ``inferred``; ``unknown`` for a period without rules),
+    only the rules that left a day out, each summing to its cause.
     """
 
     days: int
     calendar: int
     left_out: dict[str, int]
     proven_extra: int = 0
+    off_by_rule: dict[str, int] = field(default_factory=dict)
+    tail_off_by_rule: dict[str, int] = field(default_factory=dict)
 
 
 def _left_out(day: date, period: Period | None) -> str | None:
@@ -325,7 +331,7 @@ def together_days(
 
     ``start`` is her first day (``binder.subscription_start``), ``until``
     :func:`reached_until`; ``periods`` her decided period of each calendar
-    year (``recap_inputs.member_period`` with her standing; a missing or
+    year (``recap_inputs.year_period`` with her standing; a missing or
     ``None`` year has none); ``proven`` the recorded streaks of her groups
     (``recap_inputs.StreakInputs.streaks``). Each day counts at most once:
     when it lies in ``[s.start, s.seen_to]`` of a streak ``s`` of ``proven``,
@@ -336,6 +342,7 @@ def together_days(
     """
     ranges = [(s.start, s.seen_to) for s in proven]
     left: dict[str, int] = {}
+    by_rule: dict[str, dict[str, int]] = {LEFT_OFF: {}, LEFT_TAIL_OFF: {}}
     days = extra = 0
     calendar = max((until - start).days + 1, 0)
     for i in range(calendar):
@@ -348,7 +355,19 @@ def together_days(
             extra += 1
         else:
             left[why] = left.get(why, 0) + 1
-    return TogetherDays(days, calendar, left, extra)
+            split = by_rule.get(why)
+            if split is not None:
+                period = periods.get(day.year)
+                rule = period.off_rule.get(day, "unknown") if period else "unknown"
+                split[rule] = split.get(rule, 0) + 1
+    return TogetherDays(
+        days,
+        calendar,
+        left,
+        extra,
+        off_by_rule=dict(sorted(by_rule[LEFT_OFF].items())),
+        tail_off_by_rule=dict(sorted(by_rule[LEFT_TAIL_OFF].items())),
+    )
 
 
 @dataclass(frozen=True)
@@ -356,7 +375,7 @@ class Reach:
     """When the fan was receiving one member's messages in one year (the poster).
 
     ``period`` is her recap period of the year
-    (:func:`recap_inputs.member_period`; ``None`` without a message): its
+    (:func:`recap_inputs.year_period`; ``None`` without a message): its
     ``off`` days are the days the fan was not subscribed. While the period
     has not ended it runs on to ``open_to``, the year's last day so far
     (``min(today, Dec 31)``); ``period.ended`` is the shared decision

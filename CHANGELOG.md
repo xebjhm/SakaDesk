@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over someone who stayed the whole time. It now goes by the days you were
   subscribed. It is left out when a member who wrote only a few messages
   that year has been with you longer.
+- **A past year's recap decides "been with you longest" within that
+  year.** It counts the days you were together up to the end of that year,
+  not up to today.
+- **The app no longer pauses while Windows reads your saved sign-in.** When
+  the system's credential store answers slowly, signing in, signing out,
+  syncing and opening chats keep the rest of the app responsive.
 - **An anniversary card you had earned could lock again after a
   subscription ended.** A member's binder now counts up to the later of her
   last message and the last day SakaDesk saw your subscription running, so

@@ -562,16 +562,13 @@ class AuthService:
 
         The refresh already rotated the session cookie, so the save must land
         before the caller's ``refresh_gate`` opens; a cancellation (status-path
-        timeout) waits for the save, then propagates.
+        timeout) waits for the save, then propagates, unless the save raised:
+        then its error does (``session_store.finish_off_loop`` with
+        ``error_survives_cancel``).
         """
-        save = asyncio.ensure_future(
-            asyncio.to_thread(self._save_refreshed, service, client)
+        return await session_store.finish_off_loop(
+            self._save_refreshed, service, client, error_survives_cancel=True
         )
-        try:
-            return await asyncio.shield(save)
-        except asyncio.CancelledError:
-            await save
-            raise
 
     async def login_with_browser(self, service: str, attempt: Optional[str] = None):
         """
@@ -586,7 +583,8 @@ class AuthService:
         returned nothing or failed. A cancellation (``cancel_login``, a newer
         login superseding this one, or shutdown) re-raises ``CancelledError``;
         the caller tells the user's Cancel apart with ``consume_login_cancel``.
-        Once the credentials are saved the login can no longer be cancelled.
+        Once the save of the credentials starts the login can no longer be
+        cancelled by the user (a shutdown cancel waits for the save).
 
         Raises:
             LoginCancelledError: ``attempt`` was cancelled before the login
@@ -628,10 +626,14 @@ class AuthService:
                     # held, so a renewal in flight can never write its older
                     # rotated credentials over this fresh login.
                     async with refresh_gate.hold(service):
-                        self._save_credentials(service, creds)
-                    # Saved on a single-session token: from here a Cancel must
-                    # not undo the login, so it is no longer the active one.
-                    self._clear_active_login(finished=attempt)
+                        # Saving a single-session token: from here a Cancel
+                        # must not undo the login, so it is no longer the
+                        # active one while the save runs in a worker thread
+                        # (a shutdown cancel waits for the save).
+                        self._clear_active_login(finished=attempt)
+                        await session_store.finish_off_loop(
+                            self._save_credentials, service, creds
+                        )
                     logger.info(
                         "Login successful, credentials saved to TokenManager",
                         service=service,
@@ -828,10 +830,12 @@ class AuthService:
 
         try:
             async with refresh_gate.hold(group.value):
-                self._delete_session(service, group)
+                await session_store.finish_off_loop(
+                    self._delete_session, service, group
+                )
         except TimeoutError:
             logger.warning("logout_gate_timeout", service=service)
-            self._delete_session(service, group)
+            await session_store.finish_off_loop(self._delete_session, service, group)
         # A logged-out service must not keep reporting session_expired.
         await session_alert.clear(service)
 

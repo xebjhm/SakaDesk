@@ -11,9 +11,9 @@ from pysaka import RateLimitedError, SessionExpiredError
 from backend.services.memories import subscriptions as subs_mod
 from backend.services.memories.subscriptions import (
     archive_subscription_starts,
-    load_streaks,
     load_subscription_starts,
 )
+from backend.services.memories.recap_inputs import load_subscriptions
 from backend.tests.memories_archive import write_side_inputs
 
 # The server reports every group these tests use as subscribed now.
@@ -246,7 +246,7 @@ async def test_first_sighting_creates_one_streak(tmp_path):
             active=ACTIVE,
             today=date(2026, 11, 10),
         )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     }
     (ev,) = [e for e in logs if e["event"] == "subscription_starts_archived"]
@@ -263,7 +263,7 @@ async def test_same_start_on_a_later_day_extends_seen_to_only(tmp_path):
         await archive_subscription_starts(
             client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 12)
         )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-12")]
     }
     (ev,) = [e for e in logs if e["event"] == "subscription_starts_archived"]
@@ -279,7 +279,7 @@ async def test_new_start_appends_and_earliest_stays_the_minimum(tmp_path):
     await archive_subscription_starts(
         client, None, [34], tmp_path, active=ACTIVE, today=date(2026, 11, 10)
     )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [
             _streak("2025-03-01", "2026-08-01", "2026-08-01"),
             _streak("2026-09-01", "2026-11-10", "2026-11-10"),
@@ -307,11 +307,11 @@ async def test_failure_and_missing_answer_keep_the_streaks(tmp_path):
         today=date(2026, 11, 11),
     )
     expected = {"1": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]}
-    assert load_streaks(tmp_path) == expected
+    assert load_subscriptions(tmp_path).streaks == expected
     await archive_subscription_starts(
         _client(None), None, [1], tmp_path, active=ACTIVE, today=date(2026, 11, 12)
     )
-    assert load_streaks(tmp_path) == expected
+    assert load_subscriptions(tmp_path).streaks == expected
     assert load_subscription_starts(tmp_path) == {"1": "2025-03-01"}
 
 
@@ -329,7 +329,7 @@ async def test_file_from_0_4_x_reads_empty_and_upgrades_on_next_sighting(tmp_pat
         ),
         encoding="utf-8",
     )
-    assert load_streaks(tmp_path) == {}
+    assert load_subscriptions(tmp_path).streaks == {}
     await archive_subscription_starts(
         _client("2025-03-01"),
         None,
@@ -338,7 +338,7 @@ async def test_file_from_0_4_x_reads_empty_and_upgrades_on_next_sighting(tmp_pat
         active=ACTIVE,
         today=date(2026, 11, 10),
     )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     }
     assert load_subscription_starts(tmp_path) == {"34": "2025-03-01"}
@@ -362,19 +362,19 @@ async def test_malformed_stored_streaks_are_replaced_not_crashed_on(tmp_path):
         active=ACTIVE,
         today=date(2026, 11, 10),
     )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     }
 
 
-def test_load_streaks_missing_or_unreadable_file_is_empty(tmp_path):
-    assert load_streaks(tmp_path) == {}
+def test_load_subscriptions_streaks_missing_or_unreadable_file_is_empty(tmp_path):
+    assert load_subscriptions(tmp_path).streaks == {}
     (tmp_path / "memories").mkdir()
     (tmp_path / "memories" / "subscriptions.json").write_text("{bad", encoding="utf-8")
-    assert load_streaks(tmp_path) == {}
+    assert load_subscriptions(tmp_path).streaks == {}
 
 
-def test_load_streaks_drops_malformed_entries_and_sorts(tmp_path):
+def test_load_subscriptions_streaks_drops_malformed_entries_and_sorts(tmp_path):
     path = tmp_path / "memories" / "subscriptions.json"
     path.parent.mkdir()
     good_late = _streak("2026-05-01", "2026-05-02", "2026-06-01")
@@ -396,7 +396,7 @@ def test_load_streaks_drops_malformed_entries_and_sorts(tmp_path):
         "4": "not a dict",
     }
     path.write_text(json.dumps({"groups": groups}), encoding="utf-8")
-    assert load_streaks(tmp_path) == {"1": [good_early, good_late]}
+    assert load_subscriptions(tmp_path).streaks == {"1": [good_early, good_late]}
     assert load_subscription_starts(tmp_path) == {"2": "2025-01-01"}
 
 
@@ -404,17 +404,17 @@ def test_write_side_inputs_streaks_with_and_without_sub_starts(tmp_path):
     rows = [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     write_side_inputs(tmp_path, sub_starts={"1": "2025-03-01"}, streaks={"1": rows})
     assert load_subscription_starts(tmp_path) == {"1": "2025-03-01"}
-    assert load_streaks(tmp_path) == {"1": rows}
+    assert load_subscriptions(tmp_path).streaks == {"1": rows}
     write_side_inputs(tmp_path, streaks={"2": rows})
     assert load_subscription_starts(tmp_path) == {}
-    assert load_streaks(tmp_path) == {"2": rows}
+    assert load_subscriptions(tmp_path).streaks == {"2": rows}
 
 
 def _events(logs, name):
     return [e for e in logs if e["event"] == name]
 
 
-def test_load_streaks_logs_dropped_entries_per_group(tmp_path):
+def test_load_subscriptions_streaks_logs_dropped_entries_per_group(tmp_path):
     path = tmp_path / "memories" / "subscriptions.json"
     path.parent.mkdir()
     good = _streak("2025-03-01", "2025-03-02", "2025-04-01")
@@ -426,7 +426,7 @@ def test_load_streaks_logs_dropped_entries_per_group(tmp_path):
     }
     path.write_text(json.dumps({"groups": groups}), encoding="utf-8")
     with capture_logs() as logs:
-        assert set(load_streaks(tmp_path)) == {"1", "2"}
+        assert set(load_subscriptions(tmp_path).streaks) == {"1", "2"}
     dropped = _events(logs, "subscription_streaks_dropped")
     assert sorted((e["group_id"], e["reason"]) for e in dropped) == [
         ("1", "malformed"),
@@ -456,7 +456,7 @@ async def test_archive_logs_when_stored_streaks_are_not_a_list(tmp_path):
     assert ev["group_id"] == "34" and ev["reason"] == "not_a_list"
 
 
-def test_load_streaks_normalises_dates_before_sorting(tmp_path):
+def test_load_subscriptions_streaks_normalises_dates_before_sorting(tmp_path):
     path = tmp_path / "memories" / "subscriptions.json"
     path.parent.mkdir()
     compact = _streak("20250301", "20250302", "20250401")
@@ -465,7 +465,7 @@ def test_load_streaks_normalises_dates_before_sorting(tmp_path):
         json.dumps({"groups": {"1": {"streaks": [later, compact]}}}),
         encoding="utf-8",
     )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "1": [_streak("2025-03-01", "2025-03-02", "2025-04-01"), later]
     }
 
@@ -493,7 +493,7 @@ async def test_matching_streak_without_valid_seen_from_is_repaired(tmp_path, see
             active=ACTIVE,
             today=date(2026, 11, 10),
         )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [_streak("2025-03-01", "2026-11-10", "2026-11-10")]
     }
     assert len(_events(logs, "subscription_streak_repaired")) == 1
@@ -616,13 +616,15 @@ async def test_write_flushes_and_fsyncs_before_replace(tmp_path, monkeypatch):
     assert list(_subs_path(tmp_path).parent.glob(".subscriptions.*")) == []
 
 
-def test_load_streaks_logs_a_corrupt_file_once_per_process(tmp_path, fresh_guard):
+def test_load_subscriptions_streaks_logs_a_corrupt_file_once_per_process(
+    tmp_path, fresh_guard
+):
     path = _subs_path(tmp_path)
     path.parent.mkdir()
     path.write_text("{bad", encoding="utf-8")
     with capture_logs() as logs:
-        assert load_streaks(tmp_path) == {}
-        assert load_streaks(tmp_path) == {}
+        assert load_subscriptions(tmp_path).streaks == {}
+        assert load_subscriptions(tmp_path).streaks == {}
         assert load_subscription_starts(tmp_path) == {}
     events = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
     assert len(events) == 1 and events[0]["action"] == "read_as_empty"
@@ -677,7 +679,7 @@ def test_readers_read_an_undecodable_file_as_empty(tmp_path, fresh_guard):
     path.parent.mkdir()
     path.write_bytes(UNDECODABLE)
     with capture_logs() as logs:
-        assert load_streaks(tmp_path) == {}
+        assert load_subscriptions(tmp_path).streaks == {}
         assert load_subscription_starts(tmp_path) == {}
     [crumb] = [e for e in logs if e["event"] == "subscription_starts_corrupt"]
     assert crumb["action"] == "read_as_empty"
@@ -766,7 +768,7 @@ async def test_an_active_groups_sighting_moves(tmp_path):
         await archive_subscription_starts(
             client, None, [34], tmp_path, active={"34": True}, today=date(2026, 11, day)
         )
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [
             {"start": "2026-03-01", "seen_from": "2026-11-10", "seen_to": "2026-11-11"}
         ]
@@ -800,7 +802,7 @@ async def test_a_group_not_reported_active_records_no_sighting(
     )
     assert stored["groups"]["34"]["last_checked"] == "2026-11-12"
     # the stored streaks are carried over unchanged
-    assert load_streaks(tmp_path) == {
+    assert load_subscriptions(tmp_path).streaks == {
         "34": [
             {"start": "2026-03-01", "seen_from": "2026-11-10", "seen_to": "2026-11-10"}
         ]
@@ -900,7 +902,7 @@ async def test_a_not_active_check_closes_the_streak_with_the_same_start(tmp_path
         ],
     )
     assert _stored_group(tmp_path)["inactive_seen"] == "2026-01-20"
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-10"},
         {
             "start": "2026-01-25",
@@ -943,7 +945,7 @@ async def test_a_closed_streak_is_never_extended(tmp_path):
             (date(2026, 1, 5), True, "2025-12-01"),  # an earlier start still extends
         ],
     )
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-01"},
         # the entry after the closed one moves on the following active days
         {
@@ -969,7 +971,7 @@ async def test_an_unknown_state_between_two_active_checks_closes_nothing(tmp_pat
         ],
     )
     assert "inactive_seen" not in _stored_group(tmp_path)
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-03"},
     ]
 
@@ -987,7 +989,7 @@ async def test_a_new_start_after_a_lapse_is_the_new_entrys_start(tmp_path):
             (date(2026, 1, 10), True, "2026-01-08"),
         ],
     )
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-01"},
         {"start": "2026-01-08", "seen_from": "2026-01-09", "seen_to": "2026-01-10"},
     ]
@@ -1007,7 +1009,7 @@ async def test_a_start_not_after_the_lapse_is_never_trusted(tmp_path):
             (date(2026, 1, 9), True, "2026-01-05"),
         ],
     )
-    assert load_streaks(tmp_path)["34"][-1] == {
+    assert load_subscriptions(tmp_path).streaks["34"][-1] == {
         "start": "2026-01-09",
         "seen_from": "2026-01-09",
         "seen_to": "2026-01-09",
@@ -1032,7 +1034,7 @@ async def test_a_malformed_inactive_seen_is_treated_as_absent(tmp_path):
                 (date(2026, 1, 3), True, "2026-01-01"),
             ],
         )
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {"start": "2026-01-01", "seen_from": "2026-01-01", "seen_to": "2026-01-03"},
     ]
     assert "inactive_seen" not in _stored_group(tmp_path)
@@ -1060,7 +1062,9 @@ async def test_an_old_file_without_inactive_seen_counts_as_never_seen_inactive(
     )
     client = _streak_client("2026-01-01")
     await _checks(tmp_path, client, [(date(2026, 1, 6), True, "2026-01-01")])
-    assert load_streaks(tmp_path)["34"] == [{**old, "seen_to": "2026-01-06"}]
+    assert load_subscriptions(tmp_path).streaks["34"] == [
+        {**old, "seen_to": "2026-01-06"}
+    ]
 
 
 # --- the server's stated state (subscription_state) -------------------------------
@@ -1162,7 +1166,7 @@ OBSERVED_PLAN = [(date(2026, 12, 5), False, "2024-01-01")] + [
 @pytest.mark.asyncio
 async def test_an_observed_start_is_marked_and_stays_marked(tmp_path):
     await _checks(tmp_path, _streak_client("2024-01-01"), OBSERVED_PLAN)
-    assert load_streaks(tmp_path)["34"] == [
+    assert load_subscriptions(tmp_path).streaks["34"] == [
         {
             "start": "2026-12-06",
             "seen_from": "2026-12-06",
@@ -1234,7 +1238,7 @@ async def test_a_real_api_start_after_a_lapse_is_unmarked_and_feeds_evidence(tmp
         (date(2026, 11, 20), True, "2026-11-18"),
     ]
     await _checks(tmp_path, _streak_client("2024-01-01"), plan)
-    rows = load_streaks(tmp_path)["34"]
+    rows = load_subscriptions(tmp_path).streaks["34"]
     assert [r.get("start_observed", False) for r in rows] == [False, False]
     days = _daily(date(2026, 1, 1), date(2026, 11, 1))
     days[date(2026, 11, 20)] = 1
@@ -1252,7 +1256,7 @@ async def test_a_file_without_start_observed_reads_as_before(tmp_path):
     path.write_text(
         json.dumps({"groups": {"34": {"streaks": [row]}}}), encoding="utf-8"
     )
-    assert load_streaks(tmp_path)["34"] == [row]
+    assert load_subscriptions(tmp_path).streaks["34"] == [row]
     p, si = _period_of(
         tmp_path, _daily(date(2026, 1, 1), date(2026, 10, 31)), date(2026, 12, 19)
     )
@@ -1323,7 +1327,7 @@ MISSING = object()
 )
 def test_start_observed_value_shapes(tmp_path, flag, observed):
     _write_flags(tmp_path, [flag])
-    (row,) = load_streaks(tmp_path)["34"]
+    (row,) = load_subscriptions(tmp_path).streaks["34"]
     assert row.get("start_observed", False) is observed
     assert ("start_observed" in row) is observed  # False reads as absent
 
@@ -1342,7 +1346,7 @@ def test_a_damaged_start_is_never_evidence(tmp_path):
 def test_damaged_start_observed_values_log_once_per_load(tmp_path):
     _write_flags(tmp_path, ["yes", 1, True, False, MISSING])
     with capture_logs() as logs:
-        rows = load_streaks(tmp_path)["34"]
+        rows = load_subscriptions(tmp_path).streaks["34"]
     assert [r.get("start_observed", False) for r in rows] == [
         True,
         True,
@@ -1362,7 +1366,7 @@ def test_damaged_start_observed_values_log_once_per_load(tmp_path):
     ]
     with capture_logs() as logs:
         _write_flags(tmp_path, [True, False, MISSING])
-        load_streaks(tmp_path)
+        load_subscriptions(tmp_path).streaks
     assert _events(logs, "subscription_start_observed_repaired") == []
 
 

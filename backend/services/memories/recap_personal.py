@@ -15,7 +15,7 @@ The rules run in four steps:
   date is not after the last day the fan was still receiving her messages,
   ``reach.reached_until``) and, stricter, when the fan was still receiving
   her messages on that very date (:func:`reach.unreached`): the date lies
-  in her recap period (:func:`recap_inputs.member_period`, running on to
+  in her recap period (:func:`recap_inputs.year_period`, running on to
   the year's last day so far while the period has not ended) and is not one
   of its not-subscribed days (``off``, or ``tail_off`` after her last
   message), and, for a graduated member, it is not after her last own
@@ -599,8 +599,10 @@ async def personal_poster_checked(
             elapsed_ms=_ms(started),
         )
         return copy.deepcopy(hit), True
+    # one load for the opening (on its miss) and the poster
+    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     overview, whole = await recap.members_overview_checked(
-        service, service_data_dir, year, now=now, states=states
+        service, service_data_dir, year, now=now, states=states, subs=subs
     )
     health = mf.ReadHealth()
     by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}
@@ -611,7 +613,6 @@ async def personal_poster_checked(
     reach: dict[str, Reach] = {}
     letters: list[FanLetter] = []
     skipped: Counter[str] = Counter()
-    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     ri.note_unreadable(subs, health)
     for row in overview["members"]:
         mid = row["member_id"]

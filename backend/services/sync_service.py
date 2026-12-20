@@ -9,7 +9,7 @@ import traceback
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 from pysaka import (
     Client,
@@ -323,7 +323,9 @@ class SyncService:
             return TEST_AUTH_CONFIG
 
         try:
-            token_data = session_store.load(self._service, tm=get_token_manager())
+            token_data = await session_store.aload(
+                self._service, tm=get_token_manager()
+            )
             if token_data:
                 return token_data
         except Exception as e:
@@ -420,6 +422,29 @@ class SyncService:
                 error_type=type(exc).__name__,
             )
 
+    def _forget_session(self) -> None:
+        """Delete the stored session and drop AuthService's copy. Blocking:
+        callers on the event loop run it through ``session_store.finish_off_loop``."""
+        session_store.delete(self._service, tm=get_token_manager())
+        self._invalidate_auth_cache()
+
+    def _store_refreshed(
+        self,
+        access_token: str,
+        refresh_token: Optional[str],
+        cookies: Optional[Dict[Any, Any]],
+    ) -> None:
+        """Save refreshed tokens and drop AuthService's copy. Blocking:
+        callers on the event loop run it through ``session_store.finish_off_loop``."""
+        session_store.save(
+            self._service,
+            access_token,
+            refresh_token,
+            cookies,
+            tm=get_token_manager(),
+        )
+        self._invalidate_auth_cache()
+
     async def _authenticated_client(self, session: aiohttp.ClientSession) -> Client:
         """Build an authenticated Client for this service, refreshing the token if
         needed. Verifies a failed refresh with a live get_groups call before giving
@@ -461,13 +486,11 @@ class SyncService:
                         logger.error(
                             "Token verification failed - session is truly expired"
                         )
-                        session_store.delete(self._service, tm=get_token_manager())
-                        self._invalidate_auth_cache()
+                        await session_store.finish_off_loop(self._forget_session)
                         raise SessionExpiredError("Session expired") from refresh_err
                 except SessionExpiredError:
                     logger.error("Token verification confirmed session is expired")
-                    session_store.delete(self._service, tm=get_token_manager())
-                    self._invalidate_auth_cache()
+                    await session_store.finish_off_loop(self._forget_session)
                     raise
 
             if client.access_token != token:
@@ -488,14 +511,12 @@ class SyncService:
                             "No access token to persist after refresh; skipping save"
                         )
                     else:
-                        session_store.save(
-                            self._service,
+                        await session_store.finish_off_loop(
+                            self._store_refreshed,
                             access_token,
                             client.refresh_token,
                             client.cookies,
-                            tm=get_token_manager(),
                         )
-                        self._invalidate_auth_cache()
                         logger.info(
                             "Refreshed tokens saved successfully to TokenManager"
                         )

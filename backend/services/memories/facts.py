@@ -99,7 +99,9 @@ Failed against empty: a failed fact query reads as ``[]``, a stale index
 (``MemberIndex.cache_stale``) still answers from the table and an unreadable
 ``messages.json`` reads as ``{}``, each logged; the views use that as is. Each
 such room read is counted per reason (:data:`FACTS_READ_FAILED`,
-:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`) in a :class:`ReadHealth`, so a
+:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`; a person whose start is not
+settled yet counts :data:`START_UNSETTLED`, see :func:`get_person_facts`) in
+a :class:`ReadHealth`, so a
 cache never remembers the answer; what the read returns is the same. The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
 ``get_person_facts`` / ``load_texts`` (the recap's caches), else the one of
@@ -139,6 +141,8 @@ logger = structlog.get_logger(__name__)
 FACTS_READ_FAILED = "facts_read_failed"
 INDEX_STALE = "index_stale"
 TEXTS_UNREADABLE = "texts_unreadable"
+# a person whose listed start is not the one her rooms' welcome dates give now
+START_UNSETTLED = "start_unsettled"
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -155,7 +159,9 @@ class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
-    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it, and the
+    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it,
+    :data:`START_UNSETTLED` to the number of person reads whose listed start
+    is not the one her welcome dates give, and the
     codes other readers count through :meth:`note` to their own failed reads:
     ``people.LETTERS_UNREADABLE`` (a room's ``letters.json``) and
     ``subscriptions.UNREADABLE`` (``subscriptions_unreadable``: failed reads
@@ -662,20 +668,74 @@ async def get_person_facts(
     The rows are read and sorted off the event loop. ``start`` / ``end`` /
     ``types`` narrow the query as in :func:`get_facts` (a view that needs one
     month or only media reads only those rows). ``health`` counts each room
-    whose index was stale or whose query failed (see the module docstring).
+    whose index was stale or whose query failed (see the module docstring),
+    and :data:`START_UNSETTLED` once when her welcome dates give a start and
+    ``summary.subscription_start`` is not it
+    (``memory_facts_start_unsettled``). The dates are those of her fresh
+    indexes, and for a room that gave no index now its stored row's date (the
+    one the listing read); the start is :func:`index.earliest_welcome` of
+    them, the listing's own rule. So the mark means the listing saw other
+    dates than this read: usually a room of hers had no row yet when she was
+    listed (a sync was writing it); also when a rebuild changed a room's
+    welcome date after the listing, when the listing's own read of the stored
+    rows failed, or when another listing built her room just after this one
+    read the rows (``index.list_members``). A view built from it is served and
+    not stored. When the stored dates cannot be read here there is no mark.
     """
     tagged: list[tuple[str, Fact]] = []
+    welcomes: dict[str, str] = {}
+    unbuilt: list[str] = []
+    type_list = list(types) if types is not None else None
     for rel in summary.member_dirs:
-        facts = await get_facts(
+        member_dir = service_data_dir / rel
+        idx = await _fresh_index(service_data_dir, member_dir, health)
+        if idx is None:
+            unbuilt.append(rel)
+            continue
+        if idx.welcome_date:
+            welcomes[rel] = idx.welcome_date
+        facts = await _read(
+            idx,
+            facts_in_range,
             service_data_dir,
-            service_data_dir / rel,
+            member_dir,
             start,
             end,
-            types=types,
             health=health,
+            types=type_list,
         )
         tagged.extend((rel, f) for f in facts)
+    if await _start_unsettled(service_data_dir, summary, welcomes, unbuilt):
+        logger.info("memory_facts_start_unsettled", member_id=_member_id(summary))
+        _mark(health, START_UNSETTLED)
     return await asyncio.to_thread(_sorted_tagged, tagged)
+
+
+async def _start_unsettled(
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    welcomes: dict[str, str],
+    unbuilt: list[str],
+) -> bool:
+    """Whether her welcome dates give a start other than the listed one.
+
+    ``welcomes`` holds the dates of her fresh indexes; the rooms in
+    ``unbuilt`` gave no index now and count with their stored row's date
+    (one small read, only when there are such rooms). False when that read
+    fails or no date is known."""
+    if unbuilt:
+        stored = await asyncio.to_thread(
+            mi.stored_welcome_dates, service_data_dir, unbuilt
+        )
+        if stored is None:
+            return False
+        welcomes = {**welcomes, **stored}
+    start = mi.earliest_welcome(summary.member_dirs, welcomes)
+    return start is not None and summary.subscription_start != start
+
+
+def _member_id(summary: mi.MemberSummary) -> str | None:
+    return summary.member_ids[0] if summary.member_ids else None
 
 
 def _sorted_tagged(tagged: list[tuple[str, Fact]]) -> list[tuple[str, Fact]]:
