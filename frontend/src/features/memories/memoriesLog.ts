@@ -290,11 +290,13 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
  * omitted when the value is not one of them).
  * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
  * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
+ * `attempt` (the home's years read and the hero's personal read only): 0 the first read, 1 the
+ * quiet re-read after a first failure that can heal by itself.
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; reason?: 'cannot_open'; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
+    extra: { count?: number; error_code?: number; reason?: 'cannot_open'; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface; attempt?: 0 | 1 } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }
