@@ -20,7 +20,10 @@ credential store returns right after a save:
   and the session is saved once more and read back again (``attempt`` 2,
   logged at info when it matches, at error when it still differs). When it
   still differs the remembered session is the truth for this run. A clean
-  first read-back logs at debug.
+  first read-back logs at debug. Only the first write of a save may raise
+  (then nothing new is remembered); a failing retry write, or a failing
+  write-back during a stale correction, is logged and the remembered session
+  is kept and used.
 - **Corrects a stale read.** :func:`load` compares the read with the
   remembered session (see :func:`load`). A read whose expiry is earlier than
   the remembered one is stale: ``credential_store_stale`` (warning), the
@@ -149,9 +152,13 @@ def _save_verified_locked(
 ) -> None:
     """Save ``session``, remember it, read it back (and save once more on a mismatch).
 
-    The caller holds ``_LOCK``. A failing save raises (nothing new is
-    remembered); a read-back that still differs after the second save is
-    logged at error level and the remembered session stays the truth.
+    The caller holds ``_LOCK``. When the first write raises, the error
+    propagates: nothing was stored and nothing new is remembered (memory is
+    updated only after that write returned). When the retry write after a
+    mismatched read-back raises, it logs ``credential_retry_write_failed``
+    (warning, ``service``, ``error_type``) and returns normally. A read-back
+    that still differs after the retry is logged at error level. In both
+    cases the remembered session stays the truth for this run.
     """
     token = session.get("access_token")
     saved_fp = _fingerprint(token)
@@ -201,7 +208,15 @@ def _save_verified_locked(
             return
         if attempt == 1:
             logger.warning("credential_readback", **fields)
-            write()
+            try:
+                write()
+            except Exception as e:
+                logger.warning(
+                    "credential_retry_write_failed",
+                    service=service,
+                    error_type=type(e).__name__,
+                )
+                return
         else:
             logger.error("credential_readback", **fields)
 
@@ -217,7 +232,10 @@ def save(
     """Save ``service``'s session, verify it by reading it back, remember it.
 
     Logs ``credential_readback`` (see the module doc). Raises what the store's
-    save raises; the read-back itself never raises.
+    first write raises; then nothing was stored and nothing new is
+    remembered. The read-back and the retry write never raise (a failing
+    retry logs ``credential_retry_write_failed`` and keeps the remembered
+    session).
     """
     manager = tm if tm is not None else get_token_manager()
     session = {
@@ -244,7 +262,9 @@ def load(
       ``unparseable_expiry``);
     - the read expires earlier than the remembered session: the read is stale
       (``credential_store_stale``, warning); the remembered session is written
-      back once (with its read-back) and a copy of it is returned;
+      back once (with its read-back) and a copy of it is returned. A write-back
+      that raises logs ``credential_writeback_failed`` (warning, ``service``,
+      ``error_type``) and the remembered copy is still returned;
     - the read expires at the same time or later (another program renewed
       it): the read is returned and remembered instead
       (``credential_store_adopted``, info).
@@ -295,7 +315,14 @@ def load(
             logger.warning(
                 "credential_store_stale", read_is=_read_is(service, read_fp), **fields
             )
-            _save_verified_locked(manager, service, copy.deepcopy(entry.session))
+            try:
+                _save_verified_locked(manager, service, copy.deepcopy(entry.session))
+            except Exception as e:
+                logger.warning(
+                    "credential_writeback_failed",
+                    service=service,
+                    error_type=type(e).__name__,
+                )
             return _copy(_remembered[service].session)
         logger.info("credential_store_adopted", **fields)
         _remembered[service] = _Remembered(copy.deepcopy(read), time.monotonic())

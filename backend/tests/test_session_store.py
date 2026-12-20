@@ -344,6 +344,7 @@ ALLOWED_FIELDS = {
     "fp_read",
     "read_is",
     "reason",
+    "error_type",
 }
 
 
@@ -519,3 +520,73 @@ def test_readback_error_does_not_fail_the_save(tm):
     assert _events(logs, "credential_readback_failed")[0]["reason"] == "RuntimeError"
     assert [e["attempt"] for e in _events(logs, "credential_readback")] == [1, 2]
     assert tm.saves == [H, H]
+
+
+# --- a store write that fails -------------------------------------------------
+
+
+class FailingSaves(FakeTM):
+    """``fail_on`` lists the 1-based save calls that raise."""
+
+    def __init__(self, fail_on: tuple[int, ...]) -> None:
+        super().__init__()
+        self.fail_on = fail_on
+        self.save_calls = 0
+
+    def save_session(self, group, access_token, refresh_token=None, cookies=None):
+        self.save_calls += 1
+        if self.save_calls in self.fail_on:
+            raise OSError("store write failed")
+        super().save_session(group, access_token, refresh_token, cookies)
+
+
+def _assert_no_secret(events):
+    for event in events:
+        assert set(event) <= ALLOWED_FIELDS, set(event) - ALLOWED_FIELDS
+        for value in event.values():
+            for token in (OLD, NEW, NEWER):
+                assert token not in str(value)
+
+
+def test_failing_writeback_during_stale_correction_returns_the_remembered_session():
+    tm = FailingSaves(fail_on=(2,))  # save 1 = the renewal, save 2 = the write-back
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    tm.reads[H] = [stale(OLD)]
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+    (event,) = _events(logs, "credential_writeback_failed")
+    assert event["log_level"] == "warning"
+    assert event["service"] == H and event["error_type"] == "OSError"
+    _assert_no_secret(logs)
+    # Still remembered: the next stale read is corrected again.
+    tm.reads[H] = [stale(OLD)]
+    again = session_store.load(H, tm=tm)
+    assert again is not None and again["access_token"] == NEW
+
+
+def test_failing_retry_write_does_not_fail_the_save():
+    tm = FailingSaves(fail_on=(2,))  # save 1 is lost, save 2 (the retry) raises
+    tm.put(H, OLD)
+    tm.drop_saves[H] = 1
+    with capture_logs() as logs:
+        session_store.save(H, NEW, None, {"session": "c"}, tm=tm)  # returns normally
+    (event,) = _events(logs, "credential_retry_write_failed")
+    assert event["log_level"] == "warning"
+    assert event["service"] == H and event["error_type"] == "OSError"
+    _assert_no_secret(logs)
+    loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+
+
+def test_failing_first_write_propagates_and_remembers_nothing_new():
+    tm = FailingSaves(fail_on=(2,))
+    session_store.save(H, NEW, tm=tm)
+    with pytest.raises(OSError):
+        session_store.save(H, NEWER, tm=tm)
+    # The remembered session is still the earlier save: a read of it is not "stale".
+    assert tm.data[H]["access_token"] == NEW
+    with capture_logs() as logs:
+        loaded = session_store.load(H, tm=tm)
+    assert loaded is not None and loaded["access_token"] == NEW
+    assert not [e for e in logs if e["event"].startswith("credential_store_")]
