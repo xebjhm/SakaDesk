@@ -18,6 +18,7 @@ import { DayView } from './DayView';
 import { useAppStore } from '../../../store/appStore';
 import { NicknameProvider } from '../shared/useNickname';
 import { dayMessage, dayPayload, dayYearsPayload, YUZUHA, SORANO, UMIBE } from './__fixtures__';
+import { restoreTz } from '../../../__tests__/timeZone';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 // MessageBubble asks for cached translations and transcripts of what it shows (and saves a translation).
@@ -88,7 +89,7 @@ describe('DayView', () => {
     it('shows bubble times on the JST clock and opens no favourite menu (read-only)', async () => {
         const savedTz = process.env.TZ;
         process.env.TZ = 'Asia/Taipei'; // a UTC+8 viewer
-        onTestFinished(() => { process.env.TZ = savedTz; });
+        onTestFinished(() => { restoreTz(savedTz); });
         renderDay();
         const list = await screen.findByTestId('day-merged');
         // 04:02Z is 13:02 JST, 12:52Z is 21:52 JST, whatever the machine zone.
@@ -96,6 +97,23 @@ describe('DayView', () => {
         expect(within(list).getByText('21:52')).toBeInTheDocument();
         fireEvent.contextMenu(within(list).getByText('リハ終わり！'));
         expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('puts the zone back as the UTC+8 test does: unset stays unset, a set zone comes back', () => {
+        const outer = process.env.TZ;
+        onTestFinished(() => { restoreTz(outer); });
+        // Unset before: after the restore the variable is gone, not the string "undefined".
+        delete process.env.TZ;
+        const unset = process.env.TZ;
+        process.env.TZ = 'Asia/Taipei';
+        restoreTz(unset);
+        expect('TZ' in process.env).toBe(false);
+        // Set before: the same zone comes back.
+        process.env.TZ = 'America/Los_Angeles';
+        const set = process.env.TZ;
+        process.env.TZ = 'Asia/Taipei';
+        restoreTz(set);
+        expect(process.env.TZ).toBe('America/Los_Angeles');
     });
 
     it('lets a bubble translate with the message path and service', async () => {

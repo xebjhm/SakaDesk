@@ -316,6 +316,25 @@ describe('Memories feature', () => {
             expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
         });
 
+        it('in the season, while the shelf is still loading, the quiet card stays in the grid', async () => {
+            at('2026-12-10T12:00:00');
+            server.use(http.get('/api/memories/:service/recap/years', () => new Promise<never>(() => {})));
+            render(<MemoriesFeature service="hinatazaka46" />);
+            const loading = await screen.findByTestId('memories-recap-loading');
+            expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toContainElement(loading);
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        });
+
+        it('in the season, when the shelf failed, the quiet card stays in the grid with its retry', async () => {
+            at('2026-12-10T12:00:00');
+            shelf = null;
+            render(<MemoriesFeature service="hinatazaka46" />);
+            const failed = await screen.findByTestId('memories-recap-failed');
+            expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toContainElement(failed);
+            expect(within(failed).getByRole('button', { name: i18n.t('common.retry') })).toBeInTheDocument();
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        });
+
         it('before Dec 1 opens the newest past year on the shelf', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2024, 2025];
