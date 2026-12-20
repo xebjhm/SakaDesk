@@ -122,7 +122,7 @@ async def _get_client_and_session(service: str):
     session = None
     try:
         tm = get_token_manager()
-        token_data = session_store.load(group.value, tm=tm)
+        token_data = await session_store.aload(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
             raise HTTPException(status_code=401, detail="Not authenticated")
@@ -411,7 +411,7 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        token_data = session_store.load(group.value, tm=get_token_manager())
+        token_data = await session_store.aload(group.value, tm=get_token_manager())
         if not token_data or not token_data.get("access_token"):
             # Breadcrumb: the most common silent failure (opted into phone sync
             # but the session is missing/expired). The service rail's disconnect

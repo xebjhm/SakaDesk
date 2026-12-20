@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from main import app
-from api.favorites import _get_output_dir, _update_local_favorite
+from backend.main import app
+from backend.api.favorites import _get_output_dir, _update_local_favorite
 
 
 class TestFavoritesAPI:
@@ -50,7 +50,9 @@ class TestLocalFavoriteUpdate:
             settings = {"output_dir": "/custom/output"}
             settings_path.write_text(json.dumps(settings), encoding="utf-8")
 
-            with patch("api.favorites.get_settings_path", return_value=settings_path):
+            with patch(
+                "backend.api.favorites.get_settings_path", return_value=settings_path
+            ):
                 result = _get_output_dir()
                 assert result == Path("/custom/output")
 
@@ -58,7 +60,9 @@ class TestLocalFavoriteUpdate:
         """Test default output_dir when settings missing."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             nonexistent = Path(tmp_dir) / "nonexistent.json"
-            with patch("api.favorites.get_settings_path", return_value=nonexistent):
+            with patch(
+                "backend.api.favorites.get_settings_path", return_value=nonexistent
+            ):
                 result = _get_output_dir()
                 assert result == Path.home() / "Documents" / "SakaDesk"
 
@@ -80,7 +84,9 @@ class TestLocalFavoriteUpdate:
             msg_file = member_dir / "messages.json"
             msg_file.write_text(json.dumps(messages_data), encoding="utf-8")
 
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 result = _update_local_favorite(12345, True, "hinatazaka46")
 
             assert result is True
@@ -109,7 +115,9 @@ class TestLocalFavoriteUpdate:
             msg_file = member_dir / "messages.json"
             msg_file.write_text(json.dumps(messages_data), encoding="utf-8")
 
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 result = _update_local_favorite(12345, True, "hinatazaka46")
 
             assert result is False
@@ -117,7 +125,9 @@ class TestLocalFavoriteUpdate:
     def test_update_local_favorite_no_messages_dir(self):
         """Test updating favorite when output dir is empty."""
         with tempfile.TemporaryDirectory() as tmp_dir:
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 result = _update_local_favorite(12345, True, "hinatazaka46")
             assert result is False
 
@@ -145,7 +155,9 @@ class TestLocalFavoriteUpdate:
                 )
 
             # Favorite it for sakurazaka46 only.
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 result = _update_local_favorite(12345, True, "sakurazaka46")
 
             assert result is True
@@ -169,7 +181,9 @@ class TestLocalFavoriteUpdate:
     def test_update_local_favorite_unknown_service(self):
         """An unknown service id returns False without scanning anything."""
         with tempfile.TemporaryDirectory() as tmp_dir:
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 result = _update_local_favorite(12345, True, "not_a_service")
             assert result is False
 
@@ -188,9 +202,11 @@ class TestLocalFavoriteUpdate:
             )
 
             with (
-                patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)),
                 patch(
-                    "api.favorites.SyncManager.update_message_fields_sync",
+                    "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+                ),
+                patch(
+                    "backend.api.favorites.SyncManager.update_message_fields_sync",
                     return_value=True,
                 ) as writer,
             ):
@@ -210,8 +226,12 @@ class TestLocalFavoriteUpdate:
             )
 
             with (
-                patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)),
-                patch("api.favorites.SyncManager.update_message_fields_sync") as writer,
+                patch(
+                    "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+                ),
+                patch(
+                    "backend.api.favorites.SyncManager.update_message_fields_sync"
+                ) as writer,
             ):
                 assert _update_local_favorite(12345, True, "hinatazaka46") is False
 
@@ -232,7 +252,9 @@ class TestLocalFavoriteUpdate:
                 encoding="utf-8",
             )
 
-            with patch("api.favorites._get_output_dir", return_value=Path(tmp_dir)):
+            with patch(
+                "backend.api.favorites._get_output_dir", return_value=Path(tmp_dir)
+            ):
                 assert _update_local_favorite(12345, True, "hinatazaka46") is True
 
             data = json.loads(good_file.read_text(encoding="utf-8"))

@@ -51,17 +51,27 @@ fresh file is started, and every write goes through a flushed and fsynced
 temporary file. For the readers an ``OSError`` reads as no groups and is
 reported with the value (:func:`read_groups`), so each consumer counts it
 where its own read health lives (:data:`UNREADABLE`) and nothing built from
-it is stored; :func:`load_subscription_starts` and :func:`load_streaks` count
-it in the view build running (``facts.note_failed_read``). A missing file is
-no failed read: it reads as no groups. Logs carry codes, counts and
-exception class names only.
+it is stored; :func:`load_subscription_starts` counts it in the view build
+running (``facts.note_failed_read``). A missing file is no failed read: it
+reads as no groups. A failed read logs ``subscription_starts_unreadable``
+(warning) each time, except inside :func:`read_warning_scope`: there only
+the scope's first failed read warns and the others are counted in one debug
+``subscription_starts_unreadable_repeats`` (``count``) when the scope ends.
+A scope is opened around each Memories HTTP request (a router dependency in
+``backend.api.memories``), each notify tick
+(``notify_scheduler.MemoriesNotifyScheduler.tick``) and each face-feed pass
+of one service (``faces.feed.feed_service``).
+Logs carry codes, counts and exception class names only.
 """
 
 import asyncio
+import contextlib
+import contextvars
 import json
+import threading
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import date
 from pathlib import Path
 from typing import Any, TypedDict
@@ -96,6 +106,60 @@ def file_stat(service_data_dir: Path) -> str:
 
 _CORRUPT_NAME = "subscriptions.corrupt.json"
 _corrupt_logged = False  # readers log a corrupt file once per process
+
+
+class _WarnScope:
+    """Failed reads seen in one :func:`read_warning_scope` (shared by the
+    worker threads the scope's tasks start)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.warned = False
+        self.repeats = 0
+
+
+_warn_scope: contextvars.ContextVar[_WarnScope | None] = contextvars.ContextVar(
+    "subscriptions_warn_scope", default=None
+)
+
+
+@contextlib.contextmanager
+def read_warning_scope() -> Iterator[None]:
+    """Warn about an unreadable file once in this context.
+
+    Opened around a Memories request, a notify tick and a face-feed pass (see
+    the module docstring).
+
+    Tasks and ``asyncio.to_thread`` calls started inside share it. A scope
+    closed from another context cannot reset its token: that is a debug
+    ``subscriptions_warn_scope_reset_skipped``. On exit
+    the suppressed failed reads are logged as one debug
+    ``subscription_starts_unreadable_repeats`` (``count``), if any.
+    """
+    scope = _WarnScope()
+    token = _warn_scope.set(scope)
+    try:
+        yield
+    finally:
+        try:
+            _warn_scope.reset(token)
+        except ValueError:  # closed from another context (shutdown)
+            logger.debug("subscriptions_warn_scope_reset_skipped")
+        if scope.repeats:
+            logger.debug("subscription_starts_unreadable_repeats", count=scope.repeats)
+
+
+def _first_failure_in_scope() -> bool:
+    """Whether this failed read should warn (always outside a scope)."""
+    scope = _warn_scope.get()
+    if scope is None:
+        return True
+    with scope.lock:
+        if scope.warned:
+            scope.repeats += 1
+            return False
+        scope.warned = True
+        return True
 
 
 class _Unreadable(Exception):
@@ -138,7 +202,8 @@ def _cause(e: Exception) -> str:
 def _read_groups(path: Path) -> tuple[dict[str, Any], bool]:
     """The stored groups for the readers and whether the read failed.
 
-    ``({}, True)`` on an ``OSError`` (logged each time), ``({}, False)`` for a
+    ``({}, True)`` on an ``OSError`` (logged as the module docstring says:
+    once per :func:`read_warning_scope`), ``({}, False)`` for a
     missing or corrupt file (a corrupt one is logged once per process); the
     file is never moved.
     """
@@ -146,9 +211,12 @@ def _read_groups(path: Path) -> tuple[dict[str, Any], bool]:
     try:
         return _read_strict(path), False
     except _Unreadable as e:
-        logger.warning(
-            "subscription_starts_unreadable", reason="os_error", error_type=_cause(e)
-        )
+        if _first_failure_in_scope():
+            logger.warning(
+                "subscription_starts_unreadable",
+                reason="os_error",
+                error_type=_cause(e),
+            )
         return {}, True
     except _Corrupt as e:
         if not _corrupt_logged:
@@ -316,17 +384,6 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
         "subscription_streaks_dropped", group_id=group_id, reason="not_a_list"
     )
     return []
-
-
-def load_streaks(service_data_dir: Path) -> dict[str, list[StreakRow]]:
-    """:func:`streaks_of` the stored groups.
-
-    A missing or unreadable file gives ``{}``; an ``OSError`` counts in the
-    view build running.
-    """
-    groups, unreadable = read_groups(service_data_dir)
-    _note_in_build(unreadable)
-    return streaks_of(groups)
 
 
 def streaks_of(groups: Mapping[str, Any]) -> dict[str, list[StreakRow]]:

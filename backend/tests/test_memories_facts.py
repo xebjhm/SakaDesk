@@ -580,3 +580,42 @@ def test_closing_a_pending_build_from_another_context_does_not_raise():
         if e["event"] == "memories_read_health_reset_skipped"
     ] == [("memories_read_health_reset_skipped", "debug")]
     assert mf._BUILD.get() is None
+
+
+def test_read_health_note_keeps_every_count_under_threads():
+    """Many threads that call ``ReadHealth.note`` at once lose no count.
+
+    ``rooms[reason] += 1`` is a read, an add and a write. The counters here
+    yield the GIL between the read and the write (``time.sleep(0)`` in
+    ``__setitem__``), which is where a thread switch loses an increment, and
+    a barrier starts every thread together. With ``_NOTE_LOCK`` the totals
+    are exact; without it (mutation tried while writing this test) the
+    totals come out short on every run.
+    """
+    import threading
+    import time
+    from collections import Counter
+
+    class YieldingCounter(Counter):
+        def __setitem__(self, key, value):
+            time.sleep(0)  # a thread switch between the read and the write
+            super().__setitem__(key, value)
+
+    threads_n, per_thread = 8, 500
+    parent = mf.ReadHealth(rooms=YieldingCounter(), parent=None)
+    child = mf.ReadHealth(rooms=YieldingCounter(), parent=parent)
+    barrier = threading.Barrier(threads_n)
+
+    def run() -> None:
+        barrier.wait()
+        for _ in range(per_thread):
+            child.note(mf.INDEX_STALE)
+
+    threads = [threading.Thread(target=run) for _ in range(threads_n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    total = threads_n * per_thread
+    assert child.rooms[mf.INDEX_STALE] == total
+    assert parent.rooms[mf.INDEX_STALE] == total

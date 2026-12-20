@@ -510,10 +510,39 @@ async def test_a_no_recap_row_from_an_older_version_does_not_block(h, monkeypatc
     h.settings["memories_notify_on_this_day"] = False
     stub_recap_years(monkeypatch, [2026])
     h.clock.move(jst(2027, 1, 3, 9))
-    s = h.make()
-    await asyncio.gather(s.tick(), s.tick())  # overlapping ticks: one toast
+    # Two ticks that really overlap: both pass the ledger read (the legacy row
+    # leaves the occasion owed) and wait for each other before claiming, so
+    # the claim alone decides; the winner is held inside its send until the
+    # other tick's claim has returned.
+    real_claim = app_state.aclaim_memory_notification
+    arrived: list[int] = []
+    both_arrived, both_claimed = asyncio.Event(), asyncio.Event()
+    claims: list[bool] = []
+
+    async def claim(*args, **kw):
+        if args[:1] != ("recap",) or len(args) != 4:
+            return await real_claim(*args, **kw)
+        arrived.append(1)
+        if len(arrived) == 2:
+            both_arrived.set()
+        await both_arrived.wait()
+        won = await real_claim(*args, **kw)
+        claims.append(won)
+        if len(claims) == 2:
+            both_claimed.set()
+        return won
+
+    async def held_send(plan):
+        await both_claimed.wait()
+        return await h.send(plan)
+
+    monkeypatch.setattr(app_state, "aclaim_memory_notification", claim)
+    s = h.make(send=held_send)
+    await asyncio.wait_for(asyncio.gather(s.tick(), s.tick()), timeout=10)
+    assert sorted(claims) == [False, True]
     assert recap_sent(h) == [("recap", "ready", "2026")]
     assert rows() == {key: "sent"}
+    monkeypatch.setattr(app_state, "aclaim_memory_notification", real_claim)
     h.clock.move(jst(2027, 1, 4, 9))
     await h.make().tick()  # a restart: still one
     assert len(h.sent) == 1
@@ -1936,3 +1965,39 @@ async def test_prefs_read_error_falls_back(out, monkeypatch, safe_logs):
         e for e in safe_logs if e["event"] == "memories_notify_selected_fallback"
     ]
     assert fallback["reason"] == "unreadable"
+
+
+# --- an unreadable subscriptions.json warns once per tick --------------------------------
+
+
+def _subscriptions_unreadable(monkeypatch):
+    from backend.services.memories import subscriptions as subs_mod
+
+    real = subs_mod._read_strict
+
+    def strict(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    monkeypatch.setattr(subs_mod, "_read_strict", strict)
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
+    _subscriptions_unreadable(monkeypatch)
+    s = h.make()
+    for n in range(2):
+        with capture_logs() as logs:
+            await s.tick()
+        warnings = [e for e in logs if e["event"] == "subscription_starts_unreadable"]
+        assert len(warnings) == 1  # each tick warns again, once
+        repeats = [
+            e["count"]
+            for e in logs
+            if e["event"] == "subscription_starts_unreadable_repeats"
+        ]
+        if n == 0:  # the first tick read it more than once
+            assert len(repeats) == 1 and repeats[0] > 0
+        else:
+            assert len(repeats) <= 1

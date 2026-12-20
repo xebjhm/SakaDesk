@@ -36,6 +36,8 @@ pass them):
   morning most"), and the opening shows no list and no order.
 
   > **Note (2026-12-20):** as built, titles go only to members of tier `short` and above, and "been with you longest" (`first`, by together days) goes to nobody when a listed member below that tier has been with the fan longer (`recap.first_withheld`); the other titles are then given as if it did not exist.
+
+  > **Note (2026-12-20):** the together days behind `first` (and behind withholding it) are counted up to the last day of the recap's year, or up to today in the current year (the earlier of the two), so a past year's recap keeps its title whatever happens later; a member whose start is after that year holds no `first` for it. The memoir header's "together for N days" still counts up to today.
 - **Japanese sensibility in every locale.** Soft, indirect copy; Japanese copy
   never says 彼女.
 - **Every piece takes `year`.** Past years can be rebuilt at any time from the

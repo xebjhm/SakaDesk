@@ -17,12 +17,14 @@ one year. Blocking: it runs in the recap's worker thread.
   (``decided_period``: ``reach.period_ended`` over her standing with the
   server and her last own message) whenever ``member_period`` is given a
   ``standing``; that decision keeps the silence rule only for a past year the
-  server's state cannot settle (see ``reach.period_ended``).
+  server's state cannot settle (see ``reach.period_ended``). Every reader
+  takes it from ``year_period``, the one place that derives it.
 - **Together days** (``together_of``): her N, the days ``reach.together_days``
   counts from her start to ``reach.reached_until``, over the decided period
   of every year (``year_period``) with the recorded streaks as proven. The
-  memoir header's ``subscription_days`` chip and the overview's ``first``
-  title both read it here.
+  memoir header's ``subscription_days`` chip (up to today) and the
+  overview's ``first`` title (up to the recap year's last day,
+  ``year_last_day``) both read it here.
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
@@ -103,7 +105,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
@@ -221,6 +223,13 @@ def facts_window(year: int, now: datetime) -> tuple[datetime, datetime]:
     return start, min(now, datetime(year, 12, 31, 23, 59, 59, tzinfo=JST))
 
 
+def year_last_day(year: int, now: datetime) -> date:
+    """The JST date of the facts window's end: Dec 31 of ``year``, or today
+    while ``year`` is the current one (the earlier of the two), the day the
+    year's period runs to at most."""
+    return facts_window(year, now)[1].astimezone(JST).date()
+
+
 def window_items(tagged: Iterable[Item], year: int, now: datetime) -> list[Item]:
     """Her non-promo facts inside the facts window (the welcome included)."""
     start, end = facts_window(year, now)
@@ -247,21 +256,28 @@ class Subscriptions:
     ``unreadable``: the read failed (an ``OSError``; both maps are then
     empty). Each consumer counts it where its read health lives
     (:func:`note_unreadable`), so nothing built from it is stored.
+    ``stat``: the file's ``subscriptions.file_stat``, taken before the read,
+    for a cache key over this content (never newer than it); not part of
+    equality.
     """
 
     streaks: dict[str, list[subscriptions.StreakRow]]  # by group id, by start
     starts: dict[str, str]
     unreadable: bool
+    stat: str = field(default="-", compare=False)
 
 
 def load_subscriptions(service_data_dir: Path) -> Subscriptions:
     """Read ``subscriptions.json`` once (``subscriptions.read_groups``): its
-    streaks, its stored starts and whether the read failed. Blocking."""
+    streaks, its stored starts, whether the read failed and the file's stat
+    taken just before the read. Blocking."""
+    stat = subscriptions.file_stat(service_data_dir)
     groups, unreadable = subscriptions.read_groups(service_data_dir)
     return Subscriptions(
         streaks=subscriptions.streaks_of(groups),
         starts=subscriptions.starts_of(groups),
         unreadable=unreadable,
+        stat=stat,
     )
 
 
@@ -352,7 +368,8 @@ def member_period(
     With a ``standing`` its ``ended`` is the shared decision
     (:func:`decided_period`); every caller that reads ``ended`` passes one.
     ``None`` keeps the silence rule, for callers that read only the period's
-    days (the quiet-day scan, the face jobs, the picker lists).
+    days (the quiet-day scan, the face jobs, the picker lists). Called only
+    by :func:`year_period`.
     """
     today = now.astimezone(JST).date()
     period = build_period(
@@ -374,13 +391,19 @@ def year_period(
     year: int,
     now: datetime,
     si: StreakInputs,
-    standing: Standing,
+    standing: Standing | None,
 ) -> Period | None:
-    """Her decided period of ``year`` from her tagged facts, as the recap
-    builds it: :func:`member_period` over the :func:`message_days` of her
-    :func:`own_items` of the :func:`window_items` of ``year``, with
-    ``standing`` (``reach.person_standing``) and her first member id. The
-    memoir's together days and the personal poster's reach read it here."""
+    """Her period of ``year`` from her tagged facts: :func:`member_period`
+    over the :func:`message_days` of her :func:`own_items` of the
+    :func:`window_items` of ``year``, with ``standing``
+    (``reach.person_standing``) and her first member id. The one place a
+    member's period of a year is derived (``tagged`` may also be the year's
+    :func:`window_items` already: the window of a window is itself). With a
+    ``standing`` its ``ended`` is decided; ``None`` keeps the silence rule
+    for callers that read only the period's days. The member recap, the
+    memoir's together days (:func:`together_of`), the personal poster's
+    reach, the quiet-day scan, the picker lists and the face jobs read it
+    here."""
     own = own_items(window_items(tagged, year, now))
     return member_period(
         year,
@@ -400,10 +423,16 @@ def together_of(
     ended: Ended | None,
     states: ServerStates,
     si: StreakInputs,
+    *,
+    through: date | None = None,
 ) -> TogetherDays | None:
     """Her together days, or ``None`` when ``start`` or ``until`` is unknown.
 
-    ``until`` is ``reach.reached_until(ended, today JST)``; the period of
+    ``until`` is ``reach.reached_until(ended, today JST)``, and never later
+    than ``through`` when one is given (the overview's ``first`` title of a
+    year passes :func:`year_last_day`, so a past year's title does not move
+    with what happened after it; the memoir header passes none: its N runs
+    to today). A ``start`` after ``until`` counts no day. The period of
     each year from ``start`` to ``until`` is :func:`year_period` with her
     standing from ``states`` (``reach.person_standing``); the recorded
     streaks ``si.streaks`` count as proven (``reach.together_days``). The
@@ -413,6 +442,8 @@ def together_of(
     until = reached_until(ended, now.astimezone(JST).date())
     if start is None or until is None:
         return None
+    if through is not None:
+        until = min(until, through)
     standing = person_standing(summary, tagged, states)
     periods = {
         year: year_period(summary, tagged, year, now, si, standing)
@@ -609,26 +640,28 @@ def face_jobs_for(
     now: datetime,
     *,
     choice: RecapChoice | None = None,
+    health: mf.ReadHealth | None = None,
+    subs: Subscriptions | None = None,
 ) -> list[FaceJob]:
     """Blocking: ``face_jobs`` of one person's year (``[]`` without a period).
 
     The fan's chosen photo (``chosen_photo_item``: the message and its file)
-    is appended when it resolves and is not already a photo job.
+    is appended when it resolves and is not already a photo job. A failed
+    read of ``subscriptions.json`` or of a room's texts counts in ``health``,
+    else in the view build running (``facts.note_failed_read``). ``subs`` is
+    the caller's load of ``subscriptions.json`` when it has one (loaded here
+    otherwise).
     """
     own = own_items(window_items(tagged, year, now))
-    subs = load_subscriptions(service_data_dir)
-    note_unreadable(subs, None)  # counted in the view build running, if any
-    period = member_period(
-        year,
-        now,
-        message_days(own),
-        streak_inputs(subs, summary),
-        standing=None,  # the period's days only
-    )
+    if subs is None:
+        subs = load_subscriptions(service_data_dir)
+    note_unreadable(subs, health)
+    # the period's days only: no standing
+    period = year_period(summary, tagged, year, now, streak_inputs(subs, summary), None)
     if period is None:
         return []
     items = period_items(own, period)
-    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir))
+    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir, health))
     found, _ = chosen_photo_item(
         service_data_dir, choice, items, chat_paths(service_data_dir, summary)
     )

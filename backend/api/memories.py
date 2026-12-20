@@ -5,7 +5,9 @@ capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.ap
 ``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
 facts or texts could not be read is 503 ``recap_unreadable``, and so is a
 poster picker route then. A timeline month not found while her facts could
-not be read is 503 ``month_unreadable``, not 404.
+not be read is 503 ``month_unreadable``, not 404. Every route runs in one
+``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
+warns once per request however many of its readers read it.
 """
 
 from __future__ import annotations
@@ -15,12 +17,12 @@ import contextlib
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from backend.api.content import get_output_dir
@@ -46,6 +48,7 @@ from backend.services.memories import (
     recap_choice,
     recap_text,
     same_time,
+    subscriptions,
     then_now,
     timeline,
     user_store,
@@ -63,8 +66,20 @@ from backend.services.memories.recap_personal import personal_poster_checked
 from backend.services.memories.recap_slides_base import sentence_json
 from backend.services.service_utils import get_service_enum
 
-router = APIRouter(prefix="/api/memories", tags=["memories"])
 logger = structlog.get_logger(__name__)
+
+
+async def _one_subscriptions_warning() -> AsyncIterator[None]:
+    """One ``subscriptions.read_warning_scope`` around the request."""
+    with subscriptions.read_warning_scope():
+        yield
+
+
+router = APIRouter(
+    prefix="/api/memories",
+    tags=["memories"],
+    dependencies=[Depends(_one_subscriptions_warning)],
+)
 
 MIN_YEAR = 2020
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
@@ -173,7 +188,9 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 
     Registered before ``/{service}/recap/{year}`` so ``years`` is not read as a year.
     Years before ``MIN_YEAR`` are dropped (the recap API refuses them). 503
-    ``recap_unreadable`` when a room read was not whole (``_scan_incomplete``).
+    ``recap_unreadable`` when a room read was not whole or a person's listed
+    start was not settled yet (``start_unsettled``) (``_scan_incomplete``);
+    nothing was stored, so Retry builds it again.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -187,7 +204,8 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
 async def recap_members(service: str, year: int) -> dict:
     """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
     role title) and ``opening`` (``recap.members_overview_checked``). 503
-    ``recap_unreadable`` when a room read was not whole or
+    ``recap_unreadable`` when a room read was not whole, a person's listed
+    start was not settled yet (``start_unsettled``) or
     ``subscriptions.json`` could not be read (``_scan_incomplete``); nothing
     was stored, so Retry builds it again."""
     now = datetime.now(timezone.utc)
@@ -205,7 +223,8 @@ async def recap_members(service: str, year: int) -> dict:
 async def recap_personal(service: str, year: int) -> dict:
     """The personal year poster (``recap_personal.personal_poster_checked``):
     ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
-    ``footer``. 503 ``recap_unreadable`` when a room read was not whole or
+    ``footer``. 503 ``recap_unreadable`` when a room read was not whole, a
+    person's listed start was not settled yet (``start_unsettled``) or
     ``subscriptions.json`` could not be read (``_scan_incomplete``); the
     poster was not stored, so Retry builds it again (the opening it reads is
     kept when the opening's own reads were whole)."""

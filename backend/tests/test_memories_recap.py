@@ -3297,3 +3297,103 @@ async def test_a_member_recap_with_unreadable_letters_is_served_and_not_stored(
         assert await build(full, "空野ひかり", FINAL) == healed
     assert cache_outcomes(logs) == ["miss", "hit"]
     assert not incomplete(logs)
+
+
+# --- a failed read in the face-job listing (0.5.1 M-BE B15) ----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_in_the_face_job_listing_is_counted(
+    full, faces_on, monkeypatch
+):
+    """The listing reads the caption texts of the pool on its own. A failed
+    read there logs ``recap.read_incomplete`` (``scan`` ``face_jobs``) and the
+    answer's faces are ``partial``, never ``ready``: it is served, not stored,
+    and the next request lists the jobs again."""
+    real_jobs = ri.face_jobs_for
+    real_loader = ri.room_loader
+    listing = {"on": False}
+
+    def jobs(*a, **k):
+        listing["on"] = True
+        try:
+            return real_jobs(*a, **k)
+        finally:
+            listing["on"] = False
+
+    def loader(sdir, health=None):
+        if not listing["on"]:
+            return real_loader(sdir, health)
+        # every caption's room file reads as unreadable in the listing
+        return real_loader(sdir / "no-such-service", health)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ri, "face_jobs_for", jobs)
+        mp.setattr(ri, "room_loader", loader)
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "partial"
+    # one request, one state: the build's breadcrumb says what the answer says
+    assert [e["faces"] for e in logs if e["event"] == "recap.build"] == ["partial"]
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert [(e["reason"], e["scan"]) for e in incomplete] == [
+        ("texts_unreadable", "face_jobs")
+    ]
+    assert [e["reason"] for e in logs if e["event"] == "recap.cache_skipped"] == [
+        "faces_partial"
+    ]
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert again["faces"] == "ready"
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+
+
+@pytest.mark.asyncio
+async def test_one_member_recap_build_loads_the_history_once(
+    full, faces_on, monkeypatch
+):
+    """The face-job listing and the build read the one load of
+    ``subscriptions.json`` their request made."""
+    loads: list[str] = []
+    real = ri.load_subscriptions
+
+    def counted(sdir):
+        loads.append(sdir.name)
+        return real(sdir)
+
+    monkeypatch.setattr(ri, "load_subscriptions", counted)
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "ready"
+    assert len(loads) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_warns_once_per_feed_pass(
+    full, faces_on, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+    from backend.services.memories.faces import feed
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(feed.people, "service_data_dir", lambda service: full)
+    monkeypatch.setattr(feed.oshi_mod, "oshi_names", no_oshi)
+    real = subs_mod._read_strict
+
+    def strict(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    monkeypatch.setattr(subs_mod, "_read_strict", strict)
+    for _ in range(2):
+        with capture_logs() as logs:
+            with time_machine.travel(FINAL, tick=False):
+                await feed.feed_service(SERVICE, now=FINAL, year=2026)
+        events = [e["event"] for e in logs]
+        assert events.count("subscription_starts_unreadable") == 1
+        assert events.count("subscription_starts_unreadable_repeats") == 1
