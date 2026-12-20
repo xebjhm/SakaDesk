@@ -203,6 +203,73 @@ async def test_the_wait_for_the_event_loop_is_resume_time(every_request):
 
 
 @pytest.mark.asyncio
+async def test_a_timed_hop_hands_off_to_the_event_loop_once(every_request, monkeypatch):
+    loop = asyncio.get_running_loop()
+    request_timing.install(loop)
+    handoffs = []
+    real = loop.call_soon_threadsafe
+
+    def counting(callback, *args, **kwargs):
+        handoffs.append(callback)
+        return real(callback, *args, **kwargs)
+
+    monkeypatch.setattr(loop, "call_soon_threadsafe", counting)
+    await asyncio.to_thread(wait, 0.0)  # outside a request: asyncio's own hand-off
+    untimed = len(handoffs)
+    handoffs.clear()
+    with request_timing.request_probe("hub_route"):
+        for _ in range(3):
+            await asyncio.to_thread(wait, 0.0)
+    assert untimed == 1 and len(handoffs) == 3
+
+
+@pytest.mark.asyncio
+async def test_the_hops_of_a_chain_add_up_to_the_time_since_its_first_hop(
+    every_request,
+):
+    request_timing.install(asyncio.get_running_loop())
+    with capture_logs() as logs:
+        with request_timing.request_probe("hub_route"):
+            request_timing.phase("chain")
+            for _ in range(3):
+                await asyncio.to_thread(wait, 0.02)
+                wait(0.01)  # the request's own time on the loop before its next step
+    (line,) = slow_lines(logs)
+    hops = line["queue_ms"] + line["run_ms"] + line["resume_ms"]
+    assert line["resume_ms"] >= 25
+    assert abs(line["phases"]["chain"] - hops) <= 3
+
+
+@pytest.mark.asyncio
+async def test_a_phase_mark_ends_the_resume_time_of_the_calls_before_it(
+    every_request,
+):
+    request_timing.install(asyncio.get_running_loop())
+    with capture_logs() as logs:
+        with request_timing.request_probe("hub_route"):
+            await asyncio.to_thread(wait, 0.0)
+            request_timing.phase("after")
+            wait(0.06)
+    (line,) = slow_lines(logs)
+    assert line["phases"]["after"] >= 50 and line["resume_ms"] < 30
+
+
+@pytest.mark.asyncio
+async def test_overlapping_hops_each_count_until_the_requests_next_step(
+    every_request,
+):
+    request_timing.install(asyncio.get_running_loop())
+    with capture_logs() as logs:
+        with request_timing.request_probe("hub_route"):
+            await asyncio.gather(
+                asyncio.to_thread(wait, 0.01), asyncio.to_thread(wait, 0.08)
+            )
+    (line,) = slow_lines(logs)
+    # the short call waited for the long one: that wait is in its resume time
+    assert line["hops"] == 2 and line["resume_ms"] >= 40
+
+
+@pytest.mark.asyncio
 async def test_a_failing_hop_is_counted_and_its_error_kept(every_request):
     request_timing.install(asyncio.get_running_loop())
 
