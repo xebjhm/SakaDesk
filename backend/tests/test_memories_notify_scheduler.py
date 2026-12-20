@@ -428,6 +428,19 @@ def recap_sent(h):
     return [(p.kind, p.subject, p.occasion) for p in h.sent]
 
 
+def on_finish(s):
+    """An event set once ``s`` has written a toast's outcome (after the send)."""
+    done = asyncio.Event()
+    real = s._finish
+
+    async def finish(keys, outcome):
+        await real(keys, outcome)
+        done.set()
+
+    s._finish = finish
+    return done
+
+
 @pytest.mark.asyncio
 async def test_recap_ready_waits_for_the_year_then_sends_once(h, monkeypatch):
     h.settings["memories_notify_on_this_day"] = False
@@ -536,13 +549,12 @@ async def test_a_finished_sync_wakes_a_tick_that_sends_the_owed_recap(h, monkeyp
     await asyncio.wait_for(sleep.reached.wait(), 5)  # startup wait + first tick
     assert h.sent == [] and rows() == {}
     stub_recap_years(monkeypatch, [2026])
+    finished = on_finish(s)
     # Every later sleep blocks: only the woken tick can deliver.
     ns.request_card_check(HINATA)  # what sync_service does after a sync
-    for _ in range(200):
-        if h.sent:
-            break
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(finished.wait(), 30)
     assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
     await s.stop()
 
 
@@ -594,14 +606,60 @@ async def test_the_tick_woken_by_the_finished_sync_sends_the_held_recap(h, monke
     s.start()
     await asyncio.wait_for(sleep.reached.wait(), 5)  # startup wait + first tick
     assert h.sent == [] and rows() == {}
+    finished = on_finish(s)
     h.syncing.clear()  # the sync finished ...
     ns.request_card_check(HINATA)  # ... and sync_service wakes the scheduler
-    for _ in range(200):  # until the outcome is written (it follows the send)
-        if rows().get(("recap", HINATA, "ready", "2026")) == "sent":
-            break
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(finished.wait(), 30)
     assert recap_sent(h) == [("recap", "ready", "2026")]
     assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
+    await s.stop()
+
+
+class StepSleep:
+    """A fake sleep the test steps by hand: each call is announced on
+    ``entered`` (its seconds) and returns, moving the travelled clock, only
+    after a permit is put on ``permits``."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.entered: asyncio.Queue[float] = asyncio.Queue()
+        self.permits: asyncio.Queue[None] = asyncio.Queue()
+
+    async def __call__(self, seconds):
+        self.entered.put_nowait(seconds)
+        await self.permits.get()
+        self.clock.move(self.clock.now() + timedelta(seconds=seconds))
+
+
+@pytest.mark.asyncio
+async def test_a_woken_tick_that_still_sees_the_sync_leaves_it_to_the_card_tick(
+    h, monkeypatch, safe_logs
+):
+    # The app's order: sync_service wakes the scheduler from inside the
+    # finishing job, before the coordinator clears it.
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.syncing.add(HINATA)
+    h.clock.move(jst(2027, 1, 1, 9))
+    sleep = StepSleep(h.clock)
+    s = h.make(sleep=sleep)
+    finished = on_finish(s)
+    s.start()
+    assert await asyncio.wait_for(sleep.entered.get(), 30) == ns.STARTUP_DELAY_S
+    sleep.permits.put_nowait(None)
+    await asyncio.wait_for(sleep.entered.get(), 30)  # first tick held, waiting
+    ns.request_card_check(HINATA)  # the job still runs
+    woken_wait = await asyncio.wait_for(sleep.entered.get(), 30)
+    assert woken_wait == ns.CARD_CHECK_DELAY_S  # the card-check tick is due next
+    assert h.sent == [] and rows() == {}
+    held = skips(safe_logs, "sync_running")
+    assert [(e["service"], e["count"]) for e in held] == [(HINATA, 1), (HINATA, 1)]
+    h.syncing.clear()  # now the coordinator ends the job
+    sleep.permits.put_nowait(None)  # CARD_CHECK_DELAY_S pass
+    await asyncio.wait_for(finished.wait(), 30)
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
+    assert s._card_pending == {}  # the card check ran on that tick too
     await s.stop()
 
 

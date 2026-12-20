@@ -634,17 +634,16 @@ class MemoriesNotifyScheduler:
                 except Exception as exc:
                     self._failed("build", "anniversary", service, exc)
             recaps = by_kind.get(("recap", service), [])
-            if recaps and self._recap_held(service, len(recaps)):
-                continue
-            owed = 0
-            for occ in recaps:
-                self._check()
-                try:
-                    owed += await self._build_recap(ctx, service, sd, occ, counts)
-                except Exception as exc:
-                    self._failed("build", "recap", service, exc)
-            if owed:
-                _quiet_skip("recap", service, "no_recap_yet", owed)
+            if recaps and not self._recap_held(service, len(recaps)):
+                owed = 0
+                for occ in recaps:
+                    self._check()
+                    try:
+                        owed += await self._build_recap(ctx, service, sd, occ, counts)
+                    except Exception as exc:
+                        self._failed("build", "recap", service, exc)
+                if owed:
+                    _quiet_skip("recap", service, "no_recap_yet", owed)
 
     def _recap_held(self, service: str, count: int) -> bool:
         """True while a sync of ``service`` runs or waits: its ``count`` recap

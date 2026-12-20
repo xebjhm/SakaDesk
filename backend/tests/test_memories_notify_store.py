@@ -240,7 +240,7 @@ def _write_legacy_no_recap(path, key):
         )
 
 
-def test_no_recap_can_no_longer_be_written(fresh):
+def test_no_recap_is_not_a_writable_outcome(fresh):
     with pytest.raises(ValueError):
         app_state.claim_memory_notification(*RECAP_KEY, "no_recap")
     with pytest.raises(ValueError):
