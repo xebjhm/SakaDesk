@@ -87,11 +87,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The dark tooltips and the little labels over photos let what lay behind
   them show through; they are now drawn solid in the theme's colours, with
   a thin outline.
-- **Memories member lists come up sooner while SakaDesk syncs.** During a
-  sync, the member lists of the year recap and of the memoir could take
-  several seconds to appear although nothing had changed. They now need far
-  fewer steps per visit and wait much less; the Memories home waits a
-  little less too, and can still be slow until the sync ends.
+- **Memories comes up sooner while SakaDesk syncs.** During a sync, the
+  Memories home and the member lists of the year recap and of the memoir
+  could take several seconds to appear although nothing had changed. The
+  lists now wait far less; the home waits less too, and can still be slow
+  until the sync ends.
 
 ## [0.5.0] - 2026-12-19
 
