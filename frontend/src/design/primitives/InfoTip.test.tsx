@@ -100,6 +100,52 @@ describe('InfoTip', () => {
         expect(closed.defaultPrevented).toBe(false);
     });
 
+    it('Escape hides a hovered note while focus is elsewhere, and is swallowed only while it is open', () => {
+        const { button, note } = setup();
+        fireEvent.mouseEnter(button);
+        expect(button).not.toHaveFocus();
+        expect(isOpen(note)).toBe(true);
+        const open = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        act(() => { document.body.dispatchEvent(open); });
+        expect(open.defaultPrevented).toBe(true);
+        expect(isOpen(note)).toBe(false);
+        const closed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        act(() => { document.body.dispatchEvent(closed); });
+        expect(closed.defaultPrevented).toBe(false);
+    });
+
+    it('a pinned note stays open when its text is pressed (focus leaves the button), and still hides on a press outside', async () => {
+        const user = userEvent.setup();
+        const { button, note } = setup();
+        await user.click(button);
+        expect(button).toHaveFocus();
+        expect(isOpen(note)).toBe(true);
+        await user.pointer({ keys: '[MouseLeft]', target: note });
+        expect(button).not.toHaveFocus();
+        expect(isOpen(note)).toBe(true);
+        await user.click(screen.getByRole('button', { name: 'elsewhere' }));
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('a pinned note whose text was pressed still hides when Tab moves focus away', async () => {
+        const user = userEvent.setup();
+        // jsdom tabs on from the body (the first tabbable), not from the pressed point: put one first
+        render(
+            <div>
+                <button type="button">before</button>
+                <InfoTip label={LABEL}>{NOTE}</InfoTip>
+            </div>,
+        );
+        const button = screen.getByRole('button', { name: LABEL });
+        const note = screen.getByRole('tooltip');
+        await user.click(button);
+        await user.pointer({ keys: '[MouseLeft]', target: note });
+        expect(isOpen(note)).toBe(true);
+        await user.tab();
+        expect(screen.getByRole('button', { name: 'before' })).toHaveFocus();
+        expect(isOpen(note)).toBe(false);
+    });
+
     it('a press outside hides it', () => {
         const { button, note } = setup();
         fireEvent.click(button);
