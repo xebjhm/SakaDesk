@@ -1,0 +1,151 @@
+import { describe, it, expect } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { FeatureActiveContext } from '../featureActive';
+import { InfoTip } from './InfoTip';
+
+const LABEL = 'How this is counted';
+const NOTE = 'Only the days that count are counted.';
+
+const setup = () => {
+    render(
+        <div>
+            <InfoTip label={LABEL} data-testid="tip">{NOTE}</InfoTip>
+            <button type="button">elsewhere</button>
+        </div>,
+    );
+    return { button: screen.getByRole('button', { name: LABEL }), note: screen.getByRole('tooltip') };
+};
+
+const isOpen = (note: HTMLElement) => note.closest('[data-info-tip]')?.getAttribute('data-state') === 'open';
+
+describe('InfoTip', () => {
+    it('names the button with the label and describes it with the note, kept in the DOM while hidden', () => {
+        const { button, note } = setup();
+        expect(button).toHaveAttribute('type', 'button');
+        expect(button).toHaveAttribute('data-testid', 'tip');
+        expect(note).toHaveTextContent(NOTE);
+        expect(note.id).not.toBe('');
+        expect(button).toHaveAttribute('aria-describedby', note.id);
+        expect(button).toHaveAccessibleDescription(NOTE);
+        expect(isOpen(note)).toBe(false);
+        // the icon is decoration: the name comes from the label alone
+        expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        // no live region: the description is read with the button, never announced
+        expect(document.querySelector('[aria-live]')).toBeNull();
+    });
+
+    it('shows on pointer hover and hides on pointer leave', () => {
+        const { button, note } = setup();
+        fireEvent.mouseEnter(button);
+        expect(isOpen(note)).toBe(true);
+        fireEvent.mouseLeave(button, { relatedTarget: document.body });
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('stays open while the pointer moves from the button onto the note, and hides when it leaves the note', () => {
+        const { button, note } = setup();
+        fireEvent.mouseEnter(button);
+        fireEvent.mouseLeave(button, { relatedTarget: note });
+        expect(isOpen(note)).toBe(true);
+        fireEvent.mouseLeave(note.closest('[data-info-tip]')!, { relatedTarget: document.body });
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('shows on keyboard focus and hides on blur', async () => {
+        const { button, note } = setup();
+        await userEvent.tab();
+        expect(button).toHaveFocus();
+        expect(isOpen(note)).toBe(true);
+        await userEvent.tab();
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('a press pins it open (no hover needed), and a second press hides it', () => {
+        const { button, note } = setup();
+        fireEvent.click(button);
+        expect(isOpen(note)).toBe(true);
+        // pinned: the pointer leaving does not hide it
+        fireEvent.mouseLeave(button, { relatedTarget: document.body });
+        expect(isOpen(note)).toBe(true);
+        fireEvent.click(button);
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('Enter and Space press it too', async () => {
+        const { button, note } = setup();
+        button.focus();
+        // focus already shows it; Enter pins it, Enter again hides it
+        await userEvent.keyboard('{Enter}');
+        expect(isOpen(note)).toBe(true);
+        await userEvent.keyboard('{Enter}');
+        expect(isOpen(note)).toBe(false);
+        await userEvent.keyboard(' ');
+        expect(isOpen(note)).toBe(true);
+    });
+
+    it('Escape hides it, keeps focus on the button and claims the key only while it is open', () => {
+        const { button, note } = setup();
+        button.focus();
+        fireEvent.click(button);
+        expect(isOpen(note)).toBe(true);
+        const open = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        act(() => { button.dispatchEvent(open); });
+        expect(open.defaultPrevented).toBe(true);
+        expect(isOpen(note)).toBe(false);
+        expect(button).toHaveFocus();
+        // closed: Escape keeps its usual job (a dialog around it still closes)
+        const closed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        act(() => { button.dispatchEvent(closed); });
+        expect(closed.defaultPrevented).toBe(false);
+    });
+
+    it('a press outside hides it', () => {
+        const { button, note } = setup();
+        fireEvent.click(button);
+        expect(isOpen(note)).toBe(true);
+        fireEvent.pointerDown(document.body);
+        expect(isOpen(note)).toBe(false);
+    });
+
+    it('a press on the note itself keeps it', () => {
+        const { button, note } = setup();
+        fireEvent.click(button);
+        fireEvent.pointerDown(note);
+        expect(isOpen(note)).toBe(true);
+    });
+
+    it('escapes clipping ancestors: the note is portaled to the body and placed on the popover layer', () => {
+        const { note } = setup();
+        const layer = note.closest('[data-info-tip]') as HTMLElement;
+        expect(layer.parentElement).toBe(document.body);
+        expect(layer.style.position).toBe('fixed');
+        expect(layer.style.zIndex).toBe('1000');
+    });
+
+    it('hides while its feature is hidden behind another one', () => {
+        const { rerender } = render(
+            <FeatureActiveContext.Provider value={true}><InfoTip label={LABEL}>{NOTE}</InfoTip></FeatureActiveContext.Provider>,
+        );
+        const button = screen.getByRole('button', { name: LABEL });
+        fireEvent.click(button);
+        expect(isOpen(screen.getByRole('tooltip'))).toBe(true);
+        rerender(<FeatureActiveContext.Provider value={false}><InfoTip label={LABEL}>{NOTE}</InfoTip></FeatureActiveContext.Provider>);
+        expect(isOpen(screen.getByRole('tooltip'))).toBe(false);
+    });
+
+    it('stays neutral: the dark app tooltip and quiet ink, never the accent or the group colour', () => {
+        const { button, note } = setup();
+        const layer = note.closest('[data-info-tip]') as HTMLElement;
+        expect(note).toHaveClass('bg-toast', 'text-viewer', 'text-caption', 'rounded-md', 'shadow-card', 'max-w-xs');
+        // a wrapping note, broken only at spaces and phrase edges in CJK
+        expect(note).not.toHaveClass('whitespace-nowrap');
+        expect(note).toHaveClass('text-pretty', 'break-words');
+        expect(button).toHaveClass('text-secondary', 'hover:text-primary', 'focus-visible:text-primary', 'h-6', 'w-6');
+        expect(layer).toHaveClass('transition-opacity', 'motion-reduce:transition-none');
+        // the one accent is the app-wide keyboard focus ring (section 9), not a colour of the control
+        const classes = [...button.classList, ...note.classList, ...layer.classList, ...button.querySelector('svg')!.classList]
+            .filter((c) => c !== 'focus-visible:ring-accent');
+        expect(classes.filter((c) => /accent|group|expressive/.test(c))).toEqual([]);
+    });
+});

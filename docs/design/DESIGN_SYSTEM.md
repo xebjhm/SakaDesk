@@ -623,6 +623,7 @@ Other brand moments: first launch (ToS, the login carousel, setup and the first 
 | Action | `Button` (variants in section 9) |
 | Icon-only action | `IconButton` |
 | Feature-rail entry | `RailItem` |
+| A short note on how something on screen is meant or counted | `InfoTip` (a small neutral ⓘ button with the dark app tooltip; see "Tooltips and info tips") |
 | Dialog, sheet or dark viewer | `Modal` (`tone="viewer"` for photos and videos). A sent letter opens in `LetterViewerModal`, a wide sheet (not the dark viewer, because the letter's full text is read beside the image): the image on a `bg-sunken` stage, the text in message type, and the photo viewer's footer (a neutral date link that jumps to the letter in the chat, the `n / total` counter, older / newer buttons and ← / →, always in time order (› / → newer, from the chat and from the newest-first Sent letters list alike), and with golden finger a ghost Download). Clicking the image opens it in the dark viewer on top for zoom and golden-finger copy / download; Escape returns to the letter |
 | Menu or dropdown of actions | `Menu` + `MenuItem` (`radio` for one-of options) |
 | On/off setting | `Switch` |
@@ -943,6 +944,33 @@ same surface classes and `role="listbox"`.
 Inside a feature kept mounted behind another one (`useFeatureActive()` false,
 `design/featureActive.ts`), `Modal` and `Menu` render nothing; their open state is kept, so they
 come back with the feature.
+
+### Tooltips and info tips
+
+The app has one tooltip look: the neutral dark note (`bg-toast text-viewer`, `text-caption`,
+`rounded-md shadow-card`), never the accent or the group colour. A **name tooltip** repeats a
+control's name (the feature rail's `RailItem`, the calendar's day): one line, `whitespace-nowrap`,
+`aria-hidden` (the name is already on the control), shown on hover and keyboard focus after a short
+delay.
+
+`InfoTip` (`design/primitives/InfoTip.tsx`) is for a short note that explains something on screen
+(how a figure is counted): a disclosure, so neutral. Its control is a 24 × 24 `<button>` with
+lucide's circled i (`Info`, 16 px) in `text-secondary`, `text-primary` on hover and focus, with the
+app-wide 2 px focus ring; `label` is its accessible name. The note wraps at `max-w-xs` (20 rem,
+`text-pretty break-words`), is `role="tooltip"` and the button's `aria-describedby`, and stays in
+the DOM while hidden (`invisible`), so it is read as the description when the button takes focus
+(never through a live region). It shows on hover, on keyboard focus and on a press; a press (click,
+Enter, Space) pins it open, a second press hides it. It hides on Escape (claimed only while open,
+in the capture phase like `Menu`; focus stays on the button), on blur, on pointer leave when not
+pinned, on a press outside, and while its feature is hidden (`useFeatureActive()`). The pointer can
+move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
+timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
+`Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
+clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
+placed again on scroll and resize while open. It fades in with `transition-opacity`
+(`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
+`shadow-card` hairline and the system colours; the button's focus shows as the `Highlight`
+outline.
 
 ### Cross-group markers
 

@@ -14,7 +14,7 @@ import { groupTokenVars } from './cssVars';
 import { contrastRatio } from './contrast';
 import { GROUP_IDS, SCALE_STEPS, brandInk, color, groupRoles, groupTokens, radius, shadow, typeScale, type GroupId, type RadiusStep, type ShadowStep, type TypeStep } from './tokens';
 import {
-    Atmosphere, Avatar, Badge, BusyContent, Button, Canvas, Card, CelebrationToast, EmptyState, MilestoneCard, DatePill, IconButton, Input, Menu, MenuItem, MenuSeparator, Modal, Pill,
+    Atmosphere, Avatar, Badge, BusyContent, Button, Canvas, Card, CelebrationToast, EmptyState, MilestoneCard, DatePill, IconButton, InfoTip, Input, Menu, MenuItem, MenuSeparator, Modal, Pill,
     ProgressBar, RailItem, Select, Sheet, Skeleton, Spinner, StatusBlock, Switch,
 } from './primitives';
 import { useLoadingStages } from './loading';
@@ -627,6 +627,12 @@ export const DesignPage: React.FC = () => {
                         <RailItem icon={<BookOpen />} label={t('features.blogs')} selected={rail === 'blog'} onClick={() => setRail('blog')} />
                         <RailItem icon={<Newspaper />} label={t('features.news')} selected={rail === 'news'} onClick={() => setRail('news')} />
                         <RailItem icon={<Search />} label={t('designPage.search')} />
+                    </div>
+
+                    <h3 className="text-title text-secondary">{t('designPage.infoTip')}</h3>
+                    <div className="flex items-center gap-1 text-body text-primary">
+                        {t('designPage.sampleMilestone')}
+                        <InfoTip label={t('designPage.infoTipLabel')} data-testid="design-info-tip">{t('designPage.infoTipNote')}</InfoTip>
                     </div>
 
                     <h3 className="text-title text-secondary">{t('designPage.modal')}</h3>
