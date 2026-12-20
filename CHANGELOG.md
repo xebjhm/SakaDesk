@@ -30,13 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over someone who stayed the whole time. It now goes by the days you were
   subscribed. It is left out when a member who wrote only a few messages
   that year has been with you longer.
-- **A past year's recap keeps its "been with you longest" title.** It is
-  now decided by the days you were together up to the end of that year, so
-  it no longer changes with what happened afterwards.
-- **The very first Memories visit counts your days from the right day.**
-  Right after a fresh start, a member you came back to could show a day
-  count from your latest return instead of from your first day; it now
-  starts from your first day from the first visit on.
+- **A past year's recap decides "been with you longest" within that
+  year.** It counts the days you were together up to the end of that year,
+  not up to today.
 - **The app no longer pauses while Windows reads your saved sign-in.** When
   the system's credential store answers slowly, signing in, signing out,
   syncing and opening chats keep the rest of the app responsive.
