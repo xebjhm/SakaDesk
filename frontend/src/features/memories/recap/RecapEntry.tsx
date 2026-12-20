@@ -249,7 +249,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * paper page (`EntryPage`): the page header's title is the page's `h1` (the heading that takes
  * focus), the list puts the year chevrons at its right and the partial-year line as its subtitle
  * (wrapping under the title when the row is narrow). The opening, the player and the poster pages
- * keep their own full-screen grounds.
+ * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
+ * the list and the partial line are only ever drawn for the year they were loaded for.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
@@ -265,7 +266,13 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // straight away) in this visit.
     const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath || openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
-    const [overview, setOverview] = useState<Load<RecapOverview>>({ status: 'loading' });
+    // Tagged with the year it was requested for: after a year step, the previous year's list (or
+    // its partial line) is never drawn, nor clickable, for even one render before the effect runs.
+    const [overviewLoad, setOverview] = useState<{ year: number; load: Load<RecapOverview> }>({ year: initialYear, load: { status: 'loading' } });
+    const overview = useMemo<Load<RecapOverview>>(
+        () => (overviewLoad.year === year ? overviewLoad.load : { status: 'loading' }),
+        [overviewLoad, year],
+    );
     // The personal year poster of this year: never shown when it failed (logged only).
     const [personal, setPersonal] = useState<Load<RecapPersonal>>({ status: 'loading' });
     const [personalOpen, setPersonalOpen] = useState<PersonalSurface | null>(null);
@@ -297,7 +304,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
 
     useEffect(() => {
         const controller = new AbortController();
-        setOverview({ status: 'loading' });
+        setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
             const outcome = outcomeOf(res);
             if (outcome === null) return;
@@ -308,10 +315,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                     skipLogged.current.add(year);
                     logRecapOpening('skip', { reason: 'single_member', count });
                 }
-                setOverview({ status: 'ok', data: res.data });
+                setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
                 logRecapLoad('members', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setOverview({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+                setOverview({ year, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
             }
         });
         return () => controller.abort();
