@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
+- **A picked poster photo is never saved as the wrong one.** When a photo
+  you picked for the year poster was kept but could not be shown yet, the
+  page kept the earlier photo without a word, and Save wrote that one. It
+  now says so softly and holds Save until the photo you picked is shown.
 
 ## [0.5.0] - 2026-12-19
 

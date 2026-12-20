@@ -111,6 +111,7 @@ describe('memoriesLog codes', () => {
         expect([...RECAP_POSTER_PHASES]).toEqual([
             'open', 'close', 'layout', 'swap', 'pick', 'reset', 'choice_failed', 'save', 'save_failed', 'font_fallback', 'soft_failed',
             'photo_wait', 'picker_failed', 'photo_error', 'choice_decided', 'choice_unapplied', 'style', 'no_poster', 'save_released', 'flush',
+            'photo_unshown',
         ]);
         logRecapPoster('style', { style: 'year_map', member_id: '58' });
         expect(vi.mocked(clientLog)).toHaveBeenLastCalledWith('recap_poster', { phase: 'style', style: 'year_map', member_id: '58' });

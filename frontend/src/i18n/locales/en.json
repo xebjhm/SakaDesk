@@ -1674,6 +1674,7 @@
       "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",
       "choiceFailed": "Your choice could not be saved. Try again",
       "choiceUnconfirmed": "Could not confirm your choice was saved. Try again",
+      "photoUnshown": "The photo you picked can't be shown just yet. Please try picking it again",
       "heldSaving": "Saving the image…",
       "heldStoring": "Saving your choice…"
     },
