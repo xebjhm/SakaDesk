@@ -17,6 +17,7 @@ import { yearHeadingKey } from './slopeGroups';
 import { safeMemberId } from './safeMemberId';
 import { PageHeader } from '../shared/PageHeader';
 import { PaperGround } from '../shared/PaperGround';
+import { HER_YOU } from '../shared/nicknameMask';
 
 export { RECAP_MIN_YEAR } from './availability';
 
@@ -310,10 +311,11 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Bumped on every open, so reopening a member remounts the player.
     const [run, setRun] = useState(0);
     const [view, setView] = useState<View>({ kind: 'player' });
-    // The one place that decides the fan's word: their nickname, or the story's fallback word when
-    // they set none (`fallback`). The story and the poster both draw `word`.
+    // The one place that decides the fan's word inside her words: their nickname, or 「あなた」
+    // (`HER_YOU`, in every UI language) when they set none (`fallback`). The story and the poster
+    // both draw `word`.
     const ownNickname = nickname?.trim() ?? '';
-    const fan = { word: ownNickname || t('recap.youFallback'), fallback: ownNickname === '' };
+    const fan = { word: ownNickname || HER_YOU, fallback: ownNickname === '' };
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
