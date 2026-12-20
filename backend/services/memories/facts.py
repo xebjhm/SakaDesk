@@ -681,9 +681,11 @@ async def get_person_facts(
     them, the listing's own rule. So the mark means the listing saw other
     dates than this read: usually a room of hers had no row yet when she was
     listed (a sync was writing it); also when a rebuild changed a room's
-    welcome date after the listing, or when the listing's own read of the
-    stored rows failed. A view built from it is served and not stored. When
-    the stored dates cannot be read here there is no mark.
+    welcome date after the listing, when the listing's own read of the
+    stored rows failed, or when a listing's build of her room was cancelled
+    after the room was remembered as tried and before its row was written
+    (``index.list_members_checked``). A view built from it is served and not
+    stored. When the stored dates cannot be read here there is no mark.
     """
     tagged: list[tuple[str, Fact]] = []
     welcomes: dict[str, str] = {}
