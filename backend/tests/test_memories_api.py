@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 from datetime import datetime
@@ -310,3 +311,43 @@ def test_export_of_another_kind_is_422(store):
 
 def test_unknown_export_token_is_404(store):
     assert client.get("/api/memories/export/missing").status_code == 404
+
+
+# --- a member recap while the room listing is not whole ----------------------------
+
+
+@contextlib.contextmanager
+def messages_away(out):
+    """The service's ``messages`` folder away for the block (a drive asleep)."""
+    root = out / SVC_NAME / "messages"
+    away = root.with_name("messages.away")
+    root.rename(away)
+    try:
+        yield
+    finally:
+        away.rename(root)
+
+
+def test_member_recap_while_the_room_listing_is_not_whole_is_503(out):
+    with messages_away(out), capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", "recap")]
+    # the folder back: Retry reaches her recap
+    r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200 and r.json()["tier"] == "full"
+
+
+def test_member_recap_of_a_room_that_is_gone_is_404(out):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/999 海辺 しずく"
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=gone)
+    assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_the_memoir_keeps_its_404_while_the_room_listing_is_not_whole(out):
+    with messages_away(out):
+        r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})

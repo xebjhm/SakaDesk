@@ -314,6 +314,14 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
     return rooms, True
 
 
+async def rooms_listed_whole(service_data_dir: Path) -> bool:
+    """Whether a fresh listing of the service's room folders is whole
+    (:func:`_scan_rooms`'s ``ok``: the ``messages`` folder is there and the
+    listing did not fail). One folder listing, in a worker thread."""
+    _, ok = await asyncio.to_thread(_scan_rooms, service_data_dir)
+    return ok
+
+
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
     closed: set[str] = set()
     try:

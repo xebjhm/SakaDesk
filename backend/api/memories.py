@@ -53,6 +53,7 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
+from backend.services.memories import index as mi
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
     PickerLists,
@@ -114,13 +115,22 @@ def _check_year(year: int, now: datetime) -> None:
 
 
 async def _person(
-    service_data_dir: Path, member: str, **log_fields: object
+    service_data_dir: Path,
+    member: str,
+    *,
+    unlisted_op: str | None = None,
+    **log_fields: object,
 ) -> MemberSummary:
     """The person owning the room at the chat-style ``member`` path.
 
     A path that escapes the output dir is 400; a path in another service or a
-    room no person owns is 404 (``people.resolve_person``). ``log_fields``
-    (ids and codes only, e.g. ``year``) are added to the not-found breadcrumb.
+    room no person owns is 404 (``people.resolve_person``). With
+    ``unlisted_op`` (the route's op code), a room no person owns while the
+    room listing is not whole (``index.rooms_listed_whole``: one more folder
+    listing, only on that path) is 503 ``recap_unreadable`` instead
+    (``memories.api.reject``, ``reason`` ``rooms_unlisted``): the state heals
+    by itself, so Retry can reach her. ``log_fields`` (ids and codes only,
+    e.g. ``year``) are added to the not-found and the unlisted breadcrumbs.
     """
     try:
         summary = await people.resolve_person(service_data_dir, member)
@@ -131,6 +141,16 @@ async def _person(
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
     if summary is None:
+        if unlisted_op is not None and not await mi.rooms_listed_whole(
+            service_data_dir
+        ):
+            logger.warning(
+                "memories.api.reject",
+                reason="rooms_unlisted",
+                op=unlisted_op,
+                **log_fields,
+            )
+            raise HTTPException(status_code=503, detail="recap_unreadable")
         logger.info("memories.api.member_not_found", **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
@@ -247,11 +267,15 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``faces``, ``slides`` and ``poster``. 503 ``recap_unreadable``
     (``memories.api.reject``, ``reason`` ``facts_read_failed`` /
     ``texts_unreadable``) when her facts or texts could not be read
-    (``recap.RecapUnreadable``; nothing was cached, so Retry builds again)."""
+    (``recap.RecapUnreadable``; nothing was cached, so Retry builds again),
+    and (``reason`` ``rooms_unlisted``) when no listed person owns the room
+    while the room listing was not whole (the ``messages`` folder away for a
+    moment, or the listing failed). 404 when no person owns the room and the
+    listing was whole."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(service_data_dir, member, unlisted_op="recap", year=year)
     try:
         return await build_member_recap(
             service, service_data_dir, summary, year, now=now
