@@ -14,7 +14,9 @@ function Committed({ id, children }: { id: string; children?: React.ReactNode })
 }
 import { clientLog } from '../../utils/clientLog';
 // The pages are stubs: this file tests the router's deep-link handling, not the pages.
-vi.mock('./recap/api', () => ({ fetchRecapYears: vi.fn(() => new Promise(() => {})) }));
+// The year list answers at once with every year the links below name (the router opens no recap
+// year before the list offers it; until then it shows the recap's wait, `recap-wait`).
+vi.mock('./recap/api', () => ({ fetchRecapYears: vi.fn(() => Promise.resolve({ status: 'ok', data: { years: [2024, 2025, 2026] } })) }));
 vi.mock('./useMemoriesUiReporter', () => ({ useMemoriesUiReporter: vi.fn() }));
 vi.mock('./MemoriesHome', () => ({ MemoriesHome: () => <Committed id="memories-home" /> }));
 // Like the real entry, the stub keeps what it was mounted with (`recap-mounted`): a new route
@@ -24,6 +26,7 @@ vi.mock('./recap/RecapEntry', () => ({
         const [mounted] = React.useState(() => `${year}|${memberPath ?? ''}|${openPersonal ? 'personal' : ''}`);
         return <Committed id="recap-entry"><span data-testid="recap-year">{year}</span><span data-testid="recap-mounted">{mounted}</span></Committed>;
     },
+    RecapWait: () => <Committed id="recap-wait" />,
 }));
 vi.mock('./album/AlbumPage', () => ({ AlbumPage: () => <Committed id="memories-page-album" /> }));
 vi.mock('./onThisDay/OnThisDayPage', () => ({
@@ -36,6 +39,9 @@ import { useMemoriesUiReporter } from './useMemoriesUiReporter';
 import { MemoriesFeature } from './MemoriesFeature';
 
 const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
+
+/** Let the year list answer (Memories already open: the list is known when a link arrives). */
+const settle = () => act(async () => {});
 
 function link(service: string, route: MemoriesRoute) {
     act(() => { useAppStore.getState().openMemoriesAt(service, route); });
@@ -76,8 +82,9 @@ describe('MemoriesFeature deep link', () => {
         expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page')).toEqual([]);
     });
 
-    it('moves an open Memories to the linked page and logs the page change', () => {
+    it('moves an open Memories to the linked page and logs the page change', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
+        await settle();
         expect(screen.getByTestId('memories-page-album')).toBeInTheDocument();
         vi.mocked(clientLog).mockClear();
         link('hinatazaka46', { page: 'recap', year: 2026 });
@@ -86,9 +93,9 @@ describe('MemoriesFeature deep link', () => {
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
     });
 
-    it('a link to another recap year, member or the personal poster while a recap is open shows that route\'s page', () => {
+    it('a link to another recap year, member or the personal poster while a recap is open shows that route\'s page', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
-        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2025||');
+        expect(await screen.findByTestId('recap-mounted')).toHaveTextContent('2025||');
         link('hinatazaka46', { page: 'recap', year: 2024 });
         expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||');
         link('hinatazaka46', { page: 'recap', year: 2024, memberPath: PATH });
@@ -97,8 +104,9 @@ describe('MemoriesFeature deep link', () => {
         expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||personal');
     });
 
-    it('a second link to the open recap route opens it afresh', () => {
+    it('a second link to the open recap route opens it afresh', async () => {
         render(<MemoriesFeature service="hinatazaka46" />);
+        await settle();
         link('hinatazaka46', { page: 'recap', year: 2025 });
         const first = screen.getByTestId('recap-mounted');
         link('hinatazaka46', { page: 'recap', year: 2025 });
@@ -130,47 +138,51 @@ describe('MemoriesFeature deep link', () => {
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
     });
 
-    it('never re-applies a cleared link after a remount', () => {
+    it('never re-applies a cleared link after a remount', async () => {
         link('hinatazaka46', { page: 'recap', year: 2026 });
         const { unmount } = render(<MemoriesFeature service="hinatazaka46" />);
-        expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
         unmount();
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(screen.getByTestId('memories-home')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-entry')).toBeNull();
     });
 
-    it('commits the linked page first when Memories is already open (no frame of the old page)', () => {
+    it('commits the linked page first when Memories is already open (no frame of the old page)', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
+        await settle();
         commits.length = 0;
         link('hinatazaka46', { page: 'recap', year: 2026 });
         expect(commits[0]).toBe('recap-entry');
         expect(commits).not.toContain('memories-page-album');
     });
 
-    it('commits the linked page first when the link switches service (no frame of home)', () => {
+    it('commits the linked page first when the link switches service (no frame of home)', async () => {
         const { rerender } = render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} />);
+        await settle();
         link('sakurazaka46', { page: 'recap', year: 2026 });
         commits.length = 0;
         rerender(<MemoriesFeature service="sakurazaka46" />);
-        expect(commits[0]).toBe('recap-entry');
+        // The new service's year list is not known yet: the recap's own wait comes first.
+        expect(commits[0]).toBe('recap-wait');
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
         expect(commits).not.toContain('memories-home');
         expect(commits).not.toContain('memories-page-album');
     });
 
-    it('logs the linked page once under StrictMode', () => {
+    it('logs the linked page once under StrictMode', async () => {
         link('hinatazaka46', { page: 'recap', year: 2026 });
         render(<StrictMode><MemoriesFeature service="hinatazaka46" /></StrictMode>);
-        expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
         expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page'))
             .toEqual([['memories_page', { target: 'recap' }]]);
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
     });
 
-    it('logs only the linked page when mounted with both an initial route and a link', () => {
+    it('logs only the linked page when mounted with both an initial route and a link', async () => {
         link('hinatazaka46', { page: 'recap', year: 2026 });
         render(<StrictMode><MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} /></StrictMode>);
-        expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
+        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
         expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page'))
             .toEqual([['memories_page', { target: 'recap' }]]);
     });

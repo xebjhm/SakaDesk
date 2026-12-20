@@ -173,7 +173,8 @@
     "prefetch_reveal_held",
     "page_parked",
     "year_not_offered",
-    "recap_not_open"
+    "recap_not_open",
+    "shelf_failed"
   ],
   "memories_radio.phase": [
     "play",
