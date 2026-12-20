@@ -510,10 +510,39 @@ async def test_a_no_recap_row_from_an_older_version_does_not_block(h, monkeypatc
     h.settings["memories_notify_on_this_day"] = False
     stub_recap_years(monkeypatch, [2026])
     h.clock.move(jst(2027, 1, 3, 9))
-    s = h.make()
-    await asyncio.gather(s.tick(), s.tick())  # overlapping ticks: one toast
+    # Two ticks that really overlap: both pass the ledger read (the legacy row
+    # leaves the occasion owed) and wait for each other before claiming, so
+    # the claim alone decides; the winner is held inside its send until the
+    # other tick's claim has returned.
+    real_claim = app_state.aclaim_memory_notification
+    arrived: list[int] = []
+    both_arrived, both_claimed = asyncio.Event(), asyncio.Event()
+    claims: list[bool] = []
+
+    async def claim(*args, **kw):
+        if args[:1] != ("recap",) or len(args) != 4:
+            return await real_claim(*args, **kw)
+        arrived.append(1)
+        if len(arrived) == 2:
+            both_arrived.set()
+        await both_arrived.wait()
+        won = await real_claim(*args, **kw)
+        claims.append(won)
+        if len(claims) == 2:
+            both_claimed.set()
+        return won
+
+    async def held_send(plan):
+        await both_claimed.wait()
+        return await h.send(plan)
+
+    monkeypatch.setattr(app_state, "aclaim_memory_notification", claim)
+    s = h.make(send=held_send)
+    await asyncio.wait_for(asyncio.gather(s.tick(), s.tick()), timeout=10)
+    assert sorted(claims) == [False, True]
     assert recap_sent(h) == [("recap", "ready", "2026")]
     assert rows() == {key: "sent"}
+    monkeypatch.setattr(app_state, "aclaim_memory_notification", real_claim)
     h.clock.move(jst(2027, 1, 4, 9))
     await h.make().tick()  # a restart: still one
     assert len(h.sent) == 1
