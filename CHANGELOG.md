@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those cards stay earned after the subscription has come to an end. Until
   SakaDesk has seen the subscription running, it still counts up to her
   last message.
+- **The "your recap is ready" notice could be lost on a new install.** If
+  SakaDesk first looked before your messages had been downloaded, the notice
+  for that year never appeared. It now appears once the recap can be made.
 
 ## [0.5.0] - 2026-12-19
 

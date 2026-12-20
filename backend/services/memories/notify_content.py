@@ -30,13 +30,17 @@ Contract with the scheduler (M4 Task 5):
 - **Explicit skips.** :func:`birthday_plans`, :func:`anniversary_plans` and
   :func:`recap_plan` return a :class:`Skipped` (occasion + reason code) for
   every occasion they will never send: ``graduated``, ``subscription_ended``,
-  ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``.
-  The scheduler records one ledger row per skipped occasion (outcome
-  ``skipped``), so the next tick neither rebuilds nor re-logs it. A recap
-  year that may only look empty (a failed or stale room read in
-  ``recap.recap_years_checked``) is never a skip: :func:`recap_plan` raises
-  :class:`RecapYearsIncomplete`, which the scheduler logs as a failed build
-  and does not record, so the next tick asks again.
+  ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``
+  (a recap occasion without a year). The scheduler records one ledger row
+  per skipped occasion (outcome ``skipped``), so the next tick neither
+  rebuilds nor re-logs it.
+- **A recap year without a recap is still owed.** :func:`recap_plan`
+  returns ``None`` when the year is not in ``recap.recap_years_checked`` at
+  this tick (the first sync may not have brought the year's messages yet):
+  the scheduler records nothing and asks again on its next tick while the
+  window is open. A year that may only look empty (a failed or stale room
+  read) raises :class:`RecapYearsIncomplete` instead, which the scheduler
+  logs as a failed build and does not record either.
 - **On This Day.** ``None`` from :func:`on_this_day_plan` means no service
   has a moment today: the scheduler records ``empty``.
 - **Card baselines advance after the claim.** :func:`card_plans` never
@@ -55,8 +59,8 @@ key): ``memories_notify_skip`` with ``kind``, ``service``, ``reason`` and
 ``member_id`` where relevant, once per build. Reasons emitted here:
 ``unavailable`` (unknown service, or a person no longer listed),
 ``graduated``, ``subscription_ended``, ``no_recap``, ``no_facts``,
-``seeded``. The scheduler logs
-the rest (``empty``, ``already_done``, ...) and ``memories_card_check``
+``seeded``. The scheduler logs the rest (``empty``, ``already_done``,
+``no_recap_yet``, ...) and ``memories_card_check``
 from the counts :func:`card_plans` returns.
 """
 
@@ -494,13 +498,17 @@ async def anniversary_plans(
 
 async def recap_plan(
     ctx: Context, service: str, sdir: Path, occasion: Occasion
-) -> MemoryToastPlan | Skipped:
+) -> MemoryToastPlan | Skipped | None:
     """The recap toast (``open`` / ``ready``).
 
-    :class:`Skipped` (``no_recap``) when that year has no recap
-    (``recap.recap_years_checked``). :class:`RecapYearsIncomplete` instead
-    when the year is not listed but a room read of the scan was not whole:
-    the scheduler records nothing for an error, so the next tick asks again.
+    ``None`` when that year has no recap at this tick
+    (``recap.recap_years_checked``): the occasion stays owed, the scheduler
+    records nothing and asks again on a later tick inside the window (it
+    logs the quiet ``no_recap_yet`` skip; nothing is logged here).
+    :class:`RecapYearsIncomplete` instead when the year is not listed but a
+    room read of the scan was not whole (the scheduler records nothing for
+    an error either). :class:`Skipped` (``no_recap``) only for an occasion
+    without a year.
     """
     year = occasion.number
     if year is None:
@@ -509,7 +517,7 @@ async def recap_plan(
     if year not in years:
         if not whole:
             raise RecapYearsIncomplete
-        return _skipped(service, occasion, "no_recap")
+        return None
     which = occasion.subject
     return MemoryToastPlan(
         kind="recap",
