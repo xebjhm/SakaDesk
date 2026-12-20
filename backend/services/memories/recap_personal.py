@@ -496,21 +496,15 @@ def _reach(
 ) -> Reach:
     """Blocking: her :class:`reach.Reach` of ``year`` from her facts (no text read).
 
-    The period is the recap's own (:func:`recap_inputs.member_period` over her
+    The period is the recap's own (:func:`recap_inputs.year_period`: her
     own non-promo messages of the year), with the recap's decided ``ended``
     (:func:`reach.person_standing` over ``states``, the server's stated
     groups); ``last_own`` is her last own message in the archive
     (``reach.last_own_day``).
     """
-    own = ri.own_items(ri.window_items(tagged, year, now))
     standing = person_standing(summary, tagged, states)
-    period = ri.member_period(
-        year,
-        now,
-        ri.message_days(own),
-        ri.streak_inputs(subs, summary),
-        standing=standing,
-        member_id=summary.member_ids[0] if summary.member_ids else None,
+    period = ri.year_period(
+        summary, tagged, year, now, ri.streak_inputs(subs, summary), standing
     )
     today = now.astimezone(JST).date()
     return Reach(
