@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   theme, a button or switch that is waiting on something else is now drawn in
   the theme's grey with a dashed edge, so it no longer looks like one you can
   press.
+- **Her words call you 「あなた」 when you set no nickname.** In the year
+  recap and its poster, her Japanese lines could show the app language's
+  word for "you" in place of your nickname, which read oddly in her
+  sentence. They now say 「あなた」 in every language, as she would.
+- **An incoming call offers "Not now" instead of "Decline".** A call you
+  do not take stays in the chat and can be heard there later, so the left
+  button says so, both in the chat and on the year recap's call.
 
 ### Fixed
 - **"Been with you longest" counts the days you were really together.** A
@@ -47,17 +54,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A recap notification opens the year it names.** Clicking a recap
   notification while a recap was already open changed nothing on screen;
   it now opens that year, member or your own poster.
+- **A recap notification keeps where it was going.** When SakaDesk could
+  not read the recap years at first, a click on a recap notification
+  ended on the Memories home; it now offers Retry and then opens the recap
+  it named. While it gets ready you see one calm wait instead of two in a
+  row.
+- **A recap that cannot be opened no longer offers Retry.** A recap
+  link that leads nowhere offered Retry, which could only fail again. It
+  now says gently that this recap cannot be opened, with Back.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
 - **A picked poster photo is never saved as the wrong one.** When a photo
   you picked for the year poster was kept but could not be shown yet, the
   page kept the earlier photo without a word, and Save wrote that one. It
-  now says so softly and holds Save until you pick a photo again.
+  now says so softly and holds Save until you pick a photo again, in the
+  styles that draw that photo; the others stay free to save.
 - **Notification settings say why they are held.** While Notifications is
   off, the switches under it could not be reached with the keyboard and gave
-  no reason. They now stay reachable and say that turning on Notifications
-  lets you choose them.
+  no reason. They now stay reachable, and a quiet line on the page says that
+  turning on Notifications lets you choose them; the Memories notification
+  time also says when it waits for one of its notices to be on.
 - **A past year's recap does not call itself "this year".** The opening and
   the My year poster said "this year" in a few lines, also when you opened
   an earlier year or looked back in January. They say "the year" in

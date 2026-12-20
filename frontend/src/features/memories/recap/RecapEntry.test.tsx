@@ -343,7 +343,7 @@ describe('RecapEntry', () => {
     it('stands in a gentle word when the nickname is unset, and logs the fallback', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+        expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'ok', count: SLIDES, fallback: 'no_nickname' })]);
     });
 
@@ -555,11 +555,53 @@ describe('RecapEntry', () => {
         it('with no nickname, the poster draws the same fallback word as the story, without the nickname switch', async () => {
             serve({ recap: POSTERED() });
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-            expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+            expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
             await screen.findByRole('heading', { name: '一年のポスター' });
             expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
-            expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent(i18n.t('recap.youFallback'));
+            expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent('あなた');
+        });
+
+        // The UI language's own word for "you", which her words never show in place of the nickname.
+        describe.each([['en', 'you'], ['zh-TW', '你']] as const)('in %s, her words keep her own language', (lng, uiYou) => {
+            beforeAll(async () => { await i18n.changeLanguage(lng); });
+            afterAll(async () => { await i18n.changeLanguage('ja'); });
+
+            const openPoster = async (nickname?: string) => {
+                serve({ recap: POSTERED() });
+                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname={nickname} onBack={() => {}} />);
+                const cover = await screen.findByTestId('fake-cover');
+                const story = cover.textContent ?? '';
+                await userEvent.click(screen.getByRole('button', { name: 'poster' }));
+                await screen.findByRole('heading', { name: i18n.t('recap.poster.heading') });
+                return story;
+            };
+
+            it('a blank nickname is 「あなた」 inside her sentence, in the story and on both copies of the poster', async () => {
+                const story = await openPoster();
+                expect(story).toContain('あなた');
+                expect(story).not.toContain(uiYou);
+                const texts = screen.getAllByTestId('poster-text');
+                // The preview and the copy Save draws.
+                expect(texts).toHaveLength(2);
+                for (const text of texts) {
+                    expect(text).toHaveTextContent('あなた');
+                    expect(text).not.toHaveTextContent(uiYou);
+                }
+                // The foot, the app's own line, names no fallback word in any language.
+                for (const foot of screen.getAllByTestId('poster-foot')) {
+                    expect(foot).not.toHaveTextContent('あなた');
+                    expect(foot).not.toHaveTextContent(i18n.t('recap.poster.withNickname', { nickname: '' }).trim());
+                }
+            });
+
+            it('a nickname that is set is drawn as it is, and the foot names it', async () => {
+                const story = await openPoster('ゆき');
+                expect(story).toContain('ゆき');
+                expect(story).not.toContain('あなた');
+                for (const text of screen.getAllByTestId('poster-text')) expect(text).toHaveTextContent('ゆき');
+                for (const foot of screen.getAllByTestId('poster-foot')) expect(foot).toHaveTextContent('ゆき');
+            });
         });
 
         it('the cover offers Poster only with a poster', async () => {
@@ -755,6 +797,63 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(memberAlert).toHaveAttribute('data-kind', 'timeout');
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
+    });
+});
+
+// A 404 or 400 names no person, or asks in a way the app never can: Retry would ask the same and
+// fail the same, so the failed state offers none (503, a timeout and a network failure keep it).
+describe('RecapEntry: a recap that cannot be opened', () => {
+    const answerMember = (status: number) => server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
+        new URL(request.url).searchParams.has('member') ? HttpResponse.json({ detail: 'x' }, { status }) : undefined
+    )));
+    const noRetry = () => expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+
+    it.each([404, 400])('a member recap answering %i: a gentle line, Back to the list only, no Retry, logged with its status', async (status) => {
+        serve();
+        answerMember(status);
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        expect(alert).not.toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        noRetry();
+        // Focus had fallen to the page: it goes to the page heading, as on the quiet card.
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+        expect(loadLogs()).toContainEqual(['recap_load', {
+            target: 'member', outcome: 'rejected', error_code: status, reason: 'cannot_open', wait_ms: expect.any(Number),
+        }]);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+    });
+
+    it('a member recap answering 503: the failure copy with Retry, as before', async () => {
+        serve();
+        answerMember(503);
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'member', outcome: 'rejected', error_code: 503, wait_ms: expect.any(Number) }]);
+    });
+
+    it('the member list answering 400 (a year out of range): the same gentle line, no Retry', async () => {
+        serve();
+        server.use(http.get('/api/memories/:service/recap/:year/members', () => HttpResponse.json({ detail: 'x' }, { status: 400 })));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        noRetry();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'members', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
+    });
+
+    it('the home\'s "My year" answering 400: the same gentle line, Back to the home only, no Retry', async () => {
+        serve();
+        server.use(http.get('/api/memories/:service/recap/:year/personal', () => HttpResponse.json({ detail: 'x' }, { status: 400 })));
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        noRetry();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'personal', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
+        expect(onBack).toHaveBeenCalledOnce();
     });
 });
 

@@ -136,6 +136,7 @@
       "time": "Time",
       "timeDesc": "The time for On This Day, birthday reminders, anniversaries and the December recap notices (birthdays on the day at midnight; the complete recap from midnight on Jan 1)",
       "timeHint": "Japan time ({{local}} where you are)",
+      "timeIdleHeld": "You can choose the time once one of these notices is on",
       "birthday": "Birthdays",
       "birthdayDesc": "At midnight on the day, plus 7 days and 1 day before",
       "anniversary": "Membership anniversaries",
@@ -186,7 +187,7 @@
     "incoming": "Incoming call…",
     "ended": "Call ended",
     "answer": "Answer",
-    "decline": "Decline",
+    "decline": "Not now",
     "hangUp": "Hang up"
   },
   "time": {
@@ -1338,6 +1339,7 @@
       "choose": "Whose year would you like to look back on?",
       "partial": "{{year}}, so far",
       "loadFailed": "Could not load the recap.",
+      "cannotOpen": "It seems this recap can't be opened.",
       "oshi": "Oshi",
       "emptyTitle": "To you, next year",
       "emptyTitlePast": "To you, from here on",
@@ -1372,7 +1374,6 @@
       "play": "Play",
       "progress": "{{current}} of {{total}}"
     },
-    "youFallback": "you",
     "common": {
       "monthDay": "{{date, datetime}}",
       "hour": {
@@ -1535,7 +1536,7 @@
       "night": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "night_other": "{{count, number}} of them came between {{from}} p.m. and {{to}} a.m.",
       "nightAll": "Every one of them came between {{from}} p.m. and {{to}} a.m.",
-      "reject": "Decline",
+      "reject": "Not now",
       "reasonPaused": "The recap is paused.",
       "longest": "The longest call: {{date}}, {{duration}}.",
       "status": "Call · {{date}}, {{time}} · {{duration}}",

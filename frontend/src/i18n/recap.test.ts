@@ -145,7 +145,7 @@ const PERSONAL_KEYS: readonly string[] = [
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.headingTogether', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
-    'recap.entry.choose', 'recap.entry.partial', 'recap.entry.loadFailed', 'recap.entry.oshi',
+    'recap.entry.choose', 'recap.entry.partial', 'recap.entry.loadFailed', 'recap.entry.cannotOpen', 'recap.entry.oshi',
     'recap.entry.emptyTitle', 'recap.entry.emptyTitlePast', 'recap.entry.emptyBody',
     'recap.entry.preparing', 'recap.entry.preparingSlow', 'recap.entry.preparingVerySlow',
     'recap.titles.morning', 'recap.titles.nickname', 'recap.titles.longest', 'recap.titles.voice',
@@ -154,7 +154,7 @@ const RECAP_KEYS: readonly string[] = [
     'recap.opening.firstChip', 'recap.opening.titlesTitle', 'recap.opening.titlesNarration',
     'memories.home.recapCard', 'memories.home.opensOn',
     'recap.player.label', 'recap.player.prev', 'recap.player.next', 'recap.player.pause', 'recap.player.play',
-    'recap.player.progress', 'recap.youFallback',
+    'recap.player.progress',
     ...COMMON_KEYS, ...COVER_KEYS, ...FIRST_WORDS_KEYS, ...HER_DAY_KEYS, ...YEAR_MAP_KEYS, ...MONTHS_KEYS,
     ...YOU_KEYS, ...REMINDERS_KEYS, ...FOR_YOU_KEYS, ...STARS_KEYS, ...VOICE_KEYS, ...LETTER_KEYS, ...SENTENCE_KEYS,
     ...POSTER_KEYS, 'recap.cover.poster', ...PICKER_KEYS, ...PERSONAL_KEYS,

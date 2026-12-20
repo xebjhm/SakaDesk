@@ -227,7 +227,7 @@ describe('Voice: what it says', () => {
         expect(screen.getByTestId('voice-status').textContent).toBe('Call · March 20, 23:30 · 1 min 5 sec');
         expect(screen.getByTestId('voice-name').textContent).toBe('空野 ひかり');
         expect(answer()).toHaveAccessibleName('Answer');
-        expect(decline()).toHaveAccessibleName('Decline');
+        expect(decline()).toHaveAccessibleName('Not now');
         expect(hint()).toBe('The longest call. Press answer to hear it again.');
     });
 
@@ -245,7 +245,7 @@ describe('Voice: the buttons', () => {
         expect(answer().tagName).toBe('BUTTON');
         expect(answer()).toHaveAccessibleName('接聽');
         // While it rings the left button declines the call.
-        expect(decline()).toHaveAccessibleName('拒接');
+        expect(decline()).toHaveAccessibleName('稍後');
         for (const b of [answer(), decline()]) {
             expect(b).toHaveClass('pointer-events-auto', 'h-[72px]', 'w-[72px]', 'focus-visible:ring-2');
             // The design system's hover and pressed states, and no lift or shrink under reduced motion.

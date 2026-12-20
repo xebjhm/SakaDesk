@@ -145,7 +145,7 @@ describe('CallOverlay layering (spec D2d decisions 20, 21)', () => {
     it('a lifted call that ends with focus inside it hands focus back to the top-most dialog', () => {
         const c = call();
         const { rerender } = ringOver(['設定'], c);
-        const decline = screen.getByRole('button', { name: 'Decline' });
+        const decline = screen.getByRole('button', { name: 'Not now' });
         act(() => decline.focus());
         rerender(app(['設定'], idle(c)));
         expect(screen.queryByTestId('call-overlay')).toBeNull();
@@ -210,7 +210,7 @@ describe('CallOverlay layering (spec D2d decisions 20, 21)', () => {
         expect(layerEvents().filter(([, f]) => f?.phase === 'focus')).toEqual([]);
         expect(overlayZ()).toBeGreaterThan(backdropZ('設定'));
         expect(screen.getByRole('dialog', { name: '設定' })).toHaveFocus();
-        const decline = screen.getByRole('button', { name: 'Decline' });
+        const decline = screen.getByRole('button', { name: 'Not now' });
         act(() => decline.focus());
         fireEvent.keyDown(decline, { key: 'Escape' });
         expect(c.decline).toHaveBeenCalledOnce();

@@ -81,6 +81,27 @@ describe('Switch behaviour', () => {
         expect(sw).not.toHaveAttribute('title');
     });
 
+    it('reasonId: a reason the page already shows describes the switch once, from that line', () => {
+        render(
+            <>
+                <p id="held-line">Turn notifications on first</p>
+                <Switch checked onCheckedChange={vi.fn()} aria-label="Sound" aria-describedby="desc" disabledReason="Turn notifications on first" reasonId="held-line" />
+                <p id="desc">Plays a sound</p>
+            </>,
+        );
+        const sw = screen.getByRole('switch', { name: 'Sound' });
+        expect(sw).toHaveAttribute('aria-disabled', 'true');
+        expect(sw).toHaveAttribute('title', 'Turn notifications on first');
+        expect(sw).toHaveAttribute('aria-describedby', 'desc held-line');
+        expect(sw).toHaveAccessibleDescription('Plays a sound Turn notifications on first');
+        expect(sw.querySelector('.sr-only')).toBeNull();
+    });
+
+    it('reasonId is ignored while the switch is not held', () => {
+        render(<Switch checked onCheckedChange={vi.fn()} aria-label="Sound" reasonId="held-line" />);
+        expect(screen.getByRole('switch', { name: 'Sound' })).not.toHaveAttribute('aria-describedby');
+    });
+
     it('a reason wins over a caller\'s native disabled: the held switch stays focusable', () => {
         render(<Switch checked onCheckedChange={vi.fn()} aria-label="Blur" disabled disabledReason="Saving the image" />);
         const sw = screen.getByRole('switch', { name: 'Blur' });

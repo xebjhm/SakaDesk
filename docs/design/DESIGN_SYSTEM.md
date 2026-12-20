@@ -490,6 +490,16 @@ is `circle` for floating buttons (`overlay` and `accent` by default) and
   caller that passes a bare `aria-disabled` without the prop gets the dimming
   only: the press still goes through. `?view=design` shows a held sample of
   each.
+- **A held setting also says why in the page.** Where a settings page holds
+  controls (the notification settings while Notifications is off), the reason
+  is one muted line (`text-small text-muted`) in the page as well as the
+  tooltip: one line for a group whose held controls share the reason, placed
+  under the group's heading before the controls, else one line in the held
+  control's row. A `Switch` given that line's id as `reasonId` is described by
+  the line in place of its own hidden copy, so the reason is read once (its
+  `title` stays). A native `select` stays natively disabled (a held select
+  would still open and seem to take a pick) and points `aria-describedby` at
+  the line.
 - **A swallowed press is logged where it can be traced.** A press that a held
   `Button`, `IconButton`, `Pill` or `Switch` ignores (and a press on a `Button`
   while `loading`) leaves one `control_blocked` breadcrumb when the caller tags

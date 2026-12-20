@@ -67,6 +67,23 @@ describe('SettingsModal notification toggles', () => {
             .toEqual([['control_blocked', { kind: 'switch', reason: 'held', target: 'notify_hide_content' }]]);
     });
 
+    it('says in the page why hide content is held, in its row, and the switch reads it once', () => {
+        renderModal({ ...base, notifications_enabled: false });
+        const toggle = screen.getByRole('switch', { name: 'Hide message content in notifications' });
+        const row = toggle.closest('section')!;
+        const line = within(row).getByText(en.settings.notificationsOffHeld);
+        expect(line).toHaveClass('text-small', 'text-muted');
+        expect(line.id).toBeTruthy();
+        expect(toggle.getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
+        expect(toggle).toHaveAccessibleDescription(`${en.settings.notificationsHideContentDesc} ${en.settings.notificationsOffHeld}`);
+        expect(toggle).toHaveAttribute('title', en.settings.notificationsOffHeld);
+    });
+
+    it('shows no held line while notifications are on', () => {
+        renderModal({ ...base, notifications_enabled: true });
+        expect(screen.queryByText(en.settings.notificationsOffHeld)).not.toBeInTheDocument();
+    });
+
     it('reset to defaults includes both notification settings', async () => {
         const save = renderModal({ ...base, notifications_enabled: false, notifications_hide_content: true });
         fireEvent.click(screen.getByText('Reset to defaults'));
