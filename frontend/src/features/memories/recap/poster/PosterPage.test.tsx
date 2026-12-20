@@ -1071,6 +1071,32 @@ describe('PosterPage', () => {
             expect(screen.getByRole('button', { name: '画像を保存' })).not.toHaveAttribute('aria-disabled');
         });
 
+        it('a photo that could not be shown holds Save only in a style that draws the chosen photo', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            const every = { ...recap, poster: { ...recap.poster!, styles: ['sentence', 'title_page', 'year_map', 'twelve_months'] } } as RecapPayload;
+            servePicker(every);
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => HttpResponse.json({ detail: 'x' }, { status: 500 })),
+            );
+            renderPage({ recap: every });
+            await pick();
+            expect(await screen.findByRole('alert')).toHaveTextContent('選んだ写真をまだ表示できないようです');
+            const held = '選んだ写真をまだ表示できないようです。もう一度選んでみてください';
+            const save = () => screen.getByRole('button', { name: '画像を保存' });
+            expect(save()).toHaveAttribute('aria-disabled', 'true');
+            expect(save()).toHaveAccessibleDescription(held);
+            // The Year map draws no chosen photo and offers no Pick: Save is free there, and saves.
+            await user().click(screen.getByRole('button', { name: '一年の地図' }));
+            expect(save()).not.toHaveAttribute('aria-disabled');
+            await user().click(save());
+            await waitFor(() => expect(savePng).toHaveBeenCalled());
+            // Back in Sentence the earlier photo is still drawn: held again, with its reason.
+            await user().click(screen.getByRole('button', { name: 'ひとこと' }));
+            expect(save()).toHaveAttribute('aria-disabled', 'true');
+            expect(save()).toHaveAccessibleDescription(held);
+        });
+
         it('unmount ends a wait cancelled, once', async () => {
             const { unmount } = await waiting([stillAnalysing()]);
             unmount();
