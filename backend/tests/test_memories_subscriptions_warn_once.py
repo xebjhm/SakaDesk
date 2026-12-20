@@ -1,13 +1,14 @@
 """An unreadable ``subscriptions.json`` warns once per request, not per read.
 
 Several readers of one request read the file (the member list for every
-person lookup, each view's own load), and each failed read used to log
-``subscription_starts_unreadable``. Every Memories route now opens one
+person lookup, each view's own load). Every Memories route runs in one
 warning scope (``subscriptions.read_warning_scope``): the first failed read
-of the request warns, the others are counted in one debug line at the end.
-A failed read still counts in each reader's read health, so nothing built
-from it is stored (``test_memories_subscriptions_unreadable.py``). Members,
-folders and texts are made up.
+of the request warns, the others are counted in one debug line at the end,
+and the route still answers as it does with the file unreadable (two of
+the routes 503, the rest 200). A failed read still counts in each reader's
+read health, so nothing built from it is stored
+(``test_memories_subscriptions_unreadable.py``). Members, folders and texts
+are made up.
 """
 
 from __future__ import annotations
@@ -27,20 +28,22 @@ from backend.services.memories import subscriptions as subs_mod
 from backend.tests import test_memories_recap_first_title as ft
 from backend.tests.test_memories_subscriptions_unreadable import stayed  # noqa: F401
 
-ROUTES = [
-    "recap/years",
-    "recap/2026/members",
-    "recap/2026/personal",
-    "recap/2026?member={member}",
-    "recap/2026/photos?member={member}",
-    "memoir/members",
-    "memoir?member={member}",
-    "memoir/cards?member={member}",
-    "hub",
-    "on-this-day",
-    "album/members",
-    "radio/members",
-]
+# route -> the status it answers with the file unreadable: the opening and
+# the personal poster refuse a build from a failed read (``recap_unreadable``)
+ROUTES = {
+    "recap/years": 200,
+    "recap/2026/members": 503,
+    "recap/2026/personal": 503,
+    "recap/2026?member={member}": 200,
+    "recap/2026/photos?member={member}": 200,
+    "memoir/members": 200,
+    "memoir?member={member}": 200,
+    "memoir/cards?member={member}": 200,
+    "hub": 200,
+    "on-this-day": 200,
+    "album/members": 200,
+    "radio/members": 200,
+}
 
 
 def _always_unreadable(mp) -> None:
@@ -70,7 +73,8 @@ def test_one_request_warns_once(stayed, monkeypatch, route):  # noqa: F811
         for _ in range(2):  # a second request warns again, once
             with capture_logs() as logs:
                 with time_machine.travel(ft.NOW, tick=False):
-                    client.get(url)
+                    r = client.get(url)
+            assert r.status_code == ROUTES[route], route
             warnings = _events(logs, "subscription_starts_unreadable")
             assert len(warnings) == 1, route
             assert warnings[0]["log_level"] == "warning"
