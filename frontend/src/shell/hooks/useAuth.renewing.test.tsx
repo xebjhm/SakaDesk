@@ -139,6 +139,36 @@ describe('useAuth: a service whose renewal will be retried', () => {
         expect(result.current.isServiceConnected(SVC)).toBe(true)
     })
 
+    it('clears a dead mark when a later status reads authenticated with the same expiry', async () => {
+        const exp = nowS() + 600
+        stubStatuses(
+            { authenticated: false, session_expired: true, expires_at: exp },
+            { authenticated: true, expires_at: exp },
+        )
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        expect(result.current.isServiceDisconnected(SVC)).toBe(true)
+        await act(async () => {
+            await result.current.checkAuth()
+        })
+        expect(result.current.isServiceDisconnected(SVC)).toBe(false)
+        expect(result.current.isServiceConnected(SVC)).toBe(true)
+    })
+
+    it('keeps a disconnect that sync reported while the status keeps the same token', async () => {
+        const exp = nowS() + 600
+        stubStatuses({ authenticated: true, expires_at: exp })
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        act(() => {
+            result.current.markServiceDisconnected(SVC)
+        })
+        await act(async () => {
+            await result.current.checkAuth()
+        })
+        expect(result.current.isServiceDisconnected(SVC)).toBe(true)
+    })
+
     it('marks a session_expired status even without token_expired', async () => {
         stubStatuses({ authenticated: false, session_expired: true, expires_at: nowS() + 600 })
         const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })

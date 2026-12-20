@@ -30,6 +30,12 @@ export interface ServiceAuthState {
      * session: no rail mark, no login prompt.
      */
     renewing: boolean;
+    /**
+     * The disconnect came from `markServiceDisconnected` (sync reported the
+     * session expired), not from a status. Only such a disconnect survives a
+     * later authenticated status with the same token expiry.
+     */
+    syncMarked: boolean;
 }
 
 /** Map of service IDs to their authentication states. */
@@ -89,9 +95,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *   (`RENEW_RECHECK_DELAYS_MS`, and whenever the window becomes visible)
  *
  * Every status replaces the earlier one per service, with one exception: a
- * disconnected service (for example one sync found expired) stays
- * disconnected when a status reads it authenticated with the same token
- * expiry; only a new token clears it.
+ * disconnect that sync reported (`markServiceDisconnected`) stays when a
+ * status reads the service authenticated with the same token expiry; only a
+ * new token clears it. A mark that came from a status is always replaced.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
     const setActiveService = useAppStore((s) => s.setActiveService);
@@ -127,12 +133,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     const newExpiresAt = status.expires_at ? status.expires_at * 1000 : null;
 
                     const prevState = prev[serviceId];
-                    const wasDisconnected = prevState?.wasEverConnected === true
-                        && prevState?.connected === false
-                        && prevState?.renewing !== true;
+                    const syncDisconnected = prevState?.syncMarked === true
+                        && prevState?.connected === false;
                     const tokenChanged = prevState?.tokenExpiresAt !== newExpiresAt;
 
-                    if (wasDisconnected && connected && !tokenChanged) {
+                    if (syncDisconnected && connected && !tokenChanged) {
                         // Backend says JWT is valid, but frontend knows the server-side
                         // session was invalidated (sync detected SESSION_EXPIRED).
                         // Preserve the disconnect state — only a new token (re-login)
@@ -149,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             error: dead ? 'Session expired' : null,
                             wasEverConnected: wasEverConnected || (prevState?.wasEverConnected ?? false),
                             renewing,
+                            syncMarked: false,
                         };
 
                         if (connected) {
@@ -300,6 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 error: error || 'Session expired. Please re-login.',
                 wasEverConnected: true,
                 renewing: false,
+                syncMarked: true,
             },
         }));
     }, []);
