@@ -17,8 +17,13 @@ import { clientLog } from '../../utils/clientLog';
 vi.mock('./recap/api', () => ({ fetchRecapYears: vi.fn(() => new Promise(() => {})) }));
 vi.mock('./useMemoriesUiReporter', () => ({ useMemoriesUiReporter: vi.fn() }));
 vi.mock('./MemoriesHome', () => ({ MemoriesHome: () => <Committed id="memories-home" /> }));
+// Like the real entry, the stub keeps what it was mounted with (`recap-mounted`): a new route
+// must mount a new entry, not only hand new props to the old one.
 vi.mock('./recap/RecapEntry', () => ({
-    RecapEntry: ({ year }: { year: number }) => <Committed id="recap-entry"><span data-testid="recap-year">{year}</span></Committed>,
+    RecapEntry: ({ year, memberPath, openPersonal }: { year: number; memberPath?: string; openPersonal?: boolean }) => {
+        const [mounted] = React.useState(() => `${year}|${memberPath ?? ''}|${openPersonal ? 'personal' : ''}`);
+        return <Committed id="recap-entry"><span data-testid="recap-year">{year}</span><span data-testid="recap-mounted">{mounted}</span></Committed>;
+    },
 }));
 vi.mock('./album/AlbumPage', () => ({ AlbumPage: () => <Committed id="memories-page-album" /> }));
 vi.mock('./onThisDay/OnThisDayPage', () => ({
@@ -79,6 +84,26 @@ describe('MemoriesFeature deep link', () => {
         expect(screen.getByTestId('recap-year')).toHaveTextContent('2026');
         expect(clientLog).toHaveBeenCalledWith('memories_page', { target: 'recap' });
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+    });
+
+    it('a link to another recap year, member or the personal poster while a recap is open shows that route\'s page', () => {
+        render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2025||');
+        link('hinatazaka46', { page: 'recap', year: 2024 });
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||');
+        link('hinatazaka46', { page: 'recap', year: 2024, memberPath: PATH });
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent(`2024|${PATH}|`);
+        link('hinatazaka46', { page: 'recap', year: 2024, personal: true });
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||personal');
+    });
+
+    it('a second link to the open recap route opens it afresh', () => {
+        render(<MemoriesFeature service="hinatazaka46" />);
+        link('hinatazaka46', { page: 'recap', year: 2025 });
+        const first = screen.getByTestId('recap-mounted');
+        link('hinatazaka46', { page: 'recap', year: 2025 });
+        // A new entry (the fan may have stepped to another year inside the old one).
+        expect(screen.getByTestId('recap-mounted')).not.toBe(first);
     });
 
     it('applies a second click to the same route again', () => {
