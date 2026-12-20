@@ -10,7 +10,7 @@ import { PhotoCard } from '../shared/PhotoCard';
 import type { MemoirHeaderPayload } from '../types';
 import { voiceChip } from './binderModel';
 
-/** The photo's width in CSS px (`w-28`; 112 × 144 as in the approved mock-up). */
+/** The photo's width in CSS px (`w-28`; the photo is drawn 112 × 144, `h-36 w-28`). */
 const AVATAR_PX = 112;
 
 /** The hero's box, shared with its placeholder so the tabs never jump: compact below lg (no photo). */

@@ -39,7 +39,7 @@ interface HubCardFaceProps {
 }
 
 /**
- * Every hub entry card's face (the approved mock): the icon and the semibold serif title on one
+ * Every hub entry card's face: the icon and the semibold serif title on one
  * row, the count as a serif `Figure` (its localised phrase read once), then the one-line
  * description. The figure is ink (the hero's year and the countdown are the home's accent
  * figures), the night ink on the night.

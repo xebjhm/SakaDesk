@@ -54,7 +54,7 @@ export interface MapPin {
 
 /**
  * The Year map's pinned days (§3.3): the slide's pins merged by date (`yearMapPinCards`), the first
- * {@link MAP_PINS} by the slide's kind order (a date ranks by its first kind), ties by date, then
+ * {@link MAP_PINS} by the slide's kind order (a date ranks by its best-ranked kind), ties by date, then
  * drawn by date. Date and label only: no quote and no detail (a letter pin's label keeps its count).
  */
 export function mapPins(pins: readonly YearMapPin[]): MapPin[] {
