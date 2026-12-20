@@ -939,6 +939,22 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         expect(membersLines()).toContainEqual({ target: 'members', outcome: 'rejected', error_code: 503, reason: 'after_cannot_open' });
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        // The reason tags only the read after Back: the Retry's read carries none.
+        expect(membersLines()[membersLines().length - 1]).toEqual({ target: 'members', outcome: 'ok', count: 1 });
+    });
+
+    it('the personal poster is not read again on Back', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        const personalReads = vi.mocked(fetchPersonal).mock.calls.length;
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        await screen.findByRole('button', { name: NAME_A });
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads + 1);
+        expect(vi.mocked(fetchPersonal).mock.calls.length).toBe(personalReads);
     });
 
     it('Back from her other failures (a timeout) keeps the list as it is, with no read again', async () => {
