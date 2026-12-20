@@ -19,14 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recap does, so a pause in between no longer adds to the number. When
   SakaDesk did not see those days, the number may stay the same in the
   first days of January until her first message of the new year.
-- **High Contrast shows which controls are held.** With a Windows contrast
+- **A Windows contrast theme shows which controls are held.** With such a
   theme, a button or switch that is waiting on something else is now drawn in
   the theme's grey with a dashed edge, so it no longer looks like one you can
   press.
 - **Her words call you 「あなた」 when you set no nickname.** In the year
   recap and its poster, her Japanese lines could show the app language's
   word for "you" in place of your nickname, which read oddly in her
-  sentence. They now say 「あなた」 in every language, as she would.
+  sentence. They now say 「あなた」 in every language.
 - **An incoming call offers "Not now" instead of "Decline".** A call you
   do not take stays in the chat and can be heard there later, so the left
   button says so, both in the chat and on the year recap's call.
@@ -40,34 +40,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A past year's recap decides "been with you longest" within that
   year.** It counts the days you were together up to the end of that year,
   not up to today.
-- **The app no longer pauses while Windows reads your saved sign-in.** When
-  the system's credential store answers slowly, signing in, signing out,
-  syncing and opening chats keep the rest of the app responsive.
-- **An anniversary card you had earned could lock again after a
-  subscription ended.** A member's binder now counts up to the later of her
-  last message and the last day SakaDesk saw your subscription running, so
-  those cards stay earned after the subscription has come to an end. Until
-  SakaDesk has seen the subscription running, it still counts up to her
-  last message.
-- **The "your recap is ready" notice could be lost on a new install.** If
-  SakaDesk first looked before your messages had been downloaded, the notice
-  for that year never appeared. It now appears once the recap can be made.
-- **Your sign-in no longer shows as expired right after launch.** When
-  several groups renewed their sign-in at the same moment, one of them could
-  show as expired although it had just been renewed, and the mark stayed
-  until you restarted SakaDesk. SakaDesk now checks what it saved, corrects
-  it, and looks again on its own while a sign-in is being renewed.
-- **A recap notification opens the year it names.** Clicking a recap
-  notification while a recap was already open changed nothing on screen;
-  it now opens that year, member or your own poster.
-- **A recap notification keeps where it was going.** When SakaDesk could
-  not read the recap years at first, a click on a recap notification
-  ended on the Memories home; it now offers Retry and then opens the recap
-  it named. While it gets ready you see one calm wait instead of two in a
-  row.
-- **A recap that cannot be opened no longer offers Retry.** A recap
-  link that leads nowhere offered Retry, which could only fail again. It
-  now says gently that this recap cannot be opened, with Back.
+- **A past year's recap does not call itself "this year".** The opening and
+  the My year poster said "this year" in a few lines, also when you opened
+  an earlier year or looked back in January. They say "the year" in
+  Chinese, Cantonese and Japanese.
+- **A recap notification opens the year it names.** Clicking one while a
+  recap was already open changed nothing on screen, and when SakaDesk could
+  not read the recap years at first the click ended on the Memories home. It
+  now opens that year after one calm wait, and offers Retry if the years
+  could not be read.
+- **A recap that is no longer there does not offer Retry.** When a
+  member's recap was no longer at its place, the page offered Retry, which
+  could only fail again. It now says gently that this recap cannot be
+  opened, with Back.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
@@ -76,15 +61,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page kept the earlier photo without a word, and Save wrote that one. It
   now says so softly and holds Save until you pick a photo again, in the
   styles that draw that photo; the others stay free to save.
+- **The "your recap is ready" notice could be lost on a new install.** If
+  SakaDesk first looked before your messages had been downloaded, the notice
+  for that year never appeared. It now appears once the recap can be made.
+- **An anniversary card you had earned could lock again after a
+  subscription ended.** A member's binder now counts up to the later of her
+  last message and the last day SakaDesk saw your subscription running, so
+  those cards stay earned after the subscription has come to an end. Until
+  SakaDesk has seen the subscription running, it still counts up to her
+  last message.
+- **Your sign-in no longer shows as expired right after launch.** When
+  several groups renewed their sign-in at the same moment, one of them could
+  show as expired although it had just been renewed, and the mark stayed
+  until you restarted SakaDesk. SakaDesk now checks what it saved, corrects
+  it, and looks again on its own while a sign-in is being renewed.
+- **The app no longer pauses while Windows reads your saved sign-in.** When
+  the system's credential store answers slowly, signing in, signing out,
+  syncing and opening chats keep the rest of the app responsive.
 - **Notification settings say why they are held.** While Notifications is
   off, the switches under it could not be reached with the keyboard and gave
   no reason. They now stay reachable, and a quiet line on the page says that
   turning on Notifications lets you choose them; the Memories notification
   time also says when it waits for one of its notices to be on.
-- **A past year's recap does not call itself "this year".** The opening and
-  the My year poster said "this year" in a few lines, also when you opened
-  an earlier year or looked back in January. They say "the year" in
-  Chinese, Cantonese and Japanese.
 - **Tooltips and small labels are readable in a Windows contrast theme.**
   The dark tooltips and the little labels over photos let what lay behind
   them show through; they are now drawn solid in the theme's colours, with
