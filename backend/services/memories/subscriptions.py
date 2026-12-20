@@ -51,10 +51,9 @@ fresh file is started, and every write goes through a flushed and fsynced
 temporary file. For the readers an ``OSError`` reads as no groups and is
 reported with the value (:func:`read_groups`), so each consumer counts it
 where its own read health lives (:data:`UNREADABLE`) and nothing built from
-it is stored; :func:`load_subscription_starts` and :func:`load_streaks` count
-it in the view build running (``facts.note_failed_read``). A missing file is
-no failed read: it reads as no groups. Logs carry codes, counts and
-exception class names only.
+it is stored; :func:`load_subscription_starts` counts it in the view build
+running (``facts.note_failed_read``). A missing file is no failed read: it
+reads as no groups. Logs carry codes, counts and exception class names only.
 """
 
 import asyncio
@@ -316,17 +315,6 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
         "subscription_streaks_dropped", group_id=group_id, reason="not_a_list"
     )
     return []
-
-
-def load_streaks(service_data_dir: Path) -> dict[str, list[StreakRow]]:
-    """:func:`streaks_of` the stored groups.
-
-    A missing or unreadable file gives ``{}``; an ``OSError`` counts in the
-    view build running.
-    """
-    groups, unreadable = read_groups(service_data_dir)
-    _note_in_build(unreadable)
-    return streaks_of(groups)
 
 
 def streaks_of(groups: Mapping[str, Any]) -> dict[str, list[StreakRow]]:
