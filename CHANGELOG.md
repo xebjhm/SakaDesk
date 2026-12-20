@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   member's recap was no longer at its place, the page offered Retry, which
   could only fail again. It now says gently that this recap cannot be
   opened, with Back.
+- **Memories no longer say a member is not there while your archive is
+  out of reach.** When the folder that holds your messages could not be
+  reached for a moment, her memoir, album and other pages could say she was
+  not found, and the year recap could show no years at all. They now say
+  the page could not load and offer Retry, which finds her once the folder
+  is back.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.
