@@ -28,10 +28,12 @@ message.
 Anniversaries (``anniv.*``: day 100 / 500 / 1000 and year n from the
 subscription start) count up to the last day the fan was still receiving
 her messages (:func:`reach.reached_until` of ``CardInputs.ended``: today
-while she is subscribed and the member has not graduated, else the
-member's last own message). A slot is earned when its date is not after
-that day; a break in between is not subtracted and a quiet stretch never
-locks a card. Its face is the best of that day, else the nearest
+while she is subscribed and the member has not graduated; for an ended
+subscription the later of her last own message and the last day the app
+saw the subscription active, so a card earned while subscribed stays
+earned; for a graduated member her last own message). A slot is earned
+when its date is not after that day; the anniversary dates stay calendar
+dates from the first day and a quiet stretch never locks a card. Its face is the best of that day, else the nearest
 (``nearest``). An unearned slot's progress counts the days up to today
 while she is still reaching the fan, and is ``None`` once ``CardInputs.ended``
 is set (graduated or subscription ended: the slot can no longer be earned,
@@ -102,7 +104,7 @@ SHELVES = (
 
 # Bump on any rule or payload change: the binder's cache hash includes it, so
 # a shipped rule change never keeps serving binders built by the old rules.
-CARDS_VERSION = 10
+CARDS_VERSION = 11
 
 FALLBACK_NEAREST = "nearest"
 FALLBACK_FIRST_AFTER = "first_after"

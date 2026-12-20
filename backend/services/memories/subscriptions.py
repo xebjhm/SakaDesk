@@ -4,7 +4,7 @@ Stored at ``<service_data_dir>/memories/subscriptions.json`` as
 ``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked":
 "YYYY-MM-DD", "inactive_seen": "YYYY-MM-DD", "streaks": [{"start",
 "seen_from", "seen_to", "start_observed"}]}}}`` (all dates ``YYYY-MM-DD``;
-``start_observed`` is ``true`` or absent).
+``start_observed`` is written ``true`` or left out).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
 ``streaks`` records every streak the app saw *while the server reported the
@@ -29,7 +29,13 @@ active sighting on day ``D`` with the API's start ``S``:
   keeps the mark while it is extended; an entry opened with a real API start
   has none (absent means false, so old files read as before). A marked start
   still proves ``[start, seen_to]`` and still bounds the recorded rule, but
-  ``recap_period.build_period`` never hands it to the evidence rule.
+  ``recap_period.build_period`` never hands it to the evidence rule. A
+  stored ``start_observed`` that is not a boolean (a damaged file) reads as
+  ``true``, the side that can never claim a break, and ``false`` reads as
+  absent. The readers repair it on every load and the file keeps the stored
+  value: a write copies an entry as stored and touches only the last one,
+  so the readers' rule is the one place that decides it, and the damaged
+  value stays in the file for diagnosis.
 
 So ``[start, seen_to]`` of an entry holds no day the app saw not active, and
 proves the days subscribed. Files written before ``streaks`` existed have
@@ -39,7 +45,9 @@ is treated as absent (``subscription_inactive_seen_dropped``) and not
 written back.
 
 The history cannot be fetched again, so a failed read never erases it: an
-``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
+``OSError`` skips the update without writing (and, for the readers, counts as
+a failed read of the view build running, ``facts.note_failed_read`` with
+:data:`UNREADABLE`, so that build is served but never cached), a corrupt file (not UTF-8, not
 JSON or a wrong shape) is kept as ``subscriptions.corrupt.json`` before a
 fresh file is started, and every write goes through a flushed and fsynced
 temporary file. Logs carry codes,
@@ -62,10 +70,25 @@ from pysaka import RateLimitedError, RefreshFailedError, SessionExpiredError
 logger = structlog.get_logger(__name__)
 
 _FILE_NAME = "subscriptions.json"
+# the failed-read code a reader's OSError counts in the running view build
+UNREADABLE = "subscriptions_unreadable"
 
 
 def _path(service_data_dir: Path) -> Path:
     return service_data_dir / "memories" / _FILE_NAME
+
+
+def file_stat(service_data_dir: Path) -> str:
+    """``size:mtime_ns`` of ``subscriptions.json``, ``-`` when it cannot be stat'ed.
+
+    Blocking. Every cache hash over what this file holds folds it in (the
+    recap, the binder, the memoir header, the personal poster).
+    """
+    try:
+        st = _path(service_data_dir).stat()
+    except OSError:
+        return "-"
+    return f"{st.st_size}:{st.st_mtime_ns}"
 
 
 _CORRUPT_NAME = "subscriptions.corrupt.json"
@@ -112,7 +135,9 @@ def _cause(e: Exception) -> str:
 def _read_groups(path: Path) -> dict[str, Any]:
     """The stored groups for the readers: ``{}`` on any failure, never moved.
 
-    An ``OSError`` is logged each time; a corrupt file once per process.
+    An ``OSError`` is logged each time and counted as a failed read of the
+    running view build (:data:`UNREADABLE`); a corrupt file is logged once
+    per process.
     """
     global _corrupt_logged
     try:
@@ -121,6 +146,10 @@ def _read_groups(path: Path) -> dict[str, Any]:
         logger.warning(
             "subscription_starts_unreadable", reason="os_error", error_type=_cause(e)
         )
+        # facts imports index, which imports this module: imported here
+        from backend.services.memories import facts
+
+        facts.note_failed_read(UNREADABLE)
     except _Corrupt as e:
         if not _corrupt_logged:
             _corrupt_logged = True
@@ -195,7 +224,8 @@ def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
 def _valid_streak(raw: Any) -> dict[str, Any] | None:
     """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``.
 
-    ``start_observed`` is kept only when it is ``True``.
+    ``start_observed: True`` is kept when the entry holds any value for it
+    but ``False`` (:func:`_observed`); ``False`` reads as absent.
     """
     if not isinstance(raw, dict):
         return None
@@ -208,9 +238,29 @@ def _valid_streak(raw: Any) -> dict[str, Any] | None:
             out[key] = date.fromisoformat(value).isoformat()
         except ValueError:
             return None
-    if raw.get("start_observed") is True:
+    if _observed(raw):
         out["start_observed"] = True
     return out
+
+
+def _observed(raw: dict[str, Any]) -> bool:
+    """Whether the entry's start is only observed (``start_observed``).
+
+    ``True`` for ``True`` and for a present value that is not a boolean (a
+    damaged flag, :func:`_damaged_flag`): such a start is never read as one
+    the service reported, so it can never be evidence of a break. ``False``
+    for ``False`` and when absent.
+    """
+    return "start_observed" in raw and raw["start_observed"] is not False
+
+
+def _damaged_flag(raw: Any) -> bool:
+    """True for an entry whose ``start_observed`` is present and not a boolean."""
+    return (
+        isinstance(raw, dict)
+        and "start_observed" in raw
+        and not isinstance(raw["start_observed"], bool)
+    )
 
 
 def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
@@ -232,12 +282,23 @@ def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, Any]]]:
     A missing or unreadable file gives ``{}``; malformed entries are dropped
     (one ``subscription_streaks_dropped`` event per group, with the count) and
     groups left without a valid entry are omitted. Dates are normalised to
-    ``YYYY-MM-DD``.
+    ``YYYY-MM-DD``. A ``start_observed`` that is present but not a boolean
+    reads as ``True`` (one ``subscription_start_observed_repaired`` warning
+    per group and load, ``reason=not_a_boolean``, with the count); the file
+    keeps the stored value (see the module docstring).
     """
     out: dict[str, list[dict[str, Any]]] = {}
     for gid, entry in _read_groups(_path(service_data_dir)).items():
         stored = _stored_streaks(entry, str(gid))
         rows = [r for r in map(_valid_streak, stored) if r]
+        damaged = sum(1 for r in stored if _damaged_flag(r) and _valid_streak(r))
+        if damaged:
+            logger.warning(
+                "subscription_start_observed_repaired",
+                group_id=str(gid),
+                reason="not_a_boolean",
+                count=damaged,
+            )
         if len(rows) != len(stored):
             logger.warning(
                 "subscription_streaks_dropped",

@@ -115,6 +115,8 @@ Left: the member list (oshi first; shows binder progress like "18 / 30 張"). Ri
 ### 5.1 Common header
 Subscription days use the archived earliest start (§3.1). Chips hide when their data is missing.
 
+> **Note (2026-12-20, 0.5.1):** 訂閱 N 天 now leaves out the days without a subscription: a day counts when the year recap's period of its year counts it as subscribed (its not-subscribed days, the stretch after an ended period and the days before a period's start are left out; a year without her message counts none of its own). A day the app saw the subscription running (inside a recorded streak of her groups in `subscriptions.json`) always counts. The count still runs from the archived earliest start to the same last day as the 記念日 cards, and the chip hides when it is 0.
+
 ### 5.2 被叫名字的瞬間
 Every sentence containing `%%%` (one sentence each, split at `。！？\n`), rendered with the nickname underlined, newest first, filterable by year; each row shows date and her avatar at the time; click → the day's full context (film-strip view, §10). Members who never use `%%%` hide the chip.
 
@@ -126,7 +128,7 @@ Shelves of cards. Earned cards face up (photo or her words, Japanese original, w
 | Shelf | Cards (rule) |
 |---|---|
 | 初めて | first message; first photo; first video; first voice; **first nickname** (foil); |
-| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day). Earned when the date is not after the last day the fan was still receiving her messages: today while the server reports the subscription running and she has not graduated, else her last own message (a break in between is not subtracted, a quiet stretch never locks a card); the day count of an unearned card stops on that day |
+| 記念日 | subscription **100日, 1年, 500日, 2年, 1000日, 3年, 4年, 5年, then yearly** — card face = her message that day (nearest one if none that day). Earned when the date is not after the last day the fan was still receiving her messages: today while the server reports the subscription running and she has not graduated; once it reports the subscription ended, the later of her last own message and the last day the app saw the subscription active (so a card earned while subscribed stays earned); for a graduated member her last own message (a quiet stretch never locks a card); the day count of an unearned card stops on that day |
 | 数字 | 100 / 1,000 / 5,000 / 10,000 (foil) messages; 100 / 1,000 photos; 1 h total voice; 100 nicknames |
 | 特別な日 (yearly stacks) | 元旦 (her message on 1/1 JST, the first one before 00:30 preferred; a year with no 1/1 message has no entry); バレンタイン; クリスマス; **her birthday** (foil); 加入紀念日 (the fan's first day = the date of the room's subscription welcome, else the stored subscription start; single card: her own words that day, or the label alone); your subscription anniversary day |
 | 記録 (updates over time) | longest message; busiest day; most-nickname day; longest voice; **earliest おはよう vs latest おやすみ** (pair card) (the daily streak cards were removed by the user) |

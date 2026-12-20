@@ -3,8 +3,11 @@
 - :func:`evaluate_person` gathers the inputs of :func:`cards.evaluate`
   (``facts.get_person_facts``, the fan's letters, real avatar changes from
   one person-wide icon sequence deduplicated by content hash, the
-  subscription start, her birthday and whether the fan still receives her
-  messages, :func:`person_ended`), computes the Christmas / Valentine
+  subscription start, her birthday and the last day the fan was still
+  receiving her messages, :func:`person_ended` over the server's state and
+  her groups' streaks in ``subscriptions.json``, :func:`read_subscriptions`:
+  read once per request by callers that cover several people, like
+  :func:`read_lapsed`), computes the Christmas / Valentine
   keyword hits with one ``load_texts`` per room (only for facts on 02-14 and
   12-24/25), and evaluates the cards.
 - :func:`binder_payload` renders the cards as the text-free ``/memoir/cards``
@@ -21,7 +24,10 @@ Logs (ids, codes, counts and scores only; ``person`` = first member id):
 - one ``memories_skip`` (``view=binder``, ``reason`` =
   ``anniv_after_graduation`` / ``anniv_unsubscribed``, ``count``) per
   evaluation and reason, for the passed anniversary slots after the last day
-  she reached the fan (``cards.unreached_counts``); an unreadable
+  she reached the fan (``cards.unreached_counts``); one debug
+  ``memories_reach`` (``view=binder``, ``person``, ``decided_by=sighting``)
+  when that day is the last sighting of the subscription itself, neither her
+  last own message nor today's cap (:func:`log_reach`); an unreadable
   ``sync_metadata.json`` logs ``sync_metadata_unreadable`` once per
   request (:func:`read_lapsed`, read once and passed down);
 - one ``memories_select`` (``view=binder``, ``rule`` = card key, ``score`` =
@@ -59,9 +65,12 @@ from backend.services.archive_urls import (
 from backend.services.memories import cards as cards_mod
 from backend.services.memories import index as mi
 from backend.services.memories import people
+from backend.services.memories import recap_inputs as ri
 from backend.services.memories import subscription_state as subs_state
+from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact, get_person_facts, load_texts
 from backend.services.memories.lexicon import CHRISTMAS_RE, VALENTINE_RE
+from backend.services.memories.recap_period import Streak
 from backend.services.memories import reach
 from backend.services.memories.selection import JST, normalize
 from backend.services.memories.view_cache import cached_view, view_hash
@@ -339,16 +348,49 @@ async def read_lapsed(sdir: Path) -> frozenset[str]:
 person_ended = reach.person_ended
 
 
+async def read_subscriptions(sdir: Path) -> ri.Subscriptions:
+    """``recap_inputs.load_subscriptions`` in a worker.
+
+    Read once per request and passed down (like :func:`read_lapsed`), so a
+    build over several people parses ``subscriptions.json`` once.
+    """
+    return await asyncio.to_thread(ri.load_subscriptions, sdir)
+
+
+def streaks_of(subs: ri.Subscriptions, summary: mi.MemberSummary) -> tuple[Streak, ...]:
+    """The recorded streaks of her groups (``recap_inputs.streak_inputs``)."""
+    return ri.streak_inputs(subs, summary).streaks
+
+
+def log_reach(
+    view: str, summary: mi.MemberSummary, ended: reach.Ended | None, today: date
+) -> None:
+    """One debug breadcrumb when ``reach.reached_until`` of ``today`` is the
+    last sighting itself (``reach.Ended.by_sighting``)."""
+    if ended is not None and ended.by_sighting(today):
+        logger.debug(
+            "memories_reach",
+            view=view,
+            person=_member_id(summary),
+            decided_by="sighting",
+        )
+
+
 async def _gather(
     service: str,
     sdir: Path,
     summary: mi.MemberSummary,
     now: datetime,
     lapsed: frozenset[str],
+    subs: ri.Subscriptions | None,
 ) -> tuple[cards_mod.CardInputs, people.AvatarTimeline]:
     tagged = await get_person_facts(sdir, summary)
+    if subs is None:
+        subs = await read_subscriptions(sdir)
     letters = await people.letters_of(service, sdir, summary)
     timeline = await people.avatar_timelines(sdir, summary)
+    ended = person_ended(summary, tagged, lapsed, streaks=streaks_of(subs, summary))
+    log_reach(VIEW, summary, ended, now.astimezone(JST).date())
     inputs = cards_mod.CardInputs(
         facts=tagged,
         today=now.astimezone(JST).date(),
@@ -358,7 +400,7 @@ async def _gather(
         letters=letters,
         avatar_changes=await person_avatar_changes(sdir, summary),
         keyword_hits=await keyword_hits(sdir, tagged),
-        ended=person_ended(summary, tagged, lapsed),
+        ended=ended,
     )
     return inputs, timeline
 
@@ -429,8 +471,9 @@ async def _evaluate(
     summary: mi.MemberSummary,
     now: datetime,
     lapsed: frozenset[str],
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[list[cards_mod.Card], cards_mod.CardInputs, people.AvatarTimeline]:
-    inputs, timeline = await _gather(service, sdir, summary, now, lapsed)
+    inputs, timeline = await _gather(service, sdir, summary, now, lapsed, subs)
     cards, hidden = await asyncio.to_thread(cards_mod.evaluate_counted, inputs)
     _log(summary, cards, hidden, inputs)
     return cards, inputs, timeline
@@ -443,15 +486,16 @@ async def evaluate_person(
     *,
     now: datetime,
     lapsed: frozenset[str] | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> list[cards_mod.Card]:
     """The person's cards (:func:`cards.evaluate`) as of ``now``.
 
-    ``lapsed`` is :func:`read_lapsed` when the caller already has it (read
-    here otherwise).
+    ``lapsed`` is :func:`read_lapsed` and ``subs`` :func:`read_subscriptions`
+    when the caller already has them (read here otherwise).
     """
     if lapsed is None:
         lapsed = await read_lapsed(sdir)
-    cards, _, _ = await _evaluate(service, sdir, summary, now, lapsed)
+    cards, _, _ = await _evaluate(service, sdir, summary, now, lapsed, subs)
     return cards
 
 
@@ -567,9 +611,11 @@ async def binder_hash(
 
     :data:`cards.CARDS_VERSION`, the rooms' index hashes, the JST date, the
     letters and profile-image index stats, the start date, birthday,
-    graduation and whether the server still reports her subscription as
+    graduation, whether the server still reports her subscription as
     running (``subscription_state.still_subscribed`` over ``lapsed``, read
-    here when not given; the anniversaries count up to its end). Views that
+    here when not given) and the stat of ``subscriptions.json``
+    (``subscriptions.file_stat``: its streaks' last sighting ends the
+    anniversaries of an ended subscription). Views that
     embed card results (the memoir list through :func:`binder_payload`, the
     timeline month) reuse it.
     """
@@ -577,6 +623,7 @@ async def binder_hash(
         lapsed = await read_lapsed(sdir)
     today = now.astimezone(JST).date()
     stats = await asyncio.to_thread(_side_stats, sdir, summary.member_dirs)
+    subs_stat = await asyncio.to_thread(subscriptions.file_stat, sdir)
     return view_hash(
         cards_mod.CARDS_VERSION,
         await people.room_hashes(sdir, summary),
@@ -586,6 +633,7 @@ async def binder_hash(
         summary.birthday,
         summary.graduated,
         subs_state.still_subscribed(summary, lapsed),
+        subs_stat,
     )
 
 
@@ -597,12 +645,14 @@ async def binder_payload(
     now: datetime,
     data_hash: str | None = None,
     lapsed: frozenset[str] | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> dict:
     """The text-free ``/memoir/cards`` payload, cached per person.
 
     ``data_hash`` is :func:`binder_hash` and ``lapsed`` :func:`read_lapsed`
     when the caller already has them (computed here otherwise; the lapsed
-    set is read once for both). A hit evaluates nothing.
+    set is read once for both); ``subs`` is :func:`read_subscriptions` (read
+    on a miss otherwise). A hit evaluates nothing.
 
     Raises ``ValueError`` when ``data_hash`` is given without ``lapsed``: the
     hash was computed from one read of the lapsed set, and a second read here
@@ -619,7 +669,9 @@ async def binder_payload(
     known = lapsed  # narrowed for the closure
 
     async def build() -> dict:
-        cards, inputs, timeline = await _evaluate(service, sdir, summary, now, known)
+        cards, inputs, timeline = await _evaluate(
+            service, sdir, summary, now, known, subs
+        )
         # one message object per face over every fact: keep it off the loop
         return await asyncio.to_thread(_payload, service, sdir, cards, inputs, timeline)
 
@@ -644,8 +696,11 @@ __all__ = [
     "evaluate_person",
     "keyword_hits",
     "icon_entries",
+    "log_reach",
     "person_avatar_changes",
     "person_ended",
     "read_lapsed",
+    "read_subscriptions",
+    "streaks_of",
     "subscription_start",
 ]

@@ -1380,3 +1380,43 @@ async def test_an_anniversary_enters_the_poster_from_midnight_in_japan(two):
     assert (y2.isoformat(), "anniv.years") in {
         (e["date"], e["key"]) for e in payload["entries"]
     }
+
+
+@pytest.mark.asyncio
+async def test_the_last_sighting_leaves_the_poster_as_it_was(two, monkeypatch):
+    """The card keeps y2 earned up to the last sighting; the poster's own per-day
+    check still leaves it out, so the poster is the one 0.5.0 drew."""
+    from backend.services.memories import binder
+
+    write_subs(
+        two,
+        {"34": "2024-09-15", "40": "2026-03-01"},
+        streaks={
+            "34": [
+                {
+                    "start": "2024-09-15",
+                    "seen_from": "2026-01-05",
+                    "seen_to": "2026-09-20",
+                }
+            ]
+        },
+    )
+    (two / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {"34": {"is_active": False}}}), encoding="utf-8"
+    )
+    y2 = ("2026-09-15", "anniv.years")  # after her last message, 2026-08-01
+    with capture_logs() as logs:
+        sighted = await personal(two, PARTIAL)
+    assert y2 not in {(e["date"], e["key"]) for e in sighted["entries"]}
+    assert [
+        (e["view"], e["decided_by"]) for e in logs if e["event"] == "memories_reach"
+    ] == [("personal", "sighting")]
+    real = binder.person_ended
+
+    def without_sighting(summary, tagged, lapsed, *, streaks):
+        return real(summary, tagged, lapsed, streaks=())
+
+    monkeypatch.setattr(binder, "person_ended", without_sighting)
+    recap._scan_cache.clear()
+    as_before = await personal(two, PARTIAL)
+    assert sighted == as_before
