@@ -465,17 +465,22 @@ def _letters_token(
 
 
 def _fan_letters(
-    service: str, service_data_dir: Path, summary: mi.MemberSummary, member_id: str
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    member_id: str,
+    health: mf.ReadHealth,
 ) -> tuple[list[tuple[str, int, date]], list[FanLetter]]:
     """The fan's letters to her: the cards' rows and the poster's lengths.
 
     Both come from :func:`people.read_fan_letters`, the reader behind
     :func:`people.letters_of`, so the cards' rows and its skip line are the
-    binder's own. Every ``created`` there is aware
+    binder's own; a letters file that could not be read counts in
+    ``health``. Every ``created`` there is aware
     (:func:`archive_urls.parse_iso`), so every ``FanLetter.created`` is aware.
     The letter's text is measured (``own_chars``) and dropped.
     """
-    rows = read_fan_letters(service, service_data_dir, summary)
+    rows = read_fan_letters(service, service_data_dir, summary, health)
     dated = [
         (room, lid, created.astimezone(JST).date()) for created, room, lid, _ in rows
     ]
@@ -596,7 +601,7 @@ async def personal_poster_checked(
             continue
         members.append(Member(mid, row["name"], bool(row["oshi"])))
         dated, fan = await asyncio.to_thread(
-            _fan_letters, service, service_data_dir, summary, mid
+            _fan_letters, service, service_data_dir, summary, mid, health
         )
         start = binder.subscription_start(summary)
         facts = await mf.get_person_facts(service_data_dir, summary, health=health)
