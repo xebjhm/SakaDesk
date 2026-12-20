@@ -3233,3 +3233,31 @@ async def test_an_incomplete_quiet_scan_is_not_stored_and_heals(svc, monkeypatch
     with capture_logs() as logs:
         assert await build(svc, "空野ひかり", PARTIAL) == again
     assert cache_outcomes(logs) == ["hit"]
+
+
+def test_a_failed_stat_in_the_cache_key_is_logged_with_its_cause(tmp_path, monkeypatch):
+    """``recap._stat`` (0.5.1 L5): a missing file is the quiet ``-``; any
+    other ``OSError`` is also ``-`` (the key stays as it is) and logs
+    ``recap.stat_failed`` with ``error_type``."""
+    from pathlib import Path
+
+    from backend.services.memories import recap as rc
+
+    present = tmp_path / "letters.json"
+    present.write_text("{}", encoding="utf-8")
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "letters.json":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    with capture_logs() as logs:
+        assert rc._stat(tmp_path / "gone.json") == "-"
+        monkeypatch.setattr(Path, "stat", locked)
+        assert rc._stat(present) == "-"
+    assert [
+        (e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "recap.stat_failed"
+    ] == [("PermissionError", "warning")]
