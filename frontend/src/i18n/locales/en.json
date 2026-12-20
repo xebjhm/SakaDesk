@@ -979,7 +979,7 @@
       "chipVoiceMinutes": "Voice total {{m}} min",
       "chipVoiceHours": "Voice total {{h}} h",
       "daysInfoLabel": "How the days are counted",
-      "daysInfoNote": "This number counts only the days you were subscribed; any time in between is left out. Anniversary cards, such as Day 100 and each year, follow the calendar from your first day."
+      "daysInfoNote": "This number counts only the days you were subscribed; any time in between is left out. Anniversary cards, such as Day 100 and the yearly anniversaries, follow the calendar from your first day."
     },
     "favorites": {
       "title": "Favorites",
