@@ -23,6 +23,7 @@ from backend.services.memories import recap_personal as rp
 from backend.services.memories import subscription_state
 from backend.services.memories.cards import Card, CardYear, MessageKey
 from backend.services.memories.recap_period import Streak, build_period
+from backend.tests.contract_fixture import CONTRACT_DIR, check_contract
 from backend.tests.memories_facts import daily, tag_facts
 from backend.tests.test_memories_recap import (
     FINAL,
@@ -1099,6 +1100,76 @@ def test_the_route_accepts_any_spelling_of_the_service(two):
         with time_machine.travel(FINAL, tick=False):
             upper = client.get(f"/api/memories/{SERVICE.upper()}/recap/2026/personal")
     assert upper.status_code == 200
+
+
+# --- cross-layer contract -------------------------------------------------------------
+
+PERSONAL_CONTRACT = CONTRACT_DIR / "personal_v1.json"
+
+
+@pytest.mark.asyncio
+async def test_personal_contract_fixture_for_the_frontend(two, tmp_path):
+    """Real personal poster payloads for the frontend's contract test (``personal_v1.json``).
+
+    The JSON is committed and read by ``recap/contract.test.ts``. When the
+    payload changes, this test fails and leaves the file alone; regenerate it
+    with ``SAKADESK_UPDATE_CONTRACT=1`` (see ``backend/tests/contract_fixture.py``),
+    review the diff and commit it.
+    """
+    posters = {
+        "two_partial": await personal(two, PARTIAL),
+        "two_final": await personal(two, FINAL),
+    }
+    # Both started on the same day, and しずく wrote on the shared anniversary:
+    # one merged entry carries the counted_from note.
+    write_subs(two, {"34": "2024-07-24", "40": "2024-07-24"})
+    write_room(
+        two, SHIZUKU_ROOM, [*SHIZUKU_ROWS, m(15, "2026-07-24 20:00", "おめでとう🎉")]
+    )
+    posters["two_merged"] = await personal(two, FINAL)
+    single = tmp_path / "single" / SVC_NAME
+    single.mkdir(parents=True)
+    # twenty short letters, ten of them in June: a month-only letter_month entry
+    short_letters = [
+        {
+            "id": 100 + i,
+            "text": "ありがとう🌸",
+            "created_at": f"2026-{6 if i < 10 else 9:02d}-{1 + i % 10:02d}T12:00:00Z",
+        }
+        for i in range(20)
+    ]
+    write_room(
+        single,
+        HIKARI_ROOM,
+        HIKARI_ROWS,
+        letters=[
+            {"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"},
+            *short_letters,
+        ],
+    )
+    write_subs(single, {"34": "2024-07-24"})
+    posters["single"] = await personal(single, FINAL)
+    few = tmp_path / "few" / SVC_NAME
+    few.mkdir(parents=True)
+    write_room(few, HIKARI_ROOM, [m(1, "2026-08-01 21:00", "おやすみ")])
+    posters["not_offered"] = await personal(few, FINAL)
+
+    assert posters["two_partial"]["phase"] == "partial"
+    assert posters["two_final"]["offered"] and posters["two_final"]["people"] == 2
+    assert any(
+        e["note"] == {"key": "counted_from", "date": "2024-07-24"}
+        for e in posters["two_merged"]["entries"]
+    )
+    assert posters["single"]["single"] == {"member_id": "58", "name": "空野 ひかり"}
+    assert any(
+        e["month_only"] and e["members"] == [] for e in posters["single"]["entries"]
+    )
+    assert posters["not_offered"]["offered"] is False
+    assert posters["not_offered"]["entries"] == []
+    text = json.dumps(posters, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    assert str(tmp_path) not in text
+    assert "ゆき" not in text  # no letter text in the payload
+    check_contract(PERSONAL_CONTRACT, text)
 
 
 # --- the loader's guarantees: aware datetimes, each member once -----------------------

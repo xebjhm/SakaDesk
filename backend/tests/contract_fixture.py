@@ -5,7 +5,7 @@ are committed. A backend test builds the payload and compares it with the
 committed file; on a mismatch it fails and leaves the file alone. To accept a
 reviewed, intentional payload change, regenerate and commit the file:
 
-    SAKADESK_UPDATE_CONTRACT=1 uv run python -m pytest backend/tests/test_memories_recap.py -k contract_fixture
+    SAKADESK_UPDATE_CONTRACT=1 uv run python -m pytest backend/tests/test_memories_recap.py backend/tests/test_memories_recap_personal.py -k contract_fixture
 """
 
 from __future__ import annotations
