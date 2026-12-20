@@ -22,8 +22,8 @@ vi.mock('./MemoriesHome', () => ({ MemoriesHome: () => <Committed id="memories-h
 // Like the real entry, the stub keeps what it was mounted with (`recap-mounted`): a new route
 // must mount a new entry, not only hand new props to the old one.
 vi.mock('./recap/RecapEntry', () => ({
-    RecapEntry: ({ year, memberPath, openPersonal, years }: { year: number; memberPath?: string; openPersonal?: boolean; years?: readonly number[] | null }) => {
-        const [mounted] = React.useState(() => `${year}|${memberPath ?? ''}|${openPersonal ? 'personal' : ''}`);
+    RecapEntry: ({ year, openPersonal, years }: { year: number; openPersonal?: boolean; years?: readonly number[] | null }) => {
+        const [mounted] = React.useState(() => `${year}|${openPersonal ? 'personal' : ''}`);
         if (years === null) return <Committed id="recap-wait"><span data-testid="recap-mounted">{mounted}</span></Committed>;
         return <Committed id="recap-entry"><span data-testid="recap-year">{year}</span><span data-testid="recap-mounted">{mounted}</span></Committed>;
     },
@@ -97,16 +97,14 @@ describe('MemoriesFeature deep link', () => {
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
     });
 
-    it('a link to another recap year, member or the personal poster while a recap is open shows that route\'s page', async () => {
+    it('a link to another recap year or the personal poster while a recap is open shows that route\'s page', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
         await screen.findByTestId('recap-entry');
-        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2025||');
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2025|');
         link('hinatazaka46', { page: 'recap', year: 2024 });
-        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||');
-        link('hinatazaka46', { page: 'recap', year: 2024, memberPath: PATH });
-        expect(screen.getByTestId('recap-mounted')).toHaveTextContent(`2024|${PATH}|`);
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024|');
         link('hinatazaka46', { page: 'recap', year: 2024, personal: true });
-        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024||personal');
+        expect(screen.getByTestId('recap-mounted')).toHaveTextContent('2024|personal');
     });
 
     it('a second link to the open recap route opens it afresh', async () => {

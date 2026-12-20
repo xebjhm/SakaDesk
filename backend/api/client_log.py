@@ -171,6 +171,9 @@ ALLOWED_FIELDS = frozenset(
         "nickname_shown",
         # recap_poster: the member poster style opened, chosen or saved
         "style",
+        # recap_load: which read of the home's recap years or the hero's personal poster
+        # (0 the first, 1 the quiet re-read after a failure that can heal by itself)
+        "attempt",
     }
 )
 WARNING_EVENTS = frozenset(
@@ -199,8 +202,8 @@ UI_WAIT_FIELDS = frozenset({"surface", "phase", "wait_ms"})
 
 # Measured numbers: a non-negative integer on every event, never a code string such as "180".
 # ``wait_ms`` is the loading-UX wait; ``first_tile_ms`` and ``visible`` are the media grid's
-# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0).
-NON_NEGATIVE_INT_FIELDS = frozenset({"wait_ms", "first_tile_ms", "visible"})
+# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0); ``attempt`` numbers a recap read.
+NON_NEGATIVE_INT_FIELDS = frozenset({"wait_ms", "first_tile_ms", "visible", "attempt"})
 
 CodeStr = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 FieldValue = Union[StrictBool, StrictInt, CodeStr]

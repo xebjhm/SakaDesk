@@ -10,7 +10,6 @@ import { MemoriesFeature } from './MemoriesFeature';
 import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
 import type { RecapPersonal } from './recap/personal/api';
-import { recapCase } from './recap/__fixtures__/v8';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
@@ -32,6 +31,11 @@ vi.mock('./home/RecapHero', async (importOriginal) => {
     return { ...real, RecapHero: vi.fn(real.RecapHero) };
 });
 import { RecapHero } from './home/RecapHero';
+// The calm wait before the quiet re-read of the recap years is 0 here, so a read that fails twice
+// shows its failed state at once (its length is pinned in MemoriesFeature.quietReread.test.tsx).
+vi.mock('./shared/useMemoriesQuery', async (importOriginal) => ({
+    ...await importOriginal<typeof import('./shared/useMemoriesQuery')>(), REFRESH_WHILE_MS: 0,
+}));
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 let shelf: number[] | null = [2025];
@@ -417,11 +421,13 @@ describe('Memories feature', () => {
         it('when the shelf poll is skipped shows a retry and logs it, never an endless spinner', async () => {
             at('2026-11-10T12:00:00');
             vi.mocked(clientLog).mockClear();
-            vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'skipped' });
+            // Skipped twice: the first read and its quiet re-read.
+            vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'skipped' }).mockResolvedValueOnce({ status: 'skipped' });
             render(<MemoriesFeature service="hinatazaka46" />);
             expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
             expect(screen.queryByTestId('memories-recap-loading')).toBeNull();
-            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped' });
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped', attempt: 0 });
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped', attempt: 1 });
             await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
             expect(await screen.findByRole('button', { name: /Year recap/ })).toHaveTextContent('2025');
         });
@@ -454,7 +460,7 @@ describe('Memories feature', () => {
             expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
             expect(vi.mocked(RecapHero)).not.toHaveBeenCalled();
             expect(screen.queryByRole('button', { name: /Year recap/ })).toBeNull();
-            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'rejected', error_code: 503 });
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'rejected', error_code: 503, attempt: 1 });
             // Every other card still opens its page.
             expect(screen.getByRole('button', { name: /Album/ })).toBeEnabled();
             incomplete = false;
@@ -486,11 +492,11 @@ describe('Memories feature', () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
-                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, memberPath: 'x' }} />);
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 expect(membersYears).not.toContain(2026);
                 expect(opened().every(([props]) => props.year !== 2026)).toBe(true);
-                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, memberPath: undefined, openPersonal: false });
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, openPersonal: false });
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
             });
 
@@ -584,15 +590,10 @@ describe('Memories feature', () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
-                // The member's own recap, read once the entry opens: none that year, so her quiet card
-                // stays on the entry page. Every other request falls through to its own handler.
-                server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
-                    new URL(request.url).searchParams.has('member') ? HttpResponse.json({ ...recapCase('standard'), slides: [] }) : undefined
-                )));
-                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025, memberPath: 'x' }} />);
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 await screen.findByTestId('recap-entry');
-                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year === 2025 && props.memberPath === 'x')).toBe(true);
+                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year === 2025)).toBe(true);
                 expect(skips()).toEqual([]);
             });
         });

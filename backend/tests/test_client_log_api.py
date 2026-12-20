@@ -1509,3 +1509,38 @@ def test_csp_violation_breadcrumb_rejects_a_url():
         json={"event": "csp_violation", "fields": {"target": "https://evil.example/x"}},
     )
     assert res.status_code == 422
+
+
+# --- recap reads read once more, quietly (0.5.1): `attempt` 0 the first read, 1 the re-read ---
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"target": "years", "outcome": "rejected", "error_code": 503, "attempt": 0},
+        {"target": "years", "outcome": "ok", "count": 2, "attempt": 1},
+        {"target": "personal", "outcome": "timeout", "surface": "home", "attempt": 1},
+    ],
+)
+def test_recap_load_attempt_is_accepted(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "recap_load", "fields": fields}
+        )
+    assert r.status_code == 204
+    event = _client_events(logs)[0]
+    assert event["attempt"] == fields["attempt"]
+
+
+@pytest.mark.parametrize("attempt", [-1, "1", True, 1.5])
+def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log",
+            json={
+                "event": "recap_load",
+                "fields": {"target": "years", "outcome": "ok", "attempt": attempt},
+            },
+        )
+    assert r.status_code == 422
+    assert _client_events(logs) == []

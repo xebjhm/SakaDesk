@@ -155,7 +155,8 @@ export function logMemoriesToggle(
  * not offer (the current year before Dec 1, a year without a recap), so the list's own year opened
  * instead; `recap_not_open` no year is offered at all, so the hub opened; `shelf_failed` the year
  * list could not be read, so the recap page shows its failed state with Retry and keeps the route;
- * it is logged once per failed read (service and attempt), not once per visit to a recap route.
+ * it is logged once per failed load of the year list (service and Retry count), not once per
+ * visit to a recap route.
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',
@@ -270,6 +271,14 @@ export type RecapLoadTarget = (typeof RECAP_LOAD_TARGETS)[number];
 /** `year_mismatch`: an `ok` answer for another year than the one asked (offered nothing; never logged as `ok`). */
 export const RECAP_LOAD_OUTCOMES = ['ok', 'empty', 'timeout', 'rejected', 'failed', 'skipped', 'aborted', 'year_mismatch'] as const;
 export type RecapLoadOutcome = (typeof RECAP_LOAD_OUTCOMES)[number];
+/**
+ * `recap_load` `reason`: `cannot_open` a failed load answered 404 or 400 (no Retry is offered);
+ * `after_cannot_open` the member list read again after Back from a member's "cannot be opened";
+ * `wait_cancelled` (outcome `aborted`, attempt 1) the quiet re-read's wait was dropped before it ran
+ * (unmount, another service or year).
+ */
+export const RECAP_LOAD_REASONS = ['cannot_open', 'after_cannot_open', 'wait_cancelled'] as const;
+export type RecapLoadReason = (typeof RECAP_LOAD_REASONS)[number];
 /** Who loaded: `home`, the home hero's offer (`usePersonalOffer`); without it, the recap page itself. */
 export const RECAP_LOAD_SURFACES = ['home'] as const;
 export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
@@ -277,12 +286,15 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
 /**
  * `recap_load`: a recap request finished. `outcome` `skipped`: the poll was refused because the
  * same request was already in flight (shown as the retry state, never an endless spinner).
- * `aborted` (member only): the wait ended before its answer (Back, leaving, another member), so
- * every member load ends with exactly one line. `year_mismatch` (personal only): the answer was
+ * `aborted`: for a member, the wait ended before its answer (Back, leaving, another member), so
+ * every member load ends with exactly one line; for the years or the hero's personal read, with
+ * `reason` `wait_cancelled`, the quiet re-read's wait was dropped before it ran. `year_mismatch` (personal only): the answer was
  * for another year than the one asked.
  * `count` is the members with a recap (overview), the playable slides (member), the years on the
  * shelf (years) or the poster's entries (personal); `error_code` the HTTP status, with `reason`
- * `cannot_open` when it is a 404 or 400 (the page then offers no Retry); `member_id` the
+ * `cannot_open` when it is a 404 or 400 (the page then offers no Retry); on a member list read
+ * again after Back from a member's "cannot be opened", `reason` is `after_cannot_open` (whatever the
+ * answer; the HTTP status of a failed one stays in `error_code`); `member_id` the
  * member of an answered member load; `fallback` is `no_nickname` when the fan's nickname is unset
  * (a gentle word stands in).
  * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
@@ -290,11 +302,13 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
  * omitted when the value is not one of them).
  * `personal`: the personal year poster (`empty` when not offered; a failure is logged, never shown).
  * `surface` `home`: the home hero's own load of it, told apart from the recap page's.
+ * `attempt` (the home's years read and the hero's personal read only): 0 the first read, 1 the
+ * quiet re-read after a first fast failure that can heal by itself (not a 4xx, not a timeout).
  */
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; reason?: 'cannot_open'; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
+    extra: { count?: number; error_code?: number; reason?: RecapLoadReason; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface; attempt?: 0 | 1 } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }

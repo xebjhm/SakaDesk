@@ -63,6 +63,11 @@ const overview = (over: Partial<RecapOverview> = {}): RecapOverview => ({ ...ove
 /** A's recap: the fixture's `standard` case (six slides). */
 const SLIDES = recapCase('standard').slides.length;
 
+/** Opens A from the member list, the one way into a member's recap. */
+async function openA(): Promise<void> {
+    await userEvent.click(await screen.findByRole('button', { name: NAME_A }));
+}
+
 function serve(opts: { overview?: (year: number) => RecapOverview | null; recap?: RecapPayload } = {}) {
     const seen = { members: [] as number[], member: [] as string[] };
     server.use(
@@ -189,7 +194,8 @@ describe('RecapEntry', () => {
 
     it('the quiet card\'s Back puts focus on that member\'s row', async () => {
         serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
         const row = await screen.findByRole('button', { name: NAME_A });
         await waitFor(() => expect(document.activeElement).toBe(row));
@@ -198,42 +204,13 @@ describe('RecapEntry', () => {
     it('a member load that timed out keeps Back in the page header, which returns focus to her row', async () => {
         serve();
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         expect(await screen.findByRole('alert')).toHaveAttribute('data-kind', 'timeout');
         expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
         const row = await screen.findByRole('button', { name: NAME_A });
         await waitFor(() => expect(document.activeElement).toBe(row));
-    });
-
-    it('a row remembered through the overview load takes focus once the overview answers', async () => {
-        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-        let answer: (r: PollResult<RecapOverview>) => void = () => {};
-        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
-        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
-        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
-        const row = await screen.findByRole('button', { name: NAME_A });
-        await waitFor(() => expect(document.activeElement).toBe(row));
-    });
-
-    it('a row remembered through the overview load leaves focus the fan moved elsewhere', async () => {
-        serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-        let answer: (r: PollResult<RecapOverview>) => void = () => {};
-        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
-        render(
-            <>
-                <button type="button">elsewhere</button>
-                <RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />
-            </>,
-        );
-        await userEvent.click(await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') }));
-        const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
-        elsewhere.focus();
-        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
-        await screen.findByRole('button', { name: NAME_A });
-        expect(document.activeElement).toBe(elsewhere);
     });
 
     describe('a member\'s wait, failure and quiet card sit on the list\'s paper page', () => {
@@ -248,7 +225,8 @@ describe('RecapEntry', () => {
         it('the wait', async () => {
             serve();
             vi.mocked(fetchMemberRecap).mockImplementationOnce(() => new Promise(() => {}));
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await openA();
             await screen.findByTestId('memories-page-header');
             onePage();
         });
@@ -256,7 +234,8 @@ describe('RecapEntry', () => {
         it('the failure', async () => {
             serve();
             vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await openA();
             await screen.findByRole('alert');
             onePage();
             // Back lives in the header only: the card offers Retry, not a second Back.
@@ -265,7 +244,8 @@ describe('RecapEntry', () => {
 
         it('the quiet card', async () => {
             serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await openA();
             await screen.findByText('来年のあなたへ');
             onePage();
             expect(screen.queryByRole('button', { name: i18n.t('recap.entry.back') })).toBeNull();
@@ -275,14 +255,16 @@ describe('RecapEntry', () => {
     it('the failed card of a member load takes focus on Retry when focus had fallen to the page', async () => {
         serve();
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         await screen.findByRole('alert');
         expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' }));
     });
 
     it('the quiet card of a member load takes focus on the page heading when focus had fallen to the page', async () => {
         serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         await screen.findByText('来年のあなたへ');
         expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     });
@@ -334,22 +316,18 @@ describe('RecapEntry', () => {
         expect(opens()).toEqual([['recap_play', expect.objectContaining({ phase: 'open', member_id: B.member_id })]]);
     });
 
-    it('opens straight into the player for a routed member', async () => {
-        serve();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
-    });
-
     it('stands in a gentle word when the nickname is unset, and logs the fallback', async () => {
         serve();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'ok', count: SLIDES, fallback: 'no_nickname' })]);
     });
 
     it.each(['tier_none', 'tier_short'] as const)('shows a gentle state, never a 0, for the %s recap', async (name) => {
         serve({ recap: recapCase(name) });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(document.body.textContent).not.toMatch(/\b0\b/);
@@ -358,7 +336,8 @@ describe('RecapEntry', () => {
 
     it('shows the quiet card for a full member under the four-slide floor (served with no slides)', async () => {
         serve({ recap: { ...recapCase('standard'), tier: 'full', slides: [], poster: null } });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         expect(await screen.findByText('来年のあなたへ')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'empty', count: 0 })]);
@@ -409,7 +388,8 @@ describe('RecapEntry', () => {
     it('shows the retry state and logs it when the member poll is skipped', async () => {
         serve();
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'skipped' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         await userEvent.click(await screen.findByRole('button', { name: '再試行' }));
         expect(await screen.findByTestId('recap-stage')).toBeInTheDocument();
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'skipped', wait_ms: expect.any(Number) })]);
@@ -467,7 +447,8 @@ describe('RecapEntry', () => {
         it('Watch again restarts the player at the cover', async () => {
             const recap = POSTERED();
             serve({ recap });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await openA();
             expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
             for (let i = 0; i < recap.slides.length; i += 1) await userEvent.keyboard('{ArrowRight}');
             await userEvent.click(await screen.findByRole('button', { name: 'もう一度見る' }));
@@ -479,7 +460,8 @@ describe('RecapEntry', () => {
         describe('Watch again after a press on the poster page', () => {
             /** Open A's poster page from the cover, and press "Another sentence". */
             async function pressOnPoster(seen: { member: string[] }) {
-                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+                render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+                await openA();
                 await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
                 await screen.findByRole('heading', { name: '一年のポスター' });
                 const before = seen.member.length;
@@ -503,7 +485,8 @@ describe('RecapEntry', () => {
                         return new HttpResponse(null, { status: 204 });
                     }),
                 );
-                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+                render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+                await openA();
                 await userEvent.click(await screen.findByRole('button', { name: 'poster' }));
                 await screen.findByRole('heading', { name: '一年のポスター' });
                 expect(screen.queryAllByTestId('recap-progress-segment')).toHaveLength(0);
@@ -554,7 +537,8 @@ describe('RecapEntry', () => {
 
         it('with no nickname, the poster draws the same fallback word as the story, without the nickname switch', async () => {
             serve({ recap: POSTERED() });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await openA();
             expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
             await screen.findByRole('heading', { name: '一年のポスター' });
@@ -569,7 +553,8 @@ describe('RecapEntry', () => {
 
             const openPoster = async (nickname?: string) => {
                 serve({ recap: POSTERED() });
-                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname={nickname} onBack={() => {}} />);
+                render(<RecapEntry service="hinatazaka46" year={2026} nickname={nickname} onBack={() => {}} />);
+                await openA();
                 const cover = await screen.findByTestId('fake-cover');
                 const story = cover.textContent ?? '';
                 await userEvent.click(screen.getByRole('button', { name: 'poster' }));
@@ -606,7 +591,8 @@ describe('RecapEntry', () => {
 
         it('the cover offers Poster only with a poster', async () => {
             serve({ recap: POSTERED() });
-            const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await openA();
             expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start poster');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
             const heading = await screen.findByRole('heading', { name: '一年のポスター' });
@@ -615,7 +601,8 @@ describe('RecapEntry', () => {
             await waitFor(() => expect(posterLogs()).toContainEqual(['recap_poster', expect.objectContaining({ phase: 'open', surface: 'cover' })]));
             unmount();
             serve({ recap: { ...recapCase('standard'), poster: null } });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await openA();
             expect(await screen.findByTestId('fake-cover')).toHaveAttribute('data-callbacks', 'start');
             expect(screen.queryByRole('button', { name: 'poster' })).toBeNull();
         });
@@ -668,12 +655,19 @@ describe('RecapEntry', () => {
             ]);
         });
 
-        it('skips the opening when a member is opened straight away', async () => {
-            serve({ overview: (year) => ({ ...TWO(), year }) });
-            render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-            expect(await screen.findByTestId('recap-stage')).toHaveAttribute('data-slide', 'cover');
-            await userEvent.keyboard('{Escape}');
-            expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        it('a year whose list was shown counts as opened: back to it when it has grown to two, the list and no opening', async () => {
+            const seen = serve({ overview: (year) => (year === 2026 && seen2026() > 1 ? overview({ year, members: [A, OPEN_B] }) : overview({ year })) });
+            function seen2026() { return seen.members.filter((y) => y === 2026).length; }
+            render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} onBack={() => {}} />);
+            await screen.findByRole('button', { name: NAME_A });
+            expect(screen.queryByTestId('opening-star')).toBeNull();
+            await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+            await waitFor(() => expect(seen.members).toContain(2025));
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '次の年' }));
+            expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
+            expect(screen.queryByTestId('recap-stage')).toBeNull();
             expect(screen.queryByTestId('opening-star')).toBeNull();
         });
 
@@ -711,13 +705,36 @@ describe('RecapEntry', () => {
             expect(document.activeElement).toBe(elsewhere);
         });
 
-        it('leaves focus alone on the single-member path (no opening, nothing to hand focus back from)', async () => {
+        it('on the single-member path (no opening) the list\'s heading takes focus that is on <body> when the list first shows', async () => {
             serve();
             render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
             await screen.findByRole('button', { name: NAME_A });
             const heading = screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') });
-            expect(document.activeElement).not.toBe(heading);
-            expect(document.activeElement).toBe(document.body);
+            await waitFor(() => expect(document.activeElement).toBe(heading));
+        });
+
+        it('on the single-member path, focus the fan put on a control stays there when the list first shows', async () => {
+            serve();
+            render(<><button type="button">elsewhere</button><RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} /></>);
+            const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+            elsewhere.focus();
+            await screen.findByRole('button', { name: NAME_A });
+            expect(document.activeElement).toBe(elsewhere);
+        });
+
+        it('a year with nobody to look back on: its heading takes focus that is on <body>', async () => {
+            serve({ overview: (year) => overview({ year, members: [] }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await screen.findByText('来年のあなたへ');
+            await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+        });
+
+        it('while the opening plays the heading does not take focus; the opening keeps its own', async () => {
+            serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            expect(screen.queryByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') })).toBeNull();
+            expect(document.activeElement?.closest('[data-testid="recap-entry"]')).toBeNull();
         });
     });
 
@@ -792,7 +809,8 @@ describe('RecapEntry status (StatusBlock)', () => {
         unmount();
 
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         const memberAlert = await screen.findByRole('alert');
         expect(memberAlert).toHaveAttribute('data-kind', 'timeout');
         await userEvent.click(screen.getByRole('button', { name: '再試行' }));
@@ -811,7 +829,8 @@ describe('RecapEntry: a recap that cannot be opened', () => {
     it.each([404, 400])('a member recap answering %i: a gentle line, Back to the list only, no Retry, logged with its status', async (status) => {
         serve();
         answerMember(status);
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
         expect(alert).not.toHaveTextContent(i18n.t('recap.entry.loadFailed'));
@@ -828,7 +847,8 @@ describe('RecapEntry: a recap that cannot be opened', () => {
     it('a member recap answering 503: the failure copy with Retry, as before', async () => {
         serve();
         answerMember(503);
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
         expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
@@ -854,6 +874,152 @@ describe('RecapEntry: a recap that cannot be opened', () => {
         expect(loadLogs()).toContainEqual(['recap_load', { target: 'personal', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
         await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
         expect(onBack).toHaveBeenCalledOnce();
+    });
+});
+
+// Back from "cannot be opened": the row that led nowhere may be stale (her folder moved during a
+// sync), so the year's member list is read again, with the list's ordinary loading and failed states.
+describe('RecapEntry: Back from a recap that cannot be opened reads the list again', () => {
+    const answerMember404 = () => server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
+        new URL(request.url).searchParams.has('member') ? HttpResponse.json({ detail: 'x' }, { status: 404 }) : undefined
+    )));
+    const membersLines = () => loadLogs().map(([, f]) => f as Record<string, unknown>).filter((f) => f.target === 'members');
+    const back = () => userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+
+    it('shows the list\'s loading state, then the list read again, logged with its reason', async () => {
+        const seen = serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        // The list's ordinary loading state, never the row kept from before.
+        expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads + 1);
+        // Focus by the page's rule for returning to the list: the heading meanwhile, then her row.
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        const row = await screen.findByRole('button', { name: NAME_A });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+        expect(membersLines()).toEqual([
+            { target: 'members', outcome: 'ok', count: 1 },
+            { target: 'members', outcome: 'ok', count: 1, reason: 'after_cannot_open' },
+        ]);
+        expect(seen.members).toEqual([2026]);
+    });
+
+    it('focus the fan moved elsewhere while the list is read again stays there', async () => {
+        serve();
+        answerMember404();
+        render(<><button type="button">elsewhere</button><RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} /></>);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        await back();
+        const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+        elsewhere.focus();
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await screen.findByRole('button', { name: NAME_A });
+        expect(document.activeElement).toBe(elsewhere);
+    });
+
+    it('a list read again without her row leaves focus on the heading', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [{ ...OPEN_B, title_key: null }] }) });
+        await back();
+        await screen.findByRole('button', { name: NAME_B });
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    });
+
+    it('a failed read again is the list\'s ordinary failed state with Retry', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        await back();
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        // Focus stays on the heading that held it through the load (the card takes it only from <body>).
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+        expect(membersLines()).toContainEqual({ target: 'members', outcome: 'rejected', error_code: 503, reason: 'after_cannot_open' });
+        await userEvent.click(screen.getByRole('button', { name: '再試行' }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        // The reason tags only the read after Back: the Retry's read carries none.
+        expect(membersLines()[membersLines().length - 1]).toEqual({ target: 'members', outcome: 'ok', count: 1 });
+    });
+
+    it('a list read again with two members never leads into the opening: the year\'s list was already shown', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [A, OPEN_B] }) });
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+    });
+
+    it('a list answered while the "My year" poster is open counts as shown: Back never leads into the opening', async () => {
+        server.use(personalHandler(PERSONAL_VARIANTS['two-four']()));
+        serve();
+        answerMember404();
+        let answer: (r: PollResult<RecapOverview>) => void = () => {};
+        vi.mocked(fetchRecapMembers).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        // The card is drawn under the list's loading pane; the poster opens before the list answers.
+        await userEvent.click(await screen.findByTestId('recap-personal-open'));
+        await screen.findByRole('button', { name: i18n.t('recap.poster.backToList') });
+        await act(async () => { answer({ status: 'ok', data: overview({ year: 2026 }) }); });
+        await back();
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [A, OPEN_B] }) });
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+        expect(screen.queryByTestId('recap-stage')).toBeNull();
+        expect(screen.queryByTestId('opening-star')).toBeNull();
+    });
+
+    it('the personal poster is not read again on Back', async () => {
+        serve();
+        answerMember404();
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        const personalReads = vi.mocked(fetchPersonal).mock.calls.length;
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        await screen.findByRole('button', { name: NAME_A });
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads + 1);
+        expect(vi.mocked(fetchPersonal).mock.calls.length).toBe(personalReads);
+    });
+
+    it('Back from her other failures (a timeout) keeps the list as it is, with no read again', async () => {
+        serve();
+        vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
+        await screen.findByRole('alert');
+        const reads = vi.mocked(fetchRecapMembers).mock.calls.length;
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+        expect(vi.mocked(fetchRecapMembers).mock.calls.length).toBe(reads);
     });
 });
 
@@ -904,7 +1070,8 @@ describe('RecapEntry: focus after a Retry', () => {
     ])('(d) a member\'s Retry into %s', async (_case, body, target) => {
         serve({ recap: body() });
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         await userEvent.click(await retry());
         await waitFor(() => expect(document.activeElement).toBe(target()));
     });
@@ -912,7 +1079,8 @@ describe('RecapEntry: focus after a Retry', () => {
     it('(d) a member\'s Retry failing again: Retry again', async () => {
         serve();
         vi.mocked(fetchMemberRecap).mockResolvedValueOnce({ status: 'timeout' }).mockResolvedValueOnce({ status: 'timeout' });
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openA();
         const first = await retry();
         await userEvent.click(first);
         await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '再試行' })));
@@ -976,11 +1144,17 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
         return { resolve: (r: PollResult<RecapPayload>) => resolve(r), aborted: () => signal?.aborted };
     };
     const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+    /** Opens A from the member list under the fake clock (the overview answers first). */
+    const openAFake = async () => {
+        await act(async () => {});
+        fireEvent.click(screen.getByRole('button', { name: NAME_A }));
+    };
 
     it('shows nothing for a load under the reveal, and opens at once', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(150);
         expect(screen.getByRole('status')).toHaveAttribute('data-stage', 'hidden');
         await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
@@ -990,7 +1164,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('holds a revealed wait for its minimum, so it never flashes away', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(250);
         expect(screen.getByText(i18n.t('recap.entry.preparing'))).toBeInTheDocument();
         await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
@@ -1004,7 +1179,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('stays through a 12 s wait: the slow line at 3 s, the very-slow line and Back at 10 s', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(3000);
         expect(screen.getByText(i18n.t('recap.entry.preparingSlow'))).toBeInTheDocument();
         await advance(7000);
@@ -1018,7 +1194,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('Back at 10 s returns to the list and drops the request', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(10000);
         fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
         await act(async () => {});
@@ -1030,7 +1207,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('logs the faces state and the wait with the load, codes and numbers only', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+        await openAFake();
         await advance(1200);
         await act(async () => { load.resolve({ status: 'ok', data: { ...recapCase('standard'), faces: 'partial' } }); });
         const member = loadLogs().map(([, f]) => f as Record<string, unknown>).find((f) => f.target === 'member')!;
@@ -1041,7 +1219,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('holds an error that arrives inside the hold, as it holds a recap', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(250);
         await act(async () => { load.resolve({ status: 'failed', error: new Error('x') }); });
         await advance(349);
@@ -1053,7 +1232,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('logs a failure with its real wait and without kind', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(1500);
         await act(async () => { load.resolve({ status: 'rejected', httpStatus: 503 }); });
         expect(memberLogs()).toEqual([{ target: 'member', outcome: 'rejected', wait_ms: 1500, error_code: 503 }]);
@@ -1062,7 +1242,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('logs kind only when faces is a known value', async () => {
         fakeAll();
         const load = pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname="ゆき" onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
+        await openAFake();
         await advance(100);
         const odd = { ...recapCase('standard'), faces: 'Some Value' } as unknown as RecapPayload;
         await act(async () => { load.resolve({ status: 'ok', data: odd }); });
@@ -1077,7 +1258,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
         for (const faces of ['ready', 'partial', 'unavailable'] as const) {
             fakeAll();
             const load = pending();
-            const { container, unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+            const { container, unmount } = render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+            await openAFake();
             await act(async () => { load.resolve({ status: 'ok', data: { ...recapCase('standard'), faces } }); });
             expect(screen.getByTestId('recap-stage')).toBeInTheDocument();
             html[faces] = shape(container.innerHTML);
@@ -1091,7 +1273,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('unmounting inside the hold leaves no timer and no aborted line', async () => {
         fakeAll();
         const load = pending();
-        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(250);
         await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
         unmount();
@@ -1102,7 +1285,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('Back at 10 s ends the load with one aborted line beside the ui_wait one', async () => {
         fakeAll();
         pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(10000);
         fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
         await act(async () => {});
@@ -1113,7 +1297,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('leaving at 1 s logs aborted once, and a late answer adds nothing', async () => {
         fakeAll();
         const load = pending();
-        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const { unmount } = render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(1000);
         unmount();
         await act(async () => { load.resolve({ status: 'ok', data: recapCase('standard') }); });
@@ -1123,7 +1308,11 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('another member opened mid-wait: one aborted line for the first, one outcome for the second', async () => {
         fakeAll({ members: [A, OPEN_B] });
         pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        // Two members to open: the opening plays first; its Close goes on to the list.
+        await act(async () => {});
+        fireEvent.click(screen.getByRole('button', { name: i18n.t('common.close') }));
+        await openAFake();
         await advance(10000);
         fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
         await act(async () => {});
@@ -1137,7 +1326,8 @@ describe('RecapEntry: choosing photos (spec §6.5)', () => {
     it('Back returns focus to the row of the member just left', async () => {
         fakeAll();
         pending();
-        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await openAFake();
         await advance(10000);
         fireEvent.click(screen.getByRole('button', { name: i18n.t('recap.entry.back') }));
         await act(async () => {});

@@ -39,7 +39,8 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
  * shelf year in it) and draws that year as its ink figure. A still-running year never reaches the
  * card today (it is open only in December, the season, as the season's year); the card would read
  * it as "{year}年の、ここまで", kept so a partial year is never mislabelled. While the
- * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal; if the shelf fails
+ * shelf of yearbooks loads it is a neutral, non-interactive card with a labelled `Spinner` from the 200 ms reveal (also through
+ * the router's one quiet re-read after a fast failure that can heal by itself); if the shelf could not be read
  * it offers a retry; before Dec 1 with no past year on the shelf it is a quiet card
  * saying when it opens.
  */

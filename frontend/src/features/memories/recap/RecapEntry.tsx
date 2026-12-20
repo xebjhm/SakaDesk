@@ -25,23 +25,21 @@ export { RECAP_MIN_YEAR } from './availability';
 interface RecapEntryProps {
     service: string;
     year: number;
-    /** Open this member's recap straight away (a chat-style member path). */
-    memberPath?: string;
     /** The fan's nickname for this service (`%%%`); a gentle word stands in when unset. */
     nickname?: string;
     /**
      * The years the chooser offers, ascending (`offeredRecapYears`). When unset, every year up
      * to the newest open one (JST unlocks) is offered. `null` while the router's year list is not
      * read yet: the entry asks for nothing and shows the wait of the page it is opening (the
-     * member's, the "My year" poster's or the list's), the same mounted wait that goes on when the
-     * list answers, so a deep link waits once. Meanwhile no year steps are drawn: the only year is
+     * "My year" poster's or the list's), the same mounted wait that goes on when the list answers,
+     * so a deep link waits once. Meanwhile no year steps are drawn: the only year is
      * the route's until the list offers others.
      */
     years?: readonly number[] | null;
     /**
      * The router's year list could not be read (`years` is then `null`): the recap's failed state
-     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same member,
-     * poster or list; Back returns to the home.
+     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same poster or
+     * list; Back returns to the home.
      */
     yearsFailure?: 'timeout' | 'error' | null;
     /** Reads the router's year list again (Retry of {@link yearsFailure}). */
@@ -268,7 +266,8 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * order (a wording true in any year for past years). The opening, its single-member skip,
  * the partial-year note, the empty state and the members breadcrumb all count the same
  * `hasRecap` list. When two or more members have a recap, the multi-member opening plays
- * first (once per year in this visit; not when a member was opened straight away).
+ * first (once per year in this visit; not when the home's "My year" opened the poster, nor once
+ * the year's list has been shown).
  * Choosing a member plays her recap; a member whose loaded recap has no slides gets the
  * quiet card instead (spec §9 Semantics: `slides` empty, whatever the tier). The end of the
  * story opens the poster page when the recap has one, else returns to the member list; the
@@ -279,10 +278,15 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
  * Esc, its end without a poster, the poster page's Back or Esc, the page header's Back to the list
  * from her wait, failed load or quiet card, the wait's own Back from its very-slow stage) returns
- * focus to that member's row; a member's failed load offers Retry. When the multi-member
+ * focus to that member's row; a member's failed load offers Retry. Back from her "cannot be
+ * opened" reads the year's member list again (its loading and failed states; `recap_load`
+ * `members` with `reason` `after_cannot_open`), and focus waits on the heading for her row, which
+ * the list read again may no longer hold. When the multi-member
  * opening ends, or a Retry (the year list's, the list's own, "My year"'s) leads to the list, focus
  * that fell to the page goes to the list's heading; a Retry into a recap or the poster leaves it to
- * that page (the player, the poster's heading), and one that fails again to the new Retry.
+ * that page (the player, the poster's heading), and one that fails again to the new Retry. The
+ * list shown for the first time in the entry (no opening to play, no failure) hands focus that is
+ * on `<body>` to its heading too; focus on a control stays there.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
  * failed load is logged and never shown there. With `openPersonal` (the home's "My year") the
@@ -300,7 +304,7 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
  * the list and the partial line are only ever drawn for the year they were loaded for.
  */
-export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
+export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
     // The router's year list is not read yet (or failed): nothing is asked for meanwhile, and the
     // only year is the route's (no year steps: the router's list is the only source of a year).
@@ -313,10 +317,14 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
-    // Years whose opening has played (or was skipped by opening a member or the personal poster
-    // straight away) in this visit.
-    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath || openPersonal ? [initialYear] : []));
+    // Years whose opening has played (or was skipped by opening the personal poster straight away)
+    // in this visit.
+    const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
+    // Reads of the member list after Back from a member's "cannot be opened" (her row may be stale:
+    // a folder renamed during a sync); the flag tags that read's breadcrumb.
+    const [listReread, setListReread] = useState(0);
+    const rereadAfterCannotOpen = useRef(false);
     // Tagged with the year it was requested for: after a year step, the previous year's list (or
     // its partial line) is never drawn, nor clickable, for even one render before the effect runs.
     const [overviewLoad, setOverview] = useState<{ year: number; load: Load<RecapOverview> }>({ year: initialYear, load: { status: 'loading' } });
@@ -336,7 +344,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // Its failed load: the quiet failed state with Retry (Back returns to the home), never the list.
     const [personalFailed, setPersonalFailed] = useState<LoadFailure | null>(null);
     const [personalAttempt, setPersonalAttempt] = useState(0);
-    const [selected, setSelected] = useState<string | null>(memberPath ?? null);
+    const [selected, setSelected] = useState<string | null>(null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
     // opening member B never mounts the player (or logs breadcrumbs) with member A's recap.
@@ -360,25 +368,27 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     useEffect(() => {
         if (held) return;
         const controller = new AbortController();
+        const reread = rereadAfterCannotOpen.current ? { reason: 'after_cannot_open' as const } : {};
+        rereadAfterCannotOpen.current = false;
         setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
                 const count = res.data.members.filter(hasRecap).length;
-                logRecapLoad('members', count ? 'ok' : 'empty', { count });
+                logRecapLoad('members', count ? 'ok' : 'empty', { count, ...reread });
                 if (count === 1 && !skipLogged.current.has(year)) {
                     skipLogged.current.add(year);
                     logRecapOpening('skip', { reason: 'single_member', count });
                 }
                 setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
-                logRecapLoad('members', outcome, failureLog(res));
+                logRecapLoad('members', outcome, { ...failureLog(res), ...reread });
                 setOverview({ year, load: { status: 'error', failure: failureOf(res, outcome) } });
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt, held]);
+    }, [service, year, attempt, listReread, held]);
 
     useEffect(() => {
         if (held) return;
@@ -439,7 +449,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     }, [personalOpen]);
 
     useEffect(() => {
-        if (!selected || held) return;
+        if (!selected) return;
         const controller = new AbortController();
         const startedAt = performance.now();
         let hold: ReturnType<typeof setTimeout> | undefined;
@@ -483,7 +493,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         };
     // The nickname only labels the breadcrumb; it never refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [service, year, selected, memberAttempt, held]);
+    }, [service, year, selected, memberAttempt]);
 
     // Closing drops the payload, so reopening (even the same member) loads and opens it afresh.
     const openMember = (path: string | null) => {
@@ -497,6 +507,14 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // the list, with focus on the row the fan opened.
     const backToRow = () => {
         returnFocus.current = selected;
+        // Back from "cannot be opened": the list (and the row that led nowhere) may be stale, so the
+        // year's member list is read again, with its ordinary loading and failed states (loading
+        // from this very render, so the kept list is never drawn, nor focused, meanwhile).
+        if (recap.status === 'error' && recap.failure === 'cannotOpen') {
+            rereadAfterCannotOpen.current = true;
+            setOverview({ year, load: { status: 'loading' } });
+            setListReread((n) => n + 1);
+        }
         openMember(null);
     };
 
@@ -537,6 +555,28 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (active && active !== document.body) return;
         listRef.current.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen, overview, held, yearsFailure, personalFailed, awaitingPoster]);
+
+    // The year's list shown for the first time in this entry (a link or the home card that opens
+    // straight onto it, with no opening to play and no failure): its heading takes focus that is
+    // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
+    const listShown = useRef(false);
+    // A year whose list has been shown in this visit counts as opened: a later read of the same
+    // list (Back from "cannot be opened", a year step away and back) with two or more members never
+    // leads into the opening. The list page can mount without the overview changing (its answer
+    // came while the "My year" poster, a member or a wait was drawn over it), so the effect also
+    // follows every state that draws something else in its place.
+    useEffect(() => {
+        if (listRef.current === null || overview.status !== 'ok' || openingSeen.has(year)) return;
+        const shownYear = year;
+        setOpeningSeen((prev) => new Set(prev).add(shownYear));
+    }, [overview, year, openingSeen, selected, personalOpen, offered, personalFailed, awaitingPoster, yearsFailure]);
+    useEffect(() => {
+        if (listShown.current || listRef.current === null || overview.status !== 'ok') return;
+        listShown.current = true;
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        listRef.current.querySelector<HTMLElement>('h1')?.focus();
+    });
 
     // The router's year list could not be read: the recap's failed state with Retry, on the
     // entry's page (Back returns to the home). The route is kept, so Retry goes on to it.
