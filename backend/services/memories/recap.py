@@ -1220,7 +1220,9 @@ class _MemberStats:
     favorites: int
     oyasumi: int
     first: Item | None
-    together: int | None = None  # her N when the header shows it, else None
+    # her together days up to the year's last day (today in the current
+    # year; ``recap_inputs.year_last_day``); None when there are none
+    together: int | None = None
 
 
 def _member_stats(
