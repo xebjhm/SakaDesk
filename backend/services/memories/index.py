@@ -174,17 +174,61 @@ def row_reads() -> Iterator[None]:
         yield
 
 
+# Seconds a statement waits for a locked database (``busy_timeout=5000``).
+_BUSY_TIMEOUT_S = 5.0
+
+# Database files whose schema pass ran in this process: path -> the file's
+# ``(device, inode)`` when it ended. A connection to such a file is opened
+# bare (see :func:`_connect`).
+_schema_ready: dict[str, tuple[int, int]] = {}
+
+
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    """``(device, inode)`` of the non-empty file at ``path``, else ``None``."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if st.st_size else None
+
+
 def _connect() -> sqlite3.Connection:
     """A connection to the index database, its schema in place.
 
-    Each one is reported to ``request_timing`` (``connects``, ``connect_ms``).
+    The schema pass (WAL mode, the tables, the dropped indexes, the added
+    columns) runs on the first connection of this process to a database
+    file, and again when the file at the path is missing, empty or another
+    file (deleted, replaced by an older one). Every other connection is
+    opened bare: WAL mode is kept in the file and the busy timeout is the
+    connection's own. Each statement of the pass releases the interpreter
+    lock, and a worker thread that gives the lock up while another thread
+    computes waits a switch interval or more to get it back; one cache hit
+    opens dozens of connections.
+
+    Each connection is reported to ``request_timing`` (``connects``,
+    ``connect_ms``).
     """
     started = time.perf_counter()
-    conn = sqlite3.connect(_path())
+    path = _path()
+    known = _schema_ready.get(str(path))
+    if known is not None and known == _file_identity(path):
+        conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
+    else:
+        conn = _connect_with_schema(path)
+        identity = _file_identity(path)
+        if identity is not None:
+            _schema_ready[str(path)] = identity
+    request_timing.connected(started)
+    return conn
+
+
+def _connect_with_schema(path: Path) -> sqlite3.Connection:
+    """A connection to ``path`` after the schema pass (see :func:`_connect`)."""
+    conn = sqlite3.connect(path)
     # busy_timeout first: the journal_mode switch itself can hit a locked DB.
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(_SCHEMA)  # IF NOT EXISTS: cheap, survives a deleted DB
+    conn.executescript(_SCHEMA)  # IF NOT EXISTS: survives a deleted DB
     for name in _DROPPED_INDEXES:
         conn.execute(f"DROP INDEX IF EXISTS {name}")
     have = {row[1] for row in conn.execute("PRAGMA table_info(message_facts)")}
@@ -192,7 +236,6 @@ def _connect() -> sqlite3.Connection:
         if name not in have:
             conn.execute(f"ALTER TABLE message_facts ADD COLUMN {name} {ddl}")
             logger.info("memory_index_column_added", column=name)
-    request_timing.connected(started)
     return conn
 
 
