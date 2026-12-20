@@ -34,7 +34,7 @@ const CardFace: React.FC<{ sub: React.ReactNode }> = ({ sub }) => {
 };
 
 /**
- * The hub's year-recap card (R1/R9), in the grid. In the season the home's `RecapHero` replaces
+ * The hub's year-recap card, in the grid. In the season the home's `RecapHero` replaces
  * it for the season's own year, so the card opens a finished year (out of the season, or an older
  * shelf year in it) and draws that year as its ink figure. A still-running year never reaches the
  * card today (it is open only in December, the season, as the season's year); the card would read

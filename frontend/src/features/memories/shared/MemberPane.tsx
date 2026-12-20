@@ -14,7 +14,7 @@ export interface MemberPaneItem {
     name: string;
     avatarUrl?: string | null;
     oshi?: boolean;
-    /** Right-hand detail (a count, progress). */
+    /** The row's detail (a count, progress): under the name, or beside it on a wide rail (`variant`). */
     trailing?: React.ReactNode;
 }
 
@@ -26,7 +26,7 @@ interface MemberPaneProps {
     onSelect: (key: string | null) => void;
     /** Shows a first row for everyone (「全員」 / 「全部收藏」) with this label. */
     allLabel?: string;
-    /** Right-hand detail of the all row. */
+    /** The all row's detail, drawn as an item's `trailing` is. */
     allTrailing?: React.ReactNode;
     /**
      * The member list's load state (default `ready`): `loading` draws skeleton rows after the
@@ -39,8 +39,7 @@ interface MemberPaneProps {
      * `rail`: the paper pages' rail (memoir, album): the selected row a white tile with an accent
      * bar; from lg the trailing count sits at the right edge on the name's line and drops under the
      * name when both do not fit, below lg it is always under the name as a second quiet line (a name
-     * is never cut for a number). `stack` (default)
-     * keeps the trailing detail under the name (N2).
+     * is never cut for a number). `stack` (default) keeps the trailing detail under the name.
      */
     variant?: 'stack' | 'rail';
     className?: string;
@@ -53,8 +52,8 @@ export const MEMBER_PANE_MIN_REM = 12.5;
 
 /**
  * The pane's width beside a Memories page: about a quarter of the row, between 12.5rem and 15rem,
- * so the page's own content keeps room at the smallest window instead of a fixed 15rem. At the
- * minimum the name line still holds a five-character name plus the oshi heart (N2).
+ * so the page's own content keeps room at the smallest window. At the minimum the name line
+ * still holds a five-character name plus the oshi heart.
  */
 export const MEMBER_PANE_WIDTH = 'w-[clamp(12.5rem,24%,15rem)]';
 
@@ -69,7 +68,7 @@ const ROW = cn(
     'transition-colors duration-fast ease-standard hover:bg-sunken',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
 );
-// Name first (N2): the name (with the oshi heart) has the whole first line to itself and the
+// Name first: the name (with the oshi heart) has the whole first line to itself and the
 // trailing detail sits on its own line below, so neither competes for the row's width. A narrow
 // pane truncates only a long name, never down to 「全…」 beside a 「3·」.
 const TEXT = 'flex min-w-0 flex-1 flex-col';
@@ -120,9 +119,10 @@ const LoadingRows: React.FC = () => {
 /**
  * The Memories left list (album, favorites, memoir, radio): an optional all row, then one
  * row per person with her avatar, name (`lang="ja"`), an oshi heart in the semantic oshi tone
- * (never the group accent) and a trailing detail (never a 0) on its own line below the name, so a
- * long detail (「1 小時 1 分」) never takes the name's width; a detail too long for the pane wraps
- * onto another line instead of being cut. Scrolls inside itself.
+ * (never the group accent) and a trailing detail (never a bare 0) on its own line below the name
+ * (the `rail` variant from lg: at the right of the name's line while both fit), so a long detail
+ * (「1 小時 1 分」) never takes the name's width; a detail too long for the pane wraps onto another
+ * line instead of being cut. Scrolls inside itself.
  * While the list loads (`status` `loading`) the all row stays and six skeleton rows follow from
  * the reveal delay (`role="status"`, `loading.label`); a failed load shows an inline
  * `StatusBlock` below the all row: `memories.common.membersError` (error) or the Memories

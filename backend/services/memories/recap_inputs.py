@@ -36,10 +36,10 @@ one year. Blocking: it runs in the recap's worker thread.
   period with a media file, oldest first (§6.4).
 - **Faces** (§6.5): the face modules (they need numpy) are imported inside
   the functions that use them, never at module import. ``face_jobs`` lists
-  the worker jobs of one member-year, the photo pool then the ★ videos
-  (``face_jobs_for`` from her facts, ``[]`` without a period), plus the
-  fan's chosen photo (``chosen_photo_item``) when it is not already among
-  them.
+  the worker jobs of one member-year, the photo pool then the ★ videos;
+  ``face_jobs_for`` builds them from her facts (``[]`` without a period)
+  and appends the fan's chosen photo (``chosen_photo_item``) when it is not
+  already a photo job.
   ``pending_jobs`` keeps the jobs still to do for a model: a file that does
   not exist is never queued, nor one that already has a fresh row (one
   batched store read per kind). ``attach_faces`` gives the pool its stored
@@ -93,7 +93,8 @@ one year. Blocking: it runs in the recap's worker thread.
   (``recap_lexicon.QUIET_CAUSE``: disaster, incident, mourning, restraint),
   loading only those texts; ``quiet_days_of`` does both.
 
-Logs ``recap.faces_failed`` and (through ``recap_choice.log_stale``)
+Logs ``recap.faces_failed``, the debug ``recap_period_ended_by_state``
+(:func:`decided_period`) and (through ``recap_choice.log_stale``)
 ``recap.choice_stale``; ``recap.py`` logs the counts in ``InputStats``.
 """
 
@@ -184,7 +185,7 @@ class StreakInputs:
 
 @dataclass(frozen=True)
 class InputStats:
-    """Counts for the ``recap.build`` breadcrumb (no text)."""
+    """Counts for the ``recap.build`` and ``recap.identity`` breadcrumbs (no text)."""
 
     sentences: int
     candidates: int
@@ -742,7 +743,9 @@ def attach_faces(
     ``rooms``: her room folders in this service (with the rooms of the
     pool's files, they are her own rooms of the mode decision).
     ``extra``: photos outside the pool faced with the pool's identity and
-    never counted (``FaceData.extra``, in the order given).
+    left out of the pool's counts (``FaceData.extra``, in the order given);
+    an existing one without a fresh row counts in ``extra_missing``, which
+    makes the state ``partial`` like ``missing`` does.
     """
     if model is None:
         return _faces_off(photos, extra)

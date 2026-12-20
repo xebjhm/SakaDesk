@@ -14,7 +14,7 @@ export interface SlideProps<D> {
     recap: RecapPayload;
     /** The fan's nickname, already resolved (never empty). */
     nickname: string;
-    /** The service (group) the recap belongs to, e.g. for the eyebrow. Empty for the opening. */
+    /** The service (group) the recap belongs to, e.g. for the eyebrow; the opening's too. */
     serviceId: string;
     reducedMotion: boolean;
     /** The player is paused (Space or its pause button): media and CSS animations on the slide hold until it resumes. */

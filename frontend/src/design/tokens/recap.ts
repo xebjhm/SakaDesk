@@ -2,17 +2,19 @@
  * The recap stage (DESIGN_SYSTEM.md "Recap stage"): the values a year-recap slide may use on the
  * fixed 1280 × 800 layer that one `transform: scale()` fits to the pane. Sizes are design px, not
  * the app's `--ds-font-*` variables: those follow the user's text-size setting, and the whole
- * layer is already scaled.
+ * layer is already scaled. The year poster's 448 × 560 grid and its steps live here too
+ * (`recap.poster`), outside the stage ladder.
  *
  * Group colour enters only through the group-scoped variables built by `recapGroupVars` (the tint,
- * the four heat steps, and the warm / you / night washes and the ask shadow that read them), so a
- * slide shown for a member of another group follows that group with no code in the slide.
+ * the four heat steps, and the warm / you / night washes and the ask shadow, which also read the
+ * Memories wash and the accent of the same scope), so a slide shown for a member of another group
+ * follows that group with no code in the slide.
  */
 import { color } from './color';
 import { memories } from './memories';
 import type { GroupTokens } from './groups';
 
-/** Text on paper: the app's primary ink (Ref Decisions 2: there are no recap ink tokens). */
+/** Text on paper: the app's primary ink (Ref Decisions §2); the letter sheet alone has its own (`letterInk`). */
 const INK = color.text.primary;
 const PAPER = memories.paper;
 /** A plain colour as the last layer of a multi-layer `background-image`. */
@@ -32,7 +34,7 @@ const posterScrimSide = (angle: number) => `linear-gradient(${angle}deg, ${poste
     + `linear-gradient(180deg, ${posterNavy(0.3)} 0%, ${posterNavy(0)} 24%, ${posterNavy(0)} 52%, ${posterNavy(0.82)} 100%)`;
 
 /**
- * The sentence slide's scrims (Ref §B.11; R2 Task 12, eased after its review): a column scrim
+ * The sentence slide's scrims (Ref §B.11): a column scrim
  * behind the vertical text and a soft corner behind the name, date and label. Alphas of
  * {@link SENTENCE_SCRIM_NAVY}; lengths in design px. Each is an eased curve written as many stops,
  * so neither has a plateau, a band edge or a kink, and both keep white text at 4.5 : 1 or more on
@@ -58,7 +60,7 @@ export const SENTENCE_SCRIM = {
 } as const;
 
 /**
- * The cover video badge's fill (Ref §B.0, R3b review): the months scrim's navy (20, 27, 43) at
+ * The cover video badge's fill (Ref §B.0): the months scrim's navy (20, 27, 43) at
  * .7, so its white 12 px label reads at 4.5 : 1 or more on a pure white photo and the white
  * icon of its `overlay` button at 3 : 1 or more at rest and on hover. A recap role: the viewer's
  * own control tokens are white glass made for its black stage.
@@ -156,7 +158,7 @@ export const recap = {
     /** The design grid every slide is laid out on (design px). */
     stage: { width: 1280, height: 800 },
     /**
-     * The year poster (R4): its 448 × 560 design grid, the 1080 px export width (1080 / 448 × 560
+     * The year poster: its 448 × 560 design grid, the 1080 px export width (1080 / 448 × 560
      * = 1350 px tall), and the font-size steps `features/memories/recap/poster/fitPoster.ts` picks
      * from: the vertical sentence, the horizontal rows, the paper layout's range (every integer from
      * `max` down to `min`) and the size at which the DOM measures a block (`measureAt`, written as
@@ -176,7 +178,7 @@ export const recap = {
     tracking: {
         // The Memories eyebrow owns the value (tokens/memories.ts `tracking`).
         eyebrow: memories.tracking.eyebrow, meta: '0.14em', tight: '-0.02em', vertical: '0.08em',
-        /** The year poster (R4): its vertical column, its horizontal row, the foot line and the mark. */
+        /** The year poster: its vertical column, its horizontal row, the foot line and the mark. */
         posterColumn: '0.07em', posterRow: '0.05em', posterFoot: '0.28em', posterMark: '0.22em',
     },
     /** Line heights apart from the ladder's: the vertical sentence's column pitch (Ref §B.11), the poster's column and row pitch. */

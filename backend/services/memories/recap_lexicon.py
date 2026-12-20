@@ -47,7 +47,7 @@ CTX_START: re.Pattern[str] = re.compile(
     r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]"
     r"|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
 )
-# The second-person words (C1 of the R2 review). A kana きみ counts only when
+# The second-person words. A kana きみ counts only when
 # something that ends a word follows it: a particle kana, one of the listed
 # endings, a character that is not hiragana, katakana, kanji or ー (a mark, a
 # space, an emoji, a Latin letter), or the end of the text, so 好きみたい,
@@ -224,10 +224,13 @@ SYSTEM_LINE = "入室しました"
 
 
 def _compute_fingerprint() -> str:
-    """SHA-256 over every public pattern source and table, first 12 hex chars.
+    """SHA-256 over every upper-case module constant, first 12 hex chars.
 
-    Names are sorted, so reordering the definitions does not change the hash;
-    any pattern, table or weight edit does.
+    A pattern counts as its source and flags, a dict as its items in order
+    (a pattern value again as source and flags), anything else as its
+    ``repr``. Names are sorted, so reordering the definitions does not change
+    the hash; any pattern, table, word or weight edit does, and so does
+    reordering a dict's entries. Comments and docstrings are not hashed.
     """
     parts: list[str] = []
     for name in sorted(globals()):

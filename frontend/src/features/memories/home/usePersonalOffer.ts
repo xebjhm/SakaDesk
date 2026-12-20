@@ -7,7 +7,7 @@ import { personalTitle, type Part } from '../recap/personal/personalCopy';
 
 export interface PersonalOffer {
     offered: boolean;
-    /** The personal poster's title rows (Plan A's own copy; name parts are drawn `lang="ja"`), or null. */
+    /** The personal poster's title rows (`personalTitle`; name parts are drawn `lang="ja"`), or null. */
     title: Part[][] | null;
     /** How many people the fan's year was with (the payload's `people`), or null. */
     people: number | null;
@@ -21,7 +21,7 @@ const NONE: PersonalOffer = { offered: false, title: null, people: null, open: n
 type Offered = { service: string; year: number; people: number; single: RecapPersonal['single'] };
 
 /**
- * The home hero's seam to the personal poster (Plan A's `GET …/recap/{year}/personal`). It offers
+ * The home hero's seam to the personal poster (`GET …/recap/{year}/personal`). It offers
  * only an `ok` payload of this year that is `offered`. Every answer logs `recap_load` `personal`
  * with `surface` `home` (so it is told apart from the recap page's own load): `ok` / `empty`, an
  * `ok` answer for another year as `year_mismatch`, or the failure's outcome. An aborted request,

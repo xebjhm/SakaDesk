@@ -77,7 +77,7 @@ export interface RecapPlayerProps {
     recap: RecapPayload;
     /** The fan's nickname, already resolved (never empty). */
     nickname: string;
-    /** The service the recap belongs to (handed to every slide; empty for the opening). */
+    /** The service the recap belongs to (handed to every slide; the opening passes its service too). */
     serviceId: string;
     onClose: () => void;
     /** The last slide finished (called once); the entry opens the poster page, or returns to the member list. */

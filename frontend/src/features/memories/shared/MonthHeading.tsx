@@ -34,7 +34,7 @@ export const MonthHeading: React.FC<MonthHeadingProps> = ({ month, count, size =
                     {t('memories.home.countAlbum', { count })}
                 </span>
             ) : null}
-            {/* On the baseline, under the year and the count (the mock's rule). */}
+            {/* On the baseline, under the year and the count. */}
             <span aria-hidden="true" className="min-w-4 flex-1 border-t border-memories-paper" />
         </div>
     );

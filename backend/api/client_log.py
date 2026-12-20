@@ -165,10 +165,11 @@ ALLOWED_FIELDS = frozenset(
         "grid",
         "first_tile_ms",
         "visible",
-        # recap_poster `save` / `save_failed`: the variant saved, as booleans
+        # recap_poster `save` / `save_failed` (both) and recap_personal `save` /
+        # `save_failed` (`nickname_shown`): the variant saved, as booleans
         "soft",
         "nickname_shown",
-        # recap_poster: the member poster style shown or chosen
+        # recap_poster: the member poster style opened, chosen or saved
         "style",
     }
 )

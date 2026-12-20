@@ -1,14 +1,16 @@
 /**
  * The recap's closing picture (Ref §B.11): one sentence of hers set vertically in white over the
  * year's hero photo, with her name and the message's date. The sentence is the backend's pick
- * (`recap_slides_fan.the_sentence`): her best-scored line not shown earlier, or, failing that, her
- * most-said phrase with how many times she wrote it this year (phrase mode: no date, no message).
+ * (`recap_slides_fan.the_sentence`, which holds the full order): her best-scored line not shown
+ * on another slide, else her most-said phrase not shown elsewhere with how many times she wrote it
+ * this year (phrase mode: no date, no message), else that best line or phrase even though another
+ * slide shows it; a sentence or photo the fan chose on the poster page replaces the pick.
  * A landscape hero (or one of unknown size) fills the stage; a portrait one stands at the left over
  * a blurred copy of itself. The text takes the side of a landscape hero away from her face
  * (`kit/textSide.ts`, the backend's own geometry): on the left, the text sits at left 84, both scrims
  * are mirrored and the name moves to the bottom-right; a portrait hero, or one without a face box
- * or without a size, keeps the text right. Each side drawn is logged once per visit (`layout`). The two picker actions arrive
- * with R4; nothing here can be pressed.
+ * or without a size, keeps the text right. Each side drawn is logged once per visit (`layout`).
+ * Nothing here can be pressed: the fan swaps or picks the sentence and photo on the poster page.
  *
  * White text on any photo: the column scrim rises along one eased curve from nothing, a fixed
  * distance beyond the text's inner edge whatever its width, to the stage's edge on the text's

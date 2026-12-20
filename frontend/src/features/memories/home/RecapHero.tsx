@@ -33,7 +33,7 @@ const withoutComma = (row: Part[]): Part[] => {
 };
 
 /**
- * The home's recap hero in the season (spec 3.1, `home.html`): a paper tile with the eyebrow,
+ * The home's recap hero in the season (paper spec 3.1): a paper tile with the eyebrow,
  * the year as the key figure, the title line (the personal title's last row when it is offered,
  * else the year's heading `yearHeadingKey`: the slope line for a 坂 group, "a year walked
  * together" for any other), the quiet people line ("with {n} people ・ so

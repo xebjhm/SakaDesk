@@ -1,5 +1,5 @@
 /**
- * The year poster itself (spec §8.2, R4 decisions §3–4): a 448 × 560 design-px node, purely
+ * The year poster itself (spec §8.2): a 448 × 560 design-px node, purely
  * presentational, drawn from the fits computed outside (`posterFits`: `fitPoster` for full-bleed,
  * `fitPaper` for paper); it draws the lines each fit carries and never cuts the text itself.
  * It draws the layout it is given; when paper cannot hold the sentence, giving it full-bleed is the

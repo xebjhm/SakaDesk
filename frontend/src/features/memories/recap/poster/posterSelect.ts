@@ -1,5 +1,5 @@
 /**
- * What the poster page shows and cycles through (R4 decisions §2), pure: the sentence and photo
+ * What the poster page shows and cycles through (spec §8.3), pure: the sentence and photo
  * of the recap's `sentence` slide (which carries the fan's stored choice), the next sentence or
  * photo of the payload's lists, the photo the page opens on, where a shown item sits in its list,
  * and the body of a stored choice.

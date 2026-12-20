@@ -50,9 +50,10 @@ export type HubCardDef = HubCardBase & HubCardCount & (
 );
 
 /**
- * The hub's entry cards, in board order (the approved mock's: the gacha last). The recap card is
- * drawn by `RecapHubCard` (its shelf states; out of the season only, the hero replaces it in the
- * season), a parked card by `HubParkedCard`, the others by `HubEntryCard`.
+ * The hub's entry cards, in board order (the gacha last). The recap card is drawn by
+ * `RecapHubCard` (its shelf states), except in the recap season with the season's own year open,
+ * when the hero replaces it (`recapFirst`); a parked card is drawn by `HubParkedCard`, the others
+ * by `HubEntryCard`.
  */
 export const HUB_CARDS: readonly HubCardDef[] = [
     {

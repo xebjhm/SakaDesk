@@ -1,5 +1,5 @@
 /**
- * The personal year poster (spec §4.1, decisions §3.1): the year as a rising line, the fan's
+ * The personal year poster (spec §4.1): the year as a rising line, the fan's
  * moments on it in date order. 448 × 560 poster px; exported at 1080 × 1350. Geometry is in
  * export units (`slope.ts`) scaled by `K`; type sizes go through `--ds-recap-poster-fit-size` and
  * `text-recap-poster-fit`, never an inline font size. Names are drawn `lang="ja"`. The drawing is
