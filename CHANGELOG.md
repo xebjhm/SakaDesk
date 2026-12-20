@@ -60,8 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   styles that draw that photo; the others stay free to save.
 - **Notification settings say why they are held.** While Notifications is
   off, the switches under it could not be reached with the keyboard and gave
-  no reason. They now stay reachable and say that turning on Notifications
-  lets you choose them.
+  no reason. They now stay reachable, and a quiet line on the page says that
+  turning on Notifications lets you choose them; the Memories notification
+  time also says when it waits for one of its notices to be on.
 - **A past year's recap does not call itself "this year".** The opening and
   the My year poster said "this year" in a few lines, also when you opened
   an earlier year or looked back in January. They say "the year" in
