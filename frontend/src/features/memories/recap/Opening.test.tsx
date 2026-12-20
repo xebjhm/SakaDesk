@@ -81,6 +81,24 @@ describe('Opening', () => {
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'show', count: 4 }]);
     });
 
+    it('never cuts the first-message chip: one whole line centred on her star, free to pass its cell sideways', () => {
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
+        const star = screen.getAllByTestId('opening-star')[2];
+        const chip = screen.getByText('一年の最初の一通');
+        expect(star).toContainElement(chip);
+        // One line, never an ellipsis, never held to the cell's width (jsdom cannot measure: the
+        // widths per locale and roster are measured in a browser, see the m-fe2 report).
+        expect(chip).toHaveClass('recap-star-label', 'whitespace-nowrap', 'text-muted');
+        expect(chip).not.toHaveClass('truncate');
+        expect(chip).not.toHaveClass('max-w-full');
+        // The cell clips its height as before but lets the chip pass its sides; the chip line of
+        // every other star is empty, so it covers no neighbour's own label.
+        expect(star).toHaveClass('items-center', 'overflow-y-clip', 'overflow-x-visible');
+        expect(star).not.toHaveClass('overflow-hidden');
+        // Her name still truncates inside the cell.
+        expect(star.querySelector('[lang="ja"]')).toHaveClass('truncate');
+    });
+
     it('fits every star of a 60-member roster on the stage, all the same size', () => {
         const big = multi();
         big.members = Array.from({ length: 60 }, (_, i) => ({
