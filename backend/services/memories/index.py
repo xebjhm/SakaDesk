@@ -1326,9 +1326,10 @@ async def list_members_checked(
     between this listing's read of the stored rows and its check of the
     tried rooms has its welcome date read again
     (:func:`_list_members_with_gaps`), so that case gives her start. One case
-    still returns the stored start once: a listing's build is cancelled
-    after the room was remembered as tried while its worker thread still
-    writes the row; the re-read then finds no row, and a view built from
+    still returns the stored start once: a listing's build of her room is
+    cancelled; the room is then remembered as tried (:func:`_try_for_listing`)
+    while its worker thread still writes the row, so the re-read finds no
+    row, and a view built from
     that listing is marked ``start_unsettled`` (``facts.get_person_facts``)
     and not stored. Not while a sync writes the
     service, not when the stored rows cannot be read, and never twice for the
@@ -1436,7 +1437,12 @@ async def build_all(service_data_dir: Path) -> int:
         present = {_rel(service_data_dir, d) for d in dirs}
         pruned = await asyncio.to_thread(_prune, service_dir, present)
     else:
-        logger.info("memory_index_prune_skipped", reason="scan_failed")
+        # the scan's own state: ``scan_failed`` means another error than a
+        # missing ``messages`` folder on every line that carries it
+        logger.info(
+            "memory_index_prune_skipped",
+            reason="no_messages_dir" if inputs.scan_missing else "scan_failed",
+        )
     solo = {
         _name_norm(d)
         for d in dirs

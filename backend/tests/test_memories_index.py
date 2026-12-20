@@ -963,3 +963,33 @@ async def test_a_group_folder_gone_mid_scan_of_a_fresh_index_is_not_whole(
     assert ev["reason"] == "scan_failed"
     assert not [e for e in logs if e["event"] == "memory_index_no_messages_dir"]
     assert [e["error_type"] for e in logs if e["event"] == "memory_index_scan_failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_prune_says_which_scan_state_skipped_it(tmp_path, monkeypatch):
+    """``scan_failed`` means the same on every line: another error than a
+    missing ``messages`` folder, which has its own code."""
+    mi.set_db_path(tmp_path / "idx.db")
+    svc, _ = _hinata(tmp_path)
+    await mi.build_all(svc)
+    (svc / "messages").rename(svc / "messages.away")
+    with capture_logs() as logs:
+        await mi.build_all(svc)
+    (svc / "messages.away").rename(svc / "messages")
+    real = mi.os.scandir
+    root = svc / "messages"
+
+    def group_gone(path):
+        if Path(path) != root:
+            raise PermissionError(path)
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", group_gone)
+    with capture_logs() as failed_logs:
+        await mi.build_all(svc)
+    skipped = [
+        e["reason"]
+        for e in (*logs, *failed_logs)
+        if e["event"] == "memory_index_prune_skipped"
+    ]
+    assert skipped == ["no_messages_dir", "scan_failed"]
