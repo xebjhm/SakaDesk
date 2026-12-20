@@ -58,8 +58,11 @@ Logs (ids, codes and counts only; ``person`` = first member id):
 ``memories_memoir_members`` (``count``, ``oshi``) when the list is built and
 ``memories_memoir_header`` (``person``, ``hidden`` = chips hidden); per
 header build the debug ``memories_memoir_days`` (``person``, ``calendar``,
-``days`` = N, ``left_out`` = days per ``reach.LEFT_*`` cause, ``proven_extra`` =
-days counted only because proven) when a start and
+``days`` = N, ``left_out`` = days per ``reach.LEFT_*`` cause,
+``off_by_rule`` / ``tail_off_by_rule`` = the ``off`` / ``tail_off`` days of
+``left_out`` per period rule (``recorded`` / ``evidence`` / ``inferred``),
+each summing to its cause, ``proven_extra`` = days counted only because
+proven) when a start and
 ``until`` are known, else one debug ``memories_skip`` (``view=memoir_header``,
 ``person``, ``reason`` = ``together_no_start`` / ``together_until_unknown``),
 and the debug ``memories_reach`` of ``binder.log_reach``
@@ -228,6 +231,8 @@ async def memoir_header(
                 calendar=together.calendar,
                 days=together.days,
                 left_out=dict(sorted(together.left_out.items())),
+                off_by_rule=together.off_by_rule,
+                tail_off_by_rule=together.tail_off_by_rule,
                 proven_extra=together.proven_extra,
             )
         return chips

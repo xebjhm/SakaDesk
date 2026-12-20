@@ -68,6 +68,9 @@ class Period:
     day so far (``min(today, Dec 31)``), found by the recorded and evidence
     rules only (``tail_off_by_rule``); every reader that looks past ``end``
     (the year map, the personal poster) reads them with ``off``.
+    ``off_rule`` names the rule (``recorded`` / ``evidence`` / ``inferred``)
+    that made each day of ``off`` and ``tail_off`` off (empty for a period
+    built by hand).
     """
 
     start: date
@@ -82,6 +85,7 @@ class Period:
     tail_off_by_rule: dict[str, int] = field(
         default_factory=lambda: {"recorded": 0, "evidence": 0}
     )
+    off_rule: Mapping[date, str] = field(default_factory=dict)
 
 
 def _dates(first: date, last: date) -> list[date]:
@@ -200,8 +204,12 @@ def build_period(
         if n * rate * (1 - rate) ** len(r) < INFER_P:
             claim("inferred", r)
 
-    tail_off, tail_by_rule = _tail_off(end, limit, message_dates, streaks, known_starts)
+    tail_off, tail_by_rule, tail_rule = _tail_off(
+        end, limit, message_dates, streaks, known_starts
+    )
     off = frozenset(taken)
+    off_rule = {d: rule for rule, dates in claimed.items() for d in dates}
+    off_rule.update(tail_rule)
     return Period(
         start=start,
         end=end,
@@ -213,6 +221,7 @@ def build_period(
         messages=sum(counts.values()),
         tail_off=tail_off,
         tail_off_by_rule=tail_by_rule,
+        off_rule=off_rule,
     )
 
 
@@ -229,8 +238,9 @@ def _tail_off(
     message_dates: AbstractSet[date],
     streaks: Sequence[Streak],
     known_starts: Sequence[date],
-) -> tuple[frozenset[date], dict[str, int]]:
-    """Not-subscribed days of the tail ``(end, limit]`` and their count per rule.
+) -> tuple[frozenset[date], dict[str, int], dict[date, str]]:
+    """Not-subscribed days of the tail ``(end, limit]``, their count per rule
+    and the rule of each.
 
     The tail holds no message of hers (``end`` is her last one up to
     ``limit``). The same rules and guards as inside the period, recorded
@@ -239,7 +249,7 @@ def _tail_off(
     silence rule again.
     """
     if limit <= end:
-        return frozenset(), {"recorded": 0, "evidence": 0}
+        return frozenset(), {"recorded": 0, "evidence": 0}, {}
     tail = _dates(end + _ONE_DAY, limit)
     proven: set[date] = set()
     for streak in streaks:
@@ -259,7 +269,8 @@ def _tail_off(
         if not end < s <= limit:
             continue
         claim("evidence", [d for d in tail if d < s and d not in message_dates])
-    return frozenset(taken), {rule: len(d) for rule, d in claimed.items()}
+    rule_of = {d: rule for rule, dates in claimed.items() for d in dates}
+    return frozenset(taken), {rule: len(d) for rule, d in claimed.items()}, rule_of
 
 
 def missing_days(period: Period, message_days: Mapping[date, int]) -> list[date]:
