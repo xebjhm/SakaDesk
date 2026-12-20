@@ -284,6 +284,10 @@
     "partial",
     "unavailable"
   ],
+  "recap_load.reason": [
+    "cannot_open",
+    "after_cannot_open"
+  ],
   "recap_play.phase": [
     "open",
     "step",

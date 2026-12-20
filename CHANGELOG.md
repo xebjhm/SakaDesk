@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   member's recap was no longer at its place, the page offered Retry, which
   could only fail again. It now says gently that this recap cannot be
   opened, with Back.
+- **Back from a recap that cannot be opened shows the member list afresh.**
+  The list came back as it was, with the row that had just led nowhere. It
+  is now read again, so a member whose place changed during a sync appears
+  where she is now.
 - **My year says when your poster could not load.** If your own year poster
   could not be loaded from the Memories home, the member list appeared with
   no word of why. It now says the recap could not load and offers Retry.

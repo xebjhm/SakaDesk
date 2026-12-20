@@ -277,7 +277,10 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * that photos are being chosen (spec §6.5). Every way out of a member (the player's Close or
  * Esc, its end without a poster, the poster page's Back or Esc, the page header's Back to the list
  * from her wait, failed load or quiet card, the wait's own Back from its very-slow stage) returns
- * focus to that member's row; a member's failed load offers Retry. When the multi-member
+ * focus to that member's row; a member's failed load offers Retry. Back from her "cannot be
+ * opened" reads the year's member list again (its loading and failed states; `recap_load`
+ * `members` with `reason` `after_cannot_open`), and focus waits on the heading for her row, which
+ * the list read again may no longer hold. When the multi-member
  * opening ends, or a Retry (the year list's, the list's own, "My year"'s) leads to the list, focus
  * that fell to the page goes to the list's heading; a Retry into a recap or the poster leaves it to
  * that page (the player, the poster's heading), and one that fails again to the new Retry. The
@@ -317,6 +320,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // in this visit.
     const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
+    // Reads of the member list after Back from a member's "cannot be opened" (her row may be stale:
+    // a folder renamed during a sync); the flag tags that read's breadcrumb.
+    const [listReread, setListReread] = useState(0);
+    const rereadAfterCannotOpen = useRef(false);
     // Tagged with the year it was requested for: after a year step, the previous year's list (or
     // its partial line) is never drawn, nor clickable, for even one render before the effect runs.
     const [overviewLoad, setOverview] = useState<{ year: number; load: Load<RecapOverview> }>({ year: initialYear, load: { status: 'loading' } });
@@ -360,25 +367,27 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     useEffect(() => {
         if (held) return;
         const controller = new AbortController();
+        const reread = rereadAfterCannotOpen.current ? { reason: 'after_cannot_open' as const } : {};
+        rereadAfterCannotOpen.current = false;
         setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
             const outcome = outcomeOf(res);
             if (outcome === null) return;
             if (res.status === 'ok') {
                 const count = res.data.members.filter(hasRecap).length;
-                logRecapLoad('members', count ? 'ok' : 'empty', { count });
+                logRecapLoad('members', count ? 'ok' : 'empty', { count, ...reread });
                 if (count === 1 && !skipLogged.current.has(year)) {
                     skipLogged.current.add(year);
                     logRecapOpening('skip', { reason: 'single_member', count });
                 }
                 setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
-                logRecapLoad('members', outcome, failureLog(res));
+                logRecapLoad('members', outcome, { ...failureLog(res), ...reread });
                 setOverview({ year, load: { status: 'error', failure: failureOf(res, outcome) } });
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt, held]);
+    }, [service, year, attempt, listReread, held]);
 
     useEffect(() => {
         if (held) return;
@@ -497,6 +506,14 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // the list, with focus on the row the fan opened.
     const backToRow = () => {
         returnFocus.current = selected;
+        // Back from "cannot be opened": the list (and the row that led nowhere) may be stale, so the
+        // year's member list is read again, with its ordinary loading and failed states (loading
+        // from this very render, so the kept list is never drawn, nor focused, meanwhile).
+        if (recap.status === 'error' && recap.failure === 'cannotOpen') {
+            rereadAfterCannotOpen.current = true;
+            setOverview({ year, load: { status: 'loading' } });
+            setListReread((n) => n + 1);
+        }
         openMember(null);
     };
 
