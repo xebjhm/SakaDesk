@@ -59,6 +59,7 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
+from backend.services.memories.facts import ROOMS_UNLISTED
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
     PickerLists,
@@ -88,9 +89,6 @@ router = APIRouter(
 )
 
 MIN_YEAR = 2020
-# The 503 code of a member lookup in a room listing that was not whole, for a
-# route that has no "cannot be read just now" code of its own (``_person``).
-ROOMS_UNLISTED = "rooms_unlisted"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 
@@ -126,6 +124,7 @@ async def _person(
     service_data_dir: Path,
     member: str,
     *,
+    view: str,
     unlisted_op: str | None = None,
     unlisted_detail: str = ROOMS_UNLISTED,
     **log_fields: object,
@@ -140,9 +139,10 @@ async def _person(
     ``unlisted_detail``, the route's own code for "cannot be read just now"
     (``rooms_unlisted`` for a route without one), logged
     ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
-    ``unlisted_op``, else the ``view`` of ``log_fields``): the state heals by
-    itself, so Retry can reach her. ``log_fields`` (ids and codes only, e.g.
-    ``year``) are added to the not-found and the unlisted breadcrumbs.
+    ``unlisted_op``, else ``view``): the state heals by itself, so Retry can
+    reach her. ``view`` (the route's code) and ``log_fields`` (ids and codes
+    only, e.g. ``year``) are added to the not-found and the unlisted
+    breadcrumbs.
     """
     try:
         summary = await people.resolve_person(service_data_dir, member)
@@ -153,13 +153,16 @@ async def _person(
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
     except people.RoomsUnlisted:
-        op = unlisted_op if unlisted_op is not None else log_fields.get("view")
         logger.warning(
-            "memories.api.reject", reason=ROOMS_UNLISTED, op=op, **log_fields
+            "memories.api.reject",
+            reason=ROOMS_UNLISTED,
+            op=unlisted_op or view,
+            view=view,
+            **log_fields,
         )
         raise HTTPException(status_code=503, detail=unlisted_detail) from None
     if summary is None:
-        logger.info("memories.api.member_not_found", **log_fields)
+        logger.info("memories.api.member_not_found", view=view, **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
 
@@ -287,7 +290,7 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     summary = await _person(
         service_data_dir,
         member,
-        unlisted_op="recap",
+        view="recap",
         unlisted_detail="recap_unreadable",
         year=year,
     )
@@ -378,7 +381,7 @@ async def recap_choice_set_route(
     summary = await _person(
         service_data_dir,
         member,
-        unlisted_op="choice_set",
+        view="choice_set",
         unlisted_detail="recap_unreadable",
         year=year,
     )
@@ -410,7 +413,7 @@ async def recap_choice_clear_route(
     summary = await _person(
         service_data_dir,
         member,
-        unlisted_op="choice_clear",
+        view="choice_clear",
         unlisted_detail="recap_unreadable",
         year=year,
     )
@@ -476,7 +479,7 @@ async def recap_picker_photos_route(
     summary = await _person(
         service_data_dir,
         member,
-        unlisted_op="picker",
+        view="picker",
         unlisted_detail="recap_unreadable",
         year=year,
     )
@@ -530,7 +533,7 @@ async def recap_picker_sentences_route(
     summary = await _person(
         service_data_dir,
         member,
-        unlisted_op="picker",
+        view="picker",
         unlisted_detail="recap_unreadable",
         year=year,
     )
