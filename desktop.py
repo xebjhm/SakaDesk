@@ -69,13 +69,20 @@ def _faces_check_failure(exc: Exception) -> tuple[str, str]:
     """``(stage, reason)`` of a failed face self-check: a ``SelfCheckFailed``
     gives its ``stage`` (``photo`` / ``embed`` / ``writer`` / ``video``) and
     ``check_failed``; a ``FacesUnavailable`` stage ``load`` and its
-    ``reason``; anything else stage ``run`` and the exception's class name."""
-    stage = getattr(exc, "stage", None)
-    if type(exc).__name__ == "SelfCheckFailed" and isinstance(stage, str):
-        return stage, "check_failed"
-    reason = getattr(exc, "reason", None)
-    if type(exc).__name__ == "FacesUnavailable" and isinstance(reason, str):
-        return "load", reason
+    ``reason``; anything else stage ``run`` and the exception's class name.
+
+    The classes are matched themselves, taken from ``sys.modules``: nothing
+    is imported here, and an exception raised before their module was
+    imported cannot be one of them.
+    """
+    import sys
+
+    selfcheck = sys.modules.get("backend.services.memories.faces.selfcheck")
+    detector = sys.modules.get("backend.services.memories.faces.detector")
+    if selfcheck is not None and isinstance(exc, selfcheck.SelfCheckFailed):
+        return exc.stage, "check_failed"
+    if detector is not None and isinstance(exc, detector.FacesUnavailable):
+        return "load", exc.reason
     return "run", type(exc).__name__
 
 

@@ -423,6 +423,43 @@ class TestFacesSelfCheckFlag:
         exits = self._run(monkeypatch, ["--self-check-faces"], broken)
         assert exits == [1]
 
+    def test_the_failure_is_matched_by_class_not_by_name(self):
+        """Review Minor 5: the classes themselves decide, so a renamed class
+        cannot silently turn into ``stage=run``, and a look-alike class with
+        the same name is not taken for one."""
+        from backend.services.memories.faces import detector, selfcheck
+
+        class SelfCheckFailed(Exception):  # same name, another class
+            stage = "video"
+
+        class Probe(selfcheck.SelfCheckFailed):  # another name, the class
+            pass
+
+        assert desktop._faces_check_failure(Probe("embed")) == ("embed", "check_failed")
+        assert desktop._faces_check_failure(SelfCheckFailed()) == (
+            "run",
+            "SelfCheckFailed",
+        )
+        unavailable = type("Renamed", (detector.FacesUnavailable,), {})
+        assert desktop._faces_check_failure(unavailable("model_hash")) == (
+            "load",
+            "model_hash",
+        )
+
+    def test_matching_the_failure_imports_nothing(self, monkeypatch):
+        """Nothing is imported to name a failure: before the face modules
+        were imported no exception can be one of theirs."""
+        import sys
+
+        for name in (
+            "backend.services.memories.faces.selfcheck",
+            "backend.services.memories.faces.detector",
+        ):
+            monkeypatch.delitem(sys.modules, name, raising=False)
+        assert desktop._faces_check_failure(ImportError("x")) == ("run", "ImportError")
+        assert "backend.services.memories.faces.selfcheck" not in sys.modules
+        assert "backend.services.memories.faces.detector" not in sys.modules
+
 
 class TestWindowDataToSave:
     def test_the_placement_snapshot_is_saved(self):
