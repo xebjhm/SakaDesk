@@ -139,3 +139,47 @@ async def test_renewed_session_that_reads_expired_keeps_the_cooldown(live):
     assert session_alert.renew_block_reason(AFFECTED) == "cooldown"
     (warning,) = [e for e in logs if e["event"] == "session_renew_still_expired"]
     assert warning["expires_at"] == int(NOW - 5)
+
+
+@pytest.mark.parametrize("invalidate_all", [False, True])
+def test_a_read_from_before_a_save_does_not_fill_the_cache(invalidate_all):
+    """A status read that read the store before a save must not cache the old session."""
+    import threading
+
+    from backend.services import auth_service as auth_mod
+    from backend.services import session_store
+
+    service = AFFECTED
+    tm = _seed(FakeTM())
+    svc = AuthService()
+    read_done = threading.Event()
+    saved = threading.Event()
+    real_load = session_store.load
+
+    def slow_load(name, *, tm=None):
+        value = real_load(name, tm=tm)
+        read_done.set()
+        assert saved.wait(timeout=5)
+        return value
+
+    def renew_elsewhere():
+        assert read_done.wait(timeout=5)
+        session_store.save(service, NEW[service], None, {"session": "c"}, tm=tm)
+        svc._invalidate_session_cache(None if invalidate_all else service)
+        saved.set()
+
+    with (
+        patch("backend.services.auth_service.get_token_manager", return_value=tm),
+        patch.object(auth_mod.session_store, "load", slow_load),
+    ):
+        other = threading.Thread(target=renew_elsewhere)
+        other.start()
+        first = svc._load_session_cached(service)
+        other.join()
+    assert (
+        first is not None and first["access_token"] == OLD[service]
+    )  # returned anyway
+    assert service not in svc._session_cache
+    with patch("backend.services.auth_service.get_token_manager", return_value=tm):
+        again = svc._load_session_cached(service)
+    assert again is not None and again["access_token"] == NEW[service]

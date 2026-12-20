@@ -10,6 +10,7 @@ This ensures consistent behavior across CLI and GUI:
 import asyncio
 import collections
 import contextlib
+import threading
 import structlog
 from typing import Any, Callable, Dict, Mapping, Optional, cast
 import aiohttp
@@ -109,6 +110,14 @@ class AuthService:
         # save caches the saved session. Keyed by Group.value. A None value is
         # a real cache entry meaning "no session"; a missing key means "unknown".
         self._session_cache: Dict[str, Optional[Dict[str, Any]]] = {}
+        # Bumped by every invalidate (per service, and all at once for a full
+        # clear), so a store read that started before an invalidate never
+        # fills the cache after it (see _load_session_cached).
+        self._cache_generation: Dict[str, int] = {}
+        self._cache_epoch = 0
+        # Guards the compare-and-fill against a concurrent invalidate. Held
+        # only around dict operations: never across a store read or an await.
+        self._cache_lock = threading.Lock()
 
     def _get_group(self, service: str) -> Group:
         """Convert service string to Group enum."""
@@ -122,22 +131,43 @@ class AuthService:
         stores the result. Callers on the event loop must run this via
         ``asyncio.to_thread`` (see SD-BE-API-04) so the read never blocks the
         loop; the cache makes the common (warm) case a pure dict lookup.
+
+        The read is stored only when no invalidate happened while it ran (a
+        save in another thread invalidates after writing), so a read from
+        before a save never fills the cache with the older session; it is
+        returned either way.
         """
         if group_value in self._session_cache:
             return self._session_cache[group_value]
+        with self._cache_lock:
+            before = (self._cache_epoch, self._cache_generation.get(group_value, 0))
         session = session_store.load(group_value, tm=get_token_manager())
-        self._session_cache[group_value] = session
+        with self._cache_lock:
+            after = (self._cache_epoch, self._cache_generation.get(group_value, 0))
+            filled = before == after
+            if filled:
+                self._session_cache[group_value] = session
+        if not filled:
+            logger.debug(
+                "auth_cache_fill_skipped", service=group_value, reason="invalidated"
+            )
         return session
 
     def _invalidate_session_cache(self, group_value: Optional[str] = None) -> None:
         """Drop cached session(s) so the next read reflects a save/delete/refresh.
 
         Pass a Group.value to invalidate one service, or None to clear all.
+        Bumps the generation so a read already in flight does not refill it.
         """
-        if group_value is None:
-            self._session_cache.clear()
-        else:
-            self._session_cache.pop(group_value, None)
+        with self._cache_lock:
+            if group_value is None:
+                self._cache_epoch += 1
+                self._session_cache.clear()
+            else:
+                self._cache_generation[group_value] = (
+                    self._cache_generation.get(group_value, 0) + 1
+                )
+                self._session_cache.pop(group_value, None)
 
     def _reload_session_fresh(self, group_value: str) -> Optional[Dict[str, Any]]:
         """Drop the cache entry and re-read the stored session (blocking keyring read).
