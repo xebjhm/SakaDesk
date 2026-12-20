@@ -80,11 +80,12 @@ bad file, builder or claim never silences the others. ``memories_notify_failed``
 carries ``stage`` (``list`` / ``selected`` / ``build`` / ``cards`` /
 ``deliver`` / ``send`` inside a tick; ``tick`` / ``prune`` for the loop;
 ``card_request`` for :func:`request_card_check`), ``kind``, ``service``,
-``error_type`` and ``where`` (the innermost frame as ``module:function:line``; code, never
-data). A repeat of the same (``stage``, ``kind``, ``error_type``) is logged
-at most once per :data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the
-failures suppressed since the last line. A failed card check keeps its
-pending mark, re-armed to retry :data:`CARD_CHECK_DELAY_S` later.
+``error_type`` and ``where`` (the innermost frame as
+``module:function:line``; code, never data). A repeat of the same
+(``stage``, ``kind``, ``error_type``) is logged at most once per
+:data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the failures suppressed
+since the last line. A failed card check keeps its pending mark, re-armed
+to retry :data:`CARD_CHECK_DELAY_S` later.
 
 The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
