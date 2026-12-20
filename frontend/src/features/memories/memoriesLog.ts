@@ -154,7 +154,7 @@ export function logMemoriesToggle(
  * Recap route (`target` `recap`): `year_not_offered` a recap route named a year the year list does
  * not offer (the current year before Dec 1, a year without a recap), so the list's own year opened
  * instead; `recap_not_open` no year is offered at all, so the hub opened; `shelf_failed` the year
- * list could not be read, so the hub opened (its card offers Retry).
+ * list could not be read, so the recap page shows its failed state with Retry and keeps the route.
  */
 export const MEMORIES_SKIP_REASONS = [
     'focus_missing', 'empty_note', 'unknown_card',

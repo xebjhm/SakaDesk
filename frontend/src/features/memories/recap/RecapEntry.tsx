@@ -36,6 +36,14 @@ interface RecapEntryProps {
      * list answers, so a deep link waits once.
      */
     years?: readonly number[] | null;
+    /**
+     * The router's year list could not be read (`years` is then `null`): the recap's failed state
+     * with Retry ({@link onRetryYears}), keeping the route, so Retry goes on to the same member,
+     * poster or list; Back returns to the home.
+     */
+    yearsFailure?: 'timeout' | 'error' | null;
+    /** Reads the router's year list again (Retry of {@link yearsFailure}). */
+    onRetryYears?: () => void;
     /** Open the personal poster as soon as it is offered (the home's "My year"); Back then returns to the home. */
     openPersonal?: boolean;
     onBack: () => void;
@@ -263,9 +271,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
  * the list and the partial line are only ever drawn for the year they were loaded for.
  */
-export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
+export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, yearsFailure = null, onRetryYears, openPersonal, onBack }) => {
     const { t } = useTranslation();
-    // The router's year list is not read yet: nothing is asked for meanwhile.
+    // The router's year list is not read yet (or failed): nothing is asked for meanwhile.
     const held = years === null;
     const yearList = useMemo(() => {
         const list = new Set(years ?? offeredRecapYears(recapAvailability(), null));
@@ -497,6 +505,16 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         if (active && active !== document.body) return;
         listRef.current?.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen]);
+
+    // The router's year list could not be read: the recap's failed state with Retry, on the
+    // entry's page (Back returns to the home). The route is kept, so Retry goes on to it.
+    if (yearsFailure !== null) {
+        return (
+            <EntryPage key="years" service={service} onBack={onBack}>
+                <Failed failure={yearsFailure} onRetry={() => onRetryYears?.()} takeFocus />
+            </EntryPage>
+        );
+    }
 
     if (selected) {
         // A member's wait, failure and quiet card: the list's page, Back (to the list) in its header.

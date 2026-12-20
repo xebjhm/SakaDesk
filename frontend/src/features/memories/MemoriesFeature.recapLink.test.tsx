@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import i18n from '../../i18n';
 import { useAppStore } from '../../store/appStore';
 import type { PollResult } from '../../utils/pollJson';
@@ -50,6 +51,8 @@ function deferred<T>() {
 function link(route: Parameters<ReturnType<typeof useAppStore.getState>['openMemoriesAt']>[1]) {
     act(() => { useAppStore.getState().openMemoriesAt(SERVICE, route); });
 }
+
+const skips = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip');
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
 beforeEach(() => {
@@ -105,5 +108,32 @@ describe('a recap link waits once', () => {
         await advance(1000);
         expect(screen.getByText(i18n.t('recap.entry.preparingSlow'))).toBeInTheDocument();
         expect(screen.getAllByRole('status')).toEqual([status]);
+    });
+});
+
+describe('a recap link whose year list cannot be read', () => {
+    it('keeps its target: Retry reads the list again and opens the linked member\'s recap of the linked year', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        render(<MemoriesFeature service={SERVICE} />);
+        const retry = await screen.findByRole('button', { name: i18n.t('common.retry') });
+        expect(screen.getByText(i18n.t('recap.entry.loadFailed'))).toBeInTheDocument();
+        expect(screen.queryByTestId('memories-home')).toBeNull();
+        expect(fetchMemberRecap).not.toHaveBeenCalled();
+        expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'shelf_failed' }]]);
+        await userEvent.click(retry);
+        expect(await screen.findByTestId('fake-cover')).toBeInTheDocument();
+        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(fetchMemberRecap).mock.calls.map(([, year, path]) => [year, path])).toEqual([[YEAR, PATH_A]]);
+        expect(skips()).toHaveLength(1);
+    });
+
+    it('a list link keeps its year; Back leaves to the home', async () => {
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'timeout' });
+        link({ page: 'recap', year: YEAR });
+        render(<MemoriesFeature service={SERVICE} />);
+        expect(await screen.findByText(i18n.t('memories.common.timeout'))).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
+        expect(await screen.findByTestId('memories-home')).toBeInTheDocument();
     });
 });
