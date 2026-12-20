@@ -138,7 +138,11 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
         unmount();
         await advance(REFRESH_WHILE_MS);
         expect(fetchRecapYears).toHaveBeenCalledTimes(1);
-        expect(yearsLines()).toHaveLength(1);
+        // One line says the pending quiet re-read was dropped.
+        expect(yearsLines()).toEqual([
+            { target: 'years', outcome: 'rejected', error_code: 503, attempt: 0 },
+            { target: 'years', outcome: 'aborted', reason: 'wait_cancelled', attempt: 1 },
+        ]);
     });
 
     it('a years answer that ignores its signal and ends after unmount sets and logs nothing', async () => {
@@ -161,6 +165,7 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
         await advance(REFRESH_WHILE_MS);
         expect(vi.mocked(fetchRecapYears).mock.calls.map(([s]) => s)).toEqual([SERVICE, OTHER]);
         expect(card()).toBe('open');
+        expect(yearsLines()).toContainEqual({ target: 'years', outcome: 'aborted', reason: 'wait_cancelled', attempt: 1 });
     });
 });
 

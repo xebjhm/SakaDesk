@@ -168,6 +168,7 @@ describe('usePersonalOffer reads once more, quietly', () => {
         rerender({ y: 2025 });
         await advance(REFRESH_WHILE_MS * 2);
         expect(vi.mocked(fetchPersonal).mock.calls.map(([, y]) => y)).toEqual([2026, 2025]);
+        expect(lines()).toContainEqual({ target: 'personal', outcome: 'aborted', reason: 'wait_cancelled', surface: 'home', attempt: 1 });
     });
 
     it('unmounting during the wait cancels the re-read', async () => {
@@ -177,6 +178,17 @@ describe('usePersonalOffer reads once more, quietly', () => {
         unmount();
         await advance(REFRESH_WHILE_MS * 2);
         expect(fetchPersonal).toHaveBeenCalledTimes(1);
-        expect(lines()).toHaveLength(1);
+        expect(lines()).toEqual([
+            { target: 'personal', outcome: 'rejected', error_code: 503, surface: 'home', attempt: 0 },
+            { target: 'personal', outcome: 'aborted', reason: 'wait_cancelled', surface: 'home', attempt: 1 },
+        ]);
+    });
+
+    it('a wait that never started leaves no cancel line (an offer, then unmount)', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValue(ok());
+        const { unmount } = renderHook(() => usePersonalOffer('hinatazaka46', 2026, go));
+        await advance(0);
+        unmount();
+        expect(lines()).toEqual([{ target: 'personal', outcome: 'ok', count: 0, surface: 'home', attempt: 0 }]);
     });
 });
