@@ -343,7 +343,7 @@ describe('RecapEntry', () => {
     it('stands in a gentle word when the nickname is unset, and logs the fallback', async () => {
         serve();
         render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-        expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+        expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
         expect(loadLogs()).toContainEqual(['recap_load', expect.objectContaining({ target: 'member', outcome: 'ok', count: SLIDES, fallback: 'no_nickname' })]);
     });
 
@@ -555,11 +555,52 @@ describe('RecapEntry', () => {
         it('with no nickname, the poster draws the same fallback word as the story, without the nickname switch', async () => {
             serve({ recap: POSTERED() });
             render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
-            expect(await screen.findByTestId('fake-cover')).toHaveTextContent(i18n.t('recap.youFallback'));
+            expect(await screen.findByTestId('fake-cover')).toHaveTextContent('あなた');
             await userEvent.click(screen.getByRole('button', { name: 'poster' }));
             await screen.findByRole('heading', { name: '一年のポスター' });
             expect(screen.queryByRole('switch', { name: 'ニックネームを表示' })).toBeNull();
-            expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent(i18n.t('recap.youFallback'));
+            expect(screen.getAllByTestId('poster-text')[0]).toHaveTextContent('あなた');
+        });
+
+        describe.each(['en', 'zh-TW'] as const)('in %s, her words keep her own language', (lng) => {
+            beforeAll(async () => { await i18n.changeLanguage(lng); });
+            afterAll(async () => { await i18n.changeLanguage('ja'); });
+
+            const openPoster = async (nickname?: string) => {
+                serve({ recap: POSTERED() });
+                render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} nickname={nickname} onBack={() => {}} />);
+                const cover = await screen.findByTestId('fake-cover');
+                const story = cover.textContent ?? '';
+                await userEvent.click(screen.getByRole('button', { name: 'poster' }));
+                await screen.findByRole('heading', { name: i18n.t('recap.poster.heading') });
+                return story;
+            };
+
+            it('a blank nickname is 「あなた」 inside her sentence, in the story and on both copies of the poster', async () => {
+                const story = await openPoster();
+                expect(story).toContain('あなた');
+                expect(story).not.toContain(i18n.t('recap.youFallback'));
+                const texts = screen.getAllByTestId('poster-text');
+                // The preview and the copy Save draws.
+                expect(texts).toHaveLength(2);
+                for (const text of texts) {
+                    expect(text).toHaveTextContent('あなた');
+                    expect(text).not.toHaveTextContent(i18n.t('recap.youFallback'));
+                }
+                // The foot, the app's own line, names no fallback word in any language.
+                for (const foot of screen.getAllByTestId('poster-foot')) {
+                    expect(foot).not.toHaveTextContent('あなた');
+                    expect(foot).not.toHaveTextContent(i18n.t('recap.poster.withNickname', { nickname: '' }).trim());
+                }
+            });
+
+            it('a nickname that is set is drawn as it is, and the foot names it', async () => {
+                const story = await openPoster('ゆき');
+                expect(story).toContain('ゆき');
+                expect(story).not.toContain('あなた');
+                for (const text of screen.getAllByTestId('poster-text')) expect(text).toHaveTextContent('ゆき');
+                for (const foot of screen.getAllByTestId('poster-foot')) expect(foot).toHaveTextContent('ゆき');
+            });
         });
 
         it('the cover offers Poster only with a poster', async () => {

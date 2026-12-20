@@ -19,7 +19,7 @@
  * (`styleControls`); the Title page takes its photo from the Sentence style's choice. Save exports
  * the style shown; the original-photo line shows for every style that draws a photo.
  *
- * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word,
+ * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word (「あなた」, `HER_YOU`),
  * without the foot's "with" line; the Show my nickname switch is not shown.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
@@ -120,7 +120,7 @@ export interface PosterPageProps {
     recap: RecapPayload;
     service: string;
     memberPath: string;
-    /** The word drawn for the fan: their nickname, or the story's fallback word (`nicknameFallback`). */
+    /** The word drawn for the fan in her words: their nickname, or the story's fallback word 「あなた」 (`nicknameFallback`). */
     nickname: string;
     /** The fan set no nickname: `nickname` is the fallback word. */
     nicknameFallback?: boolean;

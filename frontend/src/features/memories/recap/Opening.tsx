@@ -7,6 +7,7 @@ import { RecapPlayer } from './RecapPlayer';
 import { starMembers } from './openingMembers';
 import { OpeningPersonalContext, type OpeningPersonalValue } from './personal/openingPersonalContext';
 import type { Part } from './personal/personalCopy';
+import { HER_YOU } from '../shared/nicknameMask';
 
 export type OpeningDone = 'end' | 'close' | 'personal';
 
@@ -65,7 +66,7 @@ export const Opening: React.FC<OpeningProps> = ({ overview, serviceId, onDone, o
                 registry={OPENING_REGISTRY}
                 label={t('recap.opening.label')}
                 heading={t('recap.opening.starsTitle', { year: overview.year })}
-                nickname={t('recap.youFallback')}
+                nickname={HER_YOU}
                 serviceId={serviceId}
                 onEnd={() => finish('end', { count: slides.length })}
                 onClose={() => finish('close', {})}
