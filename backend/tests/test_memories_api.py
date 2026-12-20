@@ -102,6 +102,58 @@ def test_traversal_is_400(out):
     assert r.status_code == 400
 
 
+TRAVERSALS = ["../../etc/passwd", f"{SVC_NAME}/../../x"]
+EMPTY_CHOICE = {"photo": None, "sentence": None}
+
+
+def _member_route(route: str, member: str):
+    """One request to a 0.5.0 recap route that takes a ``member`` path."""
+    url = f"/api/memories/{SERVICE}/recap/2026"
+    params = {"member": member}
+    with time_machine.travel(FINAL, tick=False):
+        if route == "choice_put":
+            return client.put(f"{url}/choice", params=params, json=EMPTY_CHOICE)
+        if route == "choice_delete":
+            return client.delete(f"{url}/choice", params=params)
+        return client.get(f"{url}/{route}", params=params)
+
+
+@pytest.mark.parametrize("member", TRAVERSALS)
+@pytest.mark.parametrize(
+    "route", ["choice_put", "choice_delete", "photos", "sentences"]
+)
+def test_traversal_is_400_on_each_recap_member_route(out, route, member):
+    with capture_logs() as logs:
+        r = _member_route(route, member)
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Invalid member path"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["outside_output_dir"]
+
+
+@pytest.mark.parametrize(
+    "route", ["choice_put", "choice_delete", "photos", "sentences"]
+)
+def test_her_own_room_answers_on_each_recap_member_route(out, route):
+    """The same routes accept her room, so the 400 above is the path check."""
+    assert _member_route(route, MEMBER).status_code in (200, 204)
+
+
+def test_traversal_is_400_on_the_personal_route(out):
+    """The personal poster takes no ``member``: its one path input is the service.
+
+    An encoded ``..`` reaches the route and is refused as an unknown service;
+    a ``..`` with an encoded slash matches no route at all.
+    """
+    with capture_logs() as logs:
+        r = get("/api/memories/%2E%2E/recap/2026/personal")
+    assert (r.status_code, r.json()["detail"]) == (400, "Unknown service")
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["unknown_service"]
+    assert get("/api/memories/..%2F..%2Fetc/recap/2026/personal").status_code == 404
+    assert get(f"/api/memories/{SERVICE}/recap/2026/personal").status_code == 200
+
+
 def test_unknown_member_is_404(out):
     r = get(
         f"/api/memories/{SERVICE}/recap/2026",
