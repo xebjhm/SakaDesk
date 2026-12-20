@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A past year's recap keeps its "been with you longest" title.** It is
   now decided by the days you were together up to the end of that year, so
   it no longer changes with what happened afterwards.
+- **The very first Memories visit counts your days from the right day.**
+  Right after a fresh start, a member you came back to could show a day
+  count from your latest return instead of from your first day; it now
+  starts from your first day from the first visit on.
 - **An anniversary card you had earned could lock again after a
   subscription ended.** A member's binder now counts up to the later of her
   last message and the last day SakaDesk saw your subscription running, so
