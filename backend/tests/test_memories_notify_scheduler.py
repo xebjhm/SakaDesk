@@ -2110,3 +2110,24 @@ async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
             assert len(repeats) == 1 and repeats[0] > 0
         else:
             assert len(repeats) <= 1
+
+
+@pytest.mark.asyncio
+async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
+    two_groups, out, safe_logs
+):
+    """Only the verdict ``empty`` waits for whole listings: a moment from a
+    service that did list is sent on the same tick, once for the day."""
+    hh = two_groups
+    sakura = out / SAKURA_NAME
+    await mi.build_all(sakura)
+    away = sakura.with_name("sakura.away")
+    sakura.rename(away)
+    s = hh.make(services=(HINATA, SAKURA))
+    await s.tick()
+    assert [(p.kind, p.service) for p in hh.sent] == [("on_this_day", HINATA)]
+    assert rows()[("on_this_day", "*", "", "2026-11-10")] == "sent"
+    away.rename(sakura)
+    hh.clock.move(jst(2026, 11, 10, 12, 15))
+    await s.tick()
+    assert [p.kind for p in hh.sent].count("on_this_day") == 1

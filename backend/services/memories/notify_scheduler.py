@@ -26,8 +26,11 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    when one was not (its ``messages`` folder away, or the listing failed) the
    day may only look empty and stays owed, unrecorded, and is asked again on
    the next tick (``memories_notify_skip reason=rooms_unlisted``, info,
-   ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`);
-   every explicit :class:`~notify_content.Skipped`
+   ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`).
+   Only that verdict waits: a moment found in the services that did list is
+   sent on the same tick, and the day has no second toast, so when the
+   service out of reach held the better moment the day's toast is the other
+   one; every explicit :class:`~notify_content.Skipped`
    ``skipped`` (one row each, so the skip is not re-logged every tick). A
    recap year without a recap at this tick records nothing: the occasion
    stays owed while its window is open and every later tick asks again
