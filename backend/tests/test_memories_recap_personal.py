@@ -948,9 +948,10 @@ def checked(fake):
 
 async def personal(svc, when):
     with time_machine.travel(when, tick=False):
-        return await rp.build_personal_poster(
+        payload, _ = await rp.personal_poster_checked(
             SERVICE, svc, 2026, now=datetime.now(timezone.utc)
         )
+        return payload
 
 
 @pytest.mark.asyncio

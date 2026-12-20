@@ -194,9 +194,9 @@ def test_now_is_utc_aware(out):
 
     async def fake(service, d, year, *, now):
         seen["now"] = now
-        return {"year": year}
+        return {"year": year}, True
 
-    with patch("backend.api.memories.build_members_overview", fake):
+    with patch("backend.api.memories.members_overview_checked", fake):
         get(f"/api/memories/{SERVICE}/recap/2026/members")
     assert (
         isinstance(seen["now"], datetime)
@@ -212,9 +212,9 @@ def test_recap_years(out):
 
 def test_recap_years_drops_years_before_min_year(out):
     async def fake(d, *, now):
-        return [2019, 2024, 2026]
+        return [2019, 2024, 2026], True
 
-    with patch("backend.api.memories.recap_years", fake):
+    with patch("backend.api.memories.recap_years_checked", fake):
         r = get(f"/api/memories/{SERVICE}/recap/years")
     assert r.json() == {"years": [2024, 2026]}
 

@@ -841,6 +841,22 @@ def test_picker_sentences_order_dedupe_and_the_poster_bound():
     assert [x.text for x in got].count("ＡＢＣのお店に行ったよ") == 1
 
 
+def test_filter_sentences_folds_the_placeholder_of_either_width():
+    """A line stored with ``%%%`` or ``％％％`` is found by a filter holding either form.
+
+    The picker sends the fan's nickname as the half-width placeholder
+    (``pickerFilter.storedFilter``); NFKC folds the full-width one to it, on
+    the line and on the filter alike.
+    """
+    lines = [
+        ln(1, "2026-02-01", "%%%へ、ありがとう"),
+        ln(2, "2026-02-02", "％％％へ、ありがとう"),
+        ln(3, "2026-02-03", "空がきれい"),
+    ]
+    for q in ("%%%へ", "％％％へ", "%％%へ"):
+        assert [x.key[1] for x in recap_choice.filter_sentences(lines, q)] == [1, 2]
+
+
 def test_filter_sentences_nfkc_casefold_and_blank():
     lines = [
         ln(1, "2026-02-01", "ＡＢＣのお店に行ったよ"),
@@ -1656,3 +1672,31 @@ def test_the_picker_routes_answer_503_for_a_failed_read(
     assert [(e["reason"], e["op"]) for e in rejects] == [(reason, "picker")]
     r = client.get(_pick_url(kind), params={"member": member})  # Retry
     assert r.status_code == 200 and r.json()["total"] > 0
+
+
+@pytest.mark.parametrize(
+    ("path", "op"),
+    [("years", "years"), ("2026/members", "members"), ("2026/personal", "personal")],
+)
+def test_the_scan_routes_answer_503_for_an_incomplete_read(
+    api_full, monkeypatch, path, op
+):
+    client, svc = api_full
+    url = f"/api/memories/{SERVICE}/recap/{path}"
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs:
+            r = client.get(url)
+    assert r.status_code == 503 and r.json()["detail"] == "recap_unreadable"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("read_incomplete", op)]
+    # Nothing was stored: Retry builds again from whole reads and answers 200.
+    r = client.get(url)
+    assert r.status_code == 200
+    body = r.json()
+    if op == "years":
+        assert body["years"] == [2026]
+    elif op == "members":
+        assert [x["member_id"] for x in body["members"]] == ["58"]
+    else:
+        assert body["people"] == 1

@@ -80,7 +80,7 @@ const POSTER_KEYS: readonly string[] = [
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'soft', 'showNickname', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingSoft',
-    'softUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'heldSaving', 'heldStoring',
+    'softUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'photoUnshown', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [
@@ -893,6 +893,15 @@ describe('recap strings', () => {
             const DENIES = /沒能記住|没能记住|記唔低|保存できませんでした|could not be saved/i;
             for (const [code, data] of [['zh-TW', zhTW], ['ja', ja], ['zh-CN', zhCN], ['yue', yue], ['en', en]] as const) {
                 const text = String(lookup(data, 'recap.poster.choiceUnconfirmed'));
+                expect(text, code).not.toBe('undefined');
+                expect(text, code).not.toMatch(DENIES);
+            }
+        });
+
+        it('a stored photo that cannot be shown yet never says the choice was lost', () => {
+            const DENIES = /沒能記住|没能记住|記唔低|保存できませんでした|could not be saved|失敗|failed/i;
+            for (const [code, data] of [['zh-TW', zhTW], ['ja', ja], ['zh-CN', zhCN], ['yue', yue], ['en', en]] as const) {
+                const text = String(lookup(data, 'recap.poster.photoUnshown'));
                 expect(text, code).not.toBe('undefined');
                 expect(text, code).not.toMatch(DENIES);
             }

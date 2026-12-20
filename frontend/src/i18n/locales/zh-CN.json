@@ -127,6 +127,7 @@
     "notificationsDesc": "成员发来新消息时显示 Windows 通知",
     "notificationsHideContent": "通知不显示消息内容",
     "notificationsHideContentDesc": "通知只会显示有新消息，不显示内容",
+    "notificationsOffHeld": "开启上方的“通知”后就能选择",
     "memoriesNotify": {
       "title": "回忆通知",
       "desc": "正在看回忆时不会通知",
@@ -1585,6 +1586,7 @@
       "saveFailedPhotoFixed": "有照片现在用不了，换一个样式试试看",
       "choiceFailed": "没能记住这个选择，请再试一次",
       "choiceUnconfirmed": "没能确认这个选择有没有记住，请再试一次",
+      "photoUnshown": "选好的照片暂时还显示不出来，再选一次试试看",
       "heldSaving": "正在保存图片…",
       "heldStoring": "正在记住你的选择…"
     },

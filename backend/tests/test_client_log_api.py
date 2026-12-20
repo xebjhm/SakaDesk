@@ -311,6 +311,11 @@ def test_notify_open_memories_accepts_delivered_and_refusals():
         ("avatar_fallback", {"surface": "member_select"}, "info"),
         ("display_density_change", {"dppx_pct": 175}, "info"),
         ("menu_item_blocked", {"target": "sent_letters"}, "info"),
+        (
+            "control_blocked",
+            {"kind": "switch", "reason": "held", "target": "notify_new_message"},
+            "info",
+        ),
         ("menu_open_focus", {"target": "menu", "outcome": "container"}, "info"),
         ("blog_fallback", {"target": "card_thumb", "reason": "image_error"}, "info"),
         (
@@ -1139,6 +1144,8 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "no_poster",
         "save_released",
         "flush",
+        "photo_unshown",
+        "save_recapture",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert codes["recap_poster.style"] == [

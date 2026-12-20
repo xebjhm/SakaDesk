@@ -43,7 +43,7 @@ export type ClientLogEvent =
     | 'ui_wait'
     | 'media_grid' | 'media_poster' | 'external_link' | 'csp_violation'
     | 'output_folder_pick_failed' | 'output_folder_pick_ignored' | 'setup_save_failed'
-    | 'download_refused' | 'rail_reorder'
+    | 'download_refused' | 'rail_reorder' | 'control_blocked'
     | 'auth_recheck_failed';
 
 export type ClientLogFieldKey =

@@ -43,7 +43,7 @@ The rules run in four steps:
 - ``build_personal`` makes the route's payload (§5). Fewer than four
   entries are not offered (§4.3 step 4).
 
-These functions are pure: no I/O and no clock. ``build_personal_poster`` is
+These functions are pure: no I/O and no clock. ``personal_poster_checked`` is
 the loader. It takes the year's people from the members overview, evaluates
 each person's cards as of ``now`` and her recap period, and reads the fan's
 letters (their lengths, never their text). It builds in a worker thread and
@@ -523,9 +523,9 @@ def _ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
 
 
-async def build_personal_poster(
+async def personal_poster_checked(
     service: str, service_data_dir: Path, year: int, *, now: datetime
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
     """The personal year poster of ``year`` (spec §5), cached in process.
 
     ``people`` are the members of :func:`recap.build_members_overview`: every
@@ -540,6 +540,9 @@ async def build_personal_poster(
     :func:`archive_urls.parse_iso` (aware or dropped), the opening's first
     message time comes from the same parser, and each member id enters
     ``members`` once (a repeated id in the overview is skipped).
+
+    Also returns whether every room read was whole: when not, the poster may
+    lack a person's cards and nothing is stored.
     """
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
@@ -574,7 +577,7 @@ async def build_personal_poster(
             offered=hit["offered"],
             elapsed_ms=_ms(started),
         )
-        return copy.deepcopy(hit)
+        return copy.deepcopy(hit), True
     overview, whole = await recap.members_overview_checked(
         service, service_data_dir, year, now=now
     )
@@ -658,4 +661,4 @@ async def build_personal_poster(
         offered=payload["offered"],
         elapsed_ms=_ms(started),
     )
-    return payload
+    return payload, whole

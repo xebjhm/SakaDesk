@@ -348,6 +348,9 @@ describe('Months', () => {
         monthsWith({ cells }, { still: true });
         expect(gridCells()).toHaveLength(12);
         expect(screen.getAllByTestId('months-thumb')).toHaveLength(12);
+        // The eyebrow counts the months drawn (twelve: the full year's line), never the cells served.
+        expect(screen.getByTestId('months')).toHaveTextContent(i18n.t('recap.months.eyebrow'));
+        expect(screen.getByTestId('months')).not.toHaveTextContent(i18n.t('recap.months.eyebrowCount', { count: 15 }));
         expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_play', { phase: 'data_fallback', key: 'months', reason: 'bad_cells' });
         expect((SLIDE_REGISTRY.months!.durationMs as (d: MonthsData) => number)({ cells })).toBe(monthsDurationMs(12));
     });

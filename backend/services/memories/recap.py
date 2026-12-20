@@ -126,8 +126,9 @@ stored; and when the quiet-days scan it used was not whole, it takes no quiet
 day from that scan and is not stored either (``quiet_days_incomplete``). The in-process scans (the quiet days, the members overview, the
 years shelf, the personal poster) answer from what they could read and
 store nothing when any of their room reads was not whole
-(:func:`members_overview_checked` and :func:`recap_years_checked` say so to
-their callers). Each such build logs ``recap.read_incomplete`` once per
+(:func:`members_overview_checked`, :func:`recap_years_checked` and
+``recap_personal.personal_poster_checked`` say so to their callers; the
+routes then answer 503). Each such build logs ``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
 ``quiet_days_incomplete``) with
 the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A

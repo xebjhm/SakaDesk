@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Heart, Sparkles } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { Button, Card, EmptyState, IconButton, StatusBlock } from '../../../design/primitives';
 import { settleDelay } from '../../../design/loading';
-import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf, type RecapPersonalSkipReason } from '../memoriesLog';
+import { logRecapLoad, logRecapOpening, logRecapPersonal, outcomeOf } from '../memoriesLog';
 import { RECAP_FACES, fetchMemberRecap, fetchRecapMembers, hasRecap, type RecapFaces, type RecapOverview, type RecapOverviewMember, type RecapPayload } from './api';
 import { jstNow, offeredRecapYears, recapAvailability } from './availability';
 import { Opening } from './Opening';
@@ -128,6 +128,15 @@ export const EntryPage = React.forwardRef<HTMLDivElement, {
 EntryPage.displayName = 'EntryPage';
 
 /**
+ * A recap route's wait while the year list has not answered (the router opens no year before the
+ * list offers it): the entry page with the recap's loading state, so the page stays put when the
+ * entry takes over. Back returns to the home.
+ */
+export const RecapWait: React.FC<{ service: string; onBack: () => void }> = ({ service, onBack }) => (
+    <EntryPage service={service} onBack={onBack}><Status /></EntryPage>
+);
+
+/**
  * The quiet card's title: 来年のあなたへ for the current year; a past year (where
  * "next year" has already come) uses a wording true in any year.
  */
@@ -240,16 +249,20 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * opening ends, focus goes to the list's heading.
  * When the year's personal poster is offered, a quiet card above the list and the opening's last
  * slide open it as a page of its own (Back returns to the list, focus on the card's button); a
- * failed load is logged and never shown. With `openPersonal` (the home's "My year") the opening is
- * skipped and the poster opens as soon as it is offered (the loading state meanwhile, never the
- * list); Back from it (the generic Back label) returns to the home. When it is not offered or
- * fails, the list shows and `recap_personal` `skip` (`surface` `home`, a reason code) records the
- * dropped intent. A personal answer for another year logs `recap_load` `year_mismatch`, never `ok`.
+ * failed load is logged and never shown there. With `openPersonal` (the home's "My year") the
+ * opening is skipped and the poster opens as soon as it is offered (the loading state meanwhile,
+ * never the list); Back from it (the generic Back label) returns to the home. When it is not
+ * offered, the list shows and `recap_personal` `skip` (`surface` `home`, `not_offered`) records
+ * the dropped intent; when its load fails, the recap's quiet failed state shows with Retry (Back
+ * returns to the home) and `recap_personal` `load_failed` (`surface` `home`, the outcome as
+ * `reason`) records it. A personal answer for another year logs `recap_load` `year_mismatch`,
+ * never `ok`.
  * The member list, a member's wait, failed load and quiet card, and the "My year" wait share one
  * paper page (`EntryPage`): the page header's title is the page's `h1` (the heading that takes
  * focus), the list puts the year chevrons at its right and the partial-year line as its subtitle
  * (wrapping under the title when the row is narrow). The opening, the player and the poster pages
- * keep their own full-screen grounds.
+ * keep their own full-screen grounds. A year step shows the wait until that year's list answers:
+ * the list and the partial line are only ever drawn for the year they were loaded for.
  */
 export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYear, memberPath, nickname, years, openPersonal, onBack }) => {
     const { t } = useTranslation();
@@ -265,8 +278,14 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     // straight away) in this visit.
     const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(memberPath || openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
-    const [overview, setOverview] = useState<Load<RecapOverview>>({ status: 'loading' });
-    // The personal year poster of this year: never shown when it failed (logged only).
+    // Tagged with the year it was requested for: after a year step, the previous year's list (or
+    // its partial line) is never drawn, nor clickable, for even one render before the effect runs.
+    const [overviewLoad, setOverview] = useState<{ year: number; load: Load<RecapOverview> }>({ year: initialYear, load: { status: 'loading' } });
+    const overview = useMemo<Load<RecapOverview>>(
+        () => (overviewLoad.year === year ? overviewLoad.load : { status: 'loading' }),
+        [overviewLoad, year],
+    );
+    // The personal year poster of this year: a failed load is logged, and shown only on the home's "My year".
     const [personal, setPersonal] = useState<Load<RecapPersonal>>({ status: 'loading' });
     const [personalOpen, setPersonalOpen] = useState<PersonalSurface | null>(null);
     // Back from the personal page: focus returns to the card's button.
@@ -275,6 +294,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const personalFromHome = useRef(openPersonal === true);
     // Its wait: while the poster is being opened the page shows the loading state, never the list.
     const [awaitingPoster, setAwaitingPoster] = useState(openPersonal === true);
+    // Its failed load: the quiet failed state with Retry (Back returns to the home), never the list.
+    const [personalFailed, setPersonalFailed] = useState<'timeout' | 'error' | null>(null);
+    const [personalAttempt, setPersonalAttempt] = useState(0);
     const [selected, setSelected] = useState<string | null>(memberPath ?? null);
     const [memberAttempt, setMemberAttempt] = useState(0);
     // Tagged with its member path: a payload is shown only for the member it was loaded for, so
@@ -297,7 +319,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
 
     useEffect(() => {
         const controller = new AbortController();
-        setOverview({ status: 'loading' });
+        setOverview({ year, load: { status: 'loading' } });
         void fetchRecapMembers(service, year, controller.signal).then((res) => {
             const outcome = outcomeOf(res);
             if (outcome === null) return;
@@ -308,10 +330,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                     skipLogged.current.add(year);
                     logRecapOpening('skip', { reason: 'single_member', count });
                 }
-                setOverview({ status: 'ok', data: res.data });
+                setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
                 logRecapLoad('members', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                setOverview({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+                setOverview({ year, load: { status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' } });
             }
         });
         return () => controller.abort();
@@ -319,12 +341,12 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
 
     useEffect(() => {
         const controller = new AbortController();
-        // The home's "My year" could not open the poster (the list shows instead): one breadcrumb, codes only.
-        const dropHomeIntent = (reason: RecapPersonalSkipReason) => {
+        // The home's "My year" finds the poster not offered (the list shows instead): one breadcrumb, codes only.
+        const dropHomeIntent = () => {
             if (!personalFromHome.current) return;
             personalFromHome.current = false;
             setAwaitingPoster(false);
-            logRecapPersonal('skip', { surface: 'home', reason });
+            logRecapPersonal('skip', { surface: 'home', reason: 'not_offered' });
         };
         setPersonal({ status: 'loading' });
         setPersonalOpen(null);
@@ -337,16 +359,21 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 // An answer for another year offers nothing: its own outcome, never `ok`.
                 if (res.data.year !== year) logRecapLoad('personal', 'year_mismatch');
                 else logRecapLoad('personal', res.data.offered ? 'ok' : 'empty', { count: res.data.entries.length });
-                if (!(res.data.year === year && res.data.offered)) dropHomeIntent('not_offered');
+                if (!(res.data.year === year && res.data.offered)) dropHomeIntent();
                 setPersonal({ status: 'ok', data: res.data });
             } else {
                 logRecapLoad('personal', outcome, res.status === 'rejected' ? { error_code: res.httpStatus } : {});
-                if (outcome !== 'ok' && outcome !== 'aborted') dropHomeIntent(outcome);
-                setPersonal({ status: 'error', failure: outcome === 'timeout' ? 'timeout' : 'error' });
+                const failure = outcome === 'timeout' ? 'timeout' : 'error';
+                // The home's "My year": its failed load is shown (Retry asks again), with its reason code.
+                if (personalFromHome.current && outcome !== 'ok' && outcome !== 'aborted') {
+                    logRecapPersonal('load_failed', { surface: 'home', reason: outcome });
+                    setPersonalFailed(failure);
+                }
+                setPersonal({ status: 'error', failure });
             }
         });
         return () => controller.abort();
-    }, [service, year, attempt]);
+    }, [service, year, attempt, personalAttempt]);
 
     const offered = personal.status === 'ok' && personal.data.year === year && personal.data.offered ? personal.data : null;
     const offeredTitle = useMemo(
@@ -538,6 +565,16 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                     setPersonalOpen(null);
                 }}
             />
+        );
+    }
+
+    // The home's "My year" whose poster failed to load: the recap's failed state with Retry, on the
+    // list's page (Back returns to the home), never the list.
+    if (personalFailed !== null) {
+        return (
+            <EntryPage key="list" service={service} onBack={onBack}>
+                <Failed failure={personalFailed} onRetry={() => { setPersonalFailed(null); setPersonalAttempt((n) => n + 1); }} takeFocus />
+            </EntryPage>
         );
     }
 

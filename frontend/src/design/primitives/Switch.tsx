@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
+import { swallowHeldPress } from './heldPress';
 import { joinIds } from './joinIds';
 
 export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'onClick' | 'aria-label' | 'children' | 'role'> {
@@ -13,11 +14,13 @@ export interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
      * `aria-describedby` is kept in front of the reason.
      */
     disabledReason?: string;
+    /** `target` of the `control_blocked` breadcrumb a swallowed press leaves (as `Button`). */
+    logTarget?: string;
 }
 
 /** On / off control. On is the group action colour (DESIGN_SYSTEM.md: form control on state). */
 export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
-    ({ checked, onCheckedChange, className, type = 'button', disabledReason, disabled, title, ...rest }, ref) => {
+    ({ checked, onCheckedChange, className, type = 'button', disabledReason, disabled, title, logTarget, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         return (
@@ -32,7 +35,7 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 title={reason ?? title}
-                onClick={reason !== undefined ? (e) => { e.preventDefault(); e.stopPropagation(); } : () => onCheckedChange(!checked)}
+                onClick={reason !== undefined ? (e) => swallowHeldPress(e, 'switch', 'held', logTarget) : () => onCheckedChange(!checked)}
                 className={cn(
                     'relative inline-flex h-6 w-11 shrink-0 rounded-pill transition-colors duration-fast ease-standard',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-surface',

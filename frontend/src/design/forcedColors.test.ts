@@ -83,6 +83,38 @@ describe('forced colours (UI health #6)', () => {
         expect(ruleFor(selector)).toContain(declaration);
     });
 
+    describe('a held control is told apart by more than dimming', () => {
+        const HELD_BUTTON = 'button[aria-disabled="true"]:not([aria-pressed="true"]):not([role="switch"])';
+        it.each([
+            // Its text and icon in the system's disabled colour, held by a reason or natively disabled.
+            ['button[aria-disabled="true"]', 'color: GrayText;'],
+            ['button:disabled', 'color: GrayText;'],
+            // A dashed grey edge (a selected pill keeps its Highlight selection ring instead).
+            [HELD_BUTTON, 'outline: 1px dashed GrayText;'],
+            ['button:disabled:not([aria-pressed="true"]):not([role="switch"])', 'outline: 1px dashed GrayText;'],
+            // Focus still shows on a held (focusable) button.
+            [`${HELD_BUTTON}:focus-visible`, 'outline: 2px solid Highlight;'],
+            // The switch: a dashed grey track edge, a grey thumb; on, a grey track with a Canvas thumb.
+            ['[role="switch"][aria-disabled="true"]', 'outline-style: dashed;'],
+            ['[role="switch"][aria-disabled="true"]', 'outline-color: GrayText;'],
+            ['[role="switch"]:disabled', 'outline-color: GrayText;'],
+            ['[role="switch"][aria-disabled="true"] > span', 'background-color: GrayText;'],
+            ['[role="switch"][aria-checked="true"][aria-disabled="true"]', 'background-color: GrayText;'],
+            ['[role="switch"][aria-checked="true"][aria-disabled="true"] > span', 'background-color: Canvas;'],
+            ['[role="switch"][aria-disabled="true"]:focus-visible', 'outline: 2px solid Highlight;'],
+        ])('gives %s %s', (selector, declaration) => {
+            expect(ruleFor(selector)).toContain(declaration);
+        });
+
+        it('comes after the rules it overrides (the switch states, the hairline), and before selection', () => {
+            const at = (selector: string) => rules.findIndex((r) => r.selectors.includes(selector));
+            expect(at('[role="switch"][aria-disabled="true"]')).toBeGreaterThan(at('[role="switch"][aria-checked="true"] > span'));
+            expect(at('[role="switch"][aria-disabled="true"]:focus-visible')).toBeGreaterThan(at('[role="switch"][aria-disabled="true"]'));
+            expect(at(HELD_BUTTON)).toBeGreaterThan(at('[data-ghost-button]'));
+            expect(at(HELD_BUTTON)).toBeLessThan(at('[aria-pressed="true"]'));
+        });
+    });
+
     it('hides the Memories wash', () => {
         expect(ruleFor('[data-memories-wash]')).toMatch(/display:\s*none/);
     });

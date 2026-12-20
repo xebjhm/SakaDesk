@@ -641,6 +641,72 @@ describe('PosterPage', () => {
         // "a failed render keeps the page and shows one line" below: the save's line when none stands.
     });
 
+    describe('a choice that changes while the image is captured', () => {
+        const r = recapCase('full_final');
+        const photos = r.poster!.photos;
+        const props = { service: SERVICE, memberPath: PATH, nickname: 'ゆき', surface: 'end' as const, onWatchAgain: () => {}, onBack: () => {}, onRecap: () => {} };
+        const last = <T,>(list: readonly T[]): T => list[list.length - 1];
+        /** The next capture waits until the test lets it end. */
+        const heldCapture = () => {
+            let release!: () => void;
+            vi.mocked(renderToCanvas).mockImplementationOnce(() => new Promise((resolve) => {
+                release = () => resolve({ canvas: document.createElement('canvas'), fontFallbacks: [], fontTruncation: null });
+            }));
+            return () => release();
+        };
+
+        it('is captured once more, and the save exports what the page shows when it ends', async () => {
+            const first = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            // The payload moves on during the capture (a write adopted elsewhere): another photo is shown.
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[1], 'ready')} />);
+            await act(async () => { first(); });
+            await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+            expect(renderToCanvas).toHaveBeenCalledTimes(2);
+            expect(phases('save_recapture')).toEqual([['recap_poster', { phase: 'save_recapture', member_id: '58' }]]);
+            expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off' });
+        });
+
+        it('changed again during the second capture, the save ends with the soft failure line and exports nothing', async () => {
+            const first = heldCapture();
+            const second = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[1], 'ready')} />);
+            await act(async () => { first(); });
+            await waitFor(() => expect(renderToCanvas).toHaveBeenCalledTimes(2));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[2], 'ready')} />);
+            await act(async () => { second(); });
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent(i18n.t('recap.poster.saveFailedRender'));
+            expect(savePng).not.toHaveBeenCalled();
+            expect(renderToCanvas).toHaveBeenCalledTimes(2);
+            expect(phases('save_recapture')).toHaveLength(1);
+            expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'choice_changed' });
+        });
+
+        it('changed to a photo that is not drawn, the second capture is refused as the first would be: the photo line, its code', async () => {
+            const first = heldCapture();
+            const view = render(<PosterPage {...props} recap={r} />);
+            fireEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, { ...photos[1], media_url: '' }, 'ready')} />);
+            await act(async () => { first(); });
+            expect(await screen.findByTestId('poster-error')).toHaveTextContent(i18n.t('recap.poster.saveFailedPhoto'));
+            expect(renderToCanvas).toHaveBeenCalledOnce();
+            expect(savePng).not.toHaveBeenCalled();
+            expect(phases('save_recapture')).toEqual([]);
+            expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable' });
+        });
+
+        it('unchanged, it is captured once', async () => {
+            renderPage({ recap: r });
+            await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+            await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+            expect(renderToCanvas).toHaveBeenCalledOnce();
+            expect(phases('save_recapture')).toEqual([]);
+        });
+    });
+
     it('saves the export copy at 1080 wide with the member file name and logs the outcome', async () => {
         renderPage();
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
@@ -968,6 +1034,41 @@ describe('PosterPage', () => {
             await pick();
             expect(await screen.findByRole('alert')).toHaveTextContent('選択を保存できませんでした');
             expect(phases('photo_wait')).toEqual(cancelled(0));
+        });
+
+        it('stored but its refetch failed: one soft alert line, Save held (never the old photo as the chosen one), a new pick clears it', async () => {
+            vi.useFakeTimers({ shouldAdvanceTime: true });
+            servePicker(recap);
+            let gets = 0;
+            server.use(
+                http.put('/api/memories/:service/recap/:year/choice', () => new HttpResponse(null, { status: 204 })),
+                http.get('/api/memories/:service/recap/:year', () => {
+                    gets += 1;
+                    return gets === 1 ? HttpResponse.json({ detail: 'x' }, { status: 500 }) : HttpResponse.json(withChosenPhoto(recap, { ...picked, face }, 'ready'));
+                }),
+            );
+            renderPage({ recap });
+            await pick();
+            const alert = await screen.findByRole('alert');
+            expect(alert).toHaveTextContent('選んだ写真をまだ表示できないようです');
+            expect(screen.getAllByRole('alert')).toHaveLength(1);
+            // The old photo is still drawn: Save is held with that reason, and nothing is exported.
+            expect(previewSrc()).toBe(old.media_url);
+            const save = screen.getByRole('button', { name: '画像を保存' });
+            expect(save).toHaveAttribute('aria-disabled', 'true');
+            expect(save).toHaveAccessibleDescription('選んだ写真をまだ表示できないようです。もう一度選んでみてください');
+            expect(screen.getByTestId('poster-save-held')).toHaveTextContent('');
+            await user().click(save);
+            expect(savePng).not.toHaveBeenCalled();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('control_blocked', { kind: 'button', reason: 'held', target: 'poster_save' });
+            expect(phases('photo_wait')).toEqual([['recap_poster', { phase: 'photo_wait', outcome: 'gave_up', count: 0, member_id: '58' }]]);
+            expect(phases('photo_unshown')).toEqual([['recap_poster', { phase: 'photo_unshown', member_id: '58' }]]);
+            // Picking it again: stored and shown, the line goes and Save is free.
+            await pickPhotoInDialog(3);
+            expect(screen.queryByTestId('poster-error')).toBeNull();
+            await act(async () => { await vi.advanceTimersByTimeAsync(CHOICE_DEBOUNCE_MS); });
+            await waitFor(() => expect(previewSrc()).toBe(picked.media_url));
+            expect(screen.getByRole('button', { name: '画像を保存' })).not.toHaveAttribute('aria-disabled');
         });
 
         it('unmount ends a wait cancelled, once', async () => {
@@ -2230,6 +2331,23 @@ describe('poster styles', () => {
         await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
         await waitFor(() => expect(phases('save')).toHaveLength(2));
         expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off', style: 'twelve_months', soft: false });
+    });
+
+    it('twelve months stays savable while one tile still holds a photo; with none, Save is refused (an all-quiet poster is not saved)', async () => {
+        const r = twelveFull();
+        renderPage({ recap: r });
+        await userEvent.click(style('十二か月'));
+        const photos = r.poster!.photos.slice(0, 12);
+        for (const photo of photos.slice(0, 11)) failTile(photo.media_url);
+        expect(preview().getAllByTestId('poster-photo')).toHaveLength(1);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        await waitFor(() => expect(savePng).toHaveBeenCalledOnce());
+        failTile(photos[11].media_url);
+        expect(preview().queryAllByTestId('poster-photo')).toHaveLength(0);
+        await userEvent.click(screen.getByRole('button', { name: '画像を保存' }));
+        expect(screen.getByTestId('poster-error')).toHaveTextContent(FIXED);
+        expect(savePng).toHaveBeenCalledOnce();
+        expect(last(phases('save_failed'))[1]).toMatchObject({ reason: 'photo_unreadable', style: 'twelve_months' });
     });
 
     it('twelve unreadable photos log twelve lines, no more on re-render, and Save says to try another style', async () => {
