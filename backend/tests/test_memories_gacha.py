@@ -538,15 +538,19 @@ def test_racing_middle_pulls_take_two_indexes_and_differ(svc, monkeypatch):
     asyncio.run(gacha.pull(SERVICE, svc, now=NOW))
     real = us.record_gacha_pull
     barrier = threading.Barrier(2, timeout=10)
-    first_calls: set[int] = set()
+    calls = 0
     lock = threading.Lock()
 
     def gated(*a, **kw):
-        me = threading.get_ident()
+        # The first two record calls are the two clicks' first draws: neither
+        # click can retry before both reached the barrier. A click is not
+        # known by its thread: a retry may run on another worker thread of
+        # its loop's executor.
+        nonlocal calls
         with lock:
-            first = me not in first_calls
-            first_calls.add(me)
-        if first:
+            calls += 1
+            first_draw = calls <= 2
+        if first_draw:
             barrier.wait()  # both clicks drew for index 1 before either inserts
         return real(*a, **kw)
 
