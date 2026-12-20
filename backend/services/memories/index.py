@@ -1113,9 +1113,11 @@ def _list_members_with_gaps(
     the room listing it was made from was whole. Blocking.
 
     Whole when :func:`_scan_rooms` was ``ok``, and when ``messages/`` is
-    missing while the index holds no stored row for the service (nothing was
-    ever archived there: a new install before its first room, a group with
-    nothing in it), a whole, empty listing. Not whole when ``messages/`` is
+    missing while the index holds no stored row for the service (nothing
+    archived there: a new install before its first room, a group with
+    nothing in it; a fresh or lost index while the folder is away reads the
+    same, see :func:`list_members_checked`), a whole, empty listing. Not
+    whole when ``messages/`` is
     missing while rows are stored, or the rows could not be read (the folder
     is away), or the listing raised another ``OSError``.
     ``memory_members_listed`` carries ``whole`` and, for those three states,
@@ -1307,8 +1309,12 @@ async def list_members_checked(
     failed (:func:`_list_members_with_gaps`): a person absent from such a
     listing may still be there, so a caller must not read her absence as
     "not found". A missing folder of a service with no stored row (nothing
-    archived yet) is a whole, empty listing. When the listing is read once
-    more (below), both listings must be whole.
+    archived yet) is a whole, empty listing. The index is the only record
+    that rooms were there: with no stored row (a fresh index, or one that
+    was lost) a folder that is away reads as nothing archived as well. What
+    is stored from such a listing is keyed by the empty listing it was built
+    from, and the first listing after the folder is back is whole and full.
+    When the listing is read once more (below), both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
