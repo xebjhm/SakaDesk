@@ -31,18 +31,22 @@ subscription or counts its days. Pure: no I/O, no clock, no logging.
   silence rule. With an own message after the end, the silence rule.
 - :func:`together_days` -- the memoir header's "together for N days": the
   days from the first day to :func:`reached_until` on which the fan was
-  subscribed by the recap's own model, her decided period of each year
-  (``recap_inputs.member_period`` with her standing): a day inside the
-  period and not one of its not-subscribed days (``off``), or after the
-  period's end while it has not ended and not one of ``tail_off``. A year
-  without a period counts no day, the days before a period's start and
-  after an ended period's end count none either. So every not-subscribed
-  day the recap finds (recorded, evidence, inferred) is left out, and a
-  break across New Year too. N is never larger than the calendar count. In
-  the first days of January it stands still until her first message of the
-  year (no period yet), and a year's days count from its period's start
-  (January 1 when her first message of the year comes within
-  ``recap_period.LEADING_GAP_DAYS``, else that message).
+  subscribed. A day *proven* subscribed counts (``recap_period``'s meaning:
+  a date in ``[start, seen_to]`` of a streak recorded for one of her
+  groups, an observed start included). Any other day follows the recap's
+  own model, her decided period of each year (``recap_inputs.member_period``
+  with her standing): a day inside the period and not one of its
+  not-subscribed days (``off``), or after the period's end while it has not
+  ended and not one of ``tail_off``. So, unless proven, a year without a
+  period counts no day, and the days before a period's start and after an
+  ended period's end count none either: every not-subscribed day the recap
+  finds (recorded, evidence, inferred) is left out, and a break across New
+  Year too (the recap never claims a proven day, so a proven day is never
+  one of them). N is never larger than the calendar count. Without a
+  sighting it stands still in the first days of January until her first
+  message of the year (no period yet), and a year's days count from its
+  period's start (January 1 when her first message of the year comes
+  within ``recap_period.LEADING_GAP_DAYS``, else that message).
 - :class:`Reach` / :func:`unreached` -- the personal year poster's stricter
   per-day check (:mod:`recap_personal`), on top of the earned cards: the day
   must lie in her recap period of that year (the decided one) and not on
@@ -270,12 +274,15 @@ class TogetherDays:
     ``days`` is N; ``calendar`` the calendar count ``(until - start).days +
     1`` (0 when ``start`` is after ``until``); ``left_out`` the days left out
     per cause (``LEFT_*`` codes, only the causes that left a day out), so
-    ``days + sum(left_out.values()) == calendar``.
+    ``days + sum(left_out.values()) == calendar``; ``proven_extra`` the days
+    in ``days`` that count only because they are proven (the period rule
+    alone would leave them out).
     """
 
     days: int
     calendar: int
     left_out: dict[str, int]
+    proven_extra: int = 0
 
 
 def _left_out(day: date, period: Period | None) -> str | None:
@@ -292,29 +299,40 @@ def _left_out(day: date, period: Period | None) -> str | None:
 
 
 def together_days(
-    start: date, until: date, periods: Mapping[int, Period | None]
+    start: date,
+    until: date,
+    periods: Mapping[int, Period | None],
+    *,
+    proven: Iterable[Streak],
 ) -> TogetherDays:
     """The days ``d`` with ``start <= d <= until`` on which the fan was subscribed.
 
     ``start`` is her first day (``binder.subscription_start``), ``until``
     :func:`reached_until`; ``periods`` her decided period of each calendar
     year (``recap_inputs.member_period`` with her standing; a missing or
-    ``None`` year has none). ``d`` counts when, with ``P`` its year's period,
-    ``P.start <= d <= P.end`` and ``d`` is not in ``P.off``, or ``P.end < d``,
-    ``P`` has not ended and ``d`` is not in ``P.tail_off`` (see the module
-    docstring for what follows from it). Pure.
+    ``None`` year has none); ``proven`` the recorded streaks of her groups
+    (``recap_inputs.StreakInputs.streaks``). Each day counts at most once:
+    when it lies in ``[s.start, s.seen_to]`` of a streak ``s`` of ``proven``,
+    or when, with ``P`` its year's period, ``P.start <= d <= P.end`` and
+    ``d`` is not in ``P.off``, or ``P.end < d``, ``P`` has not ended and
+    ``d`` is not in ``P.tail_off`` (see the module docstring for what
+    follows from it). Pure.
     """
+    ranges = [(s.start, s.seen_to) for s in proven]
     left: dict[str, int] = {}
-    days = 0
+    days = extra = 0
     calendar = max((until - start).days + 1, 0)
     for i in range(calendar):
         day = start + timedelta(days=i)
         why = _left_out(day, periods.get(day.year))
         if why is None:
             days += 1
+        elif any(a <= day <= b for a, b in ranges):
+            days += 1
+            extra += 1
         else:
             left[why] = left.get(why, 0) + 1
-    return TogetherDays(days, calendar, left)
+    return TogetherDays(days, calendar, left, extra)
 
 
 @dataclass(frozen=True)

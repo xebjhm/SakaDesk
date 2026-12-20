@@ -36,14 +36,16 @@
     she is subscribed and the member has not graduated; for an ended
     subscription the later of her last own message and the last day the
     app saw the subscription active; for a graduated member her last own
-    message. N leaves out the days the fan was not subscribed by the
-    year recap's own model: each year's decided period
-    (``recap_inputs.member_period`` with ``reach.person_standing``), its
-    not-subscribed days, the stretch after an ended period and the days
-    before a period's start; a year without an own message of hers so far
-    counts no day, so in the first days of January N stands still until
-    her first message of the year. N is never larger than the calendar
-    count ``(until - start).days + 1``. ``None`` when N is 0, without a
+    message. A day the app proves subscribed (in ``[start, seen_to]`` of a
+    streak of her groups in ``subscriptions.json``) always counts. Any
+    other day follows the year recap's own model: each year's decided
+    period (``recap_inputs.member_period`` with
+    ``reach.person_standing``) leaves out its not-subscribed days, the
+    stretch after an ended period and the days before a period's start; a
+    year without an own message of hers so far counts only its proven
+    days, so without a sighting N stands still in the first days of
+    January until her first message of the year. N is never larger than
+    the calendar count ``(until - start).days + 1``. ``None`` when N is 0, without a
     (parsable) start, or when ``until`` is unknown (ended without an own
     message and without a sighting);
   - ``nickname_count`` = ``aggregate(facts).nickname_count`` (promo included,
@@ -55,7 +57,8 @@ Logs (ids, codes and counts only; ``person`` = first member id):
 ``memories_memoir_members`` (``count``, ``oshi``) when the list is built and
 ``memories_memoir_header`` (``person``, ``hidden`` = chips hidden); per
 header build the debug ``memories_memoir_days`` (``person``, ``calendar``,
-``days`` = N, ``left_out`` = days per ``reach.LEFT_*`` cause) when a start and
+``days`` = N, ``left_out`` = days per ``reach.LEFT_*`` cause, ``proven_extra`` =
+days counted only because proven) when a start and
 ``until`` are known, and the debug ``memories_reach`` of ``binder.log_reach``
 (``view=memoir_header``).
 """
@@ -191,7 +194,7 @@ def _chips(
     if start is not None and until is not None:
         years = range(start.year, until.year + 1)
         periods = _periods(summary, tagged, now, states, si, years)
-        together = together_days(start, until, periods)
+        together = together_days(start, until, periods, proven=si.streaks)
     days = together.days if together is not None else 0
     chips = {
         "subscription_days": days if days > 0 else None,
@@ -238,6 +241,7 @@ async def memoir_header(
                 calendar=together.calendar,
                 days=together.days,
                 left_out=dict(sorted(together.left_out.items())),
+                proven_extra=together.proven_extra,
             )
         return chips
 

@@ -512,6 +512,7 @@ async def test_header_days_leave_out_an_inferred_break(gap):
             "calendar": 314,
             "days": 283,
             "left_out": {"off": 31},
+            "proven_extra": 0,
         }
     ]
 
@@ -666,3 +667,37 @@ async def test_a_header_built_over_an_unreadable_history_is_never_stored(
     with capture_logs() as logs:
         await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
     assert _views(logs) == [("memoir_header", "miss", None)]
+
+
+# --- days the app saw the subscription active always count -----------------------
+
+
+def _seen_34(sdir, start, seen_to):
+    write_side_inputs(
+        sdir,
+        sub_starts={"34": "2026-11-01"},
+        streaks={"34": [_streak(start, start, seen_to)]},
+    )
+
+
+@pytest.mark.asyncio
+async def test_header_days_count_the_proven_days_after_her_last_message(svc):
+    _seen_34(svc, "2026-11-01", "2026-11-08")
+    lapse(svc, "34")
+    s = await person(svc, "空野ひかり")
+    with capture_logs() as logs:
+        header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    # her last own message is 11-05, the app saw the subscription until 11-08
+    assert header["chips"]["subscription_days"] == 8
+    (line,) = [e for e in logs if e["event"] == "memories_memoir_days"]
+    assert (line["calendar"], line["days"], line["proven_extra"]) == (8, 8, 3)
+    assert line["left_out"] == {}
+
+
+@pytest.mark.asyncio
+async def test_header_shows_the_first_day_when_it_is_proven(svc):
+    _seen_34(svc, "2026-11-01", "2026-11-01")
+    s = await person(svc, "空野ひかり")
+    first_day = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)  # 11-01 JST
+    header = await memoir.memoir_header(SERVICE, svc, s, now=first_day)
+    assert header["chips"]["subscription_days"] == 1
