@@ -381,8 +381,9 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                             ).map(serviceId => {
                                                 const service = getServiceById(serviceId);
                                                 const displayName = service?.displayName ?? serviceId;
-                                                // A renewing sign-in is still signed in: shown as connected.
-                                                const connected = isServiceConnected(serviceId) || isServiceRenewing(serviceId);
+                                                const connected = isServiceConnected(serviceId);
+                                                // Token expired, the backend retries the renewal: signed in, not lost.
+                                                const renewing = !connected && isServiceRenewing(serviceId);
                                                 const disconnected = isServiceDisconnected(serviceId);
                                                 const expiresAt = getServiceExpiresAt(serviceId);
                                                 const scheduledServices = getScheduledRefreshServices();
@@ -397,6 +398,11 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                                     <span className="flex items-center gap-1 text-status-success text-caption">
                                                                         <CheckCircle2 className="h-4 w-4" />
                                                                         Connected
+                                                                    </span>
+                                                                ) : renewing ? (
+                                                                    <span className="flex items-center gap-1 text-muted text-caption">
+                                                                        <RefreshCw className="h-4 w-4" />
+                                                                        Renewing
                                                                     </span>
                                                                 ) : disconnected ? (
                                                                     <span className="flex items-center gap-1 text-status-warning text-caption">
