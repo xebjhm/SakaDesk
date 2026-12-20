@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tooltips and small labels are readable in a Windows contrast theme.**
   The dark tooltips and the little labels over photos let what lay behind
   them show through; they are now drawn solid in the theme's colours, with
-  an edge.
+  a thin outline.
 
 ## [0.5.0] - 2026-12-19
 
