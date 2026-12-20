@@ -40,7 +40,8 @@ import { MemoriesFeature } from './MemoriesFeature';
 
 const PATH = '日向坂46/messages/34 空野 ひかり/58 空野 ひかり';
 
-/** Let the year list answer (Memories already open: the list is known when a link arrives). */
+/** Let the year list answer (Memories already open: the list is known when a link arrives; at a
+ * test's end, so the answer lands inside act). */
 const settle = () => act(async () => {});
 
 function link(service: string, route: MemoriesRoute) {
@@ -59,27 +60,30 @@ describe('MemoriesFeature deep link', () => {
         });
     });
 
-    it('runs the Memories UI reporter', () => {
+    it('runs the Memories UI reporter', async () => {
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(useMemoriesUiReporter).toHaveBeenCalled();
+        await settle();
     });
 
-    it('opens the stored link on mount and clears it', () => {
+    it('opens the stored link on mount and clears it', async () => {
         const route: MemoriesRoute = { page: 'memoir', memberPath: PATH, tab: 'binder', cardKey: 'anniv.y1' };
         link('hinatazaka46', route);
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(JSON.parse(screen.getByTestId('memories-page-memoir').dataset.route!)).toEqual(route);
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
         expect(clientLog).toHaveBeenCalledWith('memories_page', { target: 'memoir' });
+        await settle();
     });
 
-    it('opens the hub for a link to the parked gacha page, clears the link and logs the skip', () => {
+    it('opens the hub for a link to the parked gacha page, clears the link and logs the skip', async () => {
         link('hinatazaka46', { page: 'gacha' });
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(screen.getByTestId('memories-home')).toBeInTheDocument();
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
         expect(clientLog).toHaveBeenCalledWith('memories_skip', expect.objectContaining({ target: 'gacha', reason: 'page_parked' }));
         expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page')).toEqual([]);
+        await settle();
     });
 
     it('moves an open Memories to the linked page and logs the page change', async () => {
@@ -115,7 +119,7 @@ describe('MemoriesFeature deep link', () => {
         expect(screen.getByTestId('recap-mounted')).not.toBe(first);
     });
 
-    it('applies a second click to the same route again', () => {
+    it('applies a second click to the same route again', async () => {
         render(<MemoriesFeature service="hinatazaka46" />);
         link('hinatazaka46', { page: 'onThisDay', monthDay: '11-11', year: 2023 });
         expect(screen.getByTestId('memories-page-onThisDay')).toBeInTheDocument();
@@ -126,9 +130,10 @@ describe('MemoriesFeature deep link', () => {
             ['memories_page', { target: 'on_this_day' }],
         ]);
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+        await settle();
     });
 
-    it('ignores a link for another service until the service changes, then applies it', () => {
+    it('ignores a link for another service until the service changes, then applies it', async () => {
         const { rerender } = render(<MemoriesFeature service="hinatazaka46" />);
         link('sakurazaka46', { page: 'onThisDay', monthDay: '11-11', year: 2023 });
         expect(screen.getByTestId('memories-home')).toBeInTheDocument();
@@ -137,6 +142,7 @@ describe('MemoriesFeature deep link', () => {
         expect(JSON.parse(screen.getByTestId('memories-page-onThisDay').dataset.route!))
             .toEqual({ page: 'onThisDay', monthDay: '11-11', year: 2023 });
         expect(useAppStore.getState().memoriesDeepLink).toBeNull();
+        await settle();
     });
 
     it('never re-applies a cleared link after a remount', async () => {
@@ -147,6 +153,7 @@ describe('MemoriesFeature deep link', () => {
         render(<MemoriesFeature service="hinatazaka46" />);
         expect(screen.getByTestId('memories-home')).toBeInTheDocument();
         expect(screen.queryByTestId('recap-entry')).toBeNull();
+        await settle();
     });
 
     it('commits the linked page first when Memories is already open (no frame of the old page)', async () => {
@@ -188,9 +195,10 @@ describe('MemoriesFeature deep link', () => {
             .toEqual([['memories_page', { target: 'recap' }]]);
     });
 
-    it('logs an initial route once under StrictMode', () => {
+    it('logs an initial route once under StrictMode', async () => {
         render(<StrictMode><MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'album' }} /></StrictMode>);
         expect(vi.mocked(clientLog).mock.calls.filter((c) => c[0] === 'memories_page'))
             .toEqual([['memories_page', { target: 'album' }]]);
+        await settle();
     });
 });

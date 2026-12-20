@@ -10,6 +10,7 @@ import { MemoriesFeature } from './MemoriesFeature';
 import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
 import type { RecapPersonal } from './recap/personal/api';
+import { recapCase } from './recap/__fixtures__/v8';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
@@ -499,7 +500,7 @@ describe('Memories feature', () => {
                 vi.mocked(RecapEntry).mockClear();
                 const personalYears = recordPersonal();
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
-                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025 }));
+                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
                 expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
                 expect(membersYears).not.toContain(2023);
                 expect(personalYears).not.toContain(2023);
@@ -525,7 +526,7 @@ describe('Memories feature', () => {
                 expect(personalYears).toEqual([]);
                 expect(skips()).toEqual([]);
                 act(() => answer?.());
-                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025 }));
+                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
                 expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
                 expect(personalYears).not.toContain(2023);
             });
@@ -583,6 +584,11 @@ describe('Memories feature', () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();
                 vi.mocked(RecapEntry).mockClear();
+                // The member's own recap, read once the entry opens: none that year, so her quiet card
+                // stays on the entry page. Every other request falls through to its own handler.
+                server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
+                    new URL(request.url).searchParams.has('member') ? HttpResponse.json({ ...recapCase('standard'), slides: [] }) : undefined
+                )));
                 render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025, memberPath: 'x' }} />);
                 await waitFor(() => expect(membersYears).toContain(2025));
                 await screen.findByTestId('recap-entry');
