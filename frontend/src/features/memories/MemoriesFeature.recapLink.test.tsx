@@ -130,6 +130,19 @@ describe('the held wait offers no year of its own', () => {
         expect(vi.mocked(fetchRecapMembers).mock.calls.map(([, year]) => year)).toEqual([YEAR, 2025]);
     });
 
+    it('Back during a held member wait opens the held list wait (as Back from her loaded recap does), not the home', async () => {
+        vi.mocked(fetchRecapYears).mockReturnValueOnce(new Promise(() => {}));
+        link({ page: 'recap', year: YEAR, memberPath: PATH_A });
+        render(<MemoriesFeature service={SERVICE} />);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(screen.queryByTestId('memories-home')).toBeNull();
+        expect(screen.getByRole('button', { name: i18n.t('memories.common.back') })).toBeInTheDocument();
+        expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(steps()).toEqual([]);
+        expect(fetchRecapMembers).not.toHaveBeenCalled();
+        expect(fetchMemberRecap).not.toHaveBeenCalled();
+    });
+
     it('a member link and a personal link: no year steps while the list is read', async () => {
         for (const route of [{ page: 'recap', year: YEAR, memberPath: PATH_A }, { page: 'recap', year: YEAR, personal: true }] as const) {
             vi.mocked(fetchRecapYears).mockReturnValueOnce(new Promise(() => {}));
