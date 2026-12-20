@@ -281,7 +281,8 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
  * every member load ends with exactly one line. `year_mismatch` (personal only): the answer was
  * for another year than the one asked.
  * `count` is the members with a recap (overview), the playable slides (member), the years on the
- * shelf (years) or the poster's entries (personal); `error_code` the HTTP status; `member_id` the
+ * shelf (years) or the poster's entries (personal); `error_code` the HTTP status, with `reason`
+ * `cannot_open` when it is a 404 or 400 (the page then offers no Retry); `member_id` the
  * member of an answered member load; `fallback` is `no_nickname` when the fan's nickname is unset
  * (a gentle word stands in).
  * On a member load, `wait_ms` is the time from request to answer, or to leaving (ms), and, when
@@ -293,7 +294,7 @@ export type RecapLoadSurface = (typeof RECAP_LOAD_SURFACES)[number];
 export function logRecapLoad(
     target: RecapLoadTarget,
     outcome: RecapLoadOutcome,
-    extra: { count?: number; error_code?: number; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
+    extra: { count?: number; error_code?: number; reason?: 'cannot_open'; member_id?: string; fallback?: string; kind?: RecapFaces; wait_ms?: number; surface?: RecapLoadSurface } = {},
 ): void {
     clientLog('recap_load', { target, outcome, ...extra });
 }

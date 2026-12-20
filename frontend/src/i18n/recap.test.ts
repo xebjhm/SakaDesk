@@ -145,7 +145,7 @@ const PERSONAL_KEYS: readonly string[] = [
 /** Every recap string (recap 2.0 tasks append theirs). */
 const RECAP_KEYS: readonly string[] = [
     'recap.entry.heading', 'recap.entry.headingTogether', 'recap.entry.year', 'recap.entry.olderYear', 'recap.entry.newerYear', 'recap.entry.back',
-    'recap.entry.choose', 'recap.entry.partial', 'recap.entry.loadFailed', 'recap.entry.oshi',
+    'recap.entry.choose', 'recap.entry.partial', 'recap.entry.loadFailed', 'recap.entry.cannotOpen', 'recap.entry.oshi',
     'recap.entry.emptyTitle', 'recap.entry.emptyTitlePast', 'recap.entry.emptyBody',
     'recap.entry.preparing', 'recap.entry.preparingSlow', 'recap.entry.preparingVerySlow',
     'recap.titles.morning', 'recap.titles.nickname', 'recap.titles.longest', 'recap.titles.voice',

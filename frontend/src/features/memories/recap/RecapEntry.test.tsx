@@ -800,6 +800,63 @@ describe('RecapEntry status (StatusBlock)', () => {
     });
 });
 
+// A 404 or 400 names no person, or asks in a way the app never can: Retry would ask the same and
+// fail the same, so the failed state offers none (503, a timeout and a network failure keep it).
+describe('RecapEntry: a recap that cannot be opened', () => {
+    const answerMember = (status: number) => server.use(http.get('/api/memories/:service/recap/:year', ({ request }) => (
+        new URL(request.url).searchParams.has('member') ? HttpResponse.json({ detail: 'x' }, { status }) : undefined
+    )));
+    const noRetry = () => expect(screen.queryByRole('button', { name: '再試行' })).toBeNull();
+
+    it.each([404, 400])('a member recap answering %i: a gentle line, Back to the list only, no Retry, logged with its status', async (status) => {
+        serve();
+        answerMember(status);
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        expect(alert).not.toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        noRetry();
+        // Focus had fallen to the page: it goes to the page heading, as on the quiet card.
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+        expect(loadLogs()).toContainEqual(['recap_load', {
+            target: 'member', outcome: 'rejected', error_code: status, reason: 'cannot_open', wait_ms: expect.any(Number),
+        }]);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+    });
+
+    it('a member recap answering 503: the failure copy with Retry, as before', async () => {
+        serve();
+        answerMember(503);
+        render(<RecapEntry service="hinatazaka46" year={2026} memberPath={MEMBER_PATH} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'member', outcome: 'rejected', error_code: 503, wait_ms: expect.any(Number) }]);
+    });
+
+    it('the member list answering 400 (a year out of range): the same gentle line, no Retry', async () => {
+        serve();
+        server.use(http.get('/api/memories/:service/recap/:year/members', () => HttpResponse.json({ detail: 'x' }, { status: 400 })));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        noRetry();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'members', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
+    });
+
+    it('the home\'s "My year" answering 400: the same gentle line, Back to the home only, no Retry', async () => {
+        serve();
+        server.use(http.get('/api/memories/:service/recap/:year/personal', () => HttpResponse.json({ detail: 'x' }, { status: 400 })));
+        const onBack = vi.fn();
+        render(<RecapEntry service="hinatazaka46" year={2026} openPersonal onBack={onBack} />);
+        expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('recap.entry.cannotOpen'));
+        noRetry();
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'personal', outcome: 'rejected', error_code: 400, reason: 'cannot_open' }]);
+        await userEvent.click(screen.getByRole('button', { name: i18n.t('memories.common.back') }));
+        expect(onBack).toHaveBeenCalledOnce();
+    });
+});
+
 describe('RecapEntry: choosing photos (spec §6.5)', () => {
     /** Timers and the monotonic clock faked too: these tests drive the wait's stages by hand, without msw. */
     const fakeAll = (over: Partial<RecapOverview> = {}) => {

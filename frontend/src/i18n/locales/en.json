@@ -1339,6 +1339,7 @@
       "choose": "Whose year would you like to look back on?",
       "partial": "{{year}}, so far",
       "loadFailed": "Could not load the recap.",
+      "cannotOpen": "This recap can't be opened.",
       "oshi": "Oshi",
       "emptyTitle": "To you, next year",
       "emptyTitlePast": "To you, from here on",
