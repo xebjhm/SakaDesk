@@ -1,7 +1,7 @@
 """The one place the backend reads, saves and deletes a stored service session.
 
 Every caller goes through :func:`load`, :func:`save` and :func:`delete`
-(``backend/tests/test_session_store_guard.py`` fails on a direct call of the
+(``backend/tests/test_session_store_guard.py`` fails on a direct use of the
 token manager's ``load_session`` / ``save_session`` / ``delete_session``
 outside this module). The module makes the app correct whatever the OS
 credential store returns right after a save:
