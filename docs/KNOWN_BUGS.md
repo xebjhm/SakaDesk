@@ -7,10 +7,6 @@ In the year poster's sentence picker, searching for your nickname can miss
 some sentences that contain it. Search for another word of the sentence
 instead.
 
-### A saved Year map poster can break one label differently in Japanese
-With the app in Japanese, the busiest day's label on the Year map poster may
-wrap at a different place in the saved image than in the preview.
-
 ### The year recap has not been checked with Narrator
 The recap's pages are labelled for screen readers, but listening to the whole
 story with Windows Narrator has not been tested yet.
