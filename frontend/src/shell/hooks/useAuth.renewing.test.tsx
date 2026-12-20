@@ -6,12 +6,12 @@ import { AuthProvider, useAuth } from '../context/AuthContext'
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }))
 import { clientLog } from '../../utils/clientLog'
 
-vi.mock('../../store/appStore', () => ({
-    useAppStore: (select: (s: unknown) => unknown) => select({
-        activeService: null,
-        setActiveService: vi.fn(),
-    }),
-}))
+vi.mock('../../store/appStore', () => {
+    const state = { activeService: null, setActiveService: vi.fn() }
+    // getState: the check reads the live activeService when a service is signed in
+    const useAppStore = Object.assign((select: (s: unknown) => unknown) => select(state), { getState: () => state })
+    return { useAppStore }
+})
 
 function Wrapper({ children }: { children: ReactNode }) {
     return <AuthProvider>{children}</AuthProvider>
@@ -239,5 +239,68 @@ describe('useAuth: a service whose renewal will be retried', () => {
         setVisibility('visible')
         await flush()
         expect(fetches.statusCalls()).toBe(1)
+    })
+})
+
+describe('useAuth: a failed re-check while one group renews', () => {
+    const OTHER = 'hinatazaka46'
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.mocked(clientLog).mockClear()
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        vi.useRealTimers()
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+    })
+
+    /** Each /api/auth/status call answers the next entry: both services' statuses, or a rejection. */
+    function stubBoth(...answers: Array<Record<string, Status> | Error>) {
+        let index = 0
+        vi.stubGlobal('fetch', vi.fn((url: string) => {
+            if (url !== '/api/auth/status') {
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'valid', remaining_seconds: 3600 }) })
+            }
+            const answer = answers[Math.min(index, answers.length - 1)]
+            index += 1
+            if (answer instanceof Error) return Promise.reject(answer)
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ services: answer }) })
+        }))
+    }
+    const recheckFailed = () => vi.mocked(clientLog).mock.calls.filter(([event]) => event === 'auth_recheck_failed')
+
+    it('keeps the signed-in state and every service as they were, logs once, and the next re-check updates', async () => {
+        stubBoth(
+            { [OTHER]: authenticated(), [SVC]: renewing() },
+            new Error('offline'),
+            { [OTHER]: authenticated(), [SVC]: authenticated() },
+        )
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        expect(result.current.isAuthenticated).toBe(true)
+        await advance(65_000) // the timer's re-check rejects
+        expect(result.current.isAuthenticated).toBe(true)
+        expect(result.current.isServiceConnected(OTHER)).toBe(true)
+        expect(result.current.isServiceRenewing(SVC)).toBe(true)
+        expect(result.current.isServiceDisconnected(SVC)).toBe(false)
+        expect(recheckFailed()).toEqual([['auth_recheck_failed', { reason: 'check_failed' }]])
+        await advance(120_000) // the next re-check succeeds
+        expect(result.current.isServiceConnected(SVC)).toBe(true)
+        expect(result.current.isServiceRenewing(SVC)).toBe(false)
+        expect(result.current.isAuthenticated).toBe(true)
+        expect(recheckFailed()).toHaveLength(1)
+    })
+
+    it('a rejected check started any other way still ends signed out', async () => {
+        stubBoth({ [OTHER]: authenticated() }, new Error('offline'))
+        const { result } = renderHook(() => useAuth(), { wrapper: Wrapper })
+        await flush()
+        expect(result.current.isAuthenticated).toBe(true)
+        await act(async () => {
+            expect(await result.current.checkAuth()).toBeNull()
+        })
+        expect(result.current.isAuthenticated).toBe(false)
+        expect(recheckFailed()).toEqual([])
     })
 })

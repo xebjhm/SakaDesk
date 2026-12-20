@@ -58,6 +58,8 @@ LOGIN_CANCEL_WAIT_SECONDS = 10.0
 # How many login attempt ids ``cancel_login`` remembers (finished ones, and
 # cancels that arrived before their login registered).
 _ATTEMPT_MEMORY = 32
+# The session cache's "no entry" marker (a cached ``None`` is a stored answer).
+_MISSING = object()
 
 
 class LoginCancelledError(Exception):
@@ -137,8 +139,10 @@ class AuthService:
         before a save never fills the cache with the older session; it is
         returned either way.
         """
-        if group_value in self._session_cache:
-            return self._session_cache[group_value]
+        # one lookup: an invalidate in another thread may pop the entry at any time
+        cached = self._session_cache.get(group_value, _MISSING)
+        if cached is not _MISSING:
+            return cast(Optional[Dict[str, Any]], cached)
         with self._cache_lock:
             before = (self._cache_epoch, self._cache_generation.get(group_value, 0))
         session = session_store.load(group_value, tm=get_token_manager())

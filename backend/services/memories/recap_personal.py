@@ -56,8 +56,9 @@ room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
 stated groups, lapsed and active (``subscription_state.server_states``, read
 once per call and handed to the overview). A payload built while a room read was not whole (in the
 overview, ``recap.members_overview_checked``, or a person's facts read with
-a ``facts.ReadHealth``) is returned but not cached (``recap.read_incomplete``
-``scan=personal`` for the person reads). Each call logs
+a ``facts.ReadHealth``) or while ``subscriptions.json`` could not be read is
+returned but not cached (``recap.read_incomplete`` ``scan=personal`` for the
+person reads and that file). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
 ``uncacheable``), year, people, entries, offered and elapsed_ms; a built
 poster that left anniversaries out logs one ``memories_skip`` line per
@@ -558,8 +559,11 @@ async def personal_poster_checked(
     message time comes from the same parser, and each member id enters
     ``members`` once (a repeated id in the overview is skipped).
 
-    Also returns whether every room read was whole: when not, the poster may
-    lack a person's cards and nothing is stored.
+    Also returns whether every read was whole (every room read, and the reads
+    of ``subscriptions.json``, here and in the nested overview): when not, the
+    poster may lack a person's cards or read her reach without the streaks,
+    and the poster is not stored. The nested overview is stored when its own
+    reads were whole (``recap.members_overview_checked``).
     """
     started = time.perf_counter()
     summaries = await mi.list_members(service_data_dir)
@@ -608,6 +612,7 @@ async def personal_poster_checked(
     letters: list[FanLetter] = []
     skipped: Counter[str] = Counter()
     subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for row in overview["members"]:
         mid = row["member_id"]
         summary = by_id.get(mid)

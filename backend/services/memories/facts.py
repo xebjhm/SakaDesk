@@ -155,10 +155,14 @@ class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
-    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it. Empty
-    when every read was whole. ``parent`` is the health of the view build
-    this one was made in (``_BUILD`` at construction); :meth:`note` counts
-    in it too, and so up the chain, under ``_NOTE_LOCK``.
+    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it, and the
+    codes other readers count through :meth:`note` to their own failed reads:
+    ``people.LETTERS_UNREADABLE`` (a room's ``letters.json``) and
+    ``subscriptions.UNREADABLE`` (``subscriptions_unreadable``: failed reads
+    of ``subscriptions.json``, not rooms). Empty when every read was whole.
+    ``parent`` is the health of the view build this one was made in
+    (``_BUILD`` at construction); :meth:`note` counts in it too, and so up the
+    chain, under ``_NOTE_LOCK``.
     """
 
     rooms: Counter[str] = field(default_factory=Counter)

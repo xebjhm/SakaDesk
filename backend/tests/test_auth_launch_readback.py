@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from structlog.testing import capture_logs
 
-from backend.services import session_alert
+from backend.services import session_alert, session_store
 from backend.services.auth_service import AuthService
 from backend.tests.test_session_store import NOW, FakeTM, jwt, stale
 
@@ -208,3 +208,38 @@ def test_a_read_from_before_a_save_does_not_fill_the_cache(invalidate_all):
     with patch("backend.services.auth_service.get_token_manager", return_value=tm):
         again = svc._load_session_cached(service)
     assert again is not None and again["access_token"] == NEW[service]
+
+
+class _PoppedBetween(dict):
+    """A cache whose entry is popped between the membership test and the
+    lookup (an invalidate in another thread): ``in`` says yes, ``[]`` raises."""
+
+    def __contains__(self, key):
+        return True
+
+    def __getitem__(self, key):
+        raise KeyError(key)
+
+
+def test_a_pop_between_check_and_lookup_reads_the_store():
+    """The warm path is one lookup: an entry popped by another thread's
+    invalidate is a miss (the store is read), never a ``KeyError``."""
+    service = AFFECTED
+    tm = _seed(FakeTM())
+    svc = AuthService()
+    svc._session_cache = _PoppedBetween()
+    with patch("backend.services.auth_service.get_token_manager", return_value=tm):
+        session = svc._load_session_cached(service)
+    assert session is not None and session["access_token"] == OLD[service]
+
+
+def test_a_cached_missing_session_is_served_from_the_cache():
+    """A cached ``None`` (no stored session) is a warm answer, not a miss."""
+    svc = AuthService()
+    svc._session_cache[AFFECTED] = None
+    with patch.object(
+        session_store,
+        "load",
+        side_effect=AssertionError("the store must not be read"),
+    ):
+        assert svc._load_session_cached(AFFECTED) is None

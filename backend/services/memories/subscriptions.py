@@ -45,13 +45,16 @@ is treated as absent (``subscription_inactive_seen_dropped``) and not
 written back.
 
 The history cannot be fetched again, so a failed read never erases it: an
-``OSError`` skips the update without writing (and, for the readers, counts as
-a failed read of the view build running, ``facts.note_failed_read`` with
-:data:`UNREADABLE`, so that build is served but never cached), a corrupt file (not UTF-8, not
+``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
 JSON or a wrong shape) is kept as ``subscriptions.corrupt.json`` before a
 fresh file is started, and every write goes through a flushed and fsynced
-temporary file. Logs carry codes,
-counts and exception class names only.
+temporary file. For the readers an ``OSError`` reads as no groups and is
+reported with the value (:func:`read_groups`), so each consumer counts it
+where its own read health lives (:data:`UNREADABLE`) and nothing built from
+it is stored; :func:`load_subscription_starts` and :func:`load_streaks` count
+it in the view build running (``facts.note_failed_read``). A missing file is
+no failed read: it reads as no groups. Logs carry codes, counts and
+exception class names only.
 """
 
 import asyncio
@@ -70,7 +73,7 @@ from pysaka import RateLimitedError, RefreshFailedError, SessionExpiredError
 logger = structlog.get_logger(__name__)
 
 _FILE_NAME = "subscriptions.json"
-# the failed-read code a reader's OSError counts in the running view build
+# the failed-read code a reader's OSError is counted with
 UNREADABLE = "subscriptions_unreadable"
 
 
@@ -132,24 +135,21 @@ def _cause(e: Exception) -> str:
     return type(e.__cause__).__name__ if e.__cause__ is not None else "shape"
 
 
-def _read_groups(path: Path) -> dict[str, Any]:
-    """The stored groups for the readers: ``{}`` on any failure, never moved.
+def _read_groups(path: Path) -> tuple[dict[str, Any], bool]:
+    """The stored groups for the readers and whether the read failed.
 
-    An ``OSError`` is logged each time and counted as a failed read of the
-    running view build (:data:`UNREADABLE`); a corrupt file is logged once
-    per process.
+    ``({}, True)`` on an ``OSError`` (logged each time), ``({}, False)`` for a
+    missing or corrupt file (a corrupt one is logged once per process); the
+    file is never moved.
     """
     global _corrupt_logged
     try:
-        return _read_strict(path)
+        return _read_strict(path), False
     except _Unreadable as e:
         logger.warning(
             "subscription_starts_unreadable", reason="os_error", error_type=_cause(e)
         )
-        # facts imports index, which imports this module: imported here
-        from backend.services.memories import facts
-
-        facts.note_failed_read(UNREADABLE)
+        return {}, True
     except _Corrupt as e:
         if not _corrupt_logged:
             _corrupt_logged = True
@@ -158,7 +158,25 @@ def _read_groups(path: Path) -> dict[str, Any]:
                 action="read_as_empty",
                 error_type=_cause(e),
             )
-    return {}
+    return {}, False
+
+
+def read_groups(service_data_dir: Path) -> tuple[dict[str, Any], bool]:
+    """One read of the file: ``(groups, unreadable)`` (:func:`_read_groups`).
+
+    Blocking. ``unreadable`` is ``True`` only for an ``OSError`` other than a
+    missing file; the caller counts it (:data:`UNREADABLE`).
+    """
+    return _read_groups(_path(service_data_dir))
+
+
+def _note_in_build(unreadable: bool) -> None:
+    """Count a failed read in the view build running, if any (:data:`UNREADABLE`)."""
+    if unreadable:
+        # facts imports index, which imports this module: imported here
+        from backend.services.memories import facts
+
+        facts.note_failed_read(UNREADABLE)
 
 
 def _write_atomic(path: Path, payload: dict) -> None:
@@ -211,14 +229,24 @@ def _groups_for_update(path: Path) -> dict[str, Any] | None:
     return {}
 
 
-def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
-    """Return ``{group_id: earliest_start}`` for every archived group."""
+def starts_of(groups: Mapping[str, Any]) -> dict[str, str]:
+    """``{group_id: earliest_start}`` of the groups :func:`read_groups` gave."""
     out: dict[str, str] = {}
-    for gid, entry in _read_groups(_path(service_data_dir)).items():
+    for gid, entry in groups.items():
         start = entry.get("earliest_start") if isinstance(entry, dict) else None
         if isinstance(start, str):
             out[str(gid)] = start
     return out
+
+
+def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
+    """Return ``{group_id: earliest_start}`` for every archived group.
+
+    An ``OSError`` reads as ``{}`` and counts in the view build running.
+    """
+    groups, unreadable = read_groups(service_data_dir)
+    _note_in_build(unreadable)
+    return starts_of(groups)
 
 
 class _StreakDates(TypedDict):
@@ -291,9 +319,20 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
 
 
 def load_streaks(service_data_dir: Path) -> dict[str, list[StreakRow]]:
+    """:func:`streaks_of` the stored groups.
+
+    A missing or unreadable file gives ``{}``; an ``OSError`` counts in the
+    view build running.
+    """
+    groups, unreadable = read_groups(service_data_dir)
+    _note_in_build(unreadable)
+    return streaks_of(groups)
+
+
+def streaks_of(groups: Mapping[str, Any]) -> dict[str, list[StreakRow]]:
     """Return ``{group_id: [{start, seen_from, seen_to[, start_observed]}, ...]}`` by start.
 
-    A missing or unreadable file gives ``{}``; malformed entries are dropped
+    ``groups`` is what :func:`read_groups` gave; malformed entries are dropped
     (one ``subscription_streaks_dropped`` event per group, with the count) and
     groups left without a valid entry are omitted. Dates are normalised to
     ``YYYY-MM-DD``. A ``start_observed`` that is present but not a boolean
@@ -302,7 +341,7 @@ def load_streaks(service_data_dir: Path) -> dict[str, list[StreakRow]]:
     keeps the stored value (see the module docstring).
     """
     out: dict[str, list[StreakRow]] = {}
-    for gid, entry in _read_groups(_path(service_data_dir)).items():
+    for gid, entry in groups.items():
         stored = _stored_streaks(entry, str(gid))
         rows = [r for r in map(_valid_streak, stored) if r]
         damaged = sum(1 for r in stored if _damaged_flag(r) and _valid_streak(r))
