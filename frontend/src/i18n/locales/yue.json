@@ -958,7 +958,9 @@
       "chipNames": "佢叫咗你 {{count, number}} 次",
       "chipVoice": "語音共 {{h}} 個鐘 {{m}} 分",
       "chipVoiceMinutes": "語音共 {{m}} 分",
-      "chipVoiceHours": "語音共 {{h}} 個鐘"
+      "chipVoiceHours": "語音共 {{h}} 個鐘",
+      "daysInfoLabel": "日數點樣計",
+      "daysInfoNote": "呢度只數有訂閱嘅日子，中間停低咗嘅時間唔計在內。紀念卡嘅「第 100 日」同週年，就由第一日起，跟日曆計。"
     },
     "favorites": {
       "title": "收藏",

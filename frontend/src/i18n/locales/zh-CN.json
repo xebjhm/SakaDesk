@@ -958,7 +958,9 @@
       "chipNames": "她叫了你 {{count, number}} 次",
       "chipVoice": "语音共 {{h}} 小时 {{m}} 分",
       "chipVoiceMinutes": "语音共 {{m}} 分",
-      "chipVoiceHours": "语音共 {{h}} 小时"
+      "chipVoiceHours": "语音共 {{h}} 小时",
+      "daysInfoLabel": "天数怎么算",
+      "daysInfoNote": "这里只数有订阅的日子，中间停下来的时间不算在内。纪念卡的“第 100 天”和周年，则是从第一天起，按日历计算。"
     },
     "favorites": {
       "title": "收藏",

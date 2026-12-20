@@ -970,7 +970,7 @@ clamped inside the window with `clampToViewport`, so no ancestor's `overflow` cl
 placed again on scroll and resize while open. It fades in with `transition-opacity`
 (`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
 `shadow-card` hairline and the system colours; the button's focus shows as the `Highlight`
-outline.
+outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
 
 ### Cross-group markers
 
@@ -1383,7 +1383,7 @@ The Memories pages sit on warm paper with the group's wash at the upper right. T
   accent-strong figures (large text) pass 3 : 1 on the full tint.
 - **Reflow**: at the 960 px window `lg:` is off. Grids drop to two columns, and decorative right
   blocks (the hero fan, the memoir hero's right block) are `hidden lg:flex`. The memoir hero is
-  compact below `lg` (no photo, her name and the together figure on one row, tighter padding), so
+  compact below `lg` (no photo, her name and the together figure with its `InfoTip` on one row, tighter padding), so
   the timeline keeps room above its month rail; the rail's counts move under the names. The hero's
   facts line wraps without a row that begins or ends with its dot: each dot sits in a `w-5` slot
   leading its fact (`pl-5`, one flex item per fact), and the row (`-ml-5`) reaches one slot past an
