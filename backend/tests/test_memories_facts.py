@@ -551,3 +551,32 @@ def test_read_health_note_counts_under_the_lock(monkeypatch):
         t.join()
     assert child.rooms[mf.INDEX_STALE] == parent.rooms[mf.INDEX_STALE] == 800
     assert held["changes"] == 1600
+
+
+def test_closing_a_pending_build_from_another_context_does_not_raise():
+    """0.5.1 L10: a pending build closed outside its task (a coroutine closed
+    at shutdown) cannot reset its token; that one ``ValueError`` is a debug
+    breadcrumb, not an error."""
+    import contextvars
+
+    from structlog.testing import capture_logs
+
+    class Pending:
+        def __await__(self):
+            yield  # suspends the build here
+
+    async def build():
+        with mf.collecting():
+            await Pending()
+
+    ctx = contextvars.copy_context()
+    coro = build()
+    ctx.run(coro.send, None)  # the build runs in its own context and waits
+    with capture_logs() as logs:
+        coro.close()  # closed from this context: GeneratorExit at the await
+    assert [
+        (e["event"], e["log_level"])
+        for e in logs
+        if e["event"] == "memories_read_health_reset_skipped"
+    ] == [("memories_read_health_reset_skipped", "debug")]
+    assert mf._BUILD.get() is None
