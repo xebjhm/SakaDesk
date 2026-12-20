@@ -76,6 +76,7 @@ describe('useAuth: a service whose renewal will be retried', () => {
         expect(result.current.disconnectedServices).toEqual([])
         expect(result.current.getServiceError(SVC)).toBeNull()
         expect(result.current.isServiceConnected(SVC)).toBe(false)
+        expect(result.current.isServiceRenewing(SVC)).toBe(true)
         expect(fetches.statusCalls()).toBe(1)
 
         await advance(64_999)
