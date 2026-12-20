@@ -135,6 +135,7 @@ class Harness:
         self.sent: list = []
         self.in_memories = False
         self.send_result = True
+        self.syncing: set[str] = set()  # services with a sync running or queued
 
     async def load(self):
         return dict(self.settings)
@@ -148,6 +149,7 @@ class Harness:
         kw.setdefault("load_settings", self.load)
         kw.setdefault("send", self.send)
         kw.setdefault("in_memories", lambda: self.in_memories)
+        kw.setdefault("sync_in_progress", lambda service: service in self.syncing)
         return ns.MemoriesNotifyScheduler(list(services), **kw)
 
 
@@ -551,6 +553,123 @@ async def test_recap_open_sends_when_the_year_has_one(h, monkeypatch):
     h.clock.move(jst(2026, 12, 1, 12))
     await h.make().tick()
     assert [(p.subject, p.occasion) for p in h.sent] == [("open", "2026")]
+
+
+# --- recap held while its service syncs ----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_recap_is_held_while_its_sync_runs(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])  # listed from the first rooms on disk
+    h.syncing.add(HINATA)
+    h.clock.move(jst(2027, 1, 1, 9))
+    s = h.make()
+    with capture_logs() as logs:
+        r = await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert r.due == 1  # still owed
+    (held,) = skips(logs, "sync_running")
+    assert held["log_level"] == "debug"
+    assert (held["kind"], held["service"], held["count"]) == ("recap", HINATA, 1)
+    # the sync ends in failure (no wake): a later tick delivers what is stored
+    h.syncing.clear()
+    h.clock.move(jst(2027, 1, 1, 9, 15))
+    await s.tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
+    h.clock.move(jst(2027, 1, 1, 9, 30))
+    await s.tick()
+    assert len(h.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_tick_woken_by_the_finished_sync_sends_the_held_recap(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.syncing.add(HINATA)
+    h.clock.move(jst(2027, 1, 1, 9))
+    sleep = FakeSleep(h.clock, limit=2)
+    s = h.make(sleep=sleep)
+    s.start()
+    await asyncio.wait_for(sleep.reached.wait(), 5)  # startup wait + first tick
+    assert h.sent == [] and rows() == {}
+    h.syncing.clear()  # the sync finished ...
+    ns.request_card_check(HINATA)  # ... and sync_service wakes the scheduler
+    for _ in range(200):  # until the outcome is written (it follows the send)
+        if rows().get(("recap", HINATA, "ready", "2026")) == "sent":
+            break
+        await asyncio.sleep(0.01)
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+    assert rows() == {("recap", HINATA, "ready", "2026"): "sent"}
+    await s.stop()
+
+
+@pytest.mark.asyncio
+async def test_only_recaps_are_held_during_a_sync(h, monkeypatch):
+    h.syncing.add(HINATA)
+    await h.make().tick()  # NOON on 2026-11-10: the On This Day of 2023
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_a_sync_of_another_service_does_not_hold_the_recap(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.syncing.add("nogizaka46")
+    h.clock.move(jst(2027, 1, 1, 9))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+
+
+@pytest.mark.asyncio
+async def test_a_recap_held_until_its_window_closed_is_never_sent(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.syncing.add(HINATA)
+    h.clock.move(jst(2027, 1, 31, 23, 50))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    h.syncing.clear()
+    for when in (jst(2027, 2, 1, 0, 0), jst(2027, 2, 1, 12)):
+        h.clock.move(when)
+        await h.make().tick()
+    assert [p for p in h.sent if p.kind == "recap"] == []
+    assert ("recap", HINATA, "ready", "2026") not in rows()
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_sync_state_holds_the_recap(h, monkeypatch, safe_logs):
+    def boom(service):
+        raise RuntimeError("x")
+
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.clock.move(jst(2027, 1, 1, 9))
+    await h.make(sync_in_progress=boom).tick()
+    assert h.sent == [] and rows() == {}
+    failed = [e for e in safe_logs if e["event"] == "memories_notify_failed"]
+    assert [(e["stage"], e["kind"], e["error_type"]) for e in failed] == [
+        ("build", "recap", "RuntimeError")
+    ]
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+
+
+def test_the_default_sync_state_is_the_coordinators(monkeypatch):
+    from backend.services import sync_coordinator as sc
+
+    asked = []
+
+    class Fake:
+        def sync_in_progress(self, service):
+            asked.append(service)
+            return True
+
+    monkeypatch.setattr(sc, "get_coordinator", lambda: Fake())
+    assert ns.sync_in_progress(HINATA) is True
+    assert asked == [HINATA]
 
 
 @pytest.mark.asyncio

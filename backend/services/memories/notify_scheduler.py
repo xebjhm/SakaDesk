@@ -27,10 +27,16 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recap year without a recap at this tick records nothing: the occasion
    stays owed while its window is open and every later tick asks again
    (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
-   service). A finished sync wakes the loop (:meth:`request_card_check`), so
-   a recap that the sync made possible is delivered on the woken tick or the
-   card-check tick :data:`CARD_CHECK_DELAY_S` later, and at the latest
-   :data:`MAX_SLEEP_S` after it;
+   service). The recap occasions of a service with a sync running or queued
+   (:func:`sync_in_progress`, the sync coordinator's queue) are held the
+   same way, unbuilt and unrecorded (``reason=sync_running``, debug,
+   ``count`` per service), so the toast never says a recap is ready while
+   its messages are still downloading; every other kind is not held. A
+   finished sync wakes the loop (:meth:`request_card_check`), so a held or
+   newly possible recap is delivered on the woken tick or, if that tick
+   still sees the job, on the card-check tick :data:`CARD_CHECK_DELAY_S`
+   later. After a failed sync (no wake) the next tick delivers what the
+   stored data gives, at the latest :data:`MAX_SLEEP_S` later;
 8. runs the card checks that are due: every service with data on the first
    tick after start, and each service :data:`CARD_CHECK_DELAY_S` after
    :meth:`request_card_check` (a finished sync). They run whatever the
@@ -149,6 +155,7 @@ SleepFn = Callable[[float], Awaitable[Any]]
 LoadSettingsFn = Callable[[], Awaitable[Mapping[str, Any]]]
 SendFn = Callable[[MemoryToastPlan], Awaitable[bool]]
 SelectedFn = Callable[[], Awaitable[Optional[frozenset[str]]]]
+SyncInProgressFn = Callable[[str], bool]
 
 _active: Optional["MemoriesNotifyScheduler"] = None
 
@@ -173,6 +180,18 @@ def _selected_from_prefs() -> tuple[Optional[frozenset[str]], str]:
     if not isinstance(selected, list) or not all(isinstance(s, str) for s in selected):
         return None, "unreadable"
     return frozenset(selected), ""
+
+
+def sync_in_progress(service: str) -> bool:
+    """Whether a sync of ``service`` runs or waits in the sync coordinator.
+
+    The coordinator's queue is the one source of truth: every sync path
+    enqueues there. Imported lazily, like the auto-sync scheduler does,
+    because the coordinator reaches the sync API, which imports this module.
+    """
+    from backend.services.sync_coordinator import get_coordinator
+
+    return get_coordinator().sync_in_progress(service)
 
 
 async def read_selected_services() -> Optional[frozenset[str]]:
@@ -274,6 +293,7 @@ class MemoriesNotifyScheduler:
         send: SendFn = notification_service.send_memory,
         in_memories: Callable[[], bool] = ui_state.memories_in_view,
         selected_services: SelectedFn = read_selected_services,
+        sync_in_progress: SyncInProgressFn = sync_in_progress,
     ) -> None:
         self._services = list(services)
         self._clock = clock
@@ -282,6 +302,7 @@ class MemoriesNotifyScheduler:
         self._send = send
         self._in_memories = in_memories
         self._selected_services = selected_services
+        self._sync_in_progress = sync_in_progress
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
         self._stopping = False
@@ -612,8 +633,11 @@ class MemoriesNotifyScheduler:
                     ]
                 except Exception as exc:
                     self._failed("build", "anniversary", service, exc)
+            recaps = by_kind.get(("recap", service), [])
+            if recaps and self._recap_held(service, len(recaps)):
+                continue
             owed = 0
-            for occ in by_kind.get(("recap", service), []):
+            for occ in recaps:
                 self._check()
                 try:
                     owed += await self._build_recap(ctx, service, sd, occ, counts)
@@ -621,6 +645,19 @@ class MemoriesNotifyScheduler:
                     self._failed("build", "recap", service, exc)
             if owed:
                 _quiet_skip("recap", service, "no_recap_yet", owed)
+
+    def _recap_held(self, service: str, count: int) -> bool:
+        """True while a sync of ``service`` runs or waits: its ``count`` recap
+        occasions stay owed, unbuilt and unrecorded (``sync_running``, debug).
+        A failed read of the sync state holds them too (asked again next tick)."""
+        try:
+            held = self._sync_in_progress(service)
+        except Exception as exc:
+            self._failed("build", "recap", service, exc)
+            return True
+        if held:
+            _quiet_skip("recap", service, "sync_running", count)
+        return held
 
     async def _build_recap(
         self,
@@ -795,4 +832,5 @@ __all__ = [
     "TickResult",
     "memories_notify_settings_changed",
     "request_card_check",
+    "sync_in_progress",
 ]

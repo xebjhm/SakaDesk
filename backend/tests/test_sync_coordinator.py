@@ -564,3 +564,29 @@ async def test_busy_with_only_a_queued_job():
     c = SyncCoordinator()
     c._queue.append(sc.SyncJob("hinatazaka46"))
     assert c._running is None and c.busy() is True
+
+
+async def test_sync_in_progress_covers_running_and_queued_syncs_of_one_service(h):
+    c = h.coordinator()
+    assert c.sync_in_progress("hinatazaka46") is False
+    c.enqueue("nogizaka46", origin="api")
+    c.enqueue("hinatazaka46", origin="api")  # queued behind nogizaka46
+    assert c.sync_in_progress("hinatazaka46") is True
+    assert c.sync_in_progress("nogizaka46") is True
+    assert c.sync_in_progress("yodel") is False
+    h.release("nogizaka46")
+    await _settle()
+    assert c.sync_in_progress("nogizaka46") is False
+    assert c.sync_in_progress("hinatazaka46") is True  # running now
+    h.release("hinatazaka46")
+    await c.wait_idle()
+    assert c.sync_in_progress("hinatazaka46") is False
+
+
+async def test_a_verify_job_is_not_a_sync_in_progress():
+    c = SyncCoordinator()
+    c._queue.append(sc.SyncJob("hinatazaka46", kind=sc.KIND_VERIFY))
+    assert c.busy() is True
+    assert c.sync_in_progress("hinatazaka46") is False
+    c._running = sc.SyncJob("hinatazaka46")
+    assert c.sync_in_progress("hinatazaka46") is True

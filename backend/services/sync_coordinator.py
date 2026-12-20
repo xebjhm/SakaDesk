@@ -179,6 +179,16 @@ class SyncCoordinator:
         """True while any job runs or waits (the thumbnail worker pauses then)."""
         return self._running is not None or bool(self._queue)
 
+    def sync_in_progress(self, service: str) -> bool:
+        """True while a sync job (not a verify) of ``service`` runs or waits.
+
+        The Memories notifier holds that service's recap toasts meanwhile.
+        """
+        jobs = [self._running, *self._queue]
+        return any(
+            j is not None and j.service == service and j.kind == KIND_SYNC for j in jobs
+        )
+
     def _busy(self, service: str) -> bool:
         return (self._running is not None and self._running.service == service) or any(
             j.service == service for j in self._queue
