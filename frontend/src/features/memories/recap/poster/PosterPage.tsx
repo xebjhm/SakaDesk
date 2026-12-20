@@ -636,13 +636,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="flex flex-col items-start gap-1">
-                                        <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
+                                        <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} logTarget="poster_layout_full" onClick={() => setLayout('full')}>
                                             {t('recap.poster.layoutFull')}
                                         </Pill>
                                         <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
                                     </div>
                                     <div className="flex flex-col items-start gap-1">
-                                        <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} onClick={() => setLayout('paper')}>
+                                        <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} logTarget="poster_layout_paper" onClick={() => setLayout('paper')}>
                                             {t('recap.poster.layoutPaper')}
                                         </Pill>
                                         <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
@@ -659,6 +659,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                         size="sm"
                                         onClick={anotherSentence}
                                         disabledReason={held ?? (other ? undefined : t('recap.poster.noOtherSentence'))}
+                                        logTarget="poster_other_sentence"
                                     >
                                         {t('recap.poster.anotherSentence')}
                                     </Button>
@@ -669,12 +670,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                         size="sm"
                                         onClick={anotherPhoto}
                                         disabledReason={held ?? (canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto'))}
+                                        logTarget="poster_other_photo"
                                     >
                                         {t('recap.poster.anotherPhoto')}
                                     </Button>
                                 )}
                                 {controls.pick !== null && (
-                                    <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} onClick={() => setPicking(true)}>
+                                    <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} logTarget="poster_pick" onClick={() => setPicking(true)}>
                                         {t('recap.poster.pick')}
                                     </Button>
                                 )}
@@ -694,7 +696,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 </div>
                                 {note === 'coversFace' && paper.fits && (
                                     <div className="flex flex-col items-start">
-                                        <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
+                                        <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} logTarget="poster_use_paper" onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
                                     </div>
                                 )}
                             </div>
@@ -705,7 +707,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {controls.soft && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.soft')}</span>
-                                    <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
+                                    <Switch aria-label={t('recap.poster.soft')} disabledReason={held} logTarget="poster_soft" checked={soft} onCheckedChange={setSoft} />
                                 </label>
                             )}
                             {/* Always mounted (empty while there is nothing to say), so the line is announced when it appears. */}
@@ -715,7 +717,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {controls.nickname && !nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
-                                    <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} checked={showNick} onCheckedChange={setShowNick} />
+                                    <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} logTarget="poster_nickname" checked={showNick} onCheckedChange={setShowNick} />
                                 </label>
                             )}
                         </div>
@@ -732,7 +734,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 announced when it happens: a polite live region, always mounted, empty while Save is free. */}
                             <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeldLine}</p>
                             {choice.hasChoice && canChoose && (style === 'sentence' || style === 'title_page') && (
-                                <Button variant="ghost" data-poster-reset="" disabledReason={held} onClick={reset}>{t('recap.poster.reset')}</Button>
+                                <Button variant="ghost" data-poster-reset="" disabledReason={held} logTarget="poster_reset" onClick={reset}>{t('recap.poster.reset')}</Button>
                             )}
                         </div>
 
@@ -741,6 +743,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 variant="secondary"
                                 loading={leaving}
                                 disabledReason={saving ? held : undefined}
+                                logTarget="poster_watch_again"
                                 onClick={() => { void watchAgain(); }}
                             >
                                 {t('recap.poster.watchAgain')}

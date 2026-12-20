@@ -7,9 +7,10 @@ export type HeldControlKind = 'button' | 'icon_button' | 'pill' | 'switch';
 const CODE = /^[a-z0-9_]{1,40}$/;
 
 /**
- * Swallow a press on a held control (`disabledReason`, or a `Button` while `loading`) and leave one
- * `control_blocked` breadcrumb: the control's `kind`, `reason` (`held` or `loading`) and `target`
- * (the caller's `logTarget` code, `unknown` when none or not a code). Codes only.
+ * Swallow a press on a held control (`disabledReason`, or a `Button` while `loading`). A control
+ * tagged with a `logTarget` code (`^[a-z0-9_]{1,40}$`) leaves one `control_blocked` breadcrumb:
+ * the control's `kind`, `reason` (`held` or `loading`) and `target` (the tag). An untagged control,
+ * or a tag that is not a code, logs nothing: a line with no target cannot be traced. Codes only.
  */
 export function swallowHeldPress(
     e: React.MouseEvent<HTMLButtonElement>,
@@ -19,5 +20,6 @@ export function swallowHeldPress(
 ): void {
     e.preventDefault();
     e.stopPropagation();
-    clientLog('control_blocked', { kind, reason, target: logTarget !== undefined && CODE.test(logTarget) ? logTarget : 'unknown' });
+    if (logTarget === undefined || !CODE.test(logTarget)) return;
+    clientLog('control_blocked', { kind, reason, target: logTarget });
 }

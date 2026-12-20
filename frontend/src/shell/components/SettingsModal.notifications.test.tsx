@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
 import { SettingsModal } from './SettingsModal';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import en from '../../i18n/locales/en.json';
@@ -30,6 +32,7 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
 
 describe('SettingsModal notification toggles', () => {
     beforeEach(() => {
+        vi.mocked(clientLog).mockClear();
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
     });
 
@@ -60,6 +63,8 @@ describe('SettingsModal notification toggles', () => {
         expect(toggle).toHaveFocus();
         fireEvent.click(toggle);
         expect(save).not.toHaveBeenCalled();
+        expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'control_blocked'))
+            .toEqual([['control_blocked', { kind: 'switch', reason: 'held', target: 'notify_hide_content' }]]);
     });
 
     it('reset to defaults includes both notification settings', async () => {
