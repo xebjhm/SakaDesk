@@ -61,7 +61,7 @@ import tempfile
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import structlog
 
@@ -221,7 +221,20 @@ def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
     return out
 
 
-def _valid_streak(raw: Any) -> dict[str, Any] | None:
+class _StreakDates(TypedDict):
+    start: str
+    seen_from: str
+    seen_to: str
+
+
+class StreakRow(_StreakDates, total=False):
+    """A loaded streak entry: three ``YYYY-MM-DD`` dates, and
+    ``start_observed: True`` only when the start is observed (never ``False``)."""
+
+    start_observed: bool
+
+
+def _valid_streak(raw: Any) -> StreakRow | None:
     """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``.
 
     ``start_observed: True`` is kept when the entry holds any value for it
@@ -229,15 +242,16 @@ def _valid_streak(raw: Any) -> dict[str, Any] | None:
     """
     if not isinstance(raw, dict):
         return None
-    out: dict[str, Any] = {}
+    dates: list[str] = []
     for key in ("start", "seen_from", "seen_to"):
         value = raw.get(key)
         if not isinstance(value, str):
             return None
         try:
-            out[key] = date.fromisoformat(value).isoformat()
+            dates.append(date.fromisoformat(value).isoformat())
         except ValueError:
             return None
+    out = StreakRow(start=dates[0], seen_from=dates[1], seen_to=dates[2])
     if _observed(raw):
         out["start_observed"] = True
     return out
@@ -276,7 +290,7 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
     return []
 
 
-def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, Any]]]:
+def load_streaks(service_data_dir: Path) -> dict[str, list[StreakRow]]:
     """Return ``{group_id: [{start, seen_from, seen_to[, start_observed]}, ...]}`` by start.
 
     A missing or unreadable file gives ``{}``; malformed entries are dropped
@@ -287,7 +301,7 @@ def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, Any]]]:
     per group and load, ``reason=not_a_boolean``, with the count); the file
     keeps the stored value (see the module docstring).
     """
-    out: dict[str, list[dict[str, Any]]] = {}
+    out: dict[str, list[StreakRow]] = {}
     for gid, entry in _read_groups(_path(service_data_dir)).items():
         stored = _stored_streaks(entry, str(gid))
         rows = [r for r in map(_valid_streak, stored) if r]
