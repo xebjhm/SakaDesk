@@ -805,3 +805,32 @@ def test_one_events_line_never_silences_anothers_first_line(monkeypatch):
         1
     ]
     assert [e["failures"] for e in _events(logs, "credential_writeback_failed")] == [1]
+
+
+def test_after_a_recovery_each_throttled_event_logs_its_first_line_at_once(
+    monkeypatch,
+):
+    """The recovery line ends the streak: inside the same interval a new
+    stale read and a new failed write-back are logged again, each with 1."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    tm = AlwaysFailingWrites()
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    with capture_logs() as logs:
+        tm.failing = True
+        tm.reads[H] = [stale(OLD)]
+        session_store.load(H, tm=tm)  # stale, and its write-back fails
+        clock.now += 60
+        tm.failing = False
+        session_store.save(H, NEWER, None, {"session": "c"}, tm=tm)  # recovers
+        clock.now += 60  # still well inside the interval
+        tm.failing = True
+        tm.reads[H] = [stale(NEW)]
+        session_store.load(H, tm=tm)
+    assert [e["failures"] for e in _events(logs, "credential_write_recovered")] == [1]
+    assert [e["count"] for e in _events(logs, "credential_store_stale")] == [1, 1]
+    assert [e["failures"] for e in _events(logs, "credential_writeback_failed")] == [
+        1,
+        1,
+    ]
+    _assert_no_secret(logs)
