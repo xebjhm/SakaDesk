@@ -82,7 +82,7 @@ import structlog
 from backend.services.archive_urls import ArchiveReadError
 from backend.services.memories import index as mi
 from backend.services.memories import people, user_store
-from backend.services.memories.facts import Fact
+from backend.services.memories.facts import ROOMS_UNLISTED, Fact
 from backend.services.memories.on_this_day import parse_month_day, pick_year
 from backend.services.memories.selection import JST
 
@@ -296,7 +296,7 @@ async def _card_person(
         except ArchiveReadError:  # also ForeignServiceError
             person = None
         except people.RoomsUnlisted:
-            reason = "rooms_unlisted"
+            reason = ROOMS_UNLISTED
     if person is None:
         logger.info("memories_skip", view=VIEW, reason=reason, note_id=note.id)
     return person
