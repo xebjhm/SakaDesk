@@ -34,8 +34,9 @@ interface Placement {
  * toggles it pinned open. It hides on Escape (claimed with `preventDefault` only while open; focus
  * stays on the button), on blur, on pointer leave when not pinned, on a press outside, and while
  * its feature is hidden. A press on the note's own text (to read or select it) moves focus off the
- * button but keeps the note: that blur is skipped, and the note then hides when focus lands on
- * anything outside the button and the note (Tab), or on the next press outside. The pointer may move from the button onto the note: the note's layer
+ * button but keeps the note: that blur is skipped, and the note then hides on the next Tab (the
+ * capture `keydown`, as that Tab can leave the page without a `focusin`), when focus lands on
+ * anything outside the button and the note, or on the next press outside. The pointer may move from the button onto the note: the note's layer
  * touches the button (its 4 px gap is the layer's own padding), so leaving one for the other keeps
  * it. No timeout.
  *
@@ -101,6 +102,13 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
         if (!open) return;
         // Capture phase, like `Menu`: a tip inside a dialog closes before the dialog sees Escape.
         const onKey = (e: KeyboardEvent) => {
+            // Tab with focus off the button (after a press on the note): the Tab can leave the page
+            // without a `focusin` (the portal is the body's last node), so it hides here. Tab keeps
+            // its job; with focus on the button, the blur that follows hides it.
+            if (e.key === 'Tab') {
+                if (document.activeElement !== buttonRef.current) hide();
+                return;
+            }
             if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             e.preventDefault();
             hide();
