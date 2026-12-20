@@ -914,3 +914,41 @@ def test_a_recovery_logs_the_stale_reads_it_would_forget(monkeypatch):
     (recovered,) = _events(logs, "credential_write_recovered")
     assert recovered["failures"] == 3
     _assert_no_secret(logs)
+
+
+def test_a_stale_read_after_the_held_line_still_gets_its_detail_line(monkeypatch, tm):
+    """The held line does not restart the interval: a stale read just after
+    it is logged with its details (at most two lines per interval)."""
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    _corrected_stale_reads(tm, clock, 3)  # the first logged, two held back
+    clock.now += interval
+    with capture_logs() as logs:
+        session_store.load(H, tm=tm)  # the held line
+        clock.now += 1
+        _corrected_stale_reads(tm, clock, 1)  # its own line, with details
+        _corrected_stale_reads(tm, clock, 1)  # inside the interval: held
+    lines = _events(logs, "credential_store_stale")
+    assert [(e["count"], e.get("reason")) for e in lines] == [(2, "held"), (1, None)]
+    assert "read_exp" in lines[1] and "read_is" in lines[1]
+    _assert_no_secret(logs)
+
+
+def test_a_call_that_raises_still_ends_with_the_held_line(monkeypatch, tm):
+    clock = FakeClock()
+    monkeypatch.setattr(session_store, "_clock", clock)
+    interval = session_store.WRITE_FAILURE_LOG_INTERVAL_S
+    session_store.save(H, NEW, None, {"session": "c"}, tm=tm)
+    _corrected_stale_reads(tm, clock, 3)
+    clock.now += interval
+
+    def broken():
+        raise OSError("store read failed")
+
+    tm.reads[H] = [broken]
+    with capture_logs() as logs, pytest.raises(OSError):
+        session_store.load(H, tm=tm)
+    (line,) = _events(logs, "credential_store_stale")
+    assert (line["count"], line["reason"]) == (2, "held")
