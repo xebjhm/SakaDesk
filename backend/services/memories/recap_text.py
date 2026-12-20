@@ -507,7 +507,7 @@ def poster_text_ok(text: str) -> bool:
     nothing the app offers is refused. A phrase-mode pick
     (``recap_slides_fan.the_sentence`` from ``phrase_ranking``) is not
     checked here: its key is at most 22 letters, so only a phrase spelled
-    with more than about a hundred marks could pass the bound.
+    with more than about a hundred marks could exceed the bound.
     """
     if not 1 <= len(text) <= POSTER_TEXT_MAX:
         return False

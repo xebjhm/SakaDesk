@@ -154,15 +154,19 @@ person's standing with the server; for the quiet days, the year and the
 stat of ``subscriptions.json``.
 
 Logs carry ids, codes, counts and milliseconds only -- never text, names or
-paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
-``faces_partial`` / ``faces_failed``), ``recap.faces_wait``,
-``recap.faces_failed``, ``recap.build`` (with the face counts),
-``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
-background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
-``recap.built``, ``recap.quiet_days``, ``recap.overview``,
-``recap.overview_cache`` (``outcome`` ``hit``), ``recap.titles``,
-``recap.title_first`` (debug: ``with_days``, ``without_days``, ``tie_break``),
-``recap.years``, ``recap.choice_unreadable``, ``recap.cache_read_failed``,
+paths: ``recap.cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.cache_skipped`` (``reason`` ``faces_partial`` / ``faces_failed``),
+``recap.faces_wait``, ``recap.faces_failed`` (``stage`` ``import`` /
+``token`` / ``jobs`` / ``wait``, ``error_type``), ``recap.build`` (with the
+face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
+``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
+slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
+``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
+``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
+``without_days``, ``tie_break``), ``recap.years`` (``outcome`` ``hit`` /
+``miss`` / ``uncacheable``), ``recap.choice_unreadable``,
+``recap.cache_read_failed``,
 ``recap.cache_write_failed`` and ``recap.stat_failed`` (``error_type``),
 ``recap.read_incomplete`` (``reason``, ``rooms``), the choice's
 ``recap.choice_applied`` / ``recap.choice_stale`` (``part``, ``reason``) /
