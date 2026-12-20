@@ -129,7 +129,8 @@ async def _run(args: argparse.Namespace, root: Path) -> None:
             async def get(path: str) -> dict:
                 r = await client.get(base + path)
                 r.raise_for_status()
-                return r.json()
+                body: dict = r.json()
+                return body
 
             t0 = time.perf_counter()
             await get("/members")

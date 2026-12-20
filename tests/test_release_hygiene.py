@@ -1021,7 +1021,7 @@ def test_the_dev_gallery_gate_stops_when_there_is_no_script_to_search(
 def test_the_dev_gallery_marker_is_in_the_page_it_guards():
     """The gate greps the UI build for a string: it must exist in the gallery's source."""
     gallery = ROOT / "frontend/src/features/memories/recap/SlideGallery.tsx"
-    marker = _build_windows().DEV_GALLERY_MARKER
+    marker = _build_windows().DEV_GALLERY_MARKERS[0]
     assert marker in gallery.read_text(encoding="utf-8")
     main = (ROOT / "frontend/src/shell/main.tsx").read_text(encoding="utf-8")
     assert "import.meta.env.DEV && isDesignView" in main
@@ -1150,3 +1150,63 @@ def test_the_generated_licences_are_not_tracked():
 def test_the_notices_point_at_the_full_licence_list():
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "THIRD_PARTY_LICENSES.txt" in notices.split("## ")[0]
+
+
+# --- 0.5.1 H9: a second gallery marker, the newer output helper ----------------
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'const NAMED=["空野 ひかり","雲井 つばさ"]',  # a gallery fixture, as written
+        'const NAMED=["\\u96F2\\u4E95 \\u3064\\u3070\\u3055"]',  # ASCII-escaped
+        'const NAMED=["\\u96f2\\u4e95 \\u3064\\u3070\\u3055"]',
+    ],
+)
+def test_the_build_stops_on_a_gallery_fixture_without_the_gallery_page(
+    tmp_path, capsys, script
+):
+    """The roster fixtures (``openingRoster.ts``, ``personalVariants.ts``) hold
+    an invented name nothing else in the UI uses: imported without the gallery
+    page they still stop the build."""
+    dist = _ui_build(tmp_path / "dist")
+    (dist / "assets" / "index-abc123.js").write_text(script, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        _build_windows().verify_no_dev_gallery(dist)
+    assert exc.value.code == 1
+    assert "(index-abc123.js)" in capsys.readouterr().out
+
+
+def test_the_gallery_roster_marker_is_only_in_dev_gallery_fixtures():
+    build = _build_windows()
+    name = build.DEV_GALLERY_MARKERS[1]
+    src = ROOT / "frontend" / "src"
+    holders = sorted(
+        p.relative_to(src).as_posix()
+        for p in src.rglob("*.ts*")
+        if ".test." not in p.name and name in p.read_text(encoding="utf-8")
+    )
+    assert holders == [
+        "features/memories/recap/__fixtures__/openingRoster.ts",
+        "features/memories/recap/personal/personalVariants.ts",
+    ]
+
+
+def test_the_dist_and_self_check_gates_write_through_stdout(tmp_path, capsys):
+    """``verify_frontend_dist`` and ``run_updater_self_check`` use
+    ``sys.stdout.write`` like the newer gates, never ``print``."""
+    import ast
+
+    build = _build_windows()
+    tree = ast.parse(Path(build.__file__).read_text(encoding="utf-8"))
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef) and fn.name in (
+            "verify_frontend_dist",
+            "run_updater_self_check",
+        ):
+            calls = [
+                n.func.id
+                for n in ast.walk(fn)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+            ]
+            assert "print" not in calls, fn.name

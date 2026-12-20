@@ -18,7 +18,8 @@ PACKAGE_JSON = ROOT / "frontend" / "package.json"
 def read_pyproject_version() -> str:
     with open(PYPROJECT, "rb") as f:
         data = tomllib.load(f)
-    return data["project"]["version"]
+    version: str = data["project"]["version"]
+    return version
 
 
 def set_pyproject_version(version: str) -> None:

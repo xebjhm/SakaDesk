@@ -210,7 +210,8 @@ def _acquire_instance_mutex() -> bool:
             # wait-for-exit protection is then absent — surface it, but fail open.
             logger.warning("CreateMutexW returned NULL; instance mutex not held")
             return True
-        return kernel32.GetLastError() != _ERROR_ALREADY_EXISTS
+        last_error: int = kernel32.GetLastError()
+        return last_error != _ERROR_ALREADY_EXISTS
     except Exception:
         logger.warning("Failed to create instance mutex", exc_info=True)
         return True
