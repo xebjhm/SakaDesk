@@ -58,7 +58,10 @@
  * holds a photo; when none does, Save is refused like any style without her photo (an all-quiet
  * poster is not worth saving; its line asks for another style). A save still running when the
  * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
- * afterwards, and its `save` line says `cancelled`.
+ * afterwards, and its `save` line says `cancelled`. A save exports what the page shows when it
+ * ends: when the choice (sentence, photo, layout drawn) changed while the image was captured (a
+ * write reverted or adopted meanwhile), it is captured once more (`save_recapture`); changed
+ * again, the save ends with the image failure line (`save_failed` `choice_changed`).
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -422,6 +425,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         leave(() => onWatchAgain(result === 'stored'));
     };
 
+    // The choice the page shows (sentence, photo, layout drawn), as of the latest commit: a save
+    // compares it before and after the capture, so the PNG is what the page shows when it ends.
+    const shownChoice = `${shownSentence.message_id ?? ''}\u0000${shownSentence.text}\u0000${photoKey(shownPhoto)}\u0000${shown}`;
+    const shownChoiceRef = useRef(shownChoice);
+    useEffect(() => { shownChoiceRef.current = shownChoice; });
+
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
     async function save() {
@@ -454,8 +463,22 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         try {
             let canvas: HTMLCanvasElement;
             try {
-                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
+                // The choice may change while the image is captured (a write reverted or adopted):
+                // then it is captured once more; changed again, the save ends with its failure line.
+                const before = shownChoiceRef.current;
+                let r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                 if (ended()) return;
+                if (shownChoiceRef.current !== before) {
+                    log('save_recapture');
+                    const again = shownChoiceRef.current;
+                    r = await renderToCanvas(exportRef.current ?? node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
+                    if (ended()) return;
+                    if (shownChoiceRef.current !== again) {
+                        log('save_failed', { reason: 'choice_changed', ...variant });
+                        failed('render');
+                        return;
+                    }
+                }
                 for (const f of r.fontFallbacks) {
                     if (fontLogged.current.has(f)) continue;
                     fontLogged.current.add(f);
