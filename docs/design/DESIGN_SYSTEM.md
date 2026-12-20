@@ -388,7 +388,7 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
   her words (`HerText` / `HerVertical` in `kit/HerText.tsx`: the reading serif, always
   `lang="ja"`) and the app's narration (`Eyebrow` and `Stamp` in the sans, `SlideSub` in the
   display serif at 18 in `text-secondary`, all in the UI language and never marked Japanese, so
-  none reads as her words). The multi-member opening (`OpeningSlides.tsx`) uses the same frame and ladder: the `warm` ground, a centred 960 × 616 column, `SlideTitle` 46 and `SlideSub`; star captions are sized in container units capped at 16 stage px. It plays through the same story player (`recap/Opening.tsx`): member names as `lang="ja"` (sans under a star, serif 22 over a title), role titles as neutral `bg-expressive-soft` sans 16 chips (up to four in one column, more in two, an odd last one centred); the stars are drawn at most 56 stage px, and when one star carries the first-message label every star keeps that line, so a row's stars stay level; its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 9rem a row and 10rem a column, so a few stars stay compact), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
+  none reads as her words). The multi-member opening (`OpeningSlides.tsx`) uses the same frame and ladder: the `warm` ground, a centred 960 × 616 column, `SlideTitle` 46 and `SlideSub`; star captions are sized in container units capped at 16 stage px. It plays through the same story player (`recap/Opening.tsx`): member names as `lang="ja"` (sans under a star, serif 22 over a title), role titles as neutral `bg-expressive-soft` sans 16 chips (up to four in one column, more in two, an odd last one centred); the stars are drawn at most 56 stage px, and when one star carries the first-message label every star keeps that line, so a row's stars stay level; that label is never cut: one line (`whitespace-nowrap`) centred on its star, wider than the cell when a large roster needs it (each cell clips only its height, `overflow-y-clip overflow-x-visible`; the label line under every other star is empty, so it covers no neighbour's caption, and the column's 160 px side margins keep it on the stage); its stars are one equal size in `text-primary` (never the yellow favourite star, never sized by message volume), laid out by `starGrid` in a size-container grid whose star and caption sizes are container units, so every member fits the stage at any roster size (names truncate, stars never clip). The container-unit sizing needs CSS that has no token, so it lives in named `tailwind.config.js` utilities rather than arbitrary values: `recap-star-grid` (the size container: `--star-cols` x `--star-rows` equal cells, at most 9rem a row and 10rem a column, so a few stars stay compact), `recap-star-size` (the star, `--star-size`) and `recap-star-label` (the captions, `--star-label` at line height 1.2, `STAR_LINE_HEIGHT`); the slide sets the four variables from `starGrid`. `size-em` sizes an inline icon (the oshi heart) to one text height. `font-reading` is the Japanese serif for blog titles
   only; post bodies stay in the sans.
 - **Per UI language** (`design/fonts.ts`, `fontStacks`): the UI language picks
   the glyph set. Every face is self-hosted from the `@fontsource-variable/*`
@@ -439,7 +439,7 @@ Six steps (`design/tokens/radius.ts`), used through `rounded-*`:
 - Use Tailwind's `tabular-nums` for stats, times and counters.
 - Headings that wrap use `text-balance` (EmptyState, landing); long prose
   `text-pretty` (blog bodies); Japanese titles `phrase-break`
-  (`word-break: auto-phrase`, blog reader and feed cards). Never on `*`: both
+  (`word-break: auto-phrase`, blog reader and feed cards, and the `InfoTip` note). Never on `*`: both
   have a layout cost.
 
 ## 9. Buttons and states
@@ -964,16 +964,23 @@ Enter, Space) pins it open, a second press hides it. It hides on Escape (claimed
 in the capture phase like `Menu`; focus stays on the button), on blur, on pointer leave when not
 pinned, on a press outside, and while its feature is hidden (`useFeatureActive()`). A press on the
 note's own text (to read or select it) keeps it open: the blur that follows is skipped, and the note
-hides once focus lands outside the button and the note (Tab) or on the next press outside. The pointer can
+hides on the next Tab (the capture `keydown` hides it on Tab whenever the button does not have focus,
+as that Tab can leave the page without a `focusin`), once focus lands outside the button and the
+note, or on the next press outside. The pointer can
 move onto the note: its layer touches the button (the 4 px gap is the layer's own padding). No
 timeout (WCAG 1.4.13). The note is portaled to `document.body`, `position: fixed` on
 `Z_INDEX.POPOVER`, centred on the button below it (above it when there is no room below) and
 clamped inside the window with `clampToViewport`, so no ancestor's `overflow` clips it; it is
-placed again on scroll and resize while open. It fades in with `transition-opacity`
-(`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
-`shadow-card` hairline and the system colours, on an opaque `Canvas` background (`[data-info-note]`:
-the token's alpha would otherwise let the row behind it show through); the button's focus shows as the `Highlight`
-outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
+placed again on scroll and resize while open, and it closes (a pin ends) once the button leaves
+the visible area of the window or of a scrolling ancestor (an `IntersectionObserver` on the button),
+so a note never stays clamped at the edge without its button. It fades in and out on `duration-fast`: opacity and
+visibility share one transition (`transition-[opacity,visibility]`), so visibility turns visible as
+the fade in starts and hidden only once the fade out ends; a closed note leaves hit testing at once
+(`pointer-events-none`) and the accessibility tree once faded. With reduced motion there is no fade
+either way (`motion-reduce:transition-none`). In forced colours the note keeps an edge through the
+`shadow-card` hairline and the system colours, on an opaque `Canvas` background (the forced-colours
+rule on `.bg-toast`, shared by every surface on the token: its alpha would otherwise let the row
+behind it show through); the button's focus shows as the `Highlight` outline. Use: the memoir header's "together for N days" (`memoir-together-info`).
 
 ### Cross-group markers
 
@@ -1812,8 +1819,12 @@ choice, as the UA draws a `Canvas` backplate behind every text run (ring the mar
   the cards' numbers (`[data-year-map-pin-number]`) a 2 px `Highlight` ring on `Canvas`.
 - Voice slide: the call meter (`[data-voice-progress]`) a `GrayText` track and a `CanvasText` fill.
 - Memoir hero: the binder bar (`[data-memoir-progress]`) a `GrayText` track and a `CanvasText` fill.
-- `InfoTip` note (`[data-info-note]`): an opaque `Canvas` background (forced colours keep the dark
-  token's alpha, so the row behind it would show through).
+- The dark tooltip token (`.bg-toast`: the rail and calendar name tooltips, the `InfoTip` note,
+  the chips over photos and the inline toasts): one rule on the utility, so every user is covered
+  and none needs a mark of its own. An opaque `Canvas` background (forced colours keep the token's
+  alpha, so what lies behind would show through), `CanvasText` text and the inset 1 px `CanvasText`
+  hairline. Use the bare utility only (no variant prefix, no opacity suffix, never the token's
+  variable directly): `forcedColors.test.ts` walks the sources and fails on any other use.
 - Months strip: the current month's frame (`[data-state="current"] > [data-months-frame]`) keeps
   its ring as a 2 px `Highlight` outline.
 - Eyebrows (`[data-voice="eyebrow"]`) are positioned, so a big numeral's backplate just below never

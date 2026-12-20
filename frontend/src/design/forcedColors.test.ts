@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { scanTree } from './guard';
 
 const css = readFileSync(resolve(__dirname, '../index.css'), 'utf-8');
 const block = (() => {
@@ -72,8 +73,11 @@ describe('forced colours (UI health #6)', () => {
         // The memoir hero's binder progress: track and earned part.
         ['[data-memoir-progress]', 'background-color: GrayText;'],
         ['[data-memoir-progress] > *', 'background-color: CanvasText;'],
-        // The InfoTip's note: the dark tooltip's token is translucent, and forced colours keep its alpha.
-        ['[data-info-note]', 'background-color: Canvas;'],
+        // The dark tooltip token's surfaces (tooltips, chips, the InfoTip note): the token is translucent
+        // and forced colours keep its alpha, so each is opaque Canvas with CanvasText and a hairline.
+        ['.bg-toast', 'background-color: Canvas;'],
+        ['.bg-toast', 'color: CanvasText;'],
+        ['.bg-toast', 'outline: 1px solid CanvasText;'],
         // The voice slide's call meter: track and played part.
         ['[data-voice-progress]', 'background-color: GrayText;'],
         ['[data-voice-progress] > *', 'background-color: CanvasText;'],
@@ -83,6 +87,53 @@ describe('forced colours (UI health #6)', () => {
         ['[data-voice="eyebrow"]', 'position: relative;'],
     ])('gives %s its own %s', (selector, declaration) => {
         expect(ruleFor(selector)).toContain(declaration);
+    });
+
+    describe('every surface on the dark tooltip token is opaque (one rule on the utility)', () => {
+        const SRC = resolve(__dirname, '..');
+        const nonTest = (rel: string) => /\.(tsx?|css)$/.test(rel) && !/\.(test|spec)\.tsx?$/.test(rel) && !rel.startsWith('__tests__/');
+        const count = (re: RegExp) => (source: string) => source.match(re)?.length ?? 0;
+        // Every mention of the utility, and the bare ones the `.bg-toast` rule matches (no variant
+        // prefix such as `hover:`, no opacity suffix such as `/50`).
+        const all = scanTree(SRC, count(/bg-toast/g), nonTest);
+        // The bare utility: no variant prefix (`hover:`), no important mark (`!`, emitted as `.\!bg-toast`),
+        // no opacity suffix (`/50`).
+        const BARE = /(?<![\w:/!-])bg-toast(?![\w/-])/g;
+        const bare = scanTree(SRC, count(BARE), nonTest);
+
+        it('finds the users by walking the sources (the tooltips, the chips, the InfoTip note)', () => {
+            expect(Object.keys(all)).toEqual(expect.arrayContaining([
+                'core/media/MediaGalleryModal.tsx',
+                'core/media/PhotoDetailModal.tsx',
+                'core/modals/AboutModal.tsx',
+                'core/modals/CalendarModal.tsx',
+                'design/primitives/InfoTip.tsx',
+                'design/primitives/RailItem.tsx',
+                'features/memories/album/AlbumPage.tsx',
+                'features/memories/memoir/MonthRail.tsx',
+                'shell/components/SettingsModal.tsx',
+            ]));
+        });
+
+        it('the rule wins over the utility: same specificity, later than the utilities layer', () => {
+            expect(css.indexOf('@tailwind utilities')).toBeGreaterThan(-1);
+            expect(css.indexOf('@tailwind utilities')).toBeLessThan(css.indexOf('@media (forced-colors: active)'));
+        });
+
+        it('counts as bare only what the `.bg-toast` rule matches', () => {
+            const fixture = "'rounded-pill bg-toast px-2' 'hover:bg-toast' '!bg-toast' 'bg-toast/50' 'bg-toast-strong'";
+            expect(fixture.match(BARE)).toHaveLength(1);
+            expect(count(BARE)('!bg-toast')).toBe(0);
+        });
+
+        it('every non-test user writes the bare utility, so the one rule covers it', () => {
+            expect(bare).toEqual(all);
+        });
+
+        it('nothing reaches the token past the utility (a style or a stylesheet using its variable)', () => {
+            const viaVar = scanTree(SRC, count(/--ds-overlay-toast/g), (rel) => nonTest(rel) && !rel.startsWith('design/tokens/'));
+            expect(viaVar).toEqual({});
+        });
     });
 
     describe('a held control is told apart by more than dimming', () => {

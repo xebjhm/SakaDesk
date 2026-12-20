@@ -287,10 +287,15 @@
   [data-memoir-progress] > * {
     background-color: CanvasText;
   }
-  /* The InfoTip's note: forced colours turn its translucent dark token into Canvas but keep the
-     alpha, so the row behind it shows through; an opaque Canvas keeps the note readable. */
-  [data-info-note] {
+  /* Every surface on the dark tooltip token (the rail and calendar tooltips, the InfoTip note, the
+     chips over photos and the inline toasts): forced colours turn the translucent token into Canvas
+     but keep its alpha, so what lies behind shows through. One rule on the utility makes them all
+     opaque, with system text and a hairline edge (inset, no layout change). */
+  .bg-toast {
     background-color: Canvas;
+    color: CanvasText;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
   }
   /* The voice slide's quiet call meter: track and the part played. */
   [data-voice-progress] {
