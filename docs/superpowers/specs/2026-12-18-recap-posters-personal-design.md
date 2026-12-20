@@ -34,6 +34,8 @@ pass them):
   superlatives are the role titles of the multi-member opening (Recap 2.0):
   a member holds at most one title, only one she truly leads ("said good
   morning most"), and the opening shows no list and no order.
+
+  > **Note (2026-12-20):** as built, titles go only to members of tier `short` and above, and "been with you longest" (`first`, by together days) goes to nobody when a listed member below that tier has been with the fan longer (`recap.first_withheld`); the other titles are then given as if it did not exist.
 - **Japanese sensibility in every locale.** Soft, indirect copy; Japanese copy
   never says 彼女.
 - **Every piece takes `year`.** Past years can be rebuilt at any time from the
