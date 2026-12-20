@@ -693,6 +693,23 @@ describe('RecapEntry status (StatusBlock)', () => {
         expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
     });
 
+    it('an incomplete read (503) of the member list: the failure copy with Retry, logged with its status', async () => {
+        let incomplete = true;
+        serve({ overview: (year) => (incomplete ? null : overview({ year })) });
+        server.use(http.get('/api/memories/:service/recap/:year/members', ({ params }) => (
+            incomplete
+                ? HttpResponse.json({ detail: 'recap_unreadable' }, { status: 503 })
+                : HttpResponse.json(overview({ year: Number(params.year) }))
+        )));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(i18n.t('recap.entry.loadFailed'));
+        expect(loadLogs()).toContainEqual(['recap_load', { target: 'members', outcome: 'rejected', error_code: 503 }]);
+        incomplete = false;
+        await userEvent.click(screen.getByRole('button', { name: '再試行' }));
+        expect(await screen.findByRole('button', { name: NAME_A })).toBeInTheDocument();
+    });
+
     it('timeout: its own copy and hint with Retry, never the failure copy (overview and member)', async () => {
         serve();
         vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'timeout' });

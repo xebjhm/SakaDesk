@@ -1631,3 +1631,31 @@ def test_the_picker_routes_answer_503_for_a_failed_read(
     assert [(e["reason"], e["op"]) for e in rejects] == [(reason, "picker")]
     r = client.get(_pick_url(kind), params={"member": member})  # Retry
     assert r.status_code == 200 and r.json()["total"] > 0
+
+
+@pytest.mark.parametrize(
+    ("path", "op"),
+    [("years", "years"), ("2026/members", "members"), ("2026/personal", "personal")],
+)
+def test_the_scan_routes_answer_503_for_an_incomplete_read(
+    api_full, monkeypatch, path, op
+):
+    client, svc = api_full
+    url = f"/api/memories/{SERVICE}/recap/{path}"
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs:
+            r = client.get(url)
+    assert r.status_code == 503 and r.json()["detail"] == "recap_unreadable"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("read_incomplete", op)]
+    # Nothing was stored: Retry builds again from whole reads and answers 200.
+    r = client.get(url)
+    assert r.status_code == 200
+    body = r.json()
+    if op == "years":
+        assert body["years"] == [2026]
+    elif op == "members":
+        assert [x["member_id"] for x in body["members"]] == ["58"]
+    else:
+        assert body["people"] == 1
