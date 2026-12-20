@@ -33,6 +33,13 @@ vi.mock('./slideRegistry', async (importOriginal) => {
     return { ...real, SLIDE_REGISTRY: fakeRegistry(real.SLIDE_KEYS) };
 });
 
+// The real page header, wrapped so a test can read every subtitle a render gave it.
+vi.mock('../shared/PageHeader', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../shared/PageHeader')>();
+    return { ...real, PageHeader: vi.fn(real.PageHeader) };
+});
+import { PageHeader } from '../shared/PageHeader';
+
 const loadLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_load');
 const playLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_play');
 const opens = () => playLogs().filter(([, f]) => (f as { phase?: string }).phase === 'open');
@@ -137,6 +144,25 @@ describe('RecapEntry', () => {
         await userEvent.click(screen.getByRole('button', { name: '前の年' }));
         await waitFor(() => expect(seen.members).toContain(2025));
         expect(screen.getByText('2025年')).toBeInTheDocument();
+    });
+
+    it('never draws one year\'s list or partial line under another year, not even for one render', async () => {
+        // 2026 is partial with A to open; 2025 is final, and its list never answers.
+        server.use(http.get('/api/memories/:service/recap/:year/members', ({ params }) => (
+            Number(params.year) === 2026 ? HttpResponse.json(overview({ year: 2026, phase: 'partial' })) : new Promise<never>(() => {})
+        )));
+        render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
+        await screen.findByRole('button', { name: NAME_A });
+        expect(screen.getByText(i18n.t('recap.entry.partial', { year: 2026 }))).toBeInTheDocument();
+        vi.mocked(PageHeader).mockClear();
+        await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+        expect(screen.getByText('2025年')).toBeInTheDocument();
+        // Every render after the step: no partial line (2026's) under 2025, and no row of 2026.
+        const subtitles = vi.mocked(PageHeader).mock.calls.map(([props]) => props.subtitle);
+        expect(subtitles.length).toBeGreaterThan(0);
+        expect(subtitles.every((sub) => sub === undefined)).toBe(true);
+        expect(screen.queryByRole('button', { name: NAME_A })).toBeNull();
+        expect(screen.getByRole('status')).toBeInTheDocument();
     });
 
     it('opens the player for a member and returns on close', async () => {
