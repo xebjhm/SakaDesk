@@ -1364,3 +1364,28 @@ def test_damaged_start_observed_values_log_once_per_load(tmp_path):
         _write_flags(tmp_path, [True, False, MISSING])
         load_streaks(tmp_path)
     assert _events(logs, "subscription_start_observed_repaired") == []
+
+
+# --- a re-subscription on the day the lapse was seen (0.5.1 H7) ----------------------
+
+
+def test_a_sighting_on_the_inactive_seen_day_stores_an_observed_start():
+    """``_sighting`` with ``inactive_seen`` = today and the API's start today
+    (a check runs once per day, so only a hand-edited or merged file reaches
+    it). The reported start is not after ``inactive_seen``, so the entry
+    starts on the day itself, marked ``start_observed``: an entry never
+    holds a day the app saw not active, and the inactive day is one. (A
+    later sighting of a start on the inactive day:
+    ``test_a_start_not_after_the_lapse_is_never_trusted``.)"""
+    from backend.services.memories.subscriptions import _sighting
+
+    streaks = [
+        {"start": "2025-06-01", "seen_from": "2026-01-10", "seen_to": "2026-01-10"}
+    ]
+    assert _sighting(streaks, "2026-12-05", "2026-12-05", "2026-12-05", 34)
+    assert streaks[-1] == {
+        "start": "2026-12-05",
+        "seen_from": "2026-12-05",
+        "seen_to": "2026-12-05",
+        "start_observed": True,
+    }
