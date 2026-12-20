@@ -1272,6 +1272,8 @@ async def test_scans_without_a_room_index_are_not_cached(full, monkeypatch):
         )
 
     monkeypatch.setattr(mi, "get_member_index", no_hash)
+    # no room passes the one-hop freshness check, so each one is asked for
+    monkeypatch.setattr(mi, "_fresh_hashes_sync", lambda sdir, dirs: [None] * len(dirs))
     reads = _count_fact_reads(monkeypatch)
     with time_machine.travel(PARTIAL, tick=False):
         now = datetime.now(timezone.utc)

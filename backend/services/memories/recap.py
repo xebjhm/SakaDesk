@@ -571,16 +571,29 @@ async def _scan_key(
     now: datetime,
     *extra: object,
 ) -> str | None:
-    """Cache key of a service-wide scan, or ``None`` when a room has no index."""
+    """Cache key of a service-wide scan, or ``None`` when a room has no index.
+
+    The rooms' hashes come from one ``index.data_hashes`` call: one worker
+    hop checks every room, and only a room that is not current goes through
+    ``index.get_member_index``.
+    """
     parts = [str(PAYLOAD_VERSION), str(RULES_VERSION), kind, str(service_data_dir)]
     parts.append(now.astimezone(JST).date().isoformat())
     parts += [str(x) for x in extra]
-    for s in sorted(summaries, key=people.person_key):
+    ordered = sorted(summaries, key=people.person_key)
+    hashes = iter(
+        await mi.data_hashes(
+            service_data_dir,
+            [service_data_dir / rel for s in ordered for rel in s.member_dirs],
+        )
+    )
+    for s in ordered:
         parts.append(repr(s))
-        for rel, idx in (await _room_indexes(service_data_dir, s)).items():
-            if not idx.data_hash:
+        for rel in s.member_dirs:
+            data_hash = next(hashes)
+            if not data_hash:
                 return None
-            parts += [rel, idx.data_hash]
+            parts += [rel, data_hash]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
