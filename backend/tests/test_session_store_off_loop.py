@@ -173,3 +173,27 @@ async def test_a_cancelled_write_finishes_before_the_cancel_propagates(held):
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(task, timeout=WATCHDOG_S * 2)
     assert done == ["written"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_survives_cancel", [False, True])
+async def test_a_write_that_fails_after_a_cancel(held, error_survives_cancel):
+    """By default the cancellation propagates; with ``error_survives_cancel``
+    the write's own error does (the renewal's save)."""
+
+    def write() -> None:
+        session_store.save(SERVICE, "token", tm=held)
+        raise OSError("store write failed")
+
+    task = asyncio.ensure_future(
+        session_store.finish_off_loop(
+            write, error_survives_cancel=error_survives_cancel
+        )
+    )
+    while not held.inside:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    held.release.set()
+    expected = OSError if error_survives_cancel else asyncio.CancelledError
+    with pytest.raises(expected):
+        await asyncio.wait_for(task, timeout=WATCHDOG_S * 2)

@@ -450,19 +450,26 @@ async def aload(
     return await asyncio.to_thread(load, service, tm=tm)
 
 
-async def finish_off_loop(fn: Callable[..., _T], *args: Any) -> _T:
+async def finish_off_loop(
+    fn: Callable[..., _T], *args: Any, error_survives_cancel: bool = False
+) -> _T:
     """Run the blocking ``fn(*args)`` (a save or delete and what must follow
     it) in a worker thread, for callers on the event loop.
 
     A store write cannot be taken back once started, so a cancellation of
     the caller waits for ``fn`` to finish, then propagates. What ``fn`` raises
-    propagates.
+    propagates. When the caller is cancelled while ``fn`` runs and ``fn`` then
+    raises, the cancellation propagates by default; with
+    ``error_survives_cancel`` the error of ``fn`` does (the renewal's save:
+    its caller logs a failed save rather than a cancel).
     """
     job = asyncio.ensure_future(asyncio.to_thread(fn, *args))
     try:
         return await asyncio.shield(job)
     except asyncio.CancelledError:
-        if not job.done():
+        if error_survives_cancel:
+            await job
+        elif not job.done():
             with contextlib.suppress(Exception):
                 await job
         raise
