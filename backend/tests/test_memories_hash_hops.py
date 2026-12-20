@@ -1,9 +1,10 @@
 """The listings' freshness checks cost a fixed number of worker hops.
 
-A cache hit of the recap overview checks every room's index hash before it
-reads the cached answer. The check of all rooms is one worker hop
-(``index.data_hashes``), whatever the number of rooms, and gives the hashes
-a check per room gives. Members and texts are made up.
+A cache hit of the recap overview and of the memoir list checks every room's
+index hash before it reads the cached answer. Each check of all rooms is one
+worker hop (``index.data_hashes``), whatever the number of rooms or people,
+and gives the hashes a check per room or per person gives. Members and texts
+are made up.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from backend.services import app_state
-from backend.services.memories import people, recap
+from backend.services.memories import binder, memoir, people, recap
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.tests.memories_archive import msg, write_room, write_side_inputs
@@ -172,4 +173,64 @@ async def test_an_overview_hit_checks_the_rooms_in_one_hop(svc, hops, index_read
     ]
     assert again == first
     assert hops.count("_fresh_hashes_sync") == 1
+    assert index_reads == []
+
+
+# --- the memoir list's hashes -------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_hashes_of_a_list_cost_three_hops(svc, hops, index_reads):
+    summaries = await mi.list_members(svc)
+    lapsed = await binder.read_lapsed(svc)
+    await binder.binder_hashes(svc, summaries, now=NOW, lapsed=lapsed)
+    hops.clear()
+    index_reads.clear()
+    hashes = await binder.binder_hashes(svc, summaries, now=NOW, lapsed=lapsed)
+    assert len(hashes) == len(ROOMS)
+    assert sorted(hops) == ["_fresh_hashes_sync", "_side_stats_of", "file_stat"]
+    assert index_reads == []
+
+
+@pytest.mark.asyncio
+async def test_the_hashes_of_a_list_are_each_persons_binder_hash(svc):
+    summaries = await mi.list_members(svc)
+    lapsed = await binder.read_lapsed(svc)
+    together = await binder.binder_hashes(svc, summaries, now=NOW, lapsed=lapsed)
+    alone = [
+        await binder.binder_hash(svc, s, now=NOW, lapsed=lapsed) for s in summaries
+    ]
+    assert together == alone
+    assert await binder.binder_hashes(svc, [], now=NOW, lapsed=lapsed) == []
+
+
+@pytest.mark.asyncio
+async def test_a_persons_hash_changes_with_her_letters_only(svc):
+    summaries = await mi.list_members(svc)
+    lapsed = await binder.read_lapsed(svc)
+    before = await binder.binder_hashes(svc, summaries, now=NOW, lapsed=lapsed)
+    group, member = ROOMS[0]
+    (svc / "messages" / group / member / "letters.json").write_text(
+        "[]", encoding="utf-8"
+    )
+    after = await binder.binder_hashes(svc, summaries, now=NOW, lapsed=lapsed)
+    changed = [s.name_norm for s, a, b in zip(summaries, before, after) if a != b]
+    assert changed == ["空野ひかり"]
+
+
+@pytest.mark.asyncio
+async def test_a_memoir_list_hit_costs_the_same_hops_for_any_number_of_people(
+    svc, hops, index_reads
+):
+    first = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    assert len(first["members"]) == len(ROOMS)
+    hops.clear()
+    index_reads.clear()
+    with capture_logs() as logs:
+        again = await memoir.list_memoir_members(SERVICE, svc, now=NOW)
+    hit = [e for e in logs if e["event"] == "memories_view_cache"]
+    assert [(e["view"], e["outcome"]) for e in hit] == [("memoir_members", "hit")]
+    assert again == first
+    assert hops.count("_fresh_hashes_sync") == 1 and hops.count("file_stat") == 1
+    assert sum(name.startswith("_side_stats") for name in hops) == 1
     assert index_reads == []

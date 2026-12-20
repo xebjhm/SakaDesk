@@ -12,8 +12,8 @@
   row cancels the others and its error propagates). The assembled
   list is one more text-free ``view_cache`` row (view ``memoir_members``, key
   ``all``) whose hash covers :data:`MEMBERS_VERSION`, every person's
-  ``binder_hash`` (room hashes, the JST date, letters / icon stats, ...) and
-  the oshi set.
+  ``binder_hash`` (room hashes, the JST date, letters / icon stats, ...;
+  all of them from one ``binder.binder_hashes`` call) and the oshi set.
 - :func:`memoir_header` -- the header: name, current avatar, graduation and
   three chips. A chip is ``None`` when its value would be 0 or is unknown, so
   the UI hides it (spec 1.1: never show "0"). The chips are cached (view
@@ -126,9 +126,8 @@ async def list_memoir_members(service: str, sdir: Path, *, now: datetime) -> dic
     lapsed = await binder.read_lapsed(sdir)  # once for the whole list
     subs = await binder.read_subscriptions(sdir)  # once too, for every miss
     request_timing.phase("hashes")
-    hashes = [
-        await binder.binder_hash(sdir, s, now=now, lapsed=lapsed) for s in ordered
-    ]
+    # one call for the whole list: three worker hops, whatever its length
+    hashes = await binder.binder_hashes(sdir, ordered, now=now, lapsed=lapsed)
     data_hash = view_hash(MEMBERS_VERSION, hashes, sorted(oshi))
     gate = asyncio.Semaphore(EVAL_CONCURRENCY)
 
