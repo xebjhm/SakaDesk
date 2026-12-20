@@ -29,6 +29,7 @@ from typing import Optional
 from pysaka import Client
 from pysaka.manager import SyncManager
 from pysaka.credentials import get_token_manager
+from backend.services import session_store
 from backend.services.platform import (
     get_settings_path,
     get_session_dir,
@@ -160,7 +161,7 @@ async def _get_client_and_session(service: str):
 
     try:
         tm = get_token_manager()
-        token_data = tm.load_session(group.value)
+        token_data = session_store.load(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
             raise HTTPException(status_code=401, detail="Not authenticated")

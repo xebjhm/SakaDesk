@@ -25,7 +25,7 @@ from pysaka import (
 )
 from pysaka.credentials import get_token_manager
 
-from backend.services import refresh_gate, session_alert
+from backend.services import refresh_gate, session_alert, session_store
 from backend.services.background_tasks import track_background_task
 from backend.services.platform import get_session_dir, is_dev_mode, is_test_mode
 from backend.services.service_utils import (
@@ -102,8 +102,11 @@ class AuthService:
         # The OS keyring read (Windows Credential Manager) costs hundreds of ms
         # and GET /api/auth/status is polled by the frontend for EVERY service on
         # every call. Cache the loaded session so a poll is one WCM read per
-        # service at most, and invalidate on save/delete/refresh so the cache
-        # never serves stale credentials. Keyed by Group.value. A None value is
+        # service at most, and invalidate on save/delete/refresh so the next
+        # read goes to the store. Every store read goes through
+        # ``session_store.load``, which returns the session this process saved
+        # when the store answers with an older one, so a read right after a
+        # save caches the saved session. Keyed by Group.value. A None value is
         # a real cache entry meaning "no session"; a missing key means "unknown".
         self._session_cache: Dict[str, Optional[Dict[str, Any]]] = {}
 
@@ -114,15 +117,15 @@ class AuthService:
     def _load_session_cached(self, group_value: str) -> Optional[Dict[str, Any]]:
         """Load a service's session, using the in-process cache when warm.
 
-        On a cache miss this performs the (potentially slow) keyring read and
+        On a cache miss this performs the (potentially slow) keyring read
+        through ``session_store.load`` (serialised, stale reads corrected) and
         stores the result. Callers on the event loop must run this via
         ``asyncio.to_thread`` (see SD-BE-API-04) so the read never blocks the
         loop; the cache makes the common (warm) case a pure dict lookup.
         """
         if group_value in self._session_cache:
             return self._session_cache[group_value]
-        tm = get_token_manager()
-        session = cast(Optional[Dict[str, Any]], tm.load_session(group_value))
+        session = session_store.load(group_value, tm=get_token_manager())
         self._session_cache[group_value] = session
         return session
 
@@ -148,7 +151,7 @@ class AuthService:
         """Drop the cached session of ``service`` after another component changed it.
 
         ``SyncService`` saves refreshed tokens and deletes expired sessions through
-        the TokenManager directly; calling this afterwards makes the next
+        ``session_store`` itself; calling this afterwards makes the next
         :meth:`get_status` re-read the store, so the auto-sync scheduler's
         authentication gate reflects the stored session. Logs ``auth_cache_invalidated``
         (service). An unknown service id is logged as ``auth_cache_invalidate_skipped``
@@ -358,6 +361,14 @@ class AuthService:
         unless its slow retry (``refresh_failed`` marks only, see
         ``session_alert.MARKED_RETRY_SECONDS``) is due and refreshes for real
         (outcome ``ok``).
+
+        After outcome ``ok`` / ``not_expired`` the status is read again (the
+        renewal left a fresh store read, or none, in the cache: a save
+        invalidates it). ``session_store.load`` returns the
+        renewed session even when the credential store still answers with the
+        earlier one, so a renewal reports authenticated. Only a renewed token
+        that itself reads expired (clock skew) starts the retry cooldown and
+        logs ``session_renew_still_expired`` (``expires_at``).
         """
         marked = session_alert.needs_login(service)
         if marked and not session_alert.may_renew(service):
@@ -368,11 +379,16 @@ class AuthService:
         if outcome in ("ok", "not_expired") and not session_alert.needs_login(service):
             fresh = await asyncio.to_thread(self._get_service_auth_status, service)
             if fresh.get("token_expired"):
-                # Renewed (or found renewed) yet the stored token still reads
-                # expired (e.g. clock skew): back off so the next poll does not
-                # refresh again at once.
+                # Renewed (or found renewed) yet the token itself reads expired
+                # (e.g. clock skew; a stale store read is already corrected by
+                # session_store): back off so the next poll does not refresh
+                # again at once.
                 session_alert.note_renew_failure(service)
-                logger.warning("session_renew_still_expired", service=service)
+                logger.warning(
+                    "session_renew_still_expired",
+                    service=service,
+                    expires_at=fresh.get("expires_at"),
+                )
             return fresh
         # _renew_and_report already fed session_alert: dead / no_cookies always
         # mark; otherwise a mark (second strike, or a retry that failed) means a
@@ -394,16 +410,19 @@ class AuthService:
     def _save_refreshed(self, service: str, client: Client) -> float:
         """Persist the credentials ``client`` just refreshed; return remaining seconds.
 
-        A successful refresh always sets ``access_token`` (pysaka raises rather than
-        returning success without one), so narrow ``str | None`` to ``str`` here.
+        Saves through ``session_store.save`` (read back and saved once more on a
+        mismatch, then remembered for this run). A successful refresh always
+        sets ``access_token`` (pysaka raises rather than returning success
+        without one), so narrow ``str | None`` to ``str`` here.
         """
         group = self._get_group(service)
         new_token = cast(str, client.access_token)
-        get_token_manager().save_session(
+        session_store.save(
             group.value,
             new_token,
             client.refresh_token,  # persist any refresh_token returned; parity with sync_service
             client.cookies,
+            tm=get_token_manager(),
         )
         # SD-BE-API-04: refresh rotated the stored token; invalidate the cache so
         # status reads pick up the new (longer-lived) one.
@@ -718,17 +737,16 @@ class AuthService:
             await self._cancel_and_wait(task)
 
     def _save_credentials(self, service: str, creds: Mapping[str, Any]):
-        """Save credentials to pysaka's TokenManager (CLI pattern)."""
+        """Save credentials through ``session_store`` (pysaka's TokenManager, CLI pattern)."""
         group = self._get_group(service)
         try:
-            tm = get_token_manager()
-            # Pass missing keys through as None (save_session's access_token is
-            # typed str but accepts None at runtime for partial/cleared creds).
-            tm.save_session(
+            # Pass missing keys through as None (partial/cleared creds).
+            session_store.save(
                 group.value,
-                cast(str, creds.get("access_token")),
+                creds.get("access_token"),
                 creds.get("refresh_token"),
                 creds.get("cookies"),
+                tm=get_token_manager(),
             )
             # SD-BE-API-04: freshly-saved credentials must invalidate the cache
             # so the next status read reflects them instead of the stale entry.
@@ -743,10 +761,9 @@ class AuthService:
             raise
 
     def _delete_session(self, service: str, group: Group) -> None:
-        """Delete the stored session and its cached status. Never raises."""
+        """Delete the stored session (``session_store.delete``) and its cached status. Never raises."""
         try:
-            tm = get_token_manager()
-            tm.delete_session(group.value)
+            session_store.delete(group.value, tm=get_token_manager())
             # SD-BE-API-04: drop the cached session so a subsequent status read
             # does not report the logged-out service as still authenticated.
             self._invalidate_session_cache(group.value)
@@ -977,8 +994,7 @@ class AuthService:
             return cast(Dict[Any, Any], TEST_AUTH_CONFIG)
 
         try:
-            tm = get_token_manager()
-            token_data = tm.load_session(group.value)
+            token_data = session_store.load(group.value, tm=get_token_manager())
             return cast(Dict[Any, Any], token_data or {})
         except Exception as e:
             logger.error(

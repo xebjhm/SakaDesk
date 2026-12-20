@@ -1,0 +1,141 @@
+"""The 0.5.0 launch scenario: four expired services renewed at once.
+
+One service's save is followed by a read that returns the session from before
+the renewal (transient form), or the store keeps the old session until it is
+written again (persistent form). ``get_status()`` must report all four
+authenticated either way, start no cooldown and log no
+``session_renew_still_expired``; a later ``renew_expired`` must find the
+renewed token and not refresh a second time.
+"""
+
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from structlog.testing import capture_logs
+
+from backend.services import session_alert
+from backend.services.auth_service import AuthService
+from backend.tests.test_session_store import NOW, FakeTM, jwt, stale
+
+SERVICES = ["hinatazaka46", "nogizaka46", "sakurazaka46", "yodel"]
+OLD = {s: jwt(NOW - 1800, f"{s}-old") for s in SERVICES}
+NEW = {s: jwt(NOW + 3600, f"{s}-new") for s in SERVICES}
+AFFECTED = "nogizaka46"
+
+
+class FakeClient:
+    """Stands in for pysaka's Client: a refresh rotates token and cookie in place."""
+
+    refreshes: list[str] = []
+
+    def __init__(self, group, access_token, cookies=None, auth_dir=None, **_):
+        self.group = group
+        self.access_token = access_token
+        self.refresh_token = None
+        self.cookies = cookies
+
+    async def refresh_access_token(self, session):
+        service = self.group.value
+        FakeClient.refreshes.append(service)
+        self.access_token = NEW[service]
+        self.cookies["session"] = f"{service}-rotated"
+        return True
+
+
+class StaleAfterSaveTM(FakeTM):
+    """The first read after ``AFFECTED``'s save returns the previous session."""
+
+    def save_session(self, group, access_token, refresh_token=None, cookies=None):
+        before = self.data.get(group, {}).get("access_token")
+        super().save_session(group, access_token, refresh_token, cookies)
+        if group == AFFECTED and before == OLD[AFFECTED] and not self.reads.get(group):
+            self.reads[group] = [stale(OLD[AFFECTED])]
+
+
+@pytest.fixture
+def live():
+    FakeClient.refreshes = []
+    with (
+        patch("backend.services.auth_service.is_test_mode", return_value=False),
+        patch("backend.services.auth_service.Client", FakeClient),
+        patch.object(
+            session_alert,
+            "_load_settings",
+            AsyncMock(return_value={"notifications_enabled": True, "language": "en"}),
+        ),
+        patch.object(session_alert, "send_login_alert", AsyncMock(return_value=True)),
+        patch.object(session_alert.desktop_bridge, "set_tray_alert"),
+        patch.object(session_alert, "schedule_refresh"),
+    ):
+        yield
+
+
+def _seed(tm: FakeTM) -> FakeTM:
+    for s in SERVICES:
+        tm.put(s, OLD[s], cookies={"session": f"{s}-cookie"})
+    return tm
+
+
+async def _launch(tm: FakeTM):
+    svc = AuthService()
+    with (
+        patch("backend.services.auth_service.get_token_manager", return_value=tm),
+        capture_logs() as logs,
+    ):
+        status = await svc.get_status()
+    return svc, status, logs
+
+
+def _assert_all_renewed(status, logs):
+    for s in SERVICES:
+        entry = status["services"][s]
+        assert entry["authenticated"] is True, (s, entry)
+        assert entry.get("token_expired") is None
+        assert session_alert.renew_block_reason(s) is None, s
+    assert not [e for e in logs if e["event"] == "session_renew_still_expired"]
+    assert sorted(FakeClient.refreshes) == sorted(SERVICES)
+
+
+@pytest.mark.asyncio
+async def test_transient_stale_read_after_save_still_reports_authenticated(live):
+    tm = _seed(StaleAfterSaveTM())
+    svc, status, logs = await _launch(tm)
+    _assert_all_renewed(status, logs)
+    assert status["services"][AFFECTED]["expires_at"] == int(NOW + 3600)
+
+
+@pytest.mark.asyncio
+async def test_lost_write_is_healed_and_not_refreshed_again(live):
+    tm = _seed(FakeTM())
+    tm.drop_saves[AFFECTED] = 1  # the store keeps the old session until rewritten
+    svc, status, logs = await _launch(tm)
+    _assert_all_renewed(status, logs)
+    assert tm.data[AFFECTED]["access_token"] == NEW[AFFECTED]
+    with patch("backend.services.auth_service.get_token_manager", return_value=tm):
+        outcome = await svc.renew_expired(AFFECTED)
+    assert outcome == "not_expired"
+    assert FakeClient.refreshes.count(AFFECTED) == 1
+
+
+@pytest.mark.asyncio
+async def test_renewed_session_that_reads_expired_keeps_the_cooldown(live):
+    """Clock skew: the renewed token itself is expired; cooldown + warning stay."""
+    skewed = jwt(NOW - 5, "skewed")
+    tm = _seed(FakeTM())
+
+    async def refresh(self, session):
+        FakeClient.refreshes.append(self.group.value)
+        self.access_token = skewed
+        return True
+
+    svc = AuthService()
+    with (
+        patch.object(FakeClient, "refresh_access_token", refresh),
+        patch("backend.services.auth_service.get_token_manager", return_value=tm),
+        capture_logs() as logs,
+    ):
+        status = await svc.get_status(AFFECTED)
+    assert status["token_expired"] is True
+    assert session_alert.renew_block_reason(AFFECTED) == "cooldown"
+    (warning,) = [e for e in logs if e["event"] == "session_renew_still_expired"]
+    assert warning["expires_at"] == int(NOW - 5)

@@ -455,13 +455,14 @@ async def _deferred_blog_backup():
 
         from pysaka.credentials import get_token_manager
         from pysaka import Group
+        from backend.services import session_store
 
         manager = get_blog_backup_manager()
         tm = get_token_manager()
         services = [
             g.value
             for g in Group
-            if tm.load_session(g.value) and _is_blog_supported(g.value)
+            if session_store.load(g.value, tm=tm) and _is_blog_supported(g.value)
         ]
         if services:
             # start() skips services already running (e.g. frontend toggle)

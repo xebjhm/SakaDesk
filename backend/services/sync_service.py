@@ -21,7 +21,7 @@ from pysaka import (
 )
 from pysaka.credentials import get_token_manager
 from backend.api.progress import progress_manager
-from backend.services import desktop_bridge, media_pregen, refresh_gate
+from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
 from backend.services.background_tasks import track_background_task
 from backend.services.call_popup import (
     PendingCall,
@@ -315,7 +315,7 @@ class SyncService:
         return keep
 
     async def load_config(self):
-        """Load config from pysaka's TokenManager (WCM on Windows)."""
+        """Load config: the stored session through ``session_store`` (WCM on Windows)."""
         # Test mode uses fixtures
         if is_test_mode():
             from backend.fixtures.test_data import TEST_AUTH_CONFIG
@@ -323,8 +323,7 @@ class SyncService:
             return TEST_AUTH_CONFIG
 
         try:
-            tm = get_token_manager()
-            token_data = tm.load_session(self._service)
+            token_data = session_store.load(self._service, tm=get_token_manager())
             if token_data:
                 return token_data
         except Exception as e:
@@ -462,14 +461,12 @@ class SyncService:
                         logger.error(
                             "Token verification failed - session is truly expired"
                         )
-                        tm = get_token_manager()
-                        tm.delete_session(self._service)
+                        session_store.delete(self._service, tm=get_token_manager())
                         self._invalidate_auth_cache()
                         raise SessionExpiredError("Session expired") from refresh_err
                 except SessionExpiredError:
                     logger.error("Token verification confirmed session is expired")
-                    tm = get_token_manager()
-                    tm.delete_session(self._service)
+                    session_store.delete(self._service, tm=get_token_manager())
                     self._invalidate_auth_cache()
                     raise
 
@@ -485,18 +482,18 @@ class SyncService:
                     },
                 )
                 try:
-                    tm = get_token_manager()
                     access_token = client.access_token
                     if access_token is None:
                         logger.warning(
                             "No access token to persist after refresh; skipping save"
                         )
                     else:
-                        tm.save_session(
+                        session_store.save(
                             self._service,
                             access_token,
                             client.refresh_token,
                             client.cookies,
+                            tm=get_token_manager(),
                         )
                         self._invalidate_auth_cache()
                         logger.info(

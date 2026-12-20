@@ -11,6 +11,7 @@ from typing import Optional
 
 from pysaka import Client
 from pysaka.credentials import get_token_manager
+from backend.services import session_store
 
 from backend.services.platform import get_session_dir
 from backend.services.service_utils import get_service_enum, validate_service
@@ -57,7 +58,7 @@ async def get_profile(service: str):
     try:
         tm = get_token_manager()
         group = get_service_enum(service)
-        session_data = tm.load_session(group.value)
+        session_data = session_store.load(group.value, tm=tm)
 
         if not session_data or not session_data.get("access_token"):
             return ProfileResponse(error="Not authenticated")
