@@ -1,11 +1,12 @@
 import { describe, it, expect, afterAll, afterEach, beforeAll, vi } from 'vitest';
 import { defaultRecapYear, formatJstClock, formatJstDate, jstNow, offeredRecapYears, recapAvailability } from './availability';
+import { restoreTz } from '../../../__tests__/timeZone';
 
 // Run under a zone west of UTC so an implementation built on local getters (plus 9 h)
 // would fail here even when CI runs in UTC.
 const savedTz = process.env.TZ;
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
-afterAll(() => { process.env.TZ = savedTz; });
+afterAll(() => { restoreTz(savedTz); });
 
 /** A JST wall-clock instant as a `Date` (JST is UTC+9 all year). */
 const jst = (iso: string) => new Date(`${iso}+09:00`);
