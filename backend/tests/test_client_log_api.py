@@ -1037,6 +1037,7 @@ def test_recap_opening_events_are_allowlisted():
     for fields in (
         {"phase": "show", "count": 4},
         {"phase": "skip", "reason": "single_member", "count": 1},
+        {"phase": "skip", "reason": "list_shown", "count": 2},
         {"phase": "end", "count": 2},
         {"phase": "close", "index": 0},
     ):

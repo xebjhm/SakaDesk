@@ -499,17 +499,21 @@ export function logRecapPoster(
 
 export const RECAP_OPENING_PHASES = ['show', 'skip', 'end', 'close', 'personal'] as const;
 export type RecapOpeningPhase = (typeof RECAP_OPENING_PHASES)[number];
+export const RECAP_OPENING_SKIP_REASONS = ['single_member', 'list_shown'] as const;
+export type RecapOpeningSkipReason = (typeof RECAP_OPENING_SKIP_REASONS)[number];
 
 /**
  * `recap_opening`: the multi-member opening. `show` carries `count` (stars drawn); `skip` a
- * `reason` (`single_member`: fewer than two members have a recap) and `count` (members with a
- * recap); `end` `count` (slides played through); `close` (Esc or ✕; the player's own `recap_play` close
+ * `reason` (`single_member`: fewer than two members have a recap; `list_shown`: two or more
+ * have one, and the opening was left out because the year's list was already shown in this
+ * visit) and `count` (members with a recap), each once per year and visit; `end` `count`
+ * (slides played through); `close` (Esc or ✕; the player's own `recap_play` close
  * carries the slide index). Counts only.
  * `personal`: the last slide's button opened the personal poster (`count`: slides).
  */
 export function logRecapOpening(
     phase: RecapOpeningPhase,
-    extra: { count?: number; reason?: string } = {},
+    extra: { count?: number; reason?: RecapOpeningSkipReason } = {},
 ): void {
     clientLog('recap_opening', { phase, ...extra });
 }

@@ -401,6 +401,10 @@
     "close",
     "personal"
   ],
+  "recap_opening.reason": [
+    "single_member",
+    "list_shown"
+  ],
   "recap_personal.phase": [
     "open",
     "close",

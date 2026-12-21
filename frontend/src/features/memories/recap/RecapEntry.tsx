@@ -361,6 +361,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const past = year < jstNow().year;
     // Years whose single-member skip was logged in this visit (retries and year steps don't repeat it).
     const skipLogged = useRef<Set<number>>(new Set());
+    // Years counted as opened because their list was shown (their opening never played) whose
+    // `list_shown` skip is not logged yet: a later read with two or more members logs it once.
+    const listMarked = useRef<Set<number>>(new Set());
     // The member the fan left (any way back): focus returns to her row once the list shows it.
     const returnFocus = useRef<string | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -380,6 +383,9 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
                 if (count === 1 && !skipLogged.current.has(year)) {
                     skipLogged.current.add(year);
                     logRecapOpening('skip', { reason: 'single_member', count });
+                }
+                if (count >= 2 && listMarked.current.delete(year)) {
+                    logRecapOpening('skip', { reason: 'list_shown', count });
                 }
                 setOverview({ year, load: { status: 'ok', data: res.data } });
             } else {
@@ -568,6 +574,7 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     useEffect(() => {
         if (listRef.current === null || overview.status !== 'ok' || openingSeen.has(year)) return;
         const shownYear = year;
+        listMarked.current.add(shownYear);
         setOpeningSeen((prev) => new Set(prev).add(shownYear));
     }, [overview, year, openingSeen, selected, personalOpen, offered, personalFailed, awaitingPoster, yearsFailure]);
     useEffect(() => {
