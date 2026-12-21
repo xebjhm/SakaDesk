@@ -36,9 +36,11 @@
   ``person_key|month``, hash over :data:`TIMELINE_VERSION`,
   ``binder.binder_hash`` and the month); her words are attached after the
   cache read. A month outside her first..last month raises
-  :class:`MonthOutOfRange` (the API answers 404); a month not found while a
-  fact query of hers failed raises :class:`MonthUnreadable` instead
-  (``memories_skip`` ``reason=facts_read_failed``; the API answers 503); a
+  :class:`MonthOutOfRange` (the API answers 404); a month not found while
+  her facts could not be read (``facts.facts_unread``: a fact query of hers
+  failed, or one of her rooms was out of reach) raises
+  :class:`MonthUnreadable` instead (``memories_skip`` ``reason`` that code;
+  the API answers 503); a
   malformed month raises ``ValueError``.
 
 Logs (ids, codes, counts and scores only; ``person`` = first member id):
@@ -90,7 +92,15 @@ class MonthOutOfRange(LookupError):
 
 class MonthUnreadable(RuntimeError):
     """Her facts could not be read, so the month cannot be told apart from
-    one outside her range; nothing was stored (the API answers 503)."""
+    one outside her range; nothing was stored (the API answers 503).
+
+    ``reason`` is the code ``facts.facts_unread`` gave
+    (``facts.FACTS_READ_FAILED`` or ``facts.ROOM_OUT_OF_REACH``).
+    """
+
+    def __init__(self, month: str, reason: str) -> None:
+        super().__init__(month)
+        self.reason = reason
 
 
 def _member_id(summary: mi.MemberSummary) -> str | None:
@@ -336,15 +346,16 @@ async def timeline_month(
         health = mf.ReadHealth()
         tagged = await get_person_facts(sdir, summary, health=health)
         month_facts = await asyncio.to_thread(_month_facts, tagged, month)
-        if month_facts is None and mf.FACTS_READ_FAILED in health.rooms:
+        unread = mf.facts_unread(health) if month_facts is None else None
+        if unread is not None:
             logger.warning(
                 "memories_skip",
                 view=VIEW,
                 person=_member_id(summary),
-                reason=mf.FACTS_READ_FAILED,
+                reason=unread,
                 month=month,
             )
-            raise MonthUnreadable(month)
+            raise MonthUnreadable(month, unread)
         if month_facts is None:
             logger.info(
                 "memories_skip",

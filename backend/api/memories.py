@@ -625,7 +625,9 @@ async def memoir_timeline_month(
 ) -> dict:
     """One timeline month. A malformed ``month`` is 400; one outside her range
     404; 503 ``month_unreadable`` when her facts could not be read
-    (``timeline.MonthUnreadable``; nothing was stored, so Retry builds again)
+    (``timeline.MonthUnreadable``: a fact query failed or one of her rooms
+    was out of reach, ``memories.api.reject`` ``reason`` that code; nothing
+    was stored, so Retry builds again)
     and when no listed person owns the room while the room listing was not
     whole (``_person``)."""
     now = datetime.now(timezone.utc)
@@ -647,10 +649,8 @@ async def memoir_timeline_month(
     except timeline.MonthOutOfRange:
         logger.info("memories.api.month_not_found", month=month)
         raise HTTPException(status_code=404, detail="Month not found") from None
-    except timeline.MonthUnreadable:
-        logger.warning(
-            "memories.api.reject", reason="facts_read_failed", op="timeline_month"
-        )
+    except timeline.MonthUnreadable as e:
+        logger.warning("memories.api.reject", reason=e.reason, op="timeline_month")
         raise HTTPException(status_code=503, detail="month_unreadable") from None
 
 
