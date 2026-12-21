@@ -669,6 +669,7 @@ describe('RecapEntry', () => {
             expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
             expect(screen.queryByTestId('recap-stage')).toBeNull();
             expect(screen.queryByTestId('opening-star')).toBeNull();
+            expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'skip', reason: 'list_shown', count: 2 }]);
         });
 
         it('puts focus on the list heading when the opening ends, never on <body>', async () => {
@@ -884,6 +885,7 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         new URL(request.url).searchParams.has('member') ? HttpResponse.json({ detail: 'x' }, { status: 404 }) : undefined
     )));
     const membersLines = () => loadLogs().map(([, f]) => f as Record<string, unknown>).filter((f) => f.target === 'members');
+    const openingLogs = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_opening');
     const back = () => userEvent.click(screen.getByRole('button', { name: i18n.t('recap.poster.backToList') }));
 
     it('shows the list\'s loading state, then the list read again, logged with its reason', async () => {
@@ -973,6 +975,17 @@ describe('RecapEntry: Back from a recap that cannot be opened reads the list aga
         expect(screen.getByRole('button', { name: NAME_A })).toBeInTheDocument();
         expect(screen.queryByTestId('recap-stage')).toBeNull();
         expect(screen.queryByTestId('opening-star')).toBeNull();
+        // The opening left out is said once, with its own reason and the count.
+        expect(openingLogs()).toEqual([
+            ['recap_opening', { phase: 'skip', reason: 'single_member', count: 1 }],
+            ['recap_opening', { phase: 'skip', reason: 'list_shown', count: 2 }],
+        ]);
+        await openA();
+        await screen.findByText(i18n.t('recap.entry.cannotOpen'));
+        vi.mocked(fetchRecapMembers).mockResolvedValueOnce({ status: 'ok', data: overview({ year: 2026, members: [A, OPEN_B] }) });
+        await back();
+        expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+        expect(openingLogs()).toHaveLength(2);  // once per year
     });
 
     it('a list answered while the "My year" poster is open counts as shown: Back never leads into the opening', async () => {
