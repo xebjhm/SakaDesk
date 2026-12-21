@@ -231,6 +231,13 @@ def _connect() -> sqlite3.Connection:
     fails (``memory_index_bare_open_failed``, ``error_type``) is tried again
     as a schema pass, which creates a missing data folder.
 
+    Each schema pass that ends logs one ``memory_index_schema_pass``
+    (info, ``reason``): ``first`` (no pass is remembered for the path
+    :func:`_known_path` gives, or it gives none yet), ``file_changed`` (a
+    pass is remembered and the file at the path is missing, empty or another
+    file) or ``bare_open_failed``. A bare connection logs nothing,
+    so the line repeats only as often as the file changes.
+
     Limits. Another file is recognised by its device and inode numbers only:
     a database written at a path this process has connected to (deleted,
     then created again there) can get the numbers of the file it replaces
@@ -245,6 +252,7 @@ def _connect() -> sqlite3.Connection:
     """
     started = time.perf_counter()
     conn: sqlite3.Connection | None = None
+    reason = "first"
     path = _known_path()
     if path is not None:
         known = _schema_ready.get(str(path))
@@ -255,11 +263,15 @@ def _connect() -> sqlite3.Connection:
                 logger.warning(
                     "memory_index_bare_open_failed", error_type=type(e).__name__
                 )
+                reason = "bare_open_failed"
+        elif known is not None:
+            reason = "file_changed"
     if conn is None:
         default = _db_path is None
         override = os.environ.get(_DATA_DIR_ENV)
         path = _path()
         conn = _connect_with_schema(path)
+        logger.info("memory_index_schema_pass", reason=reason)
         identity = _file_identity(path)
         if identity is not None:
             _schema_ready[str(path)] = identity

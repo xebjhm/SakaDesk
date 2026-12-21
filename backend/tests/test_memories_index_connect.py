@@ -278,3 +278,43 @@ def test_a_bare_open_that_fails_is_tried_again_with_the_schema_pass(
             "error_type": "OperationalError",
         }
     ]
+
+
+def schema_passes(logs):
+    return [e for e in logs if e["event"] == "memory_index_schema_pass"]
+
+
+def test_a_schema_pass_leaves_one_line_and_bare_opens_none(db):
+    with capture_logs() as logs:
+        mi._connect().close()
+        mi._connect().close()
+    assert schema_passes(logs) == [
+        {"event": "memory_index_schema_pass", "log_level": "info", "reason": "first"}
+    ]
+
+
+def test_a_schema_pass_for_a_lost_database_says_the_file_changed(db):
+    mi._connect().close()
+    drop_files(db)
+    with capture_logs() as logs:
+        mi._connect().close()
+        mi._connect().close()
+    assert [e["reason"] for e in schema_passes(logs)] == ["file_changed"]
+
+
+def test_a_schema_pass_after_a_failed_bare_open_says_so(db, monkeypatch):
+    mi._connect().close()
+    real = mi.sqlite3.connect
+    opens = 0
+
+    def failing_once(*a, **kw):
+        nonlocal opens
+        opens += 1
+        if opens == 1:
+            raise sqlite3.OperationalError("unable to open database file")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(mi.sqlite3, "connect", failing_once)
+    with capture_logs() as logs:
+        mi._connect().close()
+    assert [e["reason"] for e in schema_passes(logs)] == ["bare_open_failed"]
