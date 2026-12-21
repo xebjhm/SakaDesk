@@ -418,6 +418,27 @@ async def test_rooms_clock_read_skips_unchanged_rooms(clock_member, counted):
 
 
 @pytest.mark.asyncio
+async def test_rooms_clock_read_makes_no_folder_check_of_its_own(
+    clock_member, counted, monkeypatch
+):
+    """Once the index path is known, the memo key takes it without
+    ``index._path`` (which makes the data folder at the default path)."""
+    svc, d = clock_member
+    await mf.get_rooms_facts_at_clock(svc, [d], 0, 4)
+    calls = []
+    real = mi._path
+
+    def spy():
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(mi, "_path", spy)
+    got = await mf.get_rooms_facts_at_clock(svc, [d], 0, 4)
+    assert d in got and len(counted) == 1  # memo hit
+    assert calls == []
+
+
+@pytest.mark.asyncio
 async def test_rooms_clock_read_rechecks_after_the_ttl(clock_member, counted):
     import time
 

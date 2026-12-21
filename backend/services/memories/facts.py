@@ -801,7 +801,7 @@ async def get_rooms_facts_at_clock(
     """
     _clock_ranges(start_minute, end_minute)  # validate before any I/O
     sigs = await asyncio.to_thread(_messages_sigs, member_dirs)
-    db = str(mi._path())
+    db = str(mi._known_path() or mi._path())  # the path without a folder check
     now = time.monotonic()
     ready: list[Path] = []
     checked = 0
