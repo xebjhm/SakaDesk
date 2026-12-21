@@ -52,9 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The year recap tries once more by itself before it says it could not
   load.** When the recap could not be read for a moment, for example while
   a sync was updating it, the Memories home offered Retry at once, and the
-  My year offer on the home stayed away for the whole visit. Both now wait
-  a few seconds and try again quietly. The home offers Retry only when that
-  second try fails too.
+  My year offer on the home stayed away until you opened the home again.
+  Both now wait a few seconds and try again quietly. The home offers Retry
+  when that second try fails too.
 - **A year recap that opens on its member list starts at the page's
   title.** With the keyboard or a screen reader you began at the top of the
   window; you now begin at the recap's heading, unless you had already moved
@@ -113,8 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Memories comes up sooner while SakaDesk syncs.** During a sync, the
   Memories home and the member lists of the year recap and of the memoir
   could take several seconds to appear although nothing had changed. The
-  lists now wait far less; the home waits less too, and can still be slow
-  until the sync ends.
+  lists now appear much sooner; the home is quicker too, though it can
+  still be slow until the sync ends.
 
 ## [0.5.0] - 2026-12-19
 
