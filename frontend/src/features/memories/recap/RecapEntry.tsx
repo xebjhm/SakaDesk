@@ -317,8 +317,8 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
     const [year, setYear] = useState(initialYear);
     const olderYear = [...yearList].reverse().find((y) => y < year);
     const newerYear = yearList.find((y) => y > year);
-    // Years whose opening has played (or was skipped by opening the personal poster straight away)
-    // in this visit.
+    // Years whose opening has played, was skipped by opening the personal poster straight away, or
+    // whose list has been shown, in this visit.
     const [openingSeen, setOpeningSeen] = useState<ReadonlySet<number>>(() => new Set(openPersonal ? [initialYear] : []));
     const [attempt, setAttempt] = useState(0);
     // Reads of the member list after Back from a member's "cannot be opened" (her row may be stale:
@@ -562,13 +562,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         listRef.current.querySelector<HTMLElement>('h1')?.focus();
     }, [openingSeen, overview, held, yearsFailure, personalFailed, awaitingPoster]);
 
-    // The year's list shown for the first time in this entry (a link or the home card that opens
-    // straight onto it, with no opening to play and no failure): its heading takes focus that is
-    // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
-    const listShown = useRef(false);
     // A year whose list has been shown in this visit counts as opened: a later read of the same
     // list (Back from "cannot be opened", a year step away and back) with two or more members never
-    // leads into the opening. The list page can mount without the overview changing (its answer
+    // leads into the opening (the year is kept in `listMarked` for that read's `list_shown` line).
+    // The list page can mount without the overview changing (its answer
     // came while the "My year" poster, a member or a wait was drawn over it), so the effect also
     // follows every state that draws something else in its place.
     useEffect(() => {
@@ -577,6 +574,10 @@ export const RecapEntry: React.FC<RecapEntryProps> = ({ service, year: initialYe
         listMarked.current.add(shownYear);
         setOpeningSeen((prev) => new Set(prev).add(shownYear));
     }, [overview, year, openingSeen, selected, personalOpen, offered, personalFailed, awaitingPoster, yearsFailure]);
+    // The year's list shown for the first time in this entry (a link or the home card that opens
+    // straight onto it, with no opening to play and no failure): its heading takes focus that is
+    // on `<body>`, by the same rule as after a Retry. The opening, while it plays, keeps its own.
+    const listShown = useRef(false);
     useEffect(() => {
         if (listShown.current || listRef.current === null || overview.status !== 'ok') return;
         listShown.current = true;
