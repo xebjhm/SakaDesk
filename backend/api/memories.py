@@ -289,8 +289,9 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
     ``faces``, ``slides`` and ``poster``. 503 ``recap_unreadable``
     (``memories.api.reject``, ``reason`` ``facts_read_failed`` /
-    ``texts_unreadable``) when her facts or texts could not be read
-    (``recap.RecapUnreadable``; nothing was cached, so Retry builds again),
+    ``room_out_of_reach`` / ``texts_unreadable``) when her facts or texts
+    could not be read (``recap.RecapUnreadable``; nothing was cached, so
+    Retry builds again),
     and (``reason`` ``rooms_unlisted``) when no listed person owns the room
     while the room listing was not whole (``_person``). 404 when no person
     owns the room and the listing was whole."""

@@ -437,8 +437,11 @@ async def test_rooms_clock_read_leaves_out_unavailable_rooms(clock_member, count
     bad.mkdir(parents=True)
     (bad / "messages.json").write_text("{bad", encoding="utf-8")
     missing = svc / "messages" / "3 y" / "4 y"
-    got = await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
+    with mf.collecting() as health:
+        got = await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
     assert set(got) == {d}
+    # the room out of reach counts; the one that cannot be built does not
+    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
     # unavailable rooms are never memoised: they are checked every time
     await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
     assert counted.count(bad) == 2 and counted.count(d) == 1

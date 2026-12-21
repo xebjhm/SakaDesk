@@ -319,15 +319,88 @@ async def test_a_room_whose_stored_index_cannot_be_read_is_built_again(db):
 
 
 @pytest.mark.asyncio
-async def test_a_room_without_messages_reads_as_a_single_room_does(db):
+@pytest.mark.parametrize("path", ["rooms", "single"])
+async def test_a_room_without_messages_reads_as_a_single_room_does(db, path):
+    """A listed room whose ``messages.json`` left after the listing is out of
+    reach: no facts, and the read is not whole, on both paths alike."""
     sdir = db / SVC_NAME
     summaries = await ready(sdir, 2)
     (sdir / rel(1) / "messages.json").unlink()
     with capture_logs() as logs, mf.collecting() as health:
-        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+        if path == "rooms":
+            got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+            assert ids(got) == [(rel(0), 1), (rel(0), 2)]
+        else:
+            got = await per_room(sdir, summaries, month_day="11-10")
+            assert ids(got) == [(rel(0), 1), (rel(0), 2)]
+    (line,) = events(logs, "memory_facts_unavailable")
+    assert line == {
+        "event": "memory_facts_unavailable",
+        "log_level": "warning",
+        "member_id": "65",
+        "reason": "room_out_of_reach",
+    }
+    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["rooms", "single"])
+async def test_a_room_whose_file_is_not_json_reads_empty_and_whole(db, path):
+    """A file that was read and cannot be built reads as an empty room
+    without a mark: the same bytes fail the same way."""
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    (sdir / rel(1) / "messages.json").write_text("{", encoding="utf-8")
+    with capture_logs() as logs, mf.collecting() as health:
+        if path == "rooms":
+            got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+        else:
+            got = await per_room(sdir, summaries, month_day="11-10")
     assert ids(got) == [(rel(0), 1), (rel(0), 2)]
-    assert [e["member_id"] for e in events(logs, "memory_facts_unavailable")] == ["65"]
+    (line,) = events(logs, "memory_facts_unavailable")
+    assert (line["member_id"], line["reason"]) == ("65", "room_unbuildable")
+    (failed,) = events(logs, "memory_index_failed")
+    assert failed["reason"] == "unbuildable"
     assert health.whole
+
+
+@pytest.mark.asyncio
+async def test_a_person_read_counts_her_room_out_of_reach(db):
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    (sdir / rel(1) / "messages.json").unlink()
+    her = next(s for s in summaries if rel(1) in s.member_dirs)
+    health = mf.ReadHealth()
+    with capture_logs() as logs:
+        assert await mf.get_person_facts(sdir, her, health=health) == []
+    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
+    (failed,) = events(logs, "memory_index_failed")
+    assert (failed["reason"], failed["error_type"]) == (
+        "out_of_reach",
+        "FileNotFoundError",
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_index_folder_that_cannot_be_made_counts_as_out_of_reach(
+    db, monkeypatch
+):
+    """The one way an index store error reaches the "no index" result: the
+    data folder of the default database path cannot be made (an ``OSError``
+    of ``platform.get_app_data_dir``; ``sqlite3`` errors are taken by the
+    store's own handling first)."""
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 1)
+    blocker = db / "not-a-folder"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(mi, "_db_path", None)
+    monkeypatch.setenv(mi._DATA_DIR_ENV, str(blocker / "data"))
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await per_room(sdir, summaries, month_day="11-10")
+    assert got == []
+    (failed,) = events(logs, "memory_index_failed")
+    assert failed["reason"] == "out_of_reach"
+    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
 
 
 @pytest.mark.asyncio

@@ -55,7 +55,7 @@ see ``index._ROW_READS``):
 - ``async get_facts(service_data_dir, member_dir, start=None, end=None, *,
   types=None, include_promo=True, until=None) -> list[Fact]`` -- makes sure the
   index is fresh (``get_member_index``), then queries. ``[]`` if the index
-  could not be built.
+  could not be built (see "Failed against empty" for what is counted).
 - ``facts_in_range(...)`` -- same query without the freshness check (blocking;
   call via ``asyncio.to_thread``). ``facts_for_date(sdir, mdir, day)``.
 - ``async get_facts_on(service_data_dir, member_dir, *, day=None,
@@ -99,14 +99,20 @@ see ``index._ROW_READS``):
   read of ``messages.json`` for the message text, which the table does not
   store.
 
-Failed against empty: a failed fact query reads as ``[]``, a stale index
+Failed against empty: a failed fact query reads as ``[]``, a room whose
+index could not be built reads as ``[]``, a stale index
 (``MemberIndex.cache_stale``) still answers from the table and an unreadable
 ``messages.json`` reads as ``{}``, each logged; the views use that as is. Each
 such room read is counted per reason (:data:`FACTS_READ_FAILED`,
-:data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`; a person whose start is not
-settled yet counts :data:`START_UNSETTLED`, see :func:`get_person_facts`) in
-a :class:`ReadHealth`, so a
-cache never remembers the answer; what the read returns is the same. The
+:data:`ROOM_OUT_OF_REACH`, :data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`; a
+person whose start is not settled yet counts :data:`START_UNSETTLED`, see
+:func:`get_person_facts`) in a :class:`ReadHealth`, so a cache never
+remembers the answer; what the read returns is the same. A room without an
+index counts only when a file it needs could not be reached
+(:data:`ROOM_OUT_OF_REACH`: for a listed room, its ``messages.json`` left
+after the listing, which may heal); a ``messages.json`` that was read and
+could not be built is an empty room and counts nothing, since the same bytes
+fail the same way (:func:`_fresh_index`). The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
 ``get_person_facts`` / ``load_texts`` (the recap's caches), else the one of
 the view build running in this context (:func:`collecting`, set by
@@ -150,6 +156,13 @@ TEXTS_UNREADABLE = "texts_unreadable"
 START_UNSETTLED = "start_unsettled"
 # a scan built from a room listing that was not whole (``index.list_members_checked``)
 ROOMS_UNLISTED = "rooms_unlisted"
+# a room whose index could not be built because a file it needs could not be
+# reached (``MemberIndex.out_of_reach``): for a listed room, its ``messages.json``
+# left after the listing
+ROOM_OUT_OF_REACH = "room_out_of_reach"
+# ``memory_facts_unavailable``'s reason for a room whose ``messages.json`` was
+# read and could not be built; not a mark (the same bytes fail the same way)
+ROOM_UNBUILDABLE = "room_unbuildable"
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -165,8 +178,9 @@ _NOTE_LOCK = threading.Lock()
 class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
-    ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`INDEX_STALE` /
-    :data:`TEXTS_UNREADABLE` to the number of room reads that hit it,
+    ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`ROOM_OUT_OF_REACH` /
+    :data:`INDEX_STALE` / :data:`TEXTS_UNREADABLE` to the number of room
+    reads that hit it,
     :data:`START_UNSETTLED` to the number of person reads whose listed start
     is not the one her welcome dates give, :data:`ROOMS_UNLISTED` to the
     number of service-wide scans whose room listing was not whole (counted
@@ -498,13 +512,32 @@ async def _fresh_index(
 ) -> mi.MemberIndex | None:
     """The room's index after the freshness check, or ``None`` when unavailable.
 
-    A stale index (its rows could not be written) is still returned; it
-    counts as :data:`INDEX_STALE` in ``health``, else in this context's build
-    (:func:`_mark`).
+    Unavailable is an index without a hash (``memory_index_failed`` logged
+    by the index); it logs ``memory_facts_unavailable`` with a ``reason``.
+    When a file it needs could not be reached (``MemberIndex.out_of_reach``)
+    the reason is :data:`ROOM_OUT_OF_REACH`, a warning, and it counts as
+    :data:`ROOM_OUT_OF_REACH` in ``health``, else in this context's build
+    (:func:`_mark`), so nothing built from the read is stored. Any other
+    index without a hash (the file was read and could not be built) logs
+    :data:`ROOM_UNBUILDABLE` (info) and counts nothing. A stale index (its
+    rows could not be written) is still returned; it counts as
+    :data:`INDEX_STALE` in the same way.
     """
     idx = await mi.get_member_index(service_data_dir, member_dir)
-    if not idx.data_hash:  # the index could not be built (already logged)
-        logger.info("memory_facts_unavailable", member_id=idx.member_id)
+    if not idx.data_hash:
+        if idx.out_of_reach:
+            logger.warning(
+                "memory_facts_unavailable",
+                member_id=idx.member_id,
+                reason=ROOM_OUT_OF_REACH,
+            )
+            _mark(health, ROOM_OUT_OF_REACH)
+        else:
+            logger.info(
+                "memory_facts_unavailable",
+                member_id=idx.member_id,
+                reason=ROOM_UNBUILDABLE,
+            )
         return None
     if idx.cache_stale:
         logger.warning("memory_facts_stale", member_id=idx.member_id)
@@ -654,10 +687,12 @@ async def get_rooms_facts_on(
     (:func:`facts_for_date` for ``day``, :func:`facts_on_month_day` for
     ``month_day``). Every other room (new data, no stored index, files that
     cannot be read) is then read by :func:`get_facts_on`, which builds it or
-    serves its stored index while a sync writes; so is every room when the
-    hop fails (``memory_facts_batch_failed``, ``error_type``). A current
-    room whose read fails gives ``[]``, logs ``memory_facts_read_failed`` and
-    counts as :data:`FACTS_READ_FAILED` in this context's build
+    serves its stored index while a sync writes, and counts a room out of
+    reach as :data:`ROOM_OUT_OF_REACH` (:func:`_fresh_index`); so is every
+    room when the hop fails (``memory_facts_batch_failed``, ``error_type``).
+    A current room whose read fails gives ``[]``, logs
+    ``memory_facts_read_failed`` and counts as :data:`FACTS_READ_FAILED` in
+    this context's build
     (:func:`_mark`), as a single-room read does. Logs one
     ``memory_facts_rooms`` (``rooms``; ``fresh``: read in the hop;
     ``fallback``: read one at a time; ``failed`` and ``count``: failed reads
@@ -758,7 +793,9 @@ async def get_rooms_facts_at_clock(
     skips the check, and every room is then read over one connection. The
     rows of a clock query depend only on ``messages.json`` and the derivation
     rules (fixed per process), so an unchanged file means unchanged rows.
-    Rooms whose index is unavailable are left out. ``{}`` (logged) when the
+    Rooms whose index is unavailable are left out; one whose files could
+    not be reached counts as :data:`ROOM_OUT_OF_REACH` in this context's
+    build (:func:`_fresh_index`). ``{}`` (logged) when the
     read fails (each room counts as :data:`FACTS_READ_FAILED` in this
     context's build, :func:`_mark`). ``ValueError`` for an out-of-range minute.
     """
@@ -826,7 +863,8 @@ async def get_person_facts(
     The rows are read and sorted off the event loop. ``start`` / ``end`` /
     ``types`` narrow the query as in :func:`get_facts` (a view that needs one
     month or only media reads only those rows). ``health`` counts each room
-    whose index was stale or whose query failed (see the module docstring),
+    whose index was stale, whose query failed or whose files could not be
+    reached (see the module docstring),
     and :data:`START_UNSETTLED` once when her welcome dates give a start and
     ``summary.subscription_start`` is not it
     (``memory_facts_start_unsettled``). The dates are those of her fresh

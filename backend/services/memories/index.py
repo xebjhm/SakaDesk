@@ -332,10 +332,17 @@ class MemberIndex:
     # Runtime only (not stored): the cache write failed, so the fact rows are
     # missing or stale until the next successful build.
     cache_stale: bool = field(default=False, compare=False)
+    # Runtime only (not stored): no index could be built because a file it
+    # needs could not be reached (an ``OSError``: the room's ``messages.json``
+    # gone or unreadable, or the index database's folder); ``data_hash`` is
+    # then empty. False for an index that was read or built, and for a room
+    # whose ``messages.json`` was read but could not be built.
+    out_of_reach: bool = field(default=False, compare=False)
 
     def to_json(self) -> str:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d.pop("cache_stale")
+        d.pop("out_of_reach")
         d["promo_ids"] = sorted(self.promo_ids)
         return json.dumps(d, ensure_ascii=False)
 
@@ -348,6 +355,7 @@ class MemberIndex:
         d.pop("longest_streak_days", None)  # written before the streak cards went
         d["promo_ids"] = set(d["promo_ids"])
         d.pop("cache_stale", None)
+        d.pop("out_of_reach", None)
         return cls(**d)
 
 
@@ -987,6 +995,13 @@ def _get_sync(
     With ``allow_stale`` (on-demand reads) a stored row whose hash no longer
     matches is still returned while a sync is writing the service
     (``memory_index_stale_served``); a room with no row at all is built.
+
+    Any failure gives an empty index without a hash (not cached) and logs
+    ``memory_index_failed`` (``error_type``, ``reason``): ``out_of_reach``
+    for an ``OSError`` (``MemberIndex.out_of_reach`` set: a file could not
+    be reached, which may heal), else ``unbuildable`` (the file was read and
+    could not be built). A ``sqlite3.Error`` never gets here: the store's
+    reads and writes take it themselves (``_cache_get``, ``_cache_put``).
     """
     base = MemberIndex()
     try:
@@ -1018,8 +1033,12 @@ def _get_sync(
         )
         return idx, True
     except Exception as e:  # noqa: BLE001 - the index must never raise
+        out_of_reach = isinstance(e, OSError)
         logger.warning(
-            "memory_index_failed", member_id=base.member_id, error_type=type(e).__name__
+            "memory_index_failed",
+            member_id=base.member_id,
+            error_type=type(e).__name__,
+            reason="out_of_reach" if out_of_reach else "unbuildable",
         )
         empty = MemberIndex(
             member_dir=base.member_dir,
@@ -1030,6 +1049,7 @@ def _get_sync(
             birthday=base.birthday,
             subscription_start=base.subscription_start,
             graduated=base.graduated,
+            out_of_reach=out_of_reach,
         )
         return empty, False
 
@@ -1041,7 +1061,9 @@ async def get_member_index(service_data_dir: Path, member_dir: Path) -> MemberIn
     for one build and then read its cache row. While a sync is writing the
     service, a stored (possibly stale) row is served instead of rebuilding
     (see :func:`sync_writing`). On any failure an empty index
-    (not cached) is returned and ``memory_index_failed`` is logged.
+    (not cached) is returned and ``memory_index_failed`` is logged; its
+    ``out_of_reach`` tells a file that could not be reached from one that
+    could not be built (see :func:`_get_sync`).
     """
     return (await _member_index(service_data_dir, member_dir))[0]
 
