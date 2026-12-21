@@ -123,8 +123,10 @@ poster's scan key adds the same stat (``recap_personal``).
 The in-process scan caches fold the same two versions.
 
 A read that failed is never remembered as a fact. The recap reads her facts
-and texts with a ``facts.ReadHealth``: when a fact query failed or a
-``messages.json`` could not be read for one of her rooms,
+and texts with a ``facts.ReadHealth``: when a fact query failed, one of her
+rooms was out of reach (``facts.ROOM_OUT_OF_REACH``: its ``messages.json``
+left after she was listed) or a ``messages.json`` could not be read for one
+of her rooms,
 :func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
 (the route answers 503); when a room's index is stale (its rows could not be
 written, so the table holds older rows) or a ``letters.json`` of hers
@@ -225,8 +227,8 @@ and checked against ``_data_hash`` with the choice token ``-`` (the lists
 never depend on the choice row), so a data, rules, day, phase or face-store
 change rebuilds them; a build whose rooms lack an index hash, whose face
 store cannot be read, whose face step failed or whose room reads were not
-whole is not cached (a failed fact or text read raises
-:class:`RecapUnreadable`, as for the member recap; a face step
+whole is not cached (a failed fact or text read, or a room out of reach,
+raises :class:`RecapUnreadable`, as for the member recap; a face step
 that failed during the build itself logs ``recap.picker_cache_skipped``); a
 failed import of the face modules builds, and caches, the lists without
 faces. They never touch the recap's own cache.
@@ -313,12 +315,22 @@ TITLE_ORDER = (
 class RecapUnreadable(RuntimeError):
     """A member recap whose facts or texts could not be read; nothing was stored.
 
-    ``reason`` is ``facts.FACTS_READ_FAILED`` or ``facts.TEXTS_UNREADABLE``.
+    ``reason`` is ``facts.FACTS_READ_FAILED``, ``facts.ROOM_OUT_OF_REACH``
+    (one of her rooms could not be reached) or ``facts.TEXTS_UNREADABLE``.
     """
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+# the fact reads of her rooms after which a member recap or picker is not built
+_FACTS_UNREAD = (mf.FACTS_READ_FAILED, mf.ROOM_OUT_OF_REACH)
+
+
+def _facts_unread(health: mf.ReadHealth) -> str | None:
+    """The first of :data:`_FACTS_UNREAD` that ``health`` counted, else ``None``."""
+    return next((r for r in _FACTS_UNREAD if health.rooms[r]), None)
 
 
 def _read_incomplete(health: mf.ReadHealth, **ids: object) -> None:
@@ -1025,7 +1037,8 @@ async def build_member_recap(
     of her rooms lacks an index hash or one of her rooms' index is stale (a
     failed import of the face modules is faces off, and cached).
     :class:`RecapUnreadable` when a fact query or a text read of one of her
-    rooms failed (nothing is stored). When the quiet-days scan it used was
+    rooms failed or one of her rooms was out of reach (nothing is stored).
+    When the quiet-days scan it used was
     not whole, the build takes no quiet day from it and is not stored
     (``recap.read_incomplete``
     ``reason=quiet_days_incomplete``). When ``subscriptions.json`` could not
@@ -1075,9 +1088,10 @@ async def build_member_recap(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    if mf.FACTS_READ_FAILED in health.rooms:
+    unread = _facts_unread(health)
+    if unread is not None:
         _read_incomplete(health, member_id=member_id, year=year)
-        raise RecapUnreadable(mf.FACTS_READ_FAILED)
+        raise RecapUnreadable(unread)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
     standing = await asyncio.to_thread(reach.person_standing, summary, tagged, states)
     # one load for the face-job listing, the quiet days and the build
@@ -1687,7 +1701,8 @@ async def build_picker_lists(
     hash, one of her rooms' index is stale, the face store cannot be read or a
     face step failed (a failed import of the face modules is faces off, and
     cached). :class:`RecapUnreadable` when a fact query or a text read of one
-    of her rooms failed (nothing is stored). When ``subscriptions.json`` could
+    of her rooms failed or one of her rooms was out of reach (nothing is
+    stored). When ``subscriptions.json`` could
     not be read the lists are returned once and not stored. Each read that was
     not whole logs ``recap.read_incomplete`` with ``scan="picker"`` (for
     ``reason=subscriptions_unreadable`` its ``rooms`` counts failed reads of
@@ -1737,9 +1752,10 @@ async def build_picker_lists(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    if mf.FACTS_READ_FAILED in health.rooms:
+    unread = _facts_unread(health)
+    if unread is not None:
         _read_incomplete(health, scan="picker", member_id=member_id, year=year)
-        raise RecapUnreadable(mf.FACTS_READ_FAILED)
+        raise RecapUnreadable(unread)
     lists, build_failed, missing = await asyncio.to_thread(
         _picker_sync,
         service,
