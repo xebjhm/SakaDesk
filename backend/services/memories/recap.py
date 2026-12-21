@@ -324,15 +324,6 @@ class RecapUnreadable(RuntimeError):
         self.reason = reason
 
 
-# the fact reads of her rooms after which a member recap or picker is not built
-_FACTS_UNREAD = (mf.FACTS_READ_FAILED, mf.ROOM_OUT_OF_REACH)
-
-
-def _facts_unread(health: mf.ReadHealth) -> str | None:
-    """The first of :data:`_FACTS_UNREAD` that ``health`` counted, else ``None``."""
-    return next((r for r in _FACTS_UNREAD if health.rooms[r]), None)
-
-
 def _read_incomplete(health: mf.ReadHealth, **ids: object) -> None:
     """One ``recap.read_incomplete`` per reason of a build whose reads were not whole."""
     for reason, rooms in sorted(health.rooms.items()):
@@ -1088,7 +1079,7 @@ async def build_member_recap(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    unread = _facts_unread(health)
+    unread = mf.facts_unread(health)
     if unread is not None:
         _read_incomplete(health, member_id=member_id, year=year)
         raise RecapUnreadable(unread)
@@ -1752,7 +1743,7 @@ async def build_picker_lists(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    unread = _facts_unread(health)
+    unread = mf.facts_unread(health)
     if unread is not None:
         _read_incomplete(health, scan="picker", member_id=member_id, year=year)
         raise RecapUnreadable(unread)

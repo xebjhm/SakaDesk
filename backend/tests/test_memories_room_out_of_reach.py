@@ -235,3 +235,34 @@ def test_the_stored_index_payload_does_not_carry_the_runtime_mark():
     assert marked.to_json() == plain.to_json()
     assert "out_of_reach" not in json.loads(marked.to_json())
     assert mi.MemberIndex.from_json(marked.to_json()).out_of_reach is False
+
+
+@pytest.mark.parametrize("mode", ["folder", "file"])
+def test_a_timeline_month_whose_room_leaves_after_its_hashes_is_503(svc, mode):
+    """A month of a room out of reach cannot be read just now: 503, not 404."""
+    away = Away(svc, mode)
+    with leaving_after(mi, "data_hashes", away):
+        away.armed = True
+        with capture_logs() as logs:
+            r = get("/memoir/timeline/2026-06", member=MEMBER)
+        assert (r.status_code, r.json()) == (503, {"detail": "month_unreadable"})
+        skips = [e["reason"] for e in events(logs, "memories_skip")]
+        assert skips == [mf.ROOM_OUT_OF_REACH]
+        rejects = events(logs, "memories.api.reject")
+        assert [(e["reason"], e["op"]) for e in rejects] == [
+            (mf.ROOM_OUT_OF_REACH, "timeline_month")
+        ]
+        assert view_rows(svc, "timeline_month") == 0
+        away.come_back()
+        r = get("/memoir/timeline/2026-06", member=MEMBER)
+    assert r.status_code == 200 and r.json()["month"] == "2026-06"
+    assert view_rows(svc, "timeline_month") == 1
+
+
+def test_a_timeline_month_without_messages_is_still_404(svc):
+    with capture_logs() as logs:
+        r = get("/memoir/timeline/2030-01", member=MEMBER)
+    assert (r.status_code, r.json()) == (404, {"detail": "Month not found"})
+    assert [e["reason"] for e in events(logs, "memories_skip")] == [
+        "month_out_of_range"
+    ]

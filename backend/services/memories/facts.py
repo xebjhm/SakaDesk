@@ -163,6 +163,9 @@ ROOM_OUT_OF_REACH = "room_out_of_reach"
 # ``memory_facts_unavailable``'s reason for a room whose ``messages.json`` was
 # read and could not be built; not a mark (the same bytes fail the same way)
 ROOM_UNBUILDABLE = "room_unbuildable"
+# the reasons that mean a room's facts could not be read: an answer built
+# without them cannot tell "nothing there" from "not read" (:func:`facts_unread`)
+FACTS_UNREAD = (FACTS_READ_FAILED, ROOM_OUT_OF_REACH)
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -243,6 +246,15 @@ def _mark(health: ReadHealth | None, reason: str) -> None:
     target = health if health is not None else _BUILD.get()
     if target is not None:
         target.note(reason)
+
+
+def facts_unread(health: ReadHealth) -> str | None:
+    """The first of :data:`FACTS_UNREAD` that ``health`` counted, else ``None``.
+
+    The one test for "a room's facts could not be read": the member recap,
+    the poster picker and the timeline month answer 503 on it.
+    """
+    return next((r for r in FACTS_UNREAD if health.rooms[r]), None)
 
 
 def note_failed_read(reason: str) -> None:
