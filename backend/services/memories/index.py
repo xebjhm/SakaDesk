@@ -235,8 +235,11 @@ def _connect() -> sqlite3.Connection:
     (info, ``reason``): ``first`` (no pass is remembered for the path
     :func:`_known_path` gives, or it gives none yet), ``file_changed`` (a
     pass is remembered and the file at the path is missing, empty or another
-    file) or ``bare_open_failed``. A bare connection logs nothing,
-    so the line repeats only as often as the file changes.
+    file) or ``bare_open_failed``. It is one line per pass, and a bare
+    connection logs nothing. Passes can coincide: threads that connect at
+    the same moment, before a pass for the file is remembered (a first open,
+    or the first opens after the file changed), each run a pass and each
+    log a line, up to one per worker thread.
 
     Limits. Another file is recognised by its device and inode numbers only:
     a database written at a path this process has connected to (deleted,
