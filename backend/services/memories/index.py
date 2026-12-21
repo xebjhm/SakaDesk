@@ -1120,7 +1120,8 @@ def _fresh_hashes_sync(
 ) -> list[str | None]:
     """Per room, its ``data_hash`` when the stored row is current, else ``None``. Blocking.
 
-    One side-input load, one stat per room (the same :func:`_data_hash` as
+    One side-input load, two stats per room (``messages.json`` and the
+    profile-image index: the same :func:`_data_hash` as
     :func:`_get_sync`) and one ``SELECT`` of the stored hashes; no index
     payload is read or parsed. A room whose stored hash differs (new data, or
     never built) or whose ``messages.json`` cannot be stat'ed gives ``None``.
@@ -1128,7 +1129,7 @@ def _fresh_hashes_sync(
     ``memory_index_hashes_failed`` (``scope=db|inputs``) and gives ``None``
     for every room; an unexpected error for one room logs ``scope=room`` and
     gives ``None`` for it. The caller then falls back to
-    :func:`get_member_index`, which never raises (as ``_get_sync`` did).
+    :func:`get_member_index`, which never raises (nor does ``_get_sync``).
     """
     if not member_dirs:
         return []
@@ -1194,7 +1195,8 @@ def current_indexes(
     """Per room, its stored index when it is current, else ``None``. Blocking.
 
     The cache hit of :func:`_get_sync` for several rooms over the caller's
-    connection ``c``: one side-input load, one stat per room and one
+    connection ``c``: one side-input load, two stats per room
+    (:func:`_data_hash`: ``messages.json`` and the profile-image index) and one
     ``SELECT`` of the service's stored rows. A room is current when its
     stored hash is the one its files give (:func:`_current_hashes`) and its
     stored payload can be read. Nothing is built and no older row is served:

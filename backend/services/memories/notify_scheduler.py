@@ -11,8 +11,10 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    dir is resolved once, in a thread;
 2. stops when shutdown has begun or :meth:`~MemoriesNotifyScheduler.stop`
    was called (``reason=shutting_down``);
-3. lists every service with the checked listing (once per tick; the listing
-   is shared by every builder) and keeps those with a data dir or a listing
+3. lists every service with the checked listing (once per tick; every
+   builder reads this listing but the recap builder, which lists again
+   through ``notify_content.recap_plan`` -> ``recap.recap_years_checked``)
+   and keeps those with a data dir or a listing
    that was not whole (a folder away while the index holds its rooms, or a
    listing that failed or raised; such a service is kept with no people,
    see :meth:`~MemoriesNotifyScheduler._service_data`), then keeps only the

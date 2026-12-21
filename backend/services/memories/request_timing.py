@@ -6,8 +6,13 @@ probe (a context variable, so worker threads started with
 ``asyncio.to_thread`` see it too):
 
 - :func:`phase` names the part of the route that runs from here on. The time
-  before the first call is the phase ``start`` (path checks); the last phase
-  also holds the sending of the response.
+  before the first call is the phase ``start``: the path checks, for the
+  routes that mark their own phases. A route without marks of its own
+  reports its own work as ``start`` and carries the phases that the code it
+  calls marks: the personal poster's listing and key are ``start``, then
+  come the phases of the overview it builds inside it, and its own build
+  falls in the overview's last phase. The last phase also holds the sending
+  of the response.
 - :class:`TimedExecutor`, installed as the event loop's default executor by
   :func:`install`, times each worker hop the request starts
   (``asyncio.to_thread``, ``loop.run_in_executor(None, ...)``): the time
@@ -58,7 +63,8 @@ How to read it, per hop (divide the sums by ``hops``):
   wait for a room lock that follows a hop is in it).
 - For calls that run one after the other, ``total_ms - queue_ms - run_ms -
   resume_ms`` is the request's time on the event loop thread before its
-  first hop and between a phase mark and the hop after it.
+  first hop, between a phase mark and the hop after it, and from the last
+  phase mark to the request's end when no hop follows that mark.
 - ``cpu_ms`` is a coarse count on Windows, where the thread CPU clock moves
   in timer ticks: the lines of one Windows build read 297, 297 and 31, that
   is 19, 19 and 2 ticks of 15.625 ms. Read it over many hops.
