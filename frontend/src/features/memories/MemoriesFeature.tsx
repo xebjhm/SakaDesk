@@ -213,18 +213,16 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     }
     const shown = landing ?? route;
     const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landingReason}|${linkNonce}` : null;
-    // The key carries the link's nonce, so a second identical link is a new key even when it comes
-    // before the first landing's rewrite has rendered (the effect would otherwise see the same key
-    // and not run). The key last logged, cleared once the route is rewritten: a StrictMode re-run
-    // of the same landing logs nothing, a later landing (even an identical link) logs its own line.
-    const loggedLanding = useRef<string | null>(null);
+    // One line per landing: a landing is the route's year and reason with the link it came from
+    // (its nonce; null for the route given on mount), and every key logged is kept for the mount.
+    // A second identical link is a new key, so it logs its own line whenever it comes; a StrictMode
+    // re-run, or a render that shows an earlier link's key again (a render-phase link update that
+    // React drops while the first rewrite is still queued), finds its key kept and logs nothing.
+    const loggedLandings = useRef<Set<string>>(new Set());
     useEffect(() => {
-        if (landing === null || landingKey === null || landingReason === null) {
-            loggedLanding.current = null;
-            return;
-        }
-        if (loggedLanding.current !== landingKey) {
-            loggedLanding.current = landingKey;
+        if (landing === null || landingKey === null || landingReason === null) return;
+        if (!loggedLandings.current.has(landingKey)) {
+            loggedLandings.current.add(landingKey);
             logMemoriesSkip('recap', landingReason);
         }
         setState((s) => (s.service === service ? { ...s, route: landing } : s));
