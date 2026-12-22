@@ -26,13 +26,13 @@ type Offered = { service: string; year: number; people: number; single: RecapPer
  * only an `ok` payload of this year that is `offered`. Every answer logs `recap_load` `personal`
  * with `surface` `home` (so it is told apart from the recap page's own load): `ok` / `empty`, an
  * `ok` answer for another year as `year_mismatch`, or the failure's outcome, each with its `attempt`.
- * A first fast failure that can heal by itself (`healsBySelf`) is read once more, quietly, after
- * the calm wait (`REFRESH_WHILE_MS`, attempt 1); a second failure, a 4xx or a timeout gives no
- * offer. An aborted
- * request, or one that ends after the hero moved on (another year, unmount, which also cancel the
- * wait and the re-read), logs nothing; a cancelled wait logs `aborted` with `reason`
- * `wait_cancelled` (attempt 1, the re-read that never ran). Without an offer the hero keeps the
- * recap's own line. The title is drawn at render from the kept `people` / `single`, so a language
+ * A first failure that can heal by itself (`healsBySelf`: a 5xx answer, a network failure, a
+ * skipped poll) is read once more, quietly, after the calm wait (`REFRESH_WHILE_MS`, attempt 1);
+ * a second failure, or a first one that cannot heal by itself (any other answer that is not
+ * accepted, or a timeout), gives no offer. An aborted request, or one that ends after the hero
+ * moved on (another year, unmount, which also cancel the wait and the re-read), logs nothing;
+ * a cancelled wait logs `aborted` with `reason` `wait_cancelled` (attempt 1, the re-read that
+ * never ran). Without an offer the hero keeps the recap's own line. The title is drawn at render from the kept `people` / `single`, so a language
  * switch redraws it without asking again; `go` is read through a ref, so a new `go` never refetches.
  */
 export function usePersonalOffer(service: string, year: number | null, go: (r: MemoriesRoute) => void): PersonalOffer {

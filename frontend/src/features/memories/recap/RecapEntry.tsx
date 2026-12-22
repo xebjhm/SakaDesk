@@ -296,9 +296,9 @@ const QuietMember: React.FC<{ member: RecapOverviewMember; past: boolean }> = ({
  * offered, the list shows and `recap_personal` `skip` (`surface` `home`, `not_offered`) records
  * the dropped intent. Its load (and its Retry) reads by the home offer's rule: a first fast
  * failure that can heal by itself is read once more, quietly, after the calm wait, the wait still
- * shown; when it fails (twice, or once for a 4xx or a timeout), the recap's quiet failed state
- * shows with Retry (Back returns to the home) and `recap_personal` `load_failed` (`surface`
- * `home`, the outcome as `reason`) records it. Each personal answer logs `recap_load` with its
+ * shown; when it fails (twice, or once for an answer below 500 that is not accepted or a
+ * timeout), the recap's quiet failed state shows with Retry (Back returns to the home) and
+ * `recap_personal` `load_failed` (`surface` `home`, the outcome as `reason`) records it. Each personal answer logs `recap_load` with its
  * `attempt`; one for another year logs `year_mismatch`, never `ok`.
  * The member list, a member's wait, failed load and quiet card, and the "My year" wait share one
  * paper page (`EntryPage`): the page header's title is the page's `h1` (the heading that takes
