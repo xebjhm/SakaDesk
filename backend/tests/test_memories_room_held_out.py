@@ -113,6 +113,15 @@ def test_a_room_is_held_after_three_reads_spanning_thirty_seconds(clock):
     assert mi._note_unreached(key) is False  # one read that reached ends it
 
 
+def test_exactly_three_reads_spanning_thirty_seconds_hold_the_room(clock):
+    """The third read is the one that holds: three, not four."""
+    key = ("svc", "messages/1 x/2 x")
+    assert mi._note_unreached(key) is False  # t=0, 1 read
+    clock.now += 30.0
+    assert mi._note_unreached(key) is False  # t=30, 2 reads
+    assert mi._note_unreached(key) is True  # t=30, 3 reads
+
+
 def test_two_reads_however_far_apart_hold_nothing(clock):
     key = ("svc", "messages/1 x/2 x")
     mi._note_unreached(key)
@@ -196,12 +205,31 @@ def test_a_second_room_out_of_reach_that_is_not_held_keeps_the_lists_at_503(
         assert get("/recap/2026/members").status_code == 503
 
 
-def test_another_failed_read_keeps_the_lists_at_503(out, clock, unreadable):
-    """Only rooms held out may be left out: any other code still refuses."""
+def test_another_failed_read_keeps_the_lists_at_503(
+    out, clock, unreadable, monkeypatch
+):
+    """Only rooms held out may be left out: a fact query of another room
+    that fails (``facts_read_failed``) keeps both lists at 503."""
     _until_held(clock)
-    health = mf.ReadHealth(parent=None)
-    for reason in (mf.ROOM_OUT_OF_REACH, mf.ROOM_HELD_OUT, mf.FACTS_READ_FAILED):
-        health.note(reason)
-    from backend.api import memories as api
+    real = mf.facts_in_range
 
-    assert api._held_out_only(health, "years") is False
+    def hikari_fails(service_data_dir, member_dir, *a, **kw):
+        if Path(member_dir).name == HIKARI[1]:
+            raise RuntimeError("query failed")
+        return real(service_data_dir, member_dir, *a, **kw)
+
+    monkeypatch.setattr(mf, "facts_in_range", hikari_fails)
+    with capture_logs() as logs:
+        years = get("/recap/years")
+        members = get("/recap/2026/members")
+    assert (years.status_code, years.json()) == (503, {"detail": "recap_unreadable"})
+    assert (members.status_code, members.json()) == (
+        503,
+        {"detail": "recap_unreadable"},
+    )
+    assert [e for e in logs if e["event"] == "memory_facts_read_failed"]
+    assert not [e for e in logs if e["event"] == "memories.api.served_unstored"]
+    # the fault was the reason: without it both lists are served again
+    monkeypatch.setattr(mf, "facts_in_range", real)
+    assert get("/recap/years").status_code == 200
+    assert get("/recap/2026/members").status_code == 200
