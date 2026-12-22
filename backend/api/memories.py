@@ -12,7 +12,11 @@ while the listing is not whole (the archive's storage away after her rooms
 were indexed, or listing it failed) it is 503 with the route's
 "cannot be read just now" code: ``recap_unreadable`` on the recap routes,
 ``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
-(``_person``). Every route runs in one
+(``_person``). A page over the whole service (the hub, the memoir's member
+list, the album, the calendar, favorites, the radio, On This Day, the day
+view and its years, same-time; and a group album cover) answers the same
+503 ``rooms_unlisted`` while the archive cannot be listed at all
+(``_require_listed``), never 200 and empty. Every route runs in one
 ``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
 warns once per request however many of its readers read it, and in one
 ``request_timing.request_probe``, which logs ``memories.api.slow`` for a
@@ -63,6 +67,7 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
+from backend.services.memories import index as mi
 from backend.services.memories.facts import ROOMS_UNLISTED
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
@@ -176,6 +181,24 @@ async def _person(
         logger.info("memories.api.member_not_found", view=view, **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
+
+
+async def _require_listed(service_data_dir: Path, view: str) -> None:
+    """The one check of a service-wide page: 503 ``rooms_unlisted`` while the
+    archive cannot be listed (``index.archive_unlisted``: its storage away
+    while rooms of it were indexed, or its ``messages`` folder raised),
+    logged ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
+    ``view``, ``listing`` the listing's own code). An empty answer then would
+    say "nothing here" for what could not be read; the state heals by
+    itself, so Retry reads it again. A gone ``messages`` folder passes: its
+    whole, empty listing is the empty state."""
+    listing = await mi.archive_unlisted(service_data_dir)
+    if listing is None:
+        return
+    logger.warning(
+        "memories.api.reject", reason=ROOMS_UNLISTED, op=view, listing=listing
+    )
+    raise HTTPException(status_code=503, detail=ROOMS_UNLISTED)
 
 
 @contextlib.contextmanager
@@ -582,6 +605,7 @@ async def memoir_members(service: str) -> dict:
     """The memoir's member list, oshi first, with binder progress (``memoir``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "memoir_members")
     return await memoir.list_memoir_members(service, service_data_dir, now=now)
 
 
@@ -673,6 +697,7 @@ async def on_this_day_route(
     except ValueError:
         logger.warning("memories.api.reject", reason="bad_date")
         raise HTTPException(status_code=400, detail="Invalid date") from None
+    await _require_listed(service_data_dir, "on_this_day")
     return await on_this_day.on_this_day(service, service_data_dir, month_day, now=now)
 
 
@@ -734,11 +759,7 @@ async def day_route(
     service, service_data_dir = _canonical(service)
     day = _parse_day(day_q)
     others = _parse_flag(others_q)
-    summary = (
-        await _person(service_data_dir, member, view="day")
-        if member is not None
-        else None
-    )
+    summary = await _optional_person(service_data_dir, member, "day")
     return await day_view.day_view(
         service,
         service_data_dir,
@@ -770,8 +791,10 @@ async def day_years_route(
 async def _optional_person(
     service_data_dir: Path, member: str | None, view: str
 ) -> MemberSummary | None:
-    """The person owning ``member``, or ``None`` (全員) when it is absent."""
+    """The person owning ``member`` (``_person``), or ``None`` (全員) when it
+    is absent, after the service-wide check (``_require_listed``)."""
     if member is None:
+        await _require_listed(service_data_dir, view)
         return None
     return await _person(service_data_dir, member, view=view)
 
@@ -786,6 +809,7 @@ def _check_kind(kind: str) -> None:
 async def album_members_route(service: str) -> dict:
     """The album's member list with picture + video counts (``album``)."""
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "album")
     return await album.album_members(service, service_data_dir)
 
 
@@ -856,6 +880,7 @@ RADIO_MAX_YEAR = 2100
 async def radio_members_route(service: str) -> dict:
     """The radio's member list with voice counts and lengths (``radio``)."""
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "radio")
     return await radio.radio_members(service, service_data_dir)
 
 
@@ -1235,6 +1260,7 @@ async def same_time_route(service: str) -> dict | None:
     """同じ時刻 for the current JST minute (``same_time.same_time``), or ``null``."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "same_time")
     return await same_time.same_time(service, service_data_dir, now=now)
 
 
@@ -1303,6 +1329,7 @@ async def hub_route(service: str) -> dict:
     """The Memories hub board (``hub.build_hub``): moment, counts, countdown."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "hub")
     return await hub.build_hub(service, service_data_dir, now=now)
 
 
