@@ -1,0 +1,732 @@
+"""The background preparation of the season's year recap (design 2026-12-23 §1, §2, §5).
+
+``backend/services/memories/recap_prep.py``. The pass's steps are fakes here
+(the shelf, the overview, the member builds, the poster), except in the
+archive tests at the end, which run the real builders on a synthetic archive.
+Member names and folders are made up; time is frozen through ``_now``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import warnings
+from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import pytest_asyncio
+import time_machine
+from structlog.testing import capture_logs
+
+from backend.services import app_state
+from backend.services.memories import index as mi
+from backend.services.memories import people, recap, recap_personal, recap_prep
+from backend.services.memories.recap import PrepOutcome
+from backend.services.memories.selection import JST
+
+SERVICE = "hinatazaka46"
+OTHER_SERVICE = "sakurazaka46"
+DEC = datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)  # Dec 10 12:00 JST
+JUL = datetime(2026, 7, 5, 3, 0, tzinfo=timezone.utc)
+
+STORED = PrepOutcome("stored", "miss", {})
+HIT = PrepOutcome("stored", "hit", {})
+PENDING = PrepOutcome("faces_pending", "faces_partial", {})
+FAILED = PrepOutcome("failed_read", "texts_unreadable", None)
+FACES_FAILED = PrepOutcome("served_unstored", "faces_failed", {})
+UNCACHEABLE = PrepOutcome("served_unstored", "uncacheable", {})
+SHORT = PrepOutcome("not_eligible", "short", {})
+
+
+def jst(y, mo, d, h=12, mi_=0):
+    return datetime(y, mo, d, h, mi_, tzinfo=JST).astimezone(timezone.utc)
+
+
+class World:
+    """The fakes' state: what each step answers and what was called."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp_path = tmp_path
+        self.now = DEC
+        self.years: list[int] = [2025, 2026]
+        self.years_whole = True
+        self.members = [
+            {"member_path": "x/A", "member_id": "A", "tier": "full"},
+            {"member_path": "x/B", "member_id": "B", "tier": "standard"},
+            {"member_path": "x/C", "member_id": "C", "tier": "short"},
+        ]
+        self.overview_whole = True
+        self.poster_whole = True
+        self.poster_offered = True
+        self.outcomes: dict[str, list[PrepOutcome]] = {}
+        self.stored: set[str] = set()
+        self.builds: list[str] = []  # member builds that were not a cache hit
+        self.calls: list[Any] = []
+        self.busy_at: dict[int, str] = {}  # checkpoint number -> busy reason
+        self.checks = 0
+        self.worker_jobs: dict[str, int] = {}
+        self.gate: asyncio.Event | None = None  # held at member A when set
+        self.entered: asyncio.Event = asyncio.Event()
+        self.raise_for: set[str] = set()
+
+    def busy(self) -> str | None:
+        n = self.checks
+        self.checks += 1
+        return self.busy_at.get(n)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    recap_prep._reset_for_tests()
+    w = World(tmp_path)
+    for s in (SERVICE, OTHER_SERVICE):
+        (tmp_path / s).mkdir()
+
+    async def years(sdd, *, now):
+        w.calls.append("years")
+        return list(w.years), w.years_whole
+
+    async def overview(service, sdd, year, *, now, states=None, subs=None):
+        w.calls.append("overview")
+        return {"year": year, "members": list(w.members)}, w.overview_whole
+
+    async def resolve(sdd, member_path):
+        mid = member_path.split("/")[-1]
+        return SimpleNamespace(member_ids=[mid], member_dirs=[mid], name_norm=mid)
+
+    async def build(service, sdd, summary, year, *, now):
+        mid = summary.member_ids[0]
+        w.calls.append(("member", mid))
+        if w.gate is not None and mid == "A":
+            w.entered.set()
+            await w.gate.wait()
+        if mid in w.raise_for:
+            raise ValueError("invented")
+        queue = w.outcomes.get(mid)
+        if queue:
+            out = queue.pop(0)
+        elif (service, mid) in w.stored:
+            return HIT
+        else:
+            out = STORED
+        w.builds.append(mid)
+        if out.code == "stored":
+            w.stored.add((service, mid))
+        return out
+
+    async def poster(service, sdd, year, *, now):
+        w.calls.append("poster")
+        return {"offered": w.poster_offered}, w.poster_whole
+
+    monkeypatch.setattr(recap_prep, "_now", lambda: w.now)
+    monkeypatch.setattr(recap_prep, "_is_busy", w.busy)
+    monkeypatch.setattr(
+        recap_prep,
+        "_worker_jobs",
+        lambda service_dir: w.worker_jobs.get(service_dir, 0),
+    )
+    monkeypatch.setattr(people, "service_data_dir", lambda s, base=None: tmp_path / s)
+    monkeypatch.setattr(people, "resolve_person", resolve)
+    monkeypatch.setattr(recap, "recap_years_checked", years)
+    monkeypatch.setattr(recap, "members_overview_checked", overview)
+    monkeypatch.setattr(recap, "prep_member_recap", build)
+    monkeypatch.setattr(recap_personal, "personal_poster_checked", poster)
+    yield w
+    recap_prep._reset_for_tests()
+
+
+def events(logs, name):
+    return [e for e in logs if e["event"] == name]
+
+
+def sdir(w, service=SERVICE) -> str:
+    return str(w.tmp_path / service)
+
+
+# --- the season --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("day", "year"),
+    [
+        (date(2026, 11, 23), None),
+        (date(2026, 11, 24), None),  # the feed's head start only
+        (date(2026, 11, 30), None),
+        (date(2026, 12, 1), 2026),
+        (date(2026, 12, 31), 2026),
+        (date(2027, 1, 1), 2026),
+        (date(2027, 1, 31), 2026),
+        (date(2027, 2, 1), None),
+    ],
+)
+def test_the_pass_season_is_december_and_january(day, year):
+    assert recap_prep.prep_season_year(day) == year
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "when",
+    [
+        jst(2026, 11, 23),
+        jst(2026, 11, 24),
+        jst(2026, 11, 30, 23, 59),
+        jst(2027, 2, 1, 0, 0),
+    ],
+)
+async def test_out_of_season_nothing_is_built(world, when):
+    world.now = when
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == []
+    assert events(logs, "prep.skip") == [
+        {
+            "event": "prep.skip",
+            "service": SERVICE,
+            "reason": "out_of_season",
+            "log_level": "info",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("when", "year"),
+    [(jst(2026, 12, 1, 0, 0), 2026), (jst(2027, 1, 31, 23, 59), 2026)],
+)
+async def test_the_season_edges_prepare_the_season_year(world, when, year):
+    world.now = when
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, year, now=when)
+
+
+# --- the pass ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_pass_runs_shelf_overview_members_poster_in_order(world):
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is True
+    # Only the recap tiers are built, one at a time, through the background mode.
+    assert world.calls == [
+        "years",
+        "overview",
+        ("member", "A"),
+        ("member", "B"),
+        "poster",
+    ]
+    assert [e["reason"] for e in events(logs, "prep.member_built")] == ["miss", "miss"]
+    (done,) = events(logs, "prep.done")
+    assert isinstance(done.pop("elapsed_ms"), int)
+    assert done == {
+        "event": "prep.done",
+        "service": SERVICE,
+        "year": 2026,
+        "members": 2,
+        "built": 2,
+        "waiting": 0,
+        "failed": 0,
+        "prepared": True,
+        "log_level": "info",
+    }
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_members_are_built_one_at_a_time(world, monkeypatch):
+    running = 0
+    peak = 0
+
+    async def build(service, sdd, summary, year, *, now):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0)
+        running -= 1
+        return STORED
+
+    monkeypatch.setattr(recap, "prep_member_recap", build)
+    await recap_prep.run_pass(SERVICE)
+    assert peak == 1
+
+
+@pytest.mark.asyncio
+async def test_a_year_not_on_the_shelf_stops_quietly(world):
+    world.years = [2025]
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == ["years"]
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["year_not_on_shelf"]
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_service_without_an_archive_is_skipped(world):
+    (world.tmp_path / SERVICE).rmdir()
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == []
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["no_archive"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("checkpoint", "calls"),
+    [
+        (0, []),
+        (1, ["years"]),
+        (2, ["years", "overview"]),
+        (3, ["years", "overview", ("member", "A")]),
+        (4, ["years", "overview", ("member", "A"), ("member", "B")]),
+    ],
+)
+async def test_busy_at_each_checkpoint_stops_and_the_next_pass_resumes(
+    world, checkpoint, calls
+):
+    world.busy_at = {checkpoint: "sync"}
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == calls
+    (y,) = events(logs, "prep.yield")
+    assert y["reason"] == "sync" and y["service"] == SERVICE
+    assert not events(logs, "prep.done")
+    assert not recap_prep.prepared(SERVICE, 2026)
+    built_before = list(world.builds)
+    world.calls.clear()
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is True
+    # Members stored by the stopped pass cost a cache hit, not a build.
+    assert world.builds == built_before + [
+        m for m in ("A", "B") if m not in built_before
+    ]
+    reasons = {e["member_id"]: e["reason"] for e in events(logs, "prep.member_built")}
+    assert reasons == {m: ("hit" if m in built_before else "miss") for m in "AB"}
+
+
+@pytest.mark.asyncio
+async def test_the_face_workers_own_budget_never_stops_the_pass(world):
+    world.busy_at = {0: "budget_full", 2: "budget_full"}
+    assert await recap_prep.run_pass(SERVICE) is True
+
+
+@pytest.mark.asyncio
+async def test_a_busy_check_that_raises_counts_as_not_busy(world, monkeypatch):
+    def boom():
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(recap_prep, "_is_busy", boom)
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is True
+    assert {
+        "event": "prep.busy_check_failed",
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_one_member_that_raises_never_stops_the_others(world):
+    world.raise_for = {"A"}
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert ("member", "B") in world.calls and "poster" in world.calls
+    (f,) = events(logs, "prep.member_failed")
+    assert f["reason"] == "build_error" and f["error_type"] == "ValueError"
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_member_the_listing_misses_is_a_failed_member(world, monkeypatch):
+    async def resolve(sdd, member_path):
+        if member_path.endswith("A"):
+            raise people.RoomsUnlisted("rooms unlisted")
+        if member_path.endswith("B"):
+            return None
+        raise AssertionError(member_path)
+
+    monkeypatch.setattr(people, "resolve_person", resolve)
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert [e["reason"] for e in events(logs, "prep.member_failed")] == [
+        "rooms_unlisted",
+        "member_not_found",
+    ]
+
+
+# --- "prepared" ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_prepared_after_a_clean_pass_and_not_after_a_failed_read(world):
+    world.outcomes = {"B": [FAILED]}
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    (f,) = events(logs, "prep.member_failed")
+    assert f["reason"] == "texts_unreadable" and f["member_id"] == "B"
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert await recap_prep.run_pass(SERVICE) is True  # the read heals
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_faces_pending_waits_while_the_worker_has_jobs(world):
+    world.outcomes = {"A": [PENDING]}
+    world.worker_jobs[sdir(world)] = 3
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    (wait,) = events(logs, "prep.member_wait")
+    assert wait["reason"] == "faces_pending" and wait["member_id"] == "A"
+    (done,) = events(logs, "prep.done")
+    assert done["waiting"] == 1 and done["prepared"] is False
+    assert not recap_prep.prepared(SERVICE, 2026)
+    # The worker ran out of jobs for the service: she counts as built.
+    world.worker_jobs[sdir(world)] = 0
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_faces_pending_with_no_jobs_left_is_prepared(world):
+    world.outcomes = {"A": [PENDING]}
+    world.worker_jobs[sdir(world, OTHER_SERVICE)] = 5  # another service's jobs
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_face_step_that_failed_for_good_counts_as_built(world):
+    world.outcomes = {"A": [FACES_FAILED], "B": [SHORT]}
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is True
+    assert [e["reason"] for e in events(logs, "prep.member_built")] == [
+        "faces_failed",
+        "short",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_row_that_was_not_stored_is_not_prepared(world):
+    world.outcomes = {"A": [UNCACHEABLE]}
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert [e["reason"] for e in events(logs, "prep.member_failed")] == ["uncacheable"]
+
+
+@pytest.mark.asyncio
+async def test_an_overview_or_poster_not_whole_is_not_prepared(world):
+    world.overview_whole = False
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == ["years", "overview"]
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["overview_incomplete"]
+    world.overview_whole = True
+    world.poster_whole = False
+    assert await recap_prep.run_pass(SERVICE) is False
+    assert not recap_prep.prepared(SERVICE, 2026)
+    world.poster_whole = True
+    world.poster_offered = False  # whole, and legitimately absent
+    assert await recap_prep.run_pass(SERVICE) is True
+
+
+@pytest.mark.asyncio
+async def test_a_shelf_not_whole_is_not_prepared(world):
+    world.years_whole = False
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is False
+    assert world.calls == ["years"]
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["years_incomplete"]
+
+
+@pytest.mark.asyncio
+async def test_prepared_is_per_jst_day_and_per_service(world):
+    world.now = jst(2026, 12, 10, 23, 59)
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, 2026, now=jst(2026, 12, 10, 23, 59))
+    assert not recap_prep.prepared(OTHER_SERVICE, 2026, now=world.now)
+    assert not recap_prep.prepared(SERVICE, 2025, now=world.now)
+    midnight = jst(2026, 12, 11, 0, 0)
+    assert not recap_prep.prepared(SERVICE, 2026, now=midnight)
+    world.now = midnight
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, 2026, now=midnight)
+
+
+@pytest.mark.asyncio
+async def test_prepared_reads_the_clock_when_no_now_is_given(world):
+    world.now = jst(2026, 12, 10, 23, 59)
+    await recap_prep.run_pass(SERVICE)
+    assert recap_prep.prepared(SERVICE, 2026)
+    world.now = jst(2026, 12, 11, 0, 0)
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+def test_prepared_is_false_for_an_unknown_service():
+    recap_prep._reset_for_tests()
+    assert recap_prep.prepared("nope", 2026, now=DEC) is False
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_pass_keeps_the_days_earlier_answer(world):
+    assert await recap_prep.run_pass(SERVICE) is True
+    world.checks = 0
+    world.busy_at = {2: "foreground"}
+    assert await recap_prep.run_pass(SERVICE) is False
+    # The stopped pass did not end: the day's last pass that ended still holds.
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+# --- on_prepared -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_on_prepared_fires_once_per_pass_that_ends_prepared(world):
+    seen: list[tuple[str, int]] = []
+    remove = recap_prep.on_prepared(lambda s, y: seen.append((s, y)))
+    await recap_prep.run_pass(SERVICE)
+    assert seen == [(SERVICE, 2026)]
+    world.outcomes = {"A": [FAILED]}
+    await recap_prep.run_pass(SERVICE)
+    assert seen == [(SERVICE, 2026)]
+    await recap_prep.run_pass(SERVICE)
+    assert seen == [(SERVICE, 2026), (SERVICE, 2026)]
+    remove()
+    await recap_prep.run_pass(SERVICE)
+    assert len(seen) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_listener_that_raises_never_fails_the_pass(world):
+    seen: list[str] = []
+
+    def boom(s, y):
+        raise RuntimeError("invented")
+
+    recap_prep.on_prepared(boom)
+    recap_prep.on_prepared(lambda s, y: seen.append(s))
+    with capture_logs() as logs:
+        assert await recap_prep.run_pass(SERVICE) is True
+    assert seen == [SERVICE]
+    assert {
+        "event": "prep.listener_failed",
+        "service": SERVICE,
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+
+
+# --- requests ----------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def started(world, monkeypatch):
+    """The service started, its wakes held (the start-up sleep never ends)."""
+    forever = asyncio.Event()
+
+    async def sleep(seconds):
+        await forever.wait()
+
+    monkeypatch.setattr(recap_prep, "_sleep", sleep)
+    recap_prep.start([SERVICE, OTHER_SERVICE])
+    yield world
+    await recap_prep.stop()
+
+
+async def settle():
+    for _ in range(20):
+        await asyncio.sleep(0)
+    await asyncio.gather(*list(recap_prep._tasks), return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_requests_during_a_pass_give_exactly_one_more_pass(started):
+    w = started
+    w.gate = asyncio.Event()
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        await asyncio.wait_for(w.entered.wait(), 5)
+        for source in ("sync", "faces_drained", "midnight"):
+            recap_prep.request_safely(SERVICE, source=source)
+        w.gate.set()
+        await settle()
+    assert w.calls.count("years") == 2
+    wakes = events(logs, "prep.wake")
+    assert [(e["source"], e["outcome"]) for e in wakes] == [
+        ("sync", "scheduled"),
+        ("sync", "coalesced"),
+        ("faces_drained", "coalesced"),
+        ("midnight", "coalesced"),
+    ]
+    assert len(events(logs, "prep.done")) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_pass_is_owed_to_the_next_wake_of_any_service(started):
+    w = started
+    w.busy_at = {0: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
+    with capture_logs() as logs:
+        recap_prep.request_safely(OTHER_SERVICE, source="sync")
+        await settle()
+    assert recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)
+    assert {
+        "event": "prep.wake",
+        "service": SERVICE,
+        "source": "owed",
+        "outcome": "scheduled",
+        "log_level": "info",
+    } in logs
+
+
+def test_a_request_before_the_start_does_nothing(world):
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+    assert world.calls == []
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["not_started"]
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_cannot_be_scheduled_never_raises(started, monkeypatch):
+    def boom(coro, *, name):
+        coro.close()
+        raise RuntimeError("no loop")
+
+    monkeypatch.setattr(recap_prep, "track_background_task", boom)
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+    assert {
+        "event": "prep.failed",
+        "stage": "request",
+        "service": SERVICE,
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+    assert SERVICE not in recap_prep._running  # the next request can run
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_raises_is_contained(started, monkeypatch):
+    async def boom(sdd, *, now):
+        raise OSError("invented")
+
+    monkeypatch.setattr(recap, "recap_years_checked", boom)
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        await settle()
+    assert {
+        "event": "prep.failed",
+        "stage": "pass",
+        "service": SERVICE,
+        "error_type": "OSError",
+        "log_level": "warning",
+    } in logs
+    assert SERVICE not in recap_prep._running
+
+
+@pytest.mark.asyncio
+async def test_shutdown_during_a_pass_ends_it_without_a_half_result(started):
+    w = started
+    w.gate = asyncio.Event()  # member A never finishes
+    recap_prep.request_safely(SERVICE, source="sync")
+    await asyncio.wait_for(w.entered.wait(), 5)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with capture_logs() as logs:
+            await recap_prep.stop()
+        gc.collect()
+    assert not recap_prep._tasks
+    assert "poster" not in w.calls
+    assert not events(logs, "prep.done")
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert not [c for c in caught if "destroyed" in str(c.message)]
+    # Stopped: later requests do nothing.
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["not_started"]
+
+
+# --- archive tests: the real builders ------------------------------------------
+
+WHEN = datetime(2026, 12, 10, 12, 0, tzinfo=JST)
+
+
+@pytest.fixture
+def archive(tmp_path, monkeypatch):
+    from backend.tests import test_memories_recap as tr
+
+    recap_prep._reset_for_tests()
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / tr.SVC_NAME
+    svc.mkdir()
+    tr.write_room(svc, tr.HIKARI, tr.full_rows())
+    tr.write_images(svc, tr.HIKARI, tr.IMAGE_SIZES)
+    tr.write_subs(svc, {"34": "2024-07-24"})
+    tr._no_oshi(monkeypatch)
+    monkeypatch.setattr(people, "service_data_dir", lambda s, base=None: svc)
+    monkeypatch.setattr(recap_prep, "_is_busy", lambda: None)
+    monkeypatch.setattr(recap_prep, "_worker_jobs", lambda service_dir: 0)
+    monkeypatch.setattr(recap_prep, "_now", lambda: WHEN.astimezone(timezone.utc))
+    yield svc
+    recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_the_pass_stores_the_row_the_page_reads(archive):
+    from backend.tests import test_memories_recap as tr
+
+    with time_machine.travel(WHEN, tick=False):
+        with capture_logs() as logs:
+            assert await recap_prep.run_pass(SERVICE) is True
+    builds = events(logs, "recap.prep_build")
+    assert [(e["outcome"], e["reason"]) for e in builds] == [("stored", "miss")]
+    (done,) = events(logs, "prep.done")
+    assert (done["members"], done["built"], done["prepared"]) == (1, 1, True)
+    # The page's call is now a cache hit on that row.
+    with capture_logs() as logs:
+        await tr.build(archive, "空野ひかり", WHEN)
+    assert [e["outcome"] for e in events(logs, "recap.cache")] == ["hit"]
+    # The next pass costs a cache hit, not a build.
+    with time_machine.travel(WHEN, tick=False):
+        with capture_logs() as logs:
+            assert await recap_prep.run_pass(SERVICE) is True
+    assert [e["reason"] for e in events(logs, "recap.prep_build")] == ["hit"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_in_the_archive_is_not_prepared(archive, monkeypatch):
+    from backend.services.memories import facts as mf
+
+    real_facts = mf.get_person_facts
+    real_build = recap.prep_member_recap
+    armed = {"on": True, "member": False}
+
+    async def flaky(*a, health=None, **kw):
+        out = await real_facts(*a, health=health, **kw)
+        if armed["on"] and armed["member"] and health is not None:
+            health.note(mf.FACTS_READ_FAILED)
+        return out
+
+    async def build(*a, **kw):
+        armed["member"] = True
+        try:
+            return await real_build(*a, **kw)
+        finally:
+            armed["member"] = False
+
+    monkeypatch.setattr(mf, "get_person_facts", flaky)
+    monkeypatch.setattr(recap, "prep_member_recap", build)
+    with time_machine.travel(WHEN, tick=False):
+        with capture_logs() as logs:
+            assert await recap_prep.run_pass(SERVICE) is False
+    (f,) = events(logs, "prep.member_failed")
+    assert f["reason"] == mf.FACTS_READ_FAILED
+    assert not recap_prep.prepared(SERVICE, 2026)
+    armed["on"] = False
+    with time_machine.travel(WHEN, tick=False):
+        assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, 2026)

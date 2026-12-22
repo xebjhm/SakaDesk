@@ -1318,3 +1318,27 @@ async def test_a_job_queued_again_during_a_failed_pass_is_waited_for_its_next(
     assert (snap["store_failed"], snap["done"]) == (1, 1)
     assert is_fresh(a[0], eng.model_id)
     await w.stop()
+
+
+# --- the recap preparation's accessor --------------------------------------------
+
+
+def test_pending_for_counts_one_service_folders_jobs(tmp_path):
+    w = make(FakeEngine())
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    (c,) = jobs(tmp_path, ["c.jpg"])
+    other = FaceJob(c.kind, "other", c.member_dir, c.media_file, c.path)
+    w.enqueue([a, b], P_BACKGROUND)
+    w.enqueue([other], P_RECAP)
+    assert (w.pending_for("svc"), w.pending_for("other"), w.pending_for("x")) == (
+        2,
+        1,
+        0,
+    )
+    nxt = w._next()
+    assert nxt is not None
+    with w._cv:
+        w._current = (nxt[2].key, nxt[1], nxt[0])
+    assert w.pending_for(nxt[2].service_dir) >= 1  # the job in progress counts
+    w._finish(nxt[2].key, nxt[1])
+    assert w.pending_for("svc") + w.pending_for("other") == 2
