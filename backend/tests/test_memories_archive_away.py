@@ -280,3 +280,57 @@ async def test_a_bare_room_keeps_its_rows_through_build_all(archive):
     await mi.build_all(archive)
     with sqlite3.connect(mi._path()) as c:
         assert c.execute("SELECT COUNT(*) FROM member_index").fetchone()[0] == 2
+
+
+# --- the prune of build_all (R-2) ------------------------------------------------------
+
+
+def _stored(svc: Path) -> set[str]:
+    import sqlite3
+
+    with sqlite3.connect(mi._path()) as c:
+        return {
+            r[0]
+            for r in c.execute(
+                "SELECT member_dir FROM member_index WHERE service_dir=?", (str(svc),)
+            )
+        }
+
+
+@pytest.mark.asyncio
+async def test_build_all_does_not_prune_a_room_that_is_on_disk_again(
+    archive, monkeypatch
+):
+    """The pass's listing missed a room that is back by the end of the pass:
+    its rows stay (a read in that gap would otherwise find a current index
+    and no facts, and store a short answer under the full key)."""
+    await _indexed(archive)
+    before = _stored(archive)
+    real = mi._scan_rooms
+    missed = "64 海辺 しずく"
+
+    def missing_one(service_data_dir, *, fresh=True):
+        rooms, scan = real(service_data_dir, fresh=fresh)
+        kept = tuple((g, tuple(m for m in ms if m.name != missed)) for g, ms in rooms)
+        return tuple((g, ms) for g, ms in kept if ms), scan
+
+    monkeypatch.setattr(mi, "_scan_rooms", missing_one)
+    with capture_logs() as logs:
+        await mi.build_all(archive)
+    assert _stored(archive) == before
+    (kept,) = [e for e in logs if e["event"] == "memory_index_prune_kept"]
+    assert kept["rooms"] == 1
+    (done,) = [e for e in logs if e["event"] == "memory_index_build_all"]
+    assert done["pruned"] == 0
+
+
+@pytest.mark.asyncio
+async def test_build_all_still_prunes_a_room_that_left_the_disk(archive):
+    import shutil
+
+    await _indexed(archive)
+    shutil.rmtree(archive / "messages" / "40 海辺 しずく")
+    with capture_logs() as logs:
+        await mi.build_all(archive)
+    assert _stored(archive) == {"messages/34 空野 ひかり/58 空野 ひかり"}
+    assert not [e for e in logs if e["event"] == "memory_index_prune_kept"]
