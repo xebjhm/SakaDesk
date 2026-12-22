@@ -425,11 +425,13 @@ _rooms_cache: dict[str, tuple[float, _Rooms]] = {}
 
 
 _SCAN_OK = "ok"
-# ``messages/`` is not there while the storage can be reached: the service
-# folder can be listed, or it is not there and the output root can be listed
+# ``messages/`` is not there and the nearest folder above it that exists can
+# be listed: the part below it (``messages/``, the service folder or the
+# output root itself) left the disk
 _SCAN_GONE = "gone"
-# ``messages/`` is not there and the storage cannot be reached: the service
-# folder or the output root is missing or raised another ``OSError``
+# ``messages/`` is not there and the storage cannot be reached: no folder
+# above it exists at all (an unplugged drive, a share that is not there) or
+# one on the way up raised an ``OSError`` other than "not found"
 _SCAN_AWAY = "away"
 _SCAN_FAILED = "failed"  # listing ``messages/`` or a folder in it raised
 
@@ -448,16 +450,27 @@ def _listable(path: Path) -> bool | None:
 
 
 def _missing_messages_scan(service_data_dir: Path) -> str:
-    """The scan status of a service whose ``messages/`` is not there: gone
-    when the service folder can be listed, or when it is not there and the
-    output root (its parent) can be listed; away otherwise. At most two
-    opens of a folder, never a walk."""
-    service = _listable(service_data_dir)
-    if service is True:
-        return _SCAN_GONE
-    if service is False and _listable(service_data_dir.parent) is True:
-        return _SCAN_GONE
-    return _SCAN_AWAY
+    """The scan status of a service whose ``messages/`` is not there.
+
+    Walks up from the service folder to the nearest folder that exists:
+    gone when it can be listed (whatever is missing below it: ``messages/``,
+    the service folder or the output root); away when one on the way raises
+    an ``OSError`` other than "not found", or when no folder above exists at
+    all (the anchor itself is not there: on Windows an unplugged drive's
+    ``D:\\`` or a share that cannot be found). One open of each folder up to
+    the nearest one that exists, no entry read; runs only on this abnormal
+    path.
+    """
+    path = service_data_dir
+    while True:
+        listable = _listable(path)
+        if listable is True:
+            return _SCAN_GONE
+        if listable is None:
+            return _SCAN_AWAY
+        if path.parent == path:  # no ancestor exists
+            return _SCAN_AWAY
+        path = path.parent
 
 
 def _stored_rooms(service_dir: str) -> set[str] | None:
@@ -479,8 +492,8 @@ def _stored_rooms(service_dir: str) -> set[str] | None:
 def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
     """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
     scan's status: ``ok``; ``gone`` or ``away`` when ``messages/`` itself is
-    not there (:func:`_missing_messages_scan`: gone while the service folder
-    or the output root can be listed, away while the storage cannot be
+    not there (:func:`_missing_messages_scan`: gone while the nearest folder
+    above it that exists can be listed, away while the storage cannot be
     reached); ``failed`` for any other ``OSError`` (also a
     ``FileNotFoundError`` below ``messages/``, such as a group folder gone
     during the scan; the rooms read so far are returned).
@@ -1507,9 +1520,9 @@ def _list_members_with_gaps(
     the room listing it was made from was whole. Blocking.
 
     Whole when :func:`_scan_rooms` was ``ok``. A ``messages/`` that is not
-    there gives a whole, empty listing when it is gone (the service folder,
-    or the output root above a missing service folder, can be listed: the
-    archive left the disk) and when it is away (the storage cannot be
+    there gives a whole, empty listing when it is gone (the nearest folder
+    above it that exists can be listed: ``messages/``, the service folder or
+    the output root left the disk) and when it is away (the storage cannot be
     reached) while the index holds no stored row for the service (nothing
     archived there: a new install before its first room, a group with
     nothing in it; a fresh or lost index while the folder is away reads the
@@ -1764,12 +1777,14 @@ async def list_members_checked(
     whether the room listing it was made from was whole.
 
     Not whole when the service's ``messages`` folder cannot be reached
-    although rooms of it were indexed (the output root or the service folder
-    cannot be listed: a drive away, for as long as it is away), or listing
-    it failed (:func:`_list_members_with_gaps`): a person absent from such a
-    listing may still be there, so a caller must not read her absence as
-    "not found". A ``messages`` folder that is gone (the storage can be
-    listed and the folder is not there) is a whole, empty listing, whatever
+    although rooms of it were indexed (no folder above it exists, or one on
+    the way up cannot be listed: a drive away, for as long as it is away),
+    or listing it failed (:func:`_list_members_with_gaps`): a person absent
+    from such a listing may still be there, so a caller must not read her
+    absence as "not found". A ``messages`` folder that is gone (the nearest
+    folder above it that exists can be listed: ``messages/``, the service
+    folder or the output root itself was deleted or moved) is a whole, empty
+    listing, whatever
     the index holds: the stored rows stay, and the first listing after the
     folder is back is whole and full. A missing folder of a service with no
     stored row (nothing archived yet) is a whole, empty listing too. The

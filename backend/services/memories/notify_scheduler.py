@@ -29,12 +29,13 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
    recorded ``empty`` only when every service's room listing was whole (a
-   ``messages`` folder that is gone, the storage listable and the folder not
-   there, is a whole, empty listing) and every room's facts could be read;
-   when a listing was not (its storage away, the service or output folder
-   unlistable, while the index holds its rooms, or the listing failed or
-   raised; see :meth:`MemoriesNotifyScheduler._service_data`), or a room's
-   facts could not be read (``facts.facts_unread``: a room out of reach, a
+   ``messages`` folder that is gone, the nearest folder above it that exists
+   listable, is a whole, empty listing) and every room's facts could be
+   read; when a listing was not (its storage away: no folder above
+   ``messages`` there at all, or one that cannot be listed, while the index
+   holds its rooms, or the listing failed or raised; see
+   :meth:`MemoriesNotifyScheduler._service_data`), or a room's facts could
+   not be read (``facts.facts_unread``: a room out of reach, a
    failed fact query), the day may only look empty and stays owed,
    unrecorded, and is asked again on the next tick
    (``memories_notify_skip reason=rooms_unlisted``, info, ``count`` = such
@@ -560,13 +561,13 @@ class MemoriesNotifyScheduler:
 
         The checked listing decides whether a service counts
         (``mi.list_members_checked``, D1): a data dir that is not there is
-        listed all the same. When the storage cannot be reached (the output
-        folder away, or a folder on the way down that cannot be listed) and
-        the index holds stored rows for it, the listing is not whole and the
-        service is kept with no people; a whole, empty listing of a data dir
-        that is not there (gone while the output folder can be listed, or
-        nothing archived) leaves the service out, as a service without a
-        data dir.
+        listed all the same. When the storage cannot be reached (no folder
+        above ``messages`` exists, as with an unplugged drive, or one on the
+        way up cannot be listed) and the index holds stored rows for it, the
+        listing is not whole and the service is kept with no people; a
+        whole, empty listing of a data dir that is not there (gone while the
+        nearest folder above it that exists can be listed, or nothing
+        archived) leaves the service out, as a service without a data dir.
         A listing that raised (``memories_notify_failed stage=list``) is kept
         as not whole with no people. A service that is not whole holds the
         day's On This Day verdict ``empty`` and its card check (see

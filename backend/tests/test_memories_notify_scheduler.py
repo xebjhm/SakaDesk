@@ -27,7 +27,12 @@ from backend.services.memories import notify_content as nc
 from backend.services.memories import notify_scheduler as ns
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people, recap
-from backend.tests.memories_archive import msg, write_room, write_side_inputs
+from backend.tests.memories_archive import (
+    msg,
+    unplug,
+    write_room,
+    write_side_inputs,
+)
 
 HINATA = "hinatazaka46"
 HINATA_NAME = "日向坂46"
@@ -254,12 +259,13 @@ def _unreachable(monkeypatch, folder):
 
 
 @pytest.mark.asyncio
-async def test_on_this_day_while_the_archive_is_away_stays_owed(h, out, svc, safe_logs):
+async def test_on_this_day_while_the_archive_is_away_stays_owed(
+    h, out, svc, safe_logs, monkeypatch
+):
     """A listing that was not whole cannot say there is no moment today: the
     day is not recorded, and the toast goes out once the archive is back."""
     await mi.build_all(svc)  # her room was indexed, then the archive is away
-    away = out.with_name("out.away")
-    out.rename(away)
+    plug_in = unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 5))
@@ -268,7 +274,7 @@ async def test_on_this_day_while_the_archive_is_away_stays_owed(h, out, svc, saf
     assert not skips(safe_logs, "empty")
     owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
     assert [e["count"] for e in owed] == [1]
-    away.rename(out)
+    plug_in()
     h.clock.move(jst(2026, 11, 10, 12, 10))
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 15))
@@ -320,21 +326,19 @@ async def test_on_this_day_while_the_service_folder_is_away_stays_owed(
 
 @pytest.mark.asyncio
 async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
-    h, out, svc, safe_logs
+    h, out, svc, safe_logs, monkeypatch
 ):
     await mi.build_all(svc)  # an unplugged drive takes the output folder
-    away = out.with_name("out.away")
-    out.rename(away)
-    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(out))
+    await _owed_then_sent_once(h, safe_logs, unplug(out, monkeypatch))
 
 
 @pytest.mark.asyncio
 async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
-    h, out, svc, safe_logs
+    h, out, svc, safe_logs, monkeypatch
 ):
     """Still owed when the JST day ends: no row, nothing sent, one line."""
     await mi.build_all(svc)
-    out.rename(out.with_name("out.away"))
+    unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 23, 59))
@@ -350,16 +354,17 @@ async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
 
 
 @pytest.mark.asyncio
-async def test_a_card_check_waits_for_a_whole_listing(h, out, svc, safe_logs):
+async def test_a_card_check_waits_for_a_whole_listing(
+    h, out, svc, safe_logs, monkeypatch
+):
     """No card check from a listing that is not whole; the first-tick check
     stays due and runs once the archive is back."""
     await mi.build_all(svc)
-    away = out.with_name("out.away")
-    out.rename(away)
+    plug_in = unplug(out, monkeypatch)
     s = h.make()
     await s.tick()
     assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
-    away.rename(out)
+    plug_in()
     h.clock.move(jst(2026, 11, 10, 12, 5))
     await s.tick()
     checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
@@ -2321,11 +2326,8 @@ async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
 def _not_whole(state, svc, monkeypatch):
     """Put the indexed service ``svc`` in one of the states whose listing is
     not whole; returns the callable that puts it back."""
-    if state == "messages_away":  # the output root cannot be listed
-        out = svc.parent
-        away = out.with_name("out.away")
-        out.rename(away)
-        return lambda: away.rename(out)
+    if state == "messages_away":  # an unplugged drive takes the output root
+        return unplug(svc.parent, monkeypatch)
     if state == "service_away":
         return _unreachable(monkeypatch, svc)
     real = mi._scan_rooms  # a failed scan that still lists her
@@ -2449,10 +2451,10 @@ async def test_a_card_check_from_a_partial_listing_is_held_and_moves_no_baseline
     "setting", ["memories_notify_on_this_day", "notifications_enabled"]
 )
 async def test_no_lapse_line_for_a_day_switched_off_after_it_was_owed(
-    h, svc, safe_logs, setting
+    h, svc, safe_logs, setting, monkeypatch
 ):
     await mi.build_all(svc)
-    svc.parent.rename(svc.parent.with_name("out.away"))
+    unplug(svc.parent, monkeypatch)
     s = h.make()
     await s.tick()  # owed
     h.settings[setting] = False
