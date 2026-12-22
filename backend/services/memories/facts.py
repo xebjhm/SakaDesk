@@ -111,7 +111,8 @@ remembers the answer; what the read returns is the same. A room without an
 index counts only when a file it needs could not be reached
 (:data:`ROOM_OUT_OF_REACH`: for a listed room, its ``messages.json`` left
 after the listing, or missing at the listing while the index holds the room,
-which may heal); a ``messages.json`` that was read and
+which may heal; a room out of reach for a while counts :data:`ROOM_HELD_OUT`
+beside it); a ``messages.json`` that was read and
 could not be built is an empty room and counts nothing, since the same bytes
 fail the same way (:func:`_fresh_index`). The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
@@ -161,6 +162,11 @@ ROOMS_UNLISTED = "rooms_unlisted"
 # reached (``MemberIndex.out_of_reach``): for a listed room, its ``messages.json``
 # left after the listing, or missing at the listing while the index holds it
 ROOM_OUT_OF_REACH = "room_out_of_reach"
+# counted beside ROOM_OUT_OF_REACH for a room out of reach that is held out
+# (``MemberIndex.held_out``: out of reach on ``index.HOLD_OUT_READS`` reads in
+# a row over ``index.HOLD_OUT_SPAN_S``): a group list whose only reads that
+# were not whole are held-out rooms may be served without them, never stored
+ROOM_HELD_OUT = "room_held_out"
 # ``memory_facts_unavailable``'s reason for a room whose ``messages.json`` was
 # read and could not be built; not a mark (the same bytes fail the same way)
 ROOM_UNBUILDABLE = "room_unbuildable"
@@ -184,7 +190,8 @@ class ReadHealth:
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`ROOM_OUT_OF_REACH` /
     :data:`INDEX_STALE` / :data:`TEXTS_UNREADABLE` to the number of room
-    reads that hit it,
+    reads that hit it, :data:`ROOM_HELD_OUT` to the number of those out of
+    reach whose room was held out,
     :data:`START_UNSETTLED` to the number of person reads whose listed start
     is not the one her welcome dates give, :data:`ROOMS_UNLISTED` to the
     number of service-wide scans whose room listing was not whole (counted
@@ -530,7 +537,9 @@ async def _fresh_index(
     When a file it needs could not be reached (``MemberIndex.out_of_reach``)
     the reason is :data:`ROOM_OUT_OF_REACH`, a warning, and it counts as
     :data:`ROOM_OUT_OF_REACH` in ``health``, else in this context's build
-    (:func:`_mark`), so nothing built from the read is stored. Any other
+    (:func:`_mark`), so nothing built from the read is stored; a room held
+    out (``MemberIndex.held_out``) counts :data:`ROOM_HELD_OUT` as well, and
+    its line carries ``held_out=True``. Any other
     index without a hash (the file was read and could not be built) logs
     :data:`ROOM_UNBUILDABLE` (info) and counts nothing. A stale index (its
     rows could not be written) is still returned; it counts as
@@ -543,8 +552,11 @@ async def _fresh_index(
                 "memory_facts_unavailable",
                 member_id=idx.member_id,
                 reason=ROOM_OUT_OF_REACH,
+                **({"held_out": True} if idx.held_out else {}),
             )
             _mark(health, ROOM_OUT_OF_REACH)
+            if idx.held_out:
+                _mark(health, ROOM_HELD_OUT)
         else:
             logger.info(
                 "memory_facts_unavailable",
