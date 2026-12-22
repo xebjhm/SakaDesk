@@ -1755,21 +1755,37 @@ def _gaps_of(
 ) -> tuple[list[_Gap], list[str]]:
     """The rooms of one person without a welcome date that are worth a build,
     and those of her rooms without a stored row (in ``indexed``) that a
-    listing has tried for the same data already (``member_dir``)."""
+    listing has tried for the same data already (``member_dir``).
+
+    A room whose file cannot be stat'ed is neither (the build would fail the
+    same way): ``memory_members_gap_skipped`` (debug, ``reason``
+    ``file_unreadable``, ``rooms``, ``error_type`` of the last such room),
+    one line per person with such rooms; debug, as it lasts on every
+    listing while the file cannot be read and each read of the room logs
+    ``memory_index_failed`` itself."""
     out: list[_Gap] = []
     tried: list[str] = []
+    unreadable: list[str] = []
     for ident, _, path in rooms:
         if ident.member_dir in indexed:
             continue
         try:
             data = _data_hash(path / "messages.json", ident)
-        except OSError:
+        except OSError as e:
+            unreadable.append(type(e).__name__)
             continue  # the build would fail the same way
         key = (str(_path()), str(service_data_dir), ident.member_dir, data)
         if key in _settle_tried:
             tried.append(ident.member_dir)
         else:
             out.append(_Gap(path, key))
+    if unreadable:
+        logger.debug(
+            "memory_members_gap_skipped",
+            reason="file_unreadable",
+            rooms=len(unreadable),
+            error_type=unreadable[-1],
+        )
     return out, tried
 
 
