@@ -1587,6 +1587,7 @@
       "preparingSoft": "正在柔化照片…",
       "softUnavailable": "这张照片无法柔焦，以原图显示",
       "saveFailedRender": "图片没能生成，请再试一次",
+      "saveFailedChanged": "生成图片时海报有了变化，请再试一次",
       "saveFailedWrite": "图片没能保存，请再试一次",
       "saveFailedPhoto": "这张照片现在用不了，换一张试试看",
       "saveFailedPhotoFixed": "有照片现在用不了，换一个样式试试看",

@@ -668,7 +668,7 @@ describe('PosterPage', () => {
             expect(last(phases('save'))[1]).toMatchObject({ outcome: 'handed_off' });
         });
 
-        it('changed again during the second capture, the save ends with the soft failure line and exports nothing', async () => {
+        it('changed again during the second capture, the save ends with the line that says the poster changed, and exports nothing', async () => {
             const first = heldCapture();
             const second = heldCapture();
             const view = render(<PosterPage {...props} recap={r} />);
@@ -678,7 +678,10 @@ describe('PosterPage', () => {
             await waitFor(() => expect(renderToCanvas).toHaveBeenCalledTimes(2));
             view.rerender(<PosterPage {...props} recap={withChosenPhoto(r, photos[2], 'ready')} />);
             await act(async () => { second(); });
-            expect(await screen.findByTestId('poster-error')).toHaveTextContent(i18n.t('recap.poster.saveFailedRender'));
+            // The cause is named: the poster changed while it was made (never "could not be made").
+            const line = await screen.findByTestId('poster-error');
+            expect(line).toHaveTextContent(i18n.t('recap.poster.saveFailedChanged'));
+            expect(line).not.toHaveTextContent(i18n.t('recap.poster.saveFailedRender'));
             expect(savePng).not.toHaveBeenCalled();
             expect(renderToCanvas).toHaveBeenCalledTimes(2);
             expect(phases('save_recapture')).toHaveLength(1);
