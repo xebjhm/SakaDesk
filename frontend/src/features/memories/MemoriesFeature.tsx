@@ -158,11 +158,11 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         logMemoriesOpen(service);
     }, [service]);
 
-    // A fast failure that can heal by itself (`healsBySelf`: a 503 while the index is stale during a
-    // sync, a network failure, a skipped poll) is read once more, quietly, after the calm wait
-    // (`REFRESH_WHILE_MS`): the shelf stays loading meanwhile (the card's loading state, a recap
-    // link's one held wait). Only a second failure is the failed state; a 4xx or a timeout is shown
-    // at once. A pressed Retry reads by the same recipe. Each read logs `recap_load` `years` with its
+    // A fast failure that can heal by itself (`healsBySelf`: a 5xx answer, such as the 503 while the
+    // index is stale during a sync, a network failure, a skipped poll) is read once more, quietly,
+    // after the calm wait (`REFRESH_WHILE_MS`): the shelf stays loading meanwhile (the card's loading
+    // state, a recap link's one held wait). Only a second failure is the failed state; any other
+    // answer that is not accepted, or a timeout, is shown at once. A pressed Retry reads by the same recipe. Each read logs `recap_load` `years` with its
     // `attempt` (0 its first read, 1 the quiet re-read); an unmount or a service change cancels the
     // wait, logged as `aborted` with `reason` `wait_cancelled`.
     useEffect(() => readWithQuietReread(
