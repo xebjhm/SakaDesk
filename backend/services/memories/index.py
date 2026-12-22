@@ -385,8 +385,11 @@ class _Inputs:
     room_sizes: dict[str, int] = field(default_factory=dict)  # gid -> members
     open_solo_names: frozenset[str] = frozenset()  # name_norm in open 1:1 rooms
     rooms: _Rooms = ()
-    scan_ok: bool = True
-    scan_missing: bool = False  # not ok because ``messages/`` is missing
+    scan: str = "ok"  # the status of :func:`_scan_rooms`
+
+    @property
+    def scan_ok(self) -> bool:
+        return self.scan == _SCAN_OK
 
 
 _Rooms = tuple[tuple[Path, tuple[Path, ...]], ...]
@@ -399,16 +402,49 @@ _rooms_cache: dict[str, tuple[float, _Rooms]] = {}
 
 
 _SCAN_OK = "ok"
-_SCAN_MISSING = "missing"  # ``messages/`` is not there
-_SCAN_FAILED = "failed"  # listing it raised another ``OSError``
+# ``messages/`` is not there while the storage can be reached: the service
+# folder can be listed, or it is not there and the output root can be listed
+_SCAN_GONE = "gone"
+# ``messages/`` is not there and the storage cannot be reached: the service
+# folder or the output root is missing or raised another ``OSError``
+_SCAN_AWAY = "away"
+_SCAN_FAILED = "failed"  # listing ``messages/`` or a folder in it raised
+
+
+def _listable(path: Path) -> bool | None:
+    """Whether ``path`` can be listed: True, False when it is not there
+    (``FileNotFoundError``), None for any other ``OSError``. One open of the
+    folder; no entry is read."""
+    try:
+        with os.scandir(path):
+            return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+
+
+def _missing_messages_scan(service_data_dir: Path) -> str:
+    """The scan status of a service whose ``messages/`` is not there: gone
+    when the service folder can be listed, or when it is not there and the
+    output root (its parent) can be listed; away otherwise. At most two
+    opens of a folder, never a walk."""
+    service = _listable(service_data_dir)
+    if service is True:
+        return _SCAN_GONE
+    if service is False and _listable(service_data_dir.parent) is True:
+        return _SCAN_GONE
+    return _SCAN_AWAY
 
 
 def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
     """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
-    scan's status: ``ok``, ``missing`` (``messages/`` itself is not there) or
-    ``failed`` (any other ``OSError``, also a ``FileNotFoundError`` below the
-    root, such as a group folder gone during the scan; the rooms read so far
-    are returned).
+    scan's status: ``ok``; ``gone`` or ``away`` when ``messages/`` itself is
+    not there (:func:`_missing_messages_scan`: gone while the service folder
+    or the output root can be listed, away while the storage cannot be
+    reached); ``failed`` for any other ``OSError`` (also a
+    ``FileNotFoundError`` below ``messages/``, such as a group folder gone
+    during the scan; the rooms read so far are returned).
 
     When it is not ``ok`` the caller must not treat absent rooms as deleted.
     With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
@@ -428,11 +464,11 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
             )
     except FileNotFoundError:
         # Not "ok": never prune the cache because the folder is missing (e.g.
-        # an unplugged output drive). Only the root's absence is "missing".
-        # debug: it reads the same for "never created" and "away"; the
-        # listing's verdict line after it carries the reason at its own level
+        # an unplugged output drive). Only the root's absence is gone / away.
+        # debug: the listing's verdict line after it carries the reason at
+        # its own level
         logger.debug("memory_index_no_messages_dir")
-        return (), _SCAN_MISSING
+        return (), _missing_messages_scan(service_data_dir)
     except OSError as e:
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
         return (), _SCAN_FAILED
@@ -493,8 +529,7 @@ def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
         room_sizes=sizes,
         open_solo_names=frozenset(open_solo),
         rooms=rooms,
-        scan_ok=scan == _SCAN_OK,
-        scan_missing=scan == _SCAN_MISSING,
+        scan=scan,
     )
 
 
@@ -1303,8 +1338,9 @@ def _remember_settle_tried(key: tuple[str, str, str, str]) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the rooms the listing tried to settle."""
+    """Forget the rooms the listing tried to settle and the gone services."""
     _settle_tried.clear()
+    _gone_listed.clear()
 
 
 @dataclass(frozen=True)
@@ -1321,18 +1357,23 @@ def _list_members_with_gaps(
     """The listing, the rooms worth building before it is used, and whether
     the room listing it was made from was whole. Blocking.
 
-    Whole when :func:`_scan_rooms` was ``ok``, and when ``messages/`` is
-    missing while the index holds no stored row for the service (nothing
+    Whole when :func:`_scan_rooms` was ``ok``. A ``messages/`` that is not
+    there gives a whole, empty listing when it is gone (the service folder,
+    or the output root above a missing service folder, can be listed: the
+    archive left the disk) and when it is away (the storage cannot be
+    reached) while the index holds no stored row for the service (nothing
     archived there: a new install before its first room, a group with
     nothing in it; a fresh or lost index while the folder is away reads the
-    same, see :func:`list_members_checked`), a whole, empty listing. Not
-    whole when ``messages/`` is
-    missing while rows are stored, or the rows could not be read (the folder
-    is away), or the listing raised another ``OSError``.
-    ``memory_members_listed`` carries ``whole`` and, for those three states,
-    ``reason`` ``no_archive`` / ``messages_away`` / ``scan_failed``; it is
-    info, except ``no_archive`` (an unused service, the steady state) at
-    debug, as is ``memory_index_no_messages_dir``.
+    same, see :func:`list_members_checked`). Not whole when it is away while
+    rows are stored or the rows could not be read, or when the listing
+    raised another ``OSError``. ``memory_members_listed`` carries ``whole``
+    and, when the scan was not ``ok``, ``reason``: ``no_archive`` (gone or
+    away, no stored row), ``messages_gone`` (gone, rows stored or not
+    readable), ``messages_away`` or ``scan_failed``. It is info, except
+    ``no_archive`` (an unused service, the steady state) at debug, as is
+    ``memory_index_no_messages_dir``, and ``messages_gone``, which can last
+    for good: info on the first listing of the service in that state, then
+    debug until a listing of it ends in another state (in process).
 
     A room is a gap when no room of her person has a cached welcome date, the
     room has **no stored index row at all** (a fresh index), no sync is
@@ -1405,8 +1446,10 @@ def _list_members_with_gaps(
     out.sort(key=lambda s: (int(s.group_ids[0] or 0), s.name_norm))
     merged = sum(1 for s in out if len(s.member_dirs) > 1)
     # ``no_archive`` (a whole, empty listing of an unused service) is the
-    # healthy steady state, listed on every notify tick: debug
-    log = logger.debug if unlisted == "no_archive" else logger.info
+    # healthy steady state, listed on every notify tick: debug; so is a
+    # ``messages_gone`` listed again after its first line
+    gone_again = _gone_again(service_data_dir, unlisted)
+    log = logger.debug if unlisted == "no_archive" or gone_again else logger.info
     log(
         "memory_members_listed",
         members=len(out),
@@ -1425,11 +1468,30 @@ def _listing_whole(
     ``indexed`` is the service's rooms with a stored row (None: unreadable)."""
     if inputs.scan_ok:
         return True, None
-    if inputs.scan_missing:
+    if inputs.scan in (_SCAN_GONE, _SCAN_AWAY):
         if indexed is not None and not indexed:
             return True, "no_archive"
+        if inputs.scan == _SCAN_GONE:
+            return True, "messages_gone"
         return False, "messages_away"
     return False, "scan_failed"
+
+
+# Service dirs whose last listing was ``messages_gone`` (its info line written).
+_gone_listed: set[str] = set()
+
+
+def _gone_again(service_data_dir: Path, unlisted: str | None) -> bool:
+    """Whether a listing with reason ``unlisted`` is a ``messages_gone`` of a
+    service whose last listing was one too; remembers the state."""
+    key = str(service_data_dir)
+    if unlisted != "messages_gone":
+        _gone_listed.discard(key)
+        return False
+    if key in _gone_listed:
+        return True
+    _gone_listed.add(key)
+    return False
 
 
 def _gaps_of(
@@ -1518,17 +1580,22 @@ async def list_members_checked(
     """Person-level view keyed by ``name_norm`` over 1:1 rooms only, and
     whether the room listing it was made from was whole.
 
-    Not whole when the service's ``messages`` folder is missing although
-    rooms of it were indexed (a drive away for a moment), or listing it
-    failed (:func:`_list_members_with_gaps`): a person absent from such a
+    Not whole when the service's ``messages`` folder cannot be reached
+    although rooms of it were indexed (the output root or the service folder
+    cannot be listed: a drive away, for as long as it is away), or listing
+    it failed (:func:`_list_members_with_gaps`): a person absent from such a
     listing may still be there, so a caller must not read her absence as
-    "not found". A missing folder of a service with no stored row (nothing
-    archived yet) is a whole, empty listing. The index is the only record
-    that rooms were there: with no stored row (a fresh index, or one that
-    was lost) a folder that is away reads as nothing archived as well. What
-    is stored from such a listing is keyed by the empty listing it was built
-    from, and the first listing after the folder is back is whole and full.
-    When the listing is read once more (below), both listings must be whole.
+    "not found". A ``messages`` folder that is gone (the storage can be
+    listed and the folder is not there) is a whole, empty listing, whatever
+    the index holds: the stored rows stay, and the first listing after the
+    folder is back is whole and full. A missing folder of a service with no
+    stored row (nothing archived yet) is a whole, empty listing too. The
+    index is the only record that rooms were there: with no stored row (a
+    fresh index, or one that was lost) a folder that is away reads as
+    nothing archived as well. What is stored from such a listing is keyed by
+    the empty listing it was built from, and the first listing after the
+    folder is back is whole and full. When the listing is read once more
+    (below), both listings must be whole.
 
     Rooms of the same person are merged. ``subscription_start`` is the
     earliest welcome date across them (from the index cache), else the
@@ -1621,8 +1688,11 @@ async def build_all(service_data_dir: Path) -> int:
     """Rebuild every stale member index; returns how many were rebuilt.
 
     Members are built one by one (each under its single-flight lock), and the
-    loop stops early once app shutdown begins. After a complete pass, cache
-    rows of rooms no longer on disk are pruned.
+    loop stops early once app shutdown begins. After a complete pass whose
+    scan was ``ok``, cache rows of rooms no longer on disk are pruned; a pass
+    whose ``messages/`` was not there (gone or away) or whose scan failed
+    prunes nothing (``memory_index_prune_skipped``, ``reason``
+    ``no_messages_dir`` / ``scan_failed``).
     """
     inputs = await asyncio.to_thread(_load_inputs, service_data_dir)
     dirs = [m for _, members in inputs.rooms for m in members]
@@ -1652,10 +1722,13 @@ async def build_all(service_data_dir: Path) -> int:
         pruned = await asyncio.to_thread(_prune, service_dir, present)
     else:
         # the scan's own state: ``scan_failed`` means another error than a
-        # missing ``messages`` folder on every line that carries it
+        # missing ``messages`` folder on every line that carries it; a gone
+        # archive keeps its rows too (they cost nothing, and the pages need no
+        # rebuild when the folder comes back)
+        missing = inputs.scan in (_SCAN_GONE, _SCAN_AWAY)
         logger.info(
             "memory_index_prune_skipped",
-            reason="no_messages_dir" if inputs.scan_missing else "scan_failed",
+            reason="no_messages_dir" if missing else "scan_failed",
         )
     solo = {
         _name_norm(d)

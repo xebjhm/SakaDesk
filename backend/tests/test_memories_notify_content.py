@@ -820,15 +820,16 @@ async def test_recap_open_waits_out_a_room_listing_that_is_not_whole(svc):
     room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
-    away = svc / "messages.away"
-    await mi.build_all(svc)  # her rooms were indexed, then the folder is away
+    out = svc.parent
+    away = out.with_name("out.away")
+    await mi.build_all(svc)  # her rooms were indexed, then the archive is away
     with time_machine.travel(dec1, tick=False):
-        (svc / "messages").rename(away)
+        out.rename(away)
         try:
             with capture_logs() as logs, pytest.raises(nc.RecapYearsIncomplete):
                 await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
         finally:
-            away.rename(svc / "messages")
+            away.rename(out)
         plan = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
     reasons = [e["reason"] for e in logs if e["event"] == "recap.read_incomplete"]
     assert reasons == ["rooms_unlisted"]

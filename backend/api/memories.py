@@ -7,8 +7,9 @@ facts or texts could not be read is 503 ``recap_unreadable``, and so is a
 poster picker route then. A timeline month not found while her facts could
 not be read is 503 ``month_unreadable``, not 404. A route that names a
 member answers 404 for a room no person owns only from a whole room
-listing; while the listing is not whole (the ``messages`` folder away after
-her rooms were indexed, or listing it failed) it is 503 with the route's
+listing (a ``messages`` folder that is gone, its storage listable, is one);
+while the listing is not whole (the archive's storage away after her rooms
+were indexed, or listing it failed) it is 503 with the route's
 "cannot be read just now" code: ``recap_unreadable`` on the recap routes,
 ``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
 (``_person``). Every route runs in one
@@ -145,7 +146,7 @@ async def _person(
     404, and so is a room no person owns in a whole room listing
     (``people.resolve_person``). A room no listed person owns while the
     listing she was looked up in was not whole (``people.RoomsUnlisted``: the
-    ``messages`` folder away for a moment, or the listing failed) is 503 with
+    archive's storage away, or the listing failed) is 503 with
     ``unlisted_detail``, the route's own code for "cannot be read just now"
     (``rooms_unlisted`` for a route without one), logged
     ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
