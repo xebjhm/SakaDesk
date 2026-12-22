@@ -1352,11 +1352,11 @@ def drained(monkeypatch):
     fw.set_drained_listener(None)
 
 
-def _done(w: FaceWorker, job: FaceJob, priority: int) -> None:
+def _done(w: FaceWorker, job: FaceJob, priority: int, wrote: bool = True) -> None:
     """Finish ``job`` as the thread does, without a thread."""
     seq = w._pending[job.key][1]
     w._finish(job.key, seq)
-    w._note_drained(job.service_dir, priority)
+    w._note_drained(job.service_dir, priority, wrote)
 
 
 def test_the_drained_listener_hears_the_last_background_job_of_a_service(
@@ -1369,10 +1369,10 @@ def test_the_drained_listener_hears_the_last_background_job_of_a_service(
     w.enqueue([c], P_RECAP)
     _done(w, a, P_BACKGROUND)
     assert drained == []  # b and c are still queued for "svc"
-    _done(w, b, P_BACKGROUND)
+    _done(w, b, P_BACKGROUND, wrote=False)
     assert drained == []  # c still is
-    _done(w, c, P_RECAP)
-    assert drained == ["svc"]  # once, when nothing of "svc" is left
+    _done(w, c, P_RECAP, wrote=False)
+    assert drained == ["svc"]  # once, when nothing of "svc" is left (a wrote)
     # A stretch of urgent jobs only (a recap the fan opened) is no wake.
     (d,) = jobs(tmp_path, ["d.jpg"])
     w.enqueue([d], P_RECAP)
@@ -1414,3 +1414,33 @@ async def test_the_thread_tells_the_listener_once_its_background_jobs_end(
     finally:
         await w.stop()
     assert drained == ["svc"]
+
+
+def test_a_stretch_that_stored_nothing_wakes_nobody(tmp_path, drained):
+    """A job that keeps failing is listed again by every build: no wake loop."""
+    w = make(FakeEngine())
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    w.enqueue([a, b], P_BACKGROUND)
+    _done(w, a, P_BACKGROUND, wrote=False)
+    _done(w, b, P_BACKGROUND, wrote=False)
+    assert drained == []
+    assert w._bg_open == {}  # the stretch is closed all the same
+    w.enqueue([a], P_BACKGROUND)
+    _done(w, a, P_BACKGROUND, wrote=True)
+    assert drained == ["svc"]
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_keeps_failing_never_tells_the_listener(tmp_path, drained):
+    w = make(FakeEngine(raise_on={"a.jpg"}))
+    (a,) = jobs(tmp_path, ["a.jpg"])
+    w.start()
+    try:
+        for _ in range(3):  # queued again, as every background build would
+            w.enqueue([a], P_BACKGROUND)
+            await w.wait_for([a], 5.0)
+            assert await until(lambda: w.snapshot()["pending"] == 0)
+    finally:
+        await w.stop()
+    assert w.snapshot()["failed"] == 1 and w.snapshot()["failed_before"] == 2
+    assert drained == []

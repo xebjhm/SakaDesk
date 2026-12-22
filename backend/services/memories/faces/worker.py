@@ -71,14 +71,18 @@
   counts the jobs still queued for one service folder (the recap
   preparation's "the worker still has jobs for the service"). When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
-- **Drained**: when a job ends and its service folder has no job left
-  while a background job (:data:`P_OSHI` / :data:`P_BACKGROUND`) of that
-  folder ended since it last ran dry, the face thread calls the listener
-  set with :func:`set_drained_listener` once with the folder
+- **Drained**: when a job ends and its service folder has no job left,
+  a background job (:data:`P_OSHI` / :data:`P_BACKGROUND`) of that folder
+  ended since it last ran dry, and a job of that stretch stored a row
+  (``done`` or ``unreadable``), the face thread calls the listener set
+  with :func:`set_drained_listener` once with the folder
   (``FaceJob.service_dir``); a listener that raises logs
   ``faces.drained_listener_failed`` (``error_type``) and the worker goes
-  on. A stretch of urgent jobs only, and jobs dropped by a stop or a failed
-  load, tell nothing.
+  on. A stretch of urgent jobs only, one that stored nothing (every job
+  ``skipped``, ``failed``, ``failed_before``, ``missing``, ``store_failed``
+  or ``cancelled``: the faces token did not move, so a recap built again
+  would be the same, and a job that keeps failing never wakes anyone in a
+  loop), and jobs dropped by a stop or a failed load, tell nothing.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
   the worker is unavailable, stopped or stopping (``stop()`` begun or the
   app's shutdown flag set). Otherwise it waits while any of the given jobs
@@ -170,6 +174,7 @@ _COUNTS = (
 _FINAL = ("unavailable", "stopped")
 _UNSETTLED = ("store_failed", "cancelled")  # outcomes wait_for does not call done
 _URGENT = (P_RECAP,)  # served newest batch first
+_WROTE = ("done", "unreadable")  # outcomes that stored a row
 
 JobKey = tuple[str, str, str, str]
 
@@ -261,8 +266,9 @@ class FaceWorker:
         # The job in progress: (key, seq, priority).
         self._current: tuple[JobKey, int, int] | None = None
         self._preempting = False  # an urgent job already ran during this pause
-        # Service folders with a background job done since they last ran dry.
-        self._bg_open: set[str] = set()
+        # Service folders with a background job ended since they last ran
+        # dry -> whether a job of theirs stored a row in that stretch.
+        self._bg_open: dict[str, bool] = {}
         self._state = "idle"
         self._reason: str | None = None
         self._counts: Counter[str] = Counter()
@@ -492,10 +498,10 @@ class FaceWorker:
                     return  # stopped during the load: start nothing
             with self._cv:
                 self._current = (job.key, seq, priority)
-            self._process(engine, job)
+            outcome = self._process(engine, job)
             last_used = time.monotonic()
             self._finish(job.key, seq)
-            self._note_drained(job.service_dir, priority)
+            self._note_drained(job.service_dir, priority, outcome in _WROTE)
 
     def _next(self) -> tuple[int, int, FaceJob, int] | None:
         """The first job (left queued) and the enqueue generation seen; ``None`` when dry."""
@@ -518,17 +524,20 @@ class FaceWorker:
             if have is not None and have[1] == seq:
                 del self._pending[key]
 
-    def _note_drained(self, service_dir: str, priority: int) -> None:
+    def _note_drained(self, service_dir: str, priority: int, wrote: bool) -> None:
         """Tell the drained listener when ``service_dir`` has no job left after a
-        background one (see the module docstring); never raises."""
+        background one and a row was stored (see the module docstring); never raises."""
         with self._cv:
-            if priority not in _URGENT:
-                self._bg_open.add(service_dir)
+            if priority not in _URGENT or service_dir in self._bg_open:
+                self._bg_open[service_dir] = (
+                    self._bg_open.get(service_dir, False) or wrote
+                )
             if service_dir not in self._bg_open or any(
                 key[1] == service_dir for key in self._pending
             ):
                 return
-            self._bg_open.discard(service_dir)
+            if not self._bg_open.pop(service_dir):
+                return  # nothing new stored: a recap built again would be the same
         listener = _drained_listener
         if listener is None:
             return
@@ -655,7 +664,7 @@ class FaceWorker:
                 paused_ms=round((time.monotonic() - self._paused_at) * 1000),
             )
 
-    def _process(self, engine: FaceEngine, job: FaceJob) -> None:
+    def _process(self, engine: FaceEngine, job: FaceJob) -> str:
         started = time.monotonic()
         outcome = self._outcome(engine, job)
         with self._cv:
@@ -675,6 +684,7 @@ class FaceWorker:
             ms=round((time.monotonic() - started) * 1000),
             **extra,
         )
+        return outcome
 
     def _outcome(self, engine: FaceEngine, job: FaceJob) -> str:
         if self._stopping():

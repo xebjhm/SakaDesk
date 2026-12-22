@@ -53,16 +53,18 @@ first caller's context):
 - ``failed_read``, any other ``served_unstored`` (``choice_unreadable``,
   ``uncacheable``, ``cache_write_failed``: the row is not stored, so the
   page builds again), a member the listing misses (``rooms_unlisted``,
-  ``member_not_found``) and a build that raised: failed
-  (``prep.member_failed``, ``reason``).
+  ``member_not_found``), one whose lookup raised (``resolve_error``,
+  ``error_type``) and a build that raised: failed (``prep.member_failed``,
+  ``reason``).
 
 **Prepared** (:func:`prepared`): the last pass of the JST day that
-**ended** (ran to its end, not stopped, not cancelled) for that service
-and year saw the shelf, the overview and the poster whole (a poster
-that is whole and not offered is legitimately absent), and no failed
-member. A member left waiting counts only while the face worker still has
-jobs of that service (``FaceWorker.pending_for``); with none left she
-counts as built with what there is. A pass that stopped leaves the day's
+**ended** (not stopped by a busy app, not cancelled; a ``prep.skip`` for
+the shelf or the overview ends it not prepared) for that service and
+year saw the shelf with the year on it, the overview and the poster whole
+(a poster that is whole and not offered is legitimately absent), and no
+failed member. A member left waiting keeps it false while the face worker
+still has jobs of that service folder (``FaceWorker.pending_for``); with
+none left she counts as built with what there is. A pass that stopped leaves the day's
 earlier answer as it was. The answer lives in process, per (service,
 year, JST date): after a restart, and from JST midnight, it is false until
 a pass ends. Each pass that ends prepared calls every :func:`on_prepared`
@@ -83,7 +85,9 @@ season; a feed module that cannot be imported logs ``prep.failed``
 ``stage=feed``) and runs a pass of every service again
 (``source=midnight``). Other wakes: the end of a sync's Memories refresh
 (``sync_service._refresh_memories``, ``source=sync``) and the face worker
-running out of jobs of a service folder after a background job
+running out of jobs of a service folder after a background stretch that
+stored a face row (a stretch that stored nothing is no wake, so a job that
+keeps failing never loops)
 (``source=faces_drained``): :func:`start` sets the worker's drained
 listener (``prep.failed`` ``stage=drained_hook`` when the face modules
 cannot be imported: no such wake then), which hops from the face thread
@@ -101,7 +105,9 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``prep.member_wait`` / ``prep.member_failed`` (``service``,
 ``member_id``, ``reason``, ``elapsed_ms``), ``prep.done`` (``service``,
 ``year``, ``members``, ``built``, ``waiting``, ``failed``, ``elapsed_ms``,
-``prepared``), ``prep.failed``, ``prep.busy_check_failed`` and
+``prepared``), ``prep.failed`` (``stage`` ``pass`` / ``request`` /
+``feed`` / ``drained`` / ``drained_hook``, and ``sync_hook`` from the sync
+service; ``service``, ``error_type``), ``prep.busy_check_failed`` and
 ``prep.listener_failed``.
 """
 
@@ -134,10 +140,10 @@ PreparedListener = Callable[[str, int], None]
 
 @dataclass(frozen=True)
 class _Ended:
-    """The last pass of a JST day that ran to its end, for one (service, year)."""
+    """The last pass of a JST day that ended, for one (service, year)."""
 
     service_dir: str
-    whole: bool  # shelf, overview, poster whole and no failed member
+    whole: bool  # shelf with the year, overview, poster whole; no failed member
     waiting: int  # members left with face jobs pending
 
 
