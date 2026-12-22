@@ -18,7 +18,7 @@ const links = [
 const locales = Object.keys(languages) as Lang[];
 ---
 
-<header class="sticky top-0 z-40 border-b border-paper-line bg-paper/95">
+<header class="sticky top-0 z-40 border-b border-paper-line bg-paper">
   <nav class="sheet flex h-16 items-center gap-6" aria-label={t(lang, 'nav.label')}>
     <a href={getLocalizedPath(lang)} class="flex shrink-0 items-center gap-2 font-semibold text-ink-900" aria-label={t(lang, 'nav.home')}>
       <img src="/logo-192.png" alt="" width="28" height="28" class="h-7 w-7" />
@@ -89,7 +89,11 @@ const locales = Object.keys(languages) as Lang[];
     </button>
   </nav>
 
-  <div id="mobile-menu" class="hidden border-t border-paper-line lg:hidden" data-menu-panel>
+  <div
+    id="mobile-menu"
+    class="hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-paper-line bg-paper lg:hidden"
+    data-menu-panel
+  >
     <div class="sheet py-4">
       <ul>
         {
