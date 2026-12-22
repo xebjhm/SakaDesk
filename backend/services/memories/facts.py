@@ -104,13 +104,17 @@ index could not be built reads as ``[]``, a stale index
 (``MemberIndex.cache_stale``) still answers from the table and an unreadable
 ``messages.json`` reads as ``{}``, each logged; the views use that as is. Each
 such room read is counted per reason (:data:`FACTS_READ_FAILED`,
-:data:`ROOM_OUT_OF_REACH`, :data:`INDEX_STALE`, :data:`TEXTS_UNREADABLE`; a
+:data:`ROOM_OUT_OF_REACH`, :data:`INDEX_FOLDER_UNAVAILABLE` (the index
+database's folder could not be made), :data:`INDEX_STALE`,
+:data:`TEXTS_UNREADABLE`; a
 person whose start is not settled yet counts :data:`START_UNSETTLED`, see
 :func:`get_person_facts`) in a :class:`ReadHealth`, so a cache never
 remembers the answer; what the read returns is the same. A room without an
 index counts only when a file it needs could not be reached
 (:data:`ROOM_OUT_OF_REACH`: for a listed room, its ``messages.json`` left
-after the listing, which may heal); a ``messages.json`` that was read and
+after the listing, or missing at the listing while the index holds the room,
+which may heal; a room out of reach for a while counts :data:`ROOM_HELD_OUT`
+beside it); a ``messages.json`` that was read and
 could not be built is an empty room and counts nothing, since the same bytes
 fail the same way (:func:`_fresh_index`). The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
@@ -158,14 +162,23 @@ START_UNSETTLED = "start_unsettled"
 ROOMS_UNLISTED = "rooms_unlisted"
 # a room whose index could not be built because a file it needs could not be
 # reached (``MemberIndex.out_of_reach``): for a listed room, its ``messages.json``
-# left after the listing
+# left after the listing, or missing at the listing while the index holds it
 ROOM_OUT_OF_REACH = "room_out_of_reach"
+# counted beside ROOM_OUT_OF_REACH for a room out of reach that is held out
+# (``MemberIndex.held_out``: out of reach on ``index.HOLD_OUT_READS`` reads in
+# a row over ``index.HOLD_OUT_SPAN_S``): a group list whose only reads that
+# were not whole are held-out rooms may be served without them, never stored
+ROOM_HELD_OUT = "room_held_out"
+# a room whose index could not be built because the index database's folder
+# could not be made (``MemberIndex.index_folder_unavailable``): not the room's
+# file, the same effect as ROOM_OUT_OF_REACH
+INDEX_FOLDER_UNAVAILABLE = "index_folder_unavailable"
 # ``memory_facts_unavailable``'s reason for a room whose ``messages.json`` was
 # read and could not be built; not a mark (the same bytes fail the same way)
 ROOM_UNBUILDABLE = "room_unbuildable"
 # the reasons that mean a room's facts could not be read: an answer built
 # without them cannot tell "nothing there" from "not read" (:func:`facts_unread`)
-FACTS_UNREAD = (FACTS_READ_FAILED, ROOM_OUT_OF_REACH)
+FACTS_UNREAD = (FACTS_READ_FAILED, ROOM_OUT_OF_REACH, INDEX_FOLDER_UNAVAILABLE)
 
 
 # The health of the view build running in this context (``collecting``), else None.
@@ -182,8 +195,10 @@ class ReadHealth:
     """The rooms whose reads were not whole, counted per reason code.
 
     ``rooms`` maps :data:`FACTS_READ_FAILED` / :data:`ROOM_OUT_OF_REACH` /
-    :data:`INDEX_STALE` / :data:`TEXTS_UNREADABLE` to the number of room
-    reads that hit it,
+    :data:`INDEX_FOLDER_UNAVAILABLE` / :data:`INDEX_STALE` /
+    :data:`TEXTS_UNREADABLE` to the number of room
+    reads that hit it, :data:`ROOM_HELD_OUT` to the number of those out of
+    reach whose room was held out,
     :data:`START_UNSETTLED` to the number of person reads whose listed start
     is not the one her welcome dates give, :data:`ROOMS_UNLISTED` to the
     number of service-wide scans whose room listing was not whole (counted
@@ -251,8 +266,11 @@ def _mark(health: ReadHealth | None, reason: str) -> None:
 def facts_unread(health: ReadHealth) -> str | None:
     """The first of :data:`FACTS_UNREAD` that ``health`` counted, else ``None``.
 
-    The one test for "a room's facts could not be read": the member recap,
-    the poster picker and the timeline month answer 503 on it.
+    The one test for "a room's facts could not be read": the member recap
+    and the poster picker answer 503 on it; the timeline month answers 503
+    on it only for a month that was not found (a month found is served);
+    the notifier keeps the day's On This Day owed on it when no moment was
+    found.
     """
     return next((r for r in FACTS_UNREAD if health.rooms[r]), None)
 
@@ -529,7 +547,12 @@ async def _fresh_index(
     When a file it needs could not be reached (``MemberIndex.out_of_reach``)
     the reason is :data:`ROOM_OUT_OF_REACH`, a warning, and it counts as
     :data:`ROOM_OUT_OF_REACH` in ``health``, else in this context's build
-    (:func:`_mark`), so nothing built from the read is stored. Any other
+    (:func:`_mark`), so nothing built from the read is stored; a room held
+    out (``MemberIndex.held_out``) counts :data:`ROOM_HELD_OUT` as well, and
+    its line carries ``held_out=True``. When it is the index database's
+    folder that could not be made (``MemberIndex.index_folder_unavailable``)
+    the reason and the count are :data:`INDEX_FOLDER_UNAVAILABLE` instead,
+    with the same effect. Any other
     index without a hash (the file was read and could not be built) logs
     :data:`ROOM_UNBUILDABLE` (info) and counts nothing. A stale index (its
     rows could not be written) is still returned; it counts as
@@ -537,13 +560,23 @@ async def _fresh_index(
     """
     idx = await mi.get_member_index(service_data_dir, member_dir)
     if not idx.data_hash:
-        if idx.out_of_reach:
+        if idx.index_folder_unavailable:
+            logger.warning(
+                "memory_facts_unavailable",
+                member_id=idx.member_id,
+                reason=INDEX_FOLDER_UNAVAILABLE,
+            )
+            _mark(health, INDEX_FOLDER_UNAVAILABLE)
+        elif idx.out_of_reach:
             logger.warning(
                 "memory_facts_unavailable",
                 member_id=idx.member_id,
                 reason=ROOM_OUT_OF_REACH,
+                **({"held_out": True} if idx.held_out else {}),
             )
             _mark(health, ROOM_OUT_OF_REACH)
+            if idx.held_out:
+                _mark(health, ROOM_HELD_OUT)
         else:
             logger.info(
                 "memory_facts_unavailable",
@@ -628,6 +661,10 @@ async def get_facts_on(
 
     Exactly one of ``day`` / ``month_day`` (``MM-DD``) must be given, else
     ``ValueError``. ``[]`` when the index is unavailable or the read fails.
+    It takes no ``health``: what :func:`_fresh_index` counts (a room out of
+    reach, an index folder that cannot be made, a stale index) and a failed
+    read (:data:`FACTS_READ_FAILED`, by :func:`_read`) count in the build
+    of this context (:func:`_mark`; :func:`collecting`), if there is one.
     """
     if (day is None) == (month_day is None):
         raise ValueError("pass exactly one of day or month_day")

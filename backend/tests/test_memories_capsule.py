@@ -398,6 +398,33 @@ async def test_card_anchor_while_the_rooms_are_unlisted_resurfaces_alone(
     assert "rooms_unlisted" in skips and "card_person_missing" not in skips
 
 
+@pytest.mark.parametrize("card_first", [False, True])
+@pytest.mark.asyncio
+async def test_a_card_note_without_its_person_and_a_day_note_pick_apart(
+    svc, monkeypatch, card_first
+):
+    """Same anchor day: the card note whose person cannot be resolved has
+    no message (never another member's), and the day note keeps the day's
+    best words, whichever comes first."""
+    if card_first:
+        card = await write_card(svc)
+        day = await write_day(svc)
+    else:
+        day = await write_day(svc)
+        card = await write_card(svc)
+
+    async def unlisted(sdir, path):
+        raise people.RoomsUnlisted("x")
+
+    monkeypatch.setattr(people, "resolve_person", unlisted)
+    got = await resurface(svc, datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc))
+    by_id = {i["note"]["id"]: i for i in got["notes"]}
+    assert by_id[card["id"]]["message"] is None
+    assert by_id[card["id"]]["name"] is None
+    assert by_id[day["id"]]["message"]["text"] == KUMO_WORDS  # oshi first
+    assert by_id[day["id"]]["name"] == "雲井 つばさ"
+
+
 @pytest.mark.asyncio
 async def test_note_without_a_message_that_day_resurfaces_alone(svc):
     note = await write_day(svc, day=date(2023, 1, 1))

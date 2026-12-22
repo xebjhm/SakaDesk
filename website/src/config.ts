@@ -23,3 +23,12 @@ export const APP_VERSION = match ? match[1] : '0.0.0';
  */
 export const GITHUB_REPO_URL = 'https://github.com/xebjhm/SakaDesk';
 export const DOWNLOAD_URL = `${GITHUB_REPO_URL}/releases/latest`;
+
+/** The GitHub releases page, for the "Release notes" link beside the download button. */
+export const RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
+
+/** The year recap shown on the page this season (the night band's figure). */
+export const RECAP_YEAR = 2026;
+
+/** The live address: canonical and hreflang links are built on it. */
+export const SITE_URL = 'https://www.sakadesk.app';

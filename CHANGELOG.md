@@ -14,11 +14,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   radio, On This Day and day pages now say they could not load, with Try
   again, instead of showing nothing there. They read normally again once the
   folder is back.
-- **The ⓘ note no longer covers its own button in a short window.** When
-  there is no room above or below it, the note opens beside the button, so
-  you can still press it to close the note.
-- **Diagnostics says a sign-in is being renewed in your language.** The
-  developer diagnostics panel showed that state in English only.
+- **A deleted archive folder no longer shows "cannot be read" for ever.**
+  When the folder that held a group's messages, or your whole output folder,
+  was deleted or moved while the drive it was on can still be opened,
+  Memories now shows that group as empty, as it did before 0.5.1. A drive
+  that is unplugged or asleep still shows "cannot be read just now" until
+  it is back.
+- **One member whose messages cannot be opened no longer closes the year
+  recap for everyone.** When the same member's messages stay unreadable for
+  a while, the shelf of yearbooks and the year's members are shown without
+  her, while her own pages and your own year poster still say they cannot
+  be read just now. Everything comes back as soon as her messages can be
+  read again.
+- **Birthday and anniversary notifications wait while a group's messages
+  cannot all be opened.** Before, such a notification could be set aside
+  for good, or arrive in two halves; it now arrives once, as soon as
+  everything can be read again that day.
+- **The day's On This Day notification waits for a member whose messages
+  could not be opened.** If the moment of the day was in her messages and
+  they could not be read at the usual time, the notification now arrives
+  later that day, once they can be read, still only once.
+- **A note on a member's card no longer comes back beside another
+  member's message.** When that member could not be found, the note now
+  returns on its own on its anniversary, and a note written on the same day
+  keeps that day's words.
+- **"My year" waits a moment before saying it could not load.** While a
+  sync is running, the year recap's "My year" page now quietly asks once
+  more after a few seconds, as the Memories home already does, and opens
+  your poster when it is ready.
+- **Retry on the Memories home's year recap card keeps your place.** After
+  pressing Retry with the keyboard, focus now moves to what replaces it: the
+  recap's button when it loads, or Retry again when it still cannot.
 - **Saving a year poster says why it stopped when the poster changed.** If
   the poster changed twice while its image was being made, the message said
   the image could not be made. It now says the poster changed meanwhile, so
@@ -26,13 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A past year's recap no longer says "this year" in English.** Its
   slides and the My year poster now say "over the year", "through the year"
   or "the year's", as the Chinese, Cantonese and Japanese recap already do.
-- **Retry on the Memories home's year recap card keeps your place.** After
-  pressing Retry with the keyboard, focus now moves to what replaces it: the
-  recap's button when it loads, or Retry again when it still cannot.
-- **"My year" waits a moment before saying it could not load.** While a
-  sync is running, the year recap's "My year" page now quietly asks once
-  more after a few seconds, as the Memories home already does, and opens
-  your poster when it is ready.
+- **The ⓘ note no longer covers its own button in a short window.** When
+  there is no room above or below it, the note opens beside the button, so
+  you can still press it to close the note.
+- **Diagnostics says a sign-in is being renewed in your language.** The
+  developer diagnostics panel showed that state in English only.
 
 ## [0.5.1] - 2026-12-23
 

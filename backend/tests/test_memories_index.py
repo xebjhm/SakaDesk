@@ -5,6 +5,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from backend.services.memories import index as mi
+from backend.tests.memories_archive import unplugged
 
 
 def write_member(root, msgs):
@@ -400,16 +401,15 @@ async def test_list_members_empty_service(tmp_path):
 async def test_list_members_checked_says_whether_the_room_listing_was_whole(
     tmp_path, monkeypatch
 ):
-    svc, _ = _hinata(tmp_path)
+    svc, _ = _hinata(tmp_path / "out")
     members, whole = await mi.list_members_checked(svc)
     assert whole is True and len(members) == 3
-    # the messages folder away (a drive asleep): empty, and not whole
-    (svc / "messages").rename(svc / "messages.away")
-    with capture_logs() as logs:
+    # the archive away (an unplugged drive: no folder above it exists):
+    # empty, and not whole
+    with unplugged(svc.parent), capture_logs() as logs:
         assert await mi.list_members_checked(svc) == ([], False)
     (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert ev["whole"] is False
-    (svc / "messages.away").rename(svc / "messages")
     # a listing that failed part way: what it read, and not whole
     real = mi._scan_rooms
 
@@ -430,12 +430,11 @@ async def test_a_missing_folder_with_unreadable_stored_rows_is_not_whole(
     tmp_path, monkeypatch
 ):
     """The stored rows could not be read, so nothing says the service never
-    had rooms: a missing ``messages`` folder is then away, not empty."""
+    had rooms: an archive that is away is then away, not empty."""
     mi.set_db_path(tmp_path / "idx.db")
-    svc, _ = _hinata(tmp_path)
-    (svc / "messages").rename(svc / "messages.away")
+    svc, _ = _hinata(tmp_path / "out")
     monkeypatch.setattr(mi, "_stored_welcome_dates", lambda *a, **kw: None)
-    with capture_logs() as logs:
+    with unplugged(svc.parent), capture_logs() as logs:
         assert await mi.list_members_checked(svc) == ([], False)
     (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert (ev["whole"], ev["reason"]) == (False, "messages_away")
@@ -1015,14 +1014,12 @@ async def test_an_empty_service_lists_at_debug_and_an_away_one_at_info(
         "memory_index_no_messages_dir": "debug",
         "memory_members_listed": "debug",
     }
-    svc, _ = _hinata(tmp_path)
+    svc, _ = _hinata(tmp_path / "out")
     await mi.build_all(svc)
-    (svc / "messages").rename(svc / "messages.away")
-    with capture_logs() as logs:
+    with unplugged(svc.parent), capture_logs() as logs:
         await mi.list_members_checked(svc)
     (away,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert (away["reason"], away["log_level"]) == ("messages_away", "info")
-    (svc / "messages.away").rename(svc / "messages")
     real = mi._scan_rooms
     monkeypatch.setattr(
         mi, "_scan_rooms", lambda d, *, fresh=True: (real(d, fresh=fresh)[0], "failed")
@@ -1031,3 +1028,32 @@ async def test_an_empty_service_lists_at_debug_and_an_away_one_at_info(
         await mi.list_members_checked(svc)
     (failed,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert (failed["reason"], failed["log_level"]) == ("scan_failed", "info")
+
+
+def test_a_gap_room_whose_file_cannot_be_hashed_leaves_a_breadcrumb(
+    tmp_path, monkeypatch
+):
+    """A room with no stored row and no welcome date is no gap when its file
+    cannot be stat'ed (the build would fail the same way): that skip is
+    logged with its code and count."""
+    mi.set_db_path(tmp_path / "idx.db")
+    svc, _ = _hinata(tmp_path / "out")
+    real = mi._data_hash
+
+    def unreadable(path, ident):
+        if ident.member_dir.endswith("58 空野 ひかり"):
+            raise PermissionError(13, "denied")
+        return real(path, ident)
+
+    monkeypatch.setattr(mi, "_data_hash", unreadable)
+    with capture_logs() as logs:
+        _, gaps, whole = mi._list_members_with_gaps(svc)
+    assert whole is True
+    assert not [g for g in gaps if g.member_dir.name == "58 空野 ひかり"]
+    (skip,) = [e for e in logs if e["event"] == "memory_members_gap_skipped"]
+    assert (skip["reason"], skip["rooms"], skip["error_type"], skip["log_level"]) == (
+        "file_unreadable",
+        1,
+        "PermissionError",
+        "debug",
+    )

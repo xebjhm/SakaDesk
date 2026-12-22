@@ -20,6 +20,7 @@ from backend.main import app
 from backend.services import app_state
 from backend.services.memories import exports
 from backend.services.memories import index as mi
+from backend.tests.memories_archive import unplugged
 from backend.tests.test_memories_recap import (
     FINAL,
     HIKARI,
@@ -326,16 +327,26 @@ def index_rooms(svc):
 
 @contextlib.contextmanager
 def messages_away(out):
-    """The service's ``messages`` folder away for the block (a drive asleep),
-    after its rooms were indexed (so the index knows they were there)."""
+    """The archive away for the block (an unplugged drive: no folder above
+    ``messages`` exists, ``memories_archive.unplugged``), after its rooms
+    were indexed (so the index knows they were there)."""
+    index_rooms(out / SVC_NAME)
+    with unplugged(out):
+        yield
+
+
+@contextlib.contextmanager
+def messages_gone(out):
+    """The service's ``messages`` folder gone for the block while the
+    output root can be listed, after its rooms were indexed."""
     index_rooms(out / SVC_NAME)
     root = out / SVC_NAME / "messages"
-    away = root.with_name("messages.away")
-    root.rename(away)
+    old = root.with_name("messages.old")
+    root.rename(old)
     try:
         yield
     finally:
-        away.rename(root)
+        old.rename(root)
 
 
 def test_member_recap_while_the_room_listing_is_not_whole_is_503(out):
@@ -355,6 +366,22 @@ def test_member_recap_of_a_room_that_is_gone_is_404(out):
         r = get(f"/api/memories/{SERVICE}/recap/2026", member=gone)
     assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})
     assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_member_recap_of_a_room_whose_file_is_missing_is_503_not_404(out):
+    """Her folder is there and the index holds her rows, but her
+    ``messages.json`` is not: a room that cannot be read just now."""
+    index_rooms(out / SVC_NAME)
+    path = out / SVC_NAME / "messages" / HIKARI[0] / HIKARI[1] / "messages.json"
+    path.rename(path.with_name("messages.json.tmp"))
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("room_out_of_reach", "recap")]
+    path.with_name("messages.json.tmp").rename(path)
+    r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200 and r.json()["tier"] == "full"
 
 
 # Every route that looks a member up: (method, path, query, body, detail, op).
@@ -600,6 +627,141 @@ def test_a_service_whose_indexed_rooms_are_away_answers_503(out):
     )
 
 
+def test_a_service_whose_messages_folder_is_gone_reads_as_empty(out):
+    """The storage can be listed and ``messages`` is not there: the empty
+    state and "not found", never "cannot be read" for good."""
+    with messages_gone(out), capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        members = get(f"/api/memories/{SERVICE}/recap/2026/members")
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert (years.status_code, years.json()) == (200, {"years": []})
+    assert members.status_code == 200 and members.json()["members"] == []
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        404,
+        {"detail": "Member not found"},
+    )
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is True and e["reason"] == "messages_gone" for e in listed
+    )
+    # the folder back: her pages again, without a restart
+    r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert r.status_code == 200
+    assert get(f"/api/memories/{SERVICE}/recap/years").json() == {"years": [2026]}
+
+
+# Every read over the whole service: (path, query, op of the reject line).
+SERVICE_READS = [
+    ("/hub", {}, "hub"),
+    ("/memoir/members", {}, "memoir_members"),
+    ("/album/members", {}, "album"),
+    ("/album/months", {}, "album"),
+    ("/album/month/2026-01", {}, "album"),
+    ("/album/colors", {}, "album"),
+    ("/calendar/months", {}, "calendar"),
+    ("/calendar/2026-01", {}, "calendar"),
+    ("/favorites", {}, "favorites"),
+    ("/radio/members", {}, "radio"),
+    ("/radio/program", {"program": "chrono"}, "radio"),
+    ("/radio/cassettes", {}, "radio"),
+    ("/on-this-day", {"date": "01-01"}, "on_this_day"),
+    ("/day", {"date": "2026-01-01"}, "day"),
+    ("/day/years", {"month_day": "01-01"}, "day_years"),
+    ("/same-time", {}, "same_time"),
+]
+
+
+@pytest.mark.parametrize(
+    ("path", "query", "op"), SERVICE_READS, ids=[p for p, *_ in SERVICE_READS]
+)
+def test_a_service_wide_read_while_the_archive_is_away_is_503(out, path, query, op):
+    """Not 200 and empty: "nothing here" for what could not be read."""
+    with messages_away(out), capture_logs() as logs:
+        r = get(f"{_R}{path}", **query)
+    assert (r.status_code, r.json()) == (503, {"detail": "rooms_unlisted"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"], e["listing"]) for e in rejects] == [
+        ("rooms_unlisted", op, "messages_away")
+    ]
+    # back: the same read answers
+    assert get(f"{_R}{path}", **query).status_code == 200
+
+
+def test_the_service_wide_reject_is_info_once_per_change_of_state(out, monkeypatch):
+    """A polled read (same-time, about once a minute) must not write a
+    warning on every call while a drive is unplugged: info on the first
+    reject of a state, then debug; a new state, or away again after the
+    archive was back, is a new info line."""
+
+    def levels(logs):
+        return [
+            (e["listing"], e["log_level"])
+            for e in logs
+            if e["event"] == "memories.api.reject"
+        ]
+
+    with messages_away(out), capture_logs() as logs:
+        for _ in range(3):
+            assert get(f"{_R}/same-time").status_code == 503
+        assert get(f"{_R}/hub").status_code == 503  # another page, same state
+    assert levels(logs) == [
+        ("messages_away", "info"),
+        ("messages_away", "debug"),
+        ("messages_away", "debug"),
+        ("messages_away", "debug"),
+    ]
+    assert get(f"{_R}/same-time").status_code == 200  # back: the state ends
+    with capture_logs() as logs:
+        with messages_away(out):
+            get(f"{_R}/same-time")
+        real = mi._listable
+        monkeypatch.setattr(
+            mi,
+            "_listable",
+            lambda p: None if p.name == "messages" else real(p),
+        )
+        get(f"{_R}/same-time")  # another state: scan_failed
+        get(f"{_R}/same-time")
+    assert levels(logs) == [
+        ("messages_away", "info"),
+        ("scan_failed", "info"),
+        ("scan_failed", "debug"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "query", "op"), SERVICE_READS, ids=[p for p, *_ in SERVICE_READS]
+)
+def test_a_service_wide_read_of_a_gone_messages_folder_is_200(out, path, query, op):
+    with messages_gone(out), capture_logs() as logs:
+        r = get(f"{_R}{path}", **query)
+    assert r.status_code == 200
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_service_wide_read_with_nothing_archived_is_200(empty_out):
+    """Away with nothing indexed reads as nothing archived (no row says the
+    service ever had rooms): the empty state, as before."""
+    with unplugged(empty_out):
+        r = get(f"/api/memories/{SERVICE}/hub")
+    assert r.status_code == 200
+
+
+def test_the_service_wide_check_opens_messages_once_when_it_is_there(out, monkeypatch):
+    """One cheap check: no room is listed for it."""
+    calls = []
+    real = mi.os.scandir
+
+    def counting(path):
+        calls.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", counting)
+    assert mi._archive_unlisted_sync(out / SVC_NAME) is None
+    assert calls == [str(out / SVC_NAME / "messages")]
+
+
 def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypatch):
     """One group folder that fails to list must not take her page down: she
     is in the listing, so her memoir is served."""
@@ -614,6 +776,58 @@ def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypat
         r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
     assert r.status_code == 200
     assert not [e for e in logs if e["event"] == "memories.api.reject"]
+    resolved = [e for e in logs if e["event"] == "memories_person_resolved"]
+    assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
+
+
+# Every write keyed by a person: the routes of MEMBER_ROUTES that store or clear.
+WRITE_ROUTES = [r for r in MEMBER_ROUTES if r[0] != "GET"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    WRITE_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in WRITE_ROUTES],
+)
+def test_a_write_for_a_person_found_in_a_listing_that_was_not_whole_is_503(
+    out, monkeypatch, method, path, query, body, detail, op
+):
+    """She is in the listing, but the listing may lack some of her rooms: a
+    write keyed from it would be stored under a short person key and lost.
+    Refused with the route's "cannot be read just now", nothing written."""
+    from backend.services.memories import covers, user_store
+
+    real = mi._scan_rooms
+
+    def failed_but_she_is_there(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms, "failed"
+
+    writes: list[str] = []
+
+    def spy(name):
+        async def write(*a, **kw):
+            writes.append(name)
+
+        return write
+
+    for mod, name in (
+        (user_store, "aset_recap_choice"),
+        (user_store, "aclear_recap_choice"),
+        (user_store, "aadd_note"),
+        (covers, "set_cover_override"),
+        (covers, "clear_cover_override"),
+    ):
+        monkeypatch.setattr(mod, name, spy(name))
+    monkeypatch.setattr(mi, "_scan_rooms", failed_but_she_is_there)
+    with capture_logs() as logs:
+        r = _ask(method, path, query, body, MEMBER)
+    assert (r.status_code, writes) == (503, [])
+    assert r.json() == {"detail": detail}
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"], e["found"]) for e in rejects] == [
+        ("rooms_unlisted", op, True)
+    ]
     resolved = [e for e in logs if e["event"] == "memories_person_resolved"]
     assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
 

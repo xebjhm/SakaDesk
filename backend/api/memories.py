@@ -7,11 +7,18 @@ facts or texts could not be read is 503 ``recap_unreadable``, and so is a
 poster picker route then. A timeline month not found while her facts could
 not be read is 503 ``month_unreadable``, not 404. A route that names a
 member answers 404 for a room no person owns only from a whole room
-listing; while the listing is not whole (the ``messages`` folder away after
-her rooms were indexed, or listing it failed) it is 503 with the route's
+listing (a ``messages`` folder that is gone, its storage listable, is one);
+while the listing is not whole (the archive's storage away after her rooms
+were indexed, or listing it failed) it is 503 with the route's
 "cannot be read just now" code: ``recap_unreadable`` on the recap routes,
 ``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
-(``_person``). Every route runs in one
+(``_person``). A write keyed by a person (the recap choice, a member's
+album cover, a card note) gets the same 503 while the listing is not whole
+even when she is in it, so nothing is stored under a short key. A page over the whole service (the hub, the memoir's member
+list, the album, the calendar, favorites, the radio, On This Day, the day
+view and its years, same-time; and a group album cover) answers the same
+503 ``rooms_unlisted`` while the archive cannot be listed at all
+(``_require_listed``), never 200 and empty. Every route runs in one
 ``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
 warns once per request however many of its readers read it, and in one
 ``request_timing.request_probe``, which logs ``memories.api.slow`` for a
@@ -62,6 +69,8 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
+from backend.services.memories import facts as mf
+from backend.services.memories import index as mi
 from backend.services.memories.facts import ROOMS_UNLISTED
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
@@ -137,6 +146,7 @@ async def _person(
     view: str,
     unlisted_op: str | None = None,
     unlisted_detail: str = ROOMS_UNLISTED,
+    for_write: bool = False,
     **log_fields: object,
 ) -> MemberSummary:
     """The person owning the room at the chat-style ``member`` path.
@@ -145,29 +155,35 @@ async def _person(
     404, and so is a room no person owns in a whole room listing
     (``people.resolve_person``). A room no listed person owns while the
     listing she was looked up in was not whole (``people.RoomsUnlisted``: the
-    ``messages`` folder away for a moment, or the listing failed) is 503 with
+    archive's storage away, or the listing failed) is 503 with
     ``unlisted_detail``, the route's own code for "cannot be read just now"
     (``rooms_unlisted`` for a route without one), logged
     ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
-    ``unlisted_op``, else ``view``): the state heals by itself, so Retry can
-    reach her. ``view`` (the route's code) and ``log_fields`` (ids and codes
-    only, e.g. ``year``) are added to the not-found and the unlisted
-    breadcrumbs.
+    ``unlisted_op``, else ``view``, ``found`` False): the state heals by
+    itself, so Retry can reach her. A write route passes ``for_write``: a
+    person found in a listing that was not whole is then refused the same
+    way (``found`` True), as a write keyed from part of her rooms would be
+    stored under a short person key. ``view`` (the route's code) and
+    ``log_fields`` (ids and codes only, e.g. ``year``) are added to the
+    not-found and the unlisted breadcrumbs.
     """
     try:
-        summary = await people.resolve_person(service_data_dir, member)
+        summary = await people.resolve_person(
+            service_data_dir, member, for_write=for_write
+        )
     except people.ForeignServiceError:
         logger.warning("memories.api.reject", reason="other_service")
         raise HTTPException(status_code=404, detail="Member not found") from None
     except ArchiveReadError:
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
-    except people.RoomsUnlisted:
+    except people.RoomsUnlisted as e:
         logger.warning(
             "memories.api.reject",
             reason=ROOMS_UNLISTED,
             op=unlisted_op or view,
             view=view,
+            found=e.found,
             **log_fields,
         )
         raise HTTPException(status_code=503, detail=unlisted_detail) from None
@@ -175,6 +191,40 @@ async def _person(
         logger.info("memories.api.member_not_found", view=view, **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
+
+
+# Service dir -> the ``listing`` code of its last service-wide reject (its
+# info line written); dropped when a check of that service passes.
+_unlisted_logged: dict[str, str] = {}
+
+
+def _reset_unlisted_log_for_tests() -> None:
+    _unlisted_logged.clear()
+
+
+async def _require_listed(service_data_dir: Path, view: str) -> None:
+    """The one check of a service-wide page: 503 ``rooms_unlisted`` while the
+    archive cannot be listed (``index.archive_unlisted``: its storage away
+    while rooms of it were indexed, or its ``messages`` folder raised),
+    logged ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
+    ``view``, ``listing`` the listing's own code). The line is info on the
+    first reject of a service in a state (a ``listing`` code), then debug
+    until a check of that service passes or gives another code (in
+    process): same-time is polled about once a minute, so a drive unplugged
+    for a day would otherwise write a line a minute. An empty answer then
+    would say "nothing here" for what could not be read; the state heals by
+    itself, so Retry reads it again. A gone ``messages`` folder passes: its
+    whole, empty listing is the empty state."""
+    listing = await mi.archive_unlisted(service_data_dir)
+    key = str(service_data_dir)
+    if listing is None:
+        _unlisted_logged.pop(key, None)
+        return
+    again = _unlisted_logged.get(key) == listing
+    _unlisted_logged[key] = listing
+    log = logger.debug if again else logger.info
+    log("memories.api.reject", reason=ROOMS_UNLISTED, op=view, listing=listing)
+    raise HTTPException(status_code=503, detail=ROOMS_UNLISTED)
 
 
 @contextlib.contextmanager
@@ -223,6 +273,28 @@ def _scan_incomplete(op: str) -> HTTPException:
     return HTTPException(status_code=503, detail="recap_unreadable")
 
 
+def _held_out_only(
+    health: mf.ReadHealth, op: str, *, also: frozenset[str] = frozenset()
+) -> bool:
+    """Whether a group list that was not whole may be served without its
+    held-out rooms: every read of it that was not whole was a room held out
+    (``facts.ROOM_HELD_OUT``, counted beside ``facts.ROOM_OUT_OF_REACH``),
+    with no other code but those in ``also``, so every other room of the
+    listing was read. Then logs ``memories.api.served_unstored`` (info,
+    ``reason`` ``room_held_out``, ``op``, ``rooms`` the reads of held-out
+    rooms): the list was built without them and was not stored."""
+    held = health.rooms[mf.ROOM_HELD_OUT]
+    allowed = {mf.ROOM_OUT_OF_REACH, mf.ROOM_HELD_OUT, *also}
+    if not held or health.rooms[mf.ROOM_OUT_OF_REACH] != held:
+        return False
+    if set(health.rooms) - allowed:
+        return False
+    logger.info(
+        "memories.api.served_unstored", reason=mf.ROOM_HELD_OUT, op=op, rooms=held
+    )
+    return True
+
+
 @router.get("/{service}/recap/years")
 async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     """Years with a recap for this service (the shelf of yearbooks), ascending.
@@ -235,12 +307,18 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     nothing was stored, so Retry builds it again. A listed start that was
     not settled yet alone (``start_unsettled``) is no refusal: the years read
     no start, so they are served (200) and not stored, and the next request
-    reads again (``recap.years`` ``outcome`` ``unsettled``).
+    reads again (``recap.years`` ``outcome`` ``unsettled``). A room held out
+    (out of reach on several reads over half a minute, ``_held_out_only``)
+    is no refusal either when every other room was read: the years are
+    served without her, not stored.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
-    years, whole = await recap_years_checked(service_data_dir, now=now)
-    if not whole:
+    with mf.collecting() as health:
+        years, whole = await recap_years_checked(service_data_dir, now=now)
+    if not whole and not _held_out_only(
+        health, "years", also=frozenset({mf.START_UNSETTLED})
+    ):
         raise _scan_incomplete("years")
     return {"years": [y for y in years if y >= MIN_YEAR]}
 
@@ -252,14 +330,17 @@ async def recap_members(service: str, year: int) -> dict:
     ``recap_unreadable`` when the room listing or a room read was not
     whole, a person's listed start was not settled yet (``start_unsettled``)
     or ``subscriptions.json`` could not be read (``_scan_incomplete``);
-    nothing was stored, so Retry builds it again."""
+    nothing was stored, so Retry builds it again. A room held out with every
+    other read whole (``_held_out_only``) is served: the members without
+    her, not stored."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    out, whole = await members_overview_checked(
-        service, service_data_dir, year, now=now
-    )
-    if not whole:
+    with mf.collecting() as health:
+        out, whole = await members_overview_checked(
+            service, service_data_dir, year, now=now
+        )
+    if not whole and not _held_out_only(health, "members"):
         raise _scan_incomplete("members")
     return out
 
@@ -289,7 +370,8 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
     ``faces``, ``slides`` and ``poster``. 503 ``recap_unreadable``
     (``memories.api.reject``, ``reason`` ``facts_read_failed`` /
-    ``room_out_of_reach`` / ``texts_unreadable``) when her facts or texts
+    ``room_out_of_reach`` / ``index_folder_unavailable`` /
+    ``texts_unreadable``) when her facts or texts
     could not be read (``recap.RecapUnreadable``; nothing was cached, so
     Retry builds again),
     and (``reason`` ``rooms_unlisted``) when no listed person owns the room
@@ -385,6 +467,9 @@ async def recap_choice_set_route(
     {"member_path", "message_id", "text"} | null}``; a malformed body is 400
     ``bad_body``. Replaces the whole row; both parts ``null`` deletes it.
     The recap applies it from the next build on (``recap_choice.apply``).
+    While the room listing is not whole it is 503 ``recap_unreadable``, also
+    for a person found in it (``_person`` with ``for_write``): nothing is
+    stored under a key made from part of her rooms.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -394,6 +479,7 @@ async def recap_choice_set_route(
         member,
         view="choice_set",
         unlisted_detail="recap_unreadable",
+        for_write=True,
         year=year,
     )
     chunks = await _read_capped(request, CHOICE_BODY_MAX)
@@ -417,7 +503,9 @@ async def recap_choice_set_route(
 async def recap_choice_clear_route(
     service: str, year: int, member: str = Query(...)
 ) -> Response:
-    """Back to the app's pick (idempotent: 204 either way)."""
+    """Back to the app's pick (idempotent: 204 either way); 503
+    ``recap_unreadable`` while the room listing is not whole, also for a
+    person found in it (``_person`` with ``for_write``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
@@ -426,6 +514,7 @@ async def recap_choice_clear_route(
         member,
         view="choice_clear",
         unlisted_detail="recap_unreadable",
+        for_write=True,
         year=year,
     )
     with _store_guard("choice_clear"):
@@ -581,6 +670,7 @@ async def memoir_members(service: str) -> dict:
     """The memoir's member list, oshi first, with binder progress (``memoir``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "memoir_members")
     return await memoir.list_memoir_members(service, service_data_dir, now=now)
 
 
@@ -672,6 +762,7 @@ async def on_this_day_route(
     except ValueError:
         logger.warning("memories.api.reject", reason="bad_date")
         raise HTTPException(status_code=400, detail="Invalid date") from None
+    await _require_listed(service_data_dir, "on_this_day")
     return await on_this_day.on_this_day(service, service_data_dir, month_day, now=now)
 
 
@@ -733,11 +824,7 @@ async def day_route(
     service, service_data_dir = _canonical(service)
     day = _parse_day(day_q)
     others = _parse_flag(others_q)
-    summary = (
-        await _person(service_data_dir, member, view="day")
-        if member is not None
-        else None
-    )
+    summary = await _optional_person(service_data_dir, member, "day")
     return await day_view.day_view(
         service,
         service_data_dir,
@@ -767,12 +854,15 @@ async def day_years_route(
 
 
 async def _optional_person(
-    service_data_dir: Path, member: str | None, view: str
+    service_data_dir: Path, member: str | None, view: str, *, for_write: bool = False
 ) -> MemberSummary | None:
-    """The person owning ``member``, or ``None`` (全員) when it is absent."""
+    """The person owning ``member`` (``_person``, with ``for_write``), or
+    ``None`` (全員) when it is absent, after the service-wide check
+    (``_require_listed``)."""
     if member is None:
+        await _require_listed(service_data_dir, view)
         return None
-    return await _person(service_data_dir, member, view=view)
+    return await _person(service_data_dir, member, view=view, for_write=for_write)
 
 
 def _check_kind(kind: str) -> None:
@@ -785,6 +875,7 @@ def _check_kind(kind: str) -> None:
 async def album_members_route(service: str) -> dict:
     """The album's member list with picture + video counts (``album``)."""
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "album")
     return await album.album_members(service, service_data_dir)
 
 
@@ -855,6 +946,7 @@ RADIO_MAX_YEAR = 2100
 async def radio_members_route(service: str) -> dict:
     """The radio's member list with voice counts and lengths (``radio``)."""
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "radio")
     return await radio.radio_members(service, service_data_dir)
 
 
@@ -1005,7 +1097,11 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
     Body ``{"member": str | null, "month": "YYYY-MM", "room": str, "id": int}``
     (``member`` = chat path of any of her rooms; ``null`` = the 全員 album).
     A malformed body is 400 ``bad_body``; a message that is not a picture /
-    video of that month in that scope is 400 ``not_in_month``.
+    video of that month in that scope is 400 ``not_in_month``. 503
+    ``rooms_unlisted`` (nothing stored): for the 全員 album while the archive
+    cannot be listed at all (``_require_listed``: its storage away, or its
+    ``messages`` folder raised); for a member while her room listing is not
+    whole, also when she is in it (``_person`` with ``for_write``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -1013,7 +1109,9 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
     if chunks is None:
         raise _bad_body()
     member, month, room, mid = _parse_cover_body(_join_body(chunks))
-    summary = await _optional_person(service_data_dir, member, "album_cover")
+    summary = await _optional_person(
+        service_data_dir, member, "album_cover", for_write=True
+    )
     try:
         with _store_guard("cover_set"):
             await covers.set_cover_override(
@@ -1035,10 +1133,18 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
 async def album_cover_clear_route(
     service: str, month: str = Query(...), member: str | None = Query(None)
 ) -> Response:
-    """Clear a month's album cover override (idempotent: 204 either way)."""
+    """Clear a month's album cover override (idempotent: 204 either way).
+
+    503 ``rooms_unlisted`` (nothing cleared): for the 全員 album while the
+    archive cannot be listed at all (``_require_listed``); for a member while
+    her room listing is not whole, also when she is in it (``_person`` with
+    ``for_write``).
+    """
     service, service_data_dir = _canonical(service)
     _check_month(month)
-    summary = await _optional_person(service_data_dir, member, "album_cover")
+    summary = await _optional_person(
+        service_data_dir, member, "album_cover", for_write=True
+    )
     with _store_guard("cover_clear"):
         await covers.clear_cover_override(
             service, service_data_dir, member=summary, month=month
@@ -1165,8 +1271,9 @@ async def capsule_create_route(service: str, request: Request) -> dict:
     "card_key", "date"}, "body": str}``. A malformed body or anchor is 400
     ``bad_body``; an empty or over-long note 400 ``bad_note``; a card
     ``member`` no person owns (or another service's) 404, one escaping the
-    output dir 400, and one no listed person owns while the room listing was
-    not whole 503 ``rooms_unlisted`` (as ``_person``).
+    output dir 400, and one looked up while the room listing was not whole
+    503 ``rooms_unlisted``, whether or not a listed person owns it (as
+    ``_person`` with ``for_write``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -1182,9 +1289,12 @@ async def capsule_create_route(service: str, request: Request) -> dict:
             )
     except capsule.CapsuleError as e:
         raise _capsule_reject(e) from None
-    except people.RoomsUnlisted:
+    except people.RoomsUnlisted as e:
         logger.warning(
-            "memories.api.reject", reason=ROOMS_UNLISTED, op="capsule_create"
+            "memories.api.reject",
+            reason=ROOMS_UNLISTED,
+            op="capsule_create",
+            found=e.found,
         )
         raise HTTPException(status_code=503, detail=ROOMS_UNLISTED) from None
     except people.ForeignServiceError:
@@ -1234,6 +1344,7 @@ async def same_time_route(service: str) -> dict | None:
     """同じ時刻 for the current JST minute (``same_time.same_time``), or ``null``."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "same_time")
     return await same_time.same_time(service, service_data_dir, now=now)
 
 
@@ -1302,6 +1413,7 @@ async def hub_route(service: str) -> dict:
     """The Memories hub board (``hub.build_hub``): moment, counts, countdown."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
+    await _require_listed(service_data_dir, "hub")
     return await hub.build_hub(service, service_data_dir, now=now)
 
 
