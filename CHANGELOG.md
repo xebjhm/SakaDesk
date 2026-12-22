@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   her, while her own pages and your own year poster still say they cannot
   be read just now. Everything comes back as soon as her messages can be
   read again.
+- **Birthday and anniversary notifications wait while a group's messages
+  cannot all be opened.** Before, such a notification could be set aside
+  for good, or arrive in two halves; it now arrives once, as soon as
+  everything can be read again that day.
 - **A note on a member's card no longer comes back beside another
   member's message.** When that member could not be found, the note now
   returns on its own on its anniversary, and a note written on the same day
