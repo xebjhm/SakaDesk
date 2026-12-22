@@ -462,14 +462,15 @@ def _missing_messages_scan(service_data_dir: Path) -> str:
 
 def _stored_rooms(service_dir: str) -> set[str] | None:
     """The ``member_dir`` of every stored row of the service (any hash);
-    None on a database error (``memory_index_stored_rooms_failed``)."""
+    None on a database error or an index folder that cannot be made
+    (``memory_index_stored_rooms_failed``)."""
     try:
         with contextlib.closing(_connect()) as c:
             rows = c.execute(
                 "SELECT member_dir FROM member_index WHERE service_dir=?",
                 (service_dir,),
             ).fetchall()
-    except sqlite3.Error as e:
+    except (sqlite3.Error, OSError) as e:
         logger.warning("memory_index_stored_rooms_failed", error_type=type(e).__name__)
         return None
     return {r[0] for r in rows}
@@ -1634,7 +1635,10 @@ def _archive_unlisted_sync(service_data_dir: Path) -> str | None:
     scan = _missing_messages_scan(service_data_dir)
     if scan == _SCAN_GONE:
         return None
-    stored = _stored_welcome_dates(str(service_data_dir))
+    try:
+        stored = _stored_welcome_dates(str(service_data_dir))
+    except OSError:  # the index folder cannot be made: the rows are unknown
+        stored = None
     whole, reason = _listing_whole(scan, stored[1] if stored is not None else None)
     return None if whole else reason
 
