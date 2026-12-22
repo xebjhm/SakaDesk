@@ -15,7 +15,7 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    builder reads this listing but the recap builder, which lists again
    through ``notify_content.recap_plan`` -> ``recap.recap_years_checked``)
    and keeps those with a data dir or a listing
-   that was not whole (a folder away while the index holds its rooms, or a
+   that was not whole (an archive away while the index holds its rooms, or a
    listing that failed or raised; such a service is kept with no people,
    see :meth:`~MemoriesNotifyScheduler._service_data`), then keeps only the
    groups the fan currently has
@@ -28,9 +28,11 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    recorded), so turning a toggle on later the same day still delivers;
 6. drops the occasions already in the ledger (``already_done``);
 7. builds the plans (``notify_content``). On This Day with no moment is
-   recorded ``empty`` only when every service's room listing was whole;
-   when one was not (its ``messages``, service or output folder away while
-   the index holds its rooms, or the listing failed or raised; see
+   recorded ``empty`` only when every service's room listing was whole (a
+   ``messages`` folder that is gone, the storage listable and the folder not
+   there, is a whole, empty listing); when one was not (its storage away,
+   the service or output folder unlistable, while the index holds its
+   rooms, or the listing failed or raised; see
    :meth:`MemoriesNotifyScheduler._service_data`) the day may only look
    empty and stays owed, unrecorded, and is asked again on the next tick
    (``memories_notify_skip reason=rooms_unlisted``, info,
@@ -540,11 +542,14 @@ class MemoriesNotifyScheduler:
         listing was whole (listing runs in a thread).
 
         The checked listing decides whether a service counts
-        (``mi.list_members_checked``, D1): a data dir that is not there (its
-        folder or the whole output folder away) is listed all the same; when
-        the index holds stored rows for it the listing is not whole and the
-        service is kept with no people, and when it holds none (nothing
-        archived) the service is left out, as a service without a data dir.
+        (``mi.list_members_checked``, D1): a data dir that is not there is
+        listed all the same. When the storage cannot be reached (the output
+        folder away, or a folder on the way down that cannot be listed) and
+        the index holds stored rows for it, the listing is not whole and the
+        service is kept with no people; a whole, empty listing of a data dir
+        that is not there (gone while the output folder can be listed, or
+        nothing archived) leaves the service out, as a service without a
+        data dir.
         A listing that raised (``memories_notify_failed stage=list``) is kept
         as not whole with no people. A service that is not whole holds the
         day's On This Day verdict ``empty`` and its card check (see

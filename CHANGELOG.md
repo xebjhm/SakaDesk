@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A deleted archive folder no longer shows "cannot be read" for ever.**
+  When the folder that held a group's messages is no longer there while the
+  rest of your output folder can still be opened, Memories now shows that
+  group as empty, as it did before 0.5.1. A drive that is unplugged or
+  asleep still shows "cannot be read just now" until it is back.
+
 ## [0.5.1] - 2026-12-23
 
 ### Added

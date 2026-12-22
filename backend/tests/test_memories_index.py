@@ -400,16 +400,18 @@ async def test_list_members_empty_service(tmp_path):
 async def test_list_members_checked_says_whether_the_room_listing_was_whole(
     tmp_path, monkeypatch
 ):
-    svc, _ = _hinata(tmp_path)
+    svc, _ = _hinata(tmp_path / "out")
     members, whole = await mi.list_members_checked(svc)
     assert whole is True and len(members) == 3
-    # the messages folder away (a drive asleep): empty, and not whole
-    (svc / "messages").rename(svc / "messages.away")
+    # the archive away (a drive asleep: the output root cannot be listed):
+    # empty, and not whole
+    out = svc.parent
+    out.rename(out.with_name("out.away"))
     with capture_logs() as logs:
         assert await mi.list_members_checked(svc) == ([], False)
     (ev,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert ev["whole"] is False
-    (svc / "messages.away").rename(svc / "messages")
+    out.with_name("out.away").rename(out)
     # a listing that failed part way: what it read, and not whole
     real = mi._scan_rooms
 
@@ -430,10 +432,10 @@ async def test_a_missing_folder_with_unreadable_stored_rows_is_not_whole(
     tmp_path, monkeypatch
 ):
     """The stored rows could not be read, so nothing says the service never
-    had rooms: a missing ``messages`` folder is then away, not empty."""
+    had rooms: an archive that is away is then away, not empty."""
     mi.set_db_path(tmp_path / "idx.db")
-    svc, _ = _hinata(tmp_path)
-    (svc / "messages").rename(svc / "messages.away")
+    svc, _ = _hinata(tmp_path / "out")
+    svc.parent.rename(tmp_path / "out.away")
     monkeypatch.setattr(mi, "_stored_welcome_dates", lambda *a, **kw: None)
     with capture_logs() as logs:
         assert await mi.list_members_checked(svc) == ([], False)
@@ -1015,14 +1017,14 @@ async def test_an_empty_service_lists_at_debug_and_an_away_one_at_info(
         "memory_index_no_messages_dir": "debug",
         "memory_members_listed": "debug",
     }
-    svc, _ = _hinata(tmp_path)
+    svc, _ = _hinata(tmp_path / "out")
     await mi.build_all(svc)
-    (svc / "messages").rename(svc / "messages.away")
+    svc.parent.rename(tmp_path / "out.away")
     with capture_logs() as logs:
         await mi.list_members_checked(svc)
     (away,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert (away["reason"], away["log_level"]) == ("messages_away", "info")
-    (svc / "messages.away").rename(svc / "messages")
+    (tmp_path / "out.away").rename(svc.parent)
     real = mi._scan_rooms
     monkeypatch.setattr(
         mi, "_scan_rooms", lambda d, *, fresh=True: (real(d, fresh=fresh)[0], "failed")

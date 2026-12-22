@@ -326,16 +326,30 @@ def index_rooms(svc):
 
 @contextlib.contextmanager
 def messages_away(out):
-    """The service's ``messages`` folder away for the block (a drive asleep),
-    after its rooms were indexed (so the index knows they were there)."""
+    """The archive away for the block (a drive asleep: the output root
+    cannot be listed), after its rooms were indexed (so the index knows
+    they were there)."""
     index_rooms(out / SVC_NAME)
-    root = out / SVC_NAME / "messages"
-    away = root.with_name("messages.away")
-    root.rename(away)
+    away = out.with_name("out.away")
+    out.rename(away)
     try:
         yield
     finally:
-        away.rename(root)
+        away.rename(out)
+
+
+@contextlib.contextmanager
+def messages_gone(out):
+    """The service's ``messages`` folder gone for the block while the
+    output root can be listed, after its rooms were indexed."""
+    index_rooms(out / SVC_NAME)
+    root = out / SVC_NAME / "messages"
+    old = root.with_name("messages.old")
+    root.rename(old)
+    try:
+        yield
+    finally:
+        old.rename(root)
 
 
 def test_member_recap_while_the_room_listing_is_not_whole_is_503(out):
@@ -598,6 +612,30 @@ def test_a_service_whose_indexed_rooms_are_away_answers_503(out):
     assert listed and all(
         e["whole"] is False and e["reason"] == "messages_away" for e in listed
     )
+
+
+def test_a_service_whose_messages_folder_is_gone_reads_as_empty(out):
+    """The storage can be listed and ``messages`` is not there: the empty
+    state and "not found", never "cannot be read" for good."""
+    with messages_gone(out), capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        members = get(f"/api/memories/{SERVICE}/recap/2026/members")
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert (years.status_code, years.json()) == (200, {"years": []})
+    assert members.status_code == 200 and members.json()["members"] == []
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        404,
+        {"detail": "Member not found"},
+    )
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is True and e["reason"] == "messages_gone" for e in listed
+    )
+    # the folder back: her pages again, without a restart
+    r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert r.status_code == 200
+    assert get(f"/api/memories/{SERVICE}/recap/years").json() == {"years": [2026]}
 
 
 def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypatch):

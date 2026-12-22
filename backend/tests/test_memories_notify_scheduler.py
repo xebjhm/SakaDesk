@@ -13,6 +13,7 @@ import json
 import re
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -237,13 +238,28 @@ async def test_no_moment_today_records_empty(h, safe_logs):
     assert skips(safe_logs, "empty")
 
 
+def _unreachable(monkeypatch, folder):
+    """Listing ``folder`` or anything below it raises ``PermissionError`` (a
+    share or drive that cannot be reached); returns the put-back callable."""
+    real = mi.os.scandir
+
+    def scandir(path):
+        p = Path(path)
+        if p == folder or folder in p.parents:
+            raise PermissionError(path)
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", scandir)
+    return lambda: monkeypatch.setattr(mi.os, "scandir", real)
+
+
 @pytest.mark.asyncio
-async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_logs):
+async def test_on_this_day_while_the_archive_is_away_stays_owed(h, out, svc, safe_logs):
     """A listing that was not whole cannot say there is no moment today: the
-    day is not recorded, and the toast goes out once the folder is back."""
-    await mi.build_all(svc)  # her room was indexed, then the folder is away
-    away = svc / "messages.away"
-    (svc / "messages").rename(away)
+    day is not recorded, and the toast goes out once the archive is back."""
+    await mi.build_all(svc)  # her room was indexed, then the archive is away
+    away = out.with_name("out.away")
+    out.rename(away)
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 5))
@@ -252,13 +268,25 @@ async def test_on_this_day_while_the_archive_is_away_stays_owed(h, svc, safe_log
     assert not skips(safe_logs, "empty")
     owed = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "on_this_day"]
     assert [e["count"] for e in owed] == [1]
-    away.rename(svc / "messages")
+    away.rename(out)
     h.clock.move(jst(2026, 11, 10, 12, 10))
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 12, 15))
     await s.tick()
     assert kinds(h.sent) == ["on_this_day"]
     assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_on_this_day_while_messages_is_gone_records_empty(h, svc, safe_logs):
+    """The storage can be listed and her ``messages`` folder is not there: a
+    whole, empty listing, so the day is empty (not owed for good)."""
+    await mi.build_all(svc)
+    (svc / "messages").rename(svc / "messages.old")
+    await h.make().tick()
+    assert h.sent == []
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "empty"}
+    assert not skips(safe_logs, "rooms_unlisted")
 
 
 async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
@@ -283,12 +311,11 @@ async def _owed_then_sent_once(h, safe_logs, put_back) -> None:
 
 @pytest.mark.asyncio
 async def test_on_this_day_while_the_service_folder_is_away_stays_owed(
-    h, svc, safe_logs
+    h, svc, safe_logs, monkeypatch
 ):
     await mi.build_all(svc)  # her room was indexed, then the folder is away
-    away = svc.with_name("away")
-    svc.rename(away)
-    await _owed_then_sent_once(h, safe_logs, lambda: away.rename(svc))
+    put_back = _unreachable(monkeypatch, svc)
+    await _owed_then_sent_once(h, safe_logs, put_back)
 
 
 @pytest.mark.asyncio
@@ -303,11 +330,11 @@ async def test_on_this_day_while_the_output_folder_is_away_stays_owed(
 
 @pytest.mark.asyncio
 async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
-    h, svc, safe_logs
+    h, out, svc, safe_logs
 ):
     """Still owed when the JST day ends: no row, nothing sent, one line."""
     await mi.build_all(svc)
-    svc.rename(svc.with_name("away"))
+    out.rename(out.with_name("out.away"))
     s = h.make()
     await s.tick()
     h.clock.move(jst(2026, 11, 10, 23, 59))
@@ -323,16 +350,16 @@ async def test_an_owed_on_this_day_that_lapses_at_midnight_leaves_one_line(
 
 
 @pytest.mark.asyncio
-async def test_a_card_check_waits_for_a_whole_listing(h, svc, safe_logs):
+async def test_a_card_check_waits_for_a_whole_listing(h, out, svc, safe_logs):
     """No card check from a listing that is not whole; the first-tick check
-    stays due and runs once the folder is back."""
+    stays due and runs once the archive is back."""
     await mi.build_all(svc)
-    away = svc.with_name("away")
-    svc.rename(away)
+    away = out.with_name("out.away")
+    out.rename(away)
     s = h.make()
     await s.tick()
     assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
-    away.rename(svc)
+    away.rename(out)
     h.clock.move(jst(2026, 11, 10, 12, 5))
     await s.tick()
     checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
@@ -2135,20 +2162,20 @@ async def test_an_unreadable_history_warns_once_per_tick(h, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
-    two_groups, out, safe_logs
+    two_groups, out, safe_logs, monkeypatch
 ):
     """Only the verdict ``empty`` waits for whole listings: a moment from a
     service that did list is sent on the same tick, once for the day."""
     hh = two_groups
     sakura = out / SAKURA_NAME
     await mi.build_all(sakura)
-    away = sakura.with_name("sakura.away")
-    sakura.rename(away)
+    put_back = _unreachable(monkeypatch, sakura)
     s = hh.make(services=(HINATA, SAKURA))
     await s.tick()
     assert [(p.kind, p.service) for p in hh.sent] == [("on_this_day", HINATA)]
     assert rows()[("on_this_day", "*", "", "2026-11-10")] == "sent"
-    away.rename(sakura)
+    assert [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    put_back()
     hh.clock.move(jst(2026, 11, 10, 12, 15))
     await s.tick()
     assert [p.kind for p in hh.sent].count("on_this_day") == 1
@@ -2160,14 +2187,13 @@ async def test_a_moment_from_a_listed_service_is_sent_while_another_is_away(
 def _not_whole(state, svc, monkeypatch):
     """Put the indexed service ``svc`` in one of the states whose listing is
     not whole; returns the callable that puts it back."""
-    if state == "messages_away":
-        away = svc / "messages.away"
-        (svc / "messages").rename(away)
-        return lambda: away.rename(svc / "messages")
+    if state == "messages_away":  # the output root cannot be listed
+        out = svc.parent
+        away = out.with_name("out.away")
+        out.rename(away)
+        return lambda: away.rename(out)
     if state == "service_away":
-        away = svc.with_name("away")
-        svc.rename(away)
-        return lambda: away.rename(svc)
+        return _unreachable(monkeypatch, svc)
     real = mi._scan_rooms  # a failed scan that still lists her
 
     def partial(service_data_dir, *, fresh=True):
@@ -2292,7 +2318,7 @@ async def test_no_lapse_line_for_a_day_switched_off_after_it_was_owed(
     h, svc, safe_logs, setting
 ):
     await mi.build_all(svc)
-    svc.rename(svc.with_name("away"))
+    svc.parent.rename(svc.parent.with_name("out.away"))
     s = h.make()
     await s.tick()  # owed
     h.settings[setting] = False
