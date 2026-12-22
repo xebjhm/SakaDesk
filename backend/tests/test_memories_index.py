@@ -1028,3 +1028,32 @@ async def test_an_empty_service_lists_at_debug_and_an_away_one_at_info(
         await mi.list_members_checked(svc)
     (failed,) = [e for e in logs if e["event"] == "memory_members_listed"]
     assert (failed["reason"], failed["log_level"]) == ("scan_failed", "info")
+
+
+def test_a_gap_room_whose_file_cannot_be_hashed_leaves_a_breadcrumb(
+    tmp_path, monkeypatch
+):
+    """A room with no stored row and no welcome date is no gap when its file
+    cannot be stat'ed (the build would fail the same way): that skip is
+    logged with its code and count."""
+    mi.set_db_path(tmp_path / "idx.db")
+    svc, _ = _hinata(tmp_path / "out")
+    real = mi._data_hash
+
+    def unreadable(path, ident):
+        if ident.member_dir.endswith("58 空野 ひかり"):
+            raise PermissionError(13, "denied")
+        return real(path, ident)
+
+    monkeypatch.setattr(mi, "_data_hash", unreadable)
+    with capture_logs() as logs:
+        _, gaps, whole = mi._list_members_with_gaps(svc)
+    assert whole is True
+    assert not [g for g in gaps if g.member_dir.name == "58 空野 ひかり"]
+    (skip,) = [e for e in logs if e["event"] == "memory_members_gap_skipped"]
+    assert (skip["reason"], skip["rooms"], skip["error_type"], skip["log_level"]) == (
+        "file_unreadable",
+        1,
+        "PermissionError",
+        "debug",
+    )
