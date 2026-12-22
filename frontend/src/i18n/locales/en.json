@@ -1727,7 +1727,7 @@
         "letterMonth": "The month I wrote the most",
         "birthday": "A message came that day too"
       },
-      "foot": "Over the year ・ {{parts}}",
+      "foot": "Through the year ・ {{parts}}",
       "footSep": " ・ ",
       "footPeople": "with {{n, number}} people",
       "footLetters": "{{count, number}} letter written",
