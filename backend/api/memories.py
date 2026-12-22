@@ -1081,7 +1081,11 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
     Body ``{"member": str | null, "month": "YYYY-MM", "room": str, "id": int}``
     (``member`` = chat path of any of her rooms; ``null`` = the 全員 album).
     A malformed body is 400 ``bad_body``; a message that is not a picture /
-    video of that month in that scope is 400 ``not_in_month``.
+    video of that month in that scope is 400 ``not_in_month``. 503
+    ``rooms_unlisted`` (nothing stored): for the 全員 album while the archive
+    cannot be listed at all (``_require_listed``: its storage away, or its
+    ``messages`` folder raised); for a member while her room listing is not
+    whole, also when she is in it (``_person`` with ``for_write``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -1113,7 +1117,13 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
 async def album_cover_clear_route(
     service: str, month: str = Query(...), member: str | None = Query(None)
 ) -> Response:
-    """Clear a month's album cover override (idempotent: 204 either way)."""
+    """Clear a month's album cover override (idempotent: 204 either way).
+
+    503 ``rooms_unlisted`` (nothing cleared): for the 全員 album while the
+    archive cannot be listed at all (``_require_listed``); for a member while
+    her room listing is not whole, also when she is in it (``_person`` with
+    ``for_write``).
+    """
     service, service_data_dir = _canonical(service)
     _check_month(month)
     summary = await _optional_person(
