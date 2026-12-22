@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   later that day, once they can be read, still only once.
 - **A note on a member's card no longer comes back beside another
   member's message.** When that member could not be found, the note now
-  returns on its own on its anniversary, and a note written on the same day
+  returns on its own on its anniversary, and a note on that day itself
   keeps that day's words.
 - **"My year" waits a moment before saying it could not load.** While a
   sync is running, the year recap's "My year" page now quietly asks once
