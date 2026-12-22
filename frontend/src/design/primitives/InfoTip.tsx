@@ -4,7 +4,7 @@ import { Info } from 'lucide-react';
 import { cn } from '../../utils/classnames';
 import { Z_INDEX } from '../../constants/zIndex';
 import { useFeatureActive } from '../featureActive';
-import { clampToViewport } from './menuPosition';
+import { clampToViewport, type ViewSize } from './menuPosition';
 
 export interface InfoTipProps {
     /** Already translated: the button's accessible name. */
@@ -27,40 +27,40 @@ interface Placement {
 
 /** The layer's padding between the note and the button (`pt-1` and the like: 4 px). */
 const GAP = 4;
-/** The window margin `clampToViewport` keeps. */
+/** The margin kept inside the view (`clampToViewport`'s `pad`). */
 const MARGIN = 8;
 const SIDE_PADDING: Record<Side, string> = { below: 'pt-1', above: 'pb-1', right: 'pl-1', left: 'pr-1' };
 
 /**
- * Where the note (`width` × `height`, without its gap) goes for the button's box, in a window of
- * `innerWidth` × `innerHeight`. The first side with room for the note, its gap and the window
- * margin: below, above, then beside the button (right, then left), centred on the button and
- * clamped inside the window. When no side has room, below or above, wherever there is more room,
- * clamped only along the button's edge: the note may run past the window's edge, but it never
- * covers its button. Pure.
+ * Where the note (`width` × `height`, without its gap) goes for the button's box, in a view of
+ * `innerWidth` × `innerHeight` (the caller passes the window). The first side with room for the
+ * note, its gap and the margin: below, above, then beside the button (right, then left), centred
+ * on the button and clamped inside the view. When no side has room, below or above, wherever there
+ * is more room, clamped only along the button's edge: the note may run past the view's edge, but
+ * it never covers its button. Pure: it reads only its arguments.
  */
 function placeNote(
     button: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
     note: { width: number; height: number },
-    view: { innerWidth: number; innerHeight: number },
+    view: ViewSize,
 ): Placement {
     const tall = { width: note.width, height: note.height + GAP };
     const wide = { width: note.width + GAP, height: note.height };
     const x = button.left + button.width / 2 - tall.width / 2;
     const y = button.top + button.height / 2 - wide.height / 2;
     if (button.bottom + tall.height + MARGIN <= view.innerHeight) {
-        return { ...clampToViewport(x, button.bottom, tall), side: 'below' };
+        return { ...clampToViewport(x, button.bottom, tall, MARGIN, view), side: 'below' };
     }
     if (button.top - tall.height >= MARGIN) {
-        return { ...clampToViewport(x, button.top - tall.height, tall), side: 'above' };
+        return { ...clampToViewport(x, button.top - tall.height, tall, MARGIN, view), side: 'above' };
     }
     if (button.right + wide.width + MARGIN <= view.innerWidth) {
-        return { ...clampToViewport(button.right, y, wide), side: 'right' };
+        return { ...clampToViewport(button.right, y, wide, MARGIN, view), side: 'right' };
     }
     if (button.left - wide.width >= MARGIN) {
-        return { ...clampToViewport(button.left - wide.width, y, wide), side: 'left' };
+        return { ...clampToViewport(button.left - wide.width, y, wide, MARGIN, view), side: 'left' };
     }
-    const { left } = clampToViewport(x, 0, tall);
+    const { left } = clampToViewport(x, 0, tall, MARGIN, view);
     return view.innerHeight - button.bottom >= button.top
         ? { left, top: button.bottom, side: 'below' }
         : { left, top: button.top - tall.height, side: 'above' };
