@@ -67,6 +67,7 @@ from backend.services.memories import (
     timeline,
     user_store,
 )
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories.facts import ROOMS_UNLISTED
 from backend.services.memories.index import MemberSummary
@@ -247,6 +248,28 @@ def _scan_incomplete(op: str) -> HTTPException:
     return HTTPException(status_code=503, detail="recap_unreadable")
 
 
+def _held_out_only(
+    health: mf.ReadHealth, op: str, *, also: frozenset[str] = frozenset()
+) -> bool:
+    """Whether a group list that was not whole may be served without its
+    held-out rooms: every read of it that was not whole was a room held out
+    (``facts.ROOM_HELD_OUT``, counted beside ``facts.ROOM_OUT_OF_REACH``),
+    with no other code but those in ``also``, so every other room of the
+    listing was read. Then logs ``memories.api.served_unstored`` (info,
+    ``reason`` ``room_held_out``, ``op``, ``rooms`` the reads of held-out
+    rooms): the list was built without them and was not stored."""
+    held = health.rooms[mf.ROOM_HELD_OUT]
+    allowed = {mf.ROOM_OUT_OF_REACH, mf.ROOM_HELD_OUT, *also}
+    if not held or health.rooms[mf.ROOM_OUT_OF_REACH] != held:
+        return False
+    if set(health.rooms) - allowed:
+        return False
+    logger.info(
+        "memories.api.served_unstored", reason=mf.ROOM_HELD_OUT, op=op, rooms=held
+    )
+    return True
+
+
 @router.get("/{service}/recap/years")
 async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     """Years with a recap for this service (the shelf of yearbooks), ascending.
@@ -259,12 +282,18 @@ async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     nothing was stored, so Retry builds it again. A listed start that was
     not settled yet alone (``start_unsettled``) is no refusal: the years read
     no start, so they are served (200) and not stored, and the next request
-    reads again (``recap.years`` ``outcome`` ``unsettled``).
+    reads again (``recap.years`` ``outcome`` ``unsettled``). A room held out
+    (out of reach on several reads over half a minute, ``_held_out_only``)
+    is no refusal either when every other room was read: the years are
+    served without her, not stored.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
-    years, whole = await recap_years_checked(service_data_dir, now=now)
-    if not whole:
+    with mf.collecting() as health:
+        years, whole = await recap_years_checked(service_data_dir, now=now)
+    if not whole and not _held_out_only(
+        health, "years", also=frozenset({mf.START_UNSETTLED})
+    ):
         raise _scan_incomplete("years")
     return {"years": [y for y in years if y >= MIN_YEAR]}
 
@@ -276,14 +305,17 @@ async def recap_members(service: str, year: int) -> dict:
     ``recap_unreadable`` when the room listing or a room read was not
     whole, a person's listed start was not settled yet (``start_unsettled``)
     or ``subscriptions.json`` could not be read (``_scan_incomplete``);
-    nothing was stored, so Retry builds it again."""
+    nothing was stored, so Retry builds it again. A room held out with every
+    other read whole (``_held_out_only``) is served: the members without
+    her, not stored."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    out, whole = await members_overview_checked(
-        service, service_data_dir, year, now=now
-    )
-    if not whole:
+    with mf.collecting() as health:
+        out, whole = await members_overview_checked(
+            service, service_data_dir, year, now=now
+        )
+    if not whole and not _held_out_only(health, "members"):
         raise _scan_incomplete("members")
     return out
 

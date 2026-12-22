@@ -29,7 +29,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -353,11 +353,16 @@ class MemberIndex:
     # then empty. False for an index that was read or built, and for a room
     # whose ``messages.json`` was read but could not be built.
     out_of_reach: bool = field(default=False, compare=False)
+    # Runtime only (not stored): out of reach, and so on at least
+    # ``HOLD_OUT_READS`` reads in a row spanning at least ``HOLD_OUT_SPAN_S``
+    # (:func:`_get_sync`): the room is held out of its group's lists.
+    held_out: bool = field(default=False, compare=False)
 
     def to_json(self) -> str:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d.pop("cache_stale")
         d.pop("out_of_reach")
+        d.pop("held_out")
         d["promo_ids"] = sorted(self.promo_ids)
         return json.dumps(d, ensure_ascii=False)
 
@@ -371,6 +376,7 @@ class MemberIndex:
         d["promo_ids"] = set(d["promo_ids"])
         d.pop("cache_stale", None)
         d.pop("out_of_reach", None)
+        d.pop("held_out", None)
         return cls(**d)
 
 
@@ -1086,6 +1092,42 @@ def _cache_put(service_dir: str, idx: MemberIndex, rows: list[tuple[Any, ...]]) 
     return True
 
 
+# A room that stays out of reach is held out of its group's lists after this
+# many reads out of reach in a row, spanning at least this long. Three reads
+# and half a minute: one request reads a room up to twice (its hash for the
+# key, then its facts), so the bound is never met inside one request or a
+# quick Retry, only when the room failed again on a later visit; a file a
+# sync is rewriting, or a drive waking, is back well within it.
+HOLD_OUT_READS = 3
+HOLD_OUT_SPAN_S = 30.0
+
+# The clock of the hold (monotonic seconds); tests replace it.
+_hold_clock: Callable[[], float] = time.monotonic
+
+# (service dir, member dir) -> (reads out of reach in a row, the first one's
+# time). In process only: a restart forgets every hold.
+_unreached: dict[tuple[str, str], tuple[int, float]] = {}
+_UNREACHED_LOCK = threading.Lock()
+
+
+def _note_unreached(key: tuple[str, str]) -> bool:
+    """Count one read of the room ``key`` out of reach; whether the room is
+    held out now (:data:`HOLD_OUT_READS`, :data:`HOLD_OUT_SPAN_S`)."""
+    now = _hold_clock()
+    with _UNREACHED_LOCK:
+        count, first = _unreached.get(key, (0, now))
+        count += 1
+        _unreached[key] = (count, first)
+    return count >= HOLD_OUT_READS and now - first >= HOLD_OUT_SPAN_S
+
+
+def _note_reached(key: tuple[str, str]) -> None:
+    """One read of the room ``key`` reached its file: any hold ends at once."""
+    if key in _unreached:
+        with _UNREACHED_LOCK:
+            _unreached.pop(key, None)
+
+
 def _get_sync(
     service_data_dir: Path,
     member_dir: Path,
@@ -1105,20 +1147,32 @@ def _get_sync(
     be reached, which may heal), else ``unbuildable`` (the file was read and
     could not be built). A ``sqlite3.Error`` never gets here: the store's
     reads and writes take it themselves (``_cache_get``, ``_cache_put``).
+
+    Each read out of reach is counted for the room, in process; once it has
+    been out of reach on :data:`HOLD_OUT_READS` reads in a row spanning
+    :data:`HOLD_OUT_SPAN_S` or more, ``MemberIndex.held_out`` is set too (the
+    room is held out of its group's lists, see ``facts.ROOM_HELD_OUT``). Any
+    other answer for the room (a hit, a stored row served, a build, a file
+    read that could not be built) ends the count and the hold at once, as
+    does a current stored row found by :func:`_current_hashes`.
     """
     base = MemberIndex()
+    key = ("", "")
     try:
         base = _identity(service_data_dir, member_dir, inputs)
+        service_dir = str(service_data_dir)
+        key = (service_dir, base.member_dir)
         messages_path = member_dir / "messages.json"
         base.data_hash = _data_hash(messages_path, base)
-        service_dir = str(service_data_dir)
         cached = _cache_get(service_dir, base.member_dir, base.data_hash)
         if cached is not None:
+            _note_reached(key)
             logger.info("memory_index_hit", member_id=base.member_id)
             return cached, False
         if allow_stale and is_sync_writing(service_data_dir):
             stale = _cache_get(service_dir, base.member_dir, None)
             if stale is not None:
+                _note_reached(key)
                 logger.info(
                     "memory_index_stale_served",
                     member_id=base.member_id,
@@ -1127,6 +1181,7 @@ def _get_sync(
                 return stale, False
         start = time.perf_counter()
         idx, rows = _build(messages_path, base)
+        _note_reached(key)
         idx.cache_stale = not _cache_put(service_dir, idx, rows)
         logger.info(
             "memory_index_built",
@@ -1137,11 +1192,17 @@ def _get_sync(
         return idx, True
     except Exception as e:  # noqa: BLE001 - the index must never raise
         out_of_reach = isinstance(e, OSError)
+        held_out = False
+        if out_of_reach and key[1]:
+            held_out = _note_unreached(key)
+        elif key[1]:
+            _note_reached(key)
         logger.warning(
             "memory_index_failed",
             member_id=base.member_id,
             error_type=type(e).__name__,
             reason="out_of_reach" if out_of_reach else "unbuildable",
+            **({"held_out": True} if held_out else {}),
         )
         empty = MemberIndex(
             member_dir=base.member_dir,
@@ -1153,6 +1214,7 @@ def _get_sync(
             subscription_start=base.subscription_start,
             graduated=base.graduated,
             out_of_reach=out_of_reach,
+            held_out=held_out,
         )
         return empty, False
 
@@ -1276,6 +1338,8 @@ def _current_hashes(
             out.append(None)
             continue
         match = stored.get(base.member_dir) == current
+        if match:
+            _note_reached((str(service_data_dir), base.member_dir))
         out.append((base.member_dir, current) if match else None)
     return out
 
@@ -1391,9 +1455,11 @@ def _remember_settle_tried(key: tuple[str, str, str, str]) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the rooms the listing tried to settle and the gone services."""
+    """Forget the rooms the listing tried to settle, the gone services and
+    the rooms out of reach."""
     _settle_tried.clear()
     _gone_listed.clear()
+    _unreached.clear()
 
 
 @dataclass(frozen=True)

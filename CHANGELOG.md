@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rest of your output folder can still be opened, Memories now shows that
   group as empty, as it did before 0.5.1. A drive that is unplugged or
   asleep still shows "cannot be read just now" until it is back.
+- **One member whose messages cannot be opened no longer closes the year
+  recap for everyone.** When the same member's messages stay unreadable for
+  a while, the shelf of yearbooks and the year's members are shown without
+  her, while her own pages and your own year poster still say they cannot
+  be read just now. Everything comes back as soon as her messages can be
+  read again.
 
 ## [0.5.1] - 2026-12-23
 
