@@ -1,8 +1,8 @@
 /**
  * The shared type of the slides (Ref §A.4) on the stage ladder. Narration (titles, subs) is the
  * UI language's serif and never `lang="ja"`; meta (dates, counts, labels) is sans. Each piece
- * takes its light ink on a dark slide; `className` overrides the colour where a slide's
- * reference says so (the letter's sepia eyebrow, the voice's tinted one).
+ * takes its light ink on a dark slide; `className` adds to or overrides a piece's classes where a
+ * slide's reference says so (the letter's sepia eyebrow, a smaller sub, a wider gap).
  */
 import React from 'react';
 import { cn } from '../../../../../utils/classnames';

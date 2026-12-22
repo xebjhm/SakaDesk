@@ -4,7 +4,18 @@ A ``sqlite3.Error`` from the fan's own store (``app_state.db``) on a cover,
 capsule, gacha or recap choice route is 503 ``store_unavailable`` (``memories.api.reject``,
 ``reason=store_unavailable``, ``op``), never a bare 500. A member recap whose
 facts or texts could not be read is 503 ``recap_unreadable``, and so is a
-poster picker route then.
+poster picker route then. A timeline month not found while her facts could
+not be read is 503 ``month_unreadable``, not 404. A route that names a
+member answers 404 for a room no person owns only from a whole room
+listing; while the listing is not whole (the ``messages`` folder away after
+her rooms were indexed, or listing it failed) it is 503 with the route's
+"cannot be read just now" code: ``recap_unreadable`` on the recap routes,
+``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
+(``_person``). Every route runs in one
+``subscriptions.read_warning_scope``, so an unreadable ``subscriptions.json``
+warns once per request however many of its readers read it, and in one
+``request_timing.request_probe``, which logs ``memories.api.slow`` for a
+request of a second or more (see that module for the line).
 """
 
 from __future__ import annotations
@@ -14,12 +25,12 @@ import contextlib
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from backend.api.content import get_output_dir
@@ -44,26 +55,48 @@ from backend.services.memories import (
     radio,
     recap_choice,
     recap_text,
+    request_timing,
     same_time,
+    subscriptions,
     then_now,
     timeline,
     user_store,
 )
+from backend.services.memories.facts import ROOMS_UNLISTED
 from backend.services.memories.index import MemberSummary
 from backend.services.memories.recap import (
     PickerLists,
     RecapUnreadable,
     build_member_recap,
-    build_members_overview,
     build_picker_lists,
-    recap_years,
+    members_overview_checked,
+    recap_years_checked,
 )
-from backend.services.memories.recap_personal import build_personal_poster
+from backend.services.memories.recap_personal import personal_poster_checked
 from backend.services.memories.recap_slides_base import sentence_json
 from backend.services.service_utils import get_service_enum
 
-router = APIRouter(prefix="/api/memories", tags=["memories"])
 logger = structlog.get_logger(__name__)
+
+
+async def _timed_request(request: Request) -> AsyncIterator[None]:
+    """One ``request_timing.request_probe`` around the request, by route name."""
+    endpoint = request.scope.get("endpoint")
+    with request_timing.request_probe(getattr(endpoint, "__name__", "unknown")):
+        yield
+
+
+async def _one_subscriptions_warning() -> AsyncIterator[None]:
+    """One ``subscriptions.read_warning_scope`` around the request."""
+    with subscriptions.read_warning_scope():
+        yield
+
+
+router = APIRouter(
+    prefix="/api/memories",
+    tags=["memories"],
+    dependencies=[Depends(_timed_request), Depends(_one_subscriptions_warning)],
+)
 
 MIN_YEAR = 2020
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
@@ -81,10 +114,11 @@ def _service_dir(service: str) -> Path:
 def _canonical(service: str) -> tuple[str, Path]:
     """The canonical service id and its data dir; 400 for an unknown service.
 
-    The path parameter is validated case-insensitively; the canonical id
-    (``get_service_enum(...).value``) is what keys the fan's choice row, the
-    recap cache and the picker cache, so every spelling reads and writes the
-    same entries.
+    The path parameter is validated case-insensitively; every Memories route
+    resolves it here, so the canonical id (``get_service_enum(...).value``) is
+    what keys the fan's rows (recap choice, gacha, album covers, capsule
+    notes), the view caches and the payloads, and every spelling reads and
+    writes the same entries.
     """
     service_data_dir = _service_dir(service)
     return get_service_enum(service).value, service_data_dir
@@ -97,13 +131,28 @@ def _check_year(year: int, now: datetime) -> None:
 
 
 async def _person(
-    service_data_dir: Path, member: str, **log_fields: object
+    service_data_dir: Path,
+    member: str,
+    *,
+    view: str,
+    unlisted_op: str | None = None,
+    unlisted_detail: str = ROOMS_UNLISTED,
+    **log_fields: object,
 ) -> MemberSummary:
     """The person owning the room at the chat-style ``member`` path.
 
-    A path that escapes the output dir is 400; a path in another service or a
-    room no person owns is 404 (``people.resolve_person``). ``log_fields``
-    (ids and codes only, e.g. ``year``) are added to the not-found breadcrumb.
+    A path that escapes the output dir is 400; a path in another service is
+    404, and so is a room no person owns in a whole room listing
+    (``people.resolve_person``). A room no listed person owns while the
+    listing she was looked up in was not whole (``people.RoomsUnlisted``: the
+    ``messages`` folder away for a moment, or the listing failed) is 503 with
+    ``unlisted_detail``, the route's own code for "cannot be read just now"
+    (``rooms_unlisted`` for a route without one), logged
+    ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
+    ``unlisted_op``, else ``view``): the state heals by itself, so Retry can
+    reach her. ``view`` (the route's code) and ``log_fields`` (ids and codes
+    only, e.g. ``year``) are added to the not-found and the unlisted
+    breadcrumbs.
     """
     try:
         summary = await people.resolve_person(service_data_dir, member)
@@ -113,8 +162,17 @@ async def _person(
     except ArchiveReadError:
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
+    except people.RoomsUnlisted:
+        logger.warning(
+            "memories.api.reject",
+            reason=ROOMS_UNLISTED,
+            op=unlisted_op or view,
+            view=view,
+            **log_fields,
+        )
+        raise HTTPException(status_code=503, detail=unlisted_detail) from None
     if summary is None:
-        logger.info("memories.api.member_not_found", **log_fields)
+        logger.info("memories.api.member_not_found", view=view, **log_fields)
         raise HTTPException(status_code=404, detail="Member not found")
     return summary
 
@@ -155,38 +213,74 @@ async def _read_capped(request: Request, cap: int) -> list[bytes] | None:
     return chunks
 
 
+def _scan_incomplete(op: str) -> HTTPException:
+    """A service-wide recap scan whose reads were not whole: 503 ``recap_unreadable``.
+
+    Logged ``memories.api.reject`` (``reason`` ``read_incomplete``, ``op`` the
+    scan). The scan stored nothing, so Retry builds it again.
+    """
+    logger.warning("memories.api.reject", reason="read_incomplete", op=op)
+    return HTTPException(status_code=503, detail="recap_unreadable")
+
+
 @router.get("/{service}/recap/years")
 async def recap_year_shelf(service: str) -> dict[str, list[int]]:
     """Years with a recap for this service (the shelf of yearbooks), ascending.
 
     Registered before ``/{service}/recap/{year}`` so ``years`` is not read as a year.
-    Years before ``MIN_YEAR`` are dropped (the recap API refuses them).
+    Years before ``MIN_YEAR`` are dropped (the recap API refuses them). 503
+    ``recap_unreadable`` when the room listing or a room read was not whole
+    (``rooms_unlisted`` and the room reads' codes), with or without a
+    person's listed start that was not settled yet (``_scan_incomplete``);
+    nothing was stored, so Retry builds it again. A listed start that was
+    not settled yet alone (``start_unsettled``) is no refusal: the years read
+    no start, so they are served (200) and not stored, and the next request
+    reads again (``recap.years`` ``outcome`` ``unsettled``).
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
-    years = await recap_years(service_data_dir, now=now)
+    service, service_data_dir = _canonical(service)
+    years, whole = await recap_years_checked(service_data_dir, now=now)
+    if not whole:
+        raise _scan_incomplete("years")
     return {"years": [y for y in years if y >= MIN_YEAR]}
 
 
 @router.get("/{service}/recap/{year}/members")
 async def recap_members(service: str, year: int) -> dict:
     """The multi-member opening: ``year``, ``phase``, ``members`` (tier, oshi,
-    role title) and ``opening`` (``recap.build_members_overview``)."""
+    role title) and ``opening`` (``recap.members_overview_checked``). 503
+    ``recap_unreadable`` when the room listing or a room read was not
+    whole, a person's listed start was not settled yet (``start_unsettled``)
+    or ``subscriptions.json`` could not be read (``_scan_incomplete``);
+    nothing was stored, so Retry builds it again."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    return await build_members_overview(service, service_data_dir, year, now=now)
+    out, whole = await members_overview_checked(
+        service, service_data_dir, year, now=now
+    )
+    if not whole:
+        raise _scan_incomplete("members")
+    return out
 
 
 @router.get("/{service}/recap/{year}/personal")
 async def recap_personal(service: str, year: int) -> dict:
-    """The personal year poster (``recap_personal.build_personal_poster``):
+    """The personal year poster (``recap_personal.personal_poster_checked``):
     ``year``, ``phase``, ``offered``, ``people``, ``single``, ``entries`` and
-    ``footer``."""
+    ``footer``. 503 ``recap_unreadable`` when the room listing or a room read
+    was not whole, a person's listed start was not settled yet
+    (``start_unsettled``) or ``subscriptions.json`` could not be read
+    (``_scan_incomplete``); the
+    poster was not stored, so Retry builds it again (the opening it reads is
+    kept when the opening's own reads were whole)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    return await build_personal_poster(service, service_data_dir, year, now=now)
+    out, whole = await personal_poster_checked(service, service_data_dir, year, now=now)
+    if not whole:
+        raise _scan_incomplete("personal")
+    return out
 
 
 @router.get("/{service}/recap/{year}")
@@ -195,12 +289,22 @@ async def recap_member(service: str, year: int, member: str = Query(...)) -> dic
     ``year``, ``phase``, ``tier``, ``version``, ``member``, ``period``,
     ``faces``, ``slides`` and ``poster``. 503 ``recap_unreadable``
     (``memories.api.reject``, ``reason`` ``facts_read_failed`` /
-    ``texts_unreadable``) when her facts or texts could not be read
-    (``recap.RecapUnreadable``; nothing was cached, so Retry builds again)."""
+    ``room_out_of_reach`` / ``texts_unreadable``) when her facts or texts
+    could not be read (``recap.RecapUnreadable``; nothing was cached, so
+    Retry builds again),
+    and (``reason`` ``rooms_unlisted``) when no listed person owns the room
+    while the room listing was not whole (``_person``). 404 when no person
+    owns the room and the listing was whole."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        view="recap",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     try:
         return await build_member_recap(
             service, service_data_dir, summary, year, now=now
@@ -275,7 +379,7 @@ def _parse_choice_body(
 async def recap_choice_set_route(
     service: str, year: int, request: Request, member: str = Query(...)
 ) -> Response:
-    """Store the fan's poster choice for one member-year (R4 decisions §2).
+    """Store the fan's poster choice for one member-year (recap 2.0 spec §8.3).
 
     Body ``{"photo": {"member_path", "message_id"} | null, "sentence":
     {"member_path", "message_id", "text"} | null}``; a malformed body is 400
@@ -285,7 +389,13 @@ async def recap_choice_set_route(
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        view="choice_set",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     chunks = await _read_capped(request, CHOICE_BODY_MAX)
     if chunks is None:
         raise _bad_body()
@@ -311,7 +421,13 @@ async def recap_choice_clear_route(
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        view="choice_clear",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     with _store_guard("choice_clear"):
         await user_store.aclear_recap_choice(service, people.person_key(summary), year)
     return Response(status_code=204)
@@ -363,14 +479,21 @@ async def recap_picker_photos_route(
     """One page of the poster picker's photos (spec §8.3, ``recap.build_picker_lists``).
 
     ``{"items": [Photo], "total", "next_offset"}``, ``PHOTO_PAGE`` a page;
-    400 for a year or an ``offset`` out of range, 404 for an unknown member,
-    503 ``recap_unreadable`` when her facts or texts could not be read.
+    400 for a year or an ``offset`` out of range, 404 or 503 for a member no
+    listed person owns (``_person``), 503 ``recap_unreadable`` when her facts
+    or texts could not be read.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
     _check_offset(offset)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        view="picker",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     lists = await _picker_lists(service, service_data_dir, summary, year, now)
     # the cached Photo dicts are only sliced here and serialised, never mutated
     items, nxt = recap_choice.page(lists.photos, offset, recap_choice.PHOTO_PAGE)
@@ -408,8 +531,9 @@ async def recap_picker_sentences_route(
     page; ``total`` counts the lines left by the filter ``q``
     (``recap_choice.filter_sentences``). 400 for a year or an ``offset`` out
     of range and ``bad_query`` for a ``q`` longer than ``FILTER_MAX``
-    characters after strip, 404 for an unknown member, 503
-    ``recap_unreadable`` when her facts or texts could not be read. ``q`` is
+    characters after strip, 404 or 503 for a member no listed person owns
+    (``_person``), 503 ``recap_unreadable`` when her facts or texts could
+    not be read. ``q`` is
     never logged, only its length.
     """
     now = datetime.now(timezone.utc)
@@ -417,7 +541,13 @@ async def recap_picker_sentences_route(
     _check_year(year, now)
     _check_offset(offset)
     query = _check_query(q)
-    summary = await _person(service_data_dir, member, year=year)
+    summary = await _person(
+        service_data_dir,
+        member,
+        view="picker",
+        unlisted_detail="recap_unreadable",
+        year=year,
+    )
     lists = await _picker_lists(service, service_data_dir, summary, year, now)
     items, total, nxt = await asyncio.to_thread(_sentence_page, lists, query, offset)
     logger.info(
@@ -436,11 +566,12 @@ async def memoir_cards(service: str, member: str = Query(...)) -> dict:
     """The person's 卡冊 photocard binder (``binder.build_binder``).
 
     ``member`` is the chat path of any of her rooms; the binder covers the
-    whole person. Unknown service or an escaping path is 400; a room no
-    person owns (or another service's room) is 404.
+    whole person. Unknown service or an escaping path is 400; another
+    service's room is 404; a room no person owns is 404 or 503 as
+    ``_person`` says.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _person(service_data_dir, member, view="binder")
     return await binder.build_binder(service, service_data_dir, summary, now=now)
 
@@ -449,7 +580,7 @@ async def memoir_cards(service: str, member: str = Query(...)) -> dict:
 async def memoir_members(service: str) -> dict:
     """The memoir's member list, oshi first, with binder progress (``memoir``)."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     return await memoir.list_memoir_members(service, service_data_dir, now=now)
 
 
@@ -457,7 +588,7 @@ async def memoir_members(service: str) -> dict:
 async def memoir_header(service: str, member: str = Query(...)) -> dict:
     """The memoir header of the person owning ``member``: name, avatar, chips."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _person(service_data_dir, member, view="memoir")
     return await memoir.memoir_header(service, service_data_dir, summary, now=now)
 
@@ -473,7 +604,7 @@ async def memoir_names(
     """
     if year is not None:
         _check_year(year, datetime.now(timezone.utc))
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _person(service_data_dir, member, view="names")
     return await nickname_moments.nickname_moments(
         service, service_data_dir, summary, year=year
@@ -483,7 +614,7 @@ async def memoir_names(
 @router.get("/{service}/memoir/timeline")
 async def memoir_timeline(service: str, member: str = Query(...)) -> dict:
     """The timeline rail: message counts per month, first to last month."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _person(service_data_dir, member, view="timeline")
     return await timeline.timeline_months(service, service_data_dir, summary)
 
@@ -492,13 +623,25 @@ async def memoir_timeline(service: str, member: str = Query(...)) -> dict:
 async def memoir_timeline_month(
     service: str, month: str, member: str = Query(...)
 ) -> dict:
-    """One timeline month. A malformed ``month`` is 400; one outside her range 404."""
+    """One timeline month. A malformed ``month`` is 400; one outside her range
+    404; 503 ``month_unreadable`` when her facts could not be read
+    (``timeline.MonthUnreadable``: a fact query failed or one of her rooms
+    was out of reach, ``memories.api.reject`` ``reason`` that code; nothing
+    was stored, so Retry builds again)
+    and when no listed person owns the room while the room listing was not
+    whole (``_person``)."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     if not timeline.MONTH_RE.match(month):
         logger.warning("memories.api.reject", reason="bad_month")
         raise HTTPException(status_code=400, detail="Invalid month")
-    summary = await _person(service_data_dir, member, view="timeline")
+    summary = await _person(
+        service_data_dir,
+        member,
+        unlisted_op="timeline_month",
+        unlisted_detail="month_unreadable",
+        view="timeline",
+    )
     try:
         return await timeline.timeline_month(
             service, service_data_dir, summary, month, now=now
@@ -506,6 +649,9 @@ async def memoir_timeline_month(
     except timeline.MonthOutOfRange:
         logger.info("memories.api.month_not_found", month=month)
         raise HTTPException(status_code=404, detail="Month not found") from None
+    except timeline.MonthUnreadable as e:
+        logger.warning("memories.api.reject", reason=e.reason, op="timeline_month")
+        raise HTTPException(status_code=503, detail="month_unreadable") from None
 
 
 @router.get("/{service}/on-this-day")
@@ -517,7 +663,7 @@ async def on_this_day_route(
     A malformed or impossible ``date`` (e.g. ``02-30``) is 400.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     month_day = (
         month_day_q if month_day_q is not None else on_this_day.month_day_of(now)
     )
@@ -584,7 +730,7 @@ async def day_route(
     anything else 400) adds the fan's other services.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     day = _parse_day(day_q)
     others = _parse_flag(others_q)
     summary = (
@@ -612,7 +758,7 @@ async def day_years_route(
     messages (``day_view.day_years``); ``member`` (chat path of any of her
     rooms) limits it to one person."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     md = _parse_month_day(month_day)
     summary = await _optional_person(service_data_dir, member, "day_years")
     return await day_view.day_years(
@@ -638,7 +784,7 @@ def _check_kind(kind: str) -> None:
 @router.get("/{service}/album/members")
 async def album_members_route(service: str) -> dict:
     """The album's member list with picture + video counts (``album``)."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     return await album.album_members(service, service_data_dir)
 
 
@@ -652,7 +798,7 @@ async def album_months_route(
     absent means everyone. ``kind`` is ``all|picture|video|favorite`` (400
     otherwise).
     """
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_kind(kind)
     summary = await _optional_person(service_data_dir, member, "album")
     return await album.album_months(
@@ -668,7 +814,7 @@ async def album_month_route(
     kind: str = Query("all"),
 ) -> dict:
     """One album month: items in time order and bursts. A malformed month is 400."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     if not timeline.MONTH_RE.match(month):
         logger.warning("memories.api.reject", reason="bad_month")
         raise HTTPException(status_code=400, detail="Invalid month")
@@ -682,7 +828,7 @@ async def album_month_route(
 @router.get("/{service}/album/colors")
 async def album_colors_route(service: str, member: str | None = Query(None)) -> dict:
     """The album's monthly colour ribbon (``album_colors.month_colors_for``)."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _optional_person(service_data_dir, member, "album")
     return await album_colors.month_colors_for(service, service_data_dir, summary)
 
@@ -694,7 +840,7 @@ async def favorites_route(service: str, member: str | None = Query(None)) -> dic
     ``member`` (chat path of any of her rooms) limits the items to one
     person; the member list always covers everyone.
     """
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _optional_person(service_data_dir, member, "favorites")
     return await favorites_board.favorites_board(
         service, service_data_dir, member=summary
@@ -708,7 +854,7 @@ RADIO_MAX_YEAR = 2100
 @router.get("/{service}/radio/members")
 async def radio_members_route(service: str) -> dict:
     """The radio's member list with voice counts and lengths (``radio``)."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     return await radio.radio_members(service, service_data_dir)
 
 
@@ -726,7 +872,7 @@ async def radio_program_route(
     ``member`` (chat path of any of her rooms) limits it to one person.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     if program not in radio.PROGRAMS:
         logger.warning("memories.api.reject", reason="bad_program")
         raise HTTPException(status_code=400, detail="Invalid program")
@@ -742,7 +888,7 @@ async def radio_program_route(
 @router.get("/{service}/radio/cassettes")
 async def radio_cassettes_route(service: str, member: str | None = Query(None)) -> dict:
     """One cassette per year with voices, oldest first (``radio.radio_cassettes``)."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _optional_person(service_data_dir, member, "radio")
     return await radio.radio_cassettes(service, service_data_dir, member=summary)
 
@@ -751,7 +897,7 @@ async def radio_cassettes_route(service: str, member: str | None = Query(None)) 
 async def gacha_state_route(service: str) -> dict:
     """Today's gacha pulls, the pulls left and the history (``gacha.gacha_state``)."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     with _store_guard("gacha_state"):
         return await gacha.gacha_state(service, service_data_dir, now=now)
 
@@ -764,7 +910,7 @@ async def gacha_pull_route(service: str) -> dict:
     click took the last one); 503 ``store_unavailable`` on a store error.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     with _store_guard("gacha_pull"):
         body = await gacha.pull(service, service_data_dir, now=now)
     if body is None:
@@ -786,7 +932,7 @@ async def calendar_months_route(service: str, member: str | None = Query(None)) 
     Registered before ``/{service}/calendar/{month}`` so ``months`` is not read
     as a month.
     """
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _optional_person(service_data_dir, member, "calendar")
     return await calendar_album.calendar_months(
         service, service_data_dir, member=summary
@@ -802,7 +948,7 @@ async def calendar_month_route(
     A malformed ``month`` is 400; a month without messages gives ``days: []``.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_month(month)
     summary = await _optional_person(service_data_dir, member, "calendar")
     return await calendar_album.calendar_month(
@@ -862,7 +1008,7 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
     video of that month in that scope is 400 ``not_in_month``.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     chunks = await _read_capped(request, COVER_BODY_MAX)
     if chunks is None:
         raise _bad_body()
@@ -890,7 +1036,7 @@ async def album_cover_clear_route(
     service: str, month: str = Query(...), member: str | None = Query(None)
 ) -> Response:
     """Clear a month's album cover override (idempotent: 204 either way)."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_month(month)
     summary = await _optional_person(service_data_dir, member, "album_cover")
     with _store_guard("cover_clear"):
@@ -966,7 +1112,7 @@ async def capsule_list_route(
     Either ``date`` (``YYYY-MM-DD``, the day notes) or ``member`` (chat path
     of any of her rooms) + ``card`` (a card key) -- anything else is 400.
     """
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     if (day_q is None) == (member is None and card is None):
         logger.warning("memories.api.reject", reason="bad_anchor")
         raise HTTPException(status_code=400, detail="Invalid anchor")
@@ -997,7 +1143,7 @@ async def capsule_due_route(service: str, month_day: str | None = Query(None)) -
     anchor day. A malformed or impossible ``month_day`` is 400.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     try:
         if month_day is None:  # required; 400 like every other bad date
             raise ValueError("missing")
@@ -1019,10 +1165,11 @@ async def capsule_create_route(service: str, request: Request) -> dict:
     "card_key", "date"}, "body": str}``. A malformed body or anchor is 400
     ``bad_body``; an empty or over-long note 400 ``bad_note``; a card
     ``member`` no person owns (or another service's) 404, one escaping the
-    output dir 400.
+    output dir 400, and one no listed person owns while the room listing was
+    not whole 503 ``rooms_unlisted`` (as ``_person``).
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     body = await _capsule_body(request, _CAPSULE_CREATE_KEYS)
     try:
         with _store_guard("capsule_create"):
@@ -1035,6 +1182,11 @@ async def capsule_create_route(service: str, request: Request) -> dict:
             )
     except capsule.CapsuleError as e:
         raise _capsule_reject(e) from None
+    except people.RoomsUnlisted:
+        logger.warning(
+            "memories.api.reject", reason=ROOMS_UNLISTED, op="capsule_create"
+        )
+        raise HTTPException(status_code=503, detail=ROOMS_UNLISTED) from None
     except people.ForeignServiceError:
         logger.warning("memories.api.reject", reason="other_service")
         raise HTTPException(status_code=404, detail="Member not found") from None
@@ -1049,7 +1201,7 @@ async def capsule_update_route(service: str, note_id: int, request: Request) -> 
     another service's or an id outside 1..2^63-1, 400 ``bad_note`` /
     ``bad_body`` for a bad body."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_note_id(note_id)
     body = await _capsule_body(request, _CAPSULE_UPDATE_KEYS)
     try:
@@ -1068,7 +1220,7 @@ async def capsule_update_route(service: str, note_id: int, request: Request) -> 
 async def capsule_delete_route(service: str, note_id: int) -> Response:
     """Delete a note; 404 for an unknown note, another service's or an id
     outside 1..2^63-1."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     _check_note_id(note_id)
     with _store_guard("capsule_delete"):
         found = await capsule.delete_note(service, service_data_dir, note_id=note_id)
@@ -1081,7 +1233,7 @@ async def capsule_delete_route(service: str, note_id: int) -> Response:
 async def same_time_route(service: str) -> dict | None:
     """同じ時刻 for the current JST minute (``same_time.same_time``), or ``null``."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     return await same_time.same_time(service, service_data_dir, now=now)
 
 
@@ -1125,7 +1277,7 @@ async def memoir_day24_route(
     day is too thin.
     """
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     parsed = _parse_seed(seed)
     shown = _parse_recent(recent)
     summary = await _person(service_data_dir, member, view="day24")
@@ -1140,7 +1292,7 @@ async def then_now_first_meet_route(
 ) -> dict | None:
     """初見と今 of the person owning ``member`` as same-kind rows
     (``then_now.then_now_first_meet``), or ``null`` when no row has both sides."""
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     summary = await _person(service_data_dir, member, view="then_now")
     return await then_now.then_now_first_meet(service, service_data_dir, summary)
 
@@ -1149,7 +1301,7 @@ async def then_now_first_meet_route(
 async def hub_route(service: str) -> dict:
     """The Memories hub board (``hub.build_hub``): moment, counts, countdown."""
     now = datetime.now(timezone.utc)
-    service_data_dir = _service_dir(service)
+    service, service_data_dir = _canonical(service)
     return await hub.build_hub(service, service_data_dir, now=now)
 
 

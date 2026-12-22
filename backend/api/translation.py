@@ -19,6 +19,7 @@ from backend.api.errors import CodedHTTPException, ai_provider_error
 from backend.services.settings_store import load_config, update_config
 from backend.services.service_utils import validate_service, get_service_display_name
 from pysaka.credentials import get_token_manager
+from backend.services.session_store import credential_lock
 from backend.services.translation_service import (
     GeminiProvider,
     OpenAIProvider,
@@ -103,17 +104,22 @@ def _save_api_key(api_key: str, provider: Optional[str]) -> None:
     """Store the API key and the provider it belongs to in the credential manager.
 
     The ``provider`` is saved next to the key so the key is only ever used for
-    that provider (:func:`_load_api_key_for`).
+    that provider (:func:`_load_api_key_for`). Holds the credential-store lock
+    (``session_store.credential_lock``) around the write.
     """
     tm = get_token_manager()
-    tm.store.save(_API_KEY_CREDENTIAL_GROUP, {"api_key": api_key, "provider": provider})
+    with credential_lock():
+        tm.store.save(
+            _API_KEY_CREDENTIAL_GROUP, {"api_key": api_key, "provider": provider}
+        )
     _invalidate_key_status_cache()
 
 
 def _load_api_key() -> Optional[str]:
-    """Load translation API key from the OS credential manager."""
+    """Load translation API key from the OS credential manager (under the store lock)."""
     tm = get_token_manager()
-    data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
+    with credential_lock():
+        data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
     if data:
         return cast(Optional[str], data.get("api_key"))
     return None
@@ -125,19 +131,22 @@ def _stored_key_provider(saved_provider: Optional[str]) -> Optional[str]:
     A key stored before the provider was recorded belongs to ``saved_provider``
     (the provider currently saved in settings); that is recorded on this first
     read. Without a saved provider an unrecorded key stays unbound and the
-    result is ``""``, which equals no real provider name.
+    result is ``""``, which equals no real provider name. The read and that
+    write happen in one hold of the credential-store lock
+    (``session_store.credential_lock``), so the update is atomic.
     """
     tm = get_token_manager()
-    data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
-    if not data or not data.get("api_key"):
-        return None
-    recorded = data.get("provider")
-    if recorded:
-        return cast(str, recorded)
-    if not saved_provider:
-        logger.info("llm_key_unbound", reason="no_saved_provider")
-        return ""
-    tm.store.save(_API_KEY_CREDENTIAL_GROUP, {**data, "provider": saved_provider})
+    with credential_lock():
+        data = tm.store.load(_API_KEY_CREDENTIAL_GROUP)
+        if not data or not data.get("api_key"):
+            return None
+        recorded = data.get("provider")
+        if recorded:
+            return cast(str, recorded)
+        if not saved_provider:
+            logger.info("llm_key_unbound", reason="no_saved_provider")
+            return ""
+        tm.store.save(_API_KEY_CREDENTIAL_GROUP, {**data, "provider": saved_provider})
     logger.info("llm_key_bound", provider=saved_provider)
     return saved_provider
 
@@ -158,9 +167,10 @@ def _load_api_key_for(
 
 
 def _delete_api_key() -> None:
-    """Delete translation API key from the OS credential manager."""
+    """Delete translation API key from the OS credential manager (under the store lock)."""
     tm = get_token_manager()
-    tm.store.delete(_API_KEY_CREDENTIAL_GROUP)
+    with credential_lock():
+        tm.store.delete(_API_KEY_CREDENTIAL_GROUP)
     _invalidate_key_status_cache()
 
 
@@ -288,7 +298,7 @@ async def _get_provider_from_config() -> TranslationProvider:
     # missing one).
     if provider_name == "gemini" and (not model or model not in _valid_model_ids()):
         model = DEFAULT_GEMINI_MODEL
-    api_key = _load_api_key_for(provider_name, provider_name)
+    api_key = await asyncio.to_thread(_load_api_key_for, provider_name, provider_name)
 
     if not provider_name:
         raise CodedHTTPException(
@@ -437,16 +447,18 @@ async def configure(request: ConfigureRequest):
     await update_config(_update)
 
     # Store API key securely in keyring, bound to the provider it is for.
+    # The credential store (and its lock) is only touched in a worker thread.
     if request.api_key:
-        _save_api_key(request.api_key, seen.get("after"))
+        await asyncio.to_thread(_save_api_key, request.api_key, seen.get("after"))
     elif "provider" in provided:
         # A key is only valid for the provider it was saved for: clear it when
         # the provider is cleared or changed without a new key. (An omitted
         # provider leaves it alone.)
         if request.provider is None or (
-            _stored_key_provider(seen.get("before")) not in (None, request.provider)
+            await asyncio.to_thread(_stored_key_provider, seen.get("before"))
+            not in (None, request.provider)
         ):
-            _delete_api_key()
+            await asyncio.to_thread(_delete_api_key)
             logger.info("llm_key_cleared", reason="provider_changed")
 
     logger.info("Translation provider configured", provider=request.provider)
@@ -460,7 +472,7 @@ async def clear_api_key():
     Provider/model settings are left intact; only the secret is removed. Used by
     the settings "Clear API key" action for users who want to wipe the key.
     """
-    _delete_api_key()
+    await asyncio.to_thread(_delete_api_key)
     logger.info("Cleared stored LLM API key")
     return {"ok": True}
 
@@ -483,8 +495,8 @@ async def test_connection(request: TestConnectionRequest):
     if not api_key:
         config = await load_config()
         if config.get("translation_provider") == request.provider:
-            api_key = _load_api_key_for(
-                request.provider, config.get("translation_provider")
+            api_key = await asyncio.to_thread(
+                _load_api_key_for, request.provider, config.get("translation_provider")
             )
         else:
             logger.info("translation_test_refused", reason="provider_mismatch")

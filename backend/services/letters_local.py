@@ -45,13 +45,16 @@ def _positive_int(value: object) -> Optional[int]:
 
 def read_local_letters(
     output_dir: Path, member_dir: Path, service: str, member_parts: list[str]
-) -> tuple[str, list[LocalLetter], int, int]:
+) -> tuple[str, list[LocalLetter], int, int, str | None]:
     """Read ``<member_dir>/letters.json``.
 
-    Returns ``(outcome, letters, skipped, bad_images)``: outcome is ``missing``
-    (no file), ``invalid`` (unreadable, oversized, outside the output directory
-    or not ``{"letters": [...]}``), ``empty`` or ``found``. Entries without an
-    integer id or a parseable ``created_at`` are skipped and counted.
+    Returns ``(outcome, letters, skipped, bad_images, error_type)``: outcome is
+    ``missing`` (no file), ``invalid`` (unreadable, oversized, outside the
+    output directory or not ``{"letters": [...]}``), ``empty`` or ``found``.
+    ``error_type`` is the class name of the ``OSError`` that kept an existing
+    file from being read (``ArchiveReadError.error_type``), else ``None``.
+    Entries without an integer id or a parseable ``created_at`` are skipped
+    and counted.
     ``image_url`` is set only for a canonical ``letters/<id>.<ext>`` file that
     exists inside the output directory; images that fail the containment or
     filesystem check are counted in ``bad_images``. Letters come back oldest
@@ -59,13 +62,13 @@ def read_local_letters(
     """
     try:
         data = read_archive_json(output_dir, member_dir / "letters.json")
-    except ArchiveReadError:
-        return "invalid", [], 0, 0
+    except ArchiveReadError as e:
+        return "invalid", [], 0, 0, e.error_type
     if data is MISSING:
-        return "missing", [], 0, 0
+        return "missing", [], 0, 0, None
     raw = data.get("letters") if isinstance(data, dict) else None
     if not isinstance(raw, list):
-        return "invalid", [], 0, 0
+        return "invalid", [], 0, 0, None
     bad_images = 0
     dated: list[tuple[datetime, LocalLetter]] = []
     skipped = 0
@@ -110,4 +113,4 @@ def read_local_letters(
         )
     dated.sort(key=lambda pair: pair[0])
     letters = [letter for _, letter in dated]
-    return ("found" if letters else "empty"), letters, skipped, bad_images
+    return ("found" if letters else "empty"), letters, skipped, bad_images, None

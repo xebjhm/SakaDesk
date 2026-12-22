@@ -43,7 +43,6 @@ configure_logging(
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
-import contextlib  # noqa: E402
 from collections.abc import Sequence  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
@@ -184,7 +183,8 @@ async def _start_face_worker(services: Sequence[str]) -> None:
     (``worker.start``). Never raises. Anything failing up to the start
     means faces are off for this session: ``faces_worker_start_failed``
     (``stage="start"``, ``error_type``), a worker left half-started is
-    stopped and dropped, and no feed is scheduled. A start-up feed that
+    stopped and dropped (a stop that fails too logs ``stage="cleanup"``),
+    and no feed is scheduled. A start-up feed that
     cannot be scheduled logs ``stage="feed"`` (its coroutine is closed) and
     keeps the worker: syncs and recaps still feed it. The app starts as
     usual either way.
@@ -201,8 +201,14 @@ async def _start_face_worker(services: Sequence[str]) -> None:
         logger.warning(
             "faces_worker_start_failed", stage="start", error_type=type(exc).__name__
         )
-        with contextlib.suppress(Exception):
+        try:
             await _stop_face_worker()
+        except Exception as stop_exc:  # noqa: BLE001 - the app starts either way
+            logger.warning(
+                "faces_worker_start_failed",
+                stage="cleanup",
+                error_type=type(stop_exc).__name__,
+            )
         return
     coro = faces_feed.feed_at_startup(services)
     try:
@@ -227,6 +233,15 @@ async def lifespan(app: FastAPI):
     from backend.services import desktop_bridge
 
     desktop_bridge.set_server_loop(asyncio.get_running_loop())
+
+    # Worker hops started by a Memories request are timed for its slow-request
+    # line (memories.api.slow). Best effort: without it that line has hops=0.
+    from backend.services.memories import request_timing
+
+    try:
+        request_timing.install(asyncio.get_running_loop())
+    except Exception as exc:
+        logger.warning("request_timing_install_failed", error_type=type(exc).__name__)
 
     # Windows only: finish closing sockets the browser reset (aborted media
     # downloads) instead of leaving them half-open. Keeps the Proactor loop,
@@ -455,13 +470,14 @@ async def _deferred_blog_backup():
 
         from pysaka.credentials import get_token_manager
         from pysaka import Group
+        from backend.services import session_store
 
         manager = get_blog_backup_manager()
         tm = get_token_manager()
         services = [
             g.value
             for g in Group
-            if tm.load_session(g.value) and _is_blog_supported(g.value)
+            if await session_store.aload(g.value, tm=tm) and _is_blog_supported(g.value)
         ]
         if services:
             # start() skips services already running (e.g. frontend toggle)

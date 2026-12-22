@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
+import { swallowHeldPress } from './heldPress';
 import { joinIds } from './joinIds';
 
 export interface PillProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,11 +18,13 @@ export interface PillProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
      * kept in front of the reason.
      */
     disabledReason?: string;
+    /** `target` of the `control_blocked` breadcrumb a swallowed press leaves (as `Button`). */
+    logTarget?: string;
 }
 
 /** Level 3 — a fully rounded tab or filter button. */
 export const Pill = React.forwardRef<HTMLButtonElement, PillProps>(
-    ({ selected = false, tone = 'accent', className, type = 'button', disabledReason, disabled, onClick, title, children, ...rest }, ref) => {
+    ({ selected = false, tone = 'accent', className, type = 'button', disabledReason, disabled, onClick, title, logTarget, children, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         return (
@@ -50,7 +53,7 @@ export const Pill = React.forwardRef<HTMLButtonElement, PillProps>(
                 aria-disabled={reason !== undefined ? true : rest['aria-disabled']}
                 aria-describedby={joinIds(rest['aria-describedby'], reason !== undefined && reasonId)}
                 title={reason ?? title}
-                onClick={reason !== undefined ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
+                onClick={reason !== undefined ? (e) => swallowHeldPress(e, 'pill', 'held', logTarget) : onClick}
             >
                 {children}
                 {reason !== undefined && <span id={reasonId} aria-hidden="true" className="sr-only">{reason}</span>}

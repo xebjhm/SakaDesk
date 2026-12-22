@@ -418,6 +418,27 @@ async def test_rooms_clock_read_skips_unchanged_rooms(clock_member, counted):
 
 
 @pytest.mark.asyncio
+async def test_rooms_clock_read_makes_no_folder_check_of_its_own(
+    clock_member, counted, monkeypatch
+):
+    """Once the index path is known, the memo key takes it without
+    ``index._path`` (which makes the data folder at the default path)."""
+    svc, d = clock_member
+    await mf.get_rooms_facts_at_clock(svc, [d], 0, 4)
+    calls = []
+    real = mi._path
+
+    def spy():
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(mi, "_path", spy)
+    got = await mf.get_rooms_facts_at_clock(svc, [d], 0, 4)
+    assert d in got and len(counted) == 1  # memo hit
+    assert calls == []
+
+
+@pytest.mark.asyncio
 async def test_rooms_clock_read_rechecks_after_the_ttl(clock_member, counted):
     import time
 
@@ -437,8 +458,11 @@ async def test_rooms_clock_read_leaves_out_unavailable_rooms(clock_member, count
     bad.mkdir(parents=True)
     (bad / "messages.json").write_text("{bad", encoding="utf-8")
     missing = svc / "messages" / "3 y" / "4 y"
-    got = await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
+    with mf.collecting() as health:
+        got = await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
     assert set(got) == {d}
+    # the room out of reach counts; the one that cannot be built does not
+    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
     # unavailable rooms are never memoised: they are checked every time
     await mf.get_rooms_facts_at_clock(svc, [bad, missing, d], 0, 4)
     assert counted.count(bad) == 2 and counted.count(d) == 1
@@ -506,3 +530,116 @@ async def test_fact_jst_date_filters_and_bad_ids(clock_member):
         encoding="utf-8",
     )
     assert mf.load_texts(svc, d) == {3: ""}
+
+
+def test_read_health_note_counts_under_the_lock(monkeypatch):
+    """``ReadHealth.note`` changes every counter of the chain only while it
+    holds ``_NOTE_LOCK`` (reads in parallel threads share one ``Counter``)."""
+    import threading
+
+    held = {"now": False, "changes": 0}
+
+    class Recording:
+        def __init__(self):
+            self._lock = threading.Lock()
+
+        def __enter__(self):
+            self._lock.acquire()
+            held["now"] = True
+
+        def __exit__(self, *exc):
+            held["now"] = False
+            self._lock.release()
+
+    class CheckedCounter(dict):
+        def __setitem__(self, key, value):
+            assert held["now"], "counted outside the lock"
+            held["changes"] += 1
+            super().__setitem__(key, value)
+
+        def __missing__(self, key):
+            return 0
+
+    monkeypatch.setattr(mf, "_NOTE_LOCK", Recording())
+    parent = mf.ReadHealth(rooms=CheckedCounter(), parent=None)
+    child = mf.ReadHealth(rooms=CheckedCounter(), parent=parent)
+    threads = [
+        threading.Thread(
+            target=lambda: [child.note(mf.INDEX_STALE) for _ in range(200)]
+        )
+        for _ in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert child.rooms[mf.INDEX_STALE] == parent.rooms[mf.INDEX_STALE] == 800
+    assert held["changes"] == 1600
+
+
+def test_closing_a_pending_build_from_another_context_does_not_raise():
+    """0.5.1 L10: a pending build closed outside its task (a coroutine closed
+    at shutdown) cannot reset its token; that one ``ValueError`` is a debug
+    breadcrumb, not an error."""
+    import contextvars
+
+    from structlog.testing import capture_logs
+
+    class Pending:
+        def __await__(self):
+            yield  # suspends the build here
+
+    async def build():
+        with mf.collecting():
+            await Pending()
+
+    ctx = contextvars.copy_context()
+    coro = build()
+    ctx.run(coro.send, None)  # the build runs in its own context and waits
+    with capture_logs() as logs:
+        coro.close()  # closed from this context: GeneratorExit at the await
+    assert [
+        (e["event"], e["log_level"])
+        for e in logs
+        if e["event"] == "memories_read_health_reset_skipped"
+    ] == [("memories_read_health_reset_skipped", "debug")]
+    assert mf._BUILD.get() is None
+
+
+def test_read_health_note_keeps_every_count_under_threads():
+    """Many threads that call ``ReadHealth.note`` at once lose no count.
+
+    ``rooms[reason] += 1`` is a read, an add and a write. The counters here
+    yield the GIL between the read and the write (``time.sleep(0)`` in
+    ``__setitem__``), which is where a thread switch loses an increment, and
+    a barrier starts every thread together. With ``_NOTE_LOCK`` the totals
+    are exact; without it (mutation tried while writing this test) the
+    totals come out short on every run.
+    """
+    import threading
+    import time
+    from collections import Counter
+
+    class YieldingCounter(Counter):
+        def __setitem__(self, key, value):
+            time.sleep(0)  # a thread switch between the read and the write
+            super().__setitem__(key, value)
+
+    threads_n, per_thread = 8, 500
+    parent = mf.ReadHealth(rooms=YieldingCounter(), parent=None)
+    child = mf.ReadHealth(rooms=YieldingCounter(), parent=parent)
+    barrier = threading.Barrier(threads_n)
+
+    def run() -> None:
+        barrier.wait()
+        for _ in range(per_thread):
+            child.note(mf.INDEX_STALE)
+
+    threads = [threading.Thread(target=run) for _ in range(threads_n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    total = threads_n * per_thread
+    assert child.rooms[mf.INDEX_STALE] == total
+    assert parent.rooms[mf.INDEX_STALE] == total

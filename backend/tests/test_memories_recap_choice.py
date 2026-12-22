@@ -528,6 +528,9 @@ def api_full(tmp_path):
     svc.mkdir(parents=True)
     write_room(svc, HIKARI, full_rows())
     write_images(svc, HIKARI, IMAGE_SIZES)
+    # a second member whose room really exists: "another member's room" cases
+    write_room(svc, SHIZUKU, full_rows(SHIZUKU))
+    write_images(svc, SHIZUKU, IMAGE_SIZES)
     write_subs(svc, {"34": "2024-07-24"})
     with (
         patch("backend.api.memories.get_output_dir", return_value=svc.parent),
@@ -588,6 +591,7 @@ def _members(svc):
 
 def _bad_bodies():
     own = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    shizuku = f"{SVC_NAME}/messages/{SHIZUKU[0]}/{SHIZUKU[1]}"
 
     def sentence(text):
         return json.dumps(
@@ -632,12 +636,33 @@ def _bad_bodies():
         ).encode("utf-8"),  # sentence without text
         json.dumps(
             {"photo": {"member_path": OTHER_ROOM, "message_id": 1}, "sentence": None}
-        ).encode("utf-8"),  # not one of her rooms
+        ).encode("utf-8"),  # a room nobody owns
+        json.dumps(
+            {"photo": {"member_path": shizuku, "message_id": 1}, "sentence": None}
+        ).encode("utf-8"),  # another member's room (photo)
+        json.dumps(
+            {
+                "photo": None,
+                "sentence": {"member_path": shizuku, "message_id": 1, "text": "あ"},
+            }
+        ).encode("utf-8"),  # another member's room (sentence)
         json.dumps(
             {"photo": {"member_path": ["a"], "message_id": 1}, "sentence": None}
         ).encode("utf-8"),  # path not a string (unhashable)
         b"x" * 4097,
     ]
+
+
+def test_the_second_members_room_is_real_and_her_own_choice_is_taken(api_full):
+    """The "another member's room" bodies above name a room the fixture holds."""
+    client, svc = api_full
+    other = chat(svc, SHIZUKU)
+    assert other == f"{SVC_NAME}/messages/{SHIZUKU[0]}/{SHIZUKU[1]}"
+    r = client.get(f"/api/memories/{SERVICE}/recap/2026", params={"member": other})
+    assert r.status_code == 200 and r.json()["member"]["id"] == "64"
+    body = {"photo": {"member_path": other, "message_id": 1}, "sentence": None}
+    assert client.put(_url(), params={"member": other}, json=body).status_code == 204
+    assert client.delete(_url(), params={"member": other}).status_code == 204
 
 
 @pytest.mark.parametrize("body", _bad_bodies(), ids=lambda b: f"{len(b)}b")
@@ -814,6 +839,22 @@ def test_picker_sentences_order_dedupe_and_the_poster_bound():
     got = recap_choice.picker_sentences(inp_of(candidates=cands, starred_low=low))
     assert [x.key[1] for x in got] == [4, 8, 7, 3, 2, 1, 5]
     assert [x.text for x in got].count("ＡＢＣのお店に行ったよ") == 1
+
+
+def test_filter_sentences_folds_the_placeholder_of_either_width():
+    """A line stored with ``%%%`` or ``％％％`` is found by a filter holding either form.
+
+    The picker sends the fan's nickname as the half-width placeholder
+    (``pickerFilter.storedFilter``); NFKC folds the full-width one to it, on
+    the line and on the filter alike.
+    """
+    lines = [
+        ln(1, "2026-02-01", "%%%へ、ありがとう"),
+        ln(2, "2026-02-02", "％％％へ、ありがとう"),
+        ln(3, "2026-02-03", "空がきれい"),
+    ]
+    for q in ("%%%へ", "％％％へ", "%％%へ"):
+        assert [x.key[1] for x in recap_choice.filter_sentences(lines, q)] == [1, 2]
 
 
 def test_filter_sentences_nfkc_casefold_and_blank():
@@ -1631,3 +1672,31 @@ def test_the_picker_routes_answer_503_for_a_failed_read(
     assert [(e["reason"], e["op"]) for e in rejects] == [(reason, "picker")]
     r = client.get(_pick_url(kind), params={"member": member})  # Retry
     assert r.status_code == 200 and r.json()["total"] > 0
+
+
+@pytest.mark.parametrize(
+    ("path", "op"),
+    [("years", "years"), ("2026/members", "members"), ("2026/personal", "personal")],
+)
+def test_the_scan_routes_answer_503_for_an_incomplete_read(
+    api_full, monkeypatch, path, op
+):
+    client, svc = api_full
+    url = f"/api/memories/{SERVICE}/recap/{path}"
+    with monkeypatch.context() as mp:
+        fail_facts(mp)
+        with capture_logs() as logs:
+            r = client.get(url)
+    assert r.status_code == 503 and r.json()["detail"] == "recap_unreadable"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("read_incomplete", op)]
+    # Nothing was stored: Retry builds again from whole reads and answers 200.
+    r = client.get(url)
+    assert r.status_code == 200
+    body = r.json()
+    if op == "years":
+        assert body["years"] == [2026]
+    elif op == "members":  # both members of the fixture
+        assert sorted(x["member_id"] for x in body["members"]) == ["58", "64"]
+    else:
+        assert body["people"] == 2

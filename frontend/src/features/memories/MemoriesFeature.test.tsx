@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -7,7 +8,9 @@ import { memoriesCapsuleEmpty } from '../../__tests__/mocks/handlers';
 import i18n from '../../i18n';
 import { SERVICE_FEATURES, getAvailableFeatures } from '../../config/features';
 import { MemoriesFeature } from './MemoriesFeature';
+import { useAppStore } from '../../store/appStore';
 import { hubPayload } from './home/__fixtures__';
+import type { RecapPersonal } from './recap/personal/api';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
@@ -29,6 +32,11 @@ vi.mock('./home/RecapHero', async (importOriginal) => {
     return { ...real, RecapHero: vi.fn(real.RecapHero) };
 });
 import { RecapHero } from './home/RecapHero';
+// The calm wait before the quiet re-read of the recap years is 0 here, so a read that fails twice
+// shows its failed state at once (its length is pinned in MemoriesFeature.quietReread.test.tsx).
+vi.mock('./shared/useMemoriesQuery', async (importOriginal) => ({
+    ...await importOriginal<typeof import('./shared/useMemoriesQuery')>(), REFRESH_WHILE_MS: 0,
+}));
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 let shelf: number[] | null = [2025];
@@ -125,14 +133,14 @@ describe('Memories feature', () => {
 
     it('a recap route with personal opens the entry with openPersonal', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026, personal: true }} />);
-        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
-        expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: true });
+        await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: true }));
+        expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
     });
 
     it('a recap route without personal opens the entry without it', async () => {
         render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
-        expect(await screen.findByTestId('recap-entry')).toBeInTheDocument();
-        expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: false });
+        await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2026, openPersonal: false }));
+        expect(screen.getByTestId('recap-entry')).toBeInTheDocument();
     });
 
     it('resets to home when the service changes', async () => {
@@ -316,6 +324,25 @@ describe('Memories feature', () => {
             expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
         });
 
+        it('in the season, while the shelf is still loading, the quiet card stays in the grid', async () => {
+            at('2026-12-10T12:00:00');
+            server.use(http.get('/api/memories/:service/recap/years', () => new Promise<never>(() => {})));
+            render(<MemoriesFeature service="hinatazaka46" />);
+            const loading = await screen.findByTestId('memories-recap-loading');
+            expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toContainElement(loading);
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        });
+
+        it('in the season, when the shelf failed, the quiet card stays in the grid with its retry', async () => {
+            at('2026-12-10T12:00:00');
+            shelf = null;
+            render(<MemoriesFeature service="hinatazaka46" />);
+            const failed = await screen.findByTestId('memories-recap-failed');
+            expect(within(screen.getByTestId('memories-hub-grid')).getByTestId('memories-recap-card')).toContainElement(failed);
+            expect(within(failed).getByRole('button', { name: i18n.t('common.retry') })).toBeInTheDocument();
+            expect(screen.queryByTestId('memories-recap-hero')).toBeNull();
+        });
+
         it('before Dec 1 opens the newest past year on the shelf', async () => {
             at('2026-11-30T23:59:00');
             shelf = [2024, 2025];
@@ -395,11 +422,13 @@ describe('Memories feature', () => {
         it('when the shelf poll is skipped shows a retry and logs it, never an endless spinner', async () => {
             at('2026-11-10T12:00:00');
             vi.mocked(clientLog).mockClear();
-            vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'skipped' });
+            // Skipped twice: the first read and its quiet re-read.
+            vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'skipped' }).mockResolvedValueOnce({ status: 'skipped' });
             render(<MemoriesFeature service="hinatazaka46" />);
             expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
             expect(screen.queryByTestId('memories-recap-loading')).toBeNull();
-            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped' });
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped', attempt: 0 });
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'skipped', attempt: 1 });
             await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
             expect(await screen.findByRole('button', { name: /Year recap/ })).toHaveTextContent('2025');
         });
@@ -417,6 +446,213 @@ describe('Memories feature', () => {
             expect(card).toHaveTextContent('2024');
             await userEvent.click(card);
             await waitFor(() => expect(membersYears).toEqual([2024]));
+        });
+
+        it('an incomplete shelf read (503) leaves the home usable, without the recap offer until a read succeeds', async () => {
+            at('2026-12-10T12:00:00');
+            vi.mocked(clientLog).mockClear();
+            vi.mocked(RecapHero).mockClear();
+            let incomplete = true;
+            server.use(http.get('/api/memories/:service/recap/years', () => (
+                incomplete ? HttpResponse.json({ detail: 'recap_unreadable' }, { status: 503 }) : HttpResponse.json({ years: [2025] })
+            )));
+            render(<MemoriesFeature service="hinatazaka46" />);
+            // No hero and no year to open; the card says the recap could not load and offers Retry.
+            expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
+            expect(vi.mocked(RecapHero)).not.toHaveBeenCalled();
+            expect(screen.queryByRole('button', { name: /Year recap/ })).toBeNull();
+            expect(vi.mocked(clientLog)).toHaveBeenCalledWith('recap_load', { target: 'years', outcome: 'rejected', error_code: 503, attempt: 1 });
+            // Every other card still opens its page.
+            expect(screen.getByRole('button', { name: /Album/ })).toBeEnabled();
+            incomplete = false;
+            await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+            await waitFor(() => expect(vi.mocked(RecapHero)).toHaveBeenCalled());
+            expect(screen.queryByTestId('memories-recap-failed')).toBeNull();
+        });
+
+        describe('a route to a year the list would not offer', () => {
+            const skips = () => vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip');
+            /** The entries the router opened with the year list read (a held one, `years` null, asks for nothing). */
+            const opened = () => vi.mocked(RecapEntry).mock.calls.filter(([props]) => props.years !== null);
+            /** The years whose personal poster was asked for. */
+            const recordPersonal = () => {
+                const years: number[] = [];
+                server.use(http.get('/api/memories/:service/recap/:year/personal', ({ params }) => {
+                    years.push(Number(params.year));
+                    // A whole payload, as the backend always sends: a year not offered (no entries).
+                    const body: RecapPersonal = {
+                        year: Number(params.year), phase: 'partial', offered: false, people: 0, single: null,
+                        entries: [], footer: { people: 0, letters: 0, oyasumi: 0 },
+                    };
+                    return HttpResponse.json(body);
+                }));
+                return years;
+            };
+
+            it('before Dec 1, the current year lands on the year the list opens, and says so', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
+                await waitFor(() => expect(membersYears).toContain(2025));
+                expect(membersYears).not.toContain(2026);
+                expect(opened().every(([props]) => props.year !== 2026)).toBe(true);
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, openPersonal: false });
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+            });
+
+            it('a past year without a recap lands on the shelf\'s year once the shelf answers, never opening its own', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                const personalYears = recordPersonal();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
+                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
+                expect(membersYears).not.toContain(2023);
+                expect(personalYears).not.toContain(2023);
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+            });
+
+            it('while the shelf is loading, a recap route waits on the recap\'s page: the entry held, nothing asked for', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                const personalYears = recordPersonal();
+                let answer: (() => void) | null = null;
+                server.use(http.get('/api/memories/:service/recap/years', async () => {
+                    await new Promise<void>((resolve) => { answer = resolve; });
+                    return HttpResponse.json({ years: [2025] });
+                }));
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
+                const wait = await screen.findByTestId('recap-entry');
+                expect(within(wait).getByRole('status')).toBeInTheDocument();
+                await waitFor(() => expect(answer).not.toBeNull());
+                expect(opened()).toEqual([]);
+                expect(membersYears).toEqual([]);
+                expect(personalYears).toEqual([]);
+                expect(skips()).toEqual([]);
+                act(() => answer?.());
+                await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
+                expect(personalYears).not.toContain(2023);
+            });
+
+            it('a failed shelf keeps the recap route with its failed state and Retry, and says so once', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                const personalYears = recordPersonal();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
+                const retry = await screen.findByRole('button', { name: 'Retry' });
+                const entry = screen.getByTestId('recap-entry');
+                expect(entry).toContainElement(retry);
+                expect(screen.queryByTestId('memories-recap-failed')).toBeNull();
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2023, openPersonal: true, years: null, yearsFailure: 'error' });
+                expect(opened()).toEqual([]);
+                expect(membersYears).toEqual([]);
+                expect(personalYears).toEqual([]);
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'shelf_failed' }]]);
+                // Back leaves to the home, as before.
+                await userEvent.click(within(entry).getByRole('button', { name: i18n.t('memories.common.back') }));
+                expect(await screen.findByTestId('memories-recap-failed')).toBeInTheDocument();
+                expect(skips()).toHaveLength(1);
+            });
+
+            it('logs one line for each landing, a second identical link included', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                useAppStore.setState({ memoriesDeepLink: null });
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                await waitFor(() => expect(skips()).toHaveLength(1));
+                act(() => { useAppStore.getState().openMemoriesAt('hinatazaka46', { page: 'recap', year: 2023 }); });
+                await waitFor(() => expect(skips()).toHaveLength(2));
+                expect(skips()).toEqual([
+                    ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
+                    ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
+                ]);
+                expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
+            });
+
+            // One `memories_skip` line per landing (per link), whichever comes first: the first
+            // landing's route rewrite rendering, or a second identical link. Each ordering is forced
+            // from the first line's log call, with no timer racing.
+            describe('a second identical link, in every order against the first landing', () => {
+                const LINE = ['memories_skip', { target: 'recap', reason: 'year_not_offered' }];
+                const link = () => useAppStore.getState().openMemoriesAt('hinatazaka46', { page: 'recap', year: 2023 });
+                /** Issues the second link from the first line's log call: `now` (in the effect, before
+                 * its rewrite is queued) or on the next microtask (the rewrite queued, not rendered). */
+                const linkFromFirstLine = (when: 'now' | 'microtask') => {
+                    let sent = false;
+                    vi.mocked(clientLog).mockImplementation((event) => {
+                        if (event !== 'memories_skip' || sent) return;
+                        sent = true;
+                        if (when === 'now') link();
+                        else queueMicrotask(link);
+                    });
+                };
+                beforeEach(() => {
+                    at('2026-11-10T12:00:00');
+                    vi.mocked(clientLog).mockClear();
+                    useAppStore.setState({ memoriesDeepLink: null });
+                });
+                afterEach(() => { vi.mocked(clientLog).mockImplementation(() => {}); });
+
+                it.each(['now', 'microtask'] as const)('a link sent %s from the first line, before its rewrite renders: two lines', async (when) => {
+                    linkFromFirstLine(when);
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                    expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025);
+                });
+
+                it('a link after the rewrite has rendered: two lines', async () => {
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    await waitFor(() => expect(skips()).toHaveLength(1));
+                    await act(async () => {});
+                    act(() => { link(); });
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
+
+                // StrictMode renders twice; its effect re-run is for mount only, before the shelf answers.
+                it('under StrictMode, a link on mount and a second one: one line each', async () => {
+                    act(() => { link(); });
+                    render(<StrictMode><MemoriesFeature service="hinatazaka46" /></StrictMode>);
+                    await waitFor(() => expect(skips()).toHaveLength(1));
+                    await act(async () => {});
+                    act(() => { link(); });
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
+            });
+
+            it('with no year open, it lands on the home', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = [];
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2026 }} />);
+                expect(await screen.findByText('Opens here on December 1.')).toBeInTheDocument();
+                expect(screen.queryByTestId('recap-entry')).toBeNull();
+                expect(skips()).toContainEqual(['memories_skip', { target: 'recap', reason: 'recap_not_open' }]);
+            });
+
+            it('an offered year opens as asked once the shelf answers, with nothing logged', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2025 }} />);
+                await waitFor(() => expect(membersYears).toContain(2025));
+                await screen.findByTestId('recap-entry');
+                expect(vi.mocked(RecapEntry).mock.calls.every(([props]) => props.year === 2025)).toBe(true);
+                expect(skips()).toEqual([]);
+            });
         });
 
         it('before Dec 1 opens the shelf year even when it is not the default year', async () => {

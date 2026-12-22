@@ -758,3 +758,76 @@ def test_then_now_first_meet_errors(out):
     assert get(f"{THEN_NOW}/first-meet").status_code == 422
     url = "/api/memories/nope/then-now/first-meet"
     assert get(url, member=MEMBER).status_code == 400
+
+
+# --- uniform service boundary (0.5.1 H1) ------------------------------------------
+
+
+def test_gacha_pulls_under_any_spelling_share_one_row(out):
+    """A pull through ``HINATAZAKA46`` is keyed by the canonical id, so the
+    lowercase route (what the app sends) sees it."""
+    assert post("/api/memories/HINATAZAKA46/gacha/pull").status_code == 200
+    state = get(f"/api/memories/{SERVICE}/gacha").json()
+    assert state["pulls_left"] == 2 and len(state["today"]) == 1
+    assert get("/api/memories/Hinatazaka46/gacha").json()["pulls_left"] == 2
+
+
+def test_capsule_note_written_under_any_spelling_is_found_canonically(out):
+    with time_machine.travel(NOW, tick=False):
+        r = client.post(
+            "/api/memories/HinataZaka46/capsule",
+            json={"anchor": {"kind": "day", "date": "2025-01-06"}, "body": "ゆき🌸"},
+        )
+    assert r.status_code == 200
+    notes = get(f"/api/memories/{SERVICE}/capsule", date="2025-01-06").json()
+    assert [n["body"] for n in notes["notes"]] == ["ゆき🌸"]
+
+
+def test_every_route_resolves_the_service_through_canonical():
+    """Every function of the memories API that takes a ``service`` calls
+    ``_canonical`` (every route keys its rows, caches and payloads by the
+    canonical service id), except ``_canonical`` and ``_service_dir``
+    themselves and ``_picker_lists``, a helper handed the canonical id by
+    its routes; none of those is a route. Only ``_canonical`` calls
+    ``_service_dir``."""
+    import ast
+    import inspect
+
+    from backend.api import memories as api
+
+    tree = ast.parse(inspect.getsource(api))
+    functions = [
+        fn
+        for fn in ast.walk(tree)
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
+    def calls(fn, name):
+        return any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == name
+            for node in ast.walk(fn)
+        )
+
+    def is_route(fn):
+        return any(
+            isinstance(d, ast.Call)
+            and isinstance(d.func, ast.Attribute)
+            and isinstance(d.func.value, ast.Name)
+            and d.func.value.id == "router"
+            for d in fn.decorator_list
+        )
+
+    takes_service = [
+        fn
+        for fn in functions
+        if "service" in {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+    ]
+    helpers = {"_canonical", "_service_dir", "_picker_lists"}
+    raw = {fn.name for fn in takes_service if not calls(fn, "_canonical")}
+    assert raw == helpers
+    assert not [fn.name for fn in takes_service if fn.name in helpers and is_route(fn)]
+    assert sum(1 for fn in takes_service if is_route(fn)) >= 40  # the routes seen
+    callers = {fn.name for fn in functions if calls(fn, "_service_dir")}
+    assert callers == {"_canonical"}

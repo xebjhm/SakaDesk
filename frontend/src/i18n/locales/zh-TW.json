@@ -127,6 +127,7 @@
     "notificationsDesc": "成員傳來新訊息時顯示 Windows 通知",
     "notificationsHideContent": "通知不顯示訊息內容",
     "notificationsHideContentDesc": "通知只會顯示有新訊息，不顯示內容",
+    "notificationsOffHeld": "開啟上方的「通知」後就能選擇",
     "memoriesNotify": {
       "title": "回憶通知",
       "desc": "正在看回憶時不會通知",
@@ -135,6 +136,7 @@
       "time": "通知時間",
       "timeDesc": "每日的「那一天」、生日提醒、紀念日與12月回顧通知的時間（生日當天為0點，1月的完整回顧從1月1日0點起）",
       "timeHint": "日本時間（你所在地區為 {{local}}）",
+      "timeIdleHeld": "開啟在這個時間送出的任一通知後就能選擇",
       "birthday": "生日",
       "birthdayDesc": "當天0點，以及7天前和前一天提醒",
       "anniversary": "會員紀念日",
@@ -185,7 +187,7 @@
     "incoming": "來電中…",
     "ended": "通話結束",
     "answer": "接聽",
-    "decline": "拒接",
+    "decline": "稍後",
     "hangUp": "掛斷"
   },
   "time": {
@@ -776,6 +778,9 @@
     "disabled": "停用",
     "close": "關閉",
     "rail": "功能列",
+    "infoTip": "資訊提示",
+    "infoTipLabel": "關於這個範例",
+    "infoTipNote": "用來簡短說明數字怎麼算的註記。滑鼠移上、取得焦點或按下時顯示。",
     "modal": "對話框",
     "openModal": "開啟對話框",
     "modalTitle": "範例對話框",
@@ -954,7 +959,9 @@
       "chipNames": "她叫了你 {{count, number}} 次",
       "chipVoice": "語音共 {{h}} 小時 {{m}} 分",
       "chipVoiceMinutes": "語音共 {{m}} 分",
-      "chipVoiceHours": "語音共 {{h}} 小時"
+      "chipVoiceHours": "語音共 {{h}} 小時",
+      "daysInfoLabel": "天數怎麼算",
+      "daysInfoNote": "這裡只數有訂閱的日子，中間停下來的時間不算在內。紀念卡的「第 100 天」和週年，則是從第一天起，照日曆計算。"
     },
     "favorites": {
       "title": "我的最愛",
@@ -1291,6 +1298,7 @@
       "choose": "想回顧和誰的這一年？",
       "partial": "{{year}}年，到目前為止",
       "loadFailed": "無法載入回顧。",
+      "cannotOpen": "這份回顧似乎無法開啟。",
       "oshi": "推し",
       "emptyTitle": "給明年的你",
       "emptyTitlePast": "給往後的你",
@@ -1311,9 +1319,9 @@
     "opening": {
       "label": "年度回顧・開場",
       "starsTitle": "我的{{year}}",
-      "starsNarration": "今年，在你天空裡的她們。",
-      "firstChip": "今年的第一封",
-      "starsLabel": "今年的星星",
+      "starsNarration": "這一年，在你天空裡的她們。",
+      "firstChip": "這一年的第一封",
+      "starsLabel": "這一年的星星",
       "titlesTitle": "每一個人，各自的光",
       "titlesNarration": "接下來，一個一個慢慢看。"
     },
@@ -1325,7 +1333,6 @@
       "play": "播放",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "你",
     "common": {
       "monthDay": "{{month}} 月 {{day}} 日",
       "hour": {
@@ -1463,7 +1470,7 @@
       "title": "<c>這一年，</c><c>她打給你 {{count, number}} 次。</c>",
       "night": "其中 {{count, number}} 次，在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
       "nightAll": "每一通，都在晚上 {{from}} 點到凌晨 {{to}} 點之間。",
-      "reject": "拒接",
+      "reject": "稍後",
       "reasonPaused": "回顧暫停中。",
       "longest": "最長的一通：{{date}}，{{duration}}。",
       "status": "來電 ・ {{date}} {{time}} ・ {{duration}}",
@@ -1585,6 +1592,7 @@
       "saveFailedPhotoFixed": "有照片現在用不了，換一個樣式試試看",
       "choiceFailed": "沒能記住這個選擇，請再試一次",
       "choiceUnconfirmed": "沒能確認這個選擇有沒有記住，請再試一次",
+      "photoUnshown": "選好的照片暫時還顯示不出來，再選一次試試看",
       "heldSaving": "正在儲存圖片…",
       "heldStoring": "正在記住你的選擇…"
     },
@@ -1604,14 +1612,14 @@
       "dateDay": "{{month}}.{{day}}",
       "countedDate": "{{year}}.{{month}}.{{day}}",
       "line": {
-        "firstNewyear": "新年一到，{{who}} 傳來今年的第一封",
-        "firstPlain": "今年的第一封，來自 {{who}}",
+        "firstNewyear": "新年一到，{{who}} 傳來這一年的第一封",
+        "firstPlain": "這一年的第一封，來自 {{who}}",
         "began": "{{who}} 的訊息，從這一天開始",
         "annivYears": "和 {{who}} 的 {{count, number}} 週年",
         "annivDays": "和 {{who}} 的第 {{n, number}} 天",
         "letterFirst": "第一次寫信給 {{who}}",
         "letterN": "寫給 {{who}} 的第 {{n, number}} 封信",
-        "letterLongest": "寫了今年最長的一封信",
+        "letterLongest": "寫了這一年最長的一封信",
         "letterMonth": "這個月寫了 {{n, number}} 封信",
         "voiceHour": "{{who}} 的聲音，累計滿一小時",
         "countMessages": "{{who}} 的第 {{n, number}} 則訊息",
@@ -1624,7 +1632,7 @@
       "note": {
         "countedFrom": "從 {{date}} 算起",
         "letterLongest": "{{n, number}} 個字，給 {{who}}",
-        "letterMonth": "今年寫得最多的一個月",
+        "letterMonth": "這一年寫得最多的一個月",
         "birthday": "這天也收到了訊息"
       },
       "foot": "這一年 ・ {{parts}}",

@@ -58,12 +58,14 @@ Errors: :class:`CapsuleError` (a ``ValueError``) with ``code`` ``bad_note``
 :data:`MAX_CHARS`), ``bad_anchor`` or ``unknown_member``. A card ``member``
 path that escapes the output dir or belongs to another service raises
 ``archive_urls.ArchiveReadError`` / ``people.ForeignServiceError`` from
-``people.resolve_person``. A ``sqlite3.Error`` from the store propagates.
+``people.resolve_person``, and one no listed person owns while the room
+listing was not whole raises ``people.RoomsUnlisted`` from it. A
+``sqlite3.Error`` from the store propagates.
 
 Logs (ids, codes and counts only; never the body): ``memories_capsule`` with
 ``op=list|create|update|delete|resurface`` plus ``count``, ``note_id`` and
 ``chars``; ``memories_skip`` (``view=capsule``, ``reason=no_message|
-card_person_missing``, ``note_id``).
+card_person_missing|rooms_unlisted``, ``note_id``).
 """
 
 from __future__ import annotations
@@ -80,7 +82,7 @@ import structlog
 from backend.services.archive_urls import ArchiveReadError
 from backend.services.memories import index as mi
 from backend.services.memories import people, user_store
-from backend.services.memories.facts import Fact
+from backend.services.memories.facts import ROOMS_UNLISTED, Fact
 from backend.services.memories.on_this_day import parse_month_day, pick_year
 from backend.services.memories.selection import JST
 
@@ -283,17 +285,20 @@ async def due_notes(service: str, today: date) -> list[user_store.CapsuleNote]:
 async def _card_person(
     sdir: Path, note: user_store.CapsuleNote
 ) -> mi.MemberSummary | None:
-    """The card note's person, or ``None`` (logged) when she no longer resolves."""
+    """The card note's person, or ``None`` (logged) when she no longer resolves
+    (``card_person_missing``) or the room listing was not whole
+    (``rooms_unlisted``)."""
     person: mi.MemberSummary | None = None
+    reason = "card_person_missing"
     if note.member_path is not None:
         try:
             person = await people.resolve_person(sdir, note.member_path)
         except ArchiveReadError:  # also ForeignServiceError
             person = None
+        except people.RoomsUnlisted:
+            reason = ROOMS_UNLISTED
     if person is None:
-        logger.info(
-            "memories_skip", view=VIEW, reason="card_person_missing", note_id=note.id
-        )
+        logger.info("memories_skip", view=VIEW, reason=reason, note_id=note.id)
     return person
 
 

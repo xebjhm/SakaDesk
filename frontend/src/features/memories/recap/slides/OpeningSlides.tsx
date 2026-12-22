@@ -65,7 +65,8 @@ export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap,
                                 key={m.member_id}
                                 data-testid="opening-star"
                                 data-member={m.member_id}
-                                className={cn('flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden', r.className)}
+                                // Clips its height only: the first-message chip may pass its sides.
+                                className={cn('flex min-h-0 min-w-0 flex-col items-center justify-center overflow-y-clip overflow-x-visible', r.className)}
                                 style={r.style}
                             >
                                 {/* Equal size for everyone: a star never grows with message volume. */}
@@ -76,8 +77,12 @@ export const OpeningStars: React.FC<SlideProps<RecapOverview>> = ({ data, recap,
                                         <Heart role="img" aria-label={t('recap.entry.oshi')} className="size-em shrink-0 fill-semantic-oshi text-semantic-oshi-solid" />
                                     )}
                                 </span>
+                                {/* One whole line, centred on her star and wider than the cell when it must (a
+                                    large roster): the chip line under every other star is empty, so it
+                                    covers no neighbour's label, and the column's side margins keep it on
+                                    the stage. */}
                                 {firstId === m.member_id && (
-                                    <span className="recap-star-label max-w-full truncate text-muted">{t('recap.opening.firstChip')}</span>
+                                    <span className="recap-star-label whitespace-nowrap text-muted">{t('recap.opening.firstChip')}</span>
                                 )}
                                 {firstShown && firstId !== m.member_id && <span aria-hidden="true" className="recap-star-label">{'\u00a0'}</span>}
                             </li>

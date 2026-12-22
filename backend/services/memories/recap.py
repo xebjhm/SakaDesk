@@ -17,7 +17,7 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   messages per JST date, with the streaks and stored starts of her groups
   from ``subscriptions.json``; ``None`` when she has no message in the window.
   Its ``ended`` is the shared decision (``reach.period_ended`` through
-  ``recap_inputs.member_period``): graduation and the server's subscription
+  ``recap_inputs.year_period``): graduation and the server's subscription
   state (``sync_metadata.json``, read once per request) correct the
   silence rule, so the payload's ``period.ended``, the months range, the
   year grid and the poster styles all read one value. ``period.open_to`` is
@@ -53,7 +53,11 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   ``waited_ms``). The worker is read again after the wait, so
   one that could not load builds without faces. The fan's chosen photo,
   when it is outside the pool, is one more job of that list
-  (:func:`recap_inputs.face_jobs_for`). ``faces`` is ``ready`` when
+  (:func:`recap_inputs.face_jobs_for`). A failed read of that listing
+  (``subscriptions.json`` or a caption's room texts) logs
+  ``recap.read_incomplete`` (``scan`` ``face_jobs``) and makes ``faces``
+  ``partial`` for that answer, so it is served and not stored, and the next
+  request lists the jobs again. Otherwise ``faces`` is ``ready`` when
   no existing pool file, nor the chosen photo outside the pool, lacks a
   fresh row (``recap.build``'s ``faces_missing`` counts the pool,
   ``extra_missing`` the chosen photo), or the worker finished with every
@@ -90,15 +94,16 @@ person (sorted room folders) and year. ``data_hash`` folds ``PAYLOAD_VERSION``,
 ``subscriptions.json``, every room's member-index ``data_hash``, ``phase``,
 the JST date of ``now`` (a partial recap can change daily) and the faces
 token (:func:`_faces_token`: ``faces-off``, or the worker's model id and the
-face store's generation), and the fan's choice row
-(``recap_choice.token``: ``-`` without one; a row that cannot be read
-(a store error or a damaged row) builds without it, uncached, and logs
-``recap.choice_unreadable``). The
-choice row is read once per request (:func:`_read_choice`) and passed to
-the job list and the build. The faces token is read again once the face wait is
-over and before the build reads the store, and the payload is stored under
-the hash it gives: it includes the recap's own job writes, and a store write
-during the build makes the next request miss.
+face store's generation), the fan's choice row (``recap_choice.token``:
+``-`` without one; a row that cannot be read (a store error or a damaged
+row) builds without it, uncached, and logs ``recap.choice_unreadable``) and
+her standing with the server (:func:`_standing_token`: graduated,
+subscribed now, stated active). The choice row is read once per request
+(:func:`_read_choice`) and passed to the job list and the build. The faces
+token is read again once the face wait is over and before the build reads
+the store, and the payload is stored under the hash it gives: it includes
+the recap's own job writes, and a store write during the build makes the
+next request miss.
 
 Invalidation rule: a cached recap is served only while its inputs and its
 rules are unchanged. New messages or favourites change a room's index hash; a
@@ -106,61 +111,107 @@ new subscription sighting changes the stat of ``subscriptions.json``; a new
 JST day or phase changes the date and phase; any face-store write or a
 change of the faces' model or availability changes the faces token; a
 changed word list changes the lexicon fingerprint; a stored or cleared
-poster choice changes the choice token; a changed contract bumps
+poster choice changes the choice token; a change in her standing with the
+server changes the standing token; a changed contract bumps
 ``PAYLOAD_VERSION``; and any change to a rule module (thresholds, picks,
 order) must bump ``RULES_VERSION``, which the ratchet test
 ``test_memories_recap_rules_version.py`` enforces against a digest of the
-fourteen rule modules' sources. Each room's ``letters.json`` is part of the
+sixteen rule modules' sources. Each room's ``letters.json`` is part of the
 hash (its stat): the Title page counts the fan's letters.
 ``transcriptions.json`` is not read and is not part of it. The personal
 poster's scan key adds the same stat (``recap_personal``).
 The in-process scan caches fold the same two versions.
 
 A read that failed is never remembered as a fact. The recap reads her facts
-and texts with a ``facts.ReadHealth``: when a fact query failed or a
-``messages.json`` could not be read for one of her rooms,
+and texts with a ``facts.ReadHealth``: when a fact query failed, one of her
+rooms was out of reach (``facts.ROOM_OUT_OF_REACH``: its ``messages.json``
+left after she was listed) or a ``messages.json`` could not be read for one
+of her rooms,
 :func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
 (the route answers 503); when a room's index is stale (its rows could not be
-written, so the table holds older rows) the build is returned once and not
-stored; and when the quiet-days scan it used was not whole, it takes no quiet
-day from that scan and is not stored either (``quiet_days_incomplete``). The in-process scans (the quiet days, the members overview, the
-years shelf, the personal poster) answer from what they could read and
-store nothing when any of their room reads was not whole
-(:func:`members_overview_checked` and :func:`recap_years_checked` say so to
-their callers). Each such build logs ``recap.read_incomplete`` once per
+written, so the table holds older rows) or a ``letters.json`` of hers
+could not be read (``people.LETTERS_UNREADABLE``) the build is returned once
+and not stored; and when the quiet-days scan it used was not whole, it takes no
+quiet day from that scan and is not stored either
+(``quiet_days_incomplete``). A ``subscriptions.json`` that could not be read
+(``subscriptions.UNREADABLE``, carried on ``recap_inputs.Subscriptions``) is
+counted in the reading build's ``ReadHealth`` (``recap_inputs.note_unreadable``):
+the member recap and the picker lists are returned once and not stored.
+The in-process scans (the quiet days, the members overview, the years
+shelf, the personal poster) answer from what they could read and
+store nothing when the room listing they are built from was not whole
+(``rooms_unlisted``: the ``messages`` folder away or its listing failed;
+such a scan neither reads nor stores a cached answer; a listing that keeps
+failing keeps these scans at 503, look for ``memory_members_listed`` with
+``reason`` ``scan_failed`` or ``messages_away`` and ``memory_index_scan_failed``,
+since a recap from a short listing would claim more than the data proves),
+when any of their
+room reads was not whole, or when a person's
+listed start was not the one her welcome dates give (``start_unsettled``)
+(:func:`members_overview_checked`, :func:`recap_years_checked` and
+``recap_personal.personal_poster_checked`` say so to their callers; the
+routes then answer 503 ``recap_unreadable``, for ``start_unsettled`` as for
+``index_stale``, and Retry builds it again). The years shelf reads no start:
+for ``start_unsettled`` alone :func:`recap_years_checked` calls its list
+whole, and its route serves it (not stored, so the next request reads
+again); with any other reason it is refused as above. Each such build logs
+``recap.read_incomplete`` once per
 reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
-``quiet_days_incomplete``) with
-the number of rooms and its ``member_id`` and ``year``, or its ``scan``. A
+``start_unsettled`` / ``rooms_unlisted`` / ``letters_unreadable`` /
+``subscriptions_unreadable`` / ``quiet_days_incomplete``) with
+the number of rooms (of listings for ``rooms_unlisted``) and its
+``member_id`` and ``year``, or its ``scan``. A
 ``ReadHealth`` made while a ``view_cache.cached_view`` build runs also counts
 in that build's, so a cached view that used such an answer is not stored
 either.
 
 :func:`build_members_overview` (the opening: tiers, oshi, role titles) and
 :func:`recap_years` (the shelf of yearbooks) count in the same facts window
-as the recap. The subscription start only feeds the ``first`` title metric
-and the star order's subscription-age tie-break. They and the quiet days
-scan every member, so their results are cached in process, keyed by every
-room's member-index ``data_hash``, the people (rooms, subscription start),
-the JST date of ``now`` and, for the overview, the year and the oshi names;
-for the quiet days, the year and the stat of ``subscriptions.json``.
+as the recap. The overview's ``first`` title goes by her together days
+(``recap_inputs.together_of``, the memoir header's N) counted only up to
+the last day of the recap's year, not up to today (in the current year: up
+to today; ``recap_inputs.year_last_day``); a member whose start is after
+that year has no days in it. The subscription start breaks its ties and feeds the star
+order's subscription-age tie-break. It is withheld from every member when a
+listed member outside the titled tiers (tier ``none``) has a greater
+:func:`first_metric` (bounded the same way) than every titled one
+(:func:`first_withheld`); the other titles are then given as if ``first``
+did not exist. They and the quiet days scan every member, so their
+results are cached in process, keyed by every room's member-index
+``data_hash``, the people
+(rooms, subscription start), the JST date of ``now`` and, for the overview,
+the year, the oshi names, the stat of ``subscriptions.json`` and each
+person's standing with the server; for the quiet days, the year and the
+stat of ``subscriptions.json``.
 
 Logs carry ids, codes, counts and milliseconds only -- never text, names or
-paths: ``recap.cache``, ``recap.cache_skipped`` (``reason``
-``faces_partial`` / ``faces_failed``), ``recap.faces_wait``,
-``recap.faces_failed``, ``recap.build`` (with the face counts),
-``recap.identity`` (``mode``, ``faces``, ``her``, ``not_her``, and the
-background's ``bg_faces`` and ``bg_rooms``; with the slide inputs only),
-``recap.built``, ``recap.quiet_days``, ``recap.overview``, ``recap.titles``,
-``recap.years``, ``recap.choice_unreadable`` (``error_type``),
-``recap.read_incomplete`` (``reason``, ``rooms``), the
-choice's ``recap.choice_applied`` / ``recap.choice_stale`` (``part``,
-``reason``) / ``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
+paths: ``recap.cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
+``recap.cache_skipped`` (``reason`` ``faces_partial`` / ``faces_failed``),
+``recap.faces_wait``, ``recap.faces_failed`` (``stage`` ``import`` /
+``token`` / ``jobs`` / ``wait``, and ``read`` / ``identity`` from
+``recap_inputs``, ``error_type``), ``recap.build`` (with the
+face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
+``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
+slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
+``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
+``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``;
+for the slow-request line of ``request_timing`` the overview names its
+phases ``list``, ``inputs``, ``key`` and ``view``),
+``recap.titles``, ``recap.title_first`` (debug: ``with_days``,
+``without_days``, ``top_days_shared``, ``decided_by``, ``withheld``; see
+:func:`first_decision`), ``recap.years`` (``outcome`` ``hit`` /
+``miss`` / ``uncacheable``), ``recap.choice_unreadable``,
+``recap.cache_read_failed``,
+``recap.cache_write_failed`` and ``recap.stat_failed`` (``error_type``),
+``recap.read_incomplete`` (``reason``, ``rooms``), the choice's
+``recap.choice_applied`` / ``recap.choice_stale`` (``part``, ``reason``) /
+``recap.choice_skipped`` (``reason``), the picker's ``recap.picker_cache``
 (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap.picker_cache_skipped`` (``reason`` ``faces_failed``),
 ``recap.picker_skipped`` (``reason`` ``no_period``) and
 ``recap.picker_built`` (``photos``, ``missing_files``: pictures left out
-because their file is missing, ``sentences``, ``elapsed_ms``) (and the slide modules' ``recap.select`` /
-``recap.slide_skipped``).
+because their file is missing, ``sentences``, ``elapsed_ms``) (and the
+slide modules' ``recap.select`` / ``recap.slide_skipped``).
 
 The poster picker's lists (:func:`build_picker_lists`, spec §8.3): every
 picture of her period whose file exists and every sentence the picker
@@ -176,8 +227,8 @@ and checked against ``_data_hash`` with the choice token ``-`` (the lists
 never depend on the choice row), so a data, rules, day, phase or face-store
 change rebuilds them; a build whose rooms lack an index hash, whose face
 store cannot be read, whose face step failed or whose room reads were not
-whole is not cached (a failed fact or text read raises
-:class:`RecapUnreadable`, as for the member recap; a face step
+whole is not cached (a failed fact or text read, or a room out of reach,
+raises :class:`RecapUnreadable`, as for the member recap; a face step
 that failed during the build itself logs ``recap.picker_cache_skipped``); a
 failed import of the face modules builds, and caches, the lists without
 faces. They never touch the recap's own cache.
@@ -209,7 +260,9 @@ from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
 from backend.services.memories import recap_choice, recap_lexicon, user_store
 from backend.services.memories import recap_inputs as ri
+from backend.services.memories import request_timing
 from backend.services.memories import subscription_state
+from backend.services.memories import subscriptions
 from backend.services.memories.reach import Standing
 from backend.services.memories.recap_inputs import Item
 from backend.services.memories.recap_period import (
@@ -229,9 +282,9 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 logger = structlog.get_logger(__name__)
 
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
-# Bump when a rule module changes (any of the fourteen recap modules; the
+# Bump when a rule module changes (any of the sixteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 34
+RULES_VERSION = 35
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -244,7 +297,10 @@ _STORE_FAILED = "-"  # the faces token's generation when the face store cannot b
 _clock = time.perf_counter  # the request's clock (tests step it)
 _QUIET_LOCKS: dict[tuple[int, str, int], asyncio.Lock] = {}
 
-# Overview role titles, in tie-break order.
+# Overview role titles, in tie-break order. ``first`` ("the one who's been
+# with you longest") goes by her together days N (``recap_inputs.together_of``,
+# the memoir header's number, up to the recap year's last day), the earlier
+# start breaking a tie of N.
 TITLE_ORDER = (
     "morning",
     "nickname",
@@ -259,7 +315,8 @@ TITLE_ORDER = (
 class RecapUnreadable(RuntimeError):
     """A member recap whose facts or texts could not be read; nothing was stored.
 
-    ``reason`` is ``facts.FACTS_READ_FAILED`` or ``facts.TEXTS_UNREADABLE``.
+    ``reason`` is ``facts.FACTS_READ_FAILED``, ``facts.ROOM_OUT_OF_REACH``
+    (one of her rooms could not be reached) or ``facts.TEXTS_UNREADABLE``.
     """
 
     def __init__(self, reason: str) -> None:
@@ -271,6 +328,16 @@ def _read_incomplete(health: mf.ReadHealth, **ids: object) -> None:
     """One ``recap.read_incomplete`` per reason of a build whose reads were not whole."""
     for reason, rooms in sorted(health.rooms.items()):
         logger.warning("recap.read_incomplete", reason=reason, rooms=rooms, **ids)
+
+
+def _listing_health(listed: bool) -> mf.ReadHealth:
+    """The read health of a service-wide scan, holding one
+    :data:`facts.ROOMS_UNLISTED` when the room listing it is built from was
+    not whole (``index.list_members_checked``)."""
+    health = mf.ReadHealth()
+    if not listed:
+        health.note(mf.ROOMS_UNLISTED)
+    return health
 
 
 # --- pure rules -----------------------------------------------------------------
@@ -304,7 +371,9 @@ def assign_titles(
     """Distinct role titles that are literally true superlatives.
 
     ``metrics[member][title]`` is higher-is-better. A value qualifies when it
-    is not ``None`` and, for counts, above 0. A member *leads* a title when
+    is not ``None`` and, for counts, above 0 (``first`` is
+    :func:`first_metric`: any value qualifies, a member without one has
+    ``None``). A member *leads* a title when
     their qualifying value is the top value among all members in
     ``metrics`` (ties all lead).
 
@@ -367,15 +436,21 @@ _CACHE_SCHEMA = (
 
 
 def _stat(path: Path) -> str:
+    """``size:mtime_ns`` of ``path`` for a cache key, ``-`` when it cannot be
+    stat'ed. A missing file is the quiet case; any other ``OSError`` logs
+    ``recap.stat_failed`` (``error_type``)."""
     try:
         st = path.stat()
-    except OSError:
+    except FileNotFoundError:
+        return "-"
+    except OSError as e:
+        logger.warning("recap.stat_failed", error_type=type(e).__name__)
         return "-"
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
-def _subscriptions_stat(service_data_dir: Path) -> str:
-    return _stat(service_data_dir / "memories" / "subscriptions.json")
+# the stat every cache hash over subscriptions.json shares
+_subscriptions_stat = subscriptions.file_stat
 
 
 def _letters_stat(service_data_dir: Path, rooms: Mapping[str, Any]) -> str:
@@ -517,16 +592,29 @@ async def _scan_key(
     now: datetime,
     *extra: object,
 ) -> str | None:
-    """Cache key of a service-wide scan, or ``None`` when a room has no index."""
+    """Cache key of a service-wide scan, or ``None`` when a room has no index.
+
+    The rooms' hashes come from one ``index.data_hashes`` call: one worker
+    hop checks every room, and only a room that is not current goes through
+    ``index.get_member_index``.
+    """
     parts = [str(PAYLOAD_VERSION), str(RULES_VERSION), kind, str(service_data_dir)]
     parts.append(now.astimezone(JST).date().isoformat())
     parts += [str(x) for x in extra]
-    for s in sorted(summaries, key=people.person_key):
+    ordered = sorted(summaries, key=people.person_key)
+    hashes = iter(
+        await mi.data_hashes(
+            service_data_dir,
+            [service_data_dir / rel for s in ordered for rel in s.member_dirs],
+        )
+    )
+    for s in ordered:
         parts.append(repr(s))
-        for rel, idx in (await _room_indexes(service_data_dir, s)).items():
-            if not idx.data_hash:
+        for rel in s.member_dirs:
+            data_hash = next(hashes)
+            if not data_hash:
                 return None
-            parts += [rel, idx.data_hash]
+            parts += [rel, data_hash]
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -592,7 +680,9 @@ def _build_sync(
     choice: RecapChoice | None,
     letter_days: tuple[date, ...],
     standing: Standing,
+    subs: ri.Subscriptions,
     health: mf.ReadHealth | None = None,
+    faces_listed: bool = True,
 ) -> tuple[dict, bool]:
     """Blocking: the v8 payload of one member-year and whether a face step failed.
 
@@ -603,22 +693,19 @@ def _build_sync(
     (``None`` without one); ``letter_days`` the JST dates of the fan's letters
     (:func:`_letter_days`); ``standing`` her :class:`reach.Standing`
     (``reach.person_standing``), from which the period's ``ended`` is
-    decided (``recap_inputs.decided_period``); ``health`` counts a room whose
-    texts could not be read.
+    decided (``recap_inputs.decided_period``); ``subs`` the request's one
+    load of ``subscriptions.json`` (a failed read counts in ``health``);
+    ``health`` counts a room whose texts could not be read; ``faces_listed``
+    is False when a read of the face-job listing failed, so ``faces`` is
+    ``partial`` instead of ``ready`` (in the payload and in ``recap.build``).
     """
     phase = phase_flags(year, now)
     tier = tier_for(len(window))
     own = ri.own_items(window)
-    days = ri.message_days(own)
-    subs = ri.load_subscriptions(service_data_dir)
+    ri.note_unreadable(subs, health)
     member_id = summary.member_ids[0] if summary.member_ids else None
-    period = ri.member_period(
-        year,
-        now,
-        days,
-        ri.streak_inputs(subs, summary),
-        standing=standing,
-        member_id=member_id,
+    period = ri.year_period(
+        summary, window, year, now, ri.streak_inputs(subs, summary), standing
     )
     slides: list[dict[str, Any]] = []
     poster: dict[str, Any] | None = None
@@ -642,6 +729,8 @@ def _build_sync(
     off = period.off_by_rule if period is not None else {}
     tail = period.tail_off_by_rule if period is not None else {}
     faces = stats.faces if stats else ("ready" if faces_model else "unavailable")
+    if not faces_listed and faces == "ready":
+        faces = "partial"  # jobs a whole listing would queue may be missing
     if stats:
         logger.info(
             "recap.identity",
@@ -719,8 +808,8 @@ def _member_quiet_days(
         return False, None
     own = ri.own_items(window)
     days = ri.message_days(own)
-    period = ri.member_period(
-        year, now, days, ri.streak_inputs(subs, summary), standing=None
+    period = ri.year_period(
+        summary, window, year, now, ri.streak_inputs(subs, summary), None
     )
     # a recap tier always has a message, hence a period; guard all the same
     return True, None if period is None else ri.quiet_candidates(period, days, own)
@@ -735,10 +824,16 @@ async def _quiet_days(
 
 
 async def _quiet_days_checked(
-    service_data_dir: Path, year: int, now: datetime
+    service_data_dir: Path,
+    year: int,
+    now: datetime,
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     """The service's collective quiet days of ``year`` (see the module docstring),
     and the scan's read health (empty for an answer from the cache).
+    ``subs`` is the caller's load of ``subscriptions.json`` when it has one
+    (loaded on a miss otherwise); the key folds in its ``stat``, taken before
+    that load, else a stat taken before the load on the miss.
 
     One scan per ``(service, year)`` at a time (a lock; the second caller
     reads the cache). Each member's candidate days come from her facts; only
@@ -747,24 +842,37 @@ async def _quiet_days_checked(
     """
     lock_key = (id(asyncio.get_running_loop()), str(service_data_dir), year)
     async with _QUIET_LOCKS.setdefault(lock_key, asyncio.Lock()):
-        return await _quiet_days_locked(service_data_dir, year, now)
+        return await _quiet_days_locked(service_data_dir, year, now, subs)
 
 
 async def _quiet_days_locked(
-    service_data_dir: Path, year: int, now: datetime
+    service_data_dir: Path,
+    year: int,
+    now: datetime,
+    subs: ri.Subscriptions | None,
 ) -> tuple[frozenset[date], mf.ReadHealth]:
     started = time.perf_counter()
-    summaries = await mi.list_members(service_data_dir)
-    stat = await asyncio.to_thread(_subscriptions_stat, service_data_dir)
-    key = await _scan_key("quiet", service_data_dir, summaries, now, year, stat)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
+    stat = (
+        subs.stat
+        if subs is not None
+        else await asyncio.to_thread(_subscriptions_stat, service_data_dir)
+    )
+    key = (
+        await _scan_key("quiet", service_data_dir, summaries, now, year, stat)
+        if listed
+        else None
+    )
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.quiet_days", outcome="hit", year=year, days=len(hit))
         return frozenset(hit), mf.ReadHealth()
     candidates: dict[str, dict[date, Item]] = {}
     eligible = 0
-    health = mf.ReadHealth()
-    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    health = _listing_health(listed)
+    if subs is None:
+        subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         ok, found = await asyncio.to_thread(
@@ -815,10 +923,14 @@ async def _room_indexes(
 
 
 async def _letter_days(
-    service: str, service_data_dir: Path, summary: mi.MemberSummary
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    health: mf.ReadHealth | None = None,
 ) -> tuple[date, ...]:
-    """JST dates of the fan's letters to her (``people.letters_of``), for the facts."""
-    rows = await people.letters_of(service, service_data_dir, summary)
+    """JST dates of the fan's letters to her (``people.letters_of``), for the
+    facts; a letters file that could not be read counts in ``health``."""
+    rows = await people.letters_of(service, service_data_dir, summary, health)
     return tuple(d for _, _, d in rows)
 
 
@@ -830,19 +942,29 @@ def _face_todo(
     now: datetime,
     model: str,
     choice: RecapChoice | None,
+    listing: mf.ReadHealth,
+    subs: ri.Subscriptions,
 ) -> tuple[int, list[FaceJob]] | None:
     """Blocking: ``(jobs listed, jobs still to do)``; ``None`` when a step failed.
 
     The jobs listed are the pool's jobs plus the fan's chosen photo outside
     the pool, when there is one (``recap.faces_wait`` logs the count as
-    ``pool``).
+    ``pool``). A failed read of the listing (``subscriptions.json``, a
+    room's texts) counts in ``listing``.
 
     Listing the pool's jobs or reading the store may fail (any exception):
     that leaves one ``recap.faces_failed`` (``stage="jobs"``).
     """
     try:
         jobs = ri.face_jobs_for(
-            service_data_dir, summary, tagged, year, now, choice=choice
+            service_data_dir,
+            summary,
+            tagged,
+            year,
+            now,
+            choice=choice,
+            health=listing,
+            subs=subs,
         )
         return len(jobs), ri.pending_jobs(jobs, model)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
@@ -902,13 +1024,18 @@ async def build_member_recap(
     Facts come only from :func:`facts.get_person_facts`; the composition runs
     in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
     the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial``, a face step failed, the choice row could not be read or one
-    of her rooms' index is stale (a failed import of the face modules is
-    faces off, and cached). :class:`RecapUnreadable` when a fact query or a
-    text read of one of her rooms failed (nothing is stored). When the
-    quiet-days scan it used was not whole, the build takes no quiet day from
-    it and is not stored (``recap.read_incomplete``
-    ``reason=quiet_days_incomplete``).
+    ``partial``, a face step failed, the choice row could not be read, one
+    of her rooms lacks an index hash or one of her rooms' index is stale (a
+    failed import of the face modules is faces off, and cached).
+    :class:`RecapUnreadable` when a fact query or a text read of one of her
+    rooms failed or one of her rooms was out of reach (nothing is stored).
+    When the quiet-days scan it used was
+    not whole, the build takes no quiet day from it and is not stored
+    (``recap.read_incomplete``
+    ``reason=quiet_days_incomplete``). When ``subscriptions.json`` could not
+    be read the build is returned once and not stored (``recap.read_incomplete``
+    ``reason=subscriptions_unreadable``; its ``rooms`` counts failed reads of
+    that file, not rooms).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -952,14 +1079,18 @@ async def build_member_recap(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    if mf.FACTS_READ_FAILED in health.rooms:
+    unread = mf.facts_unread(health)
+    if unread is not None:
         _read_incomplete(health, member_id=member_id, year=year)
-        raise RecapUnreadable(mf.FACTS_READ_FAILED)
+        raise RecapUnreadable(unread)
     window = await asyncio.to_thread(ri.window_items, tagged, year, now)
     standing = await asyncio.to_thread(reach.person_standing, summary, tagged, states)
+    # one load for the face-job listing, the quiet days and the build
+    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     recap_tier = tier_for(len(window)) in RECAP_TIERS
     pool = 0
     todo: list[FaceJob] = []
+    listing = mf.ReadHealth()  # the face-job listing's own reads
     if fw is not None and recap_tier:
         # Queued before the quiet-days scan, so the worker runs during it.
         listed = await asyncio.to_thread(
@@ -971,7 +1102,11 @@ async def build_member_recap(
             now,
             fw.model_id,
             choice,
+            listing,
+            subs,
         )
+        if not listing.whole:
+            _read_incomplete(listing, member_id=member_id, year=year, scan="face_jobs")
         if listed is None:
             faces_failed, fw = True, None
         else:
@@ -982,7 +1117,7 @@ async def build_member_recap(
     letters: tuple[date, ...] = ()
     quiet_whole = True
     if recap_tier:
-        quiet, scan = await _quiet_days_checked(service_data_dir, year, now)
+        quiet, scan = await _quiet_days_checked(service_data_dir, year, now, subs)
         if not scan.whole:
             # a day another member's unread room hid (or showed) is not known:
             # take none, and do not store this build
@@ -994,7 +1129,7 @@ async def build_member_recap(
                 member_id=member_id,
                 year=year,
             )
-        letters = await _letter_days(service, service_data_dir, summary)
+        letters = await _letter_days(service, service_data_dir, summary, health)
     settled = False
     if fw is not None and recap_tier:
         waited = _clock()
@@ -1040,7 +1175,9 @@ async def build_member_recap(
         choice,
         letters,
         standing,
+        subs,
         health,
+        listing.whole,
     )
     if not health.whole:
         _read_incomplete(health, member_id=member_id, year=year)
@@ -1070,6 +1207,65 @@ async def build_member_recap(
     return payload
 
 
+# ``first_metric``'s weight of one together day: above every date ordinal
+_FIRST_DAY_WEIGHT = 10_000_000
+
+
+def first_metric(days: int | None, start: date | None) -> float | None:
+    """The ``first`` title's value: more together days lead, and of equal
+    days the earlier start. ``days`` are her together days up to the recap
+    year's last day (:func:`_member_stats`). ``None`` (never titled
+    ``first``) without a start, with ``until`` unknown, or with N of 0 (also
+    for a start after the year)."""
+    if days is None or days <= 0 or start is None:
+        return None
+    return float(days * _FIRST_DAY_WEIGHT - start.toordinal())
+
+
+def first_withheld(
+    titled: Sequence[float | None], quiet: Sequence[float | None]
+) -> bool:
+    """Whether nobody holds ``first``: the largest :func:`first_metric` of the
+    listed members outside the titled tiers (``quiet``, tier ``none``) is
+    greater than the largest of the titled ones (``titled``). A member
+    without a metric blocks nothing; equal metrics do not block (the titled
+    member's statement is still true); without a titled metric nobody leads
+    ``first`` anyway, so nothing is withheld."""
+    top_titled = max((v for v in titled if v is not None), default=None)
+    top_quiet = max((v for v in quiet if v is not None), default=None)
+    return top_titled is not None and top_quiet is not None and top_quiet > top_titled
+
+
+def first_decision(
+    rows: Sequence[tuple[str, int | None, date | None]],
+    holder: str | None,
+    withheld: bool,
+) -> tuple[bool, str]:
+    """``(top_days_shared, decided_by)`` of the ``recap.title_first`` breadcrumb.
+
+    ``rows`` are the titled-tier members' ``(member_id, together days,
+    subscription start)``; ``holder`` is the member titled ``first``, if any.
+    ``top_days_shared``: more than one member has the largest N.
+    ``decided_by`` says what decided the title among the members with the
+    holder's N and a :func:`first_metric`: ``days`` (she alone has it),
+    ``start`` (the earliest start among them is hers alone), ``order`` (the
+    same N and start: the star order of :func:`assign_titles`), or ``none``
+    when nobody holds ``first`` or it is withheld.
+    """
+    known = [d for _, d, _ in rows if d is not None]
+    shared = len(known) > 1 and known.count(max(known)) > 1
+    held = next((r for r in rows if r[0] == holder), None)
+    if withheld or held is None:
+        return shared, "none"
+    _, days, start = held
+    tied = [r for r in rows if r[1] == days and first_metric(r[1], r[2]) is not None]
+    if len(tied) <= 1:
+        return shared, "days"
+    if sum(1 for r in tied if r[2] == start) == 1:
+        return shared, "start"
+    return shared, "order"
+
+
 @dataclass(frozen=True)
 class _MemberStats:
     tier: str
@@ -1077,11 +1273,26 @@ class _MemberStats:
     favorites: int
     oyasumi: int
     first: Item | None
+    # her together days up to the year's last day (today in the current
+    # year; ``recap_inputs.year_last_day``); None when there are none
+    together: int | None = None
 
 
 def _member_stats(
-    summary: mi.MemberSummary, tagged: list[Item], year: int, now: datetime
+    summary: mi.MemberSummary,
+    tagged: list[Item],
+    year: int,
+    now: datetime,
+    states: subscription_state.ServerStates,
+    subs: ri.Subscriptions,
 ) -> _MemberStats:
+    """Her tier, title metrics, ★ and おやすみ counts of ``year``, and her
+    first own message of the window. The ``first`` metric is
+    :func:`first_metric` of her together days (``recap_inputs.together_of``
+    over ``states`` and ``subs``, the memoir header's recipe) counted up to
+    ``recap_inputs.year_last_day`` (Dec 31 of ``year``, or today in the
+    current year: then exactly the header's N) and her subscription start.
+    Blocking; no I/O."""
     start, end = ri.facts_window(year, now)
     window = [i for i in tagged if start <= i[1].ts <= end]  # promo included
     nonpromo = ri.window_items(tagged, year, now)  # the tier population
@@ -1089,6 +1300,19 @@ def _member_stats(
     own = ri.own_items(nonpromo)
     words = [i for i in own if i[1].chars > 0]
     sub = ri.parse_day(summary.subscription_start)
+    si = ri.streak_inputs(subs, summary)
+    ended = reach.person_ended(summary, tagged, states.lapsed, streaks=si.streaks)
+    together = ri.together_of(
+        summary,
+        tagged,
+        sub,
+        now,
+        ended,
+        states,
+        si,
+        through=ri.year_last_day(year, now),
+    )
+    days = together.days if together is not None and together.days > 0 else None
     metrics: dict[str, float | None] = {
         "morning": sum(1 for i in words if i[1].has_greeting("ohayo")),
         "nickname": sum(1 for i in words if i[1].has_nickname),
@@ -1097,7 +1321,7 @@ def _member_stats(
         # distinct nights (the title says "the most nights"), not messages
         "night": len({i[1].jst_date for i in nonpromo if 21 <= i[1].hour <= 23}),
         "photos": sum(1 for i in nonpromo if i[1].type == "picture"),
-        "first": -sub.toordinal() if sub else None,
+        "first": first_metric(days, sub),
     }
     return _MemberStats(
         tier=tier_for(len(nonpromo)),
@@ -1105,6 +1329,7 @@ def _member_stats(
         favorites=sum(1 for i in window if i[1].favorited),
         oyasumi=sum(1 for i in words if i[1].has_greeting("oyasumi")),
         first=own[0] if own else None,
+        together=days,
     )
 
 
@@ -1117,41 +1342,88 @@ async def build_members_overview(
 
 
 async def members_overview_checked(
-    service: str, service_data_dir: Path, year: int, *, now: datetime
+    service: str,
+    service_data_dir: Path,
+    year: int,
+    *,
+    now: datetime,
+    states: subscription_state.ServerStates | None = None,
+    subs: ri.Subscriptions | None = None,
 ) -> tuple[dict, bool]:
     """The multi-member opening payload: tiers, oshi, distinct role titles.
 
     Lists every person with at least one own non-promo message in the facts
     window of ``year`` (the recap's window, not cut by the subscription
-    start). The subscription start feeds only the ``first`` title metric and
-    the star order's subscription-age tie-break.
+    start). The ``first`` title goes by her together days N, her memoir
+    header's recipe counted up to the year's last day (:func:`first_metric`,
+    :func:`_member_stats`; the earlier subscription start breaks a tie of
+    N); the star order's subscription-age tie-break reads the subscription
+    start. The server states (``states`` when the caller
+    has read them, as the personal poster does) and ``subscriptions.json``
+    (``subs`` when the caller has loaded it, as the personal poster does)
+    are read once per build, and the cache key folds in the stat of
+    ``subscriptions.json`` (``subs.stat``, taken before the caller's load,
+    else one taken before the load on a miss) and each person's standing
+    (:func:`_standing_token`).
     Titles go only to members whose tier is ``short`` or above (a ``short``
     member has no recap of her own but is titled) who truly lead the title
-    (:func:`assign_titles`, tie-break by star order); only title keys are
+    (:func:`assign_titles`, tie-break by star order), and ``first`` to
+    nobody when a listed member of tier ``none`` has been with the fan
+    longer (:func:`first_withheld`); only title keys are
     returned, never ranks or values. Cached in process (see the module
-    docstring). Also returns whether every room read was whole: when not, a
-    member whose facts could not be read is left out and nothing is stored.
+    docstring). Also returns whether every read was whole (the room listing,
+    every room read, and the read of ``subscriptions.json``): when not, a
+    member the listing missed or whose facts
+    could not be read is left out, a failed read of ``subscriptions.json``
+    leaves every member's streaks and stored starts out, and nothing is
+    stored.
     """
     phase = phase_flags(year, now)
-    summaries = await mi.list_members(service_data_dir)
+    request_timing.phase("list")
+    summaries, listed = await mi.list_members_checked(service_data_dir)
+    request_timing.phase("inputs")
     oshi = await oshi_mod.oshi_names(service)
-    key = await _scan_key(
-        "overview", service_data_dir, summaries, now, year, sorted(oshi)
+    # once for the key and the build, as the memoir header does
+    if states is None:
+        states = await asyncio.to_thread(
+            subscription_state.server_states, service_data_dir, view="recap"
+        )
+    sub_stat = (
+        subs.stat
+        if subs is not None
+        else await asyncio.to_thread(_subscriptions_stat, service_data_dir)
     )
+    standings = [
+        _standing_token(s, states) for s in sorted(summaries, key=people.person_key)
+    ]
+    request_timing.phase("key")
+    key = (
+        await _scan_key(
+            "overview",
+            service_data_dir,
+            summaries,
+            now,
+            year,
+            sorted(oshi),
+            sub_stat,
+            *standings,
+        )
+        if listed
+        else None
+    )
+    request_timing.phase("view")
     hit = _scan_get(key)
     if hit is not None:
         logger.info("recap.overview_cache", outcome="hit", year=year)
         return copy.deepcopy(hit), True
-    logger.info(
-        "recap.overview_cache",
-        outcome="miss" if key else "uncacheable",
-        year=year,
-    )
     stats: list[tuple[mi.MemberSummary, _MemberStats]] = []
-    health = mf.ReadHealth()
+    health = _listing_health(listed)
+    if subs is None:
+        subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
-        st = await asyncio.to_thread(_member_stats, s, tagged, year, now)
+        st = await asyncio.to_thread(_member_stats, s, tagged, year, now, states, subs)
         if st.first is not None:
             stats.append((s, st))
     out = await asyncio.to_thread(
@@ -1161,6 +1433,11 @@ async def members_overview_checked(
         _scan_put(key, copy.deepcopy(out))
     else:
         _read_incomplete(health, scan="overview", year=year)
+    logger.info(
+        "recap.overview_cache",
+        outcome="miss" if key and health.whole else "uncacheable",
+        year=year,
+    )
     return out, health.whole
 
 
@@ -1184,7 +1461,30 @@ def _overview_sync(
     )
     star_order = [e[1][0].member_ids[0] for e in star]
     eligible = {s.member_ids[0]: st.metrics for s, st in stats if st.tier != "none"}
+    withheld = first_withheld(
+        [st.metrics["first"] for _, st in stats if st.tier != "none"],
+        [st.metrics["first"] for _, st in stats if st.tier == "none"],
+    )
+    if withheld:  # a listed member with fewer messages has been with the fan longer
+        eligible = {k: {**m, "first": None} for k, m in eligible.items()}
     titles = assign_titles(eligible, [k for k in star_order if k in eligible])
+    rows = [
+        (s.member_ids[0], st.together, ri.parse_day(s.subscription_start))
+        for s, st in stats
+        if st.tier != "none"
+    ]
+    known = [n for _, n, _ in rows if n is not None]
+    holder = next((k for k, t in titles.items() if t == "first"), None)
+    top_days_shared, decided_by = first_decision(rows, holder, withheld)
+    logger.debug(
+        "recap.title_first",
+        year=year,
+        with_days=len(known),
+        without_days=len(rows) - len(known),
+        top_days_shared=top_days_shared,
+        decided_by=decided_by,
+        withheld=withheld,
+    )
     members = [
         {
             "member_path": people.chat_path(service_data_dir, s.member_dirs[0]),
@@ -1258,11 +1558,16 @@ async def recap_years_checked(
     window and count as the recap and :func:`build_members_overview`).
     Ascending; the current year is included once it qualifies (the frontend
     decides when it opens). The recap notifications gate on this list. Also
-    returns whether every room read was whole: when not, the list may lack a
-    year and nothing is stored.
+    returns whether the list is whole: the room listing it is built from
+    (``index.list_members_checked``) and every room read were whole. The list
+    reads no person's start, so a start that is not settled yet
+    (``start_unsettled`` alone) leaves it whole, but it is not stored and
+    ``recap.years`` logs ``outcome`` ``unsettled`` (a stored list logs
+    ``miss``); when the listing or a room read was not whole, the list may
+    lack a year, nothing is stored and ``outcome`` is ``uncacheable``.
     """
-    summaries = await mi.list_members(service_data_dir)
-    key = await _scan_key("years", service_data_dir, summaries, now)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
+    key = await _scan_key("years", service_data_dir, summaries, now) if listed else None
     hit = _scan_get(key)
     if hit is not None:
         logger.info(
@@ -1270,22 +1575,22 @@ async def recap_years_checked(
         )
         return list(hit), True
     years: set[int] = set()
-    health = mf.ReadHealth()
+    health = _listing_health(listed)
     for s in summaries:
         tagged = await mf.get_person_facts(service_data_dir, s, health=health)
         years |= await asyncio.to_thread(_recap_years_of, s, tagged, now)
     out = sorted(years)
+    whole = not set(health.rooms) - {mf.START_UNSETTLED}
     if health.whole:
         _scan_put(key, tuple(out))
     else:
         _read_incomplete(health, scan="years")
-    logger.info(
-        "recap.years",
-        outcome="miss" if key and health.whole else "uncacheable",
-        members=len(summaries),
-        count=len(out),
-    )
-    return out, health.whole
+    if not whole or not key:
+        outcome = "uncacheable"
+    else:
+        outcome = "miss" if health.whole else "unsettled"
+    logger.info("recap.years", outcome=outcome, members=len(summaries), count=len(out))
+    return out, whole
 
 
 # --- the poster picker's lists ----------------------------------------------------
@@ -1329,12 +1634,14 @@ def _picker_sync(
     """
     own = ri.own_items(ri.window_items(tagged, year, now))
     subs = ri.load_subscriptions(service_data_dir)
-    period = ri.member_period(
+    ri.note_unreadable(subs, health)
+    period = ri.year_period(
+        summary,
+        tagged,
         year,
         now,
-        ri.message_days(own),
         ri.streak_inputs(subs, summary),
-        standing=None,  # the lists read the period's days, never its "ended"
+        None,  # the lists read the period's days, never its "ended"
     )
     if period is None:
         member_id = summary.member_ids[0] if summary.member_ids else None
@@ -1385,8 +1692,12 @@ async def build_picker_lists(
     hash, one of her rooms' index is stale, the face store cannot be read or a
     face step failed (a failed import of the face modules is faces off, and
     cached). :class:`RecapUnreadable` when a fact query or a text read of one
-    of her rooms failed (nothing is stored). Each read that was not whole logs
-    ``recap.read_incomplete`` with ``scan="picker"``.
+    of her rooms failed or one of her rooms was out of reach (nothing is
+    stored). When ``subscriptions.json`` could
+    not be read the lists are returned once and not stored. Each read that was
+    not whole logs ``recap.read_incomplete`` with ``scan="picker"`` (for
+    ``reason=subscriptions_unreadable`` its ``rooms`` counts failed reads of
+    that file, not rooms).
     """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
@@ -1432,9 +1743,10 @@ async def build_picker_lists(
     )
     health = mf.ReadHealth()
     tagged = await mf.get_person_facts(service_data_dir, summary, health=health)
-    if mf.FACTS_READ_FAILED in health.rooms:
+    unread = mf.facts_unread(health)
+    if unread is not None:
         _read_incomplete(health, scan="picker", member_id=member_id, year=year)
-        raise RecapUnreadable(mf.FACTS_READ_FAILED)
+        raise RecapUnreadable(unread)
     lists, build_failed, missing = await asyncio.to_thread(
         _picker_sync,
         service,

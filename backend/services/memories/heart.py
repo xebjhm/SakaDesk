@@ -2,8 +2,9 @@
 
 Rule-based and deterministic: no model, no network, no randomness. The module
 works on her message text but never logs it; callers log ids, counts and scores
-only. Patterns come from ``recap_lexicon``; ``%%%`` stands for the owner's
-nickname.
+only. The shared patterns come from ``recap_lexicon``; the few private ones
+here serve ``sig_key``, ``display_cols`` and the question test. ``%%%`` stands
+for the owner's nickname.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ Span = tuple[int, int]
 REJECTED = -99.0
 _ASK_TAIL = re.compile(r"[?？][^?？]{0,3}$")
 
-# Private character classes of ``sig_key``.
+# Private patterns of ``sig_key`` (the first three) and ``display_cols``.
 _KEEP = re.compile(r"[぀-ヿ㐀-鿿A-Za-z0-9%]")
 _LONG_VOWEL_RUN = re.compile(r"ー+")
 _TRAILING = re.compile(r"[ーっぁぃぅぇぉ]+$")
@@ -33,7 +34,8 @@ def nfkc(s: str) -> str:
 
 
 def sig_key(s: str) -> str:
-    """Return the habit key of ``s``: NFKC, kana/kanji/alnum/% only, ー runs collapsed, trailing ーっぁぃぅぇぉ stripped."""
+    """Return the habit key of ``s``: NFKC, kana/kanji/alnum/% only, ー runs
+    collapsed, trailing ーっぁぃぅぇぉ stripped."""
     k = "".join(_KEEP.findall(nfkc(s)))
     k = _LONG_VOWEL_RUN.sub("ー", k)
     return _TRAILING.sub("", k)
@@ -59,14 +61,16 @@ def _token_cols(t: str) -> float:
 
 
 def display_cols(s: str) -> float:
-    """Return the display width of ``s``: full-width 1.0, ASCII 0.55, the nickname 4.0, emoji modifiers 0.0."""
+    """Return the display width of ``s``: full-width 1.0, ASCII 0.55, the
+    nickname 4.0, emoji modifiers 0.0."""
     return sum(
         _token_cols(t) for t in _DISPLAY_TOKEN.findall(s.replace("％％％", "%%%"))
     )
 
 
 def sentence_spans(text: str) -> list[tuple[str, list[Span]]]:
-    """Split ``text`` into sentences, joining soft-wrapped lines; each carries its spans into ``text``."""
+    """Split ``text`` into sentences, joining soft-wrapped lines; each carries
+    its spans into ``text``."""
     chunks: list[list[tuple[int, str]]] = []
     buf: list[tuple[int, str]] = []
     pos = 0
