@@ -434,6 +434,80 @@ describe('Memories feature', () => {
             expect(await screen.findByRole('button', { name: /Year recap/ })).toHaveTextContent('2025');
         });
 
+        // Retry pressed with the keyboard is replaced by what the read brings: focus goes on to the
+        // control that takes its place, never left on <body>.
+        describe('focus after a keyboard Retry on the recap card', () => {
+            const pressRetry = async () => {
+                const retry = await screen.findByRole('button', { name: 'Retry' });
+                retry.focus();
+                await userEvent.keyboard('{Enter}');
+            };
+
+            it('a read that succeeds: the card\'s own button', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [2025];
+                await pressRetry();
+                const card = await screen.findByRole('button', { name: /Year recap/ });
+                await waitFor(() => expect(card).toHaveFocus());
+            });
+
+            it('a read that fails again: the new Retry', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                await pressRetry();
+                // The quiet re-read is 0 ms here; the card is loading, then failed again.
+                await waitFor(() => expect(vi.mocked(fetchRecapYears).mock.calls.length).toBeGreaterThanOrEqual(4));
+                await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus());
+            });
+
+            it('in the season, a read that succeeds: the hero\'s Start the recap, which replaces the card', async () => {
+                at('2026-12-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [2026];
+                await pressRetry();
+                const start = await screen.findByRole('button', { name: i18n.t('memories.paper.recapStart') });
+                await waitFor(() => expect(start).toHaveFocus());
+            });
+
+            it('nothing open yet (no control on the card): the page heading', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                shelf = [];
+                await pressRetry();
+                await screen.findByTestId('memories-recap-closed');
+                await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: i18n.t('memories.home.title') })).toHaveFocus());
+            });
+
+            it('focus the fan moved elsewhere meanwhile stays there', async () => {
+                at('2026-11-10T12:00:00');
+                shelf = null;
+                let answer: (() => void) | null = null;
+                render(<MemoriesFeature service="hinatazaka46" />);
+                await screen.findByTestId('memories-recap-failed');
+                server.use(http.get('/api/memories/:service/recap/years', async () => {
+                    await new Promise<void>((resolve) => { answer = resolve; });
+                    return HttpResponse.json({ years: [2025] });
+                }));
+                await pressRetry();
+                await waitFor(() => expect(answer).not.toBeNull());
+                const album = screen.getByRole('button', { name: /Album/ });
+                album.focus();
+                act(() => answer?.());
+                await screen.findByRole('button', { name: /Year recap/ });
+                await act(async () => {});
+                expect(album).toHaveFocus();
+            });
+        });
+
         it('when the shelf fails shows a retry, never an unconfirmed year', async () => {
             at('2026-11-10T12:00:00');
             shelf = null;
