@@ -334,3 +334,22 @@ async def test_build_all_still_prunes_a_room_that_left_the_disk(archive):
         await mi.build_all(archive)
     assert _stored(archive) == {"messages/34 空野 ひかり/58 空野 ひかり"}
     assert not [e for e in logs if e["event"] == "memory_index_prune_kept"]
+
+
+def _no_index_folder():
+    raise mi.IndexFolderUnavailable(20, "not a directory")
+
+
+def test_bare_rooms_with_no_index_folder_make_the_scan_failed(archive, monkeypatch):
+    """The stored rows cannot be asked: the scan fails, it never raises."""
+    room = archive / "messages" / "40 海辺 しずく" / "64 海辺 しずく"
+    (room / "messages.json").unlink()
+    monkeypatch.setattr(mi, "_connect", _no_index_folder)
+    _, scan = mi._scan_rooms(archive)
+    assert scan == mi._SCAN_FAILED
+
+
+def test_the_service_wide_check_with_no_index_folder_reads_away(archive, monkeypatch):
+    archive.parent.rename(archive.parent.with_name("out.away"))
+    monkeypatch.setattr(mi, "_connect", _no_index_folder)
+    assert mi._archive_unlisted_sync(archive) == "messages_away"
