@@ -1399,7 +1399,7 @@ def _list_members_with_gaps(
             by_name.setdefault(ident.name_norm, []).append((ident, raw, m))
     stored = _stored_welcome_dates(str(service_data_dir))
     welcomes, indexed = stored if stored is not None else ({}, None)
-    whole, unlisted = _listing_whole(inputs, indexed)
+    whole, unlisted = _listing_whole(inputs.scan, indexed)
     writing = is_sync_writing(service_data_dir)
     persons: list[tuple[str, list[tuple[MemberIndex, str, Path]], list[_Gap]]] = []
     tried: list[str] = []
@@ -1460,21 +1460,52 @@ def _list_members_with_gaps(
     return out, gaps, whole
 
 
-def _listing_whole(
-    inputs: _Inputs, indexed: set[str] | None
-) -> tuple[bool, str | None]:
-    """Whether a listing from ``inputs`` is whole, and the reason code when
-    its scan was not ``ok`` (see :func:`_list_members_with_gaps`).
-    ``indexed`` is the service's rooms with a stored row (None: unreadable)."""
-    if inputs.scan_ok:
+def _listing_whole(scan: str, indexed: set[str] | None) -> tuple[bool, str | None]:
+    """Whether a listing from a scan with status ``scan`` is whole, and the
+    reason code when the scan was not ``ok`` (see
+    :func:`_list_members_with_gaps`). ``indexed`` is the service's rooms with
+    a stored row (None: unreadable)."""
+    if scan == _SCAN_OK:
         return True, None
-    if inputs.scan in (_SCAN_GONE, _SCAN_AWAY):
+    if scan in (_SCAN_GONE, _SCAN_AWAY):
         if indexed is not None and not indexed:
             return True, "no_archive"
-        if inputs.scan == _SCAN_GONE:
+        if scan == _SCAN_GONE:
             return True, "messages_gone"
         return False, "messages_away"
     return False, "scan_failed"
+
+
+def _archive_unlisted_sync(service_data_dir: Path) -> str | None:
+    """:func:`archive_unlisted`. Blocking."""
+    listable = _listable(service_data_dir / "messages")
+    if listable is True:
+        return None
+    if listable is None:
+        return "scan_failed"
+    scan = _missing_messages_scan(service_data_dir)
+    if scan == _SCAN_GONE:
+        return None
+    stored = _stored_welcome_dates(str(service_data_dir))
+    whole, reason = _listing_whole(scan, stored[1] if stored is not None else None)
+    return None if whole else reason
+
+
+async def archive_unlisted(service_data_dir: Path) -> str | None:
+    """Why a listing of the service cannot be whole just now because its
+    ``messages`` folder cannot be listed at all, else None.
+
+    The cheap form of the verdict of :func:`list_members_checked` for a
+    service-wide page: one open of ``messages/`` when it is there (no room
+    is listed); when it is not, the gone-or-away check of
+    :func:`_scan_rooms`, and while it is away one read of the stored rows.
+    ``messages_away`` (away while rooms of the service were indexed, or the
+    rows could not be read) or ``scan_failed`` (``messages/`` raised another
+    ``OSError``); None when it can be listed, is gone, or is away with
+    nothing indexed. A group folder that fails to list is not seen here: the
+    listing serves the rooms it read. Runs in a worker thread.
+    """
+    return await asyncio.to_thread(_archive_unlisted_sync, service_data_dir)
 
 
 # Service dirs whose last listing was ``messages_gone`` (its info line written).

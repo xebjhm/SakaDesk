@@ -638,6 +638,75 @@ def test_a_service_whose_messages_folder_is_gone_reads_as_empty(out):
     assert get(f"/api/memories/{SERVICE}/recap/years").json() == {"years": [2026]}
 
 
+# Every read over the whole service: (path, query, op of the reject line).
+SERVICE_READS = [
+    ("/hub", {}, "hub"),
+    ("/memoir/members", {}, "memoir_members"),
+    ("/album/members", {}, "album"),
+    ("/album/months", {}, "album"),
+    ("/album/month/2026-01", {}, "album"),
+    ("/album/colors", {}, "album"),
+    ("/calendar/months", {}, "calendar"),
+    ("/calendar/2026-01", {}, "calendar"),
+    ("/favorites", {}, "favorites"),
+    ("/radio/members", {}, "radio"),
+    ("/radio/program", {"program": "chrono"}, "radio"),
+    ("/radio/cassettes", {}, "radio"),
+    ("/on-this-day", {"date": "01-01"}, "on_this_day"),
+    ("/day", {"date": "2026-01-01"}, "day"),
+    ("/day/years", {"month_day": "01-01"}, "day_years"),
+    ("/same-time", {}, "same_time"),
+]
+
+
+@pytest.mark.parametrize(
+    ("path", "query", "op"), SERVICE_READS, ids=[p for p, *_ in SERVICE_READS]
+)
+def test_a_service_wide_read_while_the_archive_is_away_is_503(out, path, query, op):
+    """Not 200 and empty: "nothing here" for what could not be read."""
+    with messages_away(out), capture_logs() as logs:
+        r = get(f"{_R}{path}", **query)
+    assert (r.status_code, r.json()) == (503, {"detail": "rooms_unlisted"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"], e["listing"]) for e in rejects] == [
+        ("rooms_unlisted", op, "messages_away")
+    ]
+    # back: the same read answers
+    assert get(f"{_R}{path}", **query).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "query", "op"), SERVICE_READS, ids=[p for p, *_ in SERVICE_READS]
+)
+def test_a_service_wide_read_of_a_gone_messages_folder_is_200(out, path, query, op):
+    with messages_gone(out), capture_logs() as logs:
+        r = get(f"{_R}{path}", **query)
+    assert r.status_code == 200
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_service_wide_read_with_nothing_archived_is_200(empty_out):
+    """Away with nothing indexed reads as nothing archived (no row says the
+    service ever had rooms): the empty state, as before."""
+    empty_out.rename(empty_out.with_name("out.away"))
+    r = get(f"/api/memories/{SERVICE}/hub")
+    assert r.status_code == 200
+
+
+def test_the_service_wide_check_opens_messages_once_when_it_is_there(out, monkeypatch):
+    """One cheap check: no room is listed for it."""
+    calls = []
+    real = mi.os.scandir
+
+    def counting(path):
+        calls.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(mi.os, "scandir", counting)
+    assert mi._archive_unlisted_sync(out / SVC_NAME) is None
+    assert calls == [str(out / SVC_NAME / "messages")]
+
+
 def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypatch):
     """One group folder that fails to list must not take her page down: she
     is in the listing, so her memoir is served."""
