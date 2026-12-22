@@ -1,0 +1,35 @@
+---
+/** The one page, in the given language. */
+import Base from '../layouts/Base.astro';
+import Nav from './Nav.astro';
+import Hero from './Hero.astro';
+import Archive from './Archive.astro';
+import Memories from './Memories.astro';
+import Recap from './Recap.astro';
+import Privacy from './Privacy.astro';
+import Also from './Also.astro';
+import Download from './Download.astro';
+import FAQ from './FAQ.astro';
+import Footer from './Footer.astro';
+import type { Lang } from '../i18n/translations';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+---
+
+<Base lang={lang}>
+  <Nav lang={lang} />
+  <main id="main" tabindex="-1">
+    <Hero lang={lang} />
+    <Archive lang={lang} />
+    <Memories lang={lang} />
+    <Recap lang={lang} />
+    <Privacy lang={lang} />
+    <Also lang={lang} />
+    <Download lang={lang} />
+    <FAQ lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Base>

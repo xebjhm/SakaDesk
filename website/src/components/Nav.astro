@@ -1,102 +1,165 @@
 ---
-import { getLangFromUrl, t, getLocalizedPath } from '../i18n/utils';
-import { languages, type Lang } from '../i18n/translations';
+import { languages, htmlLang, type Lang } from '../i18n/translations';
+import { t, getLocalizedPath } from '../i18n/utils';
+import { APP_VERSION, DOWNLOAD_URL } from '../config';
 
-const lang = getLangFromUrl(Astro.url);
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
 
-const navLinks = [
-  { key: 'nav.features', href: '#features' },
-  { key: 'nav.screenshots', href: '#screenshots' },
-  { key: 'nav.download', href: '#download' },
+const links = [
+  { key: 'nav.archive', href: '#archive' },
+  { key: 'nav.memories', href: '#memories' },
+  { key: 'nav.recap', href: '#recap' },
+  { key: 'nav.privacy', href: '#privacy' },
   { key: 'nav.faq', href: '#faq' },
 ];
+const locales = Object.keys(languages) as Lang[];
 ---
 
-<nav class="glass-strong fixed top-0 left-0 right-0 z-50 transition-shadow duration-300" id="main-nav">
-  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-    <div class="flex h-16 items-center justify-between">
-      <a href={getLocalizedPath(lang)} class="flex items-center gap-2 text-lg font-bold text-text-primary">
-        <img src="/logo-192.png" alt="" class="h-7 w-7" />
-        SakaDesk
+<header class="sticky top-0 z-40 border-b border-paper-line bg-paper">
+  <nav class="sheet flex h-16 items-center gap-6" aria-label={t(lang, 'nav.label')}>
+    <a href={getLocalizedPath(lang)} class="flex shrink-0 items-center gap-2 font-semibold text-ink-900" aria-label={t(lang, 'nav.home')}>
+      <img src="/logo-192.png" alt="" width="28" height="28" class="h-7 w-7" />
+      <span aria-hidden="true">SakaDesk</span>
+    </a>
+
+    <ul class="hidden items-center gap-6 lg:flex">
+      {
+        links.map(({ key, href }) => (
+          <li>
+            <a href={href} class="text-small font-medium text-ink-700 hover:text-ink-900 hover:underline hover:underline-offset-4">
+              {t(lang, key)}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+
+    <div class="ml-auto hidden items-center gap-4 lg:flex">
+      <details class="lang-menu relative" data-lang-menu>
+        <summary
+          class="flex cursor-pointer list-none items-center gap-1.5 rounded-button px-2 py-1.5 text-small text-ink-700 hover:text-ink-900 [&::-webkit-details-marker]:hidden"
+        >
+          <span class="sr-only">{t(lang, 'nav.language')}:</span>
+          <span lang={htmlLang[lang]}>{languages[lang]}</span>
+          <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </summary>
+        <ul class="absolute right-0 top-full mt-2 min-w-[10rem] rounded-card border border-paper-line bg-paper p-1.5 shadow-card">
+          {
+            locales.map((code) => (
+              <li>
+                <a
+                  href={getLocalizedPath(code)}
+                  lang={htmlLang[code]}
+                  hreflang={htmlLang[code]}
+                  aria-current={code === lang ? 'page' : undefined}
+                  class:list={[
+                    'block rounded-[8px] px-3 py-2 text-small hover:bg-ink-100',
+                    code === lang ? 'font-semibold text-ink-900' : 'text-ink-700',
+                  ]}
+                >
+                  {languages[code]}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </details>
+      <a href={DOWNLOAD_URL} data-track-download={APP_VERSION} class="btn-primary px-4 py-2 text-small">
+        {t(lang, 'nav.download')}
       </a>
-
-      <div class="hidden items-center gap-6 md:flex">
-        {navLinks.map(({ key, href }) => (
-          <a
-            href={href}
-            class="text-sm font-medium text-text-secondary transition-colors hover:text-primary"
-          >
-            {t(lang, key)}
-          </a>
-        ))}
-      </div>
-
-      <div class="flex items-center gap-3">
-        <div class="relative">
-          <select
-            id="lang-switcher"
-            class="appearance-none rounded-lg border border-gray-200 bg-white/80 px-3 py-1.5 pr-8 text-sm text-text-secondary transition-colors hover:border-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            {Object.entries(languages).map(([code, label]) => (
-              <option value={code} selected={code === lang}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <svg class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-
-        <a
-          href="#download"
-          class="hidden rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md shadow-primary/25 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/30 sm:inline-flex"
-        >
-          {t(lang, 'nav.download_cta')}
-        </a>
-
-        <button
-          id="mobile-menu-btn"
-          class="inline-flex items-center justify-center rounded-lg p-2 text-text-secondary hover:bg-gray-100 md:hidden"
-          aria-label={t(lang, 'nav.menu_label')}
-        >
-          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-      </div>
     </div>
 
-    <div id="mobile-menu" class="hidden pb-4 md:hidden">
-      {navLinks.map(({ key, href }) => (
-        <a
-          href={href}
-          class="block rounded-lg px-3 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-gray-100 hover:text-primary"
-        >
-          {t(lang, key)}
-        </a>
-      ))}
+    <button
+      type="button"
+      class="ml-auto inline-flex h-10 w-10 items-center justify-center rounded-button text-ink-900 hover:bg-ink-100 lg:hidden"
+      aria-expanded="false"
+      aria-controls="mobile-menu"
+      data-menu-button
+    >
+      <span class="sr-only">{t(lang, 'nav.menu')}</span>
+      <svg class="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M3 6h14M3 10h14M3 14h14" data-icon-open />
+        <path d="M5 5l10 10M15 5L5 15" data-icon-close class="hidden" />
+      </svg>
+    </button>
+  </nav>
+
+  <div
+    id="mobile-menu"
+    class="hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-paper-line bg-paper lg:hidden"
+    data-menu-panel
+  >
+    <div class="sheet py-4">
+      <ul>
+        {
+          links.map(({ key, href }) => (
+            <li>
+              <a href={href} class="block py-3 text-body font-medium text-ink-900" data-menu-link>
+                {t(lang, key)}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="eyebrow mt-4 text-ink-700">{t(lang, 'nav.language')}</p>
+      <ul class="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+        {
+          locales.map((code) => (
+            <li>
+              <a
+                href={getLocalizedPath(code)}
+                lang={htmlLang[code]}
+                hreflang={htmlLang[code]}
+                aria-current={code === lang ? 'page' : undefined}
+                class:list={['inline-block py-2 text-small', code === lang ? 'font-semibold text-ink-900 underline underline-offset-4' : 'text-ink-700']}
+              >
+                {languages[code]}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <a href={DOWNLOAD_URL} data-track-download={APP_VERSION} class="btn-primary mt-5 w-full">
+        {t(lang, 'hero.download')}
+      </a>
     </div>
   </div>
-</nav>
+</header>
 
 <script>
-  document.getElementById('mobile-menu-btn')?.addEventListener('click', () => {
-    document.getElementById('mobile-menu')?.classList.toggle('hidden');
-  });
+  const button = document.querySelector<HTMLButtonElement>('[data-menu-button]');
+  const panel = document.querySelector<HTMLElement>('[data-menu-panel]');
 
-  document.getElementById('lang-switcher')?.addEventListener('change', (e) => {
-    const lang = (e.target as HTMLSelectElement).value;
-    const path = lang === 'en' ? '/' : `/${lang}/`;
-    window.location.href = path;
-  });
+  function setOpen(open: boolean) {
+    if (!button || !panel) return;
+    button.setAttribute('aria-expanded', String(open));
+    panel.classList.toggle('hidden', !open);
+    button.querySelector('[data-icon-open]')?.classList.toggle('hidden', open);
+    button.querySelector('[data-icon-close]')?.classList.toggle('hidden', !open);
+  }
 
-  window.addEventListener('scroll', () => {
-    const nav = document.getElementById('main-nav');
-    if (window.scrollY > 10) {
-      nav?.classList.add('shadow-lg', 'shadow-black/5');
-    } else {
-      nav?.classList.remove('shadow-lg', 'shadow-black/5');
+  button?.addEventListener('click', () => setOpen(button.getAttribute('aria-expanded') !== 'true'));
+  panel?.querySelectorAll('[data-menu-link]').forEach((link) => link.addEventListener('click', () => setOpen(false)));
+
+  const langMenu = document.querySelector<HTMLDetailsElement>('[data-lang-menu]');
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (langMenu?.open) {
+      langMenu.open = false;
+      langMenu.querySelector('summary')?.focus();
+    } else if (button?.getAttribute('aria-expanded') === 'true') {
+      setOpen(false);
+      button.focus();
     }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (langMenu?.open && !langMenu.contains(event.target as Node)) langMenu.open = false;
   });
 </script>

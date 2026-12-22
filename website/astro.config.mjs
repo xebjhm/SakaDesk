@@ -4,7 +4,7 @@ import vercel from '@astrojs/vercel';
 import sitemap from '@astrojs/sitemap';
 
 export default defineConfig({
-  site: 'https://sakadesk.vercel.app',
+  site: 'https://www.sakadesk.app',
   output: 'static',
   adapter: vercel(),
   integrations: [tailwind(), sitemap()],
