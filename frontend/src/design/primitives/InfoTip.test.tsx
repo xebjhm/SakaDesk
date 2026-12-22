@@ -311,3 +311,85 @@ describe('InfoTip', () => {
         expect(classes.filter((c) => /accent|group|expressive/.test(c))).toEqual([]);
     });
 });
+
+// Where the open note sits. jsdom lays nothing out: the button's and the note's boxes are given
+// here, and the window's size. The note's layer is the note plus its 4 px gap on the button's side.
+describe('InfoTip placement', () => {
+    const NOTE_W = 200;
+    const NOTE_H = 100;
+    const size = { innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+    afterEach(() => {
+        vi.restoreAllMocks();
+        Object.assign(window, size);
+    });
+
+    /** Opens a tip whose button has the box `b` in a window of `w` × `h`; returns the layer's place and the button's box. */
+    const openAt = (b: { left: number; top: number }, w: number, h: number) => {
+        Object.assign(window, { innerWidth: w, innerHeight: h });
+        const button = { left: b.left, top: b.top, right: b.left + 24, bottom: b.top + 24, width: 24, height: 24 };
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const box = (left: number, top: number, width: number, height: number) => ({
+                left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+            }) as DOMRect;
+            if (this.getAttribute('aria-label') === LABEL) return box(button.left, button.top, 24, 24);
+            if (this.getAttribute('role') === 'tooltip') return box(0, 0, NOTE_W, NOTE_H);
+            if (this.hasAttribute('data-info-tip')) return box(0, 0, NOTE_W, NOTE_H + 4);
+            return box(0, 0, 0, 0);
+        });
+        const { button: el, note } = setup();
+        fireEvent.click(el);
+        const layer = note.closest('[data-info-tip]') as HTMLElement;
+        const left = parseFloat(layer.style.left);
+        const top = parseFloat(layer.style.top);
+        const horizontal = layer.classList.contains('pl-1') || layer.classList.contains('pr-1');
+        const place = { left, top, width: NOTE_W + (horizontal ? 4 : 0), height: NOTE_H + (horizontal ? 0 : 4), layer };
+        return { place, button };
+    };
+    /** Whether the layer's box overlaps the button's. */
+    const covers = (p: { left: number; top: number; width: number; height: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+        p.left < b.right && p.left + p.width > b.left && p.top < b.bottom && p.top + p.height > b.top;
+
+    it('below the button when there is room below', () => {
+        const { place, button } = openAt({ left: 400, top: 100 }, 1000, 800);
+        expect(place.top).toBe(button.bottom);
+        expect(place.layer).toHaveClass('pt-1');
+        expect(covers(place, button)).toBe(false);
+    });
+
+    it('above the button when only above has room, kept inside the window', () => {
+        const { place, button } = openAt({ left: 400, top: 600 }, 1000, 700);
+        expect(place.top).toBe(button.top - NOTE_H - 4);
+        expect(place.layer).toHaveClass('pb-1');
+        expect(covers(place, button)).toBe(false);
+    });
+
+    it('a window too short for above and below: beside the button, on the side with room, never over it', () => {
+        // Below: 64 + 104 + 8 > 150; above: 40 - 104 < 8. The right has room.
+        const { place, button } = openAt({ left: 400, top: 40 }, 1000, 150);
+        expect(place.left).toBe(button.right);
+        expect(place.layer).toHaveClass('pl-1');
+        expect(place.top).toBeGreaterThanOrEqual(8);
+        expect(place.top + place.height).toBeLessThanOrEqual(150 - 8);
+        expect(covers(place, button)).toBe(false);
+    });
+
+    it('beside it on the left when only the left has room', () => {
+        const { place, button } = openAt({ left: 700, top: 40 }, 760, 150);
+        expect(place.left).toBe(button.left - NOTE_W - 4);
+        expect(place.layer).toHaveClass('pr-1');
+        expect(covers(place, button)).toBe(false);
+    });
+
+    it('no side has room: below or above (where there is more room), never clamped over the button', () => {
+        const below = openAt({ left: 100, top: 40 }, 300, 150);
+        expect(below.place.top).toBe(below.button.bottom);
+        expect(covers(below.place, below.button)).toBe(false);
+    });
+
+    it('no side has room and more room is above: above the button, never clamped over it', () => {
+        const above = openAt({ left: 100, top: 90 }, 300, 150);
+        expect(above.place.top).toBe(above.button.top - NOTE_H - 4);
+        expect(above.place.layer).toHaveClass('pb-1');
+        expect(covers(above.place, above.button)).toBe(false);
+    });
+});
