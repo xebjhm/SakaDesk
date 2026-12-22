@@ -1,6 +1,7 @@
 ---
 import AppWindow from './AppWindow.astro';
 import Shot from './Shot.astro';
+import { SIZES } from './sizes';
 import type { Lang } from '../i18n/translations';
 import { t } from '../i18n/utils';
 
@@ -26,7 +27,7 @@ const three = ['album', 'favorites', 'calendar'];
           <li class:list={[wide.includes(id) ? 'lg:col-span-3' : 'lg:col-span-2']}>
             <figure>
               <AppWindow>
-                <Shot name={id} lang={lang} />
+                <Shot name={id} lang={lang} sizes={wide.includes(id) ? SIZES.memoriesWide : SIZES.memoriesSmall} />
               </AppWindow>
               <figcaption class="mt-4">
                 <span class="block font-semibold text-ink-900">{t(lang, `card.${id}.name`)}</span>
@@ -39,7 +40,7 @@ const three = ['album', 'favorites', 'calendar'];
       <li class="on-night rounded-card bg-night p-4 sm:p-6 lg:col-span-6 lg:p-8">
         <figure class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-center lg:gap-10">
           <AppWindow tone="night">
-            <Shot name="radio" lang={lang} />
+            <Shot name="radio" lang={lang} sizes={SIZES.radio} />
           </AppWindow>
           <figcaption>
             <span class="block font-semibold text-night-ink">{t(lang, 'card.radio.name')}</span>

@@ -1,6 +1,7 @@
 ---
 import AppWindow from './AppWindow.astro';
 import Shot from './Shot.astro';
+import { SIZES } from './sizes';
 import type { Lang } from '../i18n/translations';
 import { t } from '../i18n/utils';
 import { APP_VERSION, DOWNLOAD_URL, GITHUB_REPO_URL } from '../config';
@@ -33,6 +34,6 @@ const { lang } = Astro.props;
   <p class="mt-1 text-small text-ink-700">{t(lang, 'hero.note')}</p>
 
   <AppWindow class="mt-14 lg:mt-20">
-    <Shot name="home" lang={lang} loading="eager" fetchpriority="high" />
+    <Shot name="home" lang={lang} sizes={SIZES.hero} loading="eager" fetchpriority="high" />
   </AppWindow>
 </section>

@@ -7,6 +7,7 @@
  * announced when the user steps, not on auto-advance.
  */
 import Shot from './Shot.astro';
+import { SIZES } from './sizes';
 import shots from '../data/shots.json';
 import type { Lang } from '../i18n/translations';
 import { plain, t } from '../i18n/utils';
@@ -83,6 +84,7 @@ const progress = (n: number) => t(lang, 'player.progress', { current: n, total }
               lang={lang}
               alt={plain(lang, `slide.${name}`)}
               loading="lazy"
+              sizes={SIZES.stage}
               class="h-full w-full object-contain"
               data-slide-img=""
             />
