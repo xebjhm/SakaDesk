@@ -1034,6 +1034,9 @@ def _cache_get(
 
     ``data_hash=None`` returns whatever row is stored (any hash): the stale
     read used while a sync is writing the service (see :func:`sync_writing`).
+    A database error or a payload that cannot be read as an index (any
+    error of :func:`_parse_payload`) logs ``memory_index_cache_read_failed``
+    and is a miss, so the room is built again.
     """
     try:
         with contextlib.closing(_connect()) as c:
@@ -1042,11 +1045,24 @@ def _cache_get(
                 "WHERE service_dir=? AND member_dir=?",
                 (service_dir, member_dir),
             ).fetchone()
-        if row and (data_hash is None or row[0] == data_hash):
-            return MemberIndex.from_json(row[1])
-    except (sqlite3.Error, ValueError, KeyError, TypeError) as e:
+    except sqlite3.Error as e:
         logger.warning("memory_index_cache_read_failed", error_type=type(e).__name__)
+        return None
+    if row and (data_hash is None or row[0] == data_hash):
+        return _parse_payload(row[1])
     return None
+
+
+def _parse_payload(payload: str) -> MemberIndex | None:
+    """``MemberIndex.from_json(payload)``, or None (logged
+    ``memory_index_cache_read_failed``, ``error_type``) for any error: a
+    stored payload of another shape (an ``AttributeError`` as well as a
+    ``ValueError``) is one room's unreadable row, never a failed request."""
+    try:
+        return MemberIndex.from_json(payload)
+    except Exception as e:  # noqa: BLE001 - one room's row; it is built again
+        logger.warning("memory_index_cache_read_failed", error_type=type(e).__name__)
+        return None
 
 
 # Service dirs a sync is writing right now (a count per dir, so overlapping
@@ -1452,22 +1468,25 @@ def current_indexes(
 
     The cache hit of :func:`_get_sync` for several rooms over the caller's
     connection ``c``: one side-input load, two stats per room
-    (:func:`_data_hash`: ``messages.json`` and the profile-image index) and one
-    ``SELECT`` of the service's stored rows. A room is current when its
-    stored hash is the one its files give (:func:`_current_hashes`) and its
-    stored payload can be read. Nothing is built and no older row is served:
-    every other room gives ``None``, and the caller reads it through
+    (:func:`_data_hash`: ``messages.json`` and the profile-image index), one
+    ``SELECT`` of the service's stored hashes and, when a room asked is
+    current, one ``SELECT`` of the payloads of the current rooms asked only.
+    A room is current when its stored hash is the one its files give
+    (:func:`_current_hashes`) and its stored payload, still under that hash
+    at the second ``SELECT``, can be read. Nothing is built and no older row
+    is served: every other room gives ``None`` (also one whose row a sync
+    replaced between the two statements), and the caller reads it through
     :func:`get_member_index`. A database error logs
     ``memory_index_hashes_failed`` (``scope=db``) and gives ``None`` for
-    every room; a payload that cannot be read logs
-    ``memory_index_cache_read_failed`` and gives ``None`` for its room.
+    every room; a payload that cannot be read (any error,
+    :func:`_parse_payload`) logs ``memory_index_cache_read_failed`` and
+    gives ``None`` for its room.
     """
     if not member_dirs:
         return []
     try:
         rows = c.execute(
-            "SELECT member_dir, data_hash, payload FROM member_index "
-            "WHERE service_dir=?",
+            "SELECT member_dir, data_hash FROM member_index WHERE service_dir=?",
             (str(service_data_dir),),
         ).fetchall()
     except sqlite3.Error as e:
@@ -1475,19 +1494,32 @@ def current_indexes(
             "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
         )
         return [None] * len(member_dirs)
-    payloads = {row[0]: row[2] for row in rows}
     stored = {row[0]: row[1] for row in rows}
+    matches = _current_hashes(service_data_dir, member_dirs, stored)
+    asked = [m for m in matches if m is not None]
+    if not asked:
+        return [None] * len(member_dirs)
+    try:
+        # the payloads of the current rooms asked only, each under the hash
+        # it matched (a row a sync replaced since then is not served)
+        marks = ",".join("?" * len(asked))
+        payloads = {
+            (row[0], row[1]): row[2]
+            for row in c.execute(
+                "SELECT member_dir, data_hash, payload FROM member_index "
+                f"WHERE service_dir=? AND member_dir IN ({marks})",
+                (str(service_data_dir), *(m[0] for m in asked)),
+            ).fetchall()
+        }
+    except sqlite3.Error as e:
+        logger.warning(
+            "memory_index_hashes_failed", error_type=type(e).__name__, scope="db"
+        )
+        return [None] * len(member_dirs)
     out: list[MemberIndex | None] = []
-    for match in _current_hashes(service_data_dir, member_dirs, stored):
-        idx: MemberIndex | None = None
-        if match is not None:
-            try:
-                idx = MemberIndex.from_json(payloads[match[0]])
-            except (ValueError, KeyError, TypeError) as e:
-                logger.warning(
-                    "memory_index_cache_read_failed", error_type=type(e).__name__
-                )
-        out.append(idx)
+    for match in matches:
+        payload = payloads.get(match) if match is not None else None
+        out.append(_parse_payload(payload) if payload is not None else None)
     return out
 
 
