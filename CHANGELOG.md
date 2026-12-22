@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the image could not be made. It now says the poster changed meanwhile, so
   trying again is clearly the way on.
 - **A past year's recap no longer says "this year" in English.** Its
-  slides and the My year poster now say "over the year" or "the year's", as
-  the Chinese, Cantonese and Japanese recap already do.
+  slides and the My year poster now say "over the year", "through the year"
+  or "the year's", as the Chinese, Cantonese and Japanese recap already do.
 - **Retry on the Memories home's year recap card keeps your place.** After
   pressing Retry with the keyboard, focus now moves to what replaces it: the
   recap's button when it loads, or Retry again when it still cannot.
