@@ -10,9 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Memories no longer looks empty while your archive folder is out of
   reach.** When the drive or folder that holds your archive cannot be
-  opened, the Memories home, album, calendar, favourites, radio, On This Day
-  and day pages now say they could not load, with Try again, instead of
-  showing nothing there. They read normally again once the folder is back.
+  opened, the Memories home, member memories, album, calendar, favorites,
+  radio, On This Day and day pages now say they could not load, with Try
+  again, instead of showing nothing there. They read normally again once the
+  folder is back.
 - **The ⓘ note no longer covers its own button in a short window.** When
   there is no room above or below it, the note opens beside the button, so
   you can still press it to close the note.
