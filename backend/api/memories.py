@@ -193,21 +193,37 @@ async def _person(
     return summary
 
 
+# Service dir -> the ``listing`` code of its last service-wide reject (its
+# info line written); dropped when a check of that service passes.
+_unlisted_logged: dict[str, str] = {}
+
+
+def _reset_unlisted_log_for_tests() -> None:
+    _unlisted_logged.clear()
+
+
 async def _require_listed(service_data_dir: Path, view: str) -> None:
     """The one check of a service-wide page: 503 ``rooms_unlisted`` while the
     archive cannot be listed (``index.archive_unlisted``: its storage away
     while rooms of it were indexed, or its ``messages`` folder raised),
     logged ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
-    ``view``, ``listing`` the listing's own code). An empty answer then would
-    say "nothing here" for what could not be read; the state heals by
+    ``view``, ``listing`` the listing's own code). The line is info on the
+    first reject of a service in a state (a ``listing`` code), then debug
+    until a check of that service passes or gives another code (in
+    process): same-time is polled about once a minute, so a drive unplugged
+    for a day would otherwise write a line a minute. An empty answer then
+    would say "nothing here" for what could not be read; the state heals by
     itself, so Retry reads it again. A gone ``messages`` folder passes: its
     whole, empty listing is the empty state."""
     listing = await mi.archive_unlisted(service_data_dir)
+    key = str(service_data_dir)
     if listing is None:
+        _unlisted_logged.pop(key, None)
         return
-    logger.warning(
-        "memories.api.reject", reason=ROOMS_UNLISTED, op=view, listing=listing
-    )
+    again = _unlisted_logged.get(key) == listing
+    _unlisted_logged[key] = listing
+    log = logger.debug if again else logger.info
+    log("memories.api.reject", reason=ROOMS_UNLISTED, op=view, listing=listing)
     raise HTTPException(status_code=503, detail=ROOMS_UNLISTED)
 
 

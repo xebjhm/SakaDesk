@@ -688,6 +688,48 @@ def test_a_service_wide_read_while_the_archive_is_away_is_503(out, path, query, 
     assert get(f"{_R}{path}", **query).status_code == 200
 
 
+def test_the_service_wide_reject_is_info_once_per_change_of_state(out, monkeypatch):
+    """A polled read (same-time, about once a minute) must not write a
+    warning on every call while a drive is unplugged: info on the first
+    reject of a state, then debug; a new state, or away again after the
+    archive was back, is a new info line."""
+
+    def levels(logs):
+        return [
+            (e["listing"], e["log_level"])
+            for e in logs
+            if e["event"] == "memories.api.reject"
+        ]
+
+    with messages_away(out), capture_logs() as logs:
+        for _ in range(3):
+            assert get(f"{_R}/same-time").status_code == 503
+        assert get(f"{_R}/hub").status_code == 503  # another page, same state
+    assert levels(logs) == [
+        ("messages_away", "info"),
+        ("messages_away", "debug"),
+        ("messages_away", "debug"),
+        ("messages_away", "debug"),
+    ]
+    assert get(f"{_R}/same-time").status_code == 200  # back: the state ends
+    with capture_logs() as logs:
+        with messages_away(out):
+            get(f"{_R}/same-time")
+        real = mi._listable
+        monkeypatch.setattr(
+            mi,
+            "_listable",
+            lambda p: None if p.name == "messages" else real(p),
+        )
+        get(f"{_R}/same-time")  # another state: scan_failed
+        get(f"{_R}/same-time")
+    assert levels(logs) == [
+        ("messages_away", "info"),
+        ("scan_failed", "info"),
+        ("scan_failed", "debug"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("path", "query", "op"), SERVICE_READS, ids=[p for p, *_ in SERVICE_READS]
 )
