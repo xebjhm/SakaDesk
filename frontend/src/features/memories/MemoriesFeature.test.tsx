@@ -515,6 +515,28 @@ describe('Memories feature', () => {
                 expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
             });
 
+            // A "My year" link is made only by the home's hero, for the year it offers, so one for a
+            // year the list does not offer is stale or hand-made. It lands on the list of the year
+            // the list opens (never that year's "My year": a poster of a year not asked for): one
+            // line, nothing asked of the year not offered, and focus on the list's heading.
+            it('a "My year" link for a year not offered lands on the open year\'s list: one line, focus on its heading', async () => {
+                at('2026-11-10T12:00:00');
+                vi.mocked(clientLog).mockClear();
+                vi.mocked(RecapEntry).mockClear();
+                const personalYears = recordPersonal();
+                render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023, personal: true }} />);
+                await waitFor(() => expect(membersYears).toEqual([2025]));
+                // The list (2025 has no member with a recap here: its quiet card) of the landing's entry.
+                expect(await screen.findByText(i18n.t('recap.entry.emptyTitlePast'))).toBeInTheDocument();
+                expect(vi.mocked(RecapEntry).mock.lastCall?.[0]).toMatchObject({ year: 2025, openPersonal: false });
+                // Queried afresh: the held entry's heading was replaced by the landing's.
+                await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: i18n.t('recap.entry.heading') })).toHaveFocus());
+                expect(screen.queryByTestId('personal-page')).toBeNull();
+                expect(personalYears).toEqual([2025]);
+                expect(skips()).toEqual([['memories_skip', { target: 'recap', reason: 'year_not_offered' }]]);
+                expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'recap_personal')).toEqual([]);
+            });
+
             it('while the shelf is loading, a recap route waits on the recap\'s page: the entry held, nothing asked for', async () => {
                 at('2026-11-10T12:00:00');
                 vi.mocked(clientLog).mockClear();

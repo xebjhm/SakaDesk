@@ -201,7 +201,8 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     // (`shelf_failed`, once per failed load of the year list (service and Retry count)): Retry
     // reads the list again and goes on to the same poster or list. A year the loaded list does not offer (the current year before
     // Dec 1, a year without a recap: a stale or hand-made link) lands where the list itself puts
-    // the fan: the year it opens first (`year_not_offered`), or the hub when no year is open
+    // the fan: the year it opens first (`year_not_offered`; its list, also for a "My year" link, never
+    // the poster of a year that was not asked for), or the hub when no year is open
     // (`recap_not_open`). The page drawn follows at once; the route is rewritten, and each landing
     // logs one line.
     const shelfFailed = route.page === 'recap' && shelfState.status === 'failed';
