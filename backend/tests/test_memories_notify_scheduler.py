@@ -2448,6 +2448,16 @@ def _not_whole(state, svc, monkeypatch):
         return unplug(svc.parent, monkeypatch)
     if state == "service_away":
         return _unreachable(monkeypatch, svc)
+    if state == "raises":  # the listing itself raises (``stage=list``)
+        listing = mi.list_members_checked
+
+        async def raising(service_data_dir, *a, **kw):
+            if service_data_dir == svc:
+                raise RuntimeError("listing raised")
+            return await listing(service_data_dir, *a, **kw)
+
+        monkeypatch.setattr(mi, "list_members_checked", raising)
+        return lambda: monkeypatch.setattr(mi, "list_members_checked", listing)
     real = mi._scan_rooms  # a failed scan that still lists her
 
     def partial(service_data_dir, *, fresh=True):
@@ -2458,7 +2468,7 @@ def _not_whole(state, svc, monkeypatch):
     return lambda: monkeypatch.setattr(mi, "_scan_rooms", real)
 
 
-NOT_WHOLE = ("messages_away", "service_away", "partial_scan")
+NOT_WHOLE = ("messages_away", "service_away", "partial_scan", "raises")
 
 
 def _plain_wake(h):
@@ -2562,6 +2572,28 @@ async def test_a_card_check_from_a_partial_listing_is_held_and_moves_no_baseline
     h.clock.move(jst(2026, 11, 10, 13))
     await s.tick()
     assert app_state.get_card_baseline(HINATA, "58") is not None
+
+
+@pytest.mark.asyncio
+async def test_a_held_service_the_tick_then_leaves_out_drops_its_hold(
+    h, svc, monkeypatch, safe_logs
+):
+    """Held while not whole, then its data dir is gone (a whole, empty
+    listing leaves the service out of the tick's data): the hold ends with
+    no check run, no baseline moved and no backoff line."""
+    await mi.build_all(svc)
+    put_back = _not_whole("service_away", svc, monkeypatch)
+    s = h.make()
+    await s.tick()
+    assert s._card_held == {HINATA}
+    put_back()
+    svc.rename(svc.with_name(svc.name + ".old"))
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert s._card_held == set() and s._card_pending == {}
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert not [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert app_state.get_card_baseline(HINATA, "58") is None
 
 
 @pytest.mark.asyncio
