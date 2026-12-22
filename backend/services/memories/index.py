@@ -1810,8 +1810,29 @@ async def _try_for_listing(service_data_dir: Path, gap: _Gap) -> None:
             _remember_settle_tried(gap.key)
 
 
+def _left_disk(service_dir: str, member_dir: str) -> bool:
+    """Whether the room folder ``member_dir`` is not there now (its stat
+    raises ``FileNotFoundError``); False when it is there or the stat raises
+    another ``OSError`` (it may be there)."""
+    try:
+        (Path(service_dir) / member_dir).stat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _prune(service_dir: str, present: set[str]) -> int:
-    """Delete cache rows of rooms no longer on disk; returns rooms removed."""
+    """Delete cache rows of rooms no longer on disk; returns rooms removed.
+
+    A stored room the pass's listing (``present``) did not have is checked
+    again first, one stat of its folder: a room on disk again by now (its
+    folder back during the pass, or made by a later sync) keeps its rows,
+    and so does one whose stat raised another ``OSError``
+    (``memory_index_prune_kept``, info, ``rooms``). A pass that prunes
+    nothing makes no stat.
+    """
     try:
         with contextlib.closing(_connect()) as c, c:
             stored = {
@@ -1821,7 +1842,10 @@ def _prune(service_dir: str, present: set[str]) -> int:
                     (service_dir,),
                 )
             }
-            gone = sorted(stored - present)
+            missed = sorted(stored - present)
+            gone = [d for d in missed if _left_disk(service_dir, d)]
+            if len(gone) < len(missed):
+                logger.info("memory_index_prune_kept", rooms=len(missed) - len(gone))
             for member_dir in gone:
                 for table in ("member_index", "message_facts"):
                     c.execute(
@@ -1839,7 +1863,8 @@ async def build_all(service_data_dir: Path) -> int:
 
     Members are built one by one (each under its single-flight lock), and the
     loop stops early once app shutdown begins. After a complete pass whose
-    scan was ``ok``, cache rows of rooms no longer on disk are pruned; a pass
+    scan was ``ok``, cache rows of rooms no longer on disk are pruned (each
+    room its listing missed is checked again first, :func:`_prune`); a pass
     whose ``messages/`` was not there (gone or away) or whose scan failed
     prunes nothing (``memory_index_prune_skipped``, ``reason``
     ``no_messages_dir`` / ``scan_failed``).
