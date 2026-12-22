@@ -135,8 +135,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A picked poster photo is never saved as the wrong one.** When a photo
   you picked for the year poster was kept but could not be shown yet, the
   page kept the earlier photo without a word, and Save wrote that one. It
-  now says so softly and holds Save until you pick a photo again, in the
-  styles that draw that photo; the others stay free to save.
+  now says so softly and holds Save, in the styles that draw that photo,
+  until you choose again (a new pick, Another photo or Restore the original
+  pick) or the poster is loaded again; the other styles stay free to save.
 - **The "your recap is ready" notice could be lost on a new install.** If
   SakaDesk first looked before your messages had been downloaded, the notice
   for that year never appeared. It now appears once the recap can be made.
