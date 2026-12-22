@@ -46,6 +46,7 @@ type Dict = Record<string, string>;
 
 const en: Dict = {
   'skip': 'Skip to the content',
+  'og.alt': 'SakaDesk: the title “Keep every word they sent you.” beside the Memories home of the app',
   'punct.colon': ': ',
 
   'nav.label': 'Main',
@@ -235,6 +236,7 @@ const en: Dict = {
 
 const ja: Dict = {
   'skip': '本文へ移動',
+  'og.alt': 'SakaDesk のロゴと見出し「Keep every word they sent you.」、その横にアプリの「思い出」ホームの画面',
   'punct.colon': '：',
 
   'nav.label': 'メイン',
@@ -420,6 +422,7 @@ const ja: Dict = {
 
 const zhTw: Dict = {
   'skip': '跳到主要內容',
+  'og.alt': 'SakaDesk 的標誌與標題「Keep every word they sent you.」，旁邊是軟體的「回憶」首頁畫面',
   'punct.colon': '：',
 
   'nav.label': '主選單',
@@ -602,6 +605,7 @@ const zhTw: Dict = {
 
 const zhCn: Dict = {
   'skip': '跳到主要内容',
+  'og.alt': 'SakaDesk 的标志与标题“Keep every word they sent you.”，旁边是软件的“回忆”首页界面',
   'punct.colon': '：',
 
   'nav.label': '主菜单',
