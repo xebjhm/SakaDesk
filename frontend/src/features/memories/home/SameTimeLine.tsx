@@ -38,10 +38,15 @@ const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'A
  * `setTimeout` at a time, only while the window is visible: hidden, the timer is cleared and the
  * request aborted; shown again, it refetches at once when no answer has landed for this minute,
  * then re-arms. The clock moves with each answer, so 「いま」 always belongs to the moment shown;
- * a failed refetch hides the line. Unmount aborts and clears everything. It renders nothing while
- * there is no moment. Her name inside the label is a `lang="ja"` span.
- * Logs `memories_load` `same_time` only for failures, and `memories_skip` `same_time_none` when
- * a shown moment goes away (never once a minute while nothing changes).
+ * a failed refetch hides the line (also the 503 `rooms_unlisted` while the archive folder is away:
+ * the line stays hidden, polling on, and returns by itself with the first answered minute; the
+ * hub's own read shows the "could not load" state with Retry). Unmount aborts and clears
+ * everything. It renders nothing while there is no moment. Her name inside the label is a
+ * `lang="ja"` span.
+ * Logs once per change of state, never once a minute while it holds: `memories_load` `same_time`
+ * `error` (with `error_code`) or `timeout` when a read fails differently from the read before,
+ * `ok` (`count` 0 or 1) for the first answer after a failure, and `memories_skip`
+ * `same_time_none` when a shown moment goes away.
  */
 export const SameTimeLine: React.FC<SameTimeLineProps> = ({ service, initial, go }) => {
     const { t, i18n } = useTranslation();
@@ -60,6 +65,9 @@ export const SameTimeLine: React.FC<SameTimeLineProps> = ({ service, initial, go
         let timer: ReturnType<typeof setTimeout> | null = null;
         let controller: AbortController | null = null;
         let lastMinute = minuteOf(Date.now());
+        // The failure the last answered read ended in (`timeout`, or `error` with its HTTP status),
+        // or null after an answer: one breadcrumb per change, never one per minute while it holds.
+        let failedAs: string | null = null;
 
         const clear = () => {
             if (timer !== null) clearTimeout(timer);
@@ -73,6 +81,11 @@ export const SameTimeLine: React.FC<SameTimeLineProps> = ({ service, initial, go
             fetchSameTime(service, c.signal).then(
                 (next) => {
                     if (c.signal.aborted) return;
+                    if (failedAs !== null) {
+                        // Answered again after a failure (the archive is back): the line returns by itself.
+                        failedAs = null;
+                        logMemoriesLoad('same_time', 'ok', { count: next === null ? 0 : 1 });
+                    }
                     if (next === null && shownRef.current) logMemoriesSkip('same_time', 'same_time_none');
                     // The minute counts as read only once its answer lands (an aborted read is re-asked on show).
                     lastMinute = minuteOf(asked);
@@ -86,8 +99,13 @@ export const SameTimeLine: React.FC<SameTimeLineProps> = ({ service, initial, go
                     lastMinute = minuteOf(asked);
                     shownRef.current = false;
                     setMoment(null);
-                    if (err instanceof MemoriesTimeoutError) logMemoriesLoad('same_time', 'timeout');
-                    else logMemoriesLoad('same_time', 'error', err instanceof MemoriesFetchError ? { error_code: err.httpStatus } : {});
+                    const timedOut = err instanceof MemoriesTimeoutError;
+                    const code = err instanceof MemoriesFetchError ? err.httpStatus : null;
+                    const as = timedOut ? 'timeout' : `error:${code ?? ''}`;
+                    if (as === failedAs) return;
+                    failedAs = as;
+                    if (timedOut) logMemoriesLoad('same_time', 'timeout');
+                    else logMemoriesLoad('same_time', 'error', code === null ? {} : { error_code: code });
                 },
             );
         };
