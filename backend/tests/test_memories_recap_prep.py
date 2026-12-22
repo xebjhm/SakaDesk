@@ -71,6 +71,7 @@ class World:
         self.gate: asyncio.Event | None = None  # held at member A when set
         self.entered: asyncio.Event = asyncio.Event()
         self.raise_for: set[str] = set()
+        self.gate_service = SERVICE
 
     def busy(self) -> str | None:
         n = self.checks
@@ -100,7 +101,7 @@ def world(tmp_path, monkeypatch):
     async def build(service, sdd, summary, year, *, now):
         mid = summary.member_ids[0]
         w.calls.append(("member", mid))
-        if w.gate is not None and mid == "A":
+        if w.gate is not None and mid == "A" and service == w.gate_service:
             w.entered.set()
             await w.gate.wait()
         if mid in w.raise_for:
@@ -1007,3 +1008,208 @@ def test_started_with_the_app_and_stopped_before_the_writers(
         assert recap_prep._wake_task is not None
     assert order == ["prep_stop", "quiesce"]
     assert recap_prep._loop is None and recap_prep._wake_task is None
+
+
+# --- fix round 1: answers that new data makes stale ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_sync_request_whose_pass_yields_leaves_prepared_false(started):
+    """I-1: an answer of today never survives a request that follows new data."""
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert recap_prep.prepared(SERVICE, 2026)
+    w.checks = 0
+    w.busy_at = {0: "sync"}  # the sync's own pass stops at once
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        assert not recap_prep.prepared(SERVICE, 2026)  # dropped at the request
+        await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert {
+        "event": "prep.forget",
+        "service": SERVICE,
+        "reason": "sync",
+        "answers": 1,
+        "log_level": "info",
+    } in logs
+    assert events(logs, "prep.yield")
+
+
+@pytest.mark.asyncio
+async def test_a_faces_drained_request_drops_the_answer_too(started):
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    w.checks = 0
+    w.busy_at = {0: "foreground"}
+    recap_prep.request_safely(SERVICE, source="faces_drained")
+    await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["owed", "startup", "midnight"])
+async def test_wakes_without_new_data_keep_the_answer(started, source):
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    w.checks = 0
+    w.busy_at = {0: "foreground"}
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source=source)
+        await settle()
+    assert recap_prep.prepared(SERVICE, 2026)
+    assert not events(logs, "prep.forget")
+
+
+@pytest.mark.asyncio
+async def test_a_sync_request_drops_only_its_own_service(started):
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    w.checks = 0
+    w.busy_at = {0: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_raises_leaves_prepared_false(started, monkeypatch):
+    assert await recap_prep.run_pass(SERVICE) is True
+
+    async def boom(sdd, *, now):
+        raise OSError("invented")
+
+    monkeypatch.setattr(recap, "recap_years_checked", boom)
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="owed")  # no new data: kept so far
+        await settle()
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert {
+        "event": "prep.forget",
+        "service": SERVICE,
+        "reason": "pass_failed",
+        "answers": 1,
+        "log_level": "info",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_read_before_new_data_records_nothing(started):
+    """A sync request during a pass: that pass's answer is of older data."""
+    w = started
+    w.gate = asyncio.Event()
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="midnight")
+        await asyncio.wait_for(w.entered.wait(), 5)
+        recap_prep.request_safely(SERVICE, source="sync")  # coalesced
+        seen: list[bool] = []
+        recap_prep.on_prepared(lambda s, y: seen.append(recap_prep.prepared(s, y)))
+        w.gate.set()
+        await settle()
+    dones = events(logs, "prep.done")
+    assert [d["prepared"] for d in dones] == [False, True]
+    assert {
+        "event": "prep.skip",
+        "service": SERVICE,
+        "reason": "data_changed",
+        "log_level": "info",
+    } in logs
+    assert seen == [True]  # only the pass that read the new data told
+    assert recap_prep.prepared(SERVICE, 2026)
+
+
+# --- fix round 1: midnight --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_pass_across_midnight_keeps_the_new_days_answers(started):
+    """M-1: only answers older than the pass's day are dropped."""
+    w = started
+    w.now = jst(2026, 12, 31, 23, 59)
+    w.gate = asyncio.Event()
+    w.gate_service = SERVICE
+    recap_prep.request_safely(SERVICE, source="midnight")
+    await asyncio.wait_for(w.entered.wait(), 5)
+    w.now = jst(2027, 1, 1, 0, 1)
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    w.gate.set()
+    await settle()
+    assert recap_prep.prepared(OTHER_SERVICE, 2026, now=jst(2027, 1, 1, 0, 2))
+    assert recap_prep.prepared(SERVICE, 2026, now=jst(2026, 12, 31, 23, 59))
+    # The next day's pass drops both older answers.
+    w.now = jst(2027, 1, 2, 0, 1)
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    assert {k[2] for k in recap_prep._ended} == {date(2027, 1, 2)}
+
+
+@pytest.mark.asyncio
+async def test_startup_passes_across_midnight_still_get_the_midnight_wake(
+    wakes, monkeypatch
+):
+    """M-2: the day is read before the start-up passes."""
+    w = wakes.world
+    w.now = jst(2026, 12, 10, 23, 58)
+
+    async def slow_pass(service):
+        wakes.passes.append(service)
+        w.now = jst(2026, 12, 11, 0, 1)  # the start-up passes end after midnight
+        return True
+
+    monkeypatch.setattr(recap_prep, "run_pass", slow_pass)
+    sleeps = Sleeps([lambda: None, lambda: None])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    with capture_logs() as logs:
+        recap_prep.start([SERVICE, OTHER_SERVICE])
+        await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert [e["source"] for e in events(logs, "prep.wake")] == [
+        "startup",
+        "startup",
+        "midnight",
+        "midnight",
+    ]
+    assert wakes.asked == [OTHER_SERVICE, SERVICE]
+
+
+# --- fix round 1: quiet out of season ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_out_of_season_requests_are_quiet_and_start_nothing(started):
+    """M-3: info once per service, then debug; no wake line, no task."""
+    w = started
+    w.now = JUL
+    with capture_logs() as logs:
+        for _ in range(3):
+            recap_prep.request_safely(SERVICE, source="sync")
+        recap_prep.request_safely(OTHER_SERVICE, source="sync")
+    assert not recap_prep._tasks and not recap_prep._running
+    assert not events(logs, "prep.wake")
+    assert [(e["service"], e["log_level"]) for e in events(logs, "prep.skip")] == [
+        (SERVICE, "info"),
+        (SERVICE, "debug"),
+        (SERVICE, "debug"),
+        (OTHER_SERVICE, "info"),
+    ]
+    assert {e["reason"] for e in events(logs, "prep.skip")} == {"out_of_season"}
+    assert w.calls == []
+
+
+@pytest.mark.asyncio
+async def test_out_of_season_midnight_wakes_are_quiet(wakes, monkeypatch):
+    w = wakes.world
+    w.now = jst(2026, 7, 5, 23, 59)
+
+    def midnight():
+        w.now = jst(2026, 7, 6, 0, 0)
+
+    sleeps = Sleeps([lambda: None, midnight])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    with capture_logs() as logs:
+        recap_prep.start([SERVICE])
+        await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert wakes.passes == []
+    assert not events(logs, "prep.wake")
+    assert [e["log_level"] for e in events(logs, "prep.skip")] == ["info", "debug"]
+    assert wakes.asked == [SERVICE]  # the feed decides its own season
