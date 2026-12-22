@@ -871,6 +871,7 @@
   "diagnostics": {
     "diskUsageComputedAt": "Calculated {{time}}",
     "diskUsageCalculating": "Calculating…",
+    "sessionRenewing": "Renewing the session",
     "diskUsageFailed": "Couldn't calculate"
   },
   "memories": {
