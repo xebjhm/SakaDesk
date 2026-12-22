@@ -38,7 +38,8 @@ const withoutComma = (row: Part[]): Part[] => {
  * else the year's heading `yearHeadingKey`: the slope line for a 坂 group, "a year walked
  * together" for any other), the quiet people line ("with {n} people ・ so
  * far" while the year is partial; her name when it is one person), the one primary action
- * "Start the recap" and the quiet "My year ›" link. At the right, a fan of up to five photos from
+ * "Start the recap" (marked `data-recap-action`, where `MemoriesHome` hands focus after the recap
+ * card's Retry brings the hero) and the quiet "My year ›" link. At the right, a fan of up to five photos from
  * different months (decorative, `aria-hidden`), hidden below lg.
  */
 export const RecapHero: React.FC<RecapHeroProps> = ({ service, recap, onOpenRecap, go }) => {
@@ -63,7 +64,7 @@ export const RecapHero: React.FC<RecapHeroProps> = ({ service, recap, onOpenReca
                     </p>
                     {people && <p data-testid="memories-recap-hero-people" className="text-small text-secondary">{people}</p>}
                     <div className="flex items-center gap-4">
-                        <Button variant="primary" onClick={() => onOpenRecap(recap.year)}>{t('memories.paper.recapStart')}</Button>
+                        <Button variant="primary" data-recap-action="" onClick={() => onOpenRecap(recap.year)}>{t('memories.paper.recapStart')}</Button>
                         {offer.open && (
                             <button
                                 type="button"

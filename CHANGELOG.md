@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Retry on the Memories home's year recap card keeps your place.** After
+  pressing Retry with the keyboard, focus now moves to what replaces it: the
+  recap's button when it loads, or Retry again when it still cannot.
 - **"My year" waits a moment before saying it could not load.** While a
   sync is running, the year recap's "My year" page now quietly asks once
   more after a few seconds, as the Memories home already does, and opens
