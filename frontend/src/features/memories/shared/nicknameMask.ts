@@ -8,6 +8,16 @@ import type { TFunction } from 'i18next';
  */
 export const NICKNAME_MASK = '『＊＊＊』';
 
+/**
+ * What the year recap draws for the placeholder inside her words when the fan set no nickname:
+ * 「あなた」 in every UI language, because it stands in her own Japanese sentence (it is her
+ * language, not UI copy). The recap's story, its poster and the poster's picker draw it, and the
+ * fitting rules measure it. The app's own sentences name no stand-in word: with a blank nickname
+ * the poster foot draws no "with …" line and the personal poster's signature leaves the nickname
+ * out. The other Memories pages show {@link NICKNAME_MASK}.
+ */
+export const HER_YOU = 'あなた';
+
 /** The localized mask in corner brackets, for views that render through i18n. */
 export function maskedNickname(t: TFunction): string {
     return `『${t('memories.common.nicknameMasked')}』`;

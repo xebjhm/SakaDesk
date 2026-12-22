@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import multiprocessing
 import re
 import sqlite3
 import time
@@ -889,8 +890,12 @@ class SearchService:
             max_workers=1, thread_name_prefix="search-read"
         )
         # Build executor — separate **process** so pykakasi CPU work runs
-        # under its own GIL and cannot block the event loop.
-        self._build_executor = ProcessPoolExecutor(max_workers=1)
+        # under its own GIL and cannot block the event loop. It starts by
+        # spawn on every platform (Windows' only method): forking this
+        # multi-threaded process can deadlock the child.
+        self._build_executor = ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        )
         # Legacy alias kept for any code that still references _executor
         self._executor = self._write_executor
         self._kakasi: Any = None

@@ -292,9 +292,10 @@ async def test_cancelled_save_still_lands_before_cancellation_propagates():
 async def test_login_saves_credentials_inside_the_gate():
     svc = AuthService()
     held_during_save = []
+    gate = refresh_gate._lock_for(SVC)  # the save runs in a worker thread
 
     def save(service, creds):
-        held_during_save.append(refresh_gate._lock_for(service).locked())
+        held_during_save.append(gate.locked())
 
     svc._save_credentials = save  # type: ignore[method-assign]
     with (

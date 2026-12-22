@@ -180,7 +180,17 @@ async def test_a_failing_cleanup_after_a_failed_start_is_swallowed(monkeypatch):
 
     monkeypatch.setattr(face_worker, "start", boom)
     monkeypatch.setattr(face_worker, "stop", stop_boom)
-    await m._start_face_worker(["hinatazaka46"])  # does not raise
+    with capture_logs() as logs:
+        await m._start_face_worker(["hinatazaka46"])  # does not raise
+    failed = [
+        (e["stage"], e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "faces_worker_start_failed"
+    ]
+    assert failed == [
+        ("start", "RuntimeError", "warning"),
+        ("cleanup", "OSError", "warning"),
+    ]
 
 
 def test_a_failing_stop_never_blocks_the_rest_of_shutdown(monkeypatch):

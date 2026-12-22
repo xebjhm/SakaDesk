@@ -28,9 +28,9 @@ interface DayViewProps {
     /** The day's 時光膠囊 strip under the header (default true); the film strip and card contexts pass false. */
     showCapsule?: boolean;
     /**
-     * The date line (the date, the holiday, the count) above the mode pills (default true). The day
-     * page passes false: its page header already says the date, and shows the count it gets from
-     * `onCount`.
+     * The date line (the date and the holiday, or the month-day alone in 歷年同一天, then the count)
+     * beside the mode pills (default true). The day page passes false: its page header already says
+     * the date, and shows the count it gets from `onCount`.
      */
     showDate?: boolean;
     /** The number the date line would show (the messages shown), or null when it shows none. */

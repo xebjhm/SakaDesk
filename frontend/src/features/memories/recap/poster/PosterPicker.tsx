@@ -1,5 +1,5 @@
 /**
- * The poster page's "Pick…" dialog (spec §8.3, R4 Task 8): every photo of her year and her
+ * The poster page's "Pick…" dialog (spec §8.3): every photo of her year and her
  * sentences, so the fan can choose any of them for the poster. Two tabs (the tab pattern of
  * `MediaGalleryModal`: ← / → / Home / End move and select, roving `tabIndex`) in the `Modal`'s
  * toolbar, over one panel (the Photos tab alone with `photosOnly`: the Title page style picks only

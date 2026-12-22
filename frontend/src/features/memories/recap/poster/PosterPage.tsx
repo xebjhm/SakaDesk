@@ -1,5 +1,5 @@
 /**
- * The year poster page (spec §8, R4 decisions §2 and §5): the end of the story (or the cover's
+ * The year poster page (spec §8): the end of the story (or the cover's
  * Poster) opens it. Its heading, then the scaled poster preview and its controls side by side from
  * the `md` breakpoint, below the app's 960 px minimum window (one scrolling column below it), all
  * three bounded (`max-w-5xl`) and centred as one group; the preview grows up to 1.25× where its
@@ -19,7 +19,7 @@
  * (`styleControls`); the Title page takes its photo from the Sentence style's choice. Save exports
  * the style shown; the original-photo line shows for every style that draws a photo.
  *
- * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word,
+ * A fan with no nickname (`nicknameFallback`) is drawn with the story's fallback word (「あなた」, `HER_YOU`),
  * without the foot's "with" line; the Show my nickname switch is not shown.
  *
  * The payload stays the only source of truth. What the page shows of the fan's choice, and how a
@@ -43,18 +43,29 @@
  * (`aria-hidden`, outside any transformed ancestor, with the group's colours). Save renders that
  * copy (the style shown) to a 1080 × 1350 PNG named `SakaDesk {year} {name}.png`, at its exact
  * font sizes, so every line breaks where the preview's does (`renderToCanvas`); it is held while
- * a soft bitmap is being made, a picked photo is still being prepared, or her phrase is shown
+ * Watch again waits for the latest write, a soft bitmap is being made, a picked photo is still
+ * being prepared, or her phrase is shown
  * before the payload holds its count (Reset in phrase mode; let go without the count when the
- * refetch fails, logged `save_released`). Watch again logs the `flush` answer. A photo that cannot be softened is
- * drawn and saved as it is, with a line that says so (a polite live region, always mounted, empty
- * otherwise; one `soft_failed` per photo newly failed). Save is refused when a style that draws a
- * photo has none drawn, or it cannot be decoded or read (never such a poster without her photo;
- * its own line asks for another photo, or for another style where the style offers no photo swap,
- * and goes when another photo or style is shown); the Year map draws none and is saved without
- * one. A Twelve months photo that cannot be loaded on screen is drawn as the quiet tile in both
- * copies for the rest of the visit, so the poster stays savable. A save still running when the
+ * refetch fails, logged `save_released`), or a picked photo was stored but its refetch failed, so
+ * the earlier photo is still drawn (`photoBehind`: held, with one soft alert line shown only there,
+ * until the next press, in a style that draws the chosen photo, the ones that offer Pick in `styleControls`; Save
+ * never exports the earlier photo as the chosen one). Watch again logs the `flush`
+ * answer. A photo that cannot be softened is drawn and saved as it is, with a line that says so (a
+ * polite live region, always mounted, empty otherwise; one `soft_failed` per photo newly failed).
+ * Save is refused when a style that draws a photo has none drawn, or it cannot be decoded or read
+ * (never such a poster without her photo; its own line asks for another photo, or for another style
+ * where the style offers no photo swap, and goes when another photo or style is shown); the Year
+ * map draws none and is saved without one. A Twelve months photo that cannot be loaded on screen is
+ * drawn as the quiet tile in both copies for the rest of the visit, so the poster stays savable
+ * while at least one tile still holds a photo; when none does, Save is refused like any style
+ * without her photo (an all-quiet
+ * poster is not worth saving; its line asks for another style). A save still running when the
  * page ends (Back, Esc, the app's navigation) is cancelled: nothing is handed to the WebView
- * afterwards, and its `save` line says `cancelled`.
+ * afterwards, and its `save` line says `cancelled`. A save exports what the page shows when it
+ * ends: when the choice (sentence, photo, layout drawn) changed while the image was captured (a
+ * write reverted or adopted meanwhile), Save's refusals run again (a photo not drawn ends it with
+ * the photo line) and it is captured once more (`save_recapture`); changed again, the save ends
+ * with the image failure line (`save_failed` `choice_changed`).
  * From the press until the save (or Watch again's wait) ends, every control that changes what the
  * poster shows is held, with the reason named for assistive tech. Every decision, failure and skip
  * leaves a `recap_poster` breadcrumb with ids, codes, counts and booleans only; `close` is logged
@@ -96,10 +107,10 @@ import { YearMapPoster } from './styles/YearMapPoster';
 import { TITLE } from './styles/styleGeometry';
 import { useSoftFocus, type SoftRequest } from './useSoftFocus';
 import { useMeasure } from './useMeasure';
-import { usePosterChoice } from './usePosterChoice';
+import { usePosterChoice, type ChoiceError } from './usePosterChoice';
 import { usePosterScale } from './usePosterScale';
 
-// The choice machine's timings, importable from the page as before.
+// The choice machine's timings, re-exported so the page's importers can read them here.
 export { AWAIT_RETRIES, AWAIT_RETRY_MS, CHOICE_DEBOUNCE_MS } from './usePosterChoice';
 
 export type PosterSurface = 'end' | 'cover';
@@ -109,7 +120,7 @@ export interface PosterPageProps {
     recap: RecapPayload;
     service: string;
     memberPath: string;
-    /** The word drawn for the fan: their nickname, or the story's fallback word (`nicknameFallback`). */
+    /** The word drawn for the fan in her words: their nickname, or the story's fallback word 「あなた」 (`nicknameFallback`). */
     nickname: string;
     /** The fan set no nickname: `nickname` is the fallback word. */
     nicknameFallback?: boolean;
@@ -122,7 +133,7 @@ export interface PosterPageProps {
     onBack: () => void;
 }
 
-type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed';
+type PageError = 'render' | 'write' | 'photo' | 'choice' | 'choiceUnconfirmed' | 'photoUnshown';
 
 const ERROR_KEY: Record<PageError, string> = {
     render: 'recap.poster.saveFailedRender',
@@ -130,13 +141,17 @@ const ERROR_KEY: Record<PageError, string> = {
     photo: 'recap.poster.saveFailedPhoto',
     choice: 'recap.poster.choiceFailed',
     choiceUnconfirmed: 'recap.poster.choiceUnconfirmed',
+    photoUnshown: 'recap.poster.photoUnshown',
 };
 
 /** The photo line of a style that offers no photo swap: try another style, never another photo. */
 const PHOTO_FIXED_KEY = 'recap.poster.saveFailedPhotoFixed';
 
-/** The two lines a choice write leaves standing until the next press or Reset. */
-const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed';
+/** The lines a choice write leaves standing until the next press or Reset. */
+const isChoiceError = (e: PageError | null): boolean => e === 'choice' || e === 'choiceUnconfirmed' || e === 'photoUnshown';
+
+/** The page's line for a choice error of the machine. */
+const CHOICE_ERROR: Record<ChoiceError, PageError> = { failed: 'choice', unconfirmed: 'choiceUnconfirmed', unshown: 'photoUnshown' };
 
 /** `r` as if no photo were chosen: the app's own opening photo is read from it. */
 const appPick = (r: RecapPayload): RecapPayload => ({ ...r, poster: { ...r.poster!, chosen: { ...r.poster!.chosen, photo: false } } });
@@ -204,7 +219,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
     };
     const choice = usePosterChoice({
         recap, service, memberPath, onRecap, appPhoto: opening.app,
-        onChoiceError: (error) => setError((e) => (error ? (error === 'unconfirmed' ? 'choiceUnconfirmed' : 'choice') : isChoiceError(e) ? null : e)),
+        onChoiceError: (error) => setError((e) => (error ? CHOICE_ERROR[error] : isChoiceError(e) ? null : e)),
     });
     const { shownSentence, shownPhoto } = choice;
     const base = slideSentence(recap);
@@ -224,8 +239,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         [recap, canChoose, shownPhoto, shownSentence.text, drawn],
     );
     // The Twelve months photos that cannot be loaded on screen, kept for the visit: each is drawn as
-    // the quiet tile (as is one with no file), in both copies, so the poster stays savable and the
-    // preview shows what Save writes.
+    // the quiet tile (as is one with no file), in both copies, so the preview shows what Save writes
+    // and the poster stays savable while one tile still holds a photo (none: Save is refused).
     const [unreadable, setUnreadable] = useState<ReadonlySet<string>>(() => new Set());
     const tiles = useMemo(
         () => data.tiles.map((tile): MonthTile => (tile.kind === 'photo' && (tile.photo.media_url === '' || unreadable.has(photoKey(tile.photo)))
@@ -414,6 +429,12 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         leave(() => onWatchAgain(result === 'stored'));
     };
 
+    // The choice the page shows (sentence, photo, layout drawn), as of the latest commit: a save
+    // compares it before and after the capture, so the PNG is what the page shows when it ends.
+    const shownChoice = `${shownSentence.message_id ?? ''}\u0000${shownSentence.text}\u0000${photoKey(shownPhoto)}\u0000${shown}`;
+    const shownChoiceRef = useRef(shownChoice);
+    useEffect(() => { shownChoiceRef.current = shownChoice; });
+
     // Font fallbacks are logged once per code for the visit.
     const fontLogged = useRef(new Set<string>());
     async function save() {
@@ -425,19 +446,26 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         // only when the PNG really holds a softened photo (Twelve months: at least one tile).
         const softDrawn = soft && controls.soft && softRequests.some((r) => softened.urlOf(r.src) !== null);
         const variant = { style, soft: softDrawn, nickname_shown: !nicknameFallback && showNick };
-        const node = exportRef.current;
-        if (!node) {
-            log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
-            failed('render');
-            return;
-        }
-        // Never a poster without her photo when the style draws one: none drawn (no file) is refused
-        // like an unreadable one, with the line that says so (trying again cannot help; another photo can).
-        if (drawsPhoto(style) && !node.querySelector('img')) {
-            log('save_failed', { reason: 'photo_unreadable', ...variant });
-            failed('photo');
-            return;
-        }
+        // The export copy to capture, or null when Save is refused (logged, its line shown). Run before
+        // each capture. Never a poster without her photo when the style draws one: none drawn (no file)
+        // is refused like an unreadable one, with the line that says so (trying again cannot help;
+        // another photo can).
+        const capturable = (): HTMLElement | null => {
+            const at = exportRef.current;
+            if (!at) {
+                log('save_failed', { reason: 'render_failed', error_code: 'no_node', ...variant });
+                failed('render');
+                return null;
+            }
+            if (drawsPhoto(style) && !at.querySelector('img')) {
+                log('save_failed', { reason: 'photo_unreadable', ...variant });
+                failed('photo');
+                return null;
+            }
+            return at;
+        };
+        const node = capturable();
+        if (!node) return;
         const run = { controller: new AbortController(), variant };
         saveRun.current = run;
         // The page ended (Back, Esc, the app's navigation): already logged, nothing more to do or say.
@@ -446,8 +474,25 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         try {
             let canvas: HTMLCanvasElement;
             try {
-                const r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
+                // The choice may change while the image is captured (a write reverted or adopted):
+                // then the same refusals run again and it is captured once more; changed again, the
+                // save ends with its failure line.
+                const before = shownChoiceRef.current;
+                let r = await renderToCanvas(node, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
                 if (ended()) return;
+                if (shownChoiceRef.current !== before) {
+                    const nodeAgain = capturable();
+                    if (!nodeAgain) return;
+                    log('save_recapture');
+                    const again = shownChoiceRef.current;
+                    r = await renderToCanvas(nodeAgain, { width: POSTER_EXPORT_WIDTH, requireImages: drawsPhoto(style) });
+                    if (ended()) return;
+                    if (shownChoiceRef.current !== again) {
+                        log('save_failed', { reason: 'choice_changed', ...variant });
+                        failed('render');
+                        return;
+                    }
+                }
                 for (const f of r.fontFallbacks) {
                     if (fontLogged.current.has(f)) continue;
                     fontLogged.current.add(f);
@@ -521,16 +566,24 @@ export const PosterPage: React.FC<PosterPageProps> = ({
         countWasPending.current = countPending;
         if (released && shownSentence.message_id === null && base.phraseCount === null && !isChoiceError(error)) log('save_released');
     });
+    // The earlier photo is drawn only where the shown style draws the chosen one (it offers Pick).
+    const photoBehind = choice.photoBehind && controls.pick !== null;
     const saveHeld = leaving
         ? t('recap.poster.heldStoring')
+        : photoBehind
+            ? t('recap.poster.photoUnshown')
         : choice.awaiting
             ? t('recap.poster.preparingPhoto')
             : countPending
                 ? t('recap.poster.heldStoring')
                 : soft && controls.soft && softened.status === 'pending' ? t('recap.poster.preparingSoft') : undefined;
-    // The live region beside Save repeats its reason, except a photo's wait: the preview's own
-    // "Preparing this photo…" line already shows and announces that one.
-    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') ? '' : saveHeld ?? '';
+    // The live region beside Save repeats its reason, except a photo's wait (the preview's own
+    // "Preparing this photo…" line already shows and announces it) and a picked photo that could
+    // not be shown (the page's alert line says it).
+    const saveHeldLine = saveHeld === t('recap.poster.preparingPhoto') || photoBehind ? '' : saveHeld ?? '';
+    // The "chosen photo cannot be shown yet" line goes with the hold: only in a style that draws the
+    // chosen photo (it comes back when such a style is shown again while the photo is still not shown).
+    const shownError = error === 'photoUnshown' && !photoBehind ? null : error;
 
     const view = {
         layout: shown,
@@ -602,13 +655,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 <span id={layoutLabelId} className="text-small font-semibold text-primary">{t('recap.poster.layoutLabel')}</span>
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="flex flex-col items-start gap-1">
-                                        <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} onClick={() => setLayout('full')}>
+                                        <Pill selected={shown === 'full'} aria-describedby={fullCaptionId} disabledReason={held} logTarget="poster_layout_full" onClick={() => setLayout('full')}>
                                             {t('recap.poster.layoutFull')}
                                         </Pill>
                                         <p id={fullCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutFullCaption')}</p>
                                     </div>
                                     <div className="flex flex-col items-start gap-1">
-                                        <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} onClick={() => setLayout('paper')}>
+                                        <Pill selected={shown === 'paper'} aria-describedby={paperCaptionId} disabledReason={held ?? paperHeld} logTarget="poster_layout_paper" onClick={() => setLayout('paper')}>
                                             {t('recap.poster.layoutPaper')}
                                         </Pill>
                                         <p id={paperCaptionId} className="text-caption text-secondary">{t('recap.poster.layoutPaperCaption')}</p>
@@ -625,6 +678,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                         size="sm"
                                         onClick={anotherSentence}
                                         disabledReason={held ?? (other ? undefined : t('recap.poster.noOtherSentence'))}
+                                        logTarget="poster_other_sentence"
                                     >
                                         {t('recap.poster.anotherSentence')}
                                     </Button>
@@ -635,12 +689,13 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                         size="sm"
                                         onClick={anotherPhoto}
                                         disabledReason={held ?? (canSwapPhoto ? undefined : t('recap.poster.noOtherPhoto'))}
+                                        logTarget="poster_other_photo"
                                     >
                                         {t('recap.poster.anotherPhoto')}
                                     </Button>
                                 )}
                                 {controls.pick !== null && (
-                                    <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} onClick={() => setPicking(true)}>
+                                    <Button variant="secondary" size="sm" data-testid="poster-pick" disabledReason={held} logTarget="poster_pick" onClick={() => setPicking(true)}>
                                         {t('recap.poster.pick')}
                                     </Button>
                                 )}
@@ -660,7 +715,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 </div>
                                 {note === 'coversFace' && paper.fits && (
                                     <div className="flex flex-col items-start">
-                                        <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
+                                        <Button ref={usePaperRef} variant="ghost" size="sm" data-poster-use-paper="" disabledReason={held} logTarget="poster_use_paper" onClick={toPaper}>{t('recap.poster.usePaper')}</Button>
                                     </div>
                                 )}
                             </div>
@@ -671,7 +726,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {controls.soft && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.soft')}</span>
-                                    <Switch aria-label={t('recap.poster.soft')} disabledReason={held} checked={soft} onCheckedChange={setSoft} />
+                                    <Switch aria-label={t('recap.poster.soft')} disabledReason={held} logTarget="poster_soft" checked={soft} onCheckedChange={setSoft} />
                                 </label>
                             )}
                             {/* Always mounted (empty while there is nothing to say), so the line is announced when it appears. */}
@@ -681,7 +736,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             {controls.nickname && !nicknameFallback && (
                                 <label className="flex items-center justify-between gap-3">
                                     <span aria-hidden="true" className="text-body text-primary">{t('recap.poster.showNickname')}</span>
-                                    <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} checked={showNick} onCheckedChange={setShowNick} />
+                                    <Switch aria-label={t('recap.poster.showNickname')} disabledReason={held} logTarget="poster_nickname" checked={showNick} onCheckedChange={setShowNick} />
                                 </label>
                             )}
                         </div>
@@ -691,14 +746,14 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                         )}
 
                         <div className="flex flex-col items-start gap-2">
-                            <Button variant="primary" loading={saving} disabledReason={saveHeld} onClick={() => { void save(); }}>
+                            <Button variant="primary" loading={saving} disabledReason={saveHeld} logTarget="poster_save" onClick={() => { void save(); }}>
                                 {t('recap.poster.save')}
                             </Button>
                             {/* Why Save is held, on screen beside it (DESIGN_SYSTEM: a blocked action names its wait) and
                                 announced when it happens: a polite live region, always mounted, empty while Save is free. */}
                             <p data-testid="poster-save-held" role="status" aria-live="polite" className="text-small text-secondary">{saveHeldLine}</p>
                             {choice.hasChoice && canChoose && (style === 'sentence' || style === 'title_page') && (
-                                <Button variant="ghost" data-poster-reset="" disabledReason={held} onClick={reset}>{t('recap.poster.reset')}</Button>
+                                <Button variant="ghost" data-poster-reset="" disabledReason={held} logTarget="poster_reset" onClick={reset}>{t('recap.poster.reset')}</Button>
                             )}
                         </div>
 
@@ -707,6 +762,7 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                                 variant="secondary"
                                 loading={leaving}
                                 disabledReason={saving ? held : undefined}
+                                logTarget="poster_watch_again"
                                 onClick={() => { void watchAgain(); }}
                             >
                                 {t('recap.poster.watchAgain')}
@@ -714,8 +770,8 @@ export const PosterPage: React.FC<PosterPageProps> = ({
                             <Button variant="ghost" onClick={() => leave(onBack)}>{t('recap.poster.backToList')}</Button>
                         </div>
 
-                        {error && (
-                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(error === 'photo' && !controls.photoSwaps ? PHOTO_FIXED_KEY : ERROR_KEY[error])}</p>
+                        {shownError && (
+                            <p data-testid="poster-error" role="alert" aria-live="assertive" className="text-small text-status-danger">{t(shownError === 'photo' && !controls.photoSwaps ? PHOTO_FIXED_KEY : ERROR_KEY[shownError])}</p>
                         )}
                     </div>
                 </div>

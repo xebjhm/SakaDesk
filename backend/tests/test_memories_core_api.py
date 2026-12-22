@@ -127,8 +127,11 @@ def test_memoir_header_happy_path(out):
     assert r.status_code == 200
     body = r.json()
     assert body["member_path"] == MEMBER
-    # 2024-07-24 .. 2026-11-10 JST, inclusive
-    assert body["chips"]["subscription_days"] == 840
+    # the recap's model of 2024: two messages, the silence between them is
+    # inferred as not subscribed, the period runs on from 12-24 to the year's
+    # end; 2025 and 2026 hold no message of hers, so they count no day:
+    # 07-24 and 12-24 .. 12-31
+    assert body["chips"]["subscription_days"] == 9
     assert body["chips"]["nickname_count"] is None
 
 
@@ -448,3 +451,34 @@ def test_hub_route(fav_out, no_oshi):
     assert body["same_time"]["message"]["id"] in {1, 3}  # 12:00 JST, like now
     assert str(fav_out) not in r.text
     assert get("/api/memories/nope/hub").status_code == 400
+
+
+def test_memoir_timeline_month_whose_facts_failed_is_503(out, monkeypatch):
+    """0.5.1 L9: a failed fact query is not "Month not found": 503 with the
+    real cause in the breadcrumb (the page shows its gentle error with Retry)."""
+    import sqlite3
+
+    from structlog.testing import capture_logs
+
+    from backend.services.memories import facts as mf
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(mf, "facts_in_range", locked)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/memoir/timeline/2024-12", member=MEMBER)
+    assert r.status_code == 503 and r.json()["detail"] == "month_unreadable"
+    reasons = [
+        e.get("reason")
+        for e in logs
+        if e["event"] in ("memories_skip", "memories.api.reject")
+    ]
+    assert "facts_read_failed" in reasons and "month_out_of_range" not in reasons
+    monkeypatch.undo()
+    assert (
+        get(
+            f"/api/memories/{SERVICE}/memoir/timeline/2024-12", member=MEMBER
+        ).status_code
+        == 200
+    )

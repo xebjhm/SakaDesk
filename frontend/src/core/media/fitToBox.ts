@@ -4,9 +4,9 @@ import type React from 'react';
 /**
  * Fit a viewer's photo or video to a box, enlarging small media.
  *
- * `max-width` / `max-height` only ever shrink: a 768 x 1024 photo or a 540 x 720 video (typical
- * message media) stayed at that size, so on a large or high-resolution screen the viewer showed
- * it small in the middle. Once the media's natural size is known, its width is set to the
+ * `max-width` / `max-height` only ever shrink: alone they would leave a 768 x 1024 photo or a
+ * 540 x 720 video (typical message media) at that size, small in the middle of a large or
+ * high-resolution screen. Once the media's natural size is known, its width is set to the
  * largest that fits the box at its own shape (the height follows the natural aspect ratio), so
  * it fills the box whichever side limits it. Until then it shows at its natural size, capped by
  * the caller's max classes.

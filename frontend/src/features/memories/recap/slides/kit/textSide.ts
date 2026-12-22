@@ -4,7 +4,7 @@
  * cover-fitted to the 1280 × 800 stage with her face aimed at 34 % (text right, zone 64–100 %) or
  * 66 % (text left, zone 0–36 %; the 36 % zone approximates `block.width + 84 px`). The face band
  * is `FACE_HALF` × the face width on each side of its centre, clipped to the stage before the
- * share is taken. The right side stays unless the left overlaps at least `SIDE_MARGIN` less.
+ * share is taken. The right side stays unless the left overlaps more than `SIDE_MARGIN` less.
  *
  * Both sides measure the face box clipped to the picture: `text_overlap` clips the detector's box
  * and this file measures the box the payload serves, which `photo_json` clips (a box given here
@@ -13,9 +13,9 @@
  * margin by less than the rounding: the served box is rounded to 4 decimal places. That cannot
  * cost her visible face more than the rule itself allows: the side chosen here overlaps at most
  * `SIDE_MARGIN` more than the other side would (the right side is kept unless the left is better
- * by that much). The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the two
+ * by more than that). The shared table, `backend/tests/fixtures/recap_text_side.json`, pins the two
  * implementations together, boxes cut by the picture's edge included.
- * Pure; the poster (R4) may import it.
+ * Pure.
  */
 import type { RecapPhoto } from '../../api';
 import { STAGE_H, STAGE_W } from './stage';
@@ -23,7 +23,7 @@ import { isLandscape } from './objpos';
 
 export type TextSide = 'right' | 'left';
 
-/** R3 `TEXT_SIDES`: per side, where her face centre is aimed (a share of the stage width) and the text's zone. */
+/** The backend's `TEXT_SIDES`: per side, where her face centre is aimed (a share of the stage width) and the text's zone. */
 export const TEXT_SIDES: Readonly<Record<TextSide, { aim: number; zone: readonly [number, number] }>> = {
     right: { aim: 0.34, zone: [0.64, 1] },
     left: { aim: 0.66, zone: [0, 0.36] },
@@ -32,7 +32,7 @@ export const TEXT_SIDES: Readonly<Record<TextSide, { aim: number; zone: readonly
 const ORDER: readonly TextSide[] = ['right', 'left'];
 /** Half extent of the face band, as a share of the face width. */
 export const FACE_HALF = 0.68;
-/** The second side must overlap this much less to win. */
+/** The second side must overlap more than this much less to win. */
 export const SIDE_MARGIN = 0.05;
 
 export interface TextPlacement {
@@ -48,9 +48,9 @@ function faceX(w: number, cx: number, s: number, aim: number): number {
 }
 
 /**
- * R3 `text_overlap`, with the side it measured: right unless left overlaps at least SIDE_MARGIN
- * less. Like `text_overlap` it ignores the photo's orientation; the caller decides whether a side
- * applies (`sentenceLayout` keeps a portrait photo on the right).
+ * The backend's `text_overlap`, with the side it measured: right unless left overlaps more than
+ * `SIDE_MARGIN` less. Like `text_overlap` it ignores the photo's orientation; the caller decides
+ * whether a side applies (`sentenceLayout` keeps a portrait photo on the right).
  */
 export function textPlacement(photo: RecapPhoto): TextPlacement {
     const { face, w, h } = photo;

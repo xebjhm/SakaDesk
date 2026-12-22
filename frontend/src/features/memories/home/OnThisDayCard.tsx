@@ -32,7 +32,7 @@ function momentRoute(moment: HubMoment): MemoriesRoute {
 const isStill = (m: MemoryMessage) => (m.type === 'picture' || m.type === 'video') && Boolean(m.media_url);
 
 /**
- * The hub's On This Day card in the today row (spec 4, `home.html`): a `PaperTile` with her name,
+ * The hub's On This Day card in the today row (paper spec 4): a `PaperTile` with her name,
  * the rule's label (semibold serif), her words (two lines, in the Japanese serif) and "Open this day"; at the top right a bordered,
  * slightly turned stamp (`rotate-3`) in neutral ink (how long ago, or the year of a `first` moment, over the
  * serif month.day), then a photo of that day in a `PhotoCard`. A photo-only moment shows the photo

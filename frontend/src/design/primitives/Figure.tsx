@@ -4,7 +4,7 @@ import { cn } from '../../utils/classnames';
 
 export type FigureSize = 'xl' | 'lg' | 'md' | 'sm';
 
-/** The numeral's ink: the accent (default), the radio night's ink, or plain ink on the cork. */
+/** The numeral's ink: the accent (default), the radio night's ink, or plain ink (`ink`). */
 const TONE = { accent: 'text-accent-strong', night: 'text-memories-night-ink', ink: 'text-primary' } as const;
 
 /** The rest of the phrase: quiet ink on paper, the night ink on the radio night (never dark on dark). */
@@ -33,7 +33,10 @@ interface FigureProps {
     size: FigureSize;
     /** Thousands separators (default true); false for a year. */
     grouping?: boolean;
-    /** The numeral's ink (default `accent`); `night` on the radio night, `ink` on the cork. */
+    /**
+     * The numeral's ink (default `accent`); `night` on the radio night, `ink` plain ink where the
+     * accent would draw too much (the recap card's year, the memoir header's binder count).
+     */
     tone?: keyof typeof TONE;
     /**
      * The part of the phrase drawn as the figure when the number is not in it (an English month

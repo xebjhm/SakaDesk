@@ -4,7 +4,7 @@ Stored at ``<service_data_dir>/memories/subscriptions.json`` as
 ``{"groups": {"<gid>": {"earliest_start": "YYYY-MM-DD", "last_checked":
 "YYYY-MM-DD", "inactive_seen": "YYYY-MM-DD", "streaks": [{"start",
 "seen_from", "seen_to", "start_observed"}]}}}`` (all dates ``YYYY-MM-DD``;
-``start_observed`` is ``true`` or absent).
+``start_observed`` is written ``true`` or left out).
 The API only reports the *current* streak start, so the earliest value ever
 seen is kept: a later streak (after a lapse) never moves it forward.
 ``streaks`` records every streak the app saw *while the server reported the
@@ -29,7 +29,13 @@ active sighting on day ``D`` with the API's start ``S``:
   keeps the mark while it is extended; an entry opened with a real API start
   has none (absent means false, so old files read as before). A marked start
   still proves ``[start, seen_to]`` and still bounds the recorded rule, but
-  ``recap_period.build_period`` never hands it to the evidence rule.
+  ``recap_period.build_period`` never hands it to the evidence rule. A
+  stored ``start_observed`` that is not a boolean (a damaged file) reads as
+  ``true``, the side that can never claim a break, and ``false`` reads as
+  absent. The readers repair it on every load and the file keeps the stored
+  value: a write copies an entry as stored and touches only the last one,
+  so the readers' rule is the one place that decides it, and the damaged
+  value stays in the file for diagnosis.
 
 So ``[start, seen_to]`` of an entry holds no day the app saw not active, and
 proves the days subscribed. Files written before ``streaks`` existed have
@@ -42,18 +48,33 @@ The history cannot be fetched again, so a failed read never erases it: an
 ``OSError`` skips the update without writing, a corrupt file (not UTF-8, not
 JSON or a wrong shape) is kept as ``subscriptions.corrupt.json`` before a
 fresh file is started, and every write goes through a flushed and fsynced
-temporary file. Logs carry codes,
-counts and exception class names only.
+temporary file. For the readers an ``OSError`` reads as no groups and is
+reported with the value (:func:`read_groups`), so each consumer counts it
+where its own read health lives (:data:`UNREADABLE`) and nothing built from
+it is stored; :func:`load_subscription_starts` counts it in the view build
+running (``facts.note_failed_read``). A missing file is no failed read: it
+reads as no groups. A failed read logs ``subscription_starts_unreadable``
+(warning) each time, except inside :func:`read_warning_scope`: there only
+the scope's first failed read warns and the others are counted in one debug
+``subscription_starts_unreadable_repeats`` (``count``) when the scope ends.
+A scope is opened around each Memories HTTP request (a router dependency in
+``backend.api.memories``), each notify tick
+(``notify_scheduler.MemoriesNotifyScheduler.tick``) and each face-feed pass
+of one service (``faces.feed.feed_service``).
+Logs carry codes, counts and exception class names only.
 """
 
 import asyncio
+import contextlib
+import contextvars
 import json
+import threading
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import structlog
 
@@ -62,14 +83,83 @@ from pysaka import RateLimitedError, RefreshFailedError, SessionExpiredError
 logger = structlog.get_logger(__name__)
 
 _FILE_NAME = "subscriptions.json"
+# the failed-read code a reader's OSError is counted with
+UNREADABLE = "subscriptions_unreadable"
 
 
 def _path(service_data_dir: Path) -> Path:
     return service_data_dir / "memories" / _FILE_NAME
 
 
+def file_stat(service_data_dir: Path) -> str:
+    """``size:mtime_ns`` of ``subscriptions.json``, ``-`` when it cannot be stat'ed.
+
+    Blocking. Every cache hash over what this file holds folds it in (the
+    recap, the binder, the memoir header, the personal poster).
+    """
+    try:
+        st = _path(service_data_dir).stat()
+    except OSError:
+        return "-"
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
 _CORRUPT_NAME = "subscriptions.corrupt.json"
 _corrupt_logged = False  # readers log a corrupt file once per process
+
+
+class _WarnScope:
+    """Failed reads seen in one :func:`read_warning_scope` (shared by the
+    worker threads the scope's tasks start)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.warned = False
+        self.repeats = 0
+
+
+_warn_scope: contextvars.ContextVar[_WarnScope | None] = contextvars.ContextVar(
+    "subscriptions_warn_scope", default=None
+)
+
+
+@contextlib.contextmanager
+def read_warning_scope() -> Iterator[None]:
+    """Warn about an unreadable file once in this context.
+
+    Opened around a Memories request, a notify tick and a face-feed pass (see
+    the module docstring).
+
+    Tasks and ``asyncio.to_thread`` calls started inside share it. A scope
+    closed from another context cannot reset its token: that is a debug
+    ``subscriptions_warn_scope_reset_skipped``. On exit
+    the suppressed failed reads are logged as one debug
+    ``subscription_starts_unreadable_repeats`` (``count``), if any.
+    """
+    scope = _WarnScope()
+    token = _warn_scope.set(scope)
+    try:
+        yield
+    finally:
+        try:
+            _warn_scope.reset(token)
+        except ValueError:  # closed from another context (shutdown)
+            logger.debug("subscriptions_warn_scope_reset_skipped")
+        if scope.repeats:
+            logger.debug("subscription_starts_unreadable_repeats", count=scope.repeats)
+
+
+def _first_failure_in_scope() -> bool:
+    """Whether this failed read should warn (always outside a scope)."""
+    scope = _warn_scope.get()
+    if scope is None:
+        return True
+    with scope.lock:
+        if scope.warned:
+            scope.repeats += 1
+            return False
+        scope.warned = True
+        return True
 
 
 class _Unreadable(Exception):
@@ -109,18 +199,25 @@ def _cause(e: Exception) -> str:
     return type(e.__cause__).__name__ if e.__cause__ is not None else "shape"
 
 
-def _read_groups(path: Path) -> dict[str, Any]:
-    """The stored groups for the readers: ``{}`` on any failure, never moved.
+def _read_groups(path: Path) -> tuple[dict[str, Any], bool]:
+    """The stored groups for the readers and whether the read failed.
 
-    An ``OSError`` is logged each time; a corrupt file once per process.
+    ``({}, True)`` on an ``OSError`` (logged as the module docstring says:
+    once per :func:`read_warning_scope`), ``({}, False)`` for a
+    missing or corrupt file (a corrupt one is logged once per process); the
+    file is never moved.
     """
     global _corrupt_logged
     try:
-        return _read_strict(path)
+        return _read_strict(path), False
     except _Unreadable as e:
-        logger.warning(
-            "subscription_starts_unreadable", reason="os_error", error_type=_cause(e)
-        )
+        if _first_failure_in_scope():
+            logger.warning(
+                "subscription_starts_unreadable",
+                reason="os_error",
+                error_type=_cause(e),
+            )
+        return {}, True
     except _Corrupt as e:
         if not _corrupt_logged:
             _corrupt_logged = True
@@ -129,7 +226,25 @@ def _read_groups(path: Path) -> dict[str, Any]:
                 action="read_as_empty",
                 error_type=_cause(e),
             )
-    return {}
+    return {}, False
+
+
+def read_groups(service_data_dir: Path) -> tuple[dict[str, Any], bool]:
+    """One read of the file: ``(groups, unreadable)`` (:func:`_read_groups`).
+
+    Blocking. ``unreadable`` is ``True`` only for an ``OSError`` other than a
+    missing file; the caller counts it (:data:`UNREADABLE`).
+    """
+    return _read_groups(_path(service_data_dir))
+
+
+def _note_in_build(unreadable: bool) -> None:
+    """Count a failed read in the view build running, if any (:data:`UNREADABLE`)."""
+    if unreadable:
+        # facts imports index, which imports this module: imported here
+        from backend.services.memories import facts
+
+        facts.note_failed_read(UNREADABLE)
 
 
 def _write_atomic(path: Path, payload: dict) -> None:
@@ -182,35 +297,80 @@ def _groups_for_update(path: Path) -> dict[str, Any] | None:
     return {}
 
 
-def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
-    """Return ``{group_id: earliest_start}`` for every archived group."""
+def starts_of(groups: Mapping[str, Any]) -> dict[str, str]:
+    """``{group_id: earliest_start}`` of the groups :func:`read_groups` gave."""
     out: dict[str, str] = {}
-    for gid, entry in _read_groups(_path(service_data_dir)).items():
+    for gid, entry in groups.items():
         start = entry.get("earliest_start") if isinstance(entry, dict) else None
         if isinstance(start, str):
             out[str(gid)] = start
     return out
 
 
-def _valid_streak(raw: Any) -> dict[str, Any] | None:
+def load_subscription_starts(service_data_dir: Path) -> dict[str, str]:
+    """Return ``{group_id: earliest_start}`` for every archived group.
+
+    An ``OSError`` reads as ``{}`` and counts in the view build running.
+    """
+    groups, unreadable = read_groups(service_data_dir)
+    _note_in_build(unreadable)
+    return starts_of(groups)
+
+
+class _StreakDates(TypedDict):
+    start: str
+    seen_from: str
+    seen_to: str
+
+
+class StreakRow(_StreakDates, total=False):
+    """A loaded streak entry: three ``YYYY-MM-DD`` dates, and
+    ``start_observed: True`` only when the start is observed (never ``False``)."""
+
+    start_observed: bool
+
+
+def _valid_streak(raw: Any) -> StreakRow | None:
     """A well-formed ``{start, seen_from, seen_to}`` entry, else ``None``.
 
-    ``start_observed`` is kept only when it is ``True``.
+    ``start_observed: True`` is kept when the entry holds any value for it
+    but ``False`` (:func:`_observed`); ``False`` reads as absent.
     """
     if not isinstance(raw, dict):
         return None
-    out: dict[str, Any] = {}
+    dates: list[str] = []
     for key in ("start", "seen_from", "seen_to"):
         value = raw.get(key)
         if not isinstance(value, str):
             return None
         try:
-            out[key] = date.fromisoformat(value).isoformat()
+            dates.append(date.fromisoformat(value).isoformat())
         except ValueError:
             return None
-    if raw.get("start_observed") is True:
+    out = StreakRow(start=dates[0], seen_from=dates[1], seen_to=dates[2])
+    if _observed(raw):
         out["start_observed"] = True
     return out
+
+
+def _observed(raw: dict[str, Any]) -> bool:
+    """Whether the entry's start is only observed (``start_observed``).
+
+    ``True`` for ``True`` and for a present value that is not a boolean (a
+    damaged flag, :func:`_damaged_flag`): such a start is never read as one
+    the service reported, so it can never be evidence of a break. ``False``
+    for ``False`` and when absent.
+    """
+    return "start_observed" in raw and raw["start_observed"] is not False
+
+
+def _damaged_flag(raw: Any) -> bool:
+    """True for an entry whose ``start_observed`` is present and not a boolean."""
+    return (
+        isinstance(raw, dict)
+        and "start_observed" in raw
+        and not isinstance(raw["start_observed"], bool)
+    )
 
 
 def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
@@ -226,18 +386,29 @@ def _stored_streaks(entry: Any, group_id: str) -> list[Any]:
     return []
 
 
-def load_streaks(service_data_dir: Path) -> dict[str, list[dict[str, Any]]]:
+def streaks_of(groups: Mapping[str, Any]) -> dict[str, list[StreakRow]]:
     """Return ``{group_id: [{start, seen_from, seen_to[, start_observed]}, ...]}`` by start.
 
-    A missing or unreadable file gives ``{}``; malformed entries are dropped
+    ``groups`` is what :func:`read_groups` gave; malformed entries are dropped
     (one ``subscription_streaks_dropped`` event per group, with the count) and
     groups left without a valid entry are omitted. Dates are normalised to
-    ``YYYY-MM-DD``.
+    ``YYYY-MM-DD``. A ``start_observed`` that is present but not a boolean
+    reads as ``True`` (one ``subscription_start_observed_repaired`` warning
+    per group and load, ``reason=not_a_boolean``, with the count); the file
+    keeps the stored value (see the module docstring).
     """
-    out: dict[str, list[dict[str, Any]]] = {}
-    for gid, entry in _read_groups(_path(service_data_dir)).items():
+    out: dict[str, list[StreakRow]] = {}
+    for gid, entry in groups.items():
         stored = _stored_streaks(entry, str(gid))
         rows = [r for r in map(_valid_streak, stored) if r]
+        damaged = sum(1 for r in stored if _damaged_flag(r) and _valid_streak(r))
+        if damaged:
+            logger.warning(
+                "subscription_start_observed_repaired",
+                group_id=str(gid),
+                reason="not_a_boolean",
+                count=damaged,
+            )
         if len(rows) != len(stored):
             logger.warning(
                 "subscription_streaks_dropped",
@@ -429,8 +600,7 @@ async def archive_subscription_starts(
             updated += 1
         state = active.get(key)
         if state is not True:
-            # Only a stated active subscription proves the day. Unreleased dev
-            # builds may have written one such false sighting; no release did.
+            # Only a stated active subscription proves the day.
             logger.info(
                 "subscription_sighting_skipped",
                 group_id=gid,

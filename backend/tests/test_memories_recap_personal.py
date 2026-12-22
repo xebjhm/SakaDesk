@@ -23,6 +23,7 @@ from backend.services.memories import recap_personal as rp
 from backend.services.memories import subscription_state
 from backend.services.memories.cards import Card, CardYear, MessageKey
 from backend.services.memories.recap_period import Streak, build_period
+from backend.tests.contract_fixture import CONTRACT_DIR, check_contract
 from backend.tests.memories_facts import daily, tag_facts
 from backend.tests.test_memories_recap import (
     FINAL,
@@ -269,7 +270,7 @@ def test_this_year_ended_per_the_server_drops_the_days_after_her_last_message():
 
 def test_a_reach_without_a_message_has_no_period():
     s = mi.MemberSummary("x", "x", ("r",), ("58",), ("34",), None, None, False)
-    subs = rp.ri.Subscriptions({}, {})
+    subs = rp.ri.Subscriptions({}, {}, unreadable=False)
     now = datetime(2026, 7, 30, 3, 0, tzinfo=timezone.utc)
     r = rp._reach(subs, s, [], 2026, now, subscription_state.NO_STATES)
     assert r.period is None and r.last_own is None
@@ -947,9 +948,10 @@ def checked(fake):
 
 async def personal(svc, when):
     with time_machine.travel(when, tick=False):
-        return await rp.build_personal_poster(
+        payload, _ = await rp.personal_poster_checked(
             SERVICE, svc, 2026, now=datetime.now(timezone.utc)
         )
+        return payload
 
 
 @pytest.mark.asyncio
@@ -1101,6 +1103,79 @@ def test_the_route_accepts_any_spelling_of_the_service(two):
     assert upper.status_code == 200
 
 
+# --- cross-layer contract -------------------------------------------------------------
+
+PERSONAL_CONTRACT = CONTRACT_DIR / "personal_v1.json"
+
+
+@pytest.mark.asyncio
+async def test_personal_contract_fixture_for_the_frontend(two, tmp_path, request):
+    """Real personal poster payloads for the frontend's contract test (``personal_v1.json``).
+
+    The JSON is committed and read by ``recap/contract.test.ts``. When the
+    payload changes, this test fails and leaves the file alone; regenerate it
+    with ``SAKADESK_UPDATE_CONTRACT=1`` (see ``backend/tests/contract_fixture.py``),
+    review the diff and commit it.
+    """
+    posters = {
+        "two_partial": await personal(two, PARTIAL),
+        "two_final": await personal(two, FINAL),
+    }
+    # Both started on the same day, and しずく wrote on the shared anniversary:
+    # one merged entry carries the counted_from note.
+    write_subs(two, {"34": "2024-07-24", "40": "2024-07-24"})
+    write_room(
+        two, SHIZUKU_ROOM, [*SHIZUKU_ROWS, m(15, "2026-07-24 20:00", "おめでとう🎉")]
+    )
+    posters["two_merged"] = await personal(two, FINAL)
+    single = tmp_path / "single" / SVC_NAME
+    single.mkdir(parents=True)
+    # twenty short letters, ten of them in June: a month-only letter_month entry
+    short_text = "ありがとう🌸"  # invented; checked absent below
+    short_letters = [
+        {
+            "id": 100 + i,
+            "text": short_text,
+            "created_at": f"2026-{6 if i < 10 else 9:02d}-{1 + i % 10:02d}T12:00:00Z",
+        }
+        for i in range(20)
+    ]
+    write_room(
+        single,
+        HIKARI_ROOM,
+        HIKARI_ROWS,
+        letters=[
+            {"id": 7, "text": LONG_LETTER, "created_at": "2026-05-05T13:00:00Z"},
+            *short_letters,
+        ],
+    )
+    write_subs(single, {"34": "2024-07-24"})
+    posters["single"] = await personal(single, FINAL)
+    few = tmp_path / "few" / SVC_NAME
+    few.mkdir(parents=True)
+    write_room(few, HIKARI_ROOM, [m(1, "2026-08-01 21:00", "おやすみ")])
+    posters["not_offered"] = await personal(few, FINAL)
+
+    assert posters["two_partial"]["phase"] == "partial"
+    assert posters["two_final"]["offered"] and posters["two_final"]["people"] == 2
+    assert any(
+        e["note"] == {"key": "counted_from", "date": "2024-07-24"}
+        for e in posters["two_merged"]["entries"]
+    )
+    assert posters["single"]["single"] == {"member_id": "58", "name": "空野 ひかり"}
+    assert any(
+        e["month_only"] and e["members"] == [] for e in posters["single"]["entries"]
+    )
+    assert posters["not_offered"]["offered"] is False
+    assert posters["not_offered"]["entries"] == []
+    text = json.dumps(posters, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    assert str(tmp_path) not in text
+    # no letter text in the payload: neither the long letter nor the short ones
+    for letter_text in (LONG_LETTER, "ゆき", short_text, "ありがとう"):
+        assert letter_text not in text
+    check_contract(PERSONAL_CONTRACT, text, request.node.nodeid)
+
+
 # --- the loader's guarantees: aware datetimes, each member once -----------------------
 
 
@@ -1159,15 +1234,16 @@ async def test_an_anniversary_after_her_messages_stopped_is_left_out_and_logged(
 async def test_a_graduated_members_anniversary_after_her_last_message_is_left_out(
     two, monkeypatch
 ):
-    real = mi.list_members
+    real = mi.list_members_checked
 
     async def graduated(sdir):
+        listed, whole = await real(sdir)
         return [
             dataclasses.replace(s, graduated=True) if s.member_ids[0] == "58" else s
-            for s in await real(sdir)
-        ]
+            for s in listed
+        ], whole
 
-    monkeypatch.setattr(mi, "list_members", graduated)
+    monkeypatch.setattr(mi, "list_members_checked", graduated)
     write_room(
         two,
         HIKARI_ROOM,
@@ -1205,7 +1281,7 @@ async def test_a_member_the_index_does_not_know_or_a_repeated_one_is_skipped(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now):
+    async def fake(service, sdir, year, *, now, states=None, subs=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
@@ -1250,14 +1326,14 @@ async def test_the_loader_drops_a_letter_the_reader_let_through_without_an_aware
     real = people.read_local_letters
 
     def lax(*args, **kwargs):
-        outcome, letters, a, b = real(*args, **kwargs)
+        outcome, letters, a, b, error_type = real(*args, **kwargs)
         naive = [
             lt.model_copy(
                 update={"created_at": "2026-06-06T13:00:00", "id": lt.id + 100}
             )
             for lt in letters
         ]
-        return outcome, [*letters, *naive], a, b
+        return outcome, [*letters, *naive], a, b, error_type
 
     monkeypatch.setattr(people, "read_local_letters", lax)
     payload = await personal(two, FINAL)
@@ -1278,7 +1354,7 @@ async def test_skipped_members_are_logged_once_per_reason_with_counts_only(
             "title_key": None,
         }
 
-    async def fake(service, sdir, year, *, now):
+    async def fake(service, sdir, year, *, now, states=None, subs=None):
         return _overview_with(
             [
                 row("58", "空野 ひかり"),
@@ -1380,3 +1456,67 @@ async def test_an_anniversary_enters_the_poster_from_midnight_in_japan(two):
     assert (y2.isoformat(), "anniv.years") in {
         (e["date"], e["key"]) for e in payload["entries"]
     }
+
+
+@pytest.mark.asyncio
+async def test_the_last_sighting_leaves_the_poster_as_it_was(two, monkeypatch):
+    """The card keeps y2 earned up to the last sighting; the poster's own per-day
+    check still leaves it out, so the poster is the one 0.5.0 drew."""
+    from backend.services.memories import binder
+
+    write_subs(
+        two,
+        {"34": "2024-09-15", "40": "2026-03-01"},
+        streaks={
+            "34": [
+                {
+                    "start": "2024-09-15",
+                    "seen_from": "2026-01-05",
+                    "seen_to": "2026-09-20",
+                }
+            ]
+        },
+    )
+    (two / "sync_metadata.json").write_text(
+        json.dumps({"server_groups": {"34": {"is_active": False}}}), encoding="utf-8"
+    )
+    y2 = ("2026-09-15", "anniv.years")  # after her last message, 2026-08-01
+    with capture_logs() as logs:
+        sighted = await personal(two, PARTIAL)
+    assert y2 not in {(e["date"], e["key"]) for e in sighted["entries"]}
+    assert [
+        (e["view"], e["decided_by"]) for e in logs if e["event"] == "memories_reach"
+    ] == [("personal", "sighting")]
+    real = binder.person_ended
+
+    def without_sighting(summary, tagged, lapsed, *, streaks):
+        return real(summary, tagged, lapsed, streaks=())
+
+    monkeypatch.setattr(binder, "person_ended", without_sighting)
+    recap._scan_cache.clear()
+    as_before = await personal(two, PARTIAL)
+    assert sighted == as_before
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_letters_file_is_served_but_not_cached(two, monkeypatch):
+    """A letters file that could not be read (0.5.1 L1) leaves the poster
+    unstored: the next open reads it again."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    monkeypatch.setattr(letters_local, "read_archive_json", locked)
+    with capture_logs() as logs:
+        await personal(two, FINAL)
+        await personal(two, FINAL)
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.personal"]
+    assert outcomes == ["uncacheable", "uncacheable"]
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert {e["reason"] for e in incomplete} == {"letters_unreadable"}

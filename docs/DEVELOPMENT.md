@@ -244,7 +244,7 @@ uv run pytest --cov=backend --cov-report=html
 # On Windows: start htmlcov/index.html
 ```
 
-Coverage threshold: 50% minimum (enforced in CI)
+Coverage threshold: 80% minimum (enforced in CI)
 
 ### Frontend
 

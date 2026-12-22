@@ -26,6 +26,7 @@ vi.mock('../shell/hooks/useAuth', () => ({
     useAuth: () => ({
         connectedServices: [], disconnectedServices: [],
         isServiceConnected: () => false, isServiceDisconnected: () => false,
+        isServiceRenewing: () => false,
         getServiceExpiresAt: () => null, getScheduledRefreshServices: () => [],
     }),
 }));

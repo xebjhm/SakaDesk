@@ -4,7 +4,9 @@ One poster per group and year that belongs to the fan. The year is drawn as
 a rising line with up to nine of the fan's own moments on it. Every entry
 comes from a deterministic rule over the fan's own data: the members' cards
 as :mod:`cards` earns them, the fan's letters, and the opening's first
-message of the year. No rule compares members with each other.
+message of the year. No entry ranks members against each other: the first
+message of the year names the member who wrote first, and a tie between
+entries only decides which one is drawn.
 
 The rules run in four steps:
 
@@ -13,7 +15,7 @@ The rules run in four steps:
   date is not after the last day the fan was still receiving her messages,
   ``reach.reached_until``) and, stricter, when the fan was still receiving
   her messages on that very date (:func:`reach.unreached`): the date lies
-  in her recap period (:func:`recap_inputs.member_period`, running on to
+  in her recap period (:func:`recap_inputs.year_period`, running on to
   the year's last day so far while the period has not ended) and is not one
   of its not-subscribed days (``off``, or ``tail_off`` after her last
   message), and, for a graduated member, it is not after her last own
@@ -34,16 +36,17 @@ The rules run in four steps:
   frontend's line names as her, both, or "with n people". A merged
   anniversary whose members share one known start date carries the note
   ``counted_from``.
-- ``pick_events`` puts ``first_of_year`` first, then takes by weight while
-  the caps hold (§4.3 step 2). Ties go to the earlier date, then the lower
-  member id. The caps are nine entries in all, two per calendar month, three
+- ``pick_events`` puts ``first_of_year`` first, then the rest by weight,
+  taking each entry while the caps hold (§4.3 step 2). Ties go to the
+  earlier date, then the lower member id (an entry without one first), then
+  the key and the number. The caps are nine entries in all, two per calendar month, three
   per kind, and, once the year has three or more people, two per member
   alone. The chosen entries are drawn by date (§4.3 step 3), and
   ``letter_month`` sits on the first of its month, month only.
 - ``build_personal`` makes the route's payload (§5). Fewer than four
   entries are not offered (§4.3 step 4).
 
-These functions are pure: no I/O and no clock. ``build_personal_poster`` is
+These functions are pure: no I/O and no clock. ``personal_poster_checked`` is
 the loader. It takes the year's people from the members overview, evaluates
 each person's cards as of ``now`` and her recap period, and reads the fan's
 letters (their lengths, never their text). It builds in a worker thread and
@@ -51,10 +54,13 @@ caches the payload in the recap's in-process scan cache. The cache key is
 the overview's, plus the oshi set, ``cards.CARDS_VERSION``, a stat of every
 room's ``letters.json``, a stat of ``subscriptions.json`` and the server's
 stated groups, lapsed and active (``subscription_state.server_states``, read
-once per call). A payload built while a room read was not whole (in the
+once per call and handed to the overview). A payload built from a room
+listing that was not whole (``index.list_members_checked``; no cached
+payload is read either), while a room read was not whole (in the
 overview, ``recap.members_overview_checked``, or a person's facts read with
-a ``facts.ReadHealth``) is returned but not cached (``recap.read_incomplete``
-``scan=personal`` for the person reads). Each call logs
+a ``facts.ReadHealth``) or while ``subscriptions.json`` could not be read is
+returned but not cached (``recap.read_incomplete`` ``scan=personal`` for the
+listing, the person reads and that file). Each call logs
 one ``recap.personal`` line with the outcome (``hit``, ``miss`` or
 ``uncacheable``), year, people, entries, offered and elapsed_ms; a built
 poster that left anniversaries out logs one ``memories_skip`` line per
@@ -78,7 +84,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -113,7 +119,22 @@ NEWYEAR_BEFORE_HOUR = 1
 
 # card key -> (kind, event key, n, weight); ``anniv.y{k}`` and the birthday
 # stack are read by :func:`_card_event` itself.
-_CARD_EVENTS: Mapping[str, tuple[str, str, int | None, int]] = {
+# the closed set of ``Event.kind``
+EventKind = Literal[
+    "began",
+    "anniv",
+    "letter_first",
+    "letter_n",
+    "voice_hour",
+    "count",
+    "moment",
+    "birthday",
+    "letter_longest",
+    "letter_month",
+    "first_of_year",
+]
+
+_CARD_EVENTS: Mapping[str, tuple[EventKind, str, int | None, int]] = {
     "first.message": ("began", "began", None, 90),
     "anniv.d1000": ("anniv", "anniv.days", 1000, 85),
     "anniv.d500": ("anniv", "anniv.days", 500, 80),
@@ -189,7 +210,7 @@ class PersonalInputs:
 
 @dataclass(frozen=True)
 class Event:
-    kind: str
+    kind: EventKind
     key: str
     n: int | None
     day: date
@@ -465,17 +486,22 @@ def _letters_token(
 
 
 def _fan_letters(
-    service: str, service_data_dir: Path, summary: mi.MemberSummary, member_id: str
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    member_id: str,
+    health: mf.ReadHealth,
 ) -> tuple[list[tuple[str, int, date]], list[FanLetter]]:
     """The fan's letters to her: the cards' rows and the poster's lengths.
 
     Both come from :func:`people.read_fan_letters`, the reader behind
     :func:`people.letters_of`, so the cards' rows and its skip line are the
-    binder's own. Every ``created`` there is aware
+    binder's own; a letters file that could not be read counts in
+    ``health``. Every ``created`` there is aware
     (:func:`archive_urls.parse_iso`), so every ``FanLetter.created`` is aware.
     The letter's text is measured (``own_chars``) and dropped.
     """
-    rows = read_fan_letters(service, service_data_dir, summary)
+    rows = read_fan_letters(service, service_data_dir, summary, health)
     dated = [
         (room, lid, created.astimezone(JST).date()) for created, room, lid, _ in rows
     ]
@@ -496,21 +522,15 @@ def _reach(
 ) -> Reach:
     """Blocking: her :class:`reach.Reach` of ``year`` from her facts (no text read).
 
-    The period is the recap's own (:func:`recap_inputs.member_period` over her
+    The period is the recap's own (:func:`recap_inputs.year_period`: her
     own non-promo messages of the year), with the recap's decided ``ended``
     (:func:`reach.person_standing` over ``states``, the server's stated
     groups); ``last_own`` is her last own message in the archive
     (``reach.last_own_day``).
     """
-    own = ri.own_items(ri.window_items(tagged, year, now))
     standing = person_standing(summary, tagged, states)
-    period = ri.member_period(
-        year,
-        now,
-        ri.message_days(own),
-        ri.streak_inputs(subs, summary),
-        standing=standing,
-        member_id=summary.member_ids[0] if summary.member_ids else None,
+    period = ri.year_period(
+        summary, tagged, year, now, ri.streak_inputs(subs, summary), standing
     )
     today = now.astimezone(JST).date()
     return Reach(
@@ -523,26 +543,33 @@ def _ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
 
 
-async def build_personal_poster(
+async def personal_poster_checked(
     service: str, service_data_dir: Path, year: int, *, now: datetime
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
     """The personal year poster of ``year`` (spec §5), cached in process.
 
     ``people`` are the members of :func:`recap.build_members_overview`: every
     member with at least one own message in the year. Each person's cards
-    are evaluated as of ``now`` with the binder's start date and the server's
-    subscription state (``binder.person_ended``, the binder's own
-    function). Avatar changes and keyword hits play no part here. One
-    ``recap.personal`` line per call: outcome, year, counts and
-    milliseconds.
+    are evaluated as of ``now`` with the binder's start date, the server's
+    subscription state and her groups' streaks (``binder.person_ended``, the
+    binder's own function, so a card ends on the binder's day). Avatar
+    changes and keyword hits play no part here. One ``recap.personal`` line
+    per call: outcome, year, counts and milliseconds.
 
     The rules' input invariants hold here: letter times come from
     :func:`archive_urls.parse_iso` (aware or dropped), the opening's first
     message time comes from the same parser, and each member id enters
     ``members`` once (a repeated id in the overview is skipped).
+
+    Also returns whether every read was whole (the room listing, every room
+    read, and the reads of ``subscriptions.json``, here and in the nested
+    overview): when not, the
+    poster may lack a person's cards or read her reach without the streaks,
+    and the poster is not stored. The nested overview is stored when its own
+    reads were whole (``recap.members_overview_checked``).
     """
     started = time.perf_counter()
-    summaries = await mi.list_members(service_data_dir)
+    summaries, listed = await mi.list_members_checked(service_data_dir)
     oshi = await oshi_mod.oshi_names(service)
     token = await asyncio.to_thread(_letters_token, service_data_dir, summaries)
     subs_stat = await asyncio.to_thread(recap._subscriptions_stat, service_data_dir)
@@ -550,18 +577,22 @@ async def build_personal_poster(
         subscription_state.server_states, service_data_dir, view="personal"
     )
     lapsed = states.lapsed
-    key = await recap._scan_key(
-        "personal",
-        service_data_dir,
-        summaries,
-        now,
-        year,
-        sorted(oshi),
-        cards_mod.CARDS_VERSION,
-        token,
-        subs_stat,
-        sorted(lapsed),
-        sorted(states.active),
+    key = (
+        await recap._scan_key(
+            "personal",
+            service_data_dir,
+            summaries,
+            now,
+            year,
+            sorted(oshi),
+            cards_mod.CARDS_VERSION,
+            token,
+            subs_stat,
+            sorted(lapsed),
+            sorted(states.active),
+        )
+        if listed
+        else None
     )
     hit = recap._scan_get(key)
     if hit is not None:
@@ -574,11 +605,13 @@ async def build_personal_poster(
             offered=hit["offered"],
             elapsed_ms=_ms(started),
         )
-        return copy.deepcopy(hit)
+        return copy.deepcopy(hit), True
+    # one load for the opening (on its miss) and the poster
+    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
     overview, whole = await recap.members_overview_checked(
-        service, service_data_dir, year, now=now
+        service, service_data_dir, year, now=now, states=states, subs=subs
     )
-    health = mf.ReadHealth()
+    health = recap._listing_health(listed)
     by_id = {s.member_ids[0]: s for s in summaries if s.member_ids}
     today = now.astimezone(JST).date()
     members: list[Member] = []
@@ -587,7 +620,7 @@ async def build_personal_poster(
     reach: dict[str, Reach] = {}
     letters: list[FanLetter] = []
     skipped: Counter[str] = Counter()
-    subs = await asyncio.to_thread(ri.load_subscriptions, service_data_dir)
+    ri.note_unreadable(subs, health)
     for row in overview["members"]:
         mid = row["member_id"]
         summary = by_id.get(mid)
@@ -599,10 +632,14 @@ async def build_personal_poster(
             continue
         members.append(Member(mid, row["name"], bool(row["oshi"])))
         dated, fan = await asyncio.to_thread(
-            _fan_letters, service, service_data_dir, summary, mid
+            _fan_letters, service, service_data_dir, summary, mid, health
         )
         start = binder.subscription_start(summary)
         facts = await mf.get_person_facts(service_data_dir, summary, health=health)
+        ended = binder.person_ended(
+            summary, facts, lapsed, streaks=ri.streak_inputs(subs, summary).streaks
+        )
+        binder.log_reach("personal", summary, ended, today)
         inputs = cards_mod.CardInputs(
             facts=facts,
             today=today,
@@ -611,7 +648,7 @@ async def build_personal_poster(
             graduated=summary.graduated,
             letters=dated,
             avatar_changes=(),
-            ended=binder.person_ended(summary, facts, lapsed),
+            ended=ended,
         )
         cards[mid] = await asyncio.to_thread(cards_mod.evaluate, inputs)
         starts[mid] = start
@@ -654,4 +691,4 @@ async def build_personal_poster(
         offered=payload["offered"],
         elapsed_ms=_ms(started),
     )
-    return payload
+    return payload, whole

@@ -1,7 +1,9 @@
 /**
  * Helpers of the dev-only slide gallery (`SlideGallery.tsx`, on the `?view=design` page): the
- * query that picks one slide (or the member wait, or the year poster), and stand-in pictures for
- * the fixture's photos, whose `media_url` points at no server in a dev or test run. Imported only by the gallery and its tests.
+ * queries that pick one slide or what else the gallery draws (the member wait, the opening, the
+ * poster page, the year poster and its other styles, the personal poster), and stand-in pictures
+ * for the fixture's photos, whose `media_url` points at no server in a dev or test run. Imported
+ * only by the design page (which reads the queries), the gallery, its fixtures and its tests.
  */
 import { aurora, brandInk } from '../../../design/tokens';
 import type { RecapPayload, RecapPhoto } from './api';
