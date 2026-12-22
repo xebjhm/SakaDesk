@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Diagnostics says a sign-in is being renewed in your language.** The
+  developer diagnostics panel showed that state in English only.
 - **Saving a year poster says why it stopped when the poster changed.** If
   the poster changed twice while its image was being made, the message said
   the image could not be made. It now says the poster changed meanwhile, so

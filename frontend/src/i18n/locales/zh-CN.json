@@ -866,6 +866,7 @@
   "diagnostics": {
     "diskUsageComputedAt": "计算于 {{time}}",
     "diskUsageCalculating": "正在计算…",
+    "sessionRenewing": "正在更新会话",
     "diskUsageFailed": "无法计算"
   },
   "memories": {

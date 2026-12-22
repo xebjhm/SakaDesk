@@ -114,7 +114,7 @@ describe('DiagnosticsModal', () => {
             auth.renewing = ['nogizaka46'];
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
-            expect(await screen.findByText('Renewing')).toBeInTheDocument();
+            expect(await screen.findByText(en.diagnostics.sessionRenewing)).toBeInTheDocument();
             expect(screen.queryByText('Connected')).toBeNull();
             expect(screen.queryByText('Not logged in')).toBeNull();
             expect(screen.queryByText(/Expires:/)).toBeNull();
@@ -125,14 +125,14 @@ describe('DiagnosticsModal', () => {
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
             expect(await screen.findByText('Connected')).toBeInTheDocument();
-            expect(screen.queryByText('Renewing')).toBeNull();
+            expect(screen.queryByText(en.diagnostics.sessionRenewing)).toBeNull();
         });
 
         it('shows a signed-out service as not logged in', async () => {
             withServices(['nogizaka46']);
             render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
             expect(await screen.findByText('Not logged in')).toBeInTheDocument();
-            expect(screen.queryByText('Renewing')).toBeNull();
+            expect(screen.queryByText(en.diagnostics.sessionRenewing)).toBeNull();
         });
     });
 
@@ -295,6 +295,12 @@ describe('DiagnosticsModal', () => {
             const section = (data as unknown as Record<string, Record<string, unknown>>).diagnostics;
             expect(section?.diskUsageCalculating).toBeTruthy();
             expect(section?.diskUsageFailed).toBeTruthy();
+        });
+
+        // The renewing label comes from the locale files (the dialog follows the UI language).
+        it.each(Object.entries({ en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue }))('%s has the renewing label', (_code, data) => {
+            const section = (data as unknown as Record<string, Record<string, unknown>>).diagnostics;
+            expect(section?.sessionRenewing).toBeTruthy();
         });
     });
 });

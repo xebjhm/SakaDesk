@@ -866,6 +866,7 @@
   "diagnostics": {
     "diskUsageComputedAt": "計算日時: {{time}}",
     "diskUsageCalculating": "計算中…",
+    "sessionRenewing": "セッションを更新しています",
     "diskUsageFailed": "計算できませんでした"
   },
   "memories": {
