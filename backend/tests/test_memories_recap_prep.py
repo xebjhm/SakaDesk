@@ -730,3 +730,280 @@ async def test_a_failed_read_in_the_archive_is_not_prepared(archive, monkeypatch
     with time_machine.travel(WHEN, tick=False):
         assert await recap_prep.run_pass(SERVICE) is True
     assert recap_prep.prepared(SERVICE, 2026)
+
+
+# --- wakes -------------------------------------------------------------------------
+
+
+class Sleeps:
+    """``recap_prep._sleep``: each call runs the next step, then the last one holds."""
+
+    def __init__(self, steps):
+        self.steps = list(steps)
+        self.waits: list[float] = []
+        self.held = asyncio.Event()
+
+    async def __call__(self, seconds):
+        self.waits.append(seconds)
+        if self.steps:
+            self.steps.pop(0)()
+            return
+        self.held.set()
+        await asyncio.Event().wait()
+
+
+@pytest_asyncio.fixture
+async def wakes(world, monkeypatch):
+    passes: list[str] = []
+    asked: list[str] = []
+
+    async def fake_pass(service):
+        passes.append(service)
+        return True
+
+    async def oshi_services():
+        return [OTHER_SERVICE]
+
+    from backend.services.memories.faces import feed
+
+    monkeypatch.setattr(recap_prep, "run_pass", fake_pass)
+    monkeypatch.setattr(recap_prep, "_oshi_services", oshi_services)
+    monkeypatch.setattr(feed, "request_service_safely", asked.append)
+    yield SimpleNamespace(world=world, passes=passes, asked=asked)
+    await recap_prep.stop()
+
+
+@pytest.mark.asyncio
+async def test_startup_wakes_every_service_oshi_first_after_its_delay(
+    wakes, monkeypatch
+):
+    sleeps = Sleeps([lambda: None])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    with capture_logs() as logs:
+        recap_prep.start([SERVICE, OTHER_SERVICE])
+        await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert sleeps.waits[0] == recap_prep.STARTUP_DELAY_S == 90.0
+    assert wakes.passes == [OTHER_SERVICE, SERVICE]
+    assert [(e["service"], e["source"]) for e in events(logs, "prep.wake")] == [
+        (OTHER_SERVICE, "startup"),
+        (SERVICE, "startup"),
+    ]
+    assert wakes.asked == []  # the feed has its own start-up wake
+
+
+@pytest.mark.asyncio
+async def test_midnight_feeds_and_wakes_every_service_once_per_day(wakes, monkeypatch):
+    w = wakes.world
+    w.now = jst(2026, 12, 10, 23, 0)
+
+    def at(when):
+        def step():
+            w.now = when
+
+        return step
+
+    sleeps = Sleeps(
+        [lambda: None, at(jst(2026, 12, 10, 23, 30)), at(jst(2026, 12, 11, 0, 0))]
+    )
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    with capture_logs() as logs:
+        recap_prep.start([SERVICE, OTHER_SERVICE])
+        await asyncio.wait_for(sleeps.held.wait(), 5)
+    # 60 min, then 30 min to midnight: never more than MAX_SLEEP_S at a time.
+    assert sleeps.waits[1:3] == [recap_prep.MAX_SLEEP_S, recap_prep.MAX_SLEEP_S]
+    assert sleeps.waits[3] == recap_prep.MAX_SLEEP_S  # a whole day ahead again
+    assert wakes.passes == [OTHER_SERVICE, SERVICE, OTHER_SERVICE, SERVICE]
+    assert wakes.asked == [OTHER_SERVICE, SERVICE]  # once, at midnight
+    assert [e["source"] for e in events(logs, "prep.wake")] == [
+        "startup",
+        "startup",
+        "midnight",
+        "midnight",
+    ]
+
+
+def test_the_wait_ends_at_jst_midnight_and_is_bounded():
+    assert recap_prep._until_midnight(jst(2026, 12, 10, 23, 59)) == 60.0
+    assert recap_prep._until_midnight(jst(2026, 12, 10, 12, 0)) == 900.0
+    late = datetime(2026, 12, 10, 23, 59, 59, 900000, tzinfo=JST)
+    assert recap_prep._until_midnight(late.astimezone(timezone.utc)) == 1.0
+
+
+@pytest.mark.asyncio
+async def test_a_midnight_feed_that_cannot_be_imported_still_wakes(wakes, monkeypatch):
+    import sys
+
+    import backend.services.memories.faces as faces_pkg
+
+    w = wakes.world
+    w.now = jst(2026, 12, 10, 23, 59)
+    monkeypatch.delattr(faces_pkg, "feed", raising=False)
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.feed", None)
+
+    def midnight():
+        w.now = jst(2026, 12, 11, 0, 0)
+
+    sleeps = Sleeps([lambda: None, midnight])
+    monkeypatch.setattr(recap_prep, "_sleep", sleeps)
+    with capture_logs() as logs:
+        recap_prep.start([SERVICE])
+        await asyncio.wait_for(sleeps.held.wait(), 5)
+    assert wakes.passes == [SERVICE, SERVICE]
+    assert {
+        "event": "prep.failed",
+        "stage": "feed",
+        "service": None,
+        "error_type": "ModuleNotFoundError",
+        "log_level": "warning",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_the_face_worker_running_dry_wakes_its_service(started):
+    import threading
+
+    from backend.services.memories.faces import worker as face_worker
+
+    w = started
+    assert face_worker._drained_listener is recap_prep._on_drained
+    with capture_logs() as logs:
+        t = threading.Thread(target=recap_prep._on_drained, args=(sdir(w),))
+        t.start()
+        t.join(5)
+        for _ in range(50):
+            if w.calls:
+                break
+            await asyncio.sleep(0)
+        await settle()
+        recap_prep._drained("not-a-service-folder")
+    assert w.calls.count("years") == 1
+    assert {
+        "event": "prep.wake",
+        "service": SERVICE,
+        "source": "faces_drained",
+        "outcome": "scheduled",
+        "log_level": "info",
+    } in logs
+    assert {
+        "event": "prep.skip",
+        "service": None,
+        "reason": "unknown_service_dir",
+        "log_level": "info",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_the_worker_hook_never_raises(world, monkeypatch):
+    from backend.services.memories.faces import worker as face_worker
+
+    recap_prep._on_drained(sdir(world))  # not started: nothing
+    loop = asyncio.new_event_loop()
+    loop.close()
+    monkeypatch.setattr(recap_prep, "_loop", loop)
+    recap_prep._on_drained(sdir(world))  # a closed loop: nothing
+    monkeypatch.setattr(recap_prep, "_loop", None)
+
+    def boom(service):
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(recap_prep, "_services", [SERVICE])
+    monkeypatch.setattr(people, "service_data_dir", boom)
+    with capture_logs() as logs:
+        recap_prep._drained(sdir(world))
+    assert {
+        "event": "prep.failed",
+        "stage": "drained",
+        "service": None,
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+    assert face_worker._drained_listener is None
+
+
+@pytest.mark.asyncio
+async def test_stop_clears_the_worker_hook(world, monkeypatch):
+    from backend.services.memories.faces import worker as face_worker
+
+    monkeypatch.setattr(recap_prep, "_sleep", Sleeps([]))
+    recap_prep.start([SERVICE])
+    assert face_worker._drained_listener is recap_prep._on_drained
+    await recap_prep.stop()
+    assert face_worker._drained_listener is None
+    assert recap_prep._wake_task is None
+
+
+# --- the app's lifespan --------------------------------------------------------------
+
+
+@pytest.fixture
+def lifespan_fakes(monkeypatch):
+    from backend.services import auto_sync_scheduler, media_pregen, shutdown_state
+    from backend.services.memories import notify_scheduler
+
+    class Fake:
+        def __init__(self, services):
+            pass
+
+        def start(self):
+            pass
+
+        async def stop(self):
+            pass
+
+    recap_prep._reset_for_tests()
+    monkeypatch.setattr(auto_sync_scheduler, "AutoSyncScheduler", Fake)
+    monkeypatch.setattr(notify_scheduler, "MemoriesNotifyScheduler", Fake)
+    monkeypatch.setattr(media_pregen, "start", lambda services: None)
+
+    async def no_face_worker(services):
+        return None
+
+    import backend.main as m
+
+    monkeypatch.setattr(m, "_start_face_worker", no_face_worker)
+    yield m
+    shutdown_state.reset_for_tests()
+    recap_prep._reset_for_tests()
+
+
+def test_under_pytest_the_preparation_is_never_started(lifespan_fakes):
+    from fastapi.testclient import TestClient
+
+    with capture_logs() as logs:
+        with TestClient(lifespan_fakes.app):
+            assert recap_prep._loop is None
+    assert {
+        "event": "recap_prep_skipped",
+        "reason": "env",
+        "log_level": "info",
+    } in logs
+
+
+def test_started_with_the_app_and_stopped_before_the_writers(
+    lifespan_fakes, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from backend.services import auto_sync_scheduler
+
+    m = lifespan_fakes
+    monkeypatch.setattr(auto_sync_scheduler, "scheduler_allowed_in_env", lambda: True)
+    order: list[str] = []
+    real_stop = recap_prep.stop
+    real_quiesce = m.quiesce_writers
+
+    async def stop():
+        order.append("prep_stop")
+        await real_stop()
+
+    async def quiesce():
+        order.append("quiesce")
+        await real_quiesce()
+
+    monkeypatch.setattr(recap_prep, "stop", stop)
+    monkeypatch.setattr(m, "quiesce_writers", quiesce)
+    with TestClient(m.app):
+        assert recap_prep._loop is not None
+        assert recap_prep._wake_task is not None
+    assert order == ["prep_stop", "quiesce"]
+    assert recap_prep._loop is None and recap_prep._wake_task is None

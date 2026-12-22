@@ -69,9 +69,29 @@ a pass ends. Each pass that ends prepared calls every :func:`on_prepared`
 listener once, on the event loop (a listener that raises:
 ``prep.listener_failed``, ``service``, ``error_type``).
 
-**Lifecycle** (:func:`start`, :func:`stop`): requests are taken from
-:func:`start` on; :func:`stop` refuses later ones and cancels the passes
-in flight. A service without its archive folder is skipped (``prep.skip``
+**Wakes** (:func:`start`, :func:`stop`; the app starts it in ``lifespan``
+behind ``scheduler_allowed_in_env`` and stops it before the write
+barrier). One tracked task (``recap_prep_wakes``) waits
+:data:`STARTUP_DELAY_S` (after the face feed's own start-up delay), then
+runs a pass of every service, oshi services first
+(``media_pregen.default_oshi_services``), one after another
+(``source=startup``); then it sleeps until JST midnight (at most
+:data:`MAX_SLEEP_S` at a time, so a clock change or a resume is seen) and,
+once per new JST day, asks the face feed for every service in the same
+order (``faces.feed.request_service_safely``; the feed decides its own
+season; a feed module that cannot be imported logs ``prep.failed``
+``stage=feed``) and runs a pass of every service again
+(``source=midnight``). Other wakes: the end of a sync's Memories refresh
+(``sync_service._refresh_memories``, ``source=sync``) and the face worker
+running out of jobs of a service folder after a background job
+(``source=faces_drained``): :func:`start` sets the worker's drained
+listener (``prep.failed`` ``stage=drained_hook`` when the face modules
+cannot be imported: no such wake then), which hops from the face thread
+to the loop and requests the service whose data folder it is (``prep.skip``
+``reason=unknown_service_dir`` for none; ``prep.failed``
+``stage=drained`` when that lookup raises); :func:`stop` clears it,
+cancels the wakes and the passes in flight and waits for them. A service
+without its archive folder is skipped (``prep.skip``
 ``reason=no_archive``).
 
 Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
@@ -91,7 +111,8 @@ import asyncio
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as dt_time
 from pathlib import Path
 
 import structlog
@@ -266,7 +287,7 @@ def _stopped(service: str, step: str, tally: _Tally) -> bool:
     return True
 
 
-def _skip(service: str, reason: str) -> None:
+def _skip(service: str | None, reason: str) -> None:
     logger.info("prep.skip", service=service, reason=reason)
 
 
@@ -476,26 +497,140 @@ def request_safely(service: str, *, source: str) -> None:
         )
 
 
+# --- wakes -----------------------------------------------------------------------
+
+
+def _until_midnight(now: datetime) -> float:
+    """Seconds to the next JST midnight, at most :data:`MAX_SLEEP_S`, never below 1."""
+    today = now.astimezone(JST).date()
+    midnight = datetime.combine(today + timedelta(days=1), dt_time(0), tzinfo=JST)
+    seconds = (midnight - now).total_seconds()
+    return max(1.0, min(seconds, MAX_SLEEP_S))
+
+
+async def _oshi_services() -> list[str]:
+    from backend.services.media_pregen import default_oshi_services
+
+    return await default_oshi_services()
+
+
+async def _ordered() -> list[str]:
+    """The services, oshi services first."""
+    services = list(_services)
+    oshi = await _oshi_services()  # never raises: an unreadable setting gives []
+    first = [s for s in oshi if s in services]
+    return [*first, *(s for s in services if s not in first)]
+
+
+async def _wake_all(source: str, services: Sequence[str]) -> None:
+    """One pass of each of ``services`` after another."""
+    for service in services:
+        if _loop is None:
+            return
+        if _claim(service, source):
+            await _guarded(service)
+
+
+def _feed_all(services: Sequence[str]) -> None:
+    """Ask the face feed for each of ``services`` (the feed decides its own season)."""
+    try:
+        from backend.services.memories.faces import feed
+    except Exception as exc:  # noqa: BLE001 - the face libraries cannot be imported
+        logger.warning(
+            "prep.failed", stage="feed", service=None, error_type=type(exc).__name__
+        )
+        return
+    for service in services:
+        feed.request_service_safely(service)
+
+
+async def _wakes(startup_delay_s: float) -> None:
+    """The start-up wake, then one wake per new JST day (see the module docstring)."""
+    await _sleep(startup_delay_s)
+    await _wake_all("startup", await _ordered())
+    day = _now().astimezone(JST).date()
+    while True:
+        await _sleep(_until_midnight(_now()))
+        today = _now().astimezone(JST).date()
+        if today == day:
+            continue
+        day = today
+        services = await _ordered()
+        _feed_all(services)
+        await _wake_all("midnight", services)
+
+
+def _on_drained(service_dir: str) -> None:
+    """The face worker's drained listener (its thread): hop to the loop."""
+    loop = _loop
+    if loop is None:
+        return
+    try:
+        loop.call_soon_threadsafe(_drained, service_dir)
+    except RuntimeError:  # the loop is closed: the app is going away
+        return
+
+
+def _drained(service_dir: str) -> None:
+    """On the loop: request a pass of the service whose folder ran dry; never raises."""
+    try:
+        for service in _services:
+            try:
+                sdd = people.service_data_dir(service)
+            except ValueError:
+                continue
+            if str(sdd) == service_dir:
+                request_safely(service, source="faces_drained")
+                return
+        _skip(None, "unknown_service_dir")
+    except Exception as exc:  # noqa: BLE001 - a wake never fails the loop
+        logger.warning(
+            "prep.failed", stage="drained", service=None, error_type=type(exc).__name__
+        )
+
+
+def _set_drained_listener(listener: Callable[[str], None] | None) -> None:
+    try:
+        from backend.services.memories.faces import worker as face_worker
+    except Exception as exc:  # noqa: BLE001 - faces off: no drained wake
+        logger.warning(
+            "prep.failed",
+            stage="drained_hook",
+            service=None,
+            error_type=type(exc).__name__,
+        )
+        return
+    face_worker.set_drained_listener(listener)
+
+
 # --- lifecycle -------------------------------------------------------------------
 
 
-def start(services: Sequence[str]) -> None:
-    """Accept requests for ``services`` on the running loop. Idempotent."""
-    global _loop
+def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) -> None:
+    """Take requests for ``services`` and start the wakes on the running loop.
+
+    Idempotent while started. The wakes run as one tracked task
+    (``recap_prep_wakes``); the face worker's drained listener is set.
+    """
+    global _loop, _wake_task
     if _loop is not None:
         return
     _loop = asyncio.get_running_loop()
     _services[:] = list(services)
+    _set_drained_listener(_on_drained)
+    _wake_task = track_background_task(_wakes(startup_delay_s), name="recap_prep_wakes")
 
 
 async def stop() -> None:
-    """Refuse later requests, cancel the passes in flight and wait for them.
+    """Refuse later requests, clear the drained listener, cancel the wakes and
+    the passes in flight and wait for them.
 
     A cancelled pass records nothing: only a pass that ran to its end
     changes :func:`prepared`.
     """
     global _loop, _wake_task
     _loop = None
+    _set_drained_listener(None)
     tasks = [t for t in (_wake_task, *_tasks) if t is not None]
     _wake_task = None
     for task in tasks:
