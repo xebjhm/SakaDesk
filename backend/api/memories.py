@@ -12,7 +12,9 @@ while the listing is not whole (the archive's storage away after her rooms
 were indexed, or listing it failed) it is 503 with the route's
 "cannot be read just now" code: ``recap_unreadable`` on the recap routes,
 ``month_unreadable`` on a timeline month, ``rooms_unlisted`` on the others
-(``_person``). A page over the whole service (the hub, the memoir's member
+(``_person``). A write keyed by a person (the recap choice, a member's
+album cover, a card note) gets the same 503 while the listing is not whole
+even when she is in it, so nothing is stored under a short key. A page over the whole service (the hub, the memoir's member
 list, the album, the calendar, favorites, the radio, On This Day, the day
 view and its years, same-time; and a group album cover) answers the same
 503 ``rooms_unlisted`` while the archive cannot be listed at all
@@ -144,6 +146,7 @@ async def _person(
     view: str,
     unlisted_op: str | None = None,
     unlisted_detail: str = ROOMS_UNLISTED,
+    for_write: bool = False,
     **log_fields: object,
 ) -> MemberSummary:
     """The person owning the room at the chat-style ``member`` path.
@@ -156,25 +159,31 @@ async def _person(
     ``unlisted_detail``, the route's own code for "cannot be read just now"
     (``rooms_unlisted`` for a route without one), logged
     ``memories.api.reject`` (``reason`` ``rooms_unlisted``, ``op``
-    ``unlisted_op``, else ``view``): the state heals by itself, so Retry can
-    reach her. ``view`` (the route's code) and ``log_fields`` (ids and codes
-    only, e.g. ``year``) are added to the not-found and the unlisted
-    breadcrumbs.
+    ``unlisted_op``, else ``view``, ``found`` False): the state heals by
+    itself, so Retry can reach her. A write route passes ``for_write``: a
+    person found in a listing that was not whole is then refused the same
+    way (``found`` True), as a write keyed from part of her rooms would be
+    stored under a short person key. ``view`` (the route's code) and
+    ``log_fields`` (ids and codes only, e.g. ``year``) are added to the
+    not-found and the unlisted breadcrumbs.
     """
     try:
-        summary = await people.resolve_person(service_data_dir, member)
+        summary = await people.resolve_person(
+            service_data_dir, member, for_write=for_write
+        )
     except people.ForeignServiceError:
         logger.warning("memories.api.reject", reason="other_service")
         raise HTTPException(status_code=404, detail="Member not found") from None
     except ArchiveReadError:
         logger.warning("memories.api.reject", reason="outside_output_dir")
         raise HTTPException(status_code=400, detail="Invalid member path") from None
-    except people.RoomsUnlisted:
+    except people.RoomsUnlisted as e:
         logger.warning(
             "memories.api.reject",
             reason=ROOMS_UNLISTED,
             op=unlisted_op or view,
             view=view,
+            found=e.found,
             **log_fields,
         )
         raise HTTPException(status_code=503, detail=unlisted_detail) from None
@@ -442,6 +451,9 @@ async def recap_choice_set_route(
     {"member_path", "message_id", "text"} | null}``; a malformed body is 400
     ``bad_body``. Replaces the whole row; both parts ``null`` deletes it.
     The recap applies it from the next build on (``recap_choice.apply``).
+    While the room listing is not whole it is 503 ``recap_unreadable``, also
+    for a person found in it (``_person`` with ``for_write``): nothing is
+    stored under a key made from part of her rooms.
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -451,6 +463,7 @@ async def recap_choice_set_route(
         member,
         view="choice_set",
         unlisted_detail="recap_unreadable",
+        for_write=True,
         year=year,
     )
     chunks = await _read_capped(request, CHOICE_BODY_MAX)
@@ -474,7 +487,9 @@ async def recap_choice_set_route(
 async def recap_choice_clear_route(
     service: str, year: int, member: str = Query(...)
 ) -> Response:
-    """Back to the app's pick (idempotent: 204 either way)."""
+    """Back to the app's pick (idempotent: 204 either way); 503
+    ``recap_unreadable`` while the room listing is not whole, also for a
+    person found in it (``_person`` with ``for_write``)."""
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
     _check_year(year, now)
@@ -483,6 +498,7 @@ async def recap_choice_clear_route(
         member,
         view="choice_clear",
         unlisted_detail="recap_unreadable",
+        for_write=True,
         year=year,
     )
     with _store_guard("choice_clear"):
@@ -822,14 +838,15 @@ async def day_years_route(
 
 
 async def _optional_person(
-    service_data_dir: Path, member: str | None, view: str
+    service_data_dir: Path, member: str | None, view: str, *, for_write: bool = False
 ) -> MemberSummary | None:
-    """The person owning ``member`` (``_person``), or ``None`` (全員) when it
-    is absent, after the service-wide check (``_require_listed``)."""
+    """The person owning ``member`` (``_person``, with ``for_write``), or
+    ``None`` (全員) when it is absent, after the service-wide check
+    (``_require_listed``)."""
     if member is None:
         await _require_listed(service_data_dir, view)
         return None
-    return await _person(service_data_dir, member, view=view)
+    return await _person(service_data_dir, member, view=view, for_write=for_write)
 
 
 def _check_kind(kind: str) -> None:
@@ -1072,7 +1089,9 @@ async def album_cover_set_route(service: str, request: Request) -> Response:
     if chunks is None:
         raise _bad_body()
     member, month, room, mid = _parse_cover_body(_join_body(chunks))
-    summary = await _optional_person(service_data_dir, member, "album_cover")
+    summary = await _optional_person(
+        service_data_dir, member, "album_cover", for_write=True
+    )
     try:
         with _store_guard("cover_set"):
             await covers.set_cover_override(
@@ -1097,7 +1116,9 @@ async def album_cover_clear_route(
     """Clear a month's album cover override (idempotent: 204 either way)."""
     service, service_data_dir = _canonical(service)
     _check_month(month)
-    summary = await _optional_person(service_data_dir, member, "album_cover")
+    summary = await _optional_person(
+        service_data_dir, member, "album_cover", for_write=True
+    )
     with _store_guard("cover_clear"):
         await covers.clear_cover_override(
             service, service_data_dir, member=summary, month=month
@@ -1224,8 +1245,9 @@ async def capsule_create_route(service: str, request: Request) -> dict:
     "card_key", "date"}, "body": str}``. A malformed body or anchor is 400
     ``bad_body``; an empty or over-long note 400 ``bad_note``; a card
     ``member`` no person owns (or another service's) 404, one escaping the
-    output dir 400, and one no listed person owns while the room listing was
-    not whole 503 ``rooms_unlisted`` (as ``_person``).
+    output dir 400, and one looked up while the room listing was not whole
+    503 ``rooms_unlisted``, whether or not a listed person owns it (as
+    ``_person`` with ``for_write``).
     """
     now = datetime.now(timezone.utc)
     service, service_data_dir = _canonical(service)
@@ -1241,9 +1263,12 @@ async def capsule_create_route(service: str, request: Request) -> dict:
             )
     except capsule.CapsuleError as e:
         raise _capsule_reject(e) from None
-    except people.RoomsUnlisted:
+    except people.RoomsUnlisted as e:
         logger.warning(
-            "memories.api.reject", reason=ROOMS_UNLISTED, op="capsule_create"
+            "memories.api.reject",
+            reason=ROOMS_UNLISTED,
+            op="capsule_create",
+            found=e.found,
         )
         raise HTTPException(status_code=503, detail=ROOMS_UNLISTED) from None
     except people.ForeignServiceError:
