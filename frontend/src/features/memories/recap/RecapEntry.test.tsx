@@ -675,6 +675,29 @@ describe('RecapEntry', () => {
             expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'skip', reason: 'list_shown', count: 2 }]);
         });
 
+        // `list_shown` is for a year whose opening never played: after one that played, a later
+        // read of that year with two members has no opening to leave out, so it logs no skip.
+        it('after an opening that played, a later read of that year with two leaves no list_shown line', async () => {
+            const seen = serve({ overview: (year) => ({ ...TWO(), year }) });
+            render(<RecapEntry service="hinatazaka46" year={2026} years={[2025, 2026]} nickname="ゆき" onBack={() => {}} />);
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{Escape}');
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '前の年' }));
+            await waitFor(() => expect(seen.members).toContain(2025));
+            // 2025 has two as well: its own opening plays; close it and step back.
+            await screen.findByTestId('recap-stage');
+            await userEvent.keyboard('{Escape}');
+            await screen.findByRole('button', { name: NAME_A });
+            await userEvent.click(screen.getByRole('button', { name: '次の年' }));
+            await waitFor(() => expect(seen.members.filter((y) => y === 2026)).toHaveLength(2));
+            expect(await screen.findByRole('button', { name: NAME_B })).toBeInTheDocument();
+            expect(screen.queryByTestId('recap-stage')).toBeNull();
+            const phases = openingLogs().map(([, f]) => f as { phase: string; reason?: string });
+            expect(phases.filter((f) => f.reason === 'list_shown')).toEqual([]);
+            expect(phases.filter((f) => f.phase === 'skip')).toEqual([]);
+        });
+
         it('puts focus on the list heading when the opening ends, never on <body>', async () => {
             serve({ overview: (year) => ({ ...TWO(), year }) });
             render(<RecapEntry service="hinatazaka46" year={2026} nickname="ゆき" onBack={() => {}} />);
