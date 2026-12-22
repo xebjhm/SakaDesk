@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -573,6 +574,62 @@ describe('Memories feature', () => {
                     ['memories_skip', { target: 'recap', reason: 'year_not_offered' }],
                 ]);
                 expect(opened().every(([props]) => props.year !== 2023)).toBe(true);
+            });
+
+            // One `memories_skip` line per landing (per link), whichever comes first: the first
+            // landing's route rewrite rendering, or a second identical link. Each ordering is forced
+            // from the first line's log call, with no timer racing.
+            describe('a second identical link, in every order against the first landing', () => {
+                const LINE = ['memories_skip', { target: 'recap', reason: 'year_not_offered' }];
+                const link = () => useAppStore.getState().openMemoriesAt('hinatazaka46', { page: 'recap', year: 2023 });
+                /** Issues the second link from the first line's log call: `now` (in the effect, before
+                 * its rewrite is queued) or on the next microtask (the rewrite queued, not rendered). */
+                const linkFromFirstLine = (when: 'now' | 'microtask') => {
+                    let sent = false;
+                    vi.mocked(clientLog).mockImplementation((event) => {
+                        if (event !== 'memories_skip' || sent) return;
+                        sent = true;
+                        if (when === 'now') link();
+                        else queueMicrotask(link);
+                    });
+                };
+                beforeEach(() => {
+                    at('2026-11-10T12:00:00');
+                    vi.mocked(clientLog).mockClear();
+                    useAppStore.setState({ memoriesDeepLink: null });
+                });
+                afterEach(() => { vi.mocked(clientLog).mockImplementation(() => {}); });
+
+                it.each(['now', 'microtask'] as const)('a link sent %s from the first line, before its rewrite renders: two lines', async (when) => {
+                    linkFromFirstLine(when);
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                    expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025);
+                });
+
+                it('a link after the rewrite has rendered: two lines', async () => {
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    await waitFor(() => expect(skips()).toHaveLength(1));
+                    await act(async () => {});
+                    act(() => { link(); });
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
+
+                // StrictMode renders twice; its effect re-run is for mount only, before the shelf answers.
+                it('under StrictMode, a link on mount and a second one: one line each', async () => {
+                    act(() => { link(); });
+                    render(<StrictMode><MemoriesFeature service="hinatazaka46" /></StrictMode>);
+                    await waitFor(() => expect(skips()).toHaveLength(1));
+                    await act(async () => {});
+                    act(() => { link(); });
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
             });
 
             it('with no year open, it lands on the home', async () => {
