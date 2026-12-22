@@ -1,47 +1,47 @@
 ---
-import { getLangFromUrl, t } from '../i18n/utils';
-import { APP_VERSION } from '../config';
+import { languages, htmlLang, type Lang } from '../i18n/translations';
+import { t, getLocalizedPath } from '../i18n/utils';
+import { APP_VERSION, GITHUB_REPO_URL } from '../config';
 
-const lang = getLangFromUrl(Astro.url);
-const githubRepo = 'https://github.com/xebjhm/SakaDesk';
-const year = new Date().getUTCFullYear();
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const locales = Object.keys(languages) as Lang[];
 ---
 
-<footer class="border-t border-gray-200/50 px-4 py-12 sm:px-6 lg:px-8">
-  <div class="mx-auto max-w-6xl">
-    <div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-between">
-      <div class="flex items-center gap-4">
-        <img src="/logo-192.png" alt="" class="h-6 w-6" />
-        <span class="text-lg font-bold text-text-primary">SakaDesk</span>
-        <span class="text-sm text-text-muted">v{APP_VERSION}</span>
-      </div>
-
-      <p class="text-sm text-text-muted">
-        {t(lang, 'footer.tagline')}
-      </p>
-
-      <div class="flex items-center gap-6">
-        <a
-          href={githubRepo}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-sm text-text-muted transition-colors hover:text-primary"
-        >
-          {t(lang, 'footer.github')}
-        </a>
-        <a
-          href={`${githubRepo}/blob/main/LICENSE`}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-sm text-text-muted transition-colors hover:text-primary"
-        >
-          {t(lang, 'footer.license')}
-        </a>
-      </div>
+<footer class="border-t border-paper-line">
+  <div class="sheet py-12">
+    <div class="flex items-center gap-2 font-semibold text-ink-900">
+      <img src="/logo-192.png" alt="" width="20" height="20" class="h-5 w-5" />
+      SakaDesk <span class="text-small font-normal tabular-nums text-ink-700">v{APP_VERSION}</span>
     </div>
-
-    <div class="mt-8 text-center text-xs text-text-muted">
-      © {year} SakaDesk. {t(lang, 'footer.copyright')}
+    <p class="mt-4 max-w-[44rem] text-small text-ink-700">{t(lang, 'footer.notice')}</p>
+    <div class="mt-6 flex flex-col gap-4 text-small sm:flex-row sm:items-center sm:justify-between">
+      <p class="flex items-center gap-3 text-ink-700">
+        <a href={GITHUB_REPO_URL} rel="noopener noreferrer" class="link-quiet">{t(lang, 'footer.github')}</a>
+        <span aria-hidden="true">・</span>
+        <a href={`${GITHUB_REPO_URL}/blob/main/LICENSE`} rel="noopener noreferrer" class="link-quiet">{t(lang, 'footer.license')}</a>
+      </p>
+      <nav aria-label={t(lang, 'footer.languages')}>
+        <ul class="flex flex-wrap gap-x-4 gap-y-2">
+          {
+            locales.map((code) => (
+              <li>
+                <a
+                  href={getLocalizedPath(code)}
+                  lang={htmlLang[code]}
+                  hreflang={htmlLang[code]}
+                  aria-current={code === lang ? 'page' : undefined}
+                  class:list={['link-quiet', code === lang && 'font-semibold text-ink-900']}
+                >
+                  {languages[code]}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
     </div>
   </div>
 </footer>

@@ -1,0 +1,38 @@
+---
+/**
+ * The drawn app window around a full-window capture: 14 px radius, a paper hairline, one soft
+ * shadow and a 36 px title strip with the logo, the name and the three Windows caption glyphs.
+ * The frame is decoration; the capture inside carries the alt text.
+ */
+interface Props {
+  class?: string;
+  /** The night tone: a darker strip for the radio card. */
+  tone?: 'paper' | 'night';
+}
+const { class: className, tone = 'paper' } = Astro.props;
+const night = tone === 'night';
+---
+
+<div
+  class:list={[
+    'overflow-hidden rounded-window border shadow-window',
+    night ? 'border-night-ink/20 bg-night' : 'border-paper-line bg-ink-100',
+    className,
+  ]}
+>
+  <div
+    class:list={['flex h-9 items-center gap-2 pl-3 text-[12px] font-semibold', night ? 'text-night-ink' : 'text-ink-700']}
+    aria-hidden="true"
+  >
+    <img src="/logo-192.png" alt="" width="16" height="16" class="h-4 w-4" />
+    <span>SakaDesk</span>
+    <svg class="ml-auto h-9 w-[138px] shrink-0" viewBox="0 0 138 36" fill="none" stroke="currentColor" stroke-width="1">
+      <path d="M18.5 18.5h10" />
+      <rect x="64.5" y="13.5" width="9" height="9" />
+      <path d="M110.5 13.5l9 9M119.5 13.5l-9 9" />
+    </svg>
+  </div>
+  <div class="shot-box">
+    <slot />
+  </div>
+</div>

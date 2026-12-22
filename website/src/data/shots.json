@@ -1,0 +1,264 @@
+{
+  "shots": {
+    "home": {
+      "w": 1440,
+      "h": 1010,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "messages": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "media": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "blogs": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "search": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "otd": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "album": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "binder": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "favorites": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "calendar": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "radio": {
+      "w": 1440,
+      "h": 900,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-opening": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-cover": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-first-words": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-her-day": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-year-map": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-months": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-you": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-voice": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-letter": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "recap-sentence": {
+      "w": 1280,
+      "h": 800,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "poster-sentence": {
+      "w": 496,
+      "h": 608,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "poster-title": {
+      "w": 496,
+      "h": 608,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "poster-map": {
+      "w": 496,
+      "h": 608,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "poster-months": {
+      "w": 496,
+      "h": 608,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    },
+    "poster-my-year": {
+      "w": 448,
+      "h": 560,
+      "locales": [
+        "en",
+        "ja",
+        "zh-TW",
+        "zh-CN"
+      ]
+    }
+  }
+}

@@ -13,7 +13,7 @@ from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import oshi as oshi_mod
 from backend.services.memories import people
-from backend.tests.memories_archive import msg, write_room
+from backend.tests.memories_archive import msg, unplugged, write_room
 
 SERVICE = "hinatazaka46"
 SVC_NAME = "日向坂46"
@@ -133,13 +133,12 @@ async def test_unknown_room_is_none(svc):
 @pytest.mark.asyncio
 async def test_a_room_while_the_room_listing_is_not_whole_raises(svc):
     """No "not found" from a listing that was not whole: she may be there."""
-    await mi.build_all(svc)  # her rooms were indexed, then the folder is away
-    (svc / "messages").rename(svc / "messages.away")
-    with capture_logs() as logs, pytest.raises(people.RoomsUnlisted):
-        await people.resolve_person(svc, f"{SVC_NAME}/{SORA_ROOM}")
+    await mi.build_all(svc)  # her rooms were indexed, then the archive is away
+    with unplugged(svc.parent):
+        with capture_logs() as logs, pytest.raises(people.RoomsUnlisted):
+            await people.resolve_person(svc, f"{SVC_NAME}/{SORA_ROOM}")
     (ev,) = [e for e in logs if e["event"] == "memories_person_resolved"]
     assert ev["found"] is False and ev["whole"] is False
-    (svc / "messages.away").rename(svc / "messages")
     got = await people.resolve_person(svc, f"{SVC_NAME}/{SORA_ROOM}")
     assert got is not None and got.member_dirs == (SORA_ROOM,)
 

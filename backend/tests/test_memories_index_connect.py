@@ -318,3 +318,44 @@ def test_a_schema_pass_after_a_failed_bare_open_says_so(db, monkeypatch):
     with capture_logs() as logs:
         mi._connect().close()
     assert [e["reason"] for e in schema_passes(logs)] == ["bare_open_failed"]
+
+
+def _schema_dropped_in_place(db):
+    """The schema gone from the same file (same device and inode): what a
+    database written in place at the path looks like to the identity check."""
+    with contextlib.closing(sqlite3.connect(db)) as raw:
+        raw.executescript(
+            "DROP TABLE member_index; DROP TABLE message_facts;"
+            " CREATE TABLE keep_the_file_non_empty (x);"
+        )
+
+
+def test_a_bare_connection_without_its_schema_heals_in_process(db):
+    """Every statement would fail (no such table) and nothing would be
+    stored until a restart: the first failure forgets the file, and the
+    next connection runs the schema pass again."""
+    mi._connect().close()
+    identity = mi._file_identity(db)
+    _schema_dropped_in_place(db)
+    assert mi._file_identity(db) == identity  # the identity check is fooled
+    with capture_logs() as logs:
+        with contextlib.closing(mi._connect()) as conn:
+            with pytest.raises(sqlite3.OperationalError, match="no such table"):
+                conn.execute("SELECT COUNT(*) FROM member_index").fetchone()
+        with contextlib.closing(mi._connect()) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM member_index").fetchone() == (0,)
+        mi._connect().close()  # bare again
+    assert [e["reason"] for e in schema_passes(logs)] == ["schema_missing"]
+    (lost,) = [e for e in logs if e["event"] == "memory_index_schema_lost"]
+    assert lost["log_level"] == "info"
+
+
+def test_another_failed_statement_keeps_the_bare_connection(db):
+    """Only a missing table says the schema is gone."""
+    mi._connect().close()
+    with capture_logs() as logs:
+        with contextlib.closing(mi._connect()) as conn:
+            with pytest.raises(sqlite3.OperationalError):
+                conn.execute("SELECT no_such_column FROM member_index")
+        mi._connect().close()
+    assert schema_passes(logs) == []
