@@ -1,39 +1,92 @@
 ---
+// The Japanese sans on every page (group and language names are Japanese); the Japanese serif
+// only on the Japanese page, the one page whose titles are Japanese (see pages/ja).
+import '@fontsource-variable/noto-sans-jp';
 import '../styles/global.css';
-import AmbientOrbs from '../components/AmbientOrbs.astro';
-import { getLangFromUrl } from '../i18n/utils';
 import Analytics from '@vercel/analytics/astro';
+import { languages, htmlLang, ogLocale, type Lang } from '../i18n/translations';
+import { plain, t, getLocalizedPath } from '../i18n/utils';
+import { SITE_URL } from '../config';
 
 interface Props {
-  title: string;
-  description: string;
+  lang: Lang;
 }
 
-const { title, description } = Astro.props;
-const lang = getLangFromUrl(Astro.url);
+const { lang } = Astro.props;
+const title = `SakaDesk — ${plain(lang, 'hero.title')}`;
+const description = plain(lang, 'hero.body');
+const canonical = `${SITE_URL}${getLocalizedPath(lang)}`;
+const ogImage = `${SITE_URL}/og.png`;
+const locales = Object.keys(languages) as Lang[];
 ---
 
-<!DOCTYPE html>
-<html lang={lang}>
+<!doctype html>
+<html lang={htmlLang[lang]}>
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
     <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {
+      locales.map((code) => (
+        <link rel="alternate" hreflang={htmlLang[code]} href={`${SITE_URL}${getLocalizedPath(code)}`} />
+      ))
+    }
+    <link rel="alternate" hreflang="x-default" href={`${SITE_URL}/`} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SakaDesk" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={plain(lang, 'og.alt')} />
+    <meta property="og:locale" content={ogLocale[lang]} />
+    {
+      locales
+        .filter((code) => code !== lang)
+        .map((code) => <meta property="og:locale:alternate" content={ogLocale[code]} />)
+    }
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={plain(lang, 'og.alt')} />
+    <meta name="theme-color" content="#fffdf8" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <title>{title}</title>
+    <script is:inline>
+      // A capture whose file is missing keeps its paper box instead of a broken-image mark.
+      document.addEventListener(
+        'error',
+        function (event) {
+          var el = event.target;
+          if (el && el.tagName === 'IMG' && el.classList.contains('shot')) el.setAttribute('data-missing', '');
+        },
+        true,
+      );
+    </script>
     <Analytics />
   </head>
   <body class="relative min-h-screen overflow-x-hidden">
-    <AmbientOrbs />
-    <div class="relative z-10">
+    <div class="wash pointer-events-none absolute inset-x-0 top-0 h-[600px] bg-wash" aria-hidden="true"></div>
+    <a
+      href="#main"
+      class="sr-only z-50 rounded-button bg-ink-900 px-4 py-2 text-paper focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+    >
+      {t(lang, 'skip')}
+    </a>
+    <div class="relative">
       <slot />
     </div>
+    <script>
+      import { track } from '@vercel/analytics';
+
+      document.querySelectorAll<HTMLAnchorElement>('[data-track-download]').forEach((el) => {
+        el.addEventListener('click', () => {
+          track('download', { version: el.dataset.trackDownload ?? '' });
+        });
+      });
+    </script>
   </body>
 </html>
