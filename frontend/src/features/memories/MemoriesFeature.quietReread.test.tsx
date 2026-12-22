@@ -76,6 +76,19 @@ describe('the home\'s recap card reads the years once more, quietly', () => {
         ]);
     });
 
+    // The calm wait is 5 s by the spec (the quiet second read). Written as numbers, not the
+    // constant, so changing `REFRESH_WHILE_MS` alone fails here.
+    it('the quiet re-read comes exactly 5 s after the first answer', async () => {
+        expect(REFRESH_WHILE_MS).toBe(5000);
+        vi.mocked(fetchRecapYears).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        render(<MemoriesFeature service={SERVICE} />);
+        await advance(0);
+        await advance(4999);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(1);
+        await advance(1);
+        expect(fetchRecapYears).toHaveBeenCalledTimes(2);
+    });
+
     it.each([
         ['a network failure', { status: 'failed', error: new Error('x') }],
         ['a skipped poll', { status: 'skipped' }],
