@@ -48,9 +48,12 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   scanned, so the worker runs during the scan. Then they are awaited for at
   most :data:`FACE_WAIT_S` counted from the request's start (the job list
   and the scan included); with none left nothing is queued and nothing
-  awaited. It is logged as ``recap.faces_wait`` (``pool``: the jobs listed,
+  awaited. The background pass's build (:func:`prep_member_recap`) queues
+  them at ``P_BACKGROUND`` instead and does not await them, so its
+  ``faces`` is ``partial`` while one is pending; everything else is the
+  page's build. It is logged as ``recap.faces_wait`` (``pool``: the jobs listed,
   the pool's and a chosen photo's outside it; ``jobs`` queued; ``ready``;
-  ``waited_ms``). The worker is read again after the wait, so
+  ``waited_ms``, 0 when nothing was awaited). The worker is read again after the wait, so
   one that could not load builds without faces. The fan's chosen photo,
   when it is outside the pool, is one more job of that list
   (:func:`recap_inputs.face_jobs_for`). A failed read of that listing
@@ -73,6 +76,17 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
   the import is tried on every request before the cache is read.
 - ``member`` is ``{id, name, avatar_url, graduated}`` (the newest room's
   icon).
+
+One member build per (service, person, year) runs at a time
+(:func:`_guarded_build`, in process, per event loop, also keyed by the JST
+date and the choice row it read): a call made while one with the same inputs
+is in flight joins it and takes its payload or its exception. A joiner
+builds for itself when the build's caller was cancelled, and when it is the
+page joining a background build that left face jobs it did not wait for. The
+background pass's call (:func:`prep_member_recap`) also returns a
+:class:`PrepOutcome`: ``stored``, ``faces_pending``, ``served_unstored``,
+``failed_read`` or ``not_eligible``, with the existing reason code. A
+recap row whose write failed is never called ``stored``.
 
 Quiet days (spec §7.3): every member whose tier for ``Y`` is ``full`` or
 ``standard`` is eligible; one who misses more than six days of her period is
@@ -192,7 +206,14 @@ paths: ``recap.cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``),
 ``recap_inputs``, ``error_type``), ``recap.build`` (with the
 face counts), ``recap.identity`` (``mode``, ``faces``, ``her``,
 ``not_her``, and the background's ``bg_faces`` and ``bg_rooms``; with the
-slide inputs only), ``recap.built``, ``recap.quiet_days`` (``outcome``
+slide inputs only), ``recap.built``, ``recap.build_joined`` (``year``,
+``origin`` ``page`` / ``prep``, ``flight``: the origin of the build
+joined), ``recap.build_retry`` (``origin``, ``reason`` ``owner_cancelled`` /
+``faces_pending``), ``recap.build_cancelled`` (``origin``,
+``error_type``), ``recap.prep_build`` (``outcome``, ``reason``,
+``elapsed_ms``), ``recap.prep_build_failed`` (``error_type``),
+``recap.prep_build_cancelled`` (``elapsed_ms``),
+``recap.quiet_days`` (``outcome``
 ``hit`` / ``miss`` / ``uncacheable``), ``recap.overview``,
 ``recap.overview_cache`` (``outcome`` ``hit`` / ``miss`` / ``uncacheable``;
 for the slow-request line of ``request_timing`` the overview names its
@@ -249,7 +270,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 
@@ -284,7 +305,7 @@ logger = structlog.get_logger(__name__)
 PAYLOAD_VERSION = 8  # the contract number served as ``version`` (spec §9)
 # Bump when a rule module changes (any of the sixteen recap modules; the
 # ratchet test_memories_recap_rules_version.py pins it to their sources).
-RULES_VERSION = 35
+RULES_VERSION = 36
 
 TIER_FULL = 150
 TIER_STANDARD = 30
@@ -559,7 +580,9 @@ def _cache_get(service: str, person: str, year: int, data_hash: str) -> dict | N
 
 def _cache_put(
     service: str, person: str, year: int, data_hash: str, payload: dict
-) -> None:
+) -> bool:
+    """Store one recap row; ``False`` (and ``recap.cache_write_failed``) when
+    the write failed."""
     try:
         with contextlib.closing(mi._connect()) as c, c:
             c.execute(_CACHE_SCHEMA)
@@ -576,6 +599,8 @@ def _cache_put(
             )
     except sqlite3.Error as e:
         logger.warning("recap.cache_write_failed", error_type=type(e).__name__)
+        return False
+    return True
 
 
 # Service-wide scans (the years shelf, the members overview, the quiet days)
@@ -972,8 +997,11 @@ def _face_todo(
         return None
 
 
-def _enqueue(fw: FaceWorker, todo: list[FaceJob]) -> FaceWorker | None:
-    """Queue ``todo`` at ``P_RECAP``: ``fw``, or ``None`` when that failed.
+def _enqueue(
+    fw: FaceWorker, todo: list[FaceJob], origin: BuildOrigin
+) -> FaceWorker | None:
+    """Queue ``todo`` at ``P_RECAP`` for the page, ``P_BACKGROUND`` for the
+    background pass (``origin`` ``prep``): ``fw``, or ``None`` when that failed.
 
     A failure (any exception) leaves one ``recap.faces_failed``
     (``stage="jobs"``).
@@ -981,9 +1009,9 @@ def _enqueue(fw: FaceWorker, todo: list[FaceJob]) -> FaceWorker | None:
     if not todo:
         return fw
     try:
-        from backend.services.memories.faces.worker import P_RECAP
+        from backend.services.memories.faces.worker import P_BACKGROUND, P_RECAP
 
-        fw.enqueue(todo, P_RECAP)
+        fw.enqueue(todo, P_RECAP if origin == "page" else P_BACKGROUND)
     except Exception as e:  # noqa: BLE001 - faces never fail a recap
         logger.warning("recap.faces_failed", stage="jobs", error_type=type(e).__name__)
         return None
@@ -1010,6 +1038,186 @@ async def _read_choice(
         return None, False
 
 
+BuildOrigin = Literal["page", "prep"]
+PrepCode = Literal[
+    "stored", "faces_pending", "served_unstored", "failed_read", "not_eligible"
+]
+
+
+@dataclass(frozen=True)
+class PrepOutcome:
+    """What a background build of one member-year came to (:func:`prep_member_recap`).
+
+    ``code``, in this order of precedence:
+
+    - ``failed_read``: a read failed; ``reason`` is the existing code:
+      ``RecapUnreadable.reason`` when the build raised; else the first in
+      name order of her reads' ``ReadHealth`` codes (``index_stale``,
+      ``letters_unreadable``, ``start_unsettled``,
+      ``subscriptions_unreadable`` …); else ``quiet_days_incomplete``; else
+      the first in name order of the face-job listing's codes. Not stored.
+    - ``faces_pending``: built whole but ``faces`` is ``partial`` (face jobs
+      of her pool still pending); ``reason`` ``faces_partial``. Not stored.
+    - ``served_unstored``: built whole and not stored for a reason waiting
+      for faces does not heal; ``reason`` ``faces_failed``,
+      ``choice_unreadable``, ``uncacheable`` (a room without an index hash)
+      or ``cache_write_failed``.
+    - ``not_eligible``: everything was read and ``slides`` is empty (no
+      recap to show for that year); ``reason`` her ``tier``. Stored or a
+      cache hit.
+    - ``stored``: stored now (``reason`` ``miss``) or the stored row already
+      matched (``reason`` ``hit``).
+
+    ``payload`` is the build's payload, ``None`` for a
+    :class:`RecapUnreadable`.
+    """
+
+    code: PrepCode
+    reason: str
+    payload: dict | None
+
+
+@dataclass(frozen=True)
+class _Built:
+    """One finished member build, shared with the callers that joined it.
+
+    ``unwaited``: a background build that left face jobs it did not wait for.
+    """
+
+    payload: dict
+    code: PrepCode
+    reason: str
+    origin: BuildOrigin
+    unwaited: bool = False
+
+
+@dataclass
+class _Flight:
+    """A member build in flight: its origin and the future its joiners await.
+
+    The future's result is ``None`` when the build ended without one (its
+    caller was cancelled): a joiner then tries again.
+    """
+
+    origin: BuildOrigin
+    future: asyncio.Future[_Built | None]
+
+
+# One member build at a time per (running loop, service, person, year, JST
+# day, choice token, choice read): a caller joins only a build of its own inputs.
+_FlightKey = tuple[int, str, str, int, str, str, bool]
+_FLIGHTS: dict[_FlightKey, _Flight] = {}
+
+
+async def _join(flight: _Flight) -> _Built | None:
+    """Await a build in flight without cancelling it when the joiner is cancelled."""
+    return await asyncio.shield(flight.future)
+
+
+async def _guarded_build(
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    year: int,
+    *,
+    now: datetime,
+    origin: BuildOrigin,
+) -> _Built:
+    """:func:`_build_member`, at most one at a time per member-year and inputs.
+
+    The fan's choice row is read first (:func:`_read_choice`, once per try)
+    and passed to the build. The key is the running loop, the service, the
+    person (her sorted room folders), the year, the JST date of ``now`` (so
+    the phase too), the choice token and whether the row could be read: a
+    caller joins only a build that read the same choice on the same day. A
+    caller that finds such a build in flight joins it (``recap.build_joined``:
+    ``year``, ``origin`` its own, ``flight`` the build's) and takes its
+    result: the same payload object, or the same exception. That build used
+    the first caller's ``now`` and ``summary`` and the archive as it read
+    it; a change written while it ran reaches the next request. A joiner
+    tries again (``recap.build_retry``, ``reason``) when the build's caller
+    was cancelled (``owner_cancelled``), and when it is the page joining a
+    background build that left face jobs it did not wait for
+    (``faces_pending``, whatever that build's code), since the page has its
+    own priority and its own wait. Trying again reads the choice again, then
+    joins a newer build in flight or makes its own. The guard is released
+    however the build ends; a build ended by cancellation (or any other
+    ``BaseException``) logs ``recap.build_cancelled`` (``origin``,
+    ``error_type``).
+    """
+    member_id = summary.member_ids[0] if summary.member_ids else None
+    person = people.person_key(summary)
+    day = now.astimezone(JST).date().isoformat()
+    loop = asyncio.get_running_loop()
+    while True:
+        choice, choice_ok = await _read_choice(service, person, year, member_id)
+        key = (
+            id(loop),
+            service,
+            person,
+            year,
+            day,
+            recap_choice.token(choice),
+            choice_ok,
+        )
+        flight = _FLIGHTS.get(key)
+        if flight is None:
+            break
+        logger.info(
+            "recap.build_joined",
+            member_id=member_id,
+            year=year,
+            origin=origin,
+            flight=flight.origin,
+        )
+        built = await _join(flight)
+        if built is None:
+            reason = "owner_cancelled"
+        elif origin == "page" and built.unwaited:
+            reason = "faces_pending"
+        else:
+            return built
+        logger.info(
+            "recap.build_retry",
+            member_id=member_id,
+            year=year,
+            origin=origin,
+            reason=reason,
+        )
+    # no await between the lookup above and this insert
+    future: asyncio.Future[_Built | None] = loop.create_future()
+    _FLIGHTS[key] = _Flight(origin, future)
+    try:
+        built = await _build_member(
+            service,
+            service_data_dir,
+            summary,
+            year,
+            now=now,
+            origin=origin,
+            choice=choice,
+            choice_ok=choice_ok,
+        )
+    except Exception as e:
+        future.set_exception(e)
+        future.exception()  # retrieved: no "never retrieved" warning without joiners
+        raise
+    except BaseException as e:  # cancelled: the joiners build for themselves
+        logger.info(
+            "recap.build_cancelled",
+            member_id=member_id,
+            year=year,
+            origin=origin,
+            error_type=type(e).__name__,
+        )
+        future.set_result(None)
+        raise
+    finally:
+        del _FLIGHTS[key]
+    future.set_result(built)
+    return built
+
+
 async def build_member_recap(
     service: str,
     service_data_dir: Path,
@@ -1018,18 +1226,24 @@ async def build_member_recap(
     *,
     now: datetime,
 ) -> dict:
-    """The per-member recap payload v8 for ``year`` (see the module docstring).
+    """The per-member recap payload v8 for ``year`` (see the module docstring),
+    as the page asks for it.
 
     ``summary`` is the person (all their 1:1 rooms); ``now`` must be aware.
-    Facts come only from :func:`facts.get_person_facts`; the composition runs
-    in a worker thread. Waits at most :data:`FACE_WAIT_S` from the call for
-    the pool's faces. Cached in ``recap_cache`` unless ``faces`` is
-    ``partial``, a face step failed, the choice row could not be read, one
-    of her rooms lacks an index hash or one of her rooms' index is stale (a
-    failed import of the face modules is faces off, and cached).
-    :class:`RecapUnreadable` when a fact query or a text read of one of her
-    rooms failed or one of her rooms was out of reach (nothing is stored).
-    When the quiet-days scan it used was
+    One build per member-year runs at a time (:func:`_guarded_build`): a call
+    made while one with the same inputs is in flight takes its result. Facts
+    come only from :func:`facts.get_person_facts`; the composition runs in a
+    worker thread. Its own build queues the pool's missing face jobs at
+    ``P_RECAP`` and waits for them at most :data:`FACE_WAIT_S` from that
+    build's start; a call that joined a build in flight first spends that
+    build's time (and builds for itself after it only as
+    :func:`_guarded_build` says). Cached in ``recap_cache``
+    unless ``faces`` is ``partial``, a face step failed, the choice row
+    could not be read, one of her rooms lacks an index hash or one of her
+    rooms' index is stale (a failed import of the face modules is faces
+    off, and cached). :class:`RecapUnreadable` when a fact query or a text
+    read of one of her rooms failed or one of her rooms was out of reach
+    (nothing is stored). When the quiet-days scan it used was
     not whole, the build takes no quiet day from it and is not stored
     (``recap.read_incomplete``
     ``reason=quiet_days_incomplete``). When ``subscriptions.json`` could not
@@ -1037,13 +1251,94 @@ async def build_member_recap(
     ``reason=subscriptions_unreadable``; its ``rooms`` counts failed reads of
     that file, not rooms).
     """
+    built = await _guarded_build(
+        service, service_data_dir, summary, year, now=now, origin="page"
+    )
+    return built.payload
+
+
+async def prep_member_recap(
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    year: int,
+    *,
+    now: datetime,
+) -> PrepOutcome:
+    """:func:`build_member_recap` for the background pass, with its :class:`PrepOutcome`.
+
+    It differs from the page's call in two ways only: the pool's missing
+    face jobs are queued at ``P_BACKGROUND``, and they are not awaited (the
+    build reads the faces the store holds, so ``faces`` is ``partial``
+    while one is pending). The same hash and the same rules apply, so a row
+    it stores is the row the page reads. It shares the page's single-flight
+    guard. A :class:`RecapUnreadable` becomes ``failed_read``; any other
+    exception is raised (``recap.prep_build_failed``, ``error_type``), and
+    a cancellation too (``recap.prep_build_cancelled``, ``elapsed_ms``).
+    Logs ``recap.prep_build`` (``outcome``, ``reason``, ``elapsed_ms``).
+    """
+    started = _clock()
+    member_id = summary.member_ids[0] if summary.member_ids else None
+    try:
+        built = await _guarded_build(
+            service, service_data_dir, summary, year, now=now, origin="prep"
+        )
+    except RecapUnreadable as e:
+        out = PrepOutcome("failed_read", e.reason, None)
+    except asyncio.CancelledError:
+        logger.info(
+            "recap.prep_build_cancelled",
+            member_id=member_id,
+            year=year,
+            elapsed_ms=round((_clock() - started) * 1000),
+        )
+        raise
+    except Exception as e:
+        logger.warning(
+            "recap.prep_build_failed",
+            member_id=member_id,
+            year=year,
+            error_type=type(e).__name__,
+        )
+        raise
+    else:
+        out = PrepOutcome(built.code, built.reason, built.payload)
+    logger.info(
+        "recap.prep_build",
+        member_id=member_id,
+        year=year,
+        outcome=out.code,
+        reason=out.reason,
+        elapsed_ms=round((_clock() - started) * 1000),
+    )
+    return out
+
+
+async def _build_member(
+    service: str,
+    service_data_dir: Path,
+    summary: mi.MemberSummary,
+    year: int,
+    *,
+    now: datetime,
+    origin: BuildOrigin,
+    choice: RecapChoice | None,
+    choice_ok: bool,
+) -> _Built:
+    """One member build, unguarded (:func:`build_member_recap` describes it).
+
+    ``origin`` ``page`` queues at ``P_RECAP`` and waits; ``prep`` queues at
+    ``P_BACKGROUND`` and does not wait (``settled`` only when nothing was
+    left to do). ``choice`` and ``choice_ok`` are the request's one read of
+    the choice row (:func:`_read_choice`). The code and reason are
+    :class:`PrepOutcome`'s.
+    """
     started = _clock()
     member_id = summary.member_ids[0] if summary.member_ids else None
     rooms = await _room_indexes(service_data_dir, summary)
     phase = phase_flags(year, now)
     cacheable = all(idx.data_hash for idx in rooms.values())
     person = people.person_key(summary)
-    choice, choice_ok = await _read_choice(service, person, year, member_id)
     ctoken = recap_choice.token(choice)
     cacheable = cacheable and choice_ok
     states = await asyncio.to_thread(
@@ -1070,7 +1365,9 @@ async def build_member_recap(
         hit = await asyncio.to_thread(_cache_get, service, person, year, data_hash)
         if hit is not None:
             logger.info("recap.cache", outcome="hit", member_id=member_id, year=year)
-            return hit
+            if not hit.get("slides"):
+                return _Built(hit, "not_eligible", str(hit.get("tier")), origin)
+            return _Built(hit, "stored", "hit", origin)
     logger.info(
         "recap.cache",
         outcome="miss" if cacheable else "uncacheable",
@@ -1111,7 +1408,7 @@ async def build_member_recap(
             faces_failed, fw = True, None
         else:
             pool, todo = listed
-            fw = _enqueue(fw, todo)
+            fw = _enqueue(fw, todo, origin)
             faces_failed = fw is None
     quiet: frozenset[date] = frozenset()
     letters: tuple[date, ...] = ()
@@ -1134,7 +1431,9 @@ async def build_member_recap(
     if fw is not None and recap_tier:
         waited = _clock()
         settled = True  # nothing to do, or the worker finished with it all
-        if todo:
+        if todo and origin == "prep":
+            settled = False  # the background pass does not wait for its jobs
+        elif todo:
             budget = max(0.0, FACE_WAIT_S - (waited - started))
             try:
                 settled = await fw.wait_for(todo, budget)
@@ -1186,6 +1485,7 @@ async def build_member_recap(
     faces_failed = faces_failed or build_failed
     reason = "faces_partial" if payload["faces"] == "partial" else None
     reason = reason or ("faces_failed" if faces_failed else None)
+    written = False
     if reason is not None:
         logger.info(
             "recap.cache_skipped",
@@ -1197,14 +1497,59 @@ async def build_member_recap(
         data_hash = await asyncio.to_thread(
             _data_hash, service_data_dir, rooms, phase, now, token, ctoken, stoken
         )
-        await asyncio.to_thread(_cache_put, service, person, year, data_hash, payload)
+        written = await asyncio.to_thread(
+            _cache_put, service, person, year, data_hash, payload
+        )
     logger.info(
         "recap.built",
         member_id=member_id,
         year=year,
         elapsed_ms=round((_clock() - started) * 1000),
     )
-    return payload
+    code, why = _outcome(
+        payload,
+        health=health,
+        quiet_whole=quiet_whole,
+        listing=listing,
+        faces_failed=faces_failed,
+        choice_ok=choice_ok,
+        cacheable=cacheable,
+        written=written,
+    )
+    return _Built(payload, code, why, origin, unwaited=origin == "prep" and bool(todo))
+
+
+def _outcome(
+    payload: dict,
+    *,
+    health: mf.ReadHealth,
+    quiet_whole: bool,
+    listing: mf.ReadHealth,
+    faces_failed: bool,
+    choice_ok: bool,
+    cacheable: bool,
+    written: bool,
+) -> tuple[PrepCode, str]:
+    """:class:`PrepOutcome`'s code and reason for a build that was not a cache hit."""
+    if not health.whole:
+        return "failed_read", min(health.rooms)
+    if not quiet_whole:
+        return "failed_read", "quiet_days_incomplete"
+    if not listing.whole:
+        return "failed_read", min(listing.rooms)
+    if payload["faces"] == "partial":
+        return "faces_pending", "faces_partial"
+    if faces_failed:
+        return "served_unstored", "faces_failed"
+    if not choice_ok:
+        return "served_unstored", "choice_unreadable"
+    if not cacheable:
+        return "served_unstored", "uncacheable"
+    if not written:
+        return "served_unstored", "cache_write_failed"
+    if not payload["slides"]:
+        return "not_eligible", str(payload["tier"])
+    return "stored", "miss"
 
 
 # ``first_metric``'s weight of one together day: above every date ordinal
