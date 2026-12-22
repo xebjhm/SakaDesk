@@ -1,6 +1,7 @@
 ---
 import AppWindow from './AppWindow.astro';
 import Shot from './Shot.astro';
+import { SIZES } from './sizes';
 import type { Lang } from '../i18n/translations';
 import { t } from '../i18n/utils';
 
@@ -68,7 +69,7 @@ const facts = [1, 2, 3, 4];
             class="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-12"
           >
             <AppWindow>
-              <Shot name={id} lang={lang} />
+              <Shot name={id} lang={lang} sizes={SIZES.archive} />
             </AppWindow>
             <p class="text-body text-ink-700 lg:pt-12">{t(lang, `tab.${id}.body`)}</p>
           </div>
