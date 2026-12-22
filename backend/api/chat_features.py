@@ -20,6 +20,7 @@ from typing import List, Optional, Dict
 
 from pysaka import Client
 from pysaka.credentials import get_token_manager
+from backend.services import session_store
 from backend.services.platform import (
     is_test_mode,
     get_settings_path,
@@ -121,7 +122,7 @@ async def _get_client_and_session(service: str):
     session = None
     try:
         tm = get_token_manager()
-        token_data = tm.load_session(group.value)
+        token_data = await session_store.aload(group.value, tm=tm)
 
         if not token_data or not token_data.get("access_token"):
             raise HTTPException(status_code=401, detail="Not authenticated")
@@ -258,7 +259,7 @@ async def get_letters_local(service: str, path: str):
     if not parts:
         logger.warning("letters_local", outcome="wrong_service", service=service)
         raise HTTPException(status_code=400, detail="Path is not in this service")
-    outcome, letters, skipped, bad_images = await asyncio.to_thread(
+    outcome, letters, skipped, bad_images, error_type = await asyncio.to_thread(
         read_local_letters, output_dir, member_dir, service, parts
     )
     log = logger.warning if outcome == "invalid" or bad_images > 0 else logger.info
@@ -269,6 +270,7 @@ async def get_letters_local(service: str, path: str):
         count=len(letters),
         skipped=skipped,
         bad_images=bad_images,
+        error_type=error_type,
     )
     return LocalLettersResponse(letters=letters)
 
@@ -409,7 +411,7 @@ async def mark_room_read_remote(req: MarkRoomReadRemoteRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     try:
-        token_data = get_token_manager().load_session(group.value)
+        token_data = await session_store.aload(group.value, tm=get_token_manager())
         if not token_data or not token_data.get("access_token"):
             # Breadcrumb: the most common silent failure (opted into phone sync
             # but the session is missing/expired). The service rail's disconnect

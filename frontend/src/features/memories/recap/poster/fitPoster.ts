@@ -1,5 +1,5 @@
 /**
- * Where the year poster's sentence goes (spec §8.2, R4 decisions §3). Pure: a function of the
+ * Where the year poster's sentence goes (spec §8.2). Pure: a function of the
  * photo's size and her box, the text's lines and an injected measurer; never touches the DOM.
  * Poster units: 448 × 560 design px. The sizes are token data (`recap.poster`). Both fits say
  * whether her words stay inside the poster (`fits`); which layout is then drawn is `shownLayout`'s
@@ -110,11 +110,12 @@ function intersection(a: Box | null, b: Box): number {
 
 /**
  * The poster's layout: the largest vertical size whose block passes the height and width bounds
- * and clears her grown box (right side first, then left), else the largest horizontal size below
- * the photo that clears it and whose box starts at or below the top margin (the rows' box ends at
- * `FOOT − PAD − GAP`, so a gap is kept above the foot). When nothing is clear and whole: the
- * placement with the least overlap among those that hold her words whole (`fits`), or among all
- * of them when none does, marked `coversFace` when it overlaps her.
+ * and clears her grown box (right side first, then left), else the largest horizontal size whose
+ * rows, set over the photo at the foot, clear it and whose box starts at or below the top margin
+ * (the rows' box ends at `FOOT − PAD − GAP`, so a gap is kept above the foot). When nothing is
+ * clear and whole: the placement with the least overlap (the first tried on a tie) among those
+ * that hold her words whole (`fits`), or among all of them when none does, marked `coversFace`
+ * when it overlaps her.
  */
 export function fitPoster(
     photo: PosterPhotoGeometry,

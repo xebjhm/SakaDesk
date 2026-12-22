@@ -16,6 +16,7 @@ from structlog.testing import capture_logs
 from backend.services.memories import heart
 from backend.services.memories import recap_slides as rs
 from backend.services.memories import recap_slides_fan as rsf
+from backend.services.memories import recap_slides_year as rs_year
 from backend.services.memories.facts import Fact
 from backend.services.memories.lexicon import GREETING_BITS
 from backend.services.memories.recap_period import Period
@@ -397,6 +398,27 @@ def test_her_day_without_items() -> None:
     assert out["first_median_min"] is None
     assert out["last_median_min"] is None
     assert out["phrases"] == []
+
+
+def test_her_day_starts_at_five_sharp() -> None:
+    """04:59:59 JST belongs to the day before; 05:00:00 opens the new day."""
+    d1, d2 = date(2026, 3, 2), date(2026, 3, 3)
+    late = replace(
+        fact(1, d2, 4, 59),
+        ts=datetime(2026, 3, 3, 4, 59, 59, tzinfo=JST).astimezone(timezone.utc),
+    )
+    early = fact(2, d2, 5, 0)
+    out = rs.slide_her_day(inputs([late, early]))
+    # d1: 04:59 of d2 counts as 28:59 (1739); d2: 05:00 is minute 300.
+    # Each day has one message, so first and last medians are both
+    # median(300, 1739) = 1019.5, rounded half to even = 1020.
+    assert out["first_median_min"] == 1020
+    assert out["last_median_min"] == 1020
+    # 05:00 counted on the day before would give d1 = [1739, 1740].
+    assert rs_year._day_minutes(((MEMBER, late), (MEMBER, early))) == {
+        d1: [1739],
+        d2: [300],
+    }
 
 
 # --- year_map -------------------------------------------------------------------
@@ -2626,3 +2648,24 @@ def test_the_floor_leaves_one_breadcrumb_with_counts_and_booleans() -> None:
         rs.build_slides(replace(base, photos=(pic(1, date(2026, 9, 2), faces=_dim()),)))
     [crumb] = [e for e in logs if e.get("slide") == "photos"]
     assert crumb["hero_dim"] is True and crumb["cover_dim"] is None
+
+
+def test_two_form_quotas_round_each_form_and_may_exceed_what_is_left():
+    """``_quotas`` as its docstring says: one form takes ``left``; two forms
+    get ``round(left * n / total)`` each, at least 1, not capped together."""
+    from backend.services.memories.recap_slides_fan import _quotas
+    from backend.services.memories.recap_text import Address
+
+    one = Address("pronoun", ("あなた",), None, (9,))
+    assert _quotas(one, 4) == {"あなた": 4}
+    two = Address("two", ("ゆき", "あなた"), None, (5, 5))
+    assert _quotas(two, 3) == {"ゆき": 2, "あなた": 2}  # 4 in all for 3 left
+    floor = Address("shift", ("ゆき", "きみ"), 7, (99, 1))
+    assert _quotas(floor, 2) == {"ゆき": 2, "きみ": 1}
+
+
+def test_poster_sentences_and_weeks_are_public_names():
+    from backend.services.memories import recap_slides
+
+    assert {"POSTER_SENTENCES", "WEEKS"} <= set(recap_slides.__all__)
+    assert (recap_slides.POSTER_SENTENCES, recap_slides.WEEKS) == (8, 53)

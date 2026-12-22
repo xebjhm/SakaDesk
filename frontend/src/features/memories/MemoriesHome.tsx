@@ -34,23 +34,24 @@ interface MemoriesHomeProps {
 }
 
 /**
- * The Memories home on paper (spec 3.1 and 4, `home.html`), a fixed viewport on a `PaperGround`:
+ * The Memories home on paper (paper spec 3.1 and 4), a fixed viewport on a `PaperGround`:
  * the `PageHeader` (the eyebrow, the 54 px title, no Back) with the 同じ時刻 line and the "still
  * gathering" line under the title, then one board that scrolls inside the pane when it is short,
- * so every card stays reachable at the smallest window. On the board: in the recap season an open
- * recap is the `RecapHero` (the year, Start the recap, My year, the photo fan); then the today row
- * (On This Day beside the countdown, 5/9 and 4/9 from lg, one column below); the resurfaced
- * capsule note; and the grid of entry cards, two columns below lg and three from lg, in the mock's
- * order (out of the season the recap card keeps its place after the favourites, with its own shelf
- * states, `RecapHubCard`). The entry cards are usable while `/hub` loads or after it fails (they
- * only lack their figures); the moment's place in the today row shows the staged Memories load
- * state (`MemoriesStatus`: its place reserved from mount, a skeleton shaped like the On This Day
- * card from the reveal delay, the Memories slow line at 3 s, then the first-run explanation
- * `memories.home.firstVerySlow` with an indeterminate bar at 10 s, no Cancel since the cards stay
- * usable), or its error / timeout with Retry. While the board on screen is `refreshing` and still
- * re-polled, the gathering line says so (`HubGatheringLine`, its empty status region always
- * mounted). A zero count shows no number; a parked card (the gacha) wears a "Coming soon" corner
- * label and is not a button; a `null` moment or countdown leaves its card out.
+ * so every card stays reachable at the smallest window. On the board: in the recap season with the
+ * season's own year open (`recapFirst`), that recap is the `RecapHero` (the year, Start the recap,
+ * My year, the photo fan); then the today row (On This Day beside the countdown, 5/9 and 4/9 from
+ * lg, one column below); the resurfaced capsule note; and the grid of entry cards, two columns
+ * below lg and three from lg, in `HUB_CARDS` order (without the hero the recap card keeps its place
+ * after the favourites, with its own shelf states, `RecapHubCard`). The entry cards are usable
+ * while `/hub` loads or after it fails (they only lack their figures); the moment's place in the
+ * today row shows the staged Memories load state (`MemoriesStatus`: its place reserved from mount,
+ * a skeleton shaped like the On This Day card from the reveal delay, the Memories slow line at 3 s,
+ * then the first-run explanation `memories.home.firstVerySlow` with an indeterminate bar at 10 s,
+ * no Cancel since the cards stay usable), or its error / timeout with Retry. While the board on
+ * screen is `refreshing` and still re-polled, the gathering line says so (`HubGatheringLine`, its
+ * empty status region always mounted). A zero count shows no number; a parked card (the gacha)
+ * wears a "Coming soon" corner label and is not a button; a `null` moment or countdown leaves its
+ * card out.
  */
 export const MemoriesHome: React.FC<MemoriesHomeProps> = ({ service, recap, onOpenRecap, onRetry, go, recapFirst = false }) => {
     const { t } = useTranslation();

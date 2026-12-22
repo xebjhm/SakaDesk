@@ -28,10 +28,12 @@ message.
 Anniversaries (``anniv.*``: day 100 / 500 / 1000 and year n from the
 subscription start) count up to the last day the fan was still receiving
 her messages (:func:`reach.reached_until` of ``CardInputs.ended``: today
-while she is subscribed and the member has not graduated, else the
-member's last own message). A slot is earned when its date is not after
-that day; a break in between is not subtracted and a quiet stretch never
-locks a card. Its face is the best of that day, else the nearest
+while she is subscribed and the member has not graduated; for an ended
+subscription the later of her last own message and the last day the app
+saw the subscription active, so a card earned while subscribed stays
+earned; for a graduated member her last own message). A slot is earned
+when its date is not after that day; the anniversary dates stay calendar
+dates from the first day and a quiet stretch never locks a card. Its face is the best of that day, else the nearest
 (``nearest``). An unearned slot's progress counts the days up to today
 while she is still reaching the fan, and is ``None`` once ``CardInputs.ended``
 is set (graduated or subscription ended: the slot can no longer be earned,
@@ -82,13 +84,25 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from backend.services.memories.facts import Fact, is_new_year_midnight, select
 from backend.services.memories.reach import Ended, reached_until
 from backend.services.memories.selection import JST
 
-SHELVES = (
+# the closed set of ``Card.shelf``, in shelf order
+Shelf = Literal[
+    "first",
+    "anniversary",
+    "numbers",
+    "special",
+    "records",
+    "moments",
+    "you",
+    "change",
+    "graduation",
+]
+SHELVES: tuple[Shelf, ...] = (
     "first",
     "anniversary",
     "numbers",
@@ -102,7 +116,7 @@ SHELVES = (
 
 # Bump on any rule or payload change: the binder's cache hash includes it, so
 # a shipped rule change never keeps serving binders built by the old rules.
-CARDS_VERSION = 10
+CARDS_VERSION = 11
 
 FALLBACK_NEAREST = "nearest"
 FALLBACK_FIRST_AFTER = "first_after"
@@ -175,7 +189,7 @@ _Day = date  # ``date`` is also a field name of :class:`Card`
 @dataclass(frozen=True)
 class Card:
     key: str
-    shelf: str
+    shelf: Shelf
     earned: bool
     foil: bool = False
     rare: bool = False
@@ -315,7 +329,7 @@ def _by_day(tagged: Sequence[_Tagged]) -> dict[date, list[_Tagged]]:
 
 def _earned_at(
     key: str,
-    shelf: str,
+    shelf: Shelf,
     t: _Tagged,
     *,
     foil: bool = False,
@@ -338,7 +352,7 @@ def _earned_at(
 
 
 def _nth(
-    key: str, shelf: str, items: Sequence[_Tagged], n: int, *, foil: bool = False
+    key: str, shelf: Shelf, items: Sequence[_Tagged], n: int, *, foil: bool = False
 ) -> Card:
     """Earned on the ``n``-th item, else a silhouette with ``(count, n)``."""
     if len(items) >= n:
@@ -347,7 +361,7 @@ def _nth(
 
 
 def _first(
-    key: str, shelf: str, items: Sequence[_Tagged], *, foil: bool = False
+    key: str, shelf: Shelf, items: Sequence[_Tagged], *, foil: bool = False
 ) -> Card:
     """Earned on the first item, else a silhouette (no progress)."""
     if items:
@@ -632,7 +646,7 @@ def _join_day_card(
 
 
 def _day_card(
-    key: str, shelf: str, day: date, face: _Tagged | None, detail: Mapping[str, int]
+    key: str, shelf: Shelf, day: date, face: _Tagged | None, detail: Mapping[str, int]
 ) -> Card:
     """An earned card about ``day`` whose face may be missing (a day of
     welcome messages only)."""
@@ -921,6 +935,7 @@ __all__ = [
     "CardInputs",
     "CardYear",
     "MessageKey",
+    "Shelf",
     "anniversary_date",
     "earned_keys",
     "evaluate",

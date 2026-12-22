@@ -698,7 +698,7 @@ async def test_binder_hash_follows_the_subscription_state(svc):
     assert await binder.binder_hash(svc, s, now=NOW) == running
     server_groups(svc, {"40": {"is_active": False}, "94": {"is_active": False}})
     assert await binder.binder_hash(svc, s, now=NOW) != running
-    assert c.CARDS_VERSION == 10  # binders that counted down an ended slot expire
+    assert c.CARDS_VERSION == 11  # binders that locked an earned card again expire
 
 
 def test_score_prefers_importance_then_photo_score():
@@ -953,3 +953,146 @@ async def test_a_binder_built_from_a_stale_index_is_never_stored(svc, monkeypatc
         await binder.build_binder(SERVICE, svc, s, now=NOW)
         await binder.build_binder(SERVICE, svc, s, now=NOW)
     assert _binder_log(logs) == [("miss", None), ("hit", None)]
+
+
+# --- an earned anniversary card stays earned after the subscription ends ----------
+
+
+def _sighted(sdir, seen_to):
+    """Group 94's streak, seen active by the app up to ``seen_to``."""
+    write_side_inputs(
+        sdir,
+        sub_starts={"40": "2024-07-24"},
+        streaks={
+            "94": [
+                {"start": "2024-07-24", "seen_from": "2025-12-02", "seen_to": seen_to}
+            ]
+        },
+    )
+
+
+ENDED = {"40": {"is_active": False}, "94": {"is_active": False}}
+
+
+@pytest.mark.asyncio
+async def test_a_card_earned_while_subscribed_stays_earned_after_the_end(svc):
+    _sighted(svc, "2026-08-01")
+    s = await kumoi(svc)
+    running = {
+        c_.key: c_ for c_ in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    }
+    assert running["anniv.y2"].earned  # 2026-07-24, after her last message 2025-12-03
+    server_groups(svc, ENDED)
+    with capture_logs() as logs:
+        cards = {
+            c_.key: c_ for c_ in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+        }
+    y2 = cards["anniv.y2"]
+    assert y2.earned and y2.date == date(2026, 7, 24) and y2.unreached is None
+    assert cards["anniv.d500"].earned
+    decided = [e for e in logs if e["event"] == "memories_reach"]
+    assert decided == [
+        {
+            "event": "memories_reach",
+            "log_level": "debug",
+            "view": "binder",
+            "person": "64",
+            "decided_by": "sighting",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_slot_after_the_last_sighting_stays_locked_without_countdown(svc):
+    _sighted(svc, "2026-01-31")
+    server_groups(svc, ENDED)
+    s = await kumoi(svc)
+    cards = {
+        c_.key: c_ for c_ in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    }
+    assert cards["anniv.d500"].earned  # 2025-12-05: on or before the sighting
+    y2 = cards["anniv.y2"]
+    assert not y2.earned and y2.unreached == ("anniv_unsubscribed", date(2026, 7, 24))
+    assert y2.progress is None
+    anniv = [v for k, v in cards.items() if k.startswith("anniv.")]
+    assert all(card.progress is None for card in anniv if not card.earned)
+
+
+@pytest.mark.asyncio
+async def test_a_sighting_after_today_never_passes_today(svc):
+    _sighted(svc, "2027-12-31")  # a clock change wrote a future day
+    server_groups(svc, ENDED)
+    s = await kumoi(svc)
+    cards = {
+        c_.key: c_ for c_ in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    }
+    assert cards["anniv.y2"].earned
+    d1000 = cards["anniv.d1000"]  # 2027-04-19: after today
+    assert not d1000.earned and d1000.unreached is None and d1000.progress is None
+
+
+@pytest.mark.asyncio
+async def test_a_graduated_member_ignores_the_sighting(svc):
+    _sighted(svc, "2026-08-01")
+    server_groups(svc, ENDED)
+    s = dataclasses.replace(await kumoi(svc), graduated=True)
+    cards = {
+        c_.key: c_ for c_ in await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    }
+    y2 = cards["anniv.y2"]
+    assert not y2.earned
+    assert y2.unreached == ("anniv_after_graduation", date(2026, 7, 24))
+
+
+@pytest.mark.asyncio
+async def test_binder_hash_follows_the_subscription_history(svc):
+    s = await kumoi(svc)
+    before = await binder.binder_hash(svc, s, now=NOW)
+    _sighted(svc, "2026-08-01")
+    s = await kumoi(svc)
+    assert await binder.binder_hash(svc, s, now=NOW) != before
+    assert c.CARDS_VERSION == 11
+
+
+@pytest.mark.asyncio
+async def test_a_binder_built_over_an_unreadable_history_is_never_stored(
+    svc, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+
+    _sighted(svc, "2026-08-01")
+    server_groups(svc, ENDED)
+    s = await kumoi(svc)
+    real = subs_mod._read_strict
+
+    def unreadable(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(subs_mod, "_read_strict", unreadable)
+        with capture_logs() as logs:
+            bad = await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert not cards_of(bad)["anniv.y2"]["earned"]  # the sighting could not be read
+    assert [
+        (e["outcome"], e.get("reason"))
+        for e in logs
+        if e["event"] == "memories_view_cache"
+    ] == [("transient", "subscriptions_unreadable")]
+    with capture_logs() as logs:
+        good = await binder.build_binder(SERVICE, svc, s, now=NOW)
+    assert cards_of(good)["anniv.y2"]["earned"]
+    assert [e["outcome"] for e in logs if e["event"] == "memories_view_cache"] == [
+        "miss"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_sighting_capped_at_today_logs_no_sighting(svc):
+    _sighted(svc, "2027-12-31")  # after today: the day is today's cap
+    server_groups(svc, ENDED)
+    s = await kumoi(svc)
+    with capture_logs() as logs:
+        await binder.evaluate_person(SERVICE, svc, s, now=NOW)
+    assert [e for e in logs if e["event"] == "memories_reach"] == []

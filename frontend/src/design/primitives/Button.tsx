@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { cn } from '../../utils/classnames';
 import { Spinner } from './Spinner';
+import { swallowHeldPress } from './heldPress';
 import { joinIds } from './joinIds';
 
 export type ButtonVariant = 'primary' | 'tonal' | 'secondary' | 'ghost' | 'danger' | 'warning' | 'overlay';
@@ -99,10 +100,15 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
      * A caller's own `aria-describedby` is kept in front of the reason.
      */
     disabledReason?: string;
+    /**
+     * `target` of the `control_blocked` breadcrumb a swallowed press leaves (`^[a-z0-9_]{1,40}$`);
+     * without it a swallowed press logs nothing.
+     */
+    logTarget?: string;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, title, children, ...rest }, ref) => {
+    ({ variant = 'secondary', size = 'md', type = 'button', className, loading = false, disabledReason, disabled, onClick, title, logTarget, children, ...rest }, ref) => {
         const reasonId = useId();
         const reason = disabledReason || undefined;
         if (disabled && !reason) warnNoReason();
@@ -121,7 +127,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
                 data-tonal-button={variant === 'tonal' || undefined}
                 title={reason ?? title}
                 className={cn(BASE, VARIANT[variant], SIZE[size], className)}
-                onClick={blocked ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
+                onClick={blocked ? (e) => swallowHeldPress(e, 'button', reason !== undefined ? 'held' : 'loading', logTarget) : onClick}
             >
                 {loading && (
                     <Spinner
@@ -162,10 +168,12 @@ export interface IconButtonProps
      * A caller's own `aria-describedby` is kept in front of the reason.
      */
     disabledReason?: string;
+    /** `target` of the `control_blocked` breadcrumb a swallowed press leaves (as `Button`). */
+    logTarget?: string;
 }
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-    ({ icon, variant = 'ghost', size = 'md', shape, type = 'button', className, disabledReason, disabled, onClick, title, ...rest }, ref) => {
+    ({ icon, variant = 'ghost', size = 'md', shape, type = 'button', className, disabledReason, disabled, onClick, title, logTarget, ...rest }, ref) => {
         const resolved: IconButtonShape = shape ?? (FLOATING.has(variant) ? 'circle' : 'rounded');
         const reasonId = useId();
         const reason = disabledReason || undefined;
@@ -181,7 +189,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
                 title={reason ?? title}
                 data-shape={resolved}
                 className={cn(BASE, ICON_VARIANT[variant], ICON_SIZE[size], SHAPE[resolved], className)}
-                onClick={reason !== undefined ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
+                onClick={reason !== undefined ? (e) => swallowHeldPress(e, 'icon_button', 'held', logTarget) : onClick}
             >
                 <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center">{icon}</span>
                 {reason !== undefined && <span id={reasonId} aria-hidden="true" className="sr-only">{reason}</span>}

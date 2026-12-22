@@ -161,46 +161,43 @@ This is non-negotiable. The changelog is our historical record and release notes
 
 ### How to Update the Changelog
 
+The format is defined in [`docs/DOC_FORMATS.md`](docs/DOC_FORMATS.md#changelogmd);
+follow it exactly. A pull request with no user-visible change adds no entry and
+says "No user-facing change." in its `## Changelog` section.
+
 1. Open `CHANGELOG.md`
 2. Find the `## [Unreleased]` section
-3. Add your change under the appropriate category:
+3. Add one entry per user-visible change under its Keep a Changelog category
+   (`Added`, `Changed`, `Fixed`, `Security`, `Deprecated`, `Removed`):
 
 ```markdown
 ## [Unreleased]
 
-### Added
-- New feature description (#PR-number)
-
-### Changed
-- Modified behavior description (#PR-number)
-
 ### Fixed
-- Bug fix description (#PR-number)
-
-### Deprecated
-- Feature being phased out (#PR-number)
-
-### Removed
-- Removed feature description (#PR-number)
-
-### Security
-- Security fix description (#PR-number)
+- **Window grew on every restart** at non-100% display scaling; window
+  geometry is now correct at any DPI scale.
 ```
 
 ### What Makes a Good Changelog Entry
 
+Written for end users: a **bold lead-in** that names the symptom or the
+benefit, then at most three sentences, wrapped at about 80 columns.
+
 **Good:**
 ```markdown
-- Add multi-service support for Nogizaka and Sakurazaka (#42)
-- Fix session expiration not redirecting to login page (#38)
+- **Window grew on every restart** at non-100% display scaling; window
+  geometry is now correct at any DPI scale.
 ```
 
 **Bad:**
 ```markdown
 - Fixed stuff
-- Updated code
+- Fix AuthContext not clearing connectedServices (#38)
 - PR #42
 ```
+
+Code identifiers, file paths and internal jargon belong in the pull request,
+not in the changelog.
 
 ---
 
@@ -323,7 +320,7 @@ Closes #45"
 - **Formatter/Linter**: `ruff` (format and check)
 - **Type Hints**: Required for all public functions
 - **Type Checker**: `mypy` must pass
-- **Tests**: Maintain coverage (20% enforced in CI, 50% target)
+- **Tests**: Maintain coverage (80% enforced in CI: `--cov-fail-under=80`, `fail_under` in `pyproject.toml`)
 - **Docstrings**: Required for public modules, classes, and functions
 
 ### TypeScript (Frontend)
@@ -381,12 +378,12 @@ git checkout dev && git pull origin dev
 git checkout -b release/vX.Y.Z
 ```
 
-Update version in **2 locations**:
+Update the versions in **two files** (three fields):
 
 | File | Field |
 |------|-------|
 | `pyproject.toml` | `version = "X.Y.Z"` |
-| `pyproject.toml` | `pysaka>=X.Y.Z` (dependency — must match published pysaka) |
+| `pyproject.toml` | `pysaka==A.B.C` (the pysaka dependency, pinned with `==` to the published pysaka that was tested; a tag build fails without the pin, `tooling/windows/check_release_pin.py`) |
 | `frontend/package.json` | `"version": "X.Y.Z"` |
 
 > **Note:** Backend `APP_VERSION` is read automatically from `pyproject.toml` via `backend/version.py`. The About modal fetches it from `/api/version/current` at runtime. No other files need manual version updates.
@@ -477,11 +474,16 @@ ruleset).
 **What CI does on a tag.** The lint and test jobs that `build` needs run the
 tests; `build` then installs the locked build tools (the `build` dependency
 group), fetches and verifies the face models (`scripts/fetch_models.py`),
-builds the app with PyInstaller, checks that the bundle holds the update
-signature checker, runs the built app's updater self-check
+writes the third-party licence list (`THIRD_PARTY_LICENSES.txt`; a package
+without a licence stops the build), checks that the UI build holds no part of
+the dev-only recap gallery, builds the app with PyInstaller, checks that the
+bundle holds the update signature checker, runs the built app's updater self-check
 (`SakaDesk.exe --self-check-updater`: a known Ed25519 test vector must
 verify, or the build fails), checks that the bundle holds both face models
-with their pinned hashes and `THIRD_PARTY_NOTICES.md`, runs the built app's
+with their pinned hashes, `THIRD_PARTY_NOTICES.md` and the licence list,
+checks that the bundle is lean (no module the app must not ship in the PYZ
+archive, no numpy test suites, `f2py` or packaging hook, no OpenCV cascade
+files, no type-checker data), runs the built app's
 face self-check (`SakaDesk.exe --self-check-faces`: the bundled models must
 load, detect on a generated photo, and write a generated MP4 through
 OpenCV's FFmpeg backend and read it back, or the build fails), then builds

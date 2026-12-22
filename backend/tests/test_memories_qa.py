@@ -111,7 +111,13 @@ def test_recap_longest_metric_skips_qa():
         graduated=False,
     )
     now = datetime(2026, 12, 10, 12, 0, tzinfo=JST)
-    stats = recap._member_stats(summary, [(ROOM_REL, f) for f in FACTS], 2026, now)
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories.subscription_state import NO_STATES
+
+    facts = [(ROOM_REL, f) for f in FACTS]
+    stats = recap._member_stats(
+        summary, facts, 2026, now, NO_STATES, ri.Subscriptions({}, {}, unreadable=False)
+    )
     assert stats.metrics["longest"] == 400
 
 

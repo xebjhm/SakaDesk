@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 from datetime import datetime
@@ -102,6 +103,58 @@ def test_traversal_is_400(out):
     assert r.status_code == 400
 
 
+TRAVERSALS = ["../../etc/passwd", f"{SVC_NAME}/../../x"]
+EMPTY_CHOICE = {"photo": None, "sentence": None}
+
+
+def _member_route(route: str, member: str):
+    """One request to a 0.5.0 recap route that takes a ``member`` path."""
+    url = f"/api/memories/{SERVICE}/recap/2026"
+    params = {"member": member}
+    with time_machine.travel(FINAL, tick=False):
+        if route == "choice_put":
+            return client.put(f"{url}/choice", params=params, json=EMPTY_CHOICE)
+        if route == "choice_delete":
+            return client.delete(f"{url}/choice", params=params)
+        return client.get(f"{url}/{route}", params=params)
+
+
+@pytest.mark.parametrize("member", TRAVERSALS)
+@pytest.mark.parametrize(
+    "route", ["choice_put", "choice_delete", "photos", "sentences"]
+)
+def test_traversal_is_400_on_each_recap_member_route(out, route, member):
+    with capture_logs() as logs:
+        r = _member_route(route, member)
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Invalid member path"
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["outside_output_dir"]
+
+
+@pytest.mark.parametrize(
+    "route", ["choice_put", "choice_delete", "photos", "sentences"]
+)
+def test_her_own_room_answers_on_each_recap_member_route(out, route):
+    """The same routes accept her room, so the 400 above is the path check."""
+    assert _member_route(route, MEMBER).status_code in (200, 204)
+
+
+def test_traversal_is_400_on_the_personal_route(out):
+    """The personal poster takes no ``member``: its one path input is the service.
+
+    An encoded ``..`` reaches the route and is refused as an unknown service;
+    a ``..`` with an encoded slash matches no route at all.
+    """
+    with capture_logs() as logs:
+        r = get("/api/memories/%2E%2E/recap/2026/personal")
+    assert (r.status_code, r.json()["detail"]) == (400, "Unknown service")
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["unknown_service"]
+    assert get("/api/memories/..%2F..%2Fetc/recap/2026/personal").status_code == 404
+    assert get(f"/api/memories/{SERVICE}/recap/2026/personal").status_code == 200
+
+
 def test_unknown_member_is_404(out):
     r = get(
         f"/api/memories/{SERVICE}/recap/2026",
@@ -142,9 +195,9 @@ def test_now_is_utc_aware(out):
 
     async def fake(service, d, year, *, now):
         seen["now"] = now
-        return {"year": year}
+        return {"year": year}, True
 
-    with patch("backend.api.memories.build_members_overview", fake):
+    with patch("backend.api.memories.members_overview_checked", fake):
         get(f"/api/memories/{SERVICE}/recap/2026/members")
     assert (
         isinstance(seen["now"], datetime)
@@ -160,9 +213,9 @@ def test_recap_years(out):
 
 def test_recap_years_drops_years_before_min_year(out):
     async def fake(d, *, now):
-        return [2019, 2024, 2026]
+        return [2019, 2024, 2026], True
 
-    with patch("backend.api.memories.recap_years", fake):
+    with patch("backend.api.memories.recap_years_checked", fake):
         r = get(f"/api/memories/{SERVICE}/recap/years")
     assert r.json() == {"years": [2024, 2026]}
 
@@ -258,3 +311,326 @@ def test_export_of_another_kind_is_422(store):
 
 def test_unknown_export_token_is_404(store):
     assert client.get("/api/memories/export/missing").status_code == 404
+
+
+# --- a member recap while the room listing is not whole ----------------------------
+
+
+def index_rooms(svc):
+    """Store an index row for every room of ``svc`` (blocking; no event loop)."""
+    inputs = mi._load_inputs(svc)
+    for _, rooms in inputs.rooms:
+        for room in rooms:
+            mi._get_sync(svc, room, inputs)
+
+
+@contextlib.contextmanager
+def messages_away(out):
+    """The service's ``messages`` folder away for the block (a drive asleep),
+    after its rooms were indexed (so the index knows they were there)."""
+    index_rooms(out / SVC_NAME)
+    root = out / SVC_NAME / "messages"
+    away = root.with_name("messages.away")
+    root.rename(away)
+    try:
+        yield
+    finally:
+        away.rename(root)
+
+
+def test_member_recap_while_the_room_listing_is_not_whole_is_503(out):
+    with messages_away(out), capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", "recap")]
+    # the folder back: Retry reaches her recap
+    r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200 and r.json()["tier"] == "full"
+
+
+def test_member_recap_of_a_room_that_is_gone_is_404(out):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/999 海辺 しずく"
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=gone)
+    assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+# Every route that looks a member up: (method, path, query, body, detail, op).
+# ``detail`` is the 503 code of the route (or its page) for "cannot be read just
+# now"; ``rooms_unlisted`` where the route has none of its own.
+_R = f"/api/memories/{SERVICE}"
+_CARD = {"kind": "card", "card_key": "first_message", "date": "2026-01-01"}
+MEMBER_ROUTES = [
+    ("GET", f"{_R}/recap/2026", {}, None, "recap_unreadable", "recap"),
+    (
+        "PUT",
+        f"{_R}/recap/2026/choice",
+        {},
+        EMPTY_CHOICE,
+        "recap_unreadable",
+        "choice_set",
+    ),
+    ("DELETE", f"{_R}/recap/2026/choice", {}, None, "recap_unreadable", "choice_clear"),
+    ("GET", f"{_R}/recap/2026/photos", {}, None, "recap_unreadable", "picker"),
+    ("GET", f"{_R}/recap/2026/sentences", {}, None, "recap_unreadable", "picker"),
+    ("GET", f"{_R}/memoir/cards", {}, None, "rooms_unlisted", "binder"),
+    ("GET", f"{_R}/memoir", {}, None, "rooms_unlisted", "memoir"),
+    ("GET", f"{_R}/memoir/names", {}, None, "rooms_unlisted", "names"),
+    ("GET", f"{_R}/memoir/timeline", {}, None, "rooms_unlisted", "timeline"),
+    (
+        "GET",
+        f"{_R}/memoir/timeline/2026-01",
+        {},
+        None,
+        "month_unreadable",
+        "timeline_month",
+    ),
+    ("GET", f"{_R}/day", {"date": "2026-01-01"}, None, "rooms_unlisted", "day"),
+    (
+        "GET",
+        f"{_R}/day/years",
+        {"month_day": "01-01"},
+        None,
+        "rooms_unlisted",
+        "day_years",
+    ),
+    ("GET", f"{_R}/album/months", {}, None, "rooms_unlisted", "album"),
+    ("GET", f"{_R}/album/month/2026-01", {}, None, "rooms_unlisted", "album"),
+    ("GET", f"{_R}/album/colors", {}, None, "rooms_unlisted", "album"),
+    ("PUT", f"{_R}/album/cover", None, "cover", "rooms_unlisted", "album_cover"),
+    (
+        "DELETE",
+        f"{_R}/album/cover",
+        {"month": "2026-01"},
+        None,
+        "rooms_unlisted",
+        "album_cover",
+    ),
+    ("GET", f"{_R}/favorites", {}, None, "rooms_unlisted", "favorites"),
+    (
+        "GET",
+        f"{_R}/radio/program",
+        {"program": "chrono"},
+        None,
+        "rooms_unlisted",
+        "radio",
+    ),
+    ("GET", f"{_R}/radio/cassettes", {}, None, "rooms_unlisted", "radio"),
+    ("GET", f"{_R}/calendar/months", {}, None, "rooms_unlisted", "calendar"),
+    ("GET", f"{_R}/calendar/2026-01", {}, None, "rooms_unlisted", "calendar"),
+    (
+        "GET",
+        f"{_R}/capsule",
+        {"card": "first_message"},
+        None,
+        "rooms_unlisted",
+        "capsule",
+    ),
+    ("POST", f"{_R}/capsule", None, "note", "rooms_unlisted", "capsule_create"),
+    ("GET", f"{_R}/memoir/day24", {}, None, "rooms_unlisted", "day24"),
+    ("GET", f"{_R}/then-now/first-meet", {}, None, "rooms_unlisted", "then_now"),
+]
+
+
+def _ask(method, path, query, body, member):
+    """One request naming ``member`` (in the query, or in the body's anchor)."""
+    params = None if query is None else {**query, "member": member}
+    if body == "cover":
+        body = {
+            "member": member,
+            "month": "2026-01",
+            "room": "messages/1 x/2 x",
+            "id": 1,
+        }
+    elif body == "note":
+        body = {"anchor": {**_CARD, "member": member}, "body": "メモ"}
+    with time_machine.travel(FINAL, tick=False):
+        return client.request(method, path, params=params, json=body)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    MEMBER_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in MEMBER_ROUTES],
+)
+def test_a_member_lookup_while_the_room_listing_is_not_whole_is_503(
+    out, method, path, query, body, detail, op
+):
+    with messages_away(out), capture_logs() as logs:
+        r = _ask(method, path, query, body, MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": detail})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", op)]
+    assert not [e for e in logs if e["event"] == "memories.api.member_not_found"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    MEMBER_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in MEMBER_ROUTES],
+)
+def test_a_member_lookup_of_a_gone_room_in_a_whole_listing_is_404(
+    out, method, path, query, body, detail, op
+):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/999 海辺 しずく"
+    with capture_logs() as logs:
+        r = _ask(method, path, query, body, gone)
+    assert (r.status_code, r.json()) == (404, {"detail": "Member not found"})
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_404_comes_only_from_a_lookup_in_a_whole_listing(out, monkeypatch):
+    """The listing she was looked up in failed; a later folder listing would be
+    whole again. The answer follows the listing she was looked up in."""
+    real = mi._scan_rooms
+    calls = []
+
+    def first_fails(service_data_dir, *, fresh=True):
+        calls.append(fresh)
+        if len(calls) == 1:
+            return (), "failed"
+        return real(service_data_dir, fresh=fresh)
+
+    monkeypatch.setattr(mi, "_scan_rooms", first_fails)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("rooms_unlisted", "recap")]
+    assert len(calls) == 1  # no second listing to ask whether the first was whole
+
+
+@pytest.mark.parametrize(
+    ("path", "scan"),
+    [("years", "years"), ("2026/members", "overview"), ("2026/personal", "personal")],
+)
+def test_a_recap_scan_from_a_room_listing_that_is_not_whole_is_503(out, path, scan):
+    """An empty listing of a folder that is away is no whole read of "nobody"."""
+    url = f"/api/memories/{SERVICE}/recap/{path}"
+    with messages_away(out), capture_logs() as logs:
+        r = get(url)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert ("rooms_unlisted", scan) in [(e["reason"], e["scan"]) for e in incomplete]
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [e["reason"] for e in rejects] == ["read_incomplete"]
+    # nothing was stored: the folder back, the scan reads her again
+    r = get(url)
+    assert r.status_code == 200
+    if scan == "years":
+        assert r.json() == {"years": [2026]}
+    else:
+        assert r.json()["year"] == 2026
+
+
+@pytest.mark.asyncio
+async def test_the_quiet_days_scan_from_a_room_listing_that_is_not_whole_is_not_whole(
+    out,
+):
+    from backend.services.memories import recap
+
+    svc = out / SVC_NAME
+    with messages_away(out):
+        days, health = await recap._quiet_days_checked(svc, 2026, FINAL)
+    assert days == frozenset() and dict(health.rooms) == {"rooms_unlisted": 1}
+    _, health = await recap._quiet_days_checked(svc, 2026, FINAL)
+    assert health.whole
+
+
+# --- a service with nothing archived yet is whole and empty -------------------------
+
+
+@pytest.fixture
+def empty_out(tmp_path):
+    """A signed-in service with nothing archived: no ``messages`` folder, no
+    stored index row (a new install before its first room)."""
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / "out" / SVC_NAME
+    svc.mkdir(parents=True)
+    with patch("backend.api.memories.get_output_dir", return_value=svc.parent):
+        yield svc.parent
+
+
+def test_the_recap_scans_of_a_service_with_nothing_archived_are_empty_and_whole(
+    empty_out,
+):
+    with capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        members = get(f"/api/memories/{SERVICE}/recap/2026/members")
+        personal = get(f"/api/memories/{SERVICE}/recap/2026/personal")
+    assert (years.status_code, years.json()) == (200, {"years": []})
+    assert members.status_code == 200 and members.json()["members"] == []
+    assert personal.status_code == 200 and personal.json()["offered"] is False
+    assert not [e for e in logs if e["event"] == "recap.read_incomplete"]
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is True and e["reason"] == "no_archive" for e in listed
+    )
+
+
+def test_a_member_lookup_in_a_service_with_nothing_archived_is_404(empty_out):
+    gone = f"{SVC_NAME}/messages/{HIKARI[0]}/{HIKARI[1]}"
+    with capture_logs() as logs:
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=gone)
+        recap_r = get(f"/api/memories/{SERVICE}/recap/2026", member=gone)
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        404,
+        {"detail": "Member not found"},
+    )
+    assert recap_r.status_code == 404
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+
+
+def test_a_service_whose_indexed_rooms_are_away_answers_503(out):
+    with messages_away(out), capture_logs() as logs:
+        years = get(f"/api/memories/{SERVICE}/recap/years")
+        memoir_r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert (years.status_code, years.json()) == (503, {"detail": "recap_unreadable"})
+    assert (memoir_r.status_code, memoir_r.json()) == (
+        503,
+        {"detail": "rooms_unlisted"},
+    )
+    listed = [e for e in logs if e["event"] == "memory_members_listed"]
+    assert listed and all(
+        e["whole"] is False and e["reason"] == "messages_away" for e in listed
+    )
+
+
+def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypatch):
+    """One group folder that fails to list must not take her page down: she
+    is in the listing, so her memoir is served."""
+    real = mi._scan_rooms
+
+    def failed_but_she_is_there(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms, "failed"
+
+    monkeypatch.setattr(mi, "_scan_rooms", failed_but_she_is_there)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/memoir", member=MEMBER)
+    assert r.status_code == 200
+    assert not [e for e in logs if e["event"] == "memories.api.reject"]
+    resolved = [e for e in logs if e["event"] == "memories_person_resolved"]
+    assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
+
+
+def test_an_unlisted_scan_never_answers_from_a_stored_whole_entry(out, monkeypatch):
+    """The same people as a stored whole scan, from a listing that was not
+    whole: no cache hit, 503."""
+    assert get(f"/api/memories/{SERVICE}/recap/years").json() == {"years": [2026]}
+    real = mi.list_members_checked
+
+    async def same_people_not_whole(sdir):
+        listed, _ = await real(sdir)
+        return listed, False
+
+    monkeypatch.setattr(mi, "list_members_checked", same_people_not_whole)
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/years")
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.years"]
+    assert outcomes == ["uncacheable"]

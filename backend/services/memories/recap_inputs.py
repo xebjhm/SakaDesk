@@ -17,7 +17,14 @@ one year. Blocking: it runs in the recap's worker thread.
   (``decided_period``: ``reach.period_ended`` over her standing with the
   server and her last own message) whenever ``member_period`` is given a
   ``standing``; that decision keeps the silence rule only for a past year the
-  server's state cannot settle (see ``reach.period_ended``).
+  server's state cannot settle (see ``reach.period_ended``). Every reader
+  takes it from ``year_period``, the one place that derives it.
+- **Together days** (``together_of``): her N, the days ``reach.together_days``
+  counts from her start to ``reach.reached_until``, over the decided period
+  of every year (``year_period``) with the recorded streaks as proven. The
+  memoir header's ``subscription_days`` chip (up to today) and the
+  overview's ``first`` title (up to the recap year's last day,
+  ``year_last_day``) both read it here.
 - **Items** (``period_items``): her own messages inside the period, by
   ``(ts, id, member_dir)``.
 - **Texts**: one ``facts.load_texts`` per room, for the items with text and
@@ -31,10 +38,10 @@ one year. Blocking: it runs in the recap's worker thread.
   period with a media file, oldest first (§6.4).
 - **Faces** (§6.5): the face modules (they need numpy) are imported inside
   the functions that use them, never at module import. ``face_jobs`` lists
-  the worker jobs of one member-year, the photo pool then the ★ videos
-  (``face_jobs_for`` from her facts, ``[]`` without a period), plus the
-  fan's chosen photo (``chosen_photo_item``) when it is not already among
-  them.
+  the worker jobs of one member-year, the photo pool then the ★ videos;
+  ``face_jobs_for`` builds them from her facts (``[]`` without a period)
+  and appends the fan's chosen photo (``chosen_photo_item``) when it is not
+  already a photo job.
   ``pending_jobs`` keeps the jobs still to do for a model: a file that does
   not exist is never queued, nor one that already has a fresh row (one
   batched store read per kind). ``attach_faces`` gives the pool its stored
@@ -88,7 +95,8 @@ one year. Blocking: it runs in the recap's worker thread.
   (``recap_lexicon.QUIET_CAUSE``: disaster, incident, mourning, restraint),
   loading only those texts; ``quiet_days_of`` does both.
 
-Logs ``recap.faces_failed`` and (through ``recap_choice.log_stale``)
+Logs ``recap.faces_failed``, the debug ``recap_period_ended_by_state``
+(:func:`decided_period`) and (through ``recap_choice.log_stale``)
 ``recap.choice_stale``; ``recap.py`` logs the counts in ``InputStats``.
 """
 
@@ -97,10 +105,10 @@ from __future__ import annotations
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import structlog
 
@@ -112,7 +120,15 @@ from backend.services.memories import selection as sel
 from backend.services.memories import subscriptions
 from backend.services.memories.facts import Fact
 from backend.services.memories.recap_lexicon import QUIET_CAUSE
-from backend.services.memories.reach import Standing, period_ended
+from backend.services.memories.reach import (
+    Ended,
+    Standing,
+    TogetherDays,
+    period_ended,
+    person_standing,
+    reached_until,
+    together_days,
+)
 from backend.services.memories.recap_period import (
     Period,
     Streak,
@@ -135,6 +151,7 @@ if TYPE_CHECKING:  # the face modules need numpy: imported where they are used
 
     from backend.services.memories.faces import store
     from backend.services.memories.faces.worker import FaceJob
+    from backend.services.memories.subscription_state import ServerStates
     from backend.services.memories.user_store import RecapChoice
 
 logger = structlog.get_logger(__name__)
@@ -170,7 +187,7 @@ class StreakInputs:
 
 @dataclass(frozen=True)
 class InputStats:
-    """Counts for the ``recap.build`` breadcrumb (no text)."""
+    """Counts for the ``recap.build`` and ``recap.identity`` breadcrumbs (no text)."""
 
     sentences: int
     candidates: int
@@ -206,6 +223,13 @@ def facts_window(year: int, now: datetime) -> tuple[datetime, datetime]:
     return start, min(now, datetime(year, 12, 31, 23, 59, 59, tzinfo=JST))
 
 
+def year_last_day(year: int, now: datetime) -> date:
+    """The JST date of the facts window's end: Dec 31 of ``year``, or today
+    while ``year`` is the current one (the earlier of the two), the day the
+    year's period runs to at most."""
+    return facts_window(year, now)[1].astimezone(JST).date()
+
+
 def window_items(tagged: Iterable[Item], year: int, now: datetime) -> list[Item]:
     """Her non-promo facts inside the facts window (the welcome included)."""
     start, end = facts_window(year, now)
@@ -227,18 +251,45 @@ def message_days(own: Iterable[Item]) -> dict[date, int]:
 
 @dataclass(frozen=True)
 class Subscriptions:
-    """``subscriptions.json`` read once: streaks and stored starts per group id."""
+    """``subscriptions.json`` read once: streaks and stored starts per group id.
 
-    streaks: dict[str, list[dict[str, str]]]
+    ``unreadable``: the read failed (an ``OSError``; both maps are then
+    empty). Each consumer counts it where its read health lives
+    (:func:`note_unreadable`), so nothing built from it is stored.
+    ``stat``: the file's ``subscriptions.file_stat``, taken before the read,
+    for a cache key over this content (never newer than it); not part of
+    equality.
+    """
+
+    streaks: dict[str, list[subscriptions.StreakRow]]  # by group id, by start
     starts: dict[str, str]
+    unreadable: bool
+    stat: str = field(default="-", compare=False)
 
 
 def load_subscriptions(service_data_dir: Path) -> Subscriptions:
-    """Read ``subscriptions.json`` once (``load_streaks`` and the stored starts)."""
+    """Read ``subscriptions.json`` once (``subscriptions.read_groups``): its
+    streaks, its stored starts, whether the read failed and the file's stat
+    taken just before the read. Blocking."""
+    stat = subscriptions.file_stat(service_data_dir)
+    groups, unreadable = subscriptions.read_groups(service_data_dir)
     return Subscriptions(
-        streaks=subscriptions.load_streaks(service_data_dir),
-        starts=subscriptions.load_subscription_starts(service_data_dir),
+        streaks=subscriptions.streaks_of(groups),
+        starts=subscriptions.starts_of(groups),
+        unreadable=unreadable,
+        stat=stat,
     )
+
+
+def note_unreadable(subs: Subscriptions, health: mf.ReadHealth | None) -> None:
+    """Count a failed read of ``subs`` (``subscriptions.UNREADABLE``) in
+    ``health``, else in the view build running (``facts.note_failed_read``)."""
+    if not subs.unreadable:
+        return
+    if health is not None:
+        health.note(subscriptions.UNREADABLE)
+    else:
+        mf.note_failed_read(subscriptions.UNREADABLE)
 
 
 def streak_inputs(subs: Subscriptions, summary: mi.MemberSummary) -> StreakInputs:
@@ -317,7 +368,8 @@ def member_period(
     With a ``standing`` its ``ended`` is the shared decision
     (:func:`decided_period`); every caller that reads ``ended`` passes one.
     ``None`` keeps the silence rule, for callers that read only the period's
-    days (the quiet-day scan, the face jobs, the picker lists).
+    days (the quiet-day scan, the face jobs, the picker lists). Called only
+    by :func:`year_period`.
     """
     today = now.astimezone(JST).date()
     period = build_period(
@@ -331,6 +383,73 @@ def member_period(
     if standing is None:
         return period
     return decided_period(period, today, standing, member_id, starts=si.decision_starts)
+
+
+def year_period(
+    summary: mi.MemberSummary,
+    tagged: Iterable[Item],
+    year: int,
+    now: datetime,
+    si: StreakInputs,
+    standing: Standing | None,
+) -> Period | None:
+    """Her period of ``year`` from her tagged facts: :func:`member_period`
+    over the :func:`message_days` of her :func:`own_items` of the
+    :func:`window_items` of ``year``, with ``standing``
+    (``reach.person_standing``) and her first member id. The one place a
+    member's period of a year is derived (``tagged`` may also be the year's
+    :func:`window_items` already: the window of a window is itself). With a
+    ``standing`` its ``ended`` is decided; ``None`` keeps the silence rule
+    for callers that read only the period's days. The member recap, the
+    memoir's together days (:func:`together_of`), the personal poster's
+    reach, the quiet-day scan, the picker lists and the face jobs read it
+    here."""
+    own = own_items(window_items(tagged, year, now))
+    return member_period(
+        year,
+        now,
+        message_days(own),
+        si,
+        standing=standing,
+        member_id=summary.member_ids[0] if summary.member_ids else None,
+    )
+
+
+def together_of(
+    summary: mi.MemberSummary,
+    tagged: Sequence[Item],
+    start: date | None,
+    now: datetime,
+    ended: Ended | None,
+    states: ServerStates,
+    si: StreakInputs,
+    *,
+    through: date | None = None,
+) -> TogetherDays | None:
+    """Her together days, or ``None`` when ``start`` or ``until`` is unknown.
+
+    ``until`` is ``reach.reached_until(ended, today JST)``, and never later
+    than ``through`` when one is given (the overview's ``first`` title of a
+    year passes :func:`year_last_day`, so a past year's days are counted
+    only up to its last day, not up to today; the memoir header passes none:
+    its N runs to today). A ``start`` after ``until`` counts no day. The period of
+    each year from ``start`` to ``until`` is :func:`year_period` with her
+    standing from ``states`` (``reach.person_standing``); the recorded
+    streaks ``si.streaks`` count as proven (``reach.together_days``). The
+    one recipe behind the memoir header's ``subscription_days`` chip and
+    the overview's ``first`` title. No I/O.
+    """
+    until = reached_until(ended, now.astimezone(JST).date())
+    if start is None or until is None:
+        return None
+    if through is not None:
+        until = min(until, through)
+    standing = person_standing(summary, tagged, states)
+    periods = {
+        year: year_period(summary, tagged, year, now, si, standing)
+        for year in range(start.year, until.year + 1)
+    }
+    return together_days(start, until, periods, proven=si.streaks)
 
 
 def room_loader(
@@ -521,24 +640,28 @@ def face_jobs_for(
     now: datetime,
     *,
     choice: RecapChoice | None = None,
+    health: mf.ReadHealth | None = None,
+    subs: Subscriptions | None = None,
 ) -> list[FaceJob]:
     """Blocking: ``face_jobs`` of one person's year (``[]`` without a period).
 
     The fan's chosen photo (``chosen_photo_item``: the message and its file)
-    is appended when it resolves and is not already a photo job.
+    is appended when it resolves and is not already a photo job. A failed
+    read of ``subscriptions.json`` or of a room's texts counts in ``health``,
+    else in the view build running (``facts.note_failed_read``). ``subs`` is
+    the caller's load of ``subscriptions.json`` when it has one (loaded here
+    otherwise).
     """
     own = own_items(window_items(tagged, year, now))
-    period = member_period(
-        year,
-        now,
-        message_days(own),
-        streak_inputs(load_subscriptions(service_data_dir), summary),
-        standing=None,  # the period's days only
-    )
+    if subs is None:
+        subs = load_subscriptions(service_data_dir)
+    note_unreadable(subs, health)
+    # the period's days only: no standing
+    period = year_period(summary, tagged, year, now, streak_inputs(subs, summary), None)
     if period is None:
         return []
     items = period_items(own, period)
-    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir))
+    jobs = face_jobs(service_data_dir, items, room_loader(service_data_dir, health))
     found, _ = chosen_photo_item(
         service_data_dir, choice, items, chat_paths(service_data_dir, summary)
     )
@@ -558,11 +681,14 @@ def face_jobs_for(
     return jobs
 
 
+FaceState = Literal["ready", "partial", "unavailable"]
+
+
 @dataclass(frozen=True)
 class FaceData:
     """The pool with its stored faces (see ``attach_faces`` in the module docstring)."""
 
-    state: str  # "ready" | "partial" | "unavailable"
+    state: FaceState
     photos: tuple[Photo, ...]
     videos: tuple[Video, ...]
     missing: int  # existing pool files without a fresh row
@@ -672,7 +798,9 @@ def attach_faces(
     ``rooms``: her room folders in this service (with the rooms of the
     pool's files, they are her own rooms of the mode decision).
     ``extra``: photos outside the pool faced with the pool's identity and
-    never counted (``FaceData.extra``, in the order given).
+    left out of the pool's counts (``FaceData.extra``, in the order given);
+    an existing one without a fresh row counts in ``extra_missing``, which
+    makes the state ``partial`` like ``missing`` does.
     """
     if model is None:
         return _faces_off(photos, extra)

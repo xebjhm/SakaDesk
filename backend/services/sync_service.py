@@ -9,7 +9,7 @@ import traceback
 from collections import defaultdict
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 from pysaka import (
     Client,
@@ -21,7 +21,7 @@ from pysaka import (
 )
 from pysaka.credentials import get_token_manager
 from backend.api.progress import progress_manager
-from backend.services import desktop_bridge, media_pregen, refresh_gate
+from backend.services import desktop_bridge, media_pregen, refresh_gate, session_store
 from backend.services.background_tasks import track_background_task
 from backend.services.call_popup import (
     PendingCall,
@@ -315,7 +315,7 @@ class SyncService:
         return keep
 
     async def load_config(self):
-        """Load config from pysaka's TokenManager (WCM on Windows)."""
+        """Load config: the stored session through ``session_store`` (WCM on Windows)."""
         # Test mode uses fixtures
         if is_test_mode():
             from backend.fixtures.test_data import TEST_AUTH_CONFIG
@@ -323,8 +323,9 @@ class SyncService:
             return TEST_AUTH_CONFIG
 
         try:
-            tm = get_token_manager()
-            token_data = tm.load_session(self._service)
+            token_data = await session_store.aload(
+                self._service, tm=get_token_manager()
+            )
             if token_data:
                 return token_data
         except Exception as e:
@@ -421,6 +422,29 @@ class SyncService:
                 error_type=type(exc).__name__,
             )
 
+    def _forget_session(self) -> None:
+        """Delete the stored session and drop AuthService's copy. Blocking:
+        callers on the event loop run it through ``session_store.finish_off_loop``."""
+        session_store.delete(self._service, tm=get_token_manager())
+        self._invalidate_auth_cache()
+
+    def _store_refreshed(
+        self,
+        access_token: str,
+        refresh_token: Optional[str],
+        cookies: Optional[Dict[Any, Any]],
+    ) -> None:
+        """Save refreshed tokens and drop AuthService's copy. Blocking:
+        callers on the event loop run it through ``session_store.finish_off_loop``."""
+        session_store.save(
+            self._service,
+            access_token,
+            refresh_token,
+            cookies,
+            tm=get_token_manager(),
+        )
+        self._invalidate_auth_cache()
+
     async def _authenticated_client(self, session: aiohttp.ClientSession) -> Client:
         """Build an authenticated Client for this service, refreshing the token if
         needed. Verifies a failed refresh with a live get_groups call before giving
@@ -462,15 +486,11 @@ class SyncService:
                         logger.error(
                             "Token verification failed - session is truly expired"
                         )
-                        tm = get_token_manager()
-                        tm.delete_session(self._service)
-                        self._invalidate_auth_cache()
+                        await session_store.finish_off_loop(self._forget_session)
                         raise SessionExpiredError("Session expired") from refresh_err
                 except SessionExpiredError:
                     logger.error("Token verification confirmed session is expired")
-                    tm = get_token_manager()
-                    tm.delete_session(self._service)
-                    self._invalidate_auth_cache()
+                    await session_store.finish_off_loop(self._forget_session)
                     raise
 
             if client.access_token != token:
@@ -485,20 +505,18 @@ class SyncService:
                     },
                 )
                 try:
-                    tm = get_token_manager()
                     access_token = client.access_token
                     if access_token is None:
                         logger.warning(
                             "No access token to persist after refresh; skipping save"
                         )
                     else:
-                        tm.save_session(
-                            self._service,
+                        await session_store.finish_off_loop(
+                            self._store_refreshed,
                             access_token,
                             client.refresh_token,
                             client.cookies,
                         )
-                        self._invalidate_auth_cache()
                         logger.info(
                             "Refreshed tokens saved successfully to TokenManager"
                         )
@@ -890,7 +908,7 @@ class SyncService:
                     # the window that sync_member did not write (it returned
                     # 0) has her cursor cleared through update_sync_state, so
                     # the next sync fetches the room in full and sync_member
-                    # writes every row of hers, as before this rule existed.
+                    # writes every row of hers.
                     # "rows_before_cursor": every such row is older than her
                     # cursor and sync_member filtered by it (pysaka keeps rows
                     # at/after it), i.e. the row became visible after the fetch
@@ -1097,8 +1115,9 @@ class SyncService:
                     # sync_member records their cursor from what it writes, so
                     # anything not in this fetch is lost forever.
                     # sync_member records no cursor for a listed member with no
-                    # row in the room (she posts elsewhere), which kept the room
-                    # "mixed" and re-read in full on every sync. So after a full
+                    # row in the room (she posts elsewhere), which on its own
+                    # would keep the room "mixed" and re-read in full on every
+                    # sync. So after a full
                     # fetch whose member loop finished, such a member gets the
                     # room's newest published_at minus SYNC_OVERLAP_SECONDS as
                     # her cursor, and every later sync moves it forward the same
@@ -1708,9 +1727,12 @@ class SyncService:
                 await self.save_metadata(metadata)
 
                 # Best-effort, off the critical path (after notifications and
-                # the metadata save): archive the earliest subscription start
-                # for Memories. Never fails the sync; auth and rate-limit
-                # errors are logged inside and surface elsewhere.
+                # the metadata save): archive each group's earliest
+                # subscription start and, for a group the server states
+                # active, a streak sighting for Memories. Never fails the
+                # sync: auth and rate-limit errors stop the archive and are
+                # logged inside (the sync surfaces auth failures elsewhere),
+                # anything else is logged as subscription_starts_failed.
                 await self._archive_subscription_starts(
                     client,
                     session,

@@ -1,9 +1,11 @@
 /**
  * Her letter (Ref §B.9): the best-scored long message of her year (`recap_text._consider_letter`)
  * on a paper sheet, with the day she wrote it, its character count as served, the phrases the
- * backend's word list marked drawn as highlights, and a polaroid of a photo (`_letter_photo`: the
- * best within ten days of the letter, else the month's best, else the cover photo; none without
- * one), captioned with that photo's own month. Without a letter, two or three of her short lines to the fan as paper notes. The slide states
+ * backend's word list marked drawn as highlights, and a polaroid of a photo
+ * (`recap_slides_fan.letter_photo`: the best within ten days of the letter, else the best of the
+ * letter's month, else the cover photo, never the closing sentence's photo; none without one),
+ * captioned with that photo's own month. Without a letter, two or three of her short lines to the
+ * fan as paper notes. The slide states
  * only what is served: it never ranks the letter, reads its marks or says why she wrote it.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';

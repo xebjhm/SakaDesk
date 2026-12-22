@@ -190,9 +190,9 @@ async def test_a_change_in_one_room_reevaluates_only_that_person(svc, monkeypatc
     evaluated: list[str] = []
     real = binder._evaluate
 
-    async def counting(service, sdir, summary, now, lapsed):
+    async def counting(service, sdir, summary, now, lapsed, subs=None):
         evaluated.append(summary.name_norm)
-        return await real(service, sdir, summary, now, lapsed)
+        return await real(service, sdir, summary, now, lapsed, subs)
 
     monkeypatch.setattr(binder, "_evaluate", counting)
     await memoir.list_memoir_members(SERVICE, svc, now=NOW)
@@ -230,7 +230,9 @@ async def test_member_evaluations_run_with_bounded_concurrency(
         )
     active = peak = 0
 
-    async def slow(service, sdir, summary, *, now, data_hash=None, lapsed=None):
+    async def slow(
+        service, sdir, summary, *, now, data_hash=None, lapsed=None, subs=None
+    ):
         nonlocal active, peak
         active += 1
         peak = max(peak, active)
@@ -249,7 +251,9 @@ async def test_member_evaluations_run_with_bounded_concurrency(
 async def test_a_failing_row_cancels_the_other_rows(svc, monkeypatch):
     cancelled = []
 
-    async def payload(service, sdir, summary, *, now, data_hash=None, lapsed=None):
+    async def payload(
+        service, sdir, summary, *, now, data_hash=None, lapsed=None, subs=None
+    ):
         if summary.name_norm == "空野ひかり":
             raise RuntimeError("boom")
         try:
@@ -309,7 +313,12 @@ async def test_header_hides_a_start_after_today(svc):
     assert header["chips"]["subscription_days"] is None  # never 0 or negative
     first_day = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)  # 11-01 JST
     header = await memoir.memoir_header(SERVICE, svc, s, now=first_day)
-    assert header["chips"]["subscription_days"] == 1
+    # her first message of the year comes on 11-02: until then the year has
+    # no period and no day counts (the documented standstill)
+    assert header["chips"]["subscription_days"] is None
+    second_day = datetime(2026, 11, 2, 3, 30, tzinfo=timezone.utc)  # 11-02 JST
+    header = await memoir.memoir_header(SERVICE, svc, s, now=second_day)
+    assert header["chips"]["subscription_days"] == 2  # 11-01 counts again
 
 
 def lapse(sdir, *groups):
@@ -360,7 +369,7 @@ async def test_header_cache_follows_the_subscription_state(svc):
     assert running["chips"]["subscription_days"] == 10
     assert ended["chips"]["subscription_days"] == 5
     assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
-    assert memoir.HEADER_VERSION == 2
+    assert memoir.HEADER_VERSION == 3
 
 
 @pytest.mark.asyncio
@@ -459,3 +468,352 @@ def _cache_rows():
 def _clear_cache():
     with contextlib.closing(mi._connect()) as conn, conn:
         conn.execute("DELETE FROM memories_view_cache")
+
+
+# --- "together for N days" leaves out the days without a subscription -------------
+
+GAP_NOW = datetime(2026, 11, 10, 3, 0, tzinfo=timezone.utc)  # 2026-11-10 JST
+
+
+def _daily_msgs(first, last, start_id=1):
+    from datetime import timedelta
+
+    out, d, i = [], first, start_id
+    while d <= last:
+        out.append(msg(i, f"{d.isoformat()}T03:00:00Z", content="おはよう"))
+        d += timedelta(days=1)
+        i += 1
+    return out
+
+
+@pytest.fixture
+def gap(tmp_path, oshi):
+    """空野 ひかり since 2026-01-01, daily, but nothing in May 2026."""
+    from datetime import date
+
+    mi.set_db_path(tmp_path / "idx.db")
+    sdir = tmp_path / "out" / SVC_NAME
+    rows = _daily_msgs(date(2026, 1, 1), date(2026, 4, 30))
+    rows += _daily_msgs(date(2026, 6, 1), date(2026, 11, 10), start_id=500)
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", rows)
+    write_side_inputs(sdir, sub_starts={"34": "2026-01-01"})
+    return sdir
+
+
+@pytest.mark.asyncio
+async def test_header_days_leave_out_an_inferred_break(gap):
+    s = await person(gap, "空野ひかり")
+    with capture_logs() as logs:
+        header = await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    # 2026-01-01 .. 2026-11-10 is 314 days; May (31 days) was not subscribed
+    assert header["chips"]["subscription_days"] == 283
+    days = [e for e in logs if e["event"] == "memories_memoir_days"]
+    assert days == [
+        {
+            "event": "memories_memoir_days",
+            "log_level": "debug",
+            "person": "58",
+            "calendar": 314,
+            "days": 283,
+            "left_out": {"off": 31},
+            "off_by_rule": {"inferred": 31},
+            "tail_off_by_rule": {},
+            "proven_extra": 0,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_header_days_are_rebuilt_when_the_subscription_history_changes(gap):
+    s = await person(gap, "空野ひかり")
+    with capture_logs() as logs:
+        before = await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+        # the app saw the subscription active from Jan 1 to today: May is proven
+        write_side_inputs(
+            gap,
+            sub_starts={"34": "2026-01-01"},
+            streaks={
+                "34": [
+                    {
+                        "start": "2026-01-01",
+                        "seen_from": "2026-01-01",
+                        "seen_to": "2026-11-10",
+                    }
+                ]
+            },
+        )
+        s = await person(gap, "空野ひかり")
+        after = await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert before["chips"]["subscription_days"] == 283
+    assert after["chips"]["subscription_days"] == 314  # May is proven subscribed
+    assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
+
+
+@pytest.mark.asyncio
+async def test_header_days_stand_still_in_january_until_her_first_message(gap):
+    from datetime import date
+
+    write_side_inputs(gap, sub_starts={"34": "2027-01-01"})
+    s = await person(gap, "空野ひかり")
+    assert binder.subscription_start(s) == date(2027, 1, 1)
+    jan3 = datetime(2027, 1, 3, 3, 0, tzinfo=timezone.utc)
+    header = await memoir.memoir_header(SERVICE, gap, s, now=jan3)
+    assert header["chips"]["subscription_days"] is None  # N is 0: no 2027 message yet
+
+
+@pytest.mark.asyncio
+async def test_header_days_are_hidden_without_a_parsable_start(gap):
+    s = dataclasses.replace(
+        await person(gap, "空野ひかり"), subscription_start="2026-13-01"
+    )
+    header = await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert header["chips"]["subscription_days"] is None
+
+
+@pytest.mark.asyncio
+async def test_header_days_are_hidden_when_the_last_day_is_unknown(tmp_path, oshi):
+    mi.set_db_path(tmp_path / "idx.db")
+    sdir = tmp_path / "out" / SVC_NAME
+    # no own message of hers and no sighting: the last day is unknown
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", [])
+    write_side_inputs(sdir, sub_starts={"34": "2026-11-01"})
+    lapse(sdir, "34")
+    s = await person(sdir, "空野ひかり")
+    header = await memoir.memoir_header(SERVICE, sdir, s, now=GAP_NOW)
+    assert header["chips"]["subscription_days"] is None
+
+
+@pytest.fixture
+def short_gap(tmp_path, oshi):
+    """空野 ひかり since 2026-01-01, daily, but nothing on May 1..3 (too short to infer)."""
+    from datetime import date
+
+    mi.set_db_path(tmp_path / "idx.db")
+    sdir = tmp_path / "out" / SVC_NAME
+    rows = _daily_msgs(date(2026, 1, 1), date(2026, 4, 30))
+    rows += _daily_msgs(date(2026, 5, 4), date(2026, 11, 10), start_id=500)
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", rows)
+    write_side_inputs(sdir, sub_starts={"34": "2026-01-01"})
+    return sdir
+
+
+def _streak(start, seen_from, seen_to):
+    return {"start": start, "seen_from": seen_from, "seen_to": seen_to}
+
+
+async def _days(sdir):
+    s = await person(sdir, "空野ひかり")
+    with capture_logs() as logs:
+        header = await memoir.memoir_header(SERVICE, sdir, s, now=GAP_NOW)
+    (line,) = [e for e in logs if e["event"] == "memories_memoir_days"]
+    return header["chips"]["subscription_days"], line["left_out"]
+
+
+@pytest.mark.asyncio
+async def test_header_days_without_a_break_equal_the_calendar(short_gap):
+    assert await _days(short_gap) == (314, {})  # three quiet days are her silence
+
+
+@pytest.mark.asyncio
+async def test_header_days_leave_out_a_recorded_break(short_gap):
+    write_side_inputs(
+        short_gap,
+        sub_starts={"34": "2026-01-01"},
+        streaks={
+            "34": [
+                _streak("2026-01-01", "2026-01-01", "2026-04-30"),
+                _streak("2026-05-04", "2026-05-04", "2026-11-10"),
+            ]
+        },
+    )
+    assert await _days(short_gap) == (311, {"off": 3})
+
+
+@pytest.mark.asyncio
+async def test_header_days_leave_out_an_evidence_break(short_gap):
+    write_side_inputs(
+        short_gap,
+        sub_starts={"34": "2026-01-01"},
+        streaks={"34": [_streak("2026-05-04", "2026-06-01", "2026-11-10")]},
+    )
+    assert await _days(short_gap) == (311, {"off": 3})
+
+
+@pytest.mark.asyncio
+async def test_header_cache_follows_the_stated_active_state(gap):
+    s = await person(gap, "空野ひかり")
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+        (gap / "sync_metadata.json").write_text(
+            json.dumps({"server_groups": {"34": {"is_active": True}}}), encoding="utf-8"
+        )
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _view_outcomes(logs, "memoir_header") == ["miss", "miss"]
+
+
+@pytest.mark.asyncio
+async def test_a_header_built_over_an_unreadable_history_is_never_stored(
+    gap, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+
+    s = await person(gap, "空野ひかり")
+    real = subs_mod._read_strict
+
+    def unreadable(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(subs_mod, "_read_strict", unreadable)
+        with capture_logs() as logs:
+            await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _views(logs) == [("memoir_header", "transient", "subscriptions_unreadable")]
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _views(logs) == [("memoir_header", "miss", None)]
+
+
+# --- days the app saw the subscription active always count -----------------------
+
+
+def _seen_34(sdir, start, seen_to):
+    write_side_inputs(
+        sdir,
+        sub_starts={"34": "2026-11-01"},
+        streaks={"34": [_streak(start, start, seen_to)]},
+    )
+
+
+@pytest.mark.asyncio
+async def test_header_days_count_the_proven_days_after_her_last_message(svc):
+    _seen_34(svc, "2026-11-01", "2026-11-08")
+    lapse(svc, "34")
+    s = await person(svc, "空野ひかり")
+    with capture_logs() as logs:
+        header = await memoir.memoir_header(SERVICE, svc, s, now=NOW)
+    # her last own message is 11-05, the app saw the subscription until 11-08
+    assert header["chips"]["subscription_days"] == 8
+    (line,) = [e for e in logs if e["event"] == "memories_memoir_days"]
+    assert (line["calendar"], line["days"], line["proven_extra"]) == (8, 8, 3)
+    assert line["left_out"] == {}
+
+
+@pytest.mark.asyncio
+async def test_header_shows_the_first_day_when_it_is_proven(svc):
+    _seen_34(svc, "2026-11-01", "2026-11-01")
+    s = await person(svc, "空野ひかり")
+    first_day = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)  # 11-01 JST
+    header = await memoir.memoir_header(SERVICE, svc, s, now=first_day)
+    assert header["chips"]["subscription_days"] == 1
+
+
+def _together_skips(logs):
+    return [
+        e
+        for e in logs
+        if e["event"] == "memories_skip" and e.get("view") == "memoir_header"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_chip_without_a_start_leaves_a_trace(gap):
+    s = dataclasses.replace(await person(gap, "空野ひかり"), subscription_start=None)
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _together_skips(logs) == [
+        {
+            "event": "memories_skip",
+            "log_level": "debug",
+            "view": "memoir_header",
+            "person": "58",
+            "reason": "together_no_start",
+        }
+    ]
+    assert not any(e["event"] == "memories_memoir_days" for e in logs)
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_chip_without_a_last_day_leaves_a_trace(tmp_path, oshi):
+    mi.set_db_path(tmp_path / "idx.db")
+    sdir = tmp_path / "out" / SVC_NAME
+    write_room(sdir, "34 空野 ひかり", "58 空野 ひかり", [])
+    write_side_inputs(sdir, sub_starts={"34": "2026-11-01"})
+    lapse(sdir, "34")
+    s = await person(sdir, "空野ひかり")
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, sdir, s, now=GAP_NOW)
+    assert [e["reason"] for e in _together_skips(logs)] == ["together_until_unknown"]
+
+
+@pytest.mark.asyncio
+async def test_a_counted_chip_leaves_no_skip(gap):
+    s = await person(gap, "空野ひかり")
+    with capture_logs() as logs:
+        await memoir.memoir_header(SERVICE, gap, s, now=GAP_NOW)
+    assert _together_skips(logs) == []
+
+
+@pytest.mark.asyncio
+async def test_a_member_list_build_reads_the_subscription_history_once(
+    svc, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+
+    write_room(
+        svc, "50 月丘 みのり", "70 月丘 みのり", [msg(1, "2026-01-05T03:00:00Z")]
+    )
+    reads = []
+    real = subs_mod.streaks_of
+
+    def counting(groups):
+        reads.append(1)
+        return real(groups)
+
+    monkeypatch.setattr(subs_mod, "streaks_of", counting)
+    with capture_logs() as logs:
+        rows = (await memoir.list_memoir_members(SERVICE, svc, now=NOW))["members"]
+    assert len(rows) == 3
+    assert sorted(_view_outcomes(logs, "binder")) == ["miss", "miss", "miss"]
+    assert len(reads) == 1
+
+
+@pytest.mark.asyncio
+async def test_memoir_and_personal_poster_read_one_period_helper(svc, monkeypatch):
+    """The memoir's together days and the personal poster's reach take the
+    decided period of a year from ``recap_inputs.year_period``, the one
+    recipe, so the two can never drift. The header goes through
+    ``memoir._chips``, the function that builds its chip, so the test fails
+    when the header stops using the shared recipe."""
+    from backend.services.memories import recap_inputs as ri
+    from backend.services.memories import recap_personal, subscription_state
+
+    real = ri.year_period
+    calls: list[tuple[str, int]] = []
+
+    def spy(summary, tagged, year, now, si, standing):
+        calls.append((summary.name_norm, year))
+        return real(summary, tagged, year, now, si, standing)
+
+    monkeypatch.setattr(ri, "year_period", spy)
+    s = await person(svc, "空野ひかり")
+    tagged = await mf.get_person_facts(svc, s)
+    states = subscription_state.server_states(svc, view=binder.VIEW)
+    si = ri.streak_inputs(ri.load_subscriptions(svc), s)
+    with time_machine.travel(NOW, tick=False):
+        now = datetime.now(timezone.utc)
+        start = binder.subscription_start(s)
+        ended = binder.person_ended(s, tagged, states.lapsed, streaks=si.streaks)
+        chips, together = memoir._chips(s, tagged, start, now, ended, states, si)
+        header_years = [y for _, y in calls]
+        reach = recap_personal._reach(
+            ri.load_subscriptions(svc), s, tagged, 2026, now, states
+        )
+    assert header_years == list(range(start.year, 2027)) and 2026 in header_years
+    assert together is not None and chips["subscription_days"] == together.days
+    assert calls[len(header_years) :] == [("空野ひかり", 2026)]
+    from backend.services.memories.reach import person_standing
+
+    standing = person_standing(s, tagged, states)
+    assert reach.period == real(s, tagged, 2026, now, si, standing)

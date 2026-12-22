@@ -16,7 +16,7 @@ interface DayCellProps {
     cell: MonthCell;
     /** The day's payload when it has messages (in-month days only); undefined = a plain paper day. */
     data: CalendarDay | undefined;
-    /** Today in Japan (`jstNow`): the cell is ringed; `aria-current="date"` marks the day once (its button, or the cell). */
+    /** Today in Japan (`useJstToday`): the cell is ringed; `aria-current="date"` marks the day once (its button, or the cell). */
     today?: boolean;
     /** The cell's drawn longest side in CSS px (`cellThumbPx` of the measured grid): the thumbnail width. */
     px?: number;

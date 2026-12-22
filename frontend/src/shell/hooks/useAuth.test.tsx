@@ -79,12 +79,12 @@ describe('useAuth', () => {
         expect(result.current.connectedServices).toEqual([])
     })
 
-    it('should detect expired token services', async () => {
+    it('should detect dead (session_expired) services', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
             ok: true,
             json: () => Promise.resolve({
                 services: {
-                    hinatazaka46: { authenticated: false, token_expired: true },
+                    hinatazaka46: { authenticated: false, token_expired: true, session_expired: true },
                 },
             }),
         }))
@@ -154,7 +154,7 @@ describe('useAuth', () => {
             ok: true,
             json: () => Promise.resolve({
                 services: {
-                    hinatazaka46: { authenticated: false, token_expired: true },
+                    hinatazaka46: { authenticated: false, token_expired: true, session_expired: true },
                 },
             }),
         }))

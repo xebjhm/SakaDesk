@@ -35,7 +35,8 @@ def get_version() -> str:
     """Extract version from pyproject.toml."""
     with open(PYPROJECT_TOML, "rb") as f:
         data = tomllib.load(f)
-    return data["project"]["version"]
+    version: str = data["project"]["version"]
+    return version
 
 
 def run_command(cmd, cwd=None):
@@ -79,18 +80,35 @@ def verify_frontend_dist(dist: Path) -> None:
         )
     )
     if unexpected:
-        print(f"ERROR: unexpected entries in frontend/dist: {', '.join(unexpected)}")
-        print(
+        sys.stdout.write(
+            f"ERROR: unexpected entries in frontend/dist: {', '.join(unexpected)}\n"
             "Only the UI build may ship (index.html, logo-192.png, logo-32.png, "
-            "assets/). Remove them (check frontend/public) and rebuild."
+            "assets/). Remove them (check frontend/public) and rebuild.\n"
         )
         sys.exit(1)
 
 
 # The recap's design gallery (frontend/src/design/DesignPage.tsx and what only it imports) is
-# loaded behind `import.meta.env.DEV`, so a production build drops it. This string is the
-# test id of the gallery's single page: finding it in the UI build means the guard broke.
-DEV_GALLERY_MARKER = "recap-gallery-single"
+# loaded behind `import.meta.env.DEV`, so a production build drops it. Finding either marker
+# in the UI build means the guard broke: the test id of the gallery's single page, and an
+# invented roster name that only the gallery's fixtures hold (openingRoster.ts,
+# personalVariants.ts), so a fixture imported without the gallery page is caught too. A
+# marker is found as written or with its non-ASCII characters as \uXXXX escapes.
+DEV_GALLERY_MARKERS = ("recap-gallery-single", "雲井 つばさ")
+
+
+def _marker_forms(marker: str) -> tuple[str, ...]:
+    """``marker`` as written and with each non-ASCII character as ``\\uXXXX``
+    (lower- and upper-case hex), the forms a bundler may emit."""
+    lower = "".join(c if ord(c) < 128 else f"\\u{ord(c):04x}" for c in marker)
+    upper = "".join(c if ord(c) < 128 else f"\\u{ord(c):04X}" for c in marker)
+    return tuple(dict.fromkeys((marker, lower, upper)))
+
+
+def _holds_dev_gallery(text: str) -> bool:
+    return any(
+        form in text for marker in DEV_GALLERY_MARKERS for form in _marker_forms(marker)
+    )
 
 
 def verify_no_dev_gallery(dist: Path) -> None:
@@ -109,7 +127,7 @@ def verify_no_dev_gallery(dist: Path) -> None:
     hits = sorted(
         script.name
         for script in scripts
-        if DEV_GALLERY_MARKER in script.read_text(encoding="utf-8", errors="replace")
+        if _holds_dev_gallery(script.read_text(encoding="utf-8", errors="replace"))
     )
     if hits:
         sys.stdout.write(
@@ -161,7 +179,7 @@ def run_updater_self_check(app_dir: Path) -> None:
             "built app\n"
         )
         sys.exit(1)
-    print("Update signature checker self-check passed")
+    sys.stdout.write("Update signature checker self-check passed\n")
 
 
 # The recap's face stack (spec §10): two pinned model files, OpenCV (imported

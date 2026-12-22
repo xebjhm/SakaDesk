@@ -1,5 +1,7 @@
 /**
- * Formatters the recap slides share (pure; the slides call `t`).
+ * Formatters and text-fit steps the recap slides share. Pure: a formatter that needs a string
+ * takes the slide's `t`; the others return an i18n key and its parameters for the slide to pass
+ * to `t`.
  *
  * Years are always a `{{year}}` parameter (the payload's year), never part of the copy. The
  * payload's dates are JST calendar dates (`YYYY-MM-DD`), shown as they are, never shifted.
@@ -246,8 +248,9 @@ const isHour = (n: unknown): n is number => typeof n === 'number' && Number.isIn
  * missing one too), `bad_peak_hour` (not a whole hour 0–23: the busiest of the drawable hours
  * stands in, or no title when she wrote in none, `peak_hour` null), `bad_phrase_hour` (a card
  * whose hour is not 0–23 keeps its words and count, without the hour stamp and the marked bar,
- * `hour` null), `bad_median` (a median that is not a finite number is left out). Nothing is
- * repaired into a value the backend did not mean: a dropped field draws nothing.
+ * `hour` null), `bad_median` (a median that is not a finite number is left out). Apart from the
+ * peak hour computed from the drawable hours, nothing is repaired into a value the backend did
+ * not mean: a dropped field draws nothing.
  */
 export function herDayDrawable(data: HerDayData): {
     data: Omit<HerDayData, 'peak_hour' | 'phrases'> & {
@@ -776,7 +779,7 @@ export function starsTotalSize(shown: string): StarsTotalSize {
     return STARS_TOTAL_SIZES.find((size) => starsTotalWidth(shown, size) <= STARS_TOTAL_COLUMN) ?? 60;
 }
 
-/** Her ★ line's steps on the stage ladder, largest first; 15 is the floor (and today's size). */
+/** Her ★ line's steps on the stage ladder, largest first; 15 is the floor. */
 const STAR_TEXT_SIZES = [22, 18, 16, 15] as const;
 export type StarTextSize = (typeof STAR_TEXT_SIZES)[number];
 /** The text tile's column: 224 px less its 16 px sides. */
