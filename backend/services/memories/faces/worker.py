@@ -67,7 +67,9 @@
   analysis or write starts, and a result that arrives is dropped;
   ``faces.item_cancelled``). These breadcrumbs are info or warning level;
   ``faces.item`` (debug) records every job.
-- **Progress**: :meth:`FaceWorker.snapshot`. When the queue runs dry,
+- **Progress**: :meth:`FaceWorker.snapshot`; :meth:`FaceWorker.pending_for`
+  counts the jobs still queued for one service folder (the recap
+  preparation's "the worker still has jobs for the service"). When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
   the worker is unavailable, stopped or stopping (``stop()`` begun or the
@@ -343,6 +345,11 @@ class FaceWorker:
     def pending(self, jobs: Sequence[FaceJob]) -> int:
         with self._cv:
             return sum(1 for j in jobs if j.key in self._pending)
+
+    def pending_for(self, service_dir: str) -> int:
+        """Jobs still queued (the one in progress included) for ``service_dir``."""
+        with self._cv:
+            return sum(1 for key in self._pending if key[1] == service_dir)
 
     async def wait_for(self, jobs: Sequence[FaceJob], timeout_s: float) -> bool:
         """See the module docstring: bounded by the polls and by a loop-clock deadline."""
