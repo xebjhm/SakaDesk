@@ -1916,6 +1916,53 @@ async def test_a_card_check_that_keeps_raising_backs_off_to_an_hour(
     assert s._card_pending == {HINATA: later}
 
 
+@pytest.mark.asyncio
+async def test_a_room_held_out_does_not_hold_the_card_toasts_of_the_others(
+    cards, monkeypatch, safe_logs
+):
+    """One room that cannot be read (held out of the lists) leaves the
+    listing whole: the other rooms' card checks run and toast."""
+    hh, sdir = cards
+    room(sdir, KUMO, SORA_DAYS)
+    s = hh.make()
+    await s.tick()  # seed both
+    monkeypatch.setattr(mi, "HOLD_OUT_READS", 1)
+    monkeypatch.setattr(mi, "HOLD_OUT_SPAN_S", 0.0)
+    real = mi._load_msgs
+
+    def kumo_unreadable(path):
+        if path.parent.name == "64 雲井 つばさ":
+            raise PermissionError(13, "denied")
+        return real(path)
+
+    monkeypatch.setattr(mi, "_load_msgs", kumo_unreadable)
+    room(sdir, KUMO, [*SORA_DAYS, msg(4, "2026-11-09T16:00:00Z", content=WORDS)])
+    room(sdir, SORA, [*SORA_DAYS, msg(3, "2026-11-09T15:03:00Z", content=WORDS)])
+    s.request_card_check(HINATA)
+    hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
+    await s.tick()
+    assert [(p.kind, p.subject) for p in hh.sent] == [("card", "58")]
+    assert not [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    assert [e for e in safe_logs if e.get("held_out")]  # she was held out
+
+
+@pytest.mark.asyncio
+async def test_a_gone_messages_folder_does_not_hold_the_card_check(cards, safe_logs):
+    """Gone is a whole, empty listing: the check runs (nobody to check) and
+    is not held."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    (sdir / "messages").rename(sdir / "messages.old")
+    s.request_card_check(HINATA)
+    hh.clock.move(NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S))
+    await s.tick()
+    checks = [e for e in safe_logs if e["event"] == "memories_card_check"]
+    assert [(e["service"], e["persons"]) for e in checks][-1] == (HINATA, 0)
+    assert not [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "card"]
+    assert s._card_pending == {} and not s._card_held
+
+
 def test_the_card_backoff_cap_is_an_hour():
     assert ns.CARD_RETRY_MAX_S == 3600.0
 
