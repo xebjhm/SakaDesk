@@ -212,9 +212,11 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
         landingReason = openYear === null ? 'recap_not_open' : 'year_not_offered';
     }
     const shown = landing ?? route;
-    const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landingReason}` : null;
-    // The key last logged, cleared once the route is rewritten: a StrictMode re-run of the same
-    // landing logs nothing, a later landing (even an identical link) logs its own line.
+    const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landingReason}|${linkNonce}` : null;
+    // The key carries the link's nonce, so a second identical link is a new key even when it comes
+    // before the first landing's rewrite has rendered (the effect would otherwise see the same key
+    // and not run). The key last logged, cleared once the route is rewritten: a StrictMode re-run
+    // of the same landing logs nothing, a later landing (even an identical link) logs its own line.
     const loggedLanding = useRef<string | null>(null);
     useEffect(() => {
         if (landing === null || landingKey === null || landingReason === null) {
@@ -226,7 +228,7 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             logMemoriesSkip('recap', landingReason);
         }
         setState((s) => (s.service === service ? { ...s, route: landing } : s));
-    // The landing is decided by its key (the route's year and why it lands).
+    // The landing is decided by its key (the route's year, why it lands and the link it came from).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [landingKey]);
 
