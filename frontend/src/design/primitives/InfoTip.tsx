@@ -70,7 +70,8 @@ function placeNote(
  * A small neutral disclosure of one short note (DESIGN_SYSTEM "Tooltips and info tips"): a
  * 24 × 24 `<button>` with lucide's circled i (16 px, quiet `text-secondary`, `text-primary` on
  * hover and focus; the app-wide focus ring), and the note in the dark app tooltip (`bg-toast
- * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at `max-w-xs`, Japanese between
+ * text-viewer`, `text-caption`, `rounded-md shadow-card`), wrapping at its own `max-w-xs` (the layer around it is
+ * `w-max`, so the side's 4 px gap is added outside that width, never taken from it), Japanese between
  * phrases (`phrase-break`), never mid-word. In forced colours the note, like every `bg-toast`
  * surface, is opaque `Canvas` with `CanvasText` and a hairline edge (`index.css`).
  *
@@ -117,7 +118,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
 
     const place = useCallback(() => {
         const button = buttonRef.current?.getBoundingClientRect();
-        // The note itself (without the layer's gap, whose side changes with the placement).
+        // The note itself (without the layer's gap, whose side changes with the placement). Its width
+        // cap is its own (`max-w-xs` on the note, the layer only `w-max` around it), so the gap the
+        // side brings never narrows it: the size measured here is the size it keeps on every side.
         const note = layerRef.current?.firstElementChild?.getBoundingClientRect();
         if (!button || !note) return;
         const { left, top, side } = placeNote(button, note, window);
@@ -200,7 +203,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, className, 'd
             className={cn(
                 // Visibility rides the opacity transition: visible at the start of the fade in, hidden only at
                 // the end of the fade out. Hit testing stops at once; reduced motion drops both fades.
-                'w-max max-w-xs transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
+                'w-max transition-[opacity,visibility] duration-fast ease-standard motion-reduce:transition-none',
                 SIDE_PADDING[placement.side],
                 open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0',
             )}

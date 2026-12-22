@@ -386,6 +386,13 @@ describe('InfoTip placement', () => {
         expect(covers(below.place, below.button)).toBe(false);
     });
 
+    it('caps the note\'s own width, not the padded layer\'s, so a side\'s 4 px gap never narrows the measured note', () => {
+        const { place } = openAt({ left: 400, top: 40 }, 1000, 150);
+        expect(place.layer).toHaveClass('pl-1', 'w-max');
+        expect([...place.layer.classList].filter((c) => c.startsWith('max-w-'))).toEqual([]);
+        expect(place.layer.querySelector('[role="tooltip"]')).toHaveClass('max-w-xs');
+    });
+
     it('no side has room and more room is above: above the button, never clamped over it', () => {
         const above = openAt({ left: 100, top: 90 }, 300, 150);
         expect(above.place.top).toBe(above.button.top - NOTE_H - 4);
