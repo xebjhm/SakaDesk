@@ -36,8 +36,12 @@ pass of one service as a tracked task; a request while one runs marks one
 more pass, which starts when the running one ends (``prep.wake``
 ``outcome=coalesced``), the face feed's pattern. Requests are refused
 before :func:`start` and after :func:`stop` (``prep.skip``
-``reason=not_started``). A pass that raises is contained (``prep.failed``,
-``stage=pass``, ``error_type``); so is a request that cannot be scheduled
+``reason=not_started``), and out of season, when no wake runs a pass at
+all (``prep.skip`` ``reason=out_of_season``, at info the first time per
+service, then at debug, as the face feed's quiet outcomes; a pass that
+starts out of season logs it at info). A pass that raises is contained
+(``prep.failed``, ``stage=pass``, ``error_type``) and drops the service's
+answers (see **Prepared**); so is a request that cannot be scheduled
 (``stage=request``). One member whose build raises never stops the others
 (``prep.member_failed`` ``reason=build_error``, ``error_type``).
 
@@ -64,18 +68,32 @@ year saw the shelf with the year on it, the overview and the poster whole
 (a poster that is whole and not offered is legitimately absent), and no
 failed member. A member left waiting keeps it false while the face worker
 still has jobs of that service folder (``FaceWorker.pending_for``); with
-none left she counts as built with what there is. A pass that stopped leaves the day's
-earlier answer as it was. The answer lives in process, per (service,
-year, JST date): after a restart, and from JST midnight, it is false until
-a pass ends. Each pass that ends prepared calls every :func:`on_prepared`
+none left she counts as built with what there is, and :func:`prepared`
+turns true with no :func:`on_prepared` call (a stretch that stored no face
+row is no wake). A pass that stopped for a busy app leaves the day's
+earlier answer as it was, unless new data dropped it: a request from a
+wake that follows new data (:data:`FRESH_DATA_SOURCES`: ``sync``, new
+messages; ``faces_drained``, new face rows, which move the faces token)
+and a pass that raised drop every answer of that service (``prep.forget``,
+``service``, ``reason`` the source or ``pass_failed``, ``answers``), so
+it is false until a pass that read the new data ends prepared. A pass in
+flight when that happens records no answer when it ends (``prep.skip``
+``reason=data_changed``; its ``prep.done`` says ``prepared=False``): it
+read the older data. The wakes ``startup``, ``midnight`` and ``owed``
+bring no new data and drop nothing (at start-up and at a new JST day
+there is no answer of that day yet). The answer lives in process, per
+(service, year, JST date): after a restart, and from JST midnight, it is
+false until a pass ends; a pass drops only the answers of days before its
+own. Each pass that ends prepared calls every :func:`on_prepared`
 listener once, on the event loop (a listener that raises:
 ``prep.listener_failed``, ``service``, ``error_type``).
 
 **Wakes** (:func:`start`, :func:`stop`; the app starts it in ``lifespan``
 behind ``scheduler_allowed_in_env`` and stops it before the write
 barrier). One tracked task (``recap_prep_wakes``) waits
-:data:`STARTUP_DELAY_S` (after the face feed's own start-up delay), then
-runs a pass of every service, oshi services first
+:data:`STARTUP_DELAY_S` (after the face feed's own start-up delay), reads
+the JST date (before the passes, so passes that cross midnight do not cost
+that day's midnight wake), then runs a pass of every service, oshi services first
 (``media_pregen.default_oshi_services``), one after another
 (``source=startup``); then it sleeps until JST midnight (at most
 :data:`MAX_SLEEP_S` at a time, so a clock change or a resume is seen) and,
@@ -105,7 +123,8 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``prep.member_wait`` / ``prep.member_failed`` (``service``,
 ``member_id``, ``reason``, ``elapsed_ms``), ``prep.done`` (``service``,
 ``year``, ``members``, ``built``, ``waiting``, ``failed``, ``elapsed_ms``,
-``prepared``), ``prep.failed`` (``stage`` ``pass`` / ``request`` /
+``prepared``), ``prep.forget`` (``service``, ``reason``, ``answers``),
+``prep.failed`` (``stage`` ``pass`` / ``request`` /
 ``feed`` / ``drained`` / ``drained_hook``, and ``sync_hook`` from the sync
 service; ``service``, ``error_type``), ``prep.busy_check_failed`` and
 ``prep.listener_failed``.
@@ -134,6 +153,8 @@ STARTUP_DELAY_S = 90.0  # after the face feed's own 60 s start-up delay
 MAX_SLEEP_S = 900.0  # the longest wait between two looks at the JST date
 _NOT_BUSY = (None, "budget_full")  # the face worker ignores the thumbnail budget too
 _BUILT_UNSTORED = ("faces_failed",)  # served_unstored reasons that count as built
+# Wake sources that follow new data: today's answer of the service is dropped.
+FRESH_DATA_SOURCES = ("sync", "faces_drained")
 
 PreparedListener = Callable[[str, int], None]
 
@@ -153,6 +174,10 @@ _ended: dict[tuple[str, int, date], _Ended] = {}
 _running: set[str] = set()
 _again: set[str] = set()
 _owed: set[str] = set()
+# service -> how many times its data changed (a request with new data, a
+# pass that raised); a pass records its answer only if this did not move.
+_epochs: dict[str, int] = {}
+_told: set[tuple[str, str]] = set()  # quiet skips already logged at info
 _listeners: list[PreparedListener] = []
 _tasks: set[asyncio.Task[None]] = set()
 _services: list[str] = []
@@ -168,6 +193,8 @@ def _reset_for_tests() -> None:
     _running.clear()
     _again.clear()
     _owed.clear()
+    _epochs.clear()
+    _told.clear()
     _listeners.clear()
     _tasks.clear()
     _services.clear()
@@ -297,6 +324,32 @@ def _skip(service: str | None, reason: str) -> None:
     logger.info("prep.skip", service=service, reason=reason)
 
 
+def _skip_quiet(service: str, reason: str) -> None:
+    """``prep.skip`` at info the first time per service and reason, then debug."""
+    first = (service, reason) not in _told
+    _told.add((service, reason))
+    log = logger.info if first else logger.debug
+    log("prep.skip", service=service, reason=reason)
+
+
+def _in_season(service: str) -> bool:
+    """Whether a wake of ``service`` may run now; out of season a quiet skip."""
+    if prep_season_year(_now().astimezone(JST).date()) is not None:
+        return True
+    _skip_quiet(service, "out_of_season")
+    return False
+
+
+def _forget(service: str, reason: str) -> None:
+    """Drop every answer of ``service`` and void the passes in flight for it."""
+    _epochs[service] = _epochs.get(service, 0) + 1
+    keys = [k for k in _ended if k[0] == service]
+    for key in keys:
+        del _ended[key]
+    if keys:
+        logger.info("prep.forget", service=service, reason=reason, answers=len(keys))
+
+
 async def run_pass(service: str) -> bool:
     """One pass of ``service`` (unguarded); ``True`` when it ended prepared."""
     started = _clock()
@@ -316,11 +369,15 @@ async def run_pass(service: str) -> bool:
         return False
     tally = _Tally()
     _owed.discard(service)
+    epoch = _epochs.get(service, 0)
 
     def end(whole: bool) -> bool:
+        if _epochs.get(service, 0) != epoch:
+            _skip(service, "data_changed")  # read before new data: no answer
+            return False
         _ended[(service, year, today)] = _Ended(str(sdd), whole, tally.waiting)
-        for key in [k for k in _ended if k[2] != today]:
-            del _ended[key]  # only today's answers are ever read
+        for key in [k for k in _ended if k[2] < today]:
+            del _ended[key]  # older days are never read again
         return prepared(service, year, now=now)
 
     if _stopped(service, "years", tally):
@@ -440,6 +497,7 @@ async def _pass_logged(service: str) -> None:
         logger.warning(
             "prep.failed", stage="pass", service=service, error_type=type(exc).__name__
         )
+        _forget(service, "pass_failed")
 
 
 async def _guarded(service: str) -> None:
@@ -483,14 +541,20 @@ def _schedule(service: str, source: str) -> None:
 def request_safely(service: str, *, source: str) -> None:
     """Request a pass of ``service`` (on the loop thread); never raises.
 
-    ``source`` is the wake's code (``sync``, ``faces_drained``, ...). The
-    services owed a pass that stopped are requested with it. See the module
-    docstring for the guard and the refusals.
+    ``source`` is the wake's code (``sync``, ``faces_drained``, ...). A
+    source in :data:`FRESH_DATA_SOURCES` first drops the service's answers
+    (:func:`prepared` is false until a pass that read the new data ends
+    prepared). The services owed a pass that stopped are requested with it.
+    See the module docstring for the guard and the refusals.
     """
     try:
         if _loop is None:
             _skip(service, "not_started")
             return
+        if not _in_season(service):
+            return
+        if source in FRESH_DATA_SOURCES:
+            _forget(service, source)
         _schedule(service, source)
         for owed in sorted(_owed - {service}):
             _schedule(owed, "owed")
@@ -529,10 +593,12 @@ async def _ordered() -> list[str]:
 
 
 async def _wake_all(source: str, services: Sequence[str]) -> None:
-    """One pass of each of ``services`` after another."""
+    """One pass of each of ``services`` after another (out of season: a quiet skip)."""
     for service in services:
         if _loop is None:
             return
+        if not _in_season(service):
+            continue
         if _claim(service, source):
             await _guarded(service)
 
@@ -553,8 +619,8 @@ def _feed_all(services: Sequence[str]) -> None:
 async def _wakes(startup_delay_s: float) -> None:
     """The start-up wake, then one wake per new JST day (see the module docstring)."""
     await _sleep(startup_delay_s)
+    day = _now().astimezone(JST).date()  # before the passes: they may cross midnight
     await _wake_all("startup", await _ordered())
-    day = _now().astimezone(JST).date()
     while True:
         await _sleep(_until_midnight(_now()))
         today = _now().astimezone(JST).date()
