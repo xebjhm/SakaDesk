@@ -113,7 +113,11 @@ carries ``stage`` (``list`` / ``selected`` / ``build`` / ``cards`` /
 (``stage``, ``kind``, ``error_type``) is logged at most once per
 :data:`FAILURE_LOG_INTERVAL`, with ``repeats`` = the failures suppressed
 since the last line. A failed card check keeps its pending mark, re-armed
-to retry :data:`CARD_CHECK_DELAY_S` later.
+to retry :data:`CARD_CHECK_DELAY_S` later; each further failure in a row
+doubles that wait, up to :data:`CARD_RETRY_MAX_S`, and one check that runs
+brings it back (``memories_card_check_backoff``, info, per change of the
+wait: ``service``, ``delay_s``, ``failures``, ``reason=recovered`` on the
+way back).
 
 The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
@@ -126,8 +130,8 @@ Logs carry ids, codes and counts only, and one date: ``memories_notify_tick``,
 ``memories_notify_skip`` (``kind``, ``service``, ``reason``, ``count`` /
 ``member_id`` / ``occasion``, the JST date of a lapsed On This Day),
 ``memories_notify_failed`` (``stage``, ``error_type``, plus
-``kind`` / ``service``), ``memories_card_check`` and
-``memories_notify_wake_requested``. Never a title, body, name, route or path.
+``kind`` / ``service``), ``memories_card_check``,
+``memories_card_check_backoff`` and ``memories_notify_wake_requested``. Never a title, body, name, route or path.
 (``binder.subscription_start`` itself logs a bad stored start at most once
 per person per JST day, on every path.)
 """
@@ -171,6 +175,10 @@ logger = structlog.get_logger(__name__)
 STARTUP_DELAY_S = 60.0
 MAX_SLEEP_S = 900.0  # re-evaluate at least every 15 min (sleep/resume, clock changes)
 CARD_CHECK_DELAY_S = 120.0  # after a sync, let the memory index build first
+# A card check that raised again and again: each failure in a row doubles the
+# wait before the next try, from CARD_CHECK_DELAY_S up to this (a failure that
+# lasts costs one light try an hour, not one every 2 minutes)
+CARD_RETRY_MAX_S = 3600.0
 STOP_TIMEOUT_S = 5.0
 PRUNE_AFTER = timedelta(days=400)
 RETRY_AFTER_FAILURE_S = 60.0  # the wait after a tick that raised
@@ -349,6 +357,8 @@ class MemoriesNotifyScheduler:
         # services whose due card check is held until a listing is whole; kept
         # apart from ``_card_pending`` so a held check never sets the wake
         self._card_held: set[str] = set()
+        # service -> card checks that raised in a row (the retry's backoff)
+        self._card_failures: dict[str, int] = {}
         self._bad_birthdays: set[tuple[str, str]] = set()
         # (stage, kind, error_type) -> (last logged at, suppressed since)
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
@@ -394,8 +404,9 @@ class MemoriesNotifyScheduler:
     def request_card_check(self, service: str) -> None:
         """Mark ``service`` for a card check :data:`CARD_CHECK_DELAY_S` from now.
 
-        An earlier pending mark is kept (the check is not pushed back by
-        every sync). A service this scheduler does not know is ignored (debug
+        A pending mark is kept (the check is not pushed back by every sync,
+        and a retry backed off after failures is not brought forward). A
+        service this scheduler does not know is ignored (debug
         breadcrumb). Wakes the loop so its wait includes the new due time.
         """
         if service not in self._services:
@@ -859,14 +870,48 @@ class MemoriesNotifyScheduler:
                     )
             except Exception as exc:
                 self._failed("cards", "card", service, exc)
-                # Keep the mark, re-armed: retry CARD_CHECK_DELAY_S from now.
-                self._card_pending[service] = now
+                self._card_retry(service, now)
                 continue
+            self._card_recovered(service)
             # Only a due, unchanged mark is used up; a first-tick check keeps a
             # mark that is not due yet, so the delayed check still runs.
             if mark is not None and mark <= ready:
                 if self._card_pending.get(service) == mark:
                     del self._card_pending[service]
+
+    def _card_retry(self, service: str, now: datetime) -> None:
+        """Keep the mark of a card check that raised, re-armed with a backoff:
+        the n-th failure in a row retries ``CARD_CHECK_DELAY_S * 2**(n-1)``
+        from now, at most :data:`CARD_RETRY_MAX_S`. Each change of that wait
+        logs ``memories_card_check_backoff`` (info, ``service``, ``delay_s``,
+        ``failures``)."""
+        failures = self._card_failures.get(service, 0) + 1
+        self._card_failures[service] = failures
+        delay = _retry_delay(failures)
+        self._card_pending[service] = now + timedelta(
+            seconds=delay - CARD_CHECK_DELAY_S
+        )
+        if delay != _retry_delay(failures - 1):
+            logger.info(
+                "memories_card_check_backoff",
+                service=service,
+                delay_s=delay,
+                failures=failures,
+            )
+
+    def _card_recovered(self, service: str) -> None:
+        """A card check that ran: the retry wait is back to normal, with one
+        ``memories_card_check_backoff`` (``reason=recovered``) when it was
+        longer."""
+        failures = self._card_failures.pop(service, 0)
+        if _retry_delay(failures) != CARD_CHECK_DELAY_S:
+            logger.info(
+                "memories_card_check_backoff",
+                service=service,
+                delay_s=CARD_CHECK_DELAY_S,
+                failures=0,
+                reason="recovered",
+            )
 
     def _card_hold(
         self, service: str, mark: datetime | None, ready: datetime, now: datetime
@@ -959,6 +1004,15 @@ class MemoriesNotifyScheduler:
             await app_state.afinish_memory_notification(*key, outcome)
 
 
+def _retry_delay(failures: int) -> float:
+    """The wait before the next card check after ``failures`` in a row:
+    :data:`CARD_CHECK_DELAY_S` for none or one, doubled for each more, at
+    most :data:`CARD_RETRY_MAX_S`."""
+    # the shift is bounded: a failure that lasts for months stays a small int
+    doubled = CARD_CHECK_DELAY_S * float(1 << min(max(failures - 1, 0), 16))
+    return min(doubled, CARD_RETRY_MAX_S)
+
+
 def memories_notify_settings_changed() -> bool:
     """Wake the running scheduler after a Memories notify setting (or the
     global notifications switch) changed.
@@ -993,6 +1047,7 @@ def request_card_check(service: str) -> None:
 
 __all__ = [
     "CARD_CHECK_DELAY_S",
+    "CARD_RETRY_MAX_S",
     "DELIVERY_ORDER",
     "MAX_SLEEP_S",
     "PRUNE_AFTER",

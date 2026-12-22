@@ -1858,6 +1858,68 @@ async def test_failed_card_check_keeps_its_mark_and_retries_after_the_delay(
     assert kinds(hh.sent) == ["card"] and s._card_pending == {}
 
 
+@pytest.mark.asyncio
+async def test_a_card_check_that_keeps_raising_backs_off_to_an_hour(
+    cards, monkeypatch, safe_logs
+):
+    """Not every 2 minutes for ever: each failure in a row doubles the wait
+    (120 s, 240 s, ... at most an hour), one line per change of the wait, and
+    one success brings it back to normal."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    calls = []
+    broken = [True]
+    real = nc.card_plans
+
+    async def failing(*args):
+        calls.append(hh.clock.now())
+        if broken[0]:
+            raise RuntimeError("locked")
+        return await real(*args)
+
+    monkeypatch.setattr(nc, "card_plans", failing)
+    s.request_card_check(HINATA)
+    now = NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    waits = []
+    for _ in range(7):
+        hh.clock.move(now)
+        await s.tick()
+        (mark,) = s._card_pending.values()
+        wait = (mark - now).total_seconds() + ns.CARD_CHECK_DELAY_S
+        waits.append(wait)
+        hh.clock.move(now + timedelta(seconds=wait - 1))
+        await s.tick()  # not due yet: no check
+        now += timedelta(seconds=wait)
+    assert waits == [120.0, 240.0, 480.0, 960.0, 1920.0, 3600.0, 3600.0]
+    assert len(calls) == 7
+    lines = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert [(e["service"], e["delay_s"], e["log_level"]) for e in lines] == [
+        (HINATA, 240.0, "info"),
+        (HINATA, 480.0, "info"),
+        (HINATA, 960.0, "info"),
+        (HINATA, 1920.0, "info"),
+        (HINATA, 3600.0, "info"),
+    ]
+    broken[0] = False
+    hh.clock.move(now)
+    await s.tick()  # one success
+    assert s._card_pending == {} and not s._card_failures
+    (back,) = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"][5:]
+    assert (back["delay_s"], back["reason"]) == (ns.CARD_CHECK_DELAY_S, "recovered")
+    # normal again: a failure after it retries after the ordinary delay
+    broken[0] = True
+    s.request_card_check(HINATA)
+    later = now + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    hh.clock.move(later)
+    await s.tick()
+    assert s._card_pending == {HINATA: later}
+
+
+def test_the_card_backoff_cap_is_an_hour():
+    assert ns.CARD_RETRY_MAX_S == 3600.0
+
+
 async def _new_midnight_card(hh, sdir, s):
     await s.tick()  # seed
     seeded, _ = app_state.get_card_baseline(HINATA, "58")
