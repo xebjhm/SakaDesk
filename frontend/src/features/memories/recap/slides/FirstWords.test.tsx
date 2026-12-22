@@ -162,7 +162,7 @@ describe('FirstWords', () => {
     it('speaks the UI language while her words stay as written', async () => {
         await i18n.changeLanguage('en');
         first('shift_resubscribed');
-        expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('This year,\nher first words to reach you.');
+        expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Her first words of the year\nto reach you.');
         expect(screen.getByTestId('first-date')).toHaveTextContent(/^Feb 1\s*7:10$/);
         expect(screen.getByTestId('first-sub')).toHaveTextContent('From this one to December 8, she sent 1,215 messages.');
         expect(bubbleText()).toHaveTextContent('おはよう☀️今日はレッスンの日だったよ😊');
