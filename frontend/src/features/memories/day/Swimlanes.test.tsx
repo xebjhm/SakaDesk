@@ -12,6 +12,7 @@ import { clientLog } from '../../../utils/clientLog';
 import { Swimlanes } from './Swimlanes';
 import { dayMessage, dayPayload, SORANO, UMIBE } from './__fixtures__';
 import { useVoicePlayback } from '../shared/voicePlayback';
+import { restoreTz } from '../../../__tests__/timeZone';
 
 beforeAll(async () => { await i18n.changeLanguage('en'); });
 // MessageBubble asks for cached translations and transcripts of what it shows (and saves a translation).
@@ -47,7 +48,7 @@ describe('Swimlanes', () => {
     describe('for a viewer in UTC+8', () => {
         const savedTz = process.env.TZ;
         beforeAll(() => { process.env.TZ = 'Asia/Taipei'; });
-        afterAll(() => { process.env.TZ = savedTz; });
+        afterAll(() => { restoreTz(savedTz); });
 
         it('shows a 00:30 JST message at 00:30 under its own date, never 23:30', () => {
             // 2024-09-14 00:30 JST = 2024-09-13 15:30 UTC = 23:30 in Taipei.

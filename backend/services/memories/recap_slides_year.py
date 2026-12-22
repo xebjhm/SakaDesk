@@ -187,7 +187,7 @@ def _quartiles(counts: Mapping[date, int]) -> list[int]:
 
 
 def _latest(inp: SlideInputs) -> tuple[Item, str] | None:
-    """The text item with the latest clock time in 00:30–04:59 (ties: the earlier)."""
+    """The item with text whose JST clock time is the latest in 00:30–04:59 (ties: the earlier)."""
     best: tuple[int, Item, str] | None = None
     for item in inp.items:
         f = item[1]

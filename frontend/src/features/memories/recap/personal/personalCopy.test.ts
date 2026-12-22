@@ -78,12 +78,12 @@ describe('personalCopy (zh-TW)', () => {
         const copy = personalCopy(year([entry({ kind: 'letter_month', key: 'letter_month', n: 12, members: [], month_only: true, date: '2026-09-01', note: { key: 'letter_month' } })]), i18n.t, 'hinatazaka46');
         expect(copy.entries[0].date).toBe('9月');
         expect(plain(copy.entries[0].line)).toBe('這個月寫了 12 封信');
-        expect(plain(copy.entries[0].note!)).toBe('今年寫得最多的一個月');
+        expect(plain(copy.entries[0].note!)).toBe('這一年寫得最多的一個月');
     });
 
     it('puts the name of the longest letter in its note', () => {
         const copy = personalCopy(year([entry({ kind: 'letter_longest', key: 'letter_longest', n: 1234, note: { key: 'letter_longest' } })]), i18n.t, 'hinatazaka46');
-        expect(plain(copy.entries[0].line)).toBe('寫了今年最長的一封信');
+        expect(plain(copy.entries[0].line)).toBe('寫了這一年最長的一封信');
         expect(copy.entries[0].note).toEqual([{ text: '1,234 個字，給 ' }, { text: '空野 ひかり', name: true }]);
     });
 

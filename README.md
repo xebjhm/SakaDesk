@@ -19,6 +19,10 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 - **Incoming calls** — an unheard voice message rings like a phone call in the chat, or in a small bottom-right window while the app is in the background
 - **Favorites and sent letters** management
 - **Calendar navigation** for browsing messages by date
+- **Memories** — your archive as keepsakes: a moment from this day in past years (On This Day), a photo album by month, your favorites on a cork board, a photo calendar, a late-night voice radio, notes that come back a year later, and a memoir for each member with cards for her milestones, a month-by-month timeline and how long you have been together
+- **Year recap** — from December 1, a short story of a member's year told from her messages, photos and voice, with a poster to save in up to four styles; plus a poster of your own year with the members you followed in a group
+- **Memories reminders** — optional Windows notifications for On This Day, members' birthdays, your anniversaries and the year recap, and, if you turn it on, a new foil card in a binder
+- **Made on your computer** — Memories and the year recap are worked out by fixed rules on your PC, and faces in members' photos are found by two small models that come with the app (OpenCV); no AI service is used for them and nothing from your messages leaves your computer for them
 - **Notifications** panel for service alerts
 - **Internationalization** — English, Japanese, Traditional Chinese, Simplified Chinese, Cantonese
 - **Service-themed UI** with per-service color schemes
@@ -41,14 +45,16 @@ A desktop GUI application for browsing, synchronizing, and backing up content fr
 ├─────────────────────────────────────────────────────────┤
 │  Backend (FastAPI + Python)                             │
 │     ├── API Routes: auth, sync, content, settings,      │
-│     │   blogs, search, notifications, favorites, ...    │
+│     │   blogs, search, notifications, favorites,        │
+│     │   memories, ...                                   │
 │     └── Services: auth, sync, blog, search, adaptive    │
-│         sync, notifications, settings, upgrade, ...     │
+│         sync, notifications, settings, upgrade,         │
+│         memories (recap, faces), ...                    │
 ├─────────────────────────────────────────────────────────┤
 │  Frontend (React + TypeScript + Vite)                   │
 │     ├── 3-zone layout: ServiceRail │ FeatureRail │      │
 │     │   ContentArea                                     │
-│     ├── Features: messages, blogs, search               │
+│     ├── Features: messages, blogs, search, memories     │
 │     └── State: Zustand store, i18n (5 languages)        │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -175,6 +181,7 @@ SakaDesk/
 │   │   ├── content.py       # Message/group content
 │   │   ├── diagnostics.py   # Debug utilities
 │   │   ├── favorites.py     # Favorites management
+│   │   ├── memories.py      # Memories and the year recap
 │   │   ├── notifications.py # Service notifications
 │   │   ├── profile.py       # User profile
 │   │   ├── progress.py      # Sync progress
@@ -189,6 +196,8 @@ SakaDesk/
 │       ├── auth_service.py  # Authentication logic
 │       ├── blog_service.py  # Blog backup engine
 │       ├── call_popup.py    # Call popup decisions and controller
+│       ├── memories/        # Memories, the year recap and its rules
+│       │   └── faces/       # On-device face detection (OpenCV)
 │       ├── notification_service.py # Native Windows toast delivery
 │       ├── path_resolver.py # Data path resolution
 │       ├── platform.py      # Cross-platform utilities
@@ -202,7 +211,7 @@ SakaDesk/
 │   ├── src/
 │   │   ├── shell/           # App shell, layout, routing
 │   │   ├── core/            # Shared layout & media components
-│   │   ├── features/        # Feature modules (messages, blogs, search)
+│   │   ├── features/        # Feature modules (messages, blogs, search, memories)
 │   │   ├── store/           # Zustand state management
 │   │   ├── config/          # Service themes, feature flags
 │   │   ├── i18n/            # Translations (en, ja, zh-TW, zh-CN, yue)
@@ -262,6 +271,8 @@ curl -H "X-SakaDesk-Token: $SAKADESK_API_TOKEN" http://127.0.0.1:8000/api/settin
 - **windows-toasts** - Native Windows toast notifications (Windows only)
 - **pywin32** - Start Menu shortcut / app identity so toasts show as banners (Windows only)
 - **pykakasi** + **jaconv** - Japanese transliteration for search
+- **opencv-python-headless** + **numpy** - On-device face detection for the year recap's photo picks, with two bundled models from the OpenCV model zoo (YuNet, SFace), fetched and checked at build time (`scripts/fetch_models.py`); licences in `THIRD_PARTY_NOTICES.md`
+- **Pillow** - Image decoding for thumbnails and the face detection
 - **tkinter** (Python standard library) - Native file dialogs
 
 > `pywebview` is used at runtime to create the desktop window but is a build-time dependency: it is pinned, with PyInstaller, in the `build` dependency group of `pyproject.toml` (locked in `uv.lock`; `uv sync --group build` installs it).

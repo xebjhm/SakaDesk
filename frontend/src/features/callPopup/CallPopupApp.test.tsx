@@ -119,7 +119,7 @@ describe('CallPopupApp', () => {
 
     it('decline posts declined', async () => {
         await ringing();
-        fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         await waitFor(() => expect(events()).toContain('declined'));
     });
 
@@ -187,7 +187,7 @@ describe('CallPopupApp', () => {
 
     it('a second start remounts a fresh call', async () => {
         await ringing();
-        fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         await waitFor(() => expect(events()).toContain('declined'));
         await start(2);
         await waitFor(() => expect(posts.some(p => p.callId === '2' && p.body.event === 'ringing')).toBe(true));
@@ -321,7 +321,7 @@ describe('CallPopupApp', () => {
 
     it("tags the call's breadcrumbs with surface popup", async () => {
         await ringing();
-        fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         await waitFor(() => expect(events()).toContain('declined'));
         const own = new Set(['call_popup_start', 'call_popup_error']);
         const callLogs = log.mock.calls.filter(c => !own.has(c[0]));

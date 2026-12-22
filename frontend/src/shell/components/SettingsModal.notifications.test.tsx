@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
+import { clientLog } from '../../utils/clientLog';
 import { SettingsModal } from './SettingsModal';
 import type { AppSettings } from '../../features/messages/MessagesFeature';
 import en from '../../i18n/locales/en.json';
@@ -30,6 +32,7 @@ function renderModal(appSettings: AppSettings = base, onSaveSettings = vi.fn().m
 
 describe('SettingsModal notification toggles', () => {
     beforeEach(() => {
+        vi.mocked(clientLog).mockClear();
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
     });
 
@@ -50,13 +53,35 @@ describe('SettingsModal notification toggles', () => {
         expect(save).toHaveBeenCalledWith({ notifications_hide_content: true });
     });
 
-    it('hide content is disabled when notifications are off', () => {
+    it('hide content is held, focusable and gives its reason, when notifications are off', () => {
         const save = renderModal({ ...base, notifications_enabled: false });
         const toggle = screen.getByRole('switch', { name: 'Hide message content in notifications' });
-        expect(toggle).toBeDisabled();
+        expect(toggle).not.toBeDisabled();
         expect(toggle).toHaveAttribute('aria-disabled', 'true');
+        expect(toggle).toHaveAccessibleDescription(expect.stringContaining(en.settings.notificationsOffHeld));
+        toggle.focus();
+        expect(toggle).toHaveFocus();
         fireEvent.click(toggle);
         expect(save).not.toHaveBeenCalled();
+        expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'control_blocked'))
+            .toEqual([['control_blocked', { kind: 'switch', reason: 'held', target: 'notify_hide_content' }]]);
+    });
+
+    it('says in the page why hide content is held, in its row, and the switch reads it once', () => {
+        renderModal({ ...base, notifications_enabled: false });
+        const toggle = screen.getByRole('switch', { name: 'Hide message content in notifications' });
+        const row = toggle.closest('section')!;
+        const line = within(row).getByText(en.settings.notificationsOffHeld);
+        expect(line).toHaveClass('text-small', 'text-muted');
+        expect(line.id).toBeTruthy();
+        expect(toggle.getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
+        expect(toggle).toHaveAccessibleDescription(`${en.settings.notificationsHideContentDesc} ${en.settings.notificationsOffHeld}`);
+        expect(toggle).toHaveAttribute('title', en.settings.notificationsOffHeld);
+    });
+
+    it('shows no held line while notifications are on', () => {
+        renderModal({ ...base, notifications_enabled: true });
+        expect(screen.queryByText(en.settings.notificationsOffHeld)).not.toBeInTheDocument();
     });
 
     it('reset to defaults includes both notification settings', async () => {
@@ -73,9 +98,9 @@ describe('SettingsModal notification toggles', () => {
 
 describe('notification setting strings', () => {
     const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as Record<string, unknown>;
-    it.each(Object.keys(locales))('%s has all four keys', (code) => {
+    it.each(Object.keys(locales))('%s has all five keys', (code) => {
         const settings = (locales[code] as Record<string, Record<string, string>>).settings;
-        for (const key of ['notifications', 'notificationsDesc', 'notificationsHideContent', 'notificationsHideContentDesc']) {
+        for (const key of ['notifications', 'notificationsDesc', 'notificationsHideContent', 'notificationsHideContentDesc', 'notificationsOffHeld']) {
             expect(settings[key], key).toBeTruthy();
         }
     });

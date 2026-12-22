@@ -11,17 +11,19 @@ How pywebview 5.3.2's WinForms backend sizes the window (measured on a
   makes the process DPI aware only when it creates the window, so the primary
   work area reads 2194 x 1163 (3840 / 1.75) at startup and 3840 x 2036 after.
 
-Saving device pixels and handing them back to ``create_window`` therefore grew
-the window by the DPI scale on every launch. 0.5.0 also capped the saved size
-to the startup (virtualized) work area, so at 175 % every launch opened at the
-same 3822 x 1987, whatever size the window was closed at.
+Handing saved device pixels back to ``create_window`` would therefore grow the
+window by the DPI scale on every launch, and capping the saved size to the
+startup (virtualized) work area would open every launch at one size (3822 x
+1987 at 175 %), whatever size the window was closed at.
 
-The saved bounds are instead applied by ``window_placement`` in the form's
-``Load`` handler (GUI thread, process already DPI aware, window not yet
-visible), in device pixels, fitted to the device-pixel work areas measured
-there (:func:`fit_to_work_areas`). Only the first-open size and the minimum
-size go through ``create_window``, as logical pixels. This module has no
-``webview`` import so the logic stays unit-testable without the GUI backend.
+The saved bounds are applied by ``window_placement`` on the GUI thread instead,
+in the form's ``Load`` handler (process already DPI aware, window not yet
+visible) or, when ``Load`` fired before the handler was subscribed, by a
+catch-up queued on the GUI thread (the window may then show the first-open
+size for a moment), in device pixels, fitted to the device-pixel work areas
+measured there (:func:`fit_to_work_areas`). Only the first-open size and the
+minimum size go through ``create_window``, as logical pixels. This module has
+no ``webview`` import so the logic stays unit-testable without the GUI backend.
 """
 
 from __future__ import annotations
@@ -31,12 +33,18 @@ import platform
 from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
+import structlog
+
+logger = structlog.get_logger(__name__)
+
 # First-open window size in LOGICAL pixels: WinForms scales it to the monitor
 # DPI, so the window opens at the same apparent size at every display scale.
 BASE_LOGICAL: dict[str, int] = {"width": 1200, "height": 800}
 
 # Smallest window in LOGICAL pixels (pywebview ``min_size``; WinForms scales it
-# too). 960 wide leaves the content sheet about 840 px beside the service and
+# too). The CSS pixels below are at the 100 % interface size (``ui_zoom``); a
+# larger interface size leaves fewer of them (at 150 %, 640 x 427). At 100 %,
+# 960 wide leaves the content sheet about 840 px beside the service and
 # feature rails (64 + 48 + 8): enough for a Memories member pane (12.5-15rem)
 # plus a grid of at least two 9rem album tiles beside the polaroid, and for the
 # chat's member list beside a readable bubble column. 640 tall keeps the page
@@ -49,8 +57,9 @@ MIN_LOGICAL: dict[str, int] = {"width": 960, "height": 640}
 # (the screen minus the taskbar and a caption).
 _SM_CXFULLSCREEN, _SM_CYFULLSCREEN = 16, 17
 
-# Sanity bounds (device pixels) so a corrupt, absurd or minimized (160 x 28)
-# saved size is ignored instead of restoring an unusable window.
+# Sanity bounds so a corrupt, absurd or minimized (160 x 28) saved size (device
+# pixels) is ignored instead of restoring an unusable window. ``min_window_size``
+# also never sets the minimum (logical pixels) below ``_MIN_W`` x ``_MIN_H``.
 _MIN_W, _MIN_H, _MAX_W, _MAX_H = 400, 300, 7680, 4320
 
 # A minimized window reports Location = (-32000, -32000); any saved coordinate
@@ -158,6 +167,10 @@ def primary_work_size() -> Optional[tuple[int, int]]:
     """The primary monitor's usable size, or ``None`` when unknown
     (non-Windows / failure).
 
+    On Windows an unknown size logs ``window_geometry.work_size_unknown``:
+    ``reason="read_failed"`` (warning, ``error_type``) when the read raised,
+    ``reason="empty"`` (info) when it gave no positive size.
+
     Called before ``webview.start()``, while the process is not yet DPI aware,
     this is in LOGICAL pixels (3840 x 2160 at 175 % reads about 2194 x 1163),
     the unit ``create_window`` takes.
@@ -167,10 +180,16 @@ def primary_work_size() -> Optional[tuple[int, int]]:
     try:
         gsm = ctypes.windll.user32.GetSystemMetrics  # type: ignore[attr-defined]
         w, h = int(gsm(_SM_CXFULLSCREEN)), int(gsm(_SM_CYFULLSCREEN))
-        if w > 0 and h > 0:
-            return w, h
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - the first-open size falls back
+        logger.warning(
+            "window_geometry.work_size_unknown",
+            reason="read_failed",
+            error_type=type(e).__name__,
+        )
+        return None
+    if w > 0 and h > 0:
+        return w, h
+    logger.info("window_geometry.work_size_unknown", reason="empty")
     return None
 
 
@@ -195,7 +214,8 @@ def min_window_size(work: Any = _UNSET) -> tuple[int, int]:
 
     pywebview hands ``min_size`` to ``Form.MinimumSize`` before switching the
     form to ``AutoScaleMode.Dpi``, so WinForms scales it like the window size:
-    the effective minimum is ``MIN_LOGICAL`` (960 x 640 CSS px) at any DPI. It
+    the effective minimum is ``MIN_LOGICAL`` (960 x 640 CSS px at the 100 %
+    interface size) at any DPI. It
     is capped to the primary monitor's usable area (``work``, logical; default
     the live :func:`primary_work_size`, ``None`` = unknown) so a small or
     heavily scaled screen can still hold the window, and never set below the

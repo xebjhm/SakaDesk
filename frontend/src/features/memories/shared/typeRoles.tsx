@@ -1,7 +1,8 @@
 /**
- * The year recap's narration type role: the app's narration is the smaller sans UI face
- * (`Narration`), so it is never mistaken for her words (serif, `lang="ja"`). `data-voice` names
- * the role for tests.
+ * A narration type role: the app's narration in the smaller sans UI face (`Narration`), so it is
+ * never mistaken for her words (serif, `lang="ja"`). `data-voice` names the role for tests.
+ * Nothing imports this module: the recap slides set their narration with `SlideSub` in
+ * `recap/slides/kit/chrome.tsx` (the UI language's serif).
  */
 import React from 'react';
 import { cn } from '../../../utils/classnames';

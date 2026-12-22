@@ -118,6 +118,9 @@ ClientEvent = Literal[
     "setup_save_failed",
     "download_refused",
     "rail_reorder",
+    "auth_recheck_failed",
+    # a press swallowed by a held Button, IconButton, Pill or Switch (design/primitives/heldPress.ts)
+    "control_blocked",
 ]
 
 ALLOWED_FIELDS = frozenset(
@@ -162,11 +165,15 @@ ALLOWED_FIELDS = frozenset(
         "grid",
         "first_tile_ms",
         "visible",
-        # recap_poster `save` / `save_failed`: the variant saved, as booleans
+        # recap_poster `save` / `save_failed` (both) and recap_personal `save` /
+        # `save_failed` (`nickname_shown`): the variant saved, as booleans
         "soft",
         "nickname_shown",
-        # recap_poster: the member poster style shown or chosen
+        # recap_poster: the member poster style opened, chosen or saved
         "style",
+        # recap_load: which read of the home's recap years or the hero's personal poster
+        # (0 the first, 1 the quiet re-read after a failure that can heal by itself)
+        "attempt",
     }
 )
 WARNING_EVENTS = frozenset(
@@ -184,6 +191,7 @@ WARNING_EVENTS = frozenset(
         "conv_hydrate_failed",
         "conv_write_failed",
         "read_state_sync_failed",
+        "auth_recheck_failed",
     }
 )
 
@@ -194,8 +202,8 @@ UI_WAIT_FIELDS = frozenset({"surface", "phase", "wait_ms"})
 
 # Measured numbers: a non-negative integer on every event, never a code string such as "180".
 # ``wait_ms`` is the loading-UX wait; ``first_tile_ms`` and ``visible`` are the media grid's
-# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0).
-NON_NEGATIVE_INT_FIELDS = frozenset({"wait_ms", "first_tile_ms", "visible"})
+# first-paint breadcrumb (``media_grid``, media pipeline 0.5.0); ``attempt`` numbers a recap read.
+NON_NEGATIVE_INT_FIELDS = frozenset({"wait_ms", "first_tile_ms", "visible", "attempt"})
 
 CodeStr = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 FieldValue = Union[StrictBool, StrictInt, CodeStr]

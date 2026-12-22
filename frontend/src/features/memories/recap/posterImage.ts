@@ -10,7 +10,8 @@
  * Chromium against {@link renderToSvg}, the same SVG). Recap media is served same-origin by the
  * local server (`/api/content/media/...`, avatars from the profile-image routes), so the canvas is
  * never tainted. Web fonts are embedded by this module rather than by the library: the Noto families
- * are self-hosted (design/fonts.ts) in about a hundred `unicode-range` slices each, and only
+ * are self-hosted (design/fonts.ts) in `unicode-range` slices (about a hundred or more for each
+ * CJK family, a few for the Latin ones), and only
  * the slices the browser itself draws the node's text with are inlined (at most
  * {@link MAX_FONT_FACES}): for each text node, each code point takes the first family of its
  * element's stack that has a face covering it ({@link pickFontFaces}), so a zh-TW line takes
@@ -327,7 +328,7 @@ function ellipsisOwner(el: Element, root: HTMLElement): Element | null {
     return null;
 }
 
-/** A run of `el`'s computed family stack, weight and style for `codePoints`. */
+/** A run of an element's computed family stack, weight and style (`style`) for `codePoints`. */
 function runOf(style: CSSStyleDeclaration, codePoints: Set<number>): TextRun {
     return {
         families: style.fontFamily.split(',').map(normalizeFamily).filter(Boolean),

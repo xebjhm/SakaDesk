@@ -762,7 +762,8 @@ def stub_recap_years(monkeypatch, years, whole=True):
 async def test_recap_open_only_when_the_year_has_a_recap(svc, monkeypatch):
     (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
     stub_recap_years(monkeypatch, [2025])
-    assert await nc.recap_plan(ctx(), HINATA, svc, occ) == nc.Skipped(occ, "no_recap")
+    # not listed: still owed (None), never a Skipped the scheduler would record
+    assert await nc.recap_plan(ctx(), HINATA, svc, occ) is None
     stub_recap_years(monkeypatch, [2025, 2026])
     plan = one_number(await nc.recap_plan(ctx(), HINATA, svc, occ))
     assert plan.title == "2026年の、ここまで"
@@ -800,6 +801,37 @@ async def test_recap_open_waits_out_a_failed_facts_read(svc, monkeypatch):
             with pytest.raises(nc.RecapYearsIncomplete):
                 await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
         plan = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+    assert plan.title == "2026年の、ここまで"
+
+
+@pytest.mark.asyncio
+async def test_recap_open_of_a_service_with_nothing_archived_is_quietly_owed(svc):
+    """Nothing archived yet is a whole, empty listing: no recap yet, and no
+    warning on every tick."""
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    with time_machine.travel(dec1, tick=False), capture_logs() as logs:
+        assert await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ) is None
+    assert not [e for e in logs if e["log_level"] == "warning"]
+
+
+@pytest.mark.asyncio
+async def test_recap_open_waits_out_a_room_listing_that_is_not_whole(svc):
+    room(svc, SORA, year_of_messages(2026, count=30))  # standard: a recap
+    (occ,) = nr.recap_occasions(HINATA, date(2026, 12, 1), SLOT)
+    dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
+    away = svc / "messages.away"
+    await mi.build_all(svc)  # her rooms were indexed, then the folder is away
+    with time_machine.travel(dec1, tick=False):
+        (svc / "messages").rename(away)
+        try:
+            with capture_logs() as logs, pytest.raises(nc.RecapYearsIncomplete):
+                await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+        finally:
+            away.rename(svc / "messages")
+        plan = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
+    reasons = [e["reason"] for e in logs if e["event"] == "recap.read_incomplete"]
+    assert reasons == ["rooms_unlisted"]
     assert plan.title == "2026年の、ここまで"
 
 
@@ -848,9 +880,8 @@ async def test_recap_open_gate_skips_a_thin_year(svc, no_text_in_logs):
     dec1 = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)
     with time_machine.travel(dec1, tick=False):
         result = await nc.recap_plan(ctx(now=dec1), HINATA, svc, occ)
-    assert result == nc.Skipped(occ, "no_recap")
-    (event,) = [e for e in no_text_in_logs if e.get("reason") == "no_recap"]
-    assert event["kind"] == "recap" and event["member_id"] is None
+    assert result is None  # still owed; the scheduler logs the quiet skip
+    assert not [e for e in no_text_in_logs if e["event"] == "memories_notify_skip"]
 
 
 @pytest.mark.asyncio
@@ -863,7 +894,7 @@ async def test_recap_gate_skips_a_year_of_only_short_members(svc):
         (occ,) = nr.recap_occasions(HINATA, today, SLOT)
         with time_machine.travel(now, tick=False):
             result = await nc.recap_plan(ctx(now=now), HINATA, svc, occ)
-        assert result == nc.Skipped(occ, "no_recap")
+        assert result is None
 
 
 # --- cards -------------------------------------------------------------------------------

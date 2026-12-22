@@ -43,7 +43,8 @@ export type ClientLogEvent =
     | 'ui_wait'
     | 'media_grid' | 'media_poster' | 'external_link' | 'csp_violation'
     | 'output_folder_pick_failed' | 'output_folder_pick_ignored' | 'setup_save_failed'
-    | 'download_refused' | 'rail_reorder';
+    | 'download_refused' | 'rail_reorder' | 'control_blocked'
+    | 'auth_recheck_failed';
 
 export type ClientLogFieldKey =
     | 'service' | 'group_id' | 'member_id' | 'message_id' | 'reason'
@@ -54,7 +55,8 @@ export type ClientLogFieldKey =
     | 'ready_state' | 'network_state' | 'error_code' | 'aborted' | 'key' | 'timeout_ms' | 'caller' | 'written' | 'dropped'
     | 'kind' | 'wait_ms'
     | 'grid' | 'first_tile_ms' | 'visible'
-    | 'soft' | 'nickname_shown' | 'style';
+    | 'soft' | 'nickname_shown' | 'style'
+    | 'attempt';
 
 export type ClientLogFields = Partial<Record<ClientLogFieldKey, number | boolean | string>>;
 

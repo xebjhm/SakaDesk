@@ -75,10 +75,30 @@ describe('Opening', () => {
         // Member names are her identity: marked Japanese.
         expect(screen.getByText('空野 ひかり')).toHaveAttribute('lang', 'ja');
         // The first message of the year is a label on her star, not a rank.
-        expect(stars[2]).toHaveTextContent('今年最初の一通');
+        expect(stars[2]).toHaveTextContent('一年の最初の一通');
         // Every star keeps that label's line, so the stars of a row stay on one line.
         expect(new Set(stars.map((s) => s.children.length))).toEqual(new Set([3]));
         expect(openingLogs()).toContainEqual(['recap_opening', { phase: 'show', count: 4 }]);
+    });
+
+    it('never cuts the first-message chip: one whole line centred on her star, free to pass its cell sideways', () => {
+        render(<Opening overview={multi()} serviceId="hinatazaka46" onDone={() => {}} />);
+        const star = screen.getAllByTestId('opening-star')[2];
+        const chip = screen.getByText('一年の最初の一通');
+        expect(star).toContainElement(chip);
+        // One line, never an ellipsis, never held to the cell's width. jsdom cannot measure this. In
+        // headless Chromium, rosters of 2 to 200 stars in all five locales measured the chip whole on
+        // one line, covering no other caption and at least 108 stage px inside the stage at the edge
+        // columns (DESIGN_SYSTEM.md, the multi-member opening).
+        expect(chip).toHaveClass('recap-star-label', 'whitespace-nowrap', 'text-muted');
+        expect(chip).not.toHaveClass('truncate');
+        expect(chip).not.toHaveClass('max-w-full');
+        // The cell clips its height as before but lets the chip pass its sides; the chip line of
+        // every other star is empty, so it covers no neighbour's own label.
+        expect(star).toHaveClass('items-center', 'overflow-y-clip', 'overflow-x-visible');
+        expect(star).not.toHaveClass('overflow-hidden');
+        // Her name still truncates inside the cell.
+        expect(star.querySelector('[lang="ja"]')).toHaveClass('truncate');
     });
 
     it('fits every star of a 60-member roster on the stage, all the same size', () => {
@@ -93,7 +113,7 @@ describe('Opening', () => {
         expect(stars).toHaveLength(60);
         // No first message in this roster: no star reserves the label line (only the star and its name).
         expect(stars[0].children).toHaveLength(2);
-        const grid = screen.getByRole('list', { name: '今年の星々' });
+        const grid = screen.getByRole('list', { name: 'この一年の星々' });
         const cols = Number(grid.getAttribute('data-cols'));
         const rows = Number(grid.getAttribute('data-rows'));
         expect(cols * rows).toBeGreaterThanOrEqual(60);

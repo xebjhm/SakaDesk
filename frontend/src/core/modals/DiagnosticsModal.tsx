@@ -179,7 +179,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
     const frontendBundle = useMemo(() => getFrontendBundle(), []);
 
     // Get live auth status from context
-    const { connectedServices, disconnectedServices, isServiceConnected, isServiceDisconnected, getServiceExpiresAt, getScheduledRefreshServices } = useAuth();
+    const { connectedServices, disconnectedServices, isServiceConnected, isServiceDisconnected, isServiceRenewing, getServiceExpiresAt, getScheduledRefreshServices } = useAuth();
 
     // Helper to format remaining time
     const formatRemainingTime = (expiresAtMs: number | null): string => {
@@ -382,6 +382,8 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                 const service = getServiceById(serviceId);
                                                 const displayName = service?.displayName ?? serviceId;
                                                 const connected = isServiceConnected(serviceId);
+                                                // Token expired, the backend retries the renewal: signed in, not lost.
+                                                const renewing = !connected && isServiceRenewing(serviceId);
                                                 const disconnected = isServiceDisconnected(serviceId);
                                                 const expiresAt = getServiceExpiresAt(serviceId);
                                                 const scheduledServices = getScheduledRefreshServices();
@@ -396,6 +398,11 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
                                                                     <span className="flex items-center gap-1 text-status-success text-caption">
                                                                         <CheckCircle2 className="h-4 w-4" />
                                                                         Connected
+                                                                    </span>
+                                                                ) : renewing ? (
+                                                                    <span className="flex items-center gap-1 text-muted text-caption">
+                                                                        <RefreshCw className="h-4 w-4" />
+                                                                        Renewing
                                                                     </span>
                                                                 ) : disconnected ? (
                                                                     <span className="flex items-center gap-1 text-status-warning text-caption">

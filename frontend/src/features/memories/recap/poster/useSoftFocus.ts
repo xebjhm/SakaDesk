@@ -4,9 +4,10 @@
  * saved with a bitmap the other has not got yet.
  *
  * Cache: at most {@link SOFT_CACHE_MAX} bitmaps, the least recently used dropped first (never one
- * the current request wants). A bitmap is a data-URL string and holds nothing else to release. A
- * failure is not cached: it is remembered only while the same request stays on, so it is not retried
- * in a loop; switching off and on, or coming back to the photo, tries once more.
+ * the current request wants, so the cache holds more while a request wants more). A bitmap is a
+ * data-URL string and holds nothing else to release. A failure is not cached: it is remembered only
+ * while the same request stays on, so it is not retried in a loop; switching off and on, or coming
+ * back to the photo, tries once more.
  *
  * Status: `off` (the switch is off, or nothing to soften), `pending` (a bitmap is still being
  * made: the original is drawn meanwhile and Save waits), `ready`, `failed` (a photo did not load,
@@ -17,7 +18,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SOFT_JPEG_QUALITY, softImage, softKey, type SoftBox } from './softFocus';
 
-/** The most bitmaps kept; each is a full-size JPEG data URL. */
+/** The most bitmaps kept; each is a JPEG data URL at the size the export draws its photo (`softGeometry`). */
 export const SOFT_CACHE_MAX = 4;
 
 export type SoftStatus = 'off' | 'pending' | 'ready' | 'failed';

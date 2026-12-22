@@ -127,6 +127,7 @@
     "notificationsDesc": "メンバーから新着メッセージが届いたら Windows の通知を表示します",
     "notificationsHideContent": "通知にメッセージ内容を表示しない",
     "notificationsHideContentDesc": "通知には新着があることだけを表示します",
+    "notificationsOffHeld": "上の「通知」をオンにすると選べます",
     "memoriesNotify": {
       "title": "思い出の通知",
       "desc": "思い出を開いている間は通知しません",
@@ -135,6 +136,7 @@
       "time": "通知の時刻",
       "timeDesc": "毎日の「あの日」、誕生日のお知らせ、記念日、12月のふりかえりの時刻（当日の誕生日は0時、1月の完成は1月1日0時から）",
       "timeHint": "日本時間。お住まいの地域では {{local}}",
+      "timeIdleHeld": "この時刻に届く通知をひとつオンにすると選べます",
       "birthday": "誕生日",
       "birthdayDesc": "当日の0時と、7日前・前日のお知らせ",
       "anniversary": "メンバーシップ記念日",
@@ -185,7 +187,7 @@
     "incoming": "着信中…",
     "ended": "通話終了",
     "answer": "応答",
-    "decline": "拒否",
+    "decline": "あとで",
     "hangUp": "終了"
   },
   "time": {
@@ -776,6 +778,9 @@
     "disabled": "無効",
     "close": "閉じる",
     "rail": "機能レール",
+    "infoTip": "インフォチップ",
+    "infoTipLabel": "このサンプルについて",
+    "infoTipNote": "数字の数え方などを短く添える注記です。ポインターを重ねたとき、フォーカスしたとき、押したときに表示されます。",
     "modal": "モーダル",
     "openModal": "モーダルを開く",
     "modalTitle": "サンプルモーダル",
@@ -954,7 +959,9 @@
       "chipNames": "名前を呼んでくれた {{count, number}} 回",
       "chipVoice": "ボイス合計 {{h}}時間{{m}}分",
       "chipVoiceMinutes": "ボイス合計 {{m}}分",
-      "chipVoiceHours": "ボイス合計 {{h}}時間"
+      "chipVoiceHours": "ボイス合計 {{h}}時間",
+      "daysInfoLabel": "日数の数え方",
+      "daysInfoNote": "ここでは、購読していた日だけを数えています。あいだにお休みした期間は含みません。記念カードの「100日目」や年ごとの記念日は、最初の日から暦のとおりに数えています。"
     },
     "favorites": {
       "title": "お気に入り",
@@ -1291,6 +1298,7 @@
       "choose": "誰との一年を振り返りますか？",
       "partial": "{{year}}年の、ここまで",
       "loadFailed": "読み込めませんでした。",
+      "cannotOpen": "この振り返りは開けないようです。",
       "oshi": "推し",
       "emptyTitle": "来年のあなたへ",
       "emptyTitlePast": "これからのあなたへ",
@@ -1311,9 +1319,9 @@
     "opening": {
       "label": "一年の振り返り・オープニング",
       "starsTitle": "わたしの{{year}}",
-      "starsNarration": "今年、あなたの空にいた人たち。",
-      "firstChip": "今年最初の一通",
-      "starsLabel": "今年の星々",
+      "starsNarration": "この一年、あなたの空にいた人たち。",
+      "firstChip": "一年の最初の一通",
+      "starsLabel": "この一年の星々",
       "titlesTitle": "ひとりひとりの、ひかり",
       "titlesNarration": "ここからは、ひとりずつ。"
     },
@@ -1325,7 +1333,6 @@
       "play": "再生",
       "progress": "{{current}} / {{total}}"
     },
-    "youFallback": "あなた",
     "common": {
       "monthDay": "{{month}}月{{day}}日",
       "hour": {
@@ -1463,7 +1470,7 @@
       "title": "<c>この一年、</c><c>{{count, number}}回の電話がありました。</c>",
       "night": "そのうち{{count, number}}回は、夜{{from}}時から深夜{{to}}時のあいだでした。",
       "nightAll": "どの電話も、夜{{from}}時から深夜{{to}}時のあいだでした。",
-      "reject": "拒否",
+      "reject": "あとで",
       "reasonPaused": "振り返りは一時停止中です。",
       "longest": "いちばん長い電話は{{date}}、{{duration}}でした。",
       "status": "着信 ・ {{date}} {{time}} ・ {{duration}}",
@@ -1585,6 +1592,7 @@
       "saveFailedPhotoFixed": "写真がいま使えないようです。ほかのスタイルを試してみてください",
       "choiceFailed": "選択を保存できませんでした。もう一度お試しください",
       "choiceUnconfirmed": "選択を保存できたか確認できませんでした。もう一度お試しください",
+      "photoUnshown": "選んだ写真をまだ表示できないようです。もう一度選んでみてください",
       "heldSaving": "画像を保存しています…",
       "heldStoring": "選択を保存しています…"
     },
@@ -1604,14 +1612,14 @@
       "dateDay": "{{month}}.{{day}}",
       "countedDate": "{{year}}.{{month}}.{{day}}",
       "line": {
-        "firstNewyear": "年が明けてすぐ、{{who}}から今年最初の一通が届きました",
-        "firstPlain": "今年最初の一通は、{{who}}から届きました",
+        "firstNewyear": "年が明けてすぐ、{{who}}からこの一年で最初の一通が届きました",
+        "firstPlain": "この一年で最初の一通は、{{who}}から届きました",
         "began": "{{who}}のメッセージが届きはじめました",
         "annivYears": "{{who}}と{{count, number}}周年を迎えました",
         "annivDays": "{{who}}と{{n, number}}日目を迎えました",
         "letterFirst": "{{who}}へ、はじめて手紙を書きました",
         "letterN": "{{who}}へ、{{n, number}}通目の手紙を書きました",
-        "letterLongest": "今年いちばん長い手紙を書きました",
+        "letterLongest": "この一年でいちばん長い手紙を書きました",
         "letterMonth": "この月は{{n, number}}通の手紙を書きました",
         "voiceHour": "{{who}}の声が、あわせて一時間になりました",
         "countMessages": "{{who}}から{{n, number}}通目のメッセージが届きました",
@@ -1624,7 +1632,7 @@
       "note": {
         "countedFrom": "{{date}}から数えて",
         "letterLongest": "{{n, number}}文字、{{who}}へ",
-        "letterMonth": "今年いちばん多く手紙を書いた月です",
+        "letterMonth": "この一年でいちばん多く手紙を書いた月です",
         "birthday": "この日もメッセージが届きました"
       },
       "foot": "この一年 ・ {{parts}}",

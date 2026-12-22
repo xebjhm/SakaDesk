@@ -27,7 +27,7 @@ describe('CallScreen', () => {
         expect(screen.getByText('空野 ひかり')).toBeInTheDocument();
         expect(screen.getByText('Incoming call…')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         expect(base.onAnswer).toHaveBeenCalledTimes(1);
         expect(base.onDecline).toHaveBeenCalledTimes(1);
         expect(screen.queryByRole('button', { name: 'Hang up' })).toBeNull();
@@ -35,7 +35,7 @@ describe('CallScreen', () => {
 
     it('decline and hang-up share the same button style; answer has its own', () => {
         const { rerender } = render(<CallScreen {...base} phase="ringing" />);
-        expect(screen.getByRole('button', { name: 'Decline' })).toHaveClass('sd-call-btn--decline');
+        expect(screen.getByRole('button', { name: 'Not now' })).toHaveClass('sd-call-btn--decline');
         expect(screen.getByRole('button', { name: 'Answer' })).toHaveClass('sd-call-btn--answer');
         rerender(<CallScreen {...base} phase="connected" />);
         expect(screen.getByRole('button', { name: 'Hang up' })).toHaveClass('sd-call-btn--decline');

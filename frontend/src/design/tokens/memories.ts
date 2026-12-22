@@ -1,9 +1,10 @@
 /**
  * The Memories keepsake surfaces (DESIGN_SYSTEM.md "Memories keepsake surfaces"): the paper,
  * cork, tape and foil a fan's keepsakes sit on, and the sepia that ages a photo by its year;
- * and the fun wave's semantic surfaces (gacha rarity, the radio night and its on-air lamp, the
- * 24h sky, the capsule note). Nothing here follows the group accent, and none of it reuses the
- * oshi pink, the favourite star yellow or danger red.
+ * the semantic surfaces (gacha rarity, the radio night and its on-air lamp, the 24h sky, the
+ * capsule note); and the paper pages' type. Nothing in `memories` follows the group accent (only
+ * the paper wash of `memoriesGroupVars` reads the group's tint), and none of it reuses the oshi
+ * pink, the favourite star yellow or danger red.
  */
 import { aurora, brandInk } from './brand';
 import { color } from './color';
@@ -18,8 +19,7 @@ const MIDNIGHT = '#141b33';
 export const memories = {
     /**
      * `filter: sepia(n)` strengths by age (`shared/sepia.ts`): 1 = last year, 2 = two years ago,
-     * 3 = three or more. This year stays in colour. Step 3 is full sepia (formerly Tailwind's
-     * plain `sepia`).
+     * 3 = three or more. This year stays in colour. Step 3 is full sepia.
      */
     sepia: { 1: '0.35', 2: '0.65', 3: '1' },
     /** Letter and polaroid white: a warm paper, never pure white, and its hairline edge. */

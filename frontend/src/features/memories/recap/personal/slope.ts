@@ -1,5 +1,5 @@
 /**
- * The rising line's geometry (decisions §3.1), in export units: 1080 × 1350. The poster is drawn
+ * The rising line's geometry (posters spec §4.1), in export units: 1080 × 1350. The poster is drawn
  * at 448 × 560, so every number is multiplied by {@link K} when drawn. Pure.
  */
 import { recap } from '../../../../design/tokens/recap';

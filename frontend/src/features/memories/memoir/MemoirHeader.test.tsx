@@ -31,6 +31,33 @@ describe('MemoirHeader', () => {
         expect(together.querySelector('[data-figure-numeral]')).toHaveClass('text-memories-figure-sm');
     });
 
+    it('explains how the together days are counted in a small info tip beside the figure', async () => {
+        await i18n.changeLanguage('zh-TW');
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 79 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        const together = screen.getByTestId('memoir-together');
+        const info = screen.getByTestId('memoir-together-info');
+        // beside the figure, in the same flex item, so the name and the figure wrap as before
+        expect(together).toContainElement(info);
+        expect(together).toHaveClass('inline-flex', 'items-end');
+        // bottom-aligned: level with the phrase's small words, so the note opens below the line, not over it
+        expect(together).not.toHaveClass('items-center');
+        expect(info).toHaveAccessibleName('天數怎麼算');
+        expect(info).toHaveAccessibleDescription('這裡只數有訂閱的日子，中間停下來的時間不算在內。紀念卡的「第 100 天」和週年，則是從第一天起，照日曆計算。');
+        // the drawn phrase is unchanged by the button (it has no text of its own)
+        expect(together).toHaveTextContent('一起走了 79 天');
+    });
+
+    it('reads her name, the together phrase, then the info button', () => {
+        render(<MemoirHeader header={{ ...headerPayload({ subscription_days: 79 }), name: '空野 ひかり' }} onNames={vi.fn()} />);
+        const title = screen.getByTestId('memoir-hero-title');
+        const name = screen.getByRole('heading', { level: 2 });
+        const figure = screen.getByTestId('memoir-together').querySelector('[data-testid="figure"]')!;
+        const info = screen.getByTestId('memoir-together-info');
+        const order = Array.from(title.querySelectorAll('*'));
+        expect(order.indexOf(name)).toBeLessThan(order.indexOf(figure));
+        expect(order.indexOf(figure)).toBeLessThan(order.indexOf(info));
+    });
+
     it('lists the facts on one line: the names (a button), the voice and the 24 hours link', async () => {
         await i18n.changeLanguage('zh-TW');
         const onNames = vi.fn();
@@ -139,6 +166,9 @@ describe('MemoirHeader', () => {
     it('hides each fact whose value is null and the together figure when the days are null', () => {
         render(<MemoirHeader header={{ ...headerPayload({ subscription_days: null, nickname_count: null, voice_seconds: null }), name: '空野 ひかり' }} onNames={vi.fn()} />);
         expect(screen.queryByTestId('memoir-together')).toBeNull();
+        // no day count: no hint on how it is counted
+        expect(screen.queryByTestId('memoir-together-info')).toBeNull();
+        expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
         // no facts: no empty line at all
         expect(screen.queryByTestId('memoir-facts')).toBeNull();
         expect(screen.getByTestId('memoir-hero').querySelectorAll('p:empty')).toHaveLength(0);

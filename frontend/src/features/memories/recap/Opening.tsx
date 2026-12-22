@@ -7,6 +7,7 @@ import { RecapPlayer } from './RecapPlayer';
 import { starMembers } from './openingMembers';
 import { OpeningPersonalContext, type OpeningPersonalValue } from './personal/openingPersonalContext';
 import type { Part } from './personal/personalCopy';
+import { HER_YOU } from '../shared/nicknameMask';
 
 export type OpeningDone = 'end' | 'close' | 'personal';
 
@@ -14,7 +15,10 @@ interface OpeningProps {
     overview: RecapOverview;
     /** The service whose year this is (handed to the slides like a member's recap). */
     serviceId: string;
-    /** Played through (`end`) or closed with Esc / ✕ (`close`); the entry shows the member list next. */
+    /**
+     * Played through (`end`), closed with Esc / ✕ (`close`), or left through the last slide's
+     * poster button (`personal`, just before `onPersonal`); the entry shows the member list next.
+     */
     onDone: (how: OpeningDone) => void;
     /** Opens the personal year poster from the last slide; absent when it is not offered. */
     onPersonal?: () => void;
@@ -62,7 +66,7 @@ export const Opening: React.FC<OpeningProps> = ({ overview, serviceId, onDone, o
                 registry={OPENING_REGISTRY}
                 label={t('recap.opening.label')}
                 heading={t('recap.opening.starsTitle', { year: overview.year })}
-                nickname={t('recap.youFallback')}
+                nickname={HER_YOU}
                 serviceId={serviceId}
                 onEnd={() => finish('end', { count: slides.length })}
                 onClose={() => finish('close', {})}

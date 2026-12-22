@@ -31,7 +31,7 @@ RULE_MODULES = (
     "reach.py",
     "subscription_state.py",
 )
-PINNED = (34, "b94f1de79f1b73ea10c6f25a11d752e511e1ed9e0b5bffd38e82310ff8d548bf")
+PINNED = (35, "1a855b58faf01bdd4dac882e78503fee9a672c85dbc19faf4b397cdba883ff44")
 
 
 def rules_digest() -> str:
@@ -78,3 +78,20 @@ def test_the_ratchet_asks_for_a_bump_before_offering_a_pair():
     assert bumped is not None and f"PINNED = (4, {'b' * 64!r})" in bumped
     behind = ratchet_problem(2, "a" * 64, pinned)
     assert behind is not None and "lower than the pinned" in behind
+
+
+def test_no_rule_module_line_is_wider_than_100_columns():
+    """Rule modules stay within 100 display columns (a wide CJK character is
+    two), so a re-wrap never has to wait for a digest re-pin."""
+    import unicodedata
+
+    root = Path(recap.__file__).parent
+    wide = [
+        f"{name}:{i}"
+        for name in RULE_MODULES
+        for i, line in enumerate(
+            (root / name).read_text(encoding="utf-8").splitlines(), 1
+        )
+        if sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line) > 100
+    ]
+    assert wide == []
