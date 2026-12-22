@@ -214,6 +214,52 @@ _BUSY_TIMEOUT_S = 5.0
 _schema_ready: dict[str, tuple[int, int]] = {}
 
 
+# Database files whose remembered schema pass was forgotten because a
+# statement on a bare connection found a table missing (see :func:`_connect`).
+_schema_lost: set[str] = set()
+
+
+def _forget_schema(path: str, e: sqlite3.Error) -> None:
+    """Forget the schema pass of ``path`` when ``e`` says a table is missing:
+    the file at the path has the identity of the one the pass ran on but not
+    its schema (a database written in place). Logs
+    ``memory_index_schema_lost`` (info) once per loss."""
+    if "no such table" not in str(e) or path not in _schema_ready:
+        return
+    _schema_ready.pop(path, None)
+    _schema_lost.add(path)
+    logger.info("memory_index_schema_lost", error_type=type(e).__name__)
+
+
+class _BareConnection(sqlite3.Connection):
+    """A bare connection (no schema pass) that forgets the file's schema
+    pass when one of its statements finds a table missing; the error is
+    raised as before."""
+
+    index_path: str = ""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        try:
+            return super().execute(sql, parameters)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
+        try:
+            return super().executemany(sql, parameters)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        try:
+            return super().executescript(sql_script)
+        except sqlite3.OperationalError as e:
+            _forget_schema(self.index_path, e)
+            raise
+
+
 def _file_identity(path: Path) -> tuple[int, int] | None:
     """``(device, inode)`` of the non-empty file at ``path``, else ``None``."""
     try:
@@ -247,7 +293,8 @@ def _connect() -> sqlite3.Connection:
     (info, ``reason``): ``first`` (no pass is remembered for the path
     :func:`_known_path` gives, or it gives none yet), ``file_changed`` (a
     pass is remembered and the file at the path is missing, empty or another
-    file) or ``bare_open_failed``. It is one line per pass, and a bare
+    file), ``schema_missing`` (the pass was forgotten, below) or
+    ``bare_open_failed``. It is one line per pass, and a bare
     connection logs nothing. Passes can coincide: threads that connect at
     the same moment, before a pass for the file is remembered (a first open,
     or the first opens after the file changed), each run a pass and each
@@ -257,10 +304,14 @@ def _connect() -> sqlite3.Connection:
     a database written at a path this process has connected to (deleted,
     then created again there) can get the numbers of the file it replaces
     and is then opened bare, without its schema pass. A database that
-    replaces the index must be moved into place (``os.replace``). A file
-    deleted between the identity check and the bare open is opened as a new,
-    empty database: the statement of that caller fails once (no such table),
-    and the next connection runs the schema pass.
+    replaces the index must be moved into place (``os.replace``). Such a
+    file heals in the process: the first statement on a bare connection
+    that fails with "no such table" forgets the file's pass
+    (``memory_index_schema_lost``, info; the error is raised as before), so
+    the next connection runs the schema pass again. A file deleted between
+    the identity check and the bare open is opened as a new, empty database
+    and heals the same way: the statement of that caller fails once (no
+    such table), and the next connection runs the schema pass.
 
     Each connection is reported to ``request_timing`` (``connects``,
     ``connect_ms``).
@@ -273,7 +324,11 @@ def _connect() -> sqlite3.Connection:
         known = _schema_ready.get(str(path))
         if known is not None and known == _file_identity(path):
             try:
-                conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_S)
+                bare = sqlite3.connect(
+                    path, timeout=_BUSY_TIMEOUT_S, factory=_BareConnection
+                )
+                bare.index_path = str(path)
+                conn = bare
             except sqlite3.Error as e:
                 logger.warning(
                     "memory_index_bare_open_failed", error_type=type(e).__name__
@@ -281,6 +336,8 @@ def _connect() -> sqlite3.Connection:
                 reason = "bare_open_failed"
         elif known is not None:
             reason = "file_changed"
+        elif str(path) in _schema_lost:
+            reason = "schema_missing"
     if conn is None:
         default = _db_path is None
         override = os.environ.get(_DATA_DIR_ENV)
@@ -288,6 +345,7 @@ def _connect() -> sqlite3.Connection:
         conn = _connect_with_schema(path)
         logger.info("memory_index_schema_pass", reason=reason)
         identity = _file_identity(path)
+        _schema_lost.discard(str(path))
         if identity is not None:
             _schema_ready[str(path)] = identity
             if default:

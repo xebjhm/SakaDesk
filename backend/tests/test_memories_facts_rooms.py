@@ -146,7 +146,9 @@ def faults(monkeypatch):
             text.startswith("SELECT") and "FROM member_index" in text and whole_service
         )
 
-    class Faulty(sqlite3.Connection):
+    class Faults:
+        """Mixed in before the connection class ``_connect`` asks for."""
+
         def execute(self, sql, parameters=(), /):
             for kind, value in state.statements:
                 if value in parameters and fails(kind, sql.lstrip(), parameters):
@@ -155,11 +157,12 @@ def faults(monkeypatch):
 
     real = sqlite3.connect
 
-    def connect(*args, **kwargs):
+    def connect(*args, factory=sqlite3.Connection, **kwargs):
         if state.connects:
             state.connects -= 1
             raise sqlite3.OperationalError("unable to open database file")
-        return real(*args, factory=Faulty, **kwargs)
+        faulty = type("Faulty", (Faults, factory), {})
+        return real(*args, factory=faulty, **kwargs)
 
     monkeypatch.setattr(mi.sqlite3, "connect", connect)
     return state
