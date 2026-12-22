@@ -30,13 +30,16 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
 7. builds the plans (``notify_content``). On This Day with no moment is
    recorded ``empty`` only when every service's room listing was whole (a
    ``messages`` folder that is gone, the storage listable and the folder not
-   there, is a whole, empty listing); when one was not (its storage away,
-   the service or output folder unlistable, while the index holds its
-   rooms, or the listing failed or raised; see
-   :meth:`MemoriesNotifyScheduler._service_data`) the day may only look
-   empty and stays owed, unrecorded, and is asked again on the next tick
-   (``memories_notify_skip reason=rooms_unlisted``, info,
-   ``count`` = such services, at most once per :data:`FAILURE_LOG_INTERVAL`).
+   there, is a whole, empty listing) and every room's facts could be read;
+   when a listing was not (its storage away, the service or output folder
+   unlistable, while the index holds its rooms, or the listing failed or
+   raised; see :meth:`MemoriesNotifyScheduler._service_data`), or a room's
+   facts could not be read (``facts.facts_unread``: a room out of reach, a
+   failed fact query), the day may only look empty and stays owed,
+   unrecorded, and is asked again on the next tick
+   (``memories_notify_skip reason=rooms_unlisted``, info, ``count`` = such
+   services; else ``reason`` that room code, ``count`` = such room reads; at
+   most once per reason per :data:`FAILURE_LOG_INTERVAL`).
    Only that verdict waits: a moment found in the services that did list is
    sent on the same tick, and the day has no second toast, so when the
    service out of reach held the better moment the day's toast is the other
@@ -123,8 +126,9 @@ The loop waits :data:`STARTUP_DELAY_S`, prunes ledger rows older than
 :data:`PRUNE_AFTER` once, then ticks and waits until the next slot / JST
 midnight / due card check, at most :data:`MAX_SLEEP_S`, or until woken
 (:func:`memories_notify_settings_changed`, :func:`request_card_check`). A
-day's On This Day and a card check held for a listing that is not whole set
-no wake of their own: they are tried again at that ordinary pace.
+day's On This Day left owed (a listing that is not whole, or a room whose
+facts could not be read) and a card check held for a listing that is not
+whole set no wake of their own: they are tried again at that ordinary pace.
 
 Logs carry ids, codes and counts only, and one date: ``memories_notify_tick``,
 ``memories_notify_skip`` (``kind``, ``service``, ``reason``, ``count`` /
@@ -151,6 +155,7 @@ import structlog
 
 from backend.services import app_state, notification_service, settings_store, ui_state
 from backend.services.memories import binder, people
+from backend.services.memories import facts as mf
 from backend.services.memories import index as mi
 from backend.services.memories import notify_content as nc
 from backend.services.memories import subscriptions
@@ -364,7 +369,8 @@ class MemoriesNotifyScheduler:
         self._failure_log: dict[tuple[str, str, str], tuple[datetime, int]] = {}
         # service -> when its recap_years_incomplete skip was last logged
         self._incomplete_log: dict[str, datetime] = {}
-        self._otd_unlisted_log: datetime | None = None
+        # reason -> when an owed On This Day was last logged with it
+        self._otd_owed_log: dict[str, datetime] = {}
         # service -> when its held card check was last logged
         self._card_held_log: dict[str, datetime] = {}
         # the JST day whose On This Day this instance last left owed
@@ -677,13 +683,18 @@ class MemoriesNotifyScheduler:
         for occ in by_kind.get(("on_this_day", "*"), []):
             self._check()
             try:
-                otd = await nc.on_this_day_plan(
-                    ctx, list(data), occ, base=base, listed=listed
-                )
+                with mf.collecting() as health:
+                    otd = await nc.on_this_day_plan(
+                        ctx, list(data), occ, base=base, listed=listed
+                    )
                 unlisted = sum(1 for sd in data.values() if not sd.whole)
+                unread = mf.facts_unread(health)
                 if otd is None and unlisted:
                     self._otd_owed = occ.day
-                    self._otd_unlisted(unlisted)
+                    self._otd_owed_skip(mf.ROOMS_UNLISTED, unlisted)
+                elif otd is None and unread is not None:
+                    self._otd_owed = occ.day
+                    self._otd_owed_skip(unread, health.rooms[unread])
                 elif otd is None:
                     _skip("on_this_day", "*", "empty")
                     await self._record(occ, "empty")
@@ -761,22 +772,24 @@ class MemoriesNotifyScheduler:
             occasion=owed.isoformat(),
         )
 
-    def _otd_unlisted(self, count: int) -> None:
-        """No On This Day moment while ``count`` services' room listings were
-        not whole: the day may only look empty, so it stays owed, unrecorded,
-        and is asked again on a later tick. ``memories_notify_skip
-        reason=rooms_unlisted`` at info, at most once per
-        :data:`FAILURE_LOG_INTERVAL`."""
+    def _otd_owed_skip(self, reason: str, count: int) -> None:
+        """No On This Day moment while ``count`` reads were not whole: the day
+        may only look empty, so it stays owed, unrecorded, and is asked again
+        on a later tick. ``reason`` is ``rooms_unlisted`` (``count`` services
+        whose room listing was not whole) or the code ``facts.facts_unread``
+        gave for a room whose facts could not be read (``count`` such room
+        reads), e.g. ``room_out_of_reach``. ``memories_notify_skip`` at info,
+        at most once per reason per :data:`FAILURE_LOG_INTERVAL`."""
         now = self._clock()
-        last = self._otd_unlisted_log
+        last = self._otd_owed_log.get(reason)
         if last is not None and now - last < FAILURE_LOG_INTERVAL:
             return
-        self._otd_unlisted_log = now
+        self._otd_owed_log[reason] = now
         logger.info(
             "memories_notify_skip",
             kind="on_this_day",
             service="*",
-            reason="rooms_unlisted",
+            reason=reason,
             count=count,
         )
 

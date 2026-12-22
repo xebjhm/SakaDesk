@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   her, while her own pages and your own year poster still say they cannot
   be read just now. Everything comes back as soon as her messages can be
   read again.
+- **The day's On This Day notification waits for a member whose messages
+  could not be opened.** If the moment of the day was in her messages and
+  they could not be read at the usual time, the notification now arrives
+  later that day, once they can be read, still only once.
 
 ## [0.5.1] - 2026-12-23
 
