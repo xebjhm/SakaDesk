@@ -90,9 +90,21 @@ def set_db_path(path: Path) -> None:
     _db_path = path
 
 
+class IndexFolderUnavailable(OSError):
+    """The index database's folder (the app data folder at the default path)
+    could not be made. An ``OSError``, so every caller that takes one takes
+    it; :func:`_get_sync` tells it from a room file that cannot be reached."""
+
+
 def _path() -> Path:
-    """The database path; at the default path the data folder is created."""
-    return _db_path or (get_app_data_dir() / "memories_index.db")
+    """The database path; at the default path the data folder is created
+    (:class:`IndexFolderUnavailable` when that fails)."""
+    if _db_path is not None:
+        return _db_path
+    try:
+        return get_app_data_dir() / "memories_index.db"
+    except OSError as e:
+        raise IndexFolderUnavailable(e.errno, e.strerror) from e
 
 
 # ``platform.get_app_data_dir``'s override of the data folder.
@@ -353,6 +365,9 @@ class MemberIndex:
     # then empty. False for an index that was read or built, and for a room
     # whose ``messages.json`` was read but could not be built.
     out_of_reach: bool = field(default=False, compare=False)
+    # Runtime only (not stored): out of reach because the index database's
+    # folder could not be made (:class:`IndexFolderUnavailable`), not the room.
+    index_folder_unavailable: bool = field(default=False, compare=False)
     # Runtime only (not stored): out of reach, and so on at least
     # ``HOLD_OUT_READS`` reads in a row spanning at least ``HOLD_OUT_SPAN_S``
     # (:func:`_get_sync`): the room is held out of its group's lists.
@@ -362,6 +377,7 @@ class MemberIndex:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d.pop("cache_stale")
         d.pop("out_of_reach")
+        d.pop("index_folder_unavailable")
         d.pop("held_out")
         d["promo_ids"] = sorted(self.promo_ids)
         return json.dumps(d, ensure_ascii=False)
@@ -376,6 +392,7 @@ class MemberIndex:
         d["promo_ids"] = set(d["promo_ids"])
         d.pop("cache_stale", None)
         d.pop("out_of_reach", None)
+        d.pop("index_folder_unavailable", None)
         d.pop("held_out", None)
         return cls(**d)
 
@@ -1144,11 +1161,16 @@ def _get_sync(
     Any failure gives an empty index without a hash (not cached) and logs
     ``memory_index_failed`` (``error_type``, ``reason``): ``out_of_reach``
     for an ``OSError`` (``MemberIndex.out_of_reach`` set: a file could not
-    be reached, which may heal), else ``unbuildable`` (the file was read and
-    could not be built). A ``sqlite3.Error`` never gets here: the store's
-    reads and writes take it themselves (``_cache_get``, ``_cache_put``).
+    be reached, which may heal), ``index_folder_unavailable`` for the one
+    that is not the room's (:class:`IndexFolderUnavailable`: the index
+    database's folder could not be made; ``out_of_reach`` and
+    ``MemberIndex.index_folder_unavailable`` set, so the effect is the same),
+    else ``unbuildable`` (the file was read and could not be built). A
+    ``sqlite3.Error`` never gets here: the store's reads and writes take it
+    themselves (``_cache_get``, ``_cache_put``).
 
-    Each read out of reach is counted for the room, in process; once it has
+    Each read of the room's own files out of reach is counted for the room,
+    in process (an index folder that cannot be made is not); once it has
     been out of reach on :data:`HOLD_OUT_READS` reads in a row spanning
     :data:`HOLD_OUT_SPAN_S` or more, ``MemberIndex.held_out`` is set too (the
     room is held out of its group's lists, see ``facts.ROOM_HELD_OUT``). Any
@@ -1192,16 +1214,22 @@ def _get_sync(
         return idx, True
     except Exception as e:  # noqa: BLE001 - the index must never raise
         out_of_reach = isinstance(e, OSError)
+        index_folder = isinstance(e, IndexFolderUnavailable)
         held_out = False
-        if out_of_reach and key[1]:
-            held_out = _note_unreached(key)
-        elif key[1]:
-            _note_reached(key)
+        if index_folder:
+            reason = "index_folder_unavailable"
+        elif out_of_reach:
+            reason = "out_of_reach"
+            held_out = bool(key[1]) and _note_unreached(key)
+        else:
+            reason = "unbuildable"
+            if key[1]:
+                _note_reached(key)
         logger.warning(
             "memory_index_failed",
             member_id=base.member_id,
             error_type=type(e).__name__,
-            reason="out_of_reach" if out_of_reach else "unbuildable",
+            reason=reason,
             **({"held_out": True} if held_out else {}),
         )
         empty = MemberIndex(
@@ -1214,6 +1242,7 @@ def _get_sync(
             subscription_start=base.subscription_start,
             graduated=base.graduated,
             out_of_reach=out_of_reach,
+            index_folder_unavailable=index_folder,
             held_out=held_out,
         )
         return empty, False

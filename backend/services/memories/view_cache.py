@@ -22,15 +22,16 @@ file it could not read just now) returns :class:`Uncacheable`: its payload is
 served but never stored (``outcome=transient``, ``reason``), so the next open
 builds the view again instead of serving the degraded one until the data
 changes. The same holds for a build in which a room read of the ``facts``
-layer was not whole (a failed fact query, a room out of reach, a stale
-index, an unreadable ``messages.json``, a person whose listed start is not
-settled yet):
+layer was not whole (a failed fact query, a room out of reach, an index
+folder that could not be made, a stale index, an unreadable
+``messages.json``, a person whose listed start is not settled yet):
 :func:`cached_view` runs ``build`` under
 ``facts.collecting``, so every such read in it (worker threads and tasks it
 starts included, nested cached views too) is counted in the build's
 ``ReadHealth``, and a build that is not whole is served but never stored
 (``outcome=transient``, ``reason`` the first of ``facts_read_failed`` /
-``room_out_of_reach`` / ``texts_unreadable`` / ``index_stale`` it hit, else the first other code it
+``room_out_of_reach`` / ``index_folder_unavailable`` / ``texts_unreadable`` /
+``index_stale`` it hit, else the first other code it
 counted in name order, such as ``start_unsettled`` or
 ``subscriptions_unreadable``; ``rooms`` the reads counted).
 A nested view that was built counts in the enclosing one, so neither is
@@ -69,6 +70,7 @@ _TEXT_KEYS = ("text", "caption", "sentence", "segments", "note")
 _CAUSES = (
     mf.FACTS_READ_FAILED,
     mf.ROOM_OUT_OF_REACH,
+    mf.INDEX_FOLDER_UNAVAILABLE,
     mf.TEXTS_UNREADABLE,
     mf.INDEX_STALE,
 )
