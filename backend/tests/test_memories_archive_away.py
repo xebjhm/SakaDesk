@@ -221,3 +221,62 @@ def test_the_root_check_is_one_open_of_each_folder_at_most(archive, monkeypatch)
         os.fspath(archive),
         os.fspath(archive.parent),
     ]
+
+
+# --- a room folder whose messages.json is missing at listing time ---------------------
+
+
+@pytest.mark.asyncio
+async def test_a_room_folder_without_its_file_is_listed_while_the_index_holds_it(
+    archive,
+):
+    """Her folder is there and the index holds her rows: a room that cannot
+    be read just now, not "not a room" (which lists one short)."""
+    await _indexed(archive)
+    room = archive / "messages" / "40 海辺 しずく" / "64 海辺 しずく"
+    (room / "messages.json").rename(room / "messages.json.tmp")
+    with capture_logs() as logs:
+        members, whole = await mi.list_members_checked(archive)
+    assert whole is True
+    assert sorted(m.name_norm for m in members) == ["海辺しずく", "空野ひかり"]
+    (kept,) = [e for e in logs if e["event"] == "memory_index_bare_rooms"]
+    assert kept["rooms"] == 1
+    idx = await mi.get_member_index(archive, room)
+    assert idx.out_of_reach is True and idx.data_hash == ""
+
+
+@pytest.mark.asyncio
+async def test_a_room_folder_without_its_file_or_rows_is_left_out(archive):
+    """No stored row: a folder a sync has not filled yet, as before."""
+    room = archive / "messages" / "50 森川 つむぎ" / "70 森川 つむぎ"
+    room.mkdir(parents=True)
+    members, whole = await mi.list_members_checked(archive)
+    assert whole is True
+    assert "森川つむぎ" not in {m.name_norm for m in members}
+
+
+@pytest.mark.asyncio
+async def test_a_bare_room_folder_with_unreadable_rows_makes_the_scan_failed(
+    archive, monkeypatch
+):
+    await _indexed(archive)
+    room = archive / "messages" / "40 海辺 しずく" / "64 海辺 しずく"
+    (room / "messages.json").unlink()
+    monkeypatch.setattr(mi, "_stored_rooms", lambda service_dir: None)
+    with capture_logs() as logs:
+        _, scan = mi._scan_rooms(archive)
+    assert scan == mi._SCAN_FAILED
+    (ev,) = [e for e in logs if e["event"] == "memory_index_bare_rooms_unknown"]
+    assert ev["rooms"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_bare_room_keeps_its_rows_through_build_all(archive):
+    import sqlite3
+
+    await _indexed(archive)
+    room = archive / "messages" / "40 海辺 しずく" / "64 海辺 しずく"
+    (room / "messages.json").rename(room / "messages.json.tmp")
+    await mi.build_all(archive)
+    with sqlite3.connect(mi._path()) as c:
+        assert c.execute("SELECT COUNT(*) FROM member_index").fetchone()[0] == 2

@@ -371,6 +371,22 @@ def test_member_recap_of_a_room_that_is_gone_is_404(out):
     assert not [e for e in logs if e["event"] == "memories.api.reject"]
 
 
+def test_member_recap_of_a_room_whose_file_is_missing_is_503_not_404(out):
+    """Her folder is there and the index holds her rows, but her
+    ``messages.json`` is not: a room that cannot be read just now."""
+    index_rooms(out / SVC_NAME)
+    path = out / SVC_NAME / "messages" / HIKARI[0] / HIKARI[1] / "messages.json"
+    path.rename(path.with_name("messages.json.tmp"))
+    with capture_logs() as logs:
+        r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert (r.status_code, r.json()) == (503, {"detail": "recap_unreadable"})
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"]) for e in rejects] == [("room_out_of_reach", "recap")]
+    path.with_name("messages.json.tmp").rename(path)
+    r = get(f"/api/memories/{SERVICE}/recap/2026", member=MEMBER)
+    assert r.status_code == 200 and r.json()["tier"] == "full"
+
+
 # Every route that looks a member up: (method, path, query, body, detail, op).
 # ``detail`` is the 503 code of the route (or its page) for "cannot be read just
 # now"; ``rooms_unlisted`` where the route has none of its own.
