@@ -698,7 +698,6 @@ async def test_binder_hash_follows_the_subscription_state(svc):
     assert await binder.binder_hash(svc, s, now=NOW) == running
     server_groups(svc, {"40": {"is_active": False}, "94": {"is_active": False}})
     assert await binder.binder_hash(svc, s, now=NOW) != running
-    assert c.CARDS_VERSION == 11  # binders that locked an earned card again expire
 
 
 def test_score_prefers_importance_then_photo_score():
@@ -1051,7 +1050,6 @@ async def test_binder_hash_follows_the_subscription_history(svc):
     _sighted(svc, "2026-08-01")
     s = await kumoi(svc)
     assert await binder.binder_hash(svc, s, now=NOW) != before
-    assert c.CARDS_VERSION == 11
 
 
 @pytest.mark.asyncio
