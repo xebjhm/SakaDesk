@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MemoriesHome, type RecapCardState } from './MemoriesHome';
 import { RecapEntry } from './recap/RecapEntry';
 import { fetchRecapYears } from './recap/api';
@@ -102,15 +102,22 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
             ? { service, route: openRoute(deepLink.route), linkNonce: deepLink.nonce }
             : { service, route: openRoute(initialRoute ?? HOME), linkNonce: null }
     ));
-    // A deep link for this service not applied yet wins on this very render (React's
-    // set-state-during-render pattern), so neither the old page nor home is ever committed
-    // before the linked page. Otherwise re-tag on a service change, so switching back to the
-    // earlier service does not restore its old page.
+    // A deep link for this service not stored yet wins on this very render (derived, not stored),
+    // so neither the old page nor home is ever committed before the linked page; a service change
+    // reads as home the same way. The layout effect below then stores the link (or re-tags on a
+    // service change, so switching back to the earlier service does not restore its old page).
     const pending = deepLink && deepLink.service === service && deepLink.nonce !== state.linkNonce ? deepLink : null;
-    if (pending) setState({ service, route: openRoute(pending.route), linkNonce: pending.nonce });
-    else if (state.service !== service) setState({ service, route: HOME, linkNonce: null });
     const route = pending ? openRoute(pending.route) : state.service === service ? state.route : HOME;
     const linkNonce = pending ? pending.nonce : state.linkNonce;
+    // Stored from a layout effect, never by a state update during render: React does not keep a
+    // render-phase update when it later renders an update queued before it (a landing's route
+    // rewrite), so the stored nonce could fall back to the earlier link's and remount the recap
+    // page. A layout effect's update is an ordinary one, kept in order, and it is processed before
+    // the link is consumed (the consume effect below is passive), so the link never reads as gone.
+    useLayoutEffect(() => {
+        if (pending) setState({ service, route: openRoute(pending.route), linkNonce: pending.nonce });
+        else if (state.service !== service) setState({ service, route: HOME, linkNonce: null });
+    }, [pending, service, state.service]);
 
     // A route given on mount opens without a `go`: log it like one (once, also under StrictMode).
     // A deep link present on mount is logged by the effect below instead.
@@ -214,17 +221,14 @@ export const MemoriesFeature: React.FC<MemoriesFeatureProps> = ({ service, nickn
     const shown = landing ?? route;
     const landingKey = landing && route.page === 'recap' ? `${service}|${route.year}|${landingReason}|${linkNonce}` : null;
     // One line per landing: a landing is the route's year and reason with the link it came from
-    // (its nonce; null for the route given on mount), and every key logged is kept for the mount.
-    // A second identical link is a new key, so it logs its own line whenever it comes; a StrictMode
-    // re-run, or a render that shows an earlier link's key again (a render-phase link update that
-    // React drops while the first rewrite is still queued), finds its key kept and logs nothing.
-    const loggedLandings = useRef<Set<string>>(new Set());
+    // (its nonce; null for the route given on mount), and the effect runs once per key. A second
+    // identical link is a new key, so it logs its own line whenever it comes. A key never comes
+    // back: the stored nonce only moves on to a newer link (it is stored by the layout effect
+    // above, never dropped), and the rewrite leaves the route on an offered year. StrictMode's
+    // effect re-run is on mount only, while the year list is still loading (no landing yet).
     useEffect(() => {
         if (landing === null || landingKey === null || landingReason === null) return;
-        if (!loggedLandings.current.has(landingKey)) {
-            loggedLandings.current.add(landingKey);
-            logMemoriesSkip('recap', landingReason);
-        }
+        logMemoriesSkip('recap', landingReason);
         setState((s) => (s.service === service ? { ...s, route: landing } : s));
     // The landing is decided by its key (the route's year, why it lands and the link it came from).
     // eslint-disable-next-line react-hooks/exhaustive-deps
