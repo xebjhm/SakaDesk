@@ -2,46 +2,182 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Type: the app's own faces (design/fonts.ts). Each page loads its language's pair plus the
+ * Japanese pair (member and group names are Japanese); every stack falls back to Japanese,
+ * then to the system faces.
+ */
 @layer base {
+  :root {
+    --font-ja-sans: 'Noto Sans JP Variable', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP',
+      system-ui, sans-serif;
+    --font-ja-serif: 'Noto Serif JP Variable', 'Yu Mincho', 'Hiragino Mincho ProN',
+      'Noto Serif JP', serif;
+    --font-sans: 'Noto Sans Variable', var(--font-ja-sans);
+    --font-serif: 'Noto Serif Variable', var(--font-ja-serif);
+  }
+
+  :root:lang(ja) {
+    --font-sans: var(--font-ja-sans);
+    --font-serif: var(--font-ja-serif);
+  }
+
+  :root:lang(zh-TW) {
+    --font-sans: 'Noto Sans TC Variable', 'Microsoft JhengHei UI', 'PingFang TC', var(--font-ja-sans);
+    --font-serif: 'Noto Serif TC Variable', 'PMingLiU', 'Songti TC', var(--font-ja-serif);
+  }
+
+  :root:lang(zh-CN) {
+    --font-sans: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', var(--font-ja-sans);
+    --font-serif: 'Noto Serif SC Variable', 'SimSun', 'Songti SC', var(--font-ja-serif);
+  }
+
+  /* Text in another language inside a page (group names, language names): its own faces,
+     keeping the role (sans, or the serif inside a title). */
+  [lang='ja']:not(html) {
+    font-family: var(--font-ja-sans);
+  }
+
+  :is(.font-display [lang='ja'], [lang='ja'].font-display):not(html) {
+    font-family: var(--font-ja-serif);
+  }
+
+  [lang='zh-TW']:not(html) {
+    font-family: 'Noto Sans TC Variable', 'Microsoft JhengHei UI', 'PingFang TC', var(--font-ja-sans);
+  }
+
+  [lang='zh-CN']:not(html) {
+    font-family: 'Noto Sans SC Variable', 'Microsoft YaHei UI', 'PingFang SC', var(--font-ja-sans);
+  }
+
+  [lang='en']:not(html) {
+    font-family: 'Noto Sans Variable', var(--font-ja-sans);
+  }
+
+  /* `hidden` wins over display utilities (the tab panels, the slides). */
+  [hidden]:not([hidden="until-found"]) {
+    display: none !important;
+  }
+
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
   }
 
   body {
-    @apply antialiased text-text-primary;
-    background-color: #F0F2F5;
+    @apply bg-paper font-sans text-body text-ink-900 antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  :root:lang(ja) :is(h1, h2, h3) {
+    word-break: auto-phrase;
+  }
+
+  /* Chinese titles break at their punctuation, and anywhere only when a phrase is too long. */
+  :root:is(:lang(zh-TW), :lang(zh-CN)) :is(h1, h2) {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  :focus-visible {
+    outline: 2px solid theme('colors.ink.900');
+    outline-offset: 2px;
+  }
+
+  .on-night :focus-visible {
+    outline-color: theme('colors.night.ink');
+  }
+
+  a,
+  button,
+  summary {
+    transition-property: color, background-color, border-color, text-decoration-color;
+    transition-duration: 150ms;
   }
 }
 
-/* Glass morphism utility */
 @layer components {
-  .glass {
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.6);
+  /* The letter-spaced line over every chapter title, as the app's Memories page header. */
+  .eyebrow {
+    @apply text-eyebrow font-semibold uppercase text-ink-600;
   }
 
-  .glass-strong {
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(20px) saturate(200%);
-    -webkit-backdrop-filter: blur(20px) saturate(200%);
-    border: 1px solid rgba(255, 255, 255, 0.7);
+  .chapter-title {
+    @apply font-display text-chapter font-semibold text-ink-900;
+  }
+
+  /* Short lines that wrap: balanced, and in Japanese at phrase boundaries. */
+  .phrase {
+    text-wrap: balance;
+  }
+
+  :root:lang(ja) .phrase {
+    word-break: auto-phrase;
+  }
+
+  :root:is(:lang(zh-TW), :lang(zh-CN)) .phrase {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .sheet {
+    @apply mx-auto w-full max-w-sheet px-5 sm:px-8;
+  }
+
+  .chapter {
+    @apply border-t border-paper-line py-24 lg:py-32;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-button bg-ink-900 px-5 py-3 font-semibold text-paper hover:bg-ink-700;
+  }
+
+  .link-quiet {
+    @apply text-ink-700 underline decoration-paper-line decoration-1 underline-offset-4 hover:text-ink-900 hover:decoration-ink-900;
+  }
+
+  /*
+   * A capture: until its file exists it is a paper box of the right size with a hairline,
+   * never a broken-image mark (the inline script in Base.astro marks failed images).
+   */
+  .shot {
+    @apply block h-auto w-full bg-paper;
+    color: transparent;
+    overflow: hidden;
+  }
+
+  .shot[data-missing] {
+    visibility: hidden;
+  }
+
+  .shot-box {
+    @apply bg-paper;
+  }
+
+  /* Ruled rows: a short bold lead, then one sentence. */
+  .ruled > * {
+    @apply border-t border-paper-line py-5;
+  }
+
+  .ruled > *:last-child {
+    @apply border-b;
   }
 }
 
-/* Ambient orb animations */
-@keyframes float {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(30px, -20px) scale(1.05); }
-  66% { transform: translate(-20px, 15px) scale(0.95); }
-}
-
-.orb {
-  position: fixed;
-  border-radius: 50%;
-  filter: blur(80px);
-  pointer-events: none;
-  z-index: 0;
-  animation: float 20s ease-in-out infinite;
+@media (forced-colors: active) {
+  .wash {
+    display: none;
+  }
 }

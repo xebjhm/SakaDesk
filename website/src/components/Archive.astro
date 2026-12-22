@@ -1,0 +1,122 @@
+---
+import AppWindow from './AppWindow.astro';
+import Shot from './Shot.astro';
+import type { Lang } from '../i18n/translations';
+import { t } from '../i18n/utils';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+
+/** The four services, each in its text-safe group colour with a dot (identity only). */
+const services = [
+  { name: '乃木坂46', ja: true, dot: 'bg-group-nogizaka', text: 'text-group-nogizaka' },
+  { name: '櫻坂46', ja: true, dot: 'bg-group-sakurazaka', text: 'text-group-sakurazaka-text' },
+  { name: '日向坂46', ja: true, dot: 'bg-group-hinatazaka', text: 'text-group-hinatazaka-text' },
+  { name: 'Yodel', ja: false, dot: 'bg-group-yodel', text: 'text-group-yodel' },
+];
+
+const tabs = ['messages', 'media', 'blogs', 'search'];
+const facts = [1, 2, 3, 4];
+---
+
+<section id="archive" class="chapter" aria-labelledby="archive-title">
+  <div class="sheet">
+    <p class="eyebrow">{t(lang, 'archive.eyebrow')}</p>
+    <h2 id="archive-title" class="chapter-title mt-4">{t(lang, 'archive.title')}</h2>
+    <ul class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2" aria-label={t(lang, 'archive.services')}>
+      {
+        services.map((s) => (
+          <li class:list={['flex items-center gap-2 text-small font-semibold', s.text]} lang={s.ja ? 'ja' : undefined}>
+            <span class:list={['h-2 w-2 rounded-full', s.dot]} aria-hidden="true" />
+            {s.name}
+          </li>
+        ))
+      }
+    </ul>
+
+    <div class="mt-12" data-tabs>
+      <div class="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
+        <div role="tablist" aria-label={t(lang, 'archive.tabs')} class="flex min-w-max gap-8 border-b border-paper-line">
+          {
+            tabs.map((id, i) => (
+              <button
+                type="button"
+                role="tab"
+                id={`tab-${id}`}
+                aria-controls={`panel-${id}`}
+                aria-selected={i === 0 ? 'true' : 'false'}
+                tabindex={i === 0 ? 0 : -1}
+                class="-mb-px border-b-2 border-transparent pb-3 font-display text-[18px] text-ink-700 hover:text-ink-900 aria-selected:border-ink-900 aria-selected:font-semibold aria-selected:text-ink-900"
+              >
+                {t(lang, `tab.${id}.label`)}
+              </button>
+            ))
+          }
+        </div>
+      </div>
+
+      {
+        tabs.map((id, i) => (
+          <div
+            role="tabpanel"
+            id={`panel-${id}`}
+            aria-labelledby={`tab-${id}`}
+            hidden={i !== 0}
+            tabindex="0"
+            class="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-12"
+          >
+            <AppWindow>
+              <Shot name={id} lang={lang} />
+            </AppWindow>
+            <p class="text-body text-ink-700 lg:pt-12">{t(lang, `tab.${id}.body`)}</p>
+          </div>
+        ))
+      }
+    </div>
+
+    <dl class="ruled mt-16 grid lg:grid-cols-2 lg:gap-x-12">
+      {
+        facts.map((n) => (
+          <div class:list={['lg:[&:nth-last-child(2)]:border-b']}>
+            <dt class="inline font-semibold text-ink-900">{t(lang, `archive.fact${n}.lead`)}</dt>{' '}
+            <dd class="inline text-ink-700">{t(lang, `archive.fact${n}.body`)}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-tabs]').forEach((root) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+
+    function select(index: number, focus: boolean) {
+      tabs.forEach((tab, i) => {
+        const selected = i === index;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const panel = document.getElementById(tab.getAttribute('aria-controls') ?? '');
+        if (panel) panel.hidden = !selected;
+      });
+      if (focus) tabs[index]?.focus();
+    }
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i, false));
+      tab.addEventListener('keydown', (event) => {
+        const last = tabs.length - 1;
+        let next = -1;
+        if (event.key === 'ArrowRight') next = i === last ? 0 : i + 1;
+        else if (event.key === 'ArrowLeft') next = i === 0 ? last : i - 1;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = last;
+        if (next < 0) return;
+        event.preventDefault();
+        select(next, true);
+      });
+    });
+  });
+</script>
