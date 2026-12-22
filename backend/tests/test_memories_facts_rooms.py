@@ -382,13 +382,12 @@ async def test_a_person_read_counts_her_room_out_of_reach(db):
 
 
 @pytest.mark.asyncio
-async def test_an_index_folder_that_cannot_be_made_counts_as_out_of_reach(
-    db, monkeypatch
-):
+async def test_an_index_folder_that_cannot_be_made_has_its_own_code(db, monkeypatch):
     """The one way an index store error reaches the "no index" result: the
     data folder of the default database path cannot be made (an ``OSError``
     of ``platform.get_app_data_dir``; ``sqlite3`` errors are taken by the
-    store's own handling first)."""
+    store's own handling first). It is not the room's file: its own code,
+    with the same effect (her facts could not be read, nothing is stored)."""
     sdir = db / SVC_NAME
     summaries = await ready(sdir, 1)
     blocker = db / "not-a-folder"
@@ -399,8 +398,12 @@ async def test_an_index_folder_that_cannot_be_made_counts_as_out_of_reach(
         got = await per_room(sdir, summaries, month_day="11-10")
     assert got == []
     (failed,) = events(logs, "memory_index_failed")
-    assert failed["reason"] == "out_of_reach"
-    assert health.rooms == {mf.ROOM_OUT_OF_REACH: 1}
+    assert failed["reason"] == "index_folder_unavailable"
+    (unavailable,) = events(logs, "memory_facts_unavailable")
+    assert unavailable["reason"] == mf.INDEX_FOLDER_UNAVAILABLE
+    assert health.rooms == {mf.INDEX_FOLDER_UNAVAILABLE: 1}
+    assert mf.facts_unread(health) == mf.INDEX_FOLDER_UNAVAILABLE  # same effect
+    assert not mi._unreached  # never counted toward a room's hold
 
 
 @pytest.mark.asyncio
