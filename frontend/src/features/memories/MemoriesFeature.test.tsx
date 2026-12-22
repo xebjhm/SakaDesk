@@ -14,12 +14,13 @@ import type { RecapPersonal } from './recap/personal/api';
 
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
-// The real client, wrapped so a test can make one poll come back `skipped`.
+// The real client, wrapped so a test can make one poll come back `skipped` (the years) or count
+// the recap pages mounted (each mounted entry reads its member list once).
 vi.mock('./recap/api', async (importOriginal) => {
     const real = await importOriginal<typeof import('./recap/api')>();
-    return { ...real, fetchRecapYears: vi.fn(real.fetchRecapYears) };
+    return { ...real, fetchRecapYears: vi.fn(real.fetchRecapYears), fetchRecapMembers: vi.fn(real.fetchRecapMembers) };
 });
-import { fetchRecapYears } from './recap/api';
+import { fetchRecapMembers, fetchRecapYears } from './recap/api';
 // The real entry, wrapped so a test can read the props the router gives it.
 vi.mock('./recap/RecapEntry', async (importOriginal) => {
     const real = await importOriginal<typeof import('./recap/RecapEntry')>();
@@ -616,6 +617,26 @@ describe('Memories feature', () => {
                     act(() => { link(); });
                     await waitFor(() => expect(skips()).toHaveLength(2));
                     await act(async () => {});
+                    expect(skips()).toEqual([LINE, LINE]);
+                });
+
+                // The link is stored without a render-phase update, so React cannot drop it while the
+                // first landing's rewrite is queued: the recap page is mounted once for the first landing
+                // and once for the link, never a third time for the first landing's key coming back.
+                it.each(['now', 'microtask', 'after'] as const)('a link sent %s keeps its nonce: one recap page for each landing', async (when) => {
+                    vi.mocked(fetchRecapMembers).mockClear();
+                    if (when !== 'after') linkFromFirstLine(when);
+                    render(<MemoriesFeature service="hinatazaka46" initialRoute={{ page: 'recap', year: 2023 }} />);
+                    if (when === 'after') {
+                        await waitFor(() => expect(skips()).toHaveLength(1));
+                        await act(async () => {});
+                        act(() => { link(); });
+                    }
+                    await waitFor(() => expect(skips()).toHaveLength(2));
+                    await act(async () => {});
+                    await waitFor(() => expect(vi.mocked(RecapEntry).mock.lastCall?.[0].year).toBe(2025));
+                    await act(async () => {});
+                    expect(vi.mocked(fetchRecapMembers).mock.calls.map(([, year]) => year)).toEqual([2025, 2025]);
                     expect(skips()).toEqual([LINE, LINE]);
                 });
 
