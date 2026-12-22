@@ -112,6 +112,16 @@ def events(logs, name):
     return [e for e in logs if e["event"] == name]
 
 
+@contextlib.contextmanager
+def patch_attr(obj, name, value):
+    real = getattr(obj, name)
+    setattr(obj, name, value)
+    try:
+        yield
+    finally:
+        setattr(obj, name, real)
+
+
 @pytest.fixture
 def db(tmp_path):
     mi.set_db_path(tmp_path / "idx.db")
@@ -488,6 +498,99 @@ async def test_current_indexes_are_the_stored_ones_of_rooms_without_new_data(db)
     assert [g is not None for g in got] == [True, False, False]
     assert got[0] == await mi.get_member_index(sdir, dirs[0])
     assert got[0].member_id == "58" and not got[0].cache_stale
+
+
+@pytest.mark.asyncio
+async def test_a_stored_payload_of_another_shape_fails_that_room_only(db):
+    """N-PERF R2-M1: a payload that parses as JSON but is not an index (any
+    error, not only ``ValueError`` / ``KeyError`` / ``TypeError``) gives
+    ``None`` for its room; the hop keeps every other room, and the room is
+    built again as a single-room read builds it (no dead end)."""
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    run_sql(
+        "UPDATE member_index SET payload=? WHERE member_dir=?",
+        json.dumps({"counts_by_year": []}),
+        rel(1),
+    )
+    with capture_logs() as logs:
+        got = await people.service_facts_on(sdir, summaries, month_day="11-10")
+    assert ids(got) == [(rel(0), 1), (rel(0), 2), (rel(1), 11), (rel(1), 12)]
+    assert events(logs, "memory_facts_batch_failed") == []
+    (line,) = events(logs, "memory_facts_rooms")
+    assert (line["fresh"], line["fallback"]) == (1, 1)
+    bad = events(logs, "memory_index_cache_read_failed")
+    assert bad and {e["error_type"] for e in bad} == {"AttributeError"}
+    assert [e["member_id"] for e in events(logs, "memory_index_built")] == ["65"]
+    assert events(logs, "memory_index_failed") == []
+
+
+@pytest.mark.asyncio
+async def test_current_indexes_read_the_payloads_of_the_rooms_asked_only(db):
+    """N-PERF R2-M2: a question about one room reads one stored payload,
+    not those of every room of the service."""
+    sdir = db / SVC_NAME
+    await ready(sdir, 3)
+    seen: list[str] = []
+    with contextlib.closing(sqlite3.connect(mi._path())) as c:
+        c.set_trace_callback(seen.append)
+        (got,) = mi.current_indexes(c, sdir, [sdir / rel(0)])
+    assert got is not None and got.member_id == "58"
+    payload_reads = [q for q in seen if "payload" in q]
+    assert payload_reads and all(rel(0) in q for q in payload_reads)
+    assert not [q for q in payload_reads if rel(1) in q or rel(2) in q]
+
+
+@pytest.mark.asyncio
+async def test_a_payload_rewritten_after_the_check_is_not_served_as_current(db):
+    """The hash check and the payload read are two statements: a row that a
+    sync replaced in between gives ``None`` for that room (it is read
+    again), never a payload under the hash it no longer has."""
+    sdir = db / SVC_NAME
+    await ready(sdir, 2)
+    real = mi._current_hashes
+
+    def then_a_sync_writes(service_data_dir, member_dirs, stored):
+        out = real(service_data_dir, member_dirs, stored)
+        run_sql("UPDATE member_index SET data_hash='newer' WHERE member_dir=?", rel(0))
+        return out
+
+    with contextlib.closing(sqlite3.connect(mi._path())) as c:
+        with patch_attr(mi, "_current_hashes", then_a_sync_writes):
+            got = mi.current_indexes(c, sdir, [sdir / rel(0), sdir / rel(1)])
+    assert [g is not None for g in got] == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_a_sync_that_writes_between_the_check_and_the_read(db, monkeypatch):
+    """N-PERF R2-M4: new data written after the freshness check and before
+    the hop reads the rows: that call is served from the stored rows,
+    whole (as a single-room read in the same window); the next call
+    builds the room and reads the new rows."""
+    sdir = db / SVC_NAME
+    summaries = await ready(sdir, 2)
+    real = mi.row_reads
+    synced: list[int] = []
+
+    @contextlib.contextmanager
+    def sync_in_between():
+        if not synced:
+            synced.append(1)
+            write_room(sdir, *ROOMS[0], rows(0, more=True))  # a sync's write
+        with real():
+            yield
+
+    monkeypatch.setattr(mi, "row_reads", sync_in_between)
+    when = {"day": date(2025, 11, 10)}
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, **when)
+    assert synced and ids_of(got, 0) == [2]  # the stored rows: no id 4 yet
+    assert health.whole
+    assert events(logs, "memory_index_built") == []
+    with capture_logs() as logs, mf.collecting() as health:
+        got = await people.service_facts_on(sdir, summaries, **when)
+    assert ids_of(got, 0) == [2, 4] and health.whole
+    assert [e["member_id"] for e in events(logs, "memory_index_built")] == ["58"]
 
 
 # --- the home ------------------------------------------------------------------------------
