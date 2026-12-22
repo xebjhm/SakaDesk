@@ -1,11 +1,14 @@
 """An archive that is away against one that is gone (``index`` listing rules).
 
-Away: the storage cannot be reached (the output root, or the service folder
-on the way down to ``messages/``, cannot be listed). The listing is not
-whole for as long as that lasts, when the index holds rows of the service.
-Gone: the storage can be listed and ``messages/`` (or the service folder)
-is simply not there. The listing is whole and empty: the empty state, never
-"cannot be read" for good.
+From ``messages/`` the check walks up to the nearest folder that exists.
+Away: no folder above it exists at all (an unplugged drive: ``D:\\`` is not
+there; faked on Linux by ``memories_archive.unplug``), or one on the way up
+raises an ``OSError`` other than "not found". The listing is not whole for as
+long as that lasts, when the index holds rows of the service.
+Gone: the nearest existing folder can be listed and the path below it
+(``messages/``, the service folder or the output root itself) is simply not
+there. The listing is whole and empty: the empty state, never "cannot be
+read" for good.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from backend.services.memories import index as mi
+from backend.tests.memories_archive import unplug, unplugged
 
 
 def _room(svc: Path, group: str, member: str) -> Path:
@@ -50,12 +54,43 @@ def _listed(logs):
 
 
 @pytest.mark.asyncio
-async def test_a_missing_output_root_with_rows_is_away_and_not_whole(archive):
+async def test_a_deleted_output_root_with_rows_is_gone(archive):
+    """The output folder itself deleted or moved: the folder above it can be
+    listed, so the archive left the disk (whole, empty), not away for good."""
     await _indexed(archive)
     root = archive.parent
-    root.rename(root.with_name("out.away"))
+    root.rename(root.with_name("out.old"))
     with capture_logs() as logs:
+        assert await mi.list_members_checked(archive) == ([], True)
+    (ev,) = _listed(logs)
+    assert (ev["whole"], ev["reason"], ev["log_level"]) == (
+        True,
+        "messages_gone",
+        "info",
+    )
+    assert await mi.archive_unlisted(archive) is None
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_output_root_and_its_parent_are_gone(archive):
+    """The walk goes past every missing level to the nearest existing one."""
+    await _indexed(archive)
+    top = archive.parent.parent / "deep"
+    top.mkdir()
+    deep = top / "er" / "out" / "日向坂46"
+    archive.parent.rename(top / "out.elsewhere")
+    assert await mi.list_members_checked(deep) == ([], True)
+    top.rename(top.with_name("deep.old"))
+    assert mi._scan_rooms(deep)[1] == mi._SCAN_GONE
+
+
+@pytest.mark.asyncio
+async def test_an_unplugged_drive_with_rows_is_away_and_not_whole(archive):
+    """No folder above ``messages/`` exists at all: away, not whole."""
+    await _indexed(archive)
+    with unplugged(archive.parent), capture_logs() as logs:
         assert await mi.list_members_checked(archive) == ([], False)
+        assert await mi.archive_unlisted(archive) == "messages_away"
     (ev,) = _listed(logs)
     assert (ev["whole"], ev["reason"], ev["log_level"]) == (
         False,
@@ -65,12 +100,20 @@ async def test_a_missing_output_root_with_rows_is_away_and_not_whole(archive):
 
 
 @pytest.mark.asyncio
-async def test_a_missing_service_folder_under_a_missing_root_is_away(archive):
-    """The service folder and the root above it both not there: away."""
+async def test_an_unplugged_drive_stays_away(archive):
+    """For as long as it lasts: no time limit."""
     await _indexed(archive)
-    archive.parent.rename(archive.parent.with_name("out.away"))
-    for _ in range(3):  # for as long as it lasts: no time limit
-        assert await mi.list_members_checked(archive) == ([], False)
+    with unplugged(archive.parent):
+        for _ in range(3):
+            assert await mi.list_members_checked(archive) == ([], False)
+
+
+@pytest.mark.asyncio
+async def test_an_unplugged_drive_with_nothing_indexed_is_no_archive(archive):
+    with unplugged(archive.parent), capture_logs() as logs:
+        assert await mi.list_members_checked(archive) == ([], True)
+    (ev,) = _listed(logs)
+    assert ev["reason"] == "no_archive"
 
 
 @pytest.mark.asyncio
@@ -145,16 +188,23 @@ async def test_messages_gone_is_logged_at_info_once_per_change_of_state(archive)
     ]
 
 
-@pytest.mark.parametrize("where", ["service", "root"])
+@pytest.mark.parametrize("where", ["service", "root", "above"])
 @pytest.mark.asyncio
-async def test_another_os_error_on_the_way_down_is_away(archive, monkeypatch, where):
-    """``messages/`` not found, and the folder above it raises another
-    ``OSError`` (a share that cannot be reached): away, not gone."""
+async def test_another_os_error_on_the_way_up_is_away(archive, monkeypatch, where):
+    """``messages/`` not found, and the nearest folder above it that is not
+    "not found" raises another ``OSError`` (a share that cannot be reached):
+    away, not gone."""
     await _indexed(archive)
     (archive / "messages").rename(archive / "messages.old")
-    if where == "root":
+    if where in ("root", "above"):
         archive.rename(archive.with_name("日向坂46.old"))
-    blocked = archive if where == "service" else archive.parent
+    if where == "above":
+        archive.parent.rename(archive.parent.with_name("out.old"))
+    blocked = {
+        "service": archive,
+        "root": archive.parent,
+        "above": archive.parent.parent,
+    }[where]
     real = mi.os.scandir
 
     def unreachable(path):
@@ -170,7 +220,7 @@ async def test_another_os_error_on_the_way_down_is_away(archive, monkeypatch, wh
 
 
 @pytest.mark.asyncio
-async def test_the_listing_recovers_when_the_folder_comes_back(archive):
+async def test_the_listing_recovers_when_the_folder_comes_back(archive, monkeypatch):
     await _indexed(archive)
     (archive / "messages").rename(archive / "messages.old")
     assert await mi.list_members_checked(archive) == ([], True)
@@ -178,9 +228,9 @@ async def test_the_listing_recovers_when_the_folder_comes_back(archive):
     members, whole = await mi.list_members_checked(archive)
     assert whole is True and len(members) == 2
     # and from away
-    archive.parent.rename(archive.parent.with_name("out.away"))
+    plug_in = unplug(archive.parent, monkeypatch)
     assert await mi.list_members_checked(archive) == ([], False)
-    archive.parent.with_name("out.away").rename(archive.parent)
+    plug_in()
     members, whole = await mi.list_members_checked(archive)
     assert whole is True and len(members) == 2
 
@@ -202,10 +252,15 @@ async def test_a_gone_archive_keeps_its_rows(archive):
     assert await mi.build_all(archive) == 0  # nothing to rebuild
 
 
-def test_the_root_check_is_one_open_of_each_folder_at_most(archive, monkeypatch):
-    """Deciding gone or away opens folders only: no walk, no second scan."""
-    (archive / "messages").rename(archive / "messages.old")
-    archive.rename(archive.with_name("日向坂46.old"))
+@pytest.mark.parametrize("missing", [1, 2, 3])
+def test_the_check_opens_each_folder_up_to_the_nearest_one_once(
+    archive, monkeypatch, missing
+):
+    """Deciding gone or away opens folders only, each once, from ``messages/``
+    up to the nearest one that exists: no entry read, no second scan."""
+    levels = [archive / "messages", archive, archive.parent]
+    for level in levels[:missing]:
+        level.rename(level.with_name(level.name + ".old"))
     opened: list[str] = []
     real = mi.os.scandir
 
@@ -216,11 +271,19 @@ def test_the_root_check_is_one_open_of_each_folder_at_most(archive, monkeypatch)
     monkeypatch.setattr(mi.os, "scandir", counting)
     _, scan = mi._scan_rooms(archive)
     assert scan == mi._SCAN_GONE
-    assert opened == [
-        os.fspath(archive / "messages"),
-        os.fspath(archive),
-        os.fspath(archive.parent),
-    ]
+    assert (
+        opened
+        == [os.fspath(p) for p in [*levels, archive.parent.parent]][: missing + 1]
+    )
+
+
+def test_a_healthy_archive_makes_no_check(archive, monkeypatch):
+    """Nothing new on the healthy path: the check never runs."""
+    calls: list[Path] = []
+    real = mi._listable
+    monkeypatch.setattr(mi, "_listable", lambda p: calls.append(p) or real(p))
+    assert mi._scan_rooms(archive)[1] == mi._SCAN_OK
+    assert calls == []
 
 
 # --- a room folder whose messages.json is missing at listing time ---------------------
@@ -350,6 +413,6 @@ def test_bare_rooms_with_no_index_folder_make_the_scan_failed(archive, monkeypat
 
 
 def test_the_service_wide_check_with_no_index_folder_reads_away(archive, monkeypatch):
-    archive.parent.rename(archive.parent.with_name("out.away"))
     monkeypatch.setattr(mi, "_connect", _no_index_folder)
-    assert mi._archive_unlisted_sync(archive) == "messages_away"
+    with unplugged(archive.parent):
+        assert mi._archive_unlisted_sync(archive) == "messages_away"

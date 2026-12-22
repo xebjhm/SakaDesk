@@ -20,6 +20,7 @@ from backend.main import app
 from backend.services import app_state
 from backend.services.memories import exports
 from backend.services.memories import index as mi
+from backend.tests.memories_archive import unplugged
 from backend.tests.test_memories_recap import (
     FINAL,
     HIKARI,
@@ -326,16 +327,12 @@ def index_rooms(svc):
 
 @contextlib.contextmanager
 def messages_away(out):
-    """The archive away for the block (a drive asleep: the output root
-    cannot be listed), after its rooms were indexed (so the index knows
-    they were there)."""
+    """The archive away for the block (an unplugged drive: no folder above
+    ``messages`` exists, ``memories_archive.unplugged``), after its rooms
+    were indexed (so the index knows they were there)."""
     index_rooms(out / SVC_NAME)
-    away = out.with_name("out.away")
-    out.rename(away)
-    try:
+    with unplugged(out):
         yield
-    finally:
-        away.rename(out)
 
 
 @contextlib.contextmanager
@@ -704,8 +701,8 @@ def test_a_service_wide_read_of_a_gone_messages_folder_is_200(out, path, query, 
 def test_a_service_wide_read_with_nothing_archived_is_200(empty_out):
     """Away with nothing indexed reads as nothing archived (no row says the
     service ever had rooms): the empty state, as before."""
-    empty_out.rename(empty_out.with_name("out.away"))
-    r = get(f"/api/memories/{SERVICE}/hub")
+    with unplugged(empty_out):
+        r = get(f"/api/memories/{SERVICE}/hub")
     assert r.status_code == 200
 
 

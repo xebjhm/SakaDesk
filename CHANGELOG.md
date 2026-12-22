@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A deleted archive folder no longer shows "cannot be read" for ever.**
-  When the folder that held a group's messages is no longer there while the
-  rest of your output folder can still be opened, Memories now shows that
-  group as empty, as it did before 0.5.1. A drive that is unplugged or
-  asleep still shows "cannot be read just now" until it is back.
+  When the folder that held a group's messages, or your whole output folder,
+  was deleted or moved while the drive it was on can still be opened,
+  Memories now shows that group as empty, as it did before 0.5.1. A drive
+  that is unplugged or asleep still shows "cannot be read just now" until
+  it is back.
 - **One member whose messages cannot be opened no longer closes the year
   recap for everyone.** When the same member's messages stay unreadable for
   a while, the shelf of yearbooks and the year's members are shown without
