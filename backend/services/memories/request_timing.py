@@ -52,10 +52,11 @@ How to read it, per hop (divide the sums by ``hops``):
 - ``run_ms`` far above ``cpu_ms`` with the lock waits near 0: the worker
   threads waited inside their calls (for the interpreter lock or the disk).
 - ``queue_ms`` and ``resume_ms`` of a few milliseconds per hop: the
-  interpreter lock. A chain of calls that do nothing, on an idle pool beside
-  one thread computing in Python, measured about 7 ms of queue and 9 ms of
-  resume per hop on a Linux machine (the switch interval is 5 ms), against
-  0.03 and 0.04 ms without that thread.
+  interpreter lock. A thread computing in Python holds it for up to the
+  switch interval (``sys.getswitchinterval()``, 5 ms by default) before
+  another thread gets it, so each hop beside such a thread can wait that
+  long or longer on each side; without one the two are well under a
+  millisecond.
 - ``queue_ms`` far above that per hop, or close to ``total_ms``: no worker
   thread was free.
 - ``resume_ms`` far above that per hop: the event loop thread was kept
@@ -66,8 +67,8 @@ How to read it, per hop (divide the sums by ``hops``):
   first hop, between a phase mark and the hop after it, and from the last
   phase mark to the request's end when no hop follows that mark.
 - ``cpu_ms`` is a coarse count on Windows, where the thread CPU clock moves
-  in timer ticks: the lines of one Windows build read 297, 297 and 31, that
-  is 19, 19 and 2 ticks of 15.625 ms. Read it over many hops.
+  in timer ticks (15.625 ms by default): a value there is a whole number of
+  ticks, so read it over many hops.
 
 Work the request starts in background tasks counts until the request ends.
 A faster request logs nothing.
