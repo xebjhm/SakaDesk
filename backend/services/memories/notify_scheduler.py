@@ -886,7 +886,8 @@ class MemoriesNotifyScheduler:
                 self._failed("cards", "card", service, exc)
                 self._card_retry(service, now)
                 continue
-            self._card_recovered(service)
+            if sd is not None:  # no check ran without the service's data
+                self._card_recovered(service)
             # Only a due, unchanged mark is used up; a first-tick check keeps a
             # mark that is not due yet, so the delayed check still runs.
             if mark is not None and mark <= ready:
@@ -914,9 +915,12 @@ class MemoriesNotifyScheduler:
             )
 
     def _card_recovered(self, service: str) -> None:
-        """A card check that ran: the retry wait is back to normal, with one
-        ``memories_card_check_backoff`` (``reason=recovered``) when it was
-        longer."""
+        """A card check that ran without raising (called only when the tick
+        had the service's data, so a check ran): the retry wait is back to
+        normal, with one ``memories_card_check_backoff``
+        (``reason=recovered``) when it was longer. A due check of a service
+        the tick has no data for runs nothing and keeps the failures in a
+        row."""
         failures = self._card_failures.pop(service, 0)
         if _retry_delay(failures) != CARD_CHECK_DELAY_S:
             logger.info(

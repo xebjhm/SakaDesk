@@ -1947,6 +1947,49 @@ async def test_a_card_check_that_keeps_raising_backs_off_to_an_hour(
 
 
 @pytest.mark.asyncio
+async def test_a_tick_without_the_service_does_not_end_the_backoff(
+    cards, monkeypatch, safe_logs
+):
+    """No check ran while the service folder was not there (the tick has no
+    data for it): no ``recovered`` line, the failures in a row are kept, and
+    the next failure goes on doubling the wait."""
+    hh, sdir = cards
+    s = hh.make()
+    await s.tick()  # seed
+    calls = []
+
+    async def failing(*args):
+        calls.append(hh.clock.now())
+        raise RuntimeError("locked")
+
+    monkeypatch.setattr(nc, "card_plans", failing)
+    s.request_card_check(HINATA)
+    now = NOON + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    for _ in range(4):  # 120, 240, 480, 960: the next wait would be 1920
+        hh.clock.move(now)
+        await s.tick()
+        (mark,) = s._card_pending.values()
+        now = mark + timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    assert s._card_failures == {HINATA: 4} and len(calls) == 4
+    away = sdir.with_name(sdir.name + ".old")
+    sdir.rename(away)  # gone: a whole, empty listing; the tick leaves it out
+    hh.clock.move(now)
+    await s.tick()
+    assert len(calls) == 4  # nothing ran
+    lines = [e for e in safe_logs if e["event"] == "memories_card_check_backoff"]
+    assert not [e for e in lines if e.get("reason") == "recovered"]
+    assert s._card_failures == {HINATA: 4}
+    away.rename(sdir)
+    s.request_card_check(HINATA)
+    now += timedelta(seconds=ns.CARD_CHECK_DELAY_S)
+    hh.clock.move(now)
+    await s.tick()
+    assert len(calls) == 5 and s._card_failures == {HINATA: 5}
+    (mark,) = s._card_pending.values()
+    assert (mark - now).total_seconds() + ns.CARD_CHECK_DELAY_S == 1920.0
+
+
+@pytest.mark.asyncio
 async def test_a_room_held_out_does_not_hold_the_card_toasts_of_the_others(
     cards, monkeypatch, safe_logs
 ):
