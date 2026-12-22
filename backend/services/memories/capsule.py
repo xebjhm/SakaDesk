@@ -22,7 +22,9 @@ again on ``02-29`` of that year. It comes
 back with her message of the **anchor** day: her best words of that date
 (``on_this_day.pick_year`` over ``people.service_facts_on(day=anchor_date)``),
 from the card's person for a card anchor, else oshi first, then importance.
-Without words that day the note resurfaces alone. ``years_ago`` = the full
+Without words that day the note resurfaces alone, and so does a card note
+whose person cannot be resolved (it never takes the day notes' pick: picks
+are made per anchor kind, day and person, within one request). ``years_ago`` = the full
 JST years from the written date to today: this JST year minus the JST year
 written, less one while this year's month-day is still ahead (On This Day can
 show a later month-day). A note with less than one full year is left out, so
@@ -331,7 +333,9 @@ async def resurfacing(
     years_ago = {note.id: years for note, years in due}
     summaries = await mi.list_members(sdir) if notes else []
     oshi = await people.oshi_rooms(service, summaries) if notes else set()
-    picks: dict[tuple[date, str | None], _Tagged | None] = {}
+    # one pick per (anchor kind, day, person): a card note without its person
+    # never shares the day notes' pick (the day's best words of everyone)
+    picks: dict[tuple[str, date, str | None], _Tagged | None] = {}
     avatars: dict[str, people.AvatarTimeline] = {}
     items: list[dict] = []
     refs: list[dict] = []
@@ -342,7 +346,11 @@ async def resurfacing(
             persons = [person] if person is not None else []
         else:
             persons = summaries
-        key = (note.anchor_date, people.person_key(person) if person else None)
+        key = (
+            note.anchor_kind,
+            note.anchor_date,
+            people.person_key(person) if person else None,
+        )
         if key not in picks:
             tagged = (
                 await people.service_facts_on(sdir, persons, day=note.anchor_date)
