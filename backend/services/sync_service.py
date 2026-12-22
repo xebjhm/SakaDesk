@@ -1868,7 +1868,8 @@ class SyncService:
             logger.warning("subscription_starts_failed", error_type=type(e).__name__)
 
     async def _refresh_memories(self) -> None:
-        """Refresh member profiles, rebuild the memory index, then warm the album.
+        """Refresh member profiles, rebuild the memory index, warm the album, then
+        ask for a recap preparation pass.
 
         A built index also asks the thumbnail pre-generation worker for a
         pass over this service (``media_pregen.request_safely``; never
@@ -1877,7 +1878,10 @@ class SyncService:
         does nothing without a worker or outside the recap season). When the
         feed module cannot be imported (the face libraries are missing or
         broken), one ``faces.feed_failed`` (``service``, ``error_type``) is
-        logged and the refresh goes on to warm the album.
+        logged and the refresh goes on to warm the album. After the album,
+        the recap preparation is asked for a pass of this service
+        (:meth:`_request_recap_prep`; never raises; its pass starts once this
+        refresh has ended its pending mark, which its busy check reads).
 
         Sequential on purpose: birthdays are part of each room's index hash,
         so building the index while the profile refresh is still running made
@@ -1911,8 +1915,29 @@ class SyncService:
                 faces_feed.request_service_safely(self._service)
             # Fill the album caches now, so the first album open is warm.
             await warm_album(self._service, sdir)
+            # In the recap season, prepare this service's year recap.
+            self._request_recap_prep()
         finally:
             memory_index.end_refresh(sdir)
+
+    def _request_recap_prep(self) -> None:
+        """Ask the recap preparation for a pass of this service; never raises.
+
+        ``recap_prep.request_safely`` never raises itself; a module that
+        cannot be imported logs ``prep.failed`` (``stage="sync_hook"``,
+        ``service``, ``error_type``).
+        """
+        try:
+            from backend.services.memories import recap_prep
+
+            recap_prep.request_safely(self._service, source="sync")
+        except Exception as e:
+            logger.warning(
+                "prep.failed",
+                stage="sync_hook",
+                service=self._service,
+                error_type=type(e).__name__,
+            )
 
     def _schedule_memories_refresh(self) -> None:
         """Refresh member profiles and the memory index in the background.

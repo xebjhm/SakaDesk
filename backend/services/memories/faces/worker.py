@@ -71,6 +71,14 @@
   counts the jobs still queued for one service folder (the recap
   preparation's "the worker still has jobs for the service"). When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
+- **Drained**: when a job ends and its service folder has no job left
+  while a background job (:data:`P_OSHI` / :data:`P_BACKGROUND`) of that
+  folder ended since it last ran dry, the face thread calls the listener
+  set with :func:`set_drained_listener` once with the folder
+  (``FaceJob.service_dir``); a listener that raises logs
+  ``faces.drained_listener_failed`` (``error_type``) and the worker goes
+  on. A stretch of urgent jobs only, and jobs dropped by a stop or a failed
+  load, tell nothing.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
   the worker is unavailable, stopped or stopping (``stop()`` begun or the
   app's shutdown flag set). Otherwise it waits while any of the given jobs
@@ -106,7 +114,7 @@ name, a box or an embedding (``faces.state``, ``faces.loaded``,
 ``faces.queued``, ``faces.item`` (debug), ``faces.item_missing``,
 ``faces.item_failed``, ``faces.item_failed_before``, ``faces.item_cancelled``,
 ``faces.batch``, ``faces.pause``, ``faces.unavailable``,
-``faces.busy_check_failed``, ``faces.tmp_cleared``, ``faces.tmp_clear_failed``,
+``faces.busy_check_failed``, ``faces.drained_listener_failed``, ``faces.tmp_cleared``, ``faces.tmp_clear_failed``,
 ``faces.tmp_unlistable``).
 """
 
@@ -253,6 +261,8 @@ class FaceWorker:
         # The job in progress: (key, seq, priority).
         self._current: tuple[JobKey, int, int] | None = None
         self._preempting = False  # an urgent job already ran during this pause
+        # Service folders with a background job done since they last ran dry.
+        self._bg_open: set[str] = set()
         self._state = "idle"
         self._reason: str | None = None
         self._counts: Counter[str] = Counter()
@@ -485,6 +495,7 @@ class FaceWorker:
             self._process(engine, job)
             last_used = time.monotonic()
             self._finish(job.key, seq)
+            self._note_drained(job.service_dir, priority)
 
     def _next(self) -> tuple[int, int, FaceJob, int] | None:
         """The first job (left queued) and the enqueue generation seen; ``None`` when dry."""
@@ -506,6 +517,27 @@ class FaceWorker:
             have = self._pending.get(key)
             if have is not None and have[1] == seq:
                 del self._pending[key]
+
+    def _note_drained(self, service_dir: str, priority: int) -> None:
+        """Tell the drained listener when ``service_dir`` has no job left after a
+        background one (see the module docstring); never raises."""
+        with self._cv:
+            if priority not in _URGENT:
+                self._bg_open.add(service_dir)
+            if service_dir not in self._bg_open or any(
+                key[1] == service_dir for key in self._pending
+            ):
+                return
+            self._bg_open.discard(service_dir)
+        listener = _drained_listener
+        if listener is None:
+            return
+        try:
+            listener(service_dir)
+        except Exception as exc:  # noqa: BLE001 - a listener never stops the worker
+            logger.warning(
+                "faces.drained_listener_failed", error_type=type(exc).__name__
+            )
 
     def _wait_for_work(self, engine: FaceEngine | None, last_used: float) -> None:
         timeout = IDLE_WAIT_S
@@ -734,6 +766,13 @@ class FaceWorker:
 # --- the module API ---------------------------------------------------------------
 
 _active: FaceWorker | None = None
+_drained_listener: Callable[[str], None] | None = None
+
+
+def set_drained_listener(listener: Callable[[str], None] | None) -> None:
+    """Set (or clear, ``None``) the one drained listener (see the module docstring)."""
+    global _drained_listener
+    _drained_listener = listener
 
 
 def start(**kwargs: Any) -> FaceWorker:
@@ -758,5 +797,6 @@ async def stop() -> None:
 
 
 def _reset_for_tests() -> None:
-    global _active
+    global _active, _drained_listener
     _active = None
+    _drained_listener = None

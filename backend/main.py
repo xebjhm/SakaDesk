@@ -363,6 +363,17 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("memories_notify_skipped", reason="env")
 
+    # The background preparation of the season's year recap (its wakes and
+    # passes, recap_prep), same env gate; stopped before the write barrier.
+    from backend.services.memories import recap_prep
+
+    recap_prep_started = False
+    if scheduler_allowed_in_env():
+        recap_prep.start(get_all_services())
+        recap_prep_started = True
+    else:
+        logger.info("recap_prep_skipped", reason="env")
+
     # Thumbnail pre-generation (idle, throttled; stopped via _writer_stops above).
     # The face worker and its start-up feed (spec §6.5), same env gate.
     if scheduler_allowed_in_env():
@@ -423,6 +434,11 @@ async def lifespan(app: FastAPI):
     # the data lock, so it must stop before the write barrier below.
     if memories_notifier is not None:
         await memories_notifier.stop()
+
+    # The recap preparation builds through the face worker and the recap
+    # cache (memories_index.db), so its passes end before the write barrier.
+    if recap_prep_started:
+        await recap_prep.stop()
 
     # Ordered write barrier (must not be reordered): quiesce+drain every
     # writer registered above, THEN allow final synchronous writes (window

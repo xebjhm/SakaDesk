@@ -220,3 +220,90 @@ async def test_a_feed_that_cannot_be_imported_still_warms_the_album(
         "error_type": "ModuleNotFoundError",
         "log_level": "warning",
     } in logs
+
+
+@pytest.mark.asyncio
+async def test_refresh_asks_for_a_recap_preparation_after_the_album(
+    tmp_path, monkeypatch
+):
+    from backend.services.memories import recap_prep
+    from backend.services.memories.faces import feed
+
+    calls: list[str] = []
+
+    async def noop(*a):
+        return 0
+
+    async def warm(service, sdir):
+        calls.append("warm")
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", warm)
+    monkeypatch.setattr(feed, "request_service_safely", lambda s: calls.append("feed"))
+    monkeypatch.setattr(
+        recap_prep,
+        "request_safely",
+        lambda s, *, source: calls.append(f"prep:{s}:{source}"),
+    )
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    await svc._refresh_memories()
+    assert calls == ["feed", "warm", "prep:hinatazaka46:sync"]
+
+
+@pytest.mark.asyncio
+async def test_a_recap_preparation_request_never_fails_the_refresh(
+    tmp_path, monkeypatch
+):
+    from structlog.testing import capture_logs
+
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_prep
+
+    async def noop(*a):
+        return 0
+
+    def boom(service, *, source):
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", noop)
+    monkeypatch.setattr(recap_prep, "request_safely", boom)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    mi.begin_refresh(tmp_path)
+    with capture_logs() as logs:
+        await svc._refresh_memories()
+    assert not mi.refresh_pending(tmp_path)
+    assert {
+        "event": "prep.failed",
+        "stage": "sync_hook",
+        "service": "hinatazaka46",
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_a_real_request_before_the_start_does_nothing(tmp_path, monkeypatch):
+    """Under pytest the preparation is never started: the hook is a skip."""
+    from structlog.testing import capture_logs
+
+    async def noop(*a):
+        return 0
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", noop)
+    monkeypatch.setattr(sync_service, "warm_album", noop)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    with capture_logs() as logs:
+        await svc._refresh_memories()
+    assert {
+        "event": "prep.skip",
+        "service": "hinatazaka46",
+        "reason": "not_started",
+        "log_level": "info",
+    } in logs
