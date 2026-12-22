@@ -80,7 +80,7 @@ const POSTER_KEYS: readonly string[] = [
     'anotherSentence', 'anotherPhoto', 'pick', 'noOtherSentence', 'noOtherPhoto',
     'counter', 'counterPhoto', 'counterPhotoPick', 'counterSentence', 'counterSentencePick',
     'noteHorizontal', 'noteCoversFace', 'usePaper', 'paperTooLong', 'soft', 'showNickname', 'originalNotice', 'save', 'reset', 'watchAgain', 'backToList', 'preparingPhoto', 'preparingSoft',
-    'softUnavailable', 'saveFailedRender', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'photoUnshown', 'heldSaving', 'heldStoring',
+    'softUnavailable', 'saveFailedRender', 'saveFailedChanged', 'saveFailedWrite', 'saveFailedPhoto', 'saveFailedPhotoFixed', 'choiceFailed', 'choiceUnconfirmed', 'photoUnshown', 'heldSaving', 'heldStoring',
 ].map((k) => `recap.poster.${k}`);
 /** The poster's "Pick…" dialog (R4 Task 8): its title, tabs, Load more, filter, states and labels. */
 const PICKER_KEYS: readonly string[] = [

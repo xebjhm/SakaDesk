@@ -1676,6 +1676,7 @@
       "preparingSoft": "Softening the photo…",
       "softUnavailable": "This photo cannot be softened; it is shown as it is",
       "saveFailedRender": "The image could not be made. Try again",
+      "saveFailedChanged": "The poster changed while the image was being made. Try again",
       "saveFailedWrite": "The image could not be saved. Try again",
       "saveFailedPhoto": "This photo can't be used right now. Please choose another one",
       "saveFailedPhotoFixed": "A photo can't be used right now. Please try another style",

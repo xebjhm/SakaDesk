@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Saving a year poster says why it stopped when the poster changed.** If
+  the poster changed twice while its image was being made, the message said
+  the image could not be made. It now says the poster changed meanwhile, so
+  trying again is clearly the way on.
 - **A past year's recap no longer says "this year" in English.** Its
   slides and the My year poster now say "over the year" or "the year's", as
   the Chinese, Cantonese and Japanese recap already do.

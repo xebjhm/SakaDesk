@@ -1587,6 +1587,7 @@
       "preparingSoft": "写真をやわらかくしています…",
       "softUnavailable": "この写真はやわらかくできないため、そのまま表示しています",
       "saveFailedRender": "画像を作れませんでした。もう一度お試しください",
+      "saveFailedChanged": "画像を作るあいだにポスターが変わったようです。もう一度お試しください",
       "saveFailedWrite": "画像を保存できませんでした。もう一度お試しください",
       "saveFailedPhoto": "この写真はいま使えないようです。ほかの写真を選んでみてください",
       "saveFailedPhotoFixed": "写真がいま使えないようです。ほかのスタイルを試してみてください",
