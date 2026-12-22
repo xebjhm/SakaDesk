@@ -285,7 +285,7 @@ describe('HerDay', () => {
         // The chart's summary reads as sentences: spaces where the title breaks and between them.
         expect(screen.getByRole('img')).toHaveAttribute('aria-label',
             '11 p.m., when she wrote most often. Her day usually began with a message at 7:10 and ended with one at 23:40.');
-        expect(screen.getByTestId('day-greet').textContent).toBe('This year she said “おはよう” to you on 289 days and “おやすみ” on 289 days.');
+        expect(screen.getByTestId('day-greet').textContent).toBe('Over the year she said “おはよう” to you on 289 days and “おやすみ” on 289 days.');
         expect(screen.getByTestId('day-mata').textContent).toBe('On 289 evenings, she said “また明日”.');
         expect(screen.getAllByTestId('day-phrase-count')[2].textContent).toBe('× 289 times');
         expect(screen.getAllByTestId('memory-text')[2]).toHaveTextContent('おやすみ🌙またあした');
