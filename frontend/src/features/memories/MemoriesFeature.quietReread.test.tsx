@@ -30,6 +30,7 @@ vi.mock('./recap/personal/api', async (importOriginal) => {
 });
 import { fetchPersonal } from './recap/personal/api';
 import { overviewFixture } from './recap/__fixtures__/v8';
+import { PERSONAL_VARIANTS } from './recap/personal/personalVariants';
 import { MemoriesFeature } from './MemoriesFeature';
 
 const SERVICE = 'hinatazaka46';
@@ -199,5 +200,115 @@ describe('a recap link whose first years read fails once', () => {
         expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
         expect(screen.queryByRole('alert')).toBeNull();
         expect(vi.mocked(clientLog).mock.calls.filter(([e]) => e === 'memories_skip')).toEqual([]);
+    });
+});
+
+describe('the recap page\'s "My year" reads its poster once more, quietly', () => {
+    const personalLines = () => vi.mocked(clientLog).mock.calls
+        .filter(([e, f]) => e === 'recap_load' && (f as { target?: string }).target === 'personal')
+        .map(([, f]) => f);
+    const failedLines = () => vi.mocked(clientLog).mock.calls
+        .filter(([e, f]) => e === 'recap_personal' && (f as { phase?: string }).phase === 'load_failed');
+    const offered = (year: number): RecapPersonal => ({ ...PERSONAL_VARIANTS['two-four'](), year });
+    const openMyYear = () => render(<MemoriesFeature service={SERVICE} initialRoute={{ page: 'recap', year: YEAR, personal: true }} />);
+
+    it('a 503 keeps the wait through the calm wait, then reads again and opens the poster', async () => {
+        vi.mocked(fetchPersonal)
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockImplementationOnce((_s, year) => Promise.resolve(ok(offered(year))));
+        openMyYear();
+        await advance(0);
+        const status = screen.getByRole('status');
+        await advance(4999);
+        expect(fetchPersonal).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('status')).toBe(status);
+        await advance(1);
+        expect(fetchPersonal).toHaveBeenCalledTimes(2);
+        await advance(0);
+        expect(screen.getByTestId('personal-page')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(personalLines()).toEqual([
+            { target: 'personal', outcome: 'rejected', error_code: 503, attempt: 0 },
+            { target: 'personal', outcome: 'ok', count: 4, attempt: 1 },
+        ]);
+        expect(failedLines()).toEqual([]);
+    });
+
+    it.each([
+        ['a 503', { status: 'rejected', httpStatus: 503 }],
+        ['a network failure', { status: 'failed', error: new Error('x') }],
+        ['a skipped poll', { status: 'skipped' }],
+    ] as const)('after %s, only a second failure shows the failed state, logged once', async (_case, first) => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce(first).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        openMyYear();
+        await advance(0);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await advance(5000);
+        await advance(0);
+        expect(fetchPersonal).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(personalLines().map((f) => (f as { attempt?: number }).attempt)).toEqual([0, 1]);
+        // The shown failure names the second answer (a 503 here), once.
+        expect(failedLines()).toEqual([['recap_personal', { phase: 'load_failed', surface: 'home', reason: 'rejected' }]]);
+    });
+
+    it.each([
+        ['a timeout', { status: 'timeout' }],
+        ['a 404', { status: 'rejected', httpStatus: 404 }],
+    ] as const)('%s is shown at once, never read again', async (_case, first) => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce(first);
+        openMyYear();
+        await advance(0);
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        await advance(5000);
+        expect(fetchPersonal).toHaveBeenCalledTimes(1);
+        expect(failedLines()).toHaveLength(1);
+    });
+
+    it('Retry reads by the same recipe', async () => {
+        vi.mocked(fetchPersonal)
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 })
+            .mockImplementationOnce((_s, year) => Promise.resolve(ok(offered(year))));
+        openMyYear();
+        await advance(0);
+        await advance(5000);
+        await advance(0);
+        act(() => { screen.getByRole('button', { name: i18n.t('common.retry') }).click(); });
+        await advance(0);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await advance(4999);
+        expect(fetchPersonal).toHaveBeenCalledTimes(3);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await advance(1);
+        await advance(0);
+        expect(fetchPersonal).toHaveBeenCalledTimes(4);
+        expect(screen.getByTestId('personal-page')).toBeInTheDocument();
+        expect(personalLines().map((f) => (f as { attempt?: number }).attempt)).toEqual([0, 1, 0, 1]);
+    });
+
+    it('leaving during the wait cancels the re-read, said once', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        const { unmount } = openMyYear();
+        await advance(0);
+        unmount();
+        await advance(5000);
+        expect(fetchPersonal).toHaveBeenCalledTimes(1);
+        expect(personalLines()).toEqual([
+            { target: 'personal', outcome: 'rejected', error_code: 503, attempt: 0 },
+            { target: 'personal', outcome: 'aborted', reason: 'wait_cancelled', attempt: 1 },
+        ]);
+    });
+
+    it('the list\'s own personal read (no "My year") still reads once: a failure only leaves its card out', async () => {
+        vi.mocked(fetchPersonal).mockResolvedValueOnce({ status: 'rejected', httpStatus: 503 });
+        render(<MemoriesFeature service={SERVICE} initialRoute={{ page: 'recap', year: YEAR }} />);
+        await advance(0);
+        await advance(5000);
+        expect(fetchPersonal).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('recap-personal-card')).toBeNull();
+        expect(personalLines()).toEqual([{ target: 'personal', outcome: 'rejected', error_code: 503, attempt: 0 }]);
     });
 });
