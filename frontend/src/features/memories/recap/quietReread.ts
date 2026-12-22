@@ -4,13 +4,14 @@ import { REFRESH_WHILE_MS } from '../shared/useMemoriesQuery';
 /**
  * Whether a finished, unanswered recap read failed fast in a way that can heal by itself, so it is
  * worth one quiet re-read after the calm wait (`REFRESH_WHILE_MS`) before a failure is shown: a
- * network failure, a skipped poll, or an answer outside the 4xx range (a 503 while the index is
- * stale during a sync). A 4xx answer would fail the same, and a timeout has already kept the fan
- * waiting its whole limit, so both are shown at once. Pure.
+ * network failure, a skipped poll, or a 5xx answer (a 503 while the index is stale during a
+ * sync). Any other answer that is not accepted (a 4xx, or a 3xx the fetch did not follow) is the
+ * server's answer to this very request and would come back the same, and a timeout has already
+ * kept the fan waiting its whole limit, so these are shown at once. Pure.
  */
 export function healsBySelf(res: PollResult<unknown>): boolean {
     if (res.status === 'ok' || res.status === 'aborted' || res.status === 'timeout') return false;
-    if (res.status === 'rejected') return res.httpStatus < 400 || res.httpStatus >= 500;
+    if (res.status === 'rejected') return res.httpStatus >= 500;
     return true;
 }
 
