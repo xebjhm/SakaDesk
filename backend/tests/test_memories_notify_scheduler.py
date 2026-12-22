@@ -385,6 +385,31 @@ async def test_on_this_day_while_its_listing_raises_stays_owed(
 
 
 @pytest.mark.asyncio
+async def test_on_this_day_while_her_room_is_out_of_reach_stays_owed(h, svc, safe_logs):
+    """The listing is whole, but the room holding the day's moment cannot be
+    read just now: the day may only look empty, so it stays owed, and the
+    toast goes out once her file is back the same day."""
+    await mi.build_all(svc)
+    path = svc / SORA / "messages.json"
+    path.rename(path.with_name("messages.json.tmp"))
+    s = h.make()
+    await s.tick()
+    h.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    assert not skips(safe_logs, "empty")
+    owed = [
+        e for e in skips(safe_logs, "room_out_of_reach") if e["kind"] == "on_this_day"
+    ]
+    assert [(e["count"], e["log_level"]) for e in owed] == [(1, "info")]  # throttled
+    path.with_name("messages.json.tmp").rename(path)
+    h.clock.move(jst(2026, 11, 10, 12, 10))
+    await s.tick()
+    assert kinds(h.sent) == ["on_this_day"]
+    assert rows() == {("on_this_day", "*", "", "2026-11-10"): "sent"}
+
+
+@pytest.mark.asyncio
 async def test_on_this_day_with_nothing_archived_records_empty(h, svc, safe_logs):
     """Nothing archived yet is a whole, empty listing: the day is empty."""
     (svc / "messages").rename(svc / "messages.gone")
