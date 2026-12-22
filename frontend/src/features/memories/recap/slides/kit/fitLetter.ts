@@ -6,7 +6,11 @@
 import { collapseBlankRuns, isBlankLine } from './letterPieces';
 import { dlen } from './text';
 
-/** The sheet's text height in design px and the letter's line height. */
+/**
+ * The text height the estimate allows, in design px (about the sheet area's 706 px in
+ * `Letter.tsx` less the paper's 72 px of padding), and the line height it assumes at every size
+ * (the ladder's at 15 and 16; 14 and 13 are drawn at 1.7 and 1.6, so it errs on the safe side).
+ */
 const SHEET_H = 640;
 const LEADING = 1.8;
 /** Column widths in design px: the single column and each of the two balanced ones. */

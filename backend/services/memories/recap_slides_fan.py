@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 
@@ -142,7 +142,14 @@ def _ask_bubbles(
 
 
 def _quotas(address: Address, left: int) -> dict[str, int]:
-    """Bubbles per form: all for one form; for two, in proportion (each >= 1)."""
+    """Bubbles per form: ``left`` for one form; for two, ``round(left * n / total)``
+    per form, at least 1.
+
+    The two quotas are not capped together: rounding and the floor of 1 can
+    give more than ``left`` in all. The caller then stops at ``BUBBLES``
+    bubbles (``_Bubbles.add``), so the form whose lines come later in the pool
+    can end with fewer bubbles than its quota.
+    """
     if address.mode in ("two", "shift"):
         total = sum(address.counts) or 1
         return {
@@ -427,18 +434,19 @@ def slide_letter(
 ) -> dict[str, Any] | None:
     """§7.9: her letter, shortened to ``LETTER_LIMIT_COLS``, with a photo near its day.
 
-    The letter's text is always shown whole (exempt from §5.4); a highlight
-    span whose sentence ``reserved`` holds is dropped. ``highlights`` are
-    ``[start, end)`` UTF-16 code units into ``text`` as served (with
-    ``%%%``), by start; ``chars`` counts the whole letter as she typed it,
-    even when ``text`` is shortened (``own_chars``: no whitespace, the
-    nickname placeholder counts 0). Without a letter: up to
-    three ``year_text.notes`` (score order) that are not reserved, at most 40
-    display columns, one per date, each addressing the fan plainly
+    The letter is shown even when another slide holds one of its sentences
+    (exempt from §5.4), with middle paragraphs elided as （中略） towards
+    ``LETTER_LIMIT_COLS`` (``shorten_letter``); a highlight span whose sentence ``reserved`` holds
+    is dropped. ``highlights`` are ``[start, end)`` UTF-16 code units into
+    ``text`` as served (with ``%%%``), by start; ``chars`` counts the whole
+    letter as she typed it, even when ``text`` is shortened (``own_chars``:
+    no whitespace, the nickname placeholder counts 0). Without a letter: up
+    to three ``year_text.notes`` (score order) that are not reserved, at most
+    40 display columns, one per date, each addressing the fan plainly
     (``you_word`` is ``plain``: her name slot or a kana second-person word,
     never a bare 君 alone; a skipped note logs ``recap.note_skipped`` with
-    ``note_kun_only`` / ``note_no_you``); ``None`` below two, else the notes are
-    reserved.
+    ``note_kun_only`` / ``note_no_you``); ``None`` below two, else the notes
+    are reserved.
     """
     letter = inp.year_text.letter
     if letter is not None:
@@ -498,11 +506,14 @@ def slide_letter(
     }
 
 
+SentenceMode = Literal["sentence", "phrase"]
+
+
 @dataclass(frozen=True)
 class SentencePick:
     """The sentence of the year: her top line, or her most-said phrase."""
 
-    mode: str  # "sentence" | "phrase"
+    mode: SentenceMode
     text: str
     line: Line | None
     phrase: Phrase | None

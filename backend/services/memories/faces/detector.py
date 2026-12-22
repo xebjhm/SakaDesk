@@ -1,9 +1,10 @@
 """Face detection and embedding for the recap's photo picks (spec §6.1, §6.4).
 
-The only module that imports OpenCV, and only in :meth:`OpenCVEngine.load`
-(through ``_import_cv2``). Importing this module loads numpy and Pillow but
-not OpenCV (callers that must run without numpy import it lazily), and a
-missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
+The only module that imports OpenCV, and only in ``_import_cv2`` (called by
+:meth:`OpenCVEngine.load` and by the packaged build's ``selfcheck``).
+Importing this module loads numpy and Pillow but not OpenCV (callers that
+must run without numpy import it lazily), and a missing or broken OpenCV
+becomes :class:`FacesUnavailable` (``import_error``).
 
 - **Models** are created from bytes in memory, never from a path: OpenCV on
   Windows cannot open a model file under a folder whose name has non-ASCII
@@ -30,8 +31,9 @@ missing or broken OpenCV becomes :class:`FacesUnavailable` (``import_error``).
 
 :data:`MODEL_ID` names the models and these parameters. Change any of them,
 or a model file (:data:`model_files.SHA256`), and bump it
-(``test_faces_detector.py`` pins all three): the store then recomputes
-every row. Thread-unsafe: one engine belongs to one thread (the
+(``test_faces_detector.py`` pins all three): every stored row then stops
+being fresh (``store.fresh``), and the worker analyses a file again when a
+recap or the feed queues it. Thread-unsafe: one engine belongs to one thread (the
 face worker). Logs carry codes only: ``faces.image_unreadable``
 (``error_type`` or ``reason="too_large"``), ``faces.video_unreadable``
 (``reason``), ``faces.embed_failed`` (debug) and ``faces.video_copied``

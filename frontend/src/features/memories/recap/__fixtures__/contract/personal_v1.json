@@ -1,0 +1,411 @@
+{
+ "not_offered": {
+  "entries": [],
+  "footer": {
+   "letters": 0,
+   "oyasumi": 1,
+   "people": 1
+  },
+  "offered": false,
+  "people": 1,
+  "phase": "final",
+  "single": {
+   "member_id": "58",
+   "name": "空野 ひかり"
+  },
+  "year": 2026
+ },
+ "single": {
+  "entries": [
+   {
+    "date": "2026-01-01",
+    "key": "first_of_year.newyear",
+    "kind": "first_of_year",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_first",
+    "kind": "letter_first",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 1,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_longest",
+    "kind": "letter_longest",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 210,
+    "note": {
+     "key": "letter_longest"
+    }
+   },
+   {
+    "date": "2026-06-01",
+    "key": "letter_month",
+    "kind": "letter_month",
+    "members": [],
+    "month_only": true,
+    "n": 10,
+    "note": {
+     "key": "letter_month"
+    }
+   },
+   {
+    "date": "2026-06-09",
+    "key": "letter_n",
+    "kind": "letter_n",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 10,
+    "note": null
+   },
+   {
+    "date": "2026-07-24",
+    "key": "anniv.years",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 2,
+    "note": null
+   }
+  ],
+  "footer": {
+   "letters": 21,
+   "oyasumi": 1,
+   "people": 1
+  },
+  "offered": true,
+  "people": 1,
+  "phase": "final",
+  "single": {
+   "member_id": "58",
+   "name": "空野 ひかり"
+  },
+  "year": 2026
+ },
+ "two_final": {
+  "entries": [
+   {
+    "date": "2026-01-01",
+    "key": "first_of_year.newyear",
+    "kind": "first_of_year",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-03-02",
+    "key": "began",
+    "kind": "began",
+    "members": [
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_first",
+    "kind": "letter_first",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 1,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_longest",
+    "kind": "letter_longest",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 210,
+    "note": {
+     "key": "letter_longest"
+    }
+   },
+   {
+    "date": "2026-06-08",
+    "key": "anniv.days",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": 100,
+    "note": null
+   },
+   {
+    "date": "2026-07-24",
+    "key": "anniv.years",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 2,
+    "note": null
+   }
+  ],
+  "footer": {
+   "letters": 1,
+   "oyasumi": 1,
+   "people": 2
+  },
+  "offered": true,
+  "people": 2,
+  "phase": "final",
+  "single": null,
+  "year": 2026
+ },
+ "two_merged": {
+  "entries": [
+   {
+    "date": "2026-01-01",
+    "key": "first_of_year.newyear",
+    "kind": "first_of_year",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-03-02",
+    "key": "began",
+    "kind": "began",
+    "members": [
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_first",
+    "kind": "letter_first",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 1,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_longest",
+    "kind": "letter_longest",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 210,
+    "note": {
+     "key": "letter_longest"
+    }
+   },
+   {
+    "date": "2026-07-24",
+    "key": "anniv.years",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     },
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": 2,
+    "note": {
+     "date": "2024-07-24",
+     "key": "counted_from"
+    }
+   }
+  ],
+  "footer": {
+   "letters": 1,
+   "oyasumi": 1,
+   "people": 2
+  },
+  "offered": true,
+  "people": 2,
+  "phase": "final",
+  "single": null,
+  "year": 2026
+ },
+ "two_partial": {
+  "entries": [
+   {
+    "date": "2026-01-01",
+    "key": "first_of_year.newyear",
+    "kind": "first_of_year",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-03-02",
+    "key": "began",
+    "kind": "began",
+    "members": [
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": null,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_first",
+    "kind": "letter_first",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 1,
+    "note": null
+   },
+   {
+    "date": "2026-05-05",
+    "key": "letter_longest",
+    "kind": "letter_longest",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 210,
+    "note": {
+     "key": "letter_longest"
+    }
+   },
+   {
+    "date": "2026-06-08",
+    "key": "anniv.days",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "64",
+      "name": "海辺 しずく"
+     }
+    ],
+    "month_only": false,
+    "n": 100,
+    "note": null
+   },
+   {
+    "date": "2026-07-24",
+    "key": "anniv.years",
+    "kind": "anniv",
+    "members": [
+     {
+      "member_id": "58",
+      "name": "空野 ひかり"
+     }
+    ],
+    "month_only": false,
+    "n": 2,
+    "note": null
+   }
+  ],
+  "footer": {
+   "letters": 1,
+   "oyasumi": 1,
+   "people": 2
+  },
+  "offered": true,
+  "people": 2,
+  "phase": "partial",
+  "single": null,
+  "year": 2026
+ }
+}

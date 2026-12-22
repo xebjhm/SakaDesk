@@ -10,10 +10,12 @@ import yue from '../../i18n/locales/yue.json';
 vi.mock('../../utils/clientLog', () => ({ clientLog: vi.fn() }));
 import { clientLog } from '../../utils/clientLog';
 
+const auth = vi.hoisted(() => ({ renewing: [] as string[], connected: [] as string[] }));
 vi.mock('../../shell/hooks/useAuth', () => ({
     useAuth: () => ({
         connectedServices: [], disconnectedServices: [],
-        isServiceConnected: () => false, isServiceDisconnected: () => false,
+        isServiceConnected: (id: string) => auth.connected.includes(id), isServiceDisconnected: () => false,
+        isServiceRenewing: (id: string) => auth.renewing.includes(id),
         getServiceExpiresAt: () => null, getScheduledRefreshServices: () => [],
     }),
 }));
@@ -99,6 +101,39 @@ describe('DiagnosticsModal', () => {
         render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
         await screen.findByRole('dialog', { name: 'Developer Diagnostics' });
         expect(screen.getByTestId('modal-header-icon').querySelector('svg')).toHaveClass('text-console-prompt');
+    });
+
+    describe('sign-in state per service', () => {
+        const withServices = (ids: string[]) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({ ...DATA, auth_status: { has_token: true, groups_configured: ids } }),
+        }));
+        afterEach(() => { auth.renewing = []; auth.connected = []; });
+
+        it('shows a sign-in that is still renewing as renewing, never as not logged in', async () => {
+            auth.renewing = ['nogizaka46'];
+            withServices(['nogizaka46']);
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findByText('Renewing')).toBeInTheDocument();
+            expect(screen.queryByText('Connected')).toBeNull();
+            expect(screen.queryByText('Not logged in')).toBeNull();
+            expect(screen.queryByText(/Expires:/)).toBeNull();
+        });
+
+        it('shows a signed-in service as connected', async () => {
+            auth.connected = ['nogizaka46'];
+            withServices(['nogizaka46']);
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findByText('Connected')).toBeInTheDocument();
+            expect(screen.queryByText('Renewing')).toBeNull();
+        });
+
+        it('shows a signed-out service as not logged in', async () => {
+            withServices(['nogizaka46']);
+            render(<DiagnosticsModal isOpen onClose={vi.fn()} />);
+            expect(await screen.findByText('Not logged in')).toBeInTheDocument();
+            expect(screen.queryByText('Renewing')).toBeNull();
+        });
     });
 
     it('loads the diagnostics and shows the system block and logs', async () => {

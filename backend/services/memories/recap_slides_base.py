@@ -31,7 +31,7 @@ logger = structlog.get_logger(__name__)
 
 RESERVE_NEAR_MIN = 6  # shortest key a later line can have (§5.3)
 
-Item = tuple[str, Fact]  # (member_dir, fact), as in recap.py
+Item = tuple[str, Fact]  # (member_dir, fact), as in recap_inputs.py
 Key = tuple[str, int]  # (member_dir, message id)
 
 

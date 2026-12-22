@@ -413,9 +413,10 @@ async def test_the_overview_and_the_personal_poster_read_it_once(quiet):
     ):
         now = datetime.now(timezone.utc)
         await recap.build_members_overview(SERVICE, quiet, 2026, now=now)
-        assert spy.call_count == 0  # the overview decides no "ended"
+        # once per build for the ``first`` title's together days, not per member
+        assert spy.call_count == 1
         spy.reset_mock()
-        await rp.build_personal_poster(SERVICE, quiet, 2026, now=now)
+        await rp.personal_poster_checked(SERVICE, quiet, 2026, now=now)
         assert spy.call_count == 1
 
 
@@ -425,7 +426,7 @@ async def test_the_personal_poster_decides_with_the_same_rule(quiet):
         s = await summary_of(quiet, "空野ひかり")
         now = datetime.now(timezone.utc)
         tagged = await rp.mf.get_person_facts(quiet, s)
-    subs = rp.ri.Subscriptions({}, {})
+    subs = rp.ri.Subscriptions({}, {}, unreadable=False)
     reach = rp._reach(subs, s, tagged, 2026, now, NO_STATES)
     assert reach.period is not None and reach.period.ended is False
     ended = rp._reach(
@@ -529,7 +530,7 @@ async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
         time_machine.travel(now, tick=False),
         capture_logs() as logs,
     ):
-        await rp.build_personal_poster(
+        await rp.personal_poster_checked(
             SERVICE, svc, 2026, now=datetime.now(timezone.utc)
         )
     assert any(
@@ -538,3 +539,50 @@ async def test_a_recorded_lapse_after_her_last_message_is_not_her_silence(svc):
         and e.get("reason") == "anniv_unsubscribed"
         for e in logs
     )
+
+
+def test_an_unknown_end_reason_is_logged_and_still_reads_as_server_ended():
+    """0.5.1 Y1: ``Ended.reason`` is a closed set; a reason outside it that
+    reaches ``_ended_reason`` (a hand-built value) keeps the old answer and
+    logs ``reach.ended_reason_unknown``."""
+    import typing
+
+    from structlog.testing import capture_logs
+
+    from backend.services.memories import reach
+
+    assert set(typing.get_args(reach.EndReason)) == {
+        reach.AFTER_GRADUATION,
+        reach.UNSUBSCRIBED,
+    }
+    day = date(2026, 12, 5)
+    with capture_logs() as logs:
+        odd = reach.Standing(reach.Ended("anniv_elsewhere", day), day)  # type: ignore[arg-type]
+        assert reach._ended_reason(odd) == reach.SERVER_ENDED
+        known = reach.Standing(reach.Ended(reach.UNSUBSCRIBED, day), day)
+        assert reach._ended_reason(known) == reach.SERVER_ENDED
+        grad = reach.Standing(reach.Ended(reach.AFTER_GRADUATION, day), day)
+        assert reach._ended_reason(grad) == reach.GRADUATED
+    assert [
+        (e["event"], e["log_level"]) for e in logs if e["event"].startswith("reach.")
+    ] == [("reach.ended_reason_unknown", "warning")]
+
+
+def test_closed_code_sets_match_the_values_built():
+    """0.5.1 Y1: the ``Literal`` sets of FaceData.state, SentencePick.mode,
+    recap_personal.Event.kind and Card.shelf hold every value the code builds."""
+    import typing
+
+    from backend.services.memories import cards, recap_inputs, recap_personal
+    from backend.services.memories import recap_slides_fan as fan
+
+    assert typing.get_args(recap_inputs.FaceState) == (
+        "ready",
+        "partial",
+        "unavailable",
+    )
+    assert typing.get_args(fan.SentenceMode) == ("sentence", "phrase")
+    assert typing.get_args(cards.Shelf) == cards.SHELVES
+    kinds = set(typing.get_args(recap_personal.EventKind))
+    assert {k for k, *_ in recap_personal._CARD_EVENTS.values()} <= kinds
+    assert {"birthday", "letter_longest", "letter_month", "first_of_year"} <= kinds

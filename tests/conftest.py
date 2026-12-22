@@ -28,6 +28,16 @@ real_pysaka.get_auth_dir = lambda: _test_auth_dir
 from backend.main import app  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_session_store():
+    """session_store remembers saved sessions per process; never leak them between tests."""
+    from backend.services import session_store
+
+    session_store._reset_for_tests()
+    yield
+    session_store._reset_for_tests()
+
+
 @pytest.fixture
 def client():
     """Sync client for simple API tests."""
