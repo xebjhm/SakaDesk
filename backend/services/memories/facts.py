@@ -110,7 +110,8 @@ person whose start is not settled yet counts :data:`START_UNSETTLED`, see
 remembers the answer; what the read returns is the same. A room without an
 index counts only when a file it needs could not be reached
 (:data:`ROOM_OUT_OF_REACH`: for a listed room, its ``messages.json`` left
-after the listing, which may heal); a ``messages.json`` that was read and
+after the listing, or missing at the listing while the index holds the room,
+which may heal); a ``messages.json`` that was read and
 could not be built is an empty room and counts nothing, since the same bytes
 fail the same way (:func:`_fresh_index`). The
 health counted in is the ``health=`` the caller passed to ``get_facts`` /
@@ -158,7 +159,7 @@ START_UNSETTLED = "start_unsettled"
 ROOMS_UNLISTED = "rooms_unlisted"
 # a room whose index could not be built because a file it needs could not be
 # reached (``MemberIndex.out_of_reach``): for a listed room, its ``messages.json``
-# left after the listing
+# left after the listing, or missing at the listing while the index holds it
 ROOM_OUT_OF_REACH = "room_out_of_reach"
 # ``memory_facts_unavailable``'s reason for a room whose ``messages.json`` was
 # read and could not be built; not a mark (the same bytes fail the same way)

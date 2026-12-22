@@ -437,6 +437,21 @@ def _missing_messages_scan(service_data_dir: Path) -> str:
     return _SCAN_AWAY
 
 
+def _stored_rooms(service_dir: str) -> set[str] | None:
+    """The ``member_dir`` of every stored row of the service (any hash);
+    None on a database error (``memory_index_stored_rooms_failed``)."""
+    try:
+        with contextlib.closing(_connect()) as c:
+            rows = c.execute(
+                "SELECT member_dir FROM member_index WHERE service_dir=?",
+                (service_dir,),
+            ).fetchall()
+    except sqlite3.Error as e:
+        logger.warning("memory_index_stored_rooms_failed", error_type=type(e).__name__)
+        return None
+    return {r[0] for r in rows}
+
+
 def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, str]:
     """``((group_dir, member_dirs), ...)`` with ``messages.json``, and the
     scan's status: ``ok``; ``gone`` or ``away`` when ``messages/`` itself is
@@ -445,6 +460,13 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
     reached); ``failed`` for any other ``OSError`` (also a
     ``FileNotFoundError`` below ``messages/``, such as a group folder gone
     during the scan; the rooms read so far are returned).
+
+    A room folder without a ``messages.json`` (or whose file cannot be
+    stat'ed) is listed when the index holds a stored row for it: a room that
+    cannot be read just now, not "not a room" (one read of the stored rows,
+    only when the scan found such a folder; a database error there makes the
+    scan ``failed``, ``memory_index_bare_rooms_unknown``). Without a stored
+    row it is left out (a folder a sync has not filled yet).
 
     When it is not ``ok`` the caller must not treat absent rooms as deleted.
     With ``fresh=False`` a successful scan younger than ``_ROOMS_TTL_SECONDS``
@@ -472,23 +494,54 @@ def _scan_rooms(service_data_dir: Path, *, fresh: bool = True) -> tuple[_Rooms, 
     except OSError as e:
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
         return (), _SCAN_FAILED
+    bare: list[Path] = []  # room folders without a ``messages.json``
     try:
         for g in group_entries:
             with os.scandir(g.path) as entries:
                 names = sorted(e.name for e in entries if e.is_dir())
             group = root / g.name
-            members = tuple(
-                group / n for n in names if (group / n / "messages.json").is_file()
-            )
-            if members:
-                out.append((group, members))
+            members: list[Path] = []
+            for n in names:
+                members.append(group / n)
+                if not (group / n / "messages.json").is_file():
+                    bare.append(group / n)
+            out.append((group, tuple(members)))
     except OSError as e:
         # also a group folder gone during the scan: a failed scan, not "missing"
         logger.warning("memory_index_scan_failed", error_type=type(e).__name__)
-        return tuple(out), _SCAN_FAILED
-    rooms = tuple(out)
+        rooms, _ = _without_bare(service_data_dir, out, bare, None)
+        return rooms, _SCAN_FAILED
+    stored = _stored_rooms(key) if bare else set()
+    rooms, kept = _without_bare(service_data_dir, out, bare, stored)
+    if stored is None:
+        logger.warning("memory_index_bare_rooms_unknown", rooms=len(bare))
+        return rooms, _SCAN_FAILED
+    if kept:
+        # debug: it lasts as long as the file is away, on every listing; each
+        # read of such a room logs ``memory_index_failed`` itself
+        logger.debug("memory_index_bare_rooms", rooms=kept)
     _rooms_cache[key] = (time.monotonic() + _ROOMS_TTL_SECONDS, rooms)
     return rooms, _SCAN_OK
+
+
+def _without_bare(
+    service_data_dir: Path,
+    out: Sequence[tuple[Path, tuple[Path, ...]]],
+    bare: Sequence[Path],
+    stored: set[str] | None,
+) -> tuple[_Rooms, int]:
+    """``out`` without the folders of ``bare`` that have no stored row in
+    ``stored`` (all of them when it is None), groups left empty dropped,
+    and how many bare folders were kept."""
+    drop = {
+        d for d in bare if stored is None or _rel(service_data_dir, d) not in stored
+    }
+    rooms = tuple(
+        (group, kept)
+        for group, members in out
+        if (kept := tuple(m for m in members if m not in drop))
+    )
+    return rooms, len(bare) - len(drop)
 
 
 def _load_inputs(service_data_dir: Path, *, fresh_scan: bool = True) -> _Inputs:
