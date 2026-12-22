@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The ⓘ note no longer covers its own button in a short window.** When
+  there is no room above or below it, the note opens beside the button, so
+  you can still press it to close the note.
 - **Diagnostics says a sign-in is being renewed in your language.** The
   developer diagnostics panel showed that state in English only.
 - **Saving a year poster says why it stopped when the poster changed.** If
