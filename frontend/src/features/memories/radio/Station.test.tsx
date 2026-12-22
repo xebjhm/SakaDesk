@@ -28,6 +28,7 @@ vi.mock('../../../hooks/useTranscription', async (importOriginal) => {
 });
 import { clientLog } from '../../../utils/clientLog';
 import { fetchRadioCassettes, fetchRadioProgram, MemoriesFetchError } from '../api';
+import { archiveAway, findCannotRead } from '../__fixtures__/archiveAway';
 import { useVoicePlayback } from '../shared/voicePlayback';
 import type { RadioProgramQuery } from '../types';
 import { Station } from './Station';
@@ -242,5 +243,17 @@ describe('Station', () => {
         } finally {
             globalThis.AudioContext = real;
         }
+    });
+});
+
+describe('Station while the archive is away (503 rooms_unlisted)', () => {
+    it('a first program read shows the quiet could-not-load state, never the empty station, and Retry reads it again', async () => {
+        vi.mocked(fetchRadioProgram).mockRejectedValueOnce(archiveAway());
+        render(<Station service="hinatazaka46" />);
+        const retry = await findCannotRead();
+        expect(vi.mocked(clientLog)).toHaveBeenCalledWith('memories_load', { target: 'radio_program', outcome: 'error', error_code: 503 });
+        expect(screen.queryByText('No voices to play here yet.')).toBeNull();
+        await userEvent.click(retry);
+        expect(await screen.findByRole('button', { name: /Good-night broadcast/ })).toBeInTheDocument();
     });
 });
