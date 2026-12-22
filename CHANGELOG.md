@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **"My year" waits a moment before saying it could not load.** While a
+  sync is running, the year recap's "My year" page now quietly asks once
+  more after a few seconds, as the Memories home already does, and opens
+  your poster when it is ready.
+
 ## [0.5.1] - 2026-12-23
 
 ### Added
