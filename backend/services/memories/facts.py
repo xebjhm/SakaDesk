@@ -266,8 +266,11 @@ def _mark(health: ReadHealth | None, reason: str) -> None:
 def facts_unread(health: ReadHealth) -> str | None:
     """The first of :data:`FACTS_UNREAD` that ``health`` counted, else ``None``.
 
-    The one test for "a room's facts could not be read": the member recap,
-    the poster picker and the timeline month answer 503 on it.
+    The one test for "a room's facts could not be read": the member recap
+    and the poster picker answer 503 on it; the timeline month answers 503
+    on it only for a month that was not found (a month found is served);
+    the notifier keeps the day's On This Day owed on it when no moment was
+    found.
     """
     return next((r for r in FACTS_UNREAD if health.rooms[r]), None)
 
@@ -658,6 +661,10 @@ async def get_facts_on(
 
     Exactly one of ``day`` / ``month_day`` (``MM-DD``) must be given, else
     ``ValueError``. ``[]`` when the index is unavailable or the read fails.
+    It takes no ``health``: what :func:`_fresh_index` counts (a room out of
+    reach, an index folder that cannot be made, a stale index) and a failed
+    read (:data:`FACTS_READ_FAILED`, by :func:`_read`) count in the build
+    of this context (:func:`_mark`; :func:`collecting`), if there is one.
     """
     if (day is None) == (month_day is None):
         raise ValueError("pass exactly one of day or month_day")
