@@ -738,6 +738,58 @@ def test_a_person_found_in_a_listing_that_was_not_whole_is_served(out, monkeypat
     assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
 
 
+# Every write keyed by a person: the routes of MEMBER_ROUTES that store or clear.
+WRITE_ROUTES = [r for r in MEMBER_ROUTES if r[0] != "GET"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "detail", "op"),
+    WRITE_ROUTES,
+    ids=[f"{m} {p.removeprefix(_R)}" for m, p, *_ in WRITE_ROUTES],
+)
+def test_a_write_for_a_person_found_in_a_listing_that_was_not_whole_is_503(
+    out, monkeypatch, method, path, query, body, detail, op
+):
+    """She is in the listing, but the listing may lack some of her rooms: a
+    write keyed from it would be stored under a short person key and lost.
+    Refused with the route's "cannot be read just now", nothing written."""
+    from backend.services.memories import covers, user_store
+
+    real = mi._scan_rooms
+
+    def failed_but_she_is_there(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        return rooms, "failed"
+
+    writes: list[str] = []
+
+    def spy(name):
+        async def write(*a, **kw):
+            writes.append(name)
+
+        return write
+
+    for mod, name in (
+        (user_store, "aset_recap_choice"),
+        (user_store, "aclear_recap_choice"),
+        (user_store, "aadd_note"),
+        (covers, "set_cover_override"),
+        (covers, "clear_cover_override"),
+    ):
+        monkeypatch.setattr(mod, name, spy(name))
+    monkeypatch.setattr(mi, "_scan_rooms", failed_but_she_is_there)
+    with capture_logs() as logs:
+        r = _ask(method, path, query, body, MEMBER)
+    assert (r.status_code, writes) == (503, [])
+    assert r.json() == {"detail": detail}
+    rejects = [e for e in logs if e["event"] == "memories.api.reject"]
+    assert [(e["reason"], e["op"], e["found"]) for e in rejects] == [
+        ("rooms_unlisted", op, True)
+    ]
+    resolved = [e for e in logs if e["event"] == "memories_person_resolved"]
+    assert [(e["found"], e["whole"]) for e in resolved] == [(True, False)]
+
+
 def test_an_unlisted_scan_never_answers_from_a_stored_whole_entry(out, monkeypatch):
     """The same people as a stored whole scan, from a listing that was not
     whole: no cache hit, 503."""

@@ -58,8 +58,10 @@ Errors: :class:`CapsuleError` (a ``ValueError``) with ``code`` ``bad_note``
 :data:`MAX_CHARS`), ``bad_anchor`` or ``unknown_member``. A card ``member``
 path that escapes the output dir or belongs to another service raises
 ``archive_urls.ArchiveReadError`` / ``people.ForeignServiceError`` from
-``people.resolve_person``, and one no listed person owns while the room
-listing was not whole raises ``people.RoomsUnlisted`` from it. A
+``people.resolve_person``, and one looked up while the room listing was
+not whole (no listed person owns it, or she was found in it: the note's
+room would be taken from part of her rooms) raises ``people.RoomsUnlisted``
+from it. A
 ``sqlite3.Error`` from the store propagates.
 
 Logs (ids, codes and counts only; never the body): ``memories_capsule`` with
@@ -193,7 +195,7 @@ async def _parse_anchor(
     member, key = anchor["member"], anchor["card_key"]
     if not isinstance(member, str) or not valid_card_key(key):
         raise CapsuleError("bad_anchor")
-    person = await people.resolve_person(sdir, member)
+    person = await people.resolve_person(sdir, member, for_write=True)
     if person is None:
         raise CapsuleError("unknown_member")
     return "card", day, people.chat_path(sdir, person.member_dirs[-1]), key
