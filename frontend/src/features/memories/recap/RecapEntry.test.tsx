@@ -159,6 +159,9 @@ describe('RecapEntry', () => {
         render(<RecapEntry service="hinatazaka46" year={2026} onBack={() => {}} />);
         await screen.findByRole('button', { name: NAME_A });
         expect(screen.getByText(i18n.t('recap.entry.partial', { year: 2026 }))).toBeInTheDocument();
+        // 2026's personal answer is a read of its own and may come after the list: once it is in,
+        // no 2026 render is left to land inside the count (it would rightly carry 2026's line).
+        await act(async () => { const reads = vi.mocked(fetchPersonal).mock.results; await reads[reads.length - 1]?.value; });
         vi.mocked(PageHeader).mockClear();
         await userEvent.click(screen.getByRole('button', { name: '前の年' }));
         expect(screen.getByText('2025年')).toBeInTheDocument();
