@@ -891,7 +891,7 @@ export const isGalleryVariant = (name: string): name is GalleryVariantName =>
     Object.prototype.hasOwnProperty.call(GALLERY_VARIANTS, name);
 
 // ---------------------------------------------------------------------------------------------
-// The year poster (R4 decisions §4): `PosterView`'s inputs, one variant per placement case.
+// The year poster (spec §8.2): `PosterView`'s inputs, one variant per placement case.
 
 /** What `PosterView` draws, short of the fit (computed from these) and the member and year. */
 export interface PosterVariant {
@@ -997,7 +997,7 @@ export const POSTER_VARIANTS: Record<string, () => PosterVariant> = {
     'face-centre': () => posterVariant(posterPhoto(3, 1000, 1250, { x: 0.4, y: 0.15, w: 0.2, h: 0.2 })),
     'face-large': () => posterVariant(posterPhoto(4, 1000, 1250, { x: 0.05, y: 0.02, w: 0.9, h: 0.96 })),
     'face-none': () => posterVariant(posterPhoto(5, 2000, 1000, null)),
-    // Not in decisions §4: no side has room beside a face this wide, so the rows go below her.
+    // No side has room beside a face this wide, so the rows go below her.
     'face-wide': () => posterVariant(posterPhoto(12, 1000, 1250, { x: 0.2, y: 0.05, w: 0.6, h: 0.35 })),
     // Long rows below a wide face, low enough that 19 px covers her and 17 px (then 15 px) clears
     // her: rows longer than the measuring box holds at 20 px, measured as they are drawn.

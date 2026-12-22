@@ -8,11 +8,11 @@ import yue from './locales/yue.json';
 const locales = { en, ja, 'zh-CN': zhCN, 'zh-TW': zhTW, yue } as const;
 
 const EXPECTED = {
-    en: { incoming: 'Incoming call…', ended: 'Call ended' },
-    ja: { incoming: '着信中…', ended: '通話終了' },
-    'zh-TW': { incoming: '來電中…', ended: '通話結束' },
-    'zh-CN': { incoming: '来电中…', ended: '通话结束' },
-    yue: { incoming: '來電中…', ended: '通話結束' },
+    en: { incoming: 'Incoming call…', ended: 'Call ended', decline: 'Not now' },
+    ja: { incoming: '着信中…', ended: '通話終了', decline: 'あとで' },
+    'zh-TW': { incoming: '來電中…', ended: '通話結束', decline: '稍後' },
+    'zh-CN': { incoming: '来电中…', ended: '通话结束', decline: '稍后' },
+    yue: { incoming: '來電中…', ended: '通話結束', decline: '遲啲' },
 } as const;
 
 describe('incoming call strings', () => {
@@ -30,5 +30,16 @@ describe('incoming call strings', () => {
         const call = (locales[code as keyof typeof locales] as unknown as Record<string, Record<string, string>>).call;
         expect(call.incoming).toBe(want.incoming);
         expect(call.ended).toBe(want.ended);
+    });
+
+    // A declined call stays in the chat and can be heard later, so the button before answering
+    // says "later", never a refusal of her; the recap's ringing call uses the same word.
+    it.each(Object.entries(EXPECTED))('%s: the left button before answering says "later"', (code, want) => {
+        const data = locales[code as keyof typeof locales] as unknown as {
+            call: Record<string, string>;
+            recap: { voice: Record<string, string> };
+        };
+        expect(data.call.decline).toBe(want.decline);
+        expect(data.recap.voice.reject).toBe(want.decline);
     });
 });

@@ -9,7 +9,8 @@ interface PhotoPlayerProps {
      * Single source of truth for how this photo is displayed.
      *  - `bubble`     — inline thumbnail in a chat bubble or similar.
      *                   Click opens the fullscreen viewer.
-     *  - `fullscreen` — large image inside MediaViewerModal. Once loaded
+     *  - `fullscreen` — large image inside a viewer (`MediaViewerModal` in
+     *                   PhotoDetailModal.tsx, `MediaGalleryModal`). Once loaded
      *                   it is fitted to `fitBox` (enlarged when small).
      *                   Accepts a `zoom` factor and a `pan` offset for
      *                   the viewer's zoom and pan.

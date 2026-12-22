@@ -311,6 +311,11 @@ def test_notify_open_memories_accepts_delivered_and_refusals():
         ("avatar_fallback", {"surface": "member_select"}, "info"),
         ("display_density_change", {"dppx_pct": 175}, "info"),
         ("menu_item_blocked", {"target": "sent_letters"}, "info"),
+        (
+            "control_blocked",
+            {"kind": "switch", "reason": "held", "target": "notify_new_message"},
+            "info",
+        ),
         ("menu_open_focus", {"target": "menu", "outcome": "container"}, "info"),
         ("blog_fallback", {"target": "card_thumb", "reason": "image_error"}, "info"),
         (
@@ -336,6 +341,8 @@ def test_notify_open_memories_accepts_delivered_and_refusals():
         ("download_refused", {"reason": "not_app_url"}, "info"),
         ("rail_reorder", {"target": "move_down", "outcome": "moved"}, "info"),
         ("rail_reorder", {"target": "move_up", "outcome": "blocked"}, "info"),
+        ("auth_recheck_failed", {"reason": "check_threw"}, "warning"),
+        ("auth_recheck_failed", {"reason": "check_failed"}, "warning"),
         ("archive_stats_load", {"outcome": "ok"}, "info"),
         ("archive_stats_load", {"outcome": "failed"}, "info"),
         ("celebration", {"target": "first_sync", "outcome": "shown"}, "info"),
@@ -1030,6 +1037,7 @@ def test_recap_opening_events_are_allowlisted():
     for fields in (
         {"phase": "show", "count": 4},
         {"phase": "skip", "reason": "single_member", "count": 1},
+        {"phase": "skip", "reason": "list_shown", "count": 2},
         {"phase": "end", "count": 2},
         {"phase": "close", "index": 0},
     ):
@@ -1138,6 +1146,8 @@ def test_recap_poster_fixture_has_the_r4_vocabulary():
         "no_poster",
         "save_released",
         "flush",
+        "photo_unshown",
+        "save_recapture",
     ]
     assert codes["recap_poster.surface"] == ["end", "cover"]
     assert codes["recap_poster.style"] == [
@@ -1500,3 +1510,38 @@ def test_csp_violation_breadcrumb_rejects_a_url():
         json={"event": "csp_violation", "fields": {"target": "https://evil.example/x"}},
     )
     assert res.status_code == 422
+
+
+# --- recap reads read once more, quietly (0.5.1): `attempt` 0 the first read, 1 the re-read ---
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"target": "years", "outcome": "rejected", "error_code": 503, "attempt": 0},
+        {"target": "years", "outcome": "ok", "count": 2, "attempt": 1},
+        {"target": "personal", "outcome": "timeout", "surface": "home", "attempt": 1},
+    ],
+)
+def test_recap_load_attempt_is_accepted(fields):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log", json={"event": "recap_load", "fields": fields}
+        )
+    assert r.status_code == 204
+    event = _client_events(logs)[0]
+    assert event["attempt"] == fields["attempt"]
+
+
+@pytest.mark.parametrize("attempt", [-1, "1", True, 1.5])
+def test_recap_load_attempt_must_be_a_non_negative_integer(attempt):
+    with capture_logs() as logs:
+        r = client.post(
+            "/api/client-log",
+            json={
+                "event": "recap_load",
+                "fields": {"target": "years", "outcome": "ok", "attempt": attempt},
+            },
+        )
+    assert r.status_code == 422
+    assert _client_events(logs) == []

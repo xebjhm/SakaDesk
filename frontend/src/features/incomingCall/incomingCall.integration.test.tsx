@@ -107,7 +107,7 @@ describe('incoming call wiring', () => {
         resetDialogStack();
         render(<><Harness /><DialogHarness /></>);
         await settle();
-        const decline = screen.getByRole('button', { name: 'Decline' });
+        const decline = screen.getByRole('button', { name: 'Not now' });
         act(() => decline.focus());
         fireEvent.keyDown(decline, { key: 'Escape' });
         expect(screen.queryByTestId('call-overlay')).toBeNull();

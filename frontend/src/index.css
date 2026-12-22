@@ -160,9 +160,11 @@
     outline-offset: 0;
   }
 
-  /* Switch: on and off were two background colours. The track gets an inset outline (a border would
+  /* Switch: on and off are two background colours. The track gets an inset outline (a border would
      shrink the padding box and push the absolutely placed thumb off centre) and the thumb a colour;
-     on is the Highlight track. forced-color-adjust is off only here: it carries the state. Tailwind's
+     on is the Highlight track. The two rules below are the only ones in this file that turn
+     forced-color-adjust off (the posters turn it off on their roots, as artwork): here it carries
+     the state. Tailwind's
      focus variants come later in this file and win on cascade order; forced colours drop their
      transparent outline colour and draw Highlight, and on the checked switch (colours forced off) the
      focus rules below keep the ring visible. */
@@ -188,6 +190,48 @@
   }
   [role="switch"][aria-checked="true"] > span {
     background-color: HighlightText;
+  }
+
+  /* Held controls (a reason: aria-disabled; or native disabled). Their dimming is an opacity, which
+     forced colours keep but which reads as nothing on a system palette: the system's disabled colour
+     says it. Text and icons in GrayText; a button's edge dashed in GrayText (a selected pill keeps
+     its Highlight selection ring, drawn by the selection rule below), with the focus ring kept on a
+     held button, which stays focusable; a switch's track edge dashed in GrayText and its thumb grey
+     (on: a grey track with a Canvas thumb, so on and off still differ). After the switch rules,
+     which they override. */
+  button[aria-disabled="true"],
+  button:disabled {
+    color: GrayText;
+  }
+  button[aria-disabled="true"]:not([aria-pressed="true"]):not([role="switch"]),
+  button:disabled:not([aria-pressed="true"]):not([role="switch"]) {
+    outline: 1px dashed GrayText;
+    outline-offset: -1px;
+  }
+  button[aria-disabled="true"]:not([aria-pressed="true"]):not([role="switch"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  [role="switch"][aria-disabled="true"],
+  [role="switch"]:disabled {
+    outline-style: dashed;
+    outline-color: GrayText;
+  }
+  [role="switch"][aria-disabled="true"] > span,
+  [role="switch"]:disabled > span {
+    background-color: GrayText;
+  }
+  [role="switch"][aria-checked="true"][aria-disabled="true"],
+  [role="switch"][aria-checked="true"]:disabled {
+    background-color: GrayText;
+  }
+  [role="switch"][aria-checked="true"][aria-disabled="true"] > span,
+  [role="switch"][aria-checked="true"]:disabled > span {
+    background-color: Canvas;
+  }
+  [role="switch"][aria-disabled="true"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 
   /* Recap progress bar: done, current and to come were three backgrounds. A system colour set by
@@ -242,6 +286,16 @@
   }
   [data-memoir-progress] > * {
     background-color: CanvasText;
+  }
+  /* Every surface on the dark tooltip token (the rail and calendar tooltips, the InfoTip note, the
+     chips over photos and the inline toasts): forced colours turn the translucent token into Canvas
+     but keep its alpha, so what lies behind shows through. One rule on the utility makes them all
+     opaque, with system text and a hairline edge (inset, no layout change). */
+  .bg-toast {
+    background-color: Canvas;
+    color: CanvasText;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
   }
   /* The voice slide's quiet call meter: track and the part played. */
   [data-voice-progress] {

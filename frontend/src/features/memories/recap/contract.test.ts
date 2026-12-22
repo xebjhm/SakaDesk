@@ -1,10 +1,16 @@
 /**
- * Cross-layer contract: real backend payloads (v8) against the TS types in `api.ts`.
+ * Cross-layer contract: real backend payloads (v8) against the TS types in `api.ts`, and the
+ * personal year poster's payload against `personal/api.ts`.
  *
  * `__fixtures__/contract/recap_v8.json` is written by the backend test
  * `test_contract_fixture_for_the_frontend` (`backend/tests/test_memories_recap.py`) from real
- * `build_member_recap` / `build_members_overview` / `recap_years` output on synthetic archives,
- * so a payload change on either side fails here or there.
+ * `build_member_recap` / `build_members_overview` / `recap_years` output on synthetic archives;
+ * `__fixtures__/contract/personal_v1.json` by `test_personal_contract_fixture_for_the_frontend`
+ * (`backend/tests/test_memories_recap_personal.py`) from real `build_personal_poster` output.
+ * So a payload change on either side fails here or there. The backend tests never rewrite the
+ * files on their own: after a reviewed payload change, regenerate them with
+ * `SAKADESK_UPDATE_CONTRACT=1 uv run python -m pytest backend/tests/test_memories_recap.py backend/tests/test_memories_recap_personal.py -k contract_fixture`
+ * and commit them (see `backend/tests/contract_fixture.py`).
  *
  * Each shape below is typed `satisfies Shape<T>`, so `tsc` fails when a TS type gains or loses
  * a field the validator does not list; at run time every object must carry exactly the listed
@@ -16,6 +22,8 @@ import { createElement } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import i18n from '../../../i18n';
 import fixture from './__fixtures__/contract/recap_v8.json';
+import personalFixture from './__fixtures__/contract/personal_v1.json';
+import type { PersonalEntry, PersonalKind, PersonalMember, PersonalNote, RecapPersonal } from './personal/api';
 import type {
     CoverData, FirstWordsData, ForYouData, HerDayData, LetterData, MonthsData, RecapOverview, RecapOverviewMember,
     RecapPayload, RecapPeriod, RecapPhoto, RecapPhrase, RecapPoster, RecapPosterChosen, RecapPosterFact, RecapPosterFactKey, RecapSentence, RecapSlideKey,
@@ -259,6 +267,27 @@ const overview = obj<RecapOverview>({
 
 const years = obj<RecapYears>({ years: arrayOf(int) } satisfies Shape<RecapYears>);
 
+const PERSONAL_KINDS = [
+    'first_of_year', 'began', 'anniv', 'letter_first', 'letter_n', 'letter_longest', 'letter_month',
+    'voice_hour', 'count', 'birthday', 'moment',
+] as const satisfies readonly PersonalKind[];
+const personalMember = obj<PersonalMember>({ member_id: str, name: str } satisfies Shape<PersonalMember>);
+type FixedNote = { key: Exclude<PersonalNote['key'], 'counted_from'> };
+const fixedNote = obj<FixedNote>({ key: str } satisfies Shape<FixedNote>);
+const personalNote = tagged('key', {
+    counted_from: obj<Required<PersonalNote>>({ key: str, date: day } satisfies Shape<Required<PersonalNote>>),
+    letter_longest: fixedNote, letter_month: fixedNote, birthday: fixedNote,
+} satisfies Record<PersonalNote['key'], Check>);
+const personalEntry = obj<PersonalEntry>({
+    date: day, month_only: bool, kind: oneOf(...PERSONAL_KINDS), key: str, n: nullable(int),
+    members: arrayOf(personalMember), note: nullable(personalNote),
+} satisfies Shape<PersonalEntry>);
+const personal = obj<RecapPersonal>({
+    year: int, phase: oneOf(...PHASES), offered: bool, people: int, single: nullable(personalMember),
+    entries: arrayOf(personalEntry),
+    footer: obj<RecapPersonal['footer']>({ people: int, letters: int, oyasumi: int }),
+} satisfies Shape<RecapPersonal>);
+
 const validate = (check: Check, value: unknown, path: string): string[] => {
     const errors: string[] = [];
     check(value, path, errors);
@@ -352,6 +381,40 @@ describe('backend recap payloads (v8) match the frontend types', () => {
         }
         expect([...seen].sort()).toEqual([...RECAP_POSTER_STYLES].sort());
         expect(typed.some(([, r]) => r.poster?.styles.join() === 'year_map')).toBe(true);
+    });
+});
+
+describe('backend personal poster payloads match the frontend types', () => {
+    const posters = Object.entries(personalFixture as Record<string, unknown>);
+    const typedPosters = posters.map(([name, p]) => [name, p as RecapPersonal] as const);
+
+    it.each(posters)('personal poster %s', (name, value) => {
+        expect(validate(personal, value, name)).toEqual([]);
+    });
+
+    it('holds the variants the poster depends on', () => {
+        const byName = Object.fromEntries(typedPosters);
+        expect(Object.keys(byName).sort()).toEqual(['not_offered', 'single', 'two_final', 'two_merged', 'two_partial']);
+        expect(byName.two_partial.phase).toBe('partial');
+        expect(byName.single.single).not.toBeNull();
+        expect(byName.two_final.single).toBeNull();
+        expect(byName.not_offered).toMatchObject({ offered: false, entries: [] });
+        const entries = typedPosters.flatMap(([, p]) => p.entries);
+        expect(entries.some((e) => e.note?.key === 'counted_from' && e.members.length >= 2)).toBe(true);
+        expect(entries.some((e) => e.month_only && e.members.length === 0)).toBe(true);
+    });
+
+    it('an offered poster has four or more entries in date order; members by ascending id', () => {
+        for (const [name, p] of typedPosters) {
+            if (!p.offered) continue;
+            expect(p.entries.length, name).toBeGreaterThanOrEqual(4);
+            const dates = p.entries.map((e) => e.date);
+            expect(dates, name).toEqual([...dates].sort());
+            for (const e of p.entries) {
+                const ids = e.members.map((m) => Number(m.member_id));
+                expect(ids, name).toEqual([...ids].sort((a, b) => a - b));
+            }
+        }
     });
 });
 

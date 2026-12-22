@@ -780,3 +780,16 @@ def test_bad_birthdays_hide_the_card(raw):
     assert "special.birthday" not in by_key(
         c.evaluate(inputs([fact(1, "2024-01-01 10:00")], birthday=raw))
     )
+
+
+def test_an_ended_subscription_keeps_the_cards_earned_up_to_the_last_sighting():
+    start = date(2025, 11, 1)
+    last = date(2026, 1, 31)  # her last own message
+    fs = daily(start, (last - start).days + 1)
+    seen = rc.Ended(rc.UNSUBSCRIBED, last, date(2026, 11, 3))  # y1 = 2026-11-01
+    k = anniv_of(c.evaluate(inputs(fs, subscription_start=start, ended=seen)))
+    y1 = k["anniv.y1"]
+    assert y1.earned and y1.date == date(2026, 11, 1) and y1.unreached is None
+    assert y1.fallback == "nearest"  # no message that day: the nearest one
+    # the next slot can no longer be earned: no countdown
+    assert not k["anniv.d500"].earned and k["anniv.d500"].progress is None

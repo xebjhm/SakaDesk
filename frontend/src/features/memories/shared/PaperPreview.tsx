@@ -14,7 +14,8 @@ const noop = () => {};
 
 /**
  * The Memories paper pieces on the design page (dev only, invented data): the ground with its wash,
- * the page header, the headings, the three figure sizes (and the night ink), tiles, photo cards,
+ * the page header, the headings, three of the four figure sizes (`lg`, `md`, `sm`; and the night
+ * ink), tiles, photo cards,
  * text tabs and the rail member pane. DESIGN_SYSTEM "Memories paper".
  */
 export const PaperPreview: React.FC = () => {

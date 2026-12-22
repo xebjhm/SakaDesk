@@ -5,6 +5,8 @@ Status: draft for owner review (2026-12-18). Extends
 next release (the owner decides the version), before the public launch at
 the end of December 2026.
 
+> **Note (2026-12-20):** built and shipped in 0.5.0 (released 2026-12-19), with the Recap 2.0 work it extends. The "Today (0.5.0)" column of §2 describes the development build before this work, not a release.
+
 ## 1. Goal and principles
 
 The recap's poster is what a fan keeps and shows to others. Today it holds one
@@ -32,6 +34,10 @@ pass them):
   superlatives are the role titles of the multi-member opening (Recap 2.0):
   a member holds at most one title, only one she truly leads ("said good
   morning most"), and the opening shows no list and no order.
+
+  > **Note (2026-12-20):** as built, titles go only to members of tier `short` and above, and "been with you longest" (`first`, by together days) goes to nobody when a listed member below that tier has been with the fan longer (`recap.first_withheld`); the other titles are then given as if it did not exist.
+
+  > **Note (2026-12-20):** the together days behind `first` (and behind withholding it) are counted only up to the last day of the recap's year, not up to today (in the current year: up to today, the earlier of the two); a member whose start is after that year holds no `first` for it. The memoir header's "together for N days" still counts up to today.
 - **Japanese sensibility in every locale.** Soft, indirect copy; Japanese copy
   never says 彼女.
 - **Every piece takes `year`.** Past years can be rebuilt at any time from the
@@ -103,6 +109,8 @@ poster that is free to share.
 - Up to three of the slide's pinned days as **date + label only** (the label
   is the app's phrase, e.g. "the day she wrote most", "her birthday"; her line
   is not drawn). Order: the slide's pin order, then by date.
+
+  > **Note (2026-12-20):** as built (`poster/posterStyles.ts` `mapPins`), pins of one date are merged into one card first; the three cards are chosen by the slide's pin order (a date ranks by its best-ranked kind: the lowest pin-order index among its pins; ties by date) and drawn in date order. A letter pin's label keeps the letter's length, a number and none of her words.
 - Under the grid, one quiet footnote: "{n} messages ・ {k} photos" (each part
   only when above zero). No "N of M days" line.
 - Offered whenever the recap has a `year_map` slide (always, today).
@@ -191,7 +199,9 @@ the fourth, one line in every locale (`lang="ja"`). The marks helpers live in
   that month, before the subscription, still to come, a photo that cannot be
   read or has no file), is one quiet paper tile (`bg-recap-letter` at
   `opacity-60`, no outline, no shadow, label kept); this replaces "left
-  blank". So the poster stays savable when a photo is unreadable; `photo_error`
+  blank". So the poster stays savable when a photo is unreadable, as long as
+  one tile still holds a photo; with none, Save is refused like any style
+  without her photo (an all-quiet poster is not worth saving). `photo_error`
   is logged once per photo.
 - **Soft focus** (`poster/softFocus.ts`) blurs by 0.45 % of the export width
   of the photo's own box (`SOFT_RADIUS_SHARE`), never below 1.6 export px
@@ -280,6 +290,10 @@ letters (`letters_local`), and the opening's first message of the year.
 A member the fan marked as oshi adds 10 to the weight of an event about her
 alone.
 
+> **Note (2026-12-20):** the lines above and in the sketch that say 今年 (zh-TW) now
+> read 這一年 (zh-CN 这一年, yue 呢一年, ja この一年) in the shipped copy, so that
+> a past year's poster is true.
+
 An `anniv` event enters only when, on its date, the fan was still receiving
 that member's messages (the owner's ruling of the final review):
 
@@ -325,6 +339,8 @@ no per-day check, so it may hold one the poster leaves out.
    shows the month instead of a day.
 4. Fewer than **4** entries → the personal poster is not offered for that
    group and year (the entry page shows nothing about it).
+
+> **Note (2026-12-20):** as built, step 1 merges events of the same kind, key, number and day (`merge_events`), and step 2's ties go on to the key and the number after the member id (`_pick_key`).
 
 The same input always gives the same poster. A rules change bumps
 `RULES_VERSION`.
@@ -397,6 +413,8 @@ The same input always gives the same poster. A rules change bumps
 - Export: the personal poster uses the existing export token flow with its
   own kind; PNG only, same size caps.
 
+  > **Note (2026-12-20):** as built, the personal poster's cache key is the overview's plus the oshi set, `cards.CARDS_VERSION`, a stat of every room's `letters.json`, a stat of `subscriptions.json` and the server's stated groups (`recap_personal` module docstring). Its export uses the same token flow and the same `png` kind as the member poster; there is no kind of its own.
+
 ## 6. Architecture
 
 Backend (`backend/services/memories/`):
@@ -405,6 +423,8 @@ Backend (`backend/services/memories/`):
   `build_personal` — pure functions over card lists, letters and the opening
   data, plus the thin loader that gathers them per group and year.
 - `recap.py`: the `poster.facts` / `phrase` / `styles` block; version bumps.
+
+  > **Note (2026-12-20):** as built, the poster block is built in `recap_slides.py` (`poster_block`, `poster_facts`, `poster_phrase`, `poster_styles`); `recap.py` holds the version bumps.
 - `backend/api/memories.py` (the recap routes' module): the `personal` route.
 
 Frontend (`frontend/src/features/memories/recap/`):

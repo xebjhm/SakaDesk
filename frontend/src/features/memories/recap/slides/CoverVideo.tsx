@@ -1,12 +1,13 @@
 /**
- * The cover's ★ clip (spec §6.4, Ref §B.0): the fan's starred video in which her face held
- * longest, muted, looping [start, end) of the clip, cropped so her mean face centre sits where the
- * photo's face does (`COVER_FOCUS`). The photo under it stays as poster and fallback: the clip
- * fades in on its first frame, and a clip that fails to load or play, or whose picture cannot be
- * decoded (an `error`, or metadata with no picture size: a WebView that drops a video track it
- * cannot decode and plays the sound), goes away for this visit, badge and all. A window that
- * cannot play (`end <= start`, or `start` at or past the clip's duration) gives up the same way,
- * quietly.
+ * The cover's ★ clip (spec §6.4, Ref §B.0): the fan's best-scored starred video
+ * (`recap_photos.pick_video`: her longest unbroken run on screen, weighted by how often and how
+ * large her face shows; none below 0.3), muted, looping [start, end) of the clip, cropped so her
+ * mean face centre sits where the photo's face does (`COVER_FOCUS`). The photo under it stays as
+ * poster and fallback: the clip fades in on its first frame, and a clip that fails to load or play,
+ * or whose picture cannot be decoded (an `error`, or metadata with no picture size: a WebView that
+ * drops a video track it cannot decode and plays the sound), goes away for this visit, badge and
+ * all. A window that cannot play (`end <= start`, or `start` at or past the clip's duration) gives
+ * up the same way, quietly.
  *
  * It autoplays only when the cover shows normally (no reduced motion, not `still`, not paused,
  * window visible); reduced motion turning on mid-visit stops it unless the fan has pressed the

@@ -23,7 +23,7 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
     const featureOrder = useAppStore(useShallow((s) => s.getFeatureOrder(service)));
     const setActiveFeature = useAppStore((s) => s.setActiveFeature);
     const triggerBlogViewReset = useAppStore((s) => s.triggerBlogViewReset);
-    const { isServiceConnected, checkAuth, isServiceDisconnected } = useAuth();
+    const { isServiceConnected, isServiceRenewing, checkAuth, isServiceDisconnected } = useAuth();
     const [loginModal, setLoginModal] = useState<{ featureId: FeatureId } | null>(null);
 
     const availableFeatures = getAvailableFeatures(service);
@@ -39,8 +39,9 @@ export const FeatureRail: React.FC<FeatureRailProps> = ({ service }) => {
     });
 
     const handleFeatureClick = (featureId: FeatureId) => {
-        // Check if feature is paid and service is not connected
-        if (isFeaturePaid(featureId) && !isServiceConnected(service)) {
+        // A paid feature needs a sign-in: not connected and not merely renewing
+        // (a renewing sign-in is retried by the backend and needs no login).
+        if (isFeaturePaid(featureId) && !isServiceConnected(service) && !isServiceRenewing(service)) {
             setLoginModal({ featureId });
             return;
         }

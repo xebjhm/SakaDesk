@@ -8,6 +8,15 @@ describe('storedFilter', () => {
         expect(storedFilter('ゆきへ', '  ')).toBe('ゆきへ');
     });
 
+    it('sends the half-width placeholder for the nickname, and a typed full-width one as typed (the route folds both)', () => {
+        // The sentences route matches on NFKC text, which folds ％％％ to %%% on the line and the
+        // filter alike (`recap_choice.filter_sentences`): either form here finds either form stored.
+        expect(storedFilter('ゆきへ', 'ゆき')).toBe('%%%へ');
+        expect(storedFilter('％％％へ', 'ゆき')).toBe('％％％へ');
+        expect(storedFilter('％％％へ', '')).toBe('％％％へ');
+        expect('％％％へ'.normalize('NFKC')).toBe(storedFilter('ゆきへ', 'ゆき'));
+    });
+
     it('cuts to the route\'s limit', () => {
         const typed = `ゆ${'あ'.repeat(38)}ゆ`;
         expect(storedFilter(typed, 'ゆ')).toBe(`%%%${'あ'.repeat(37)}`);

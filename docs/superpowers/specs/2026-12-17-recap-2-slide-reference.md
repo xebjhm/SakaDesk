@@ -862,6 +862,11 @@ Shared text helpers (port into `recap/slides/text.ts`, pure, unit-tested):
      on one line. Status, name and hint are full white: they sit on the glow.
    - **Labels.** Answer: 接聽 / 暫停 / 繼續 by state. The left button is 拒接 / "Decline" until the
      call was answered, then 掛斷 / "Hang up".
+
+     > **Note (2026-12-20, 0.5.1):** before the call is answered the left button reads 稍後 /
+     > "Not now" (`recap.voice.reject`, the same word as the chat's incoming call); 掛斷 /
+     > "Hang up" after answering is unchanged.
+
    - **Blocked buttons** follow the design system's disabled rule (`IconButton`'s `disabledReason`
      contract, reproduced for the 72 px round buttons): `aria-disabled`, still focusable, presses
      ignored, kept colour at 40 %, the reason as `aria-describedby` and `title`. The reason is the

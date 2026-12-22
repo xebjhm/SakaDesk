@@ -176,3 +176,24 @@ class TestSavedDict:
 def test_primary_work_size_is_none_off_windows(monkeypatch):
     monkeypatch.setattr(wg.platform, "system", lambda: "Linux")
     assert wg.primary_work_size() is None
+
+
+def test_a_failed_primary_work_size_read_leaves_a_breadcrumb(monkeypatch):
+    """0.5.1 L6: the swallowed failure logs its ``error_type``; the fallback
+    (``None``) stays. A read of zero is logged too."""
+    from types import SimpleNamespace
+
+    from structlog.testing import capture_logs
+
+    monkeypatch.setattr(wg.platform, "system", lambda: "Windows")
+    monkeypatch.delattr(wg.ctypes, "windll", raising=False)  # raises AttributeError
+    with capture_logs() as logs:
+        assert wg.primary_work_size() is None
+        zero = SimpleNamespace(user32=SimpleNamespace(GetSystemMetrics=lambda i: 0))
+        monkeypatch.setattr(wg.ctypes, "windll", zero, raising=False)
+        assert wg.primary_work_size() is None
+    assert [
+        (e["reason"], e.get("error_type"), e["log_level"])
+        for e in logs
+        if e["event"] == "window_geometry.work_size_unknown"
+    ] == [("read_failed", "AttributeError", "warning"), ("empty", None, "info")]

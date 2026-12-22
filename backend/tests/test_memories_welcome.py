@@ -482,11 +482,11 @@ async def test_special_dates_use_the_welcome_date(svc):
 async def test_summary_start_is_the_welcome_date_once_indexed(svc):
     from backend.services.memories import binder
 
-    d = arch.write_room(svc, *ROOM, ROWS)
+    arch.write_room(svc, *ROOM, ROWS)
     arch.write_side_inputs(svc, sub_starts={"90": LATE_STORED})
-    before = (await mi.list_members(svc))[0]
-    assert before.subscription_start == LATE_STORED  # no index yet: stored
-    await mi.get_member_index(svc, d)
+    # no index yet: the listing indexes her room before it takes a start
+    first = (await mi.list_members(svc))[0]
+    assert first.subscription_start == "2025-11-01"
     after = (await mi.list_members(svc))[0]
     assert after.subscription_start == "2025-11-01"
     assert binder.subscription_start(after) == date(2025, 11, 1)

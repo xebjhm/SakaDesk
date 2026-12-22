@@ -39,6 +39,7 @@ from backend.services.memories.faces import worker as face_worker
 from backend.services.memories.faces.detector import VideoFrame
 from backend.services.memories.recap_period import Period
 from backend.tests import memories_archive as arch
+from backend.tests.contract_fixture import CONTRACT_DIR, check_contract
 from backend.tests.faces_fakes import (
     FakeEngine,
     face_at,
@@ -1263,14 +1264,9 @@ async def test_recap_years_is_cached_until_the_data_or_day_changes(full, monkeyp
 
 @pytest.mark.asyncio
 async def test_scans_without_a_room_index_are_not_cached(full, monkeypatch):
-    real = mi.get_member_index
-
-    async def no_hash(service_data_dir, member_dir):
-        return dataclasses.replace(
-            await real(service_data_dir, member_dir), data_hash=""
-        )
-
-    monkeypatch.setattr(mi, "get_member_index", no_hash)
+    # a second room whose messages cannot be read: her index has no hash
+    room = write_room(full, SHIZUKU, [m(1, "2026-02-01 20:00", "話🌷")])
+    (room / "messages.json").write_text("{", encoding="utf-8")
     reads = _count_fact_reads(monkeypatch)
     with time_machine.travel(PARTIAL, tick=False):
         now = datetime.now(timezone.utc)
@@ -1326,10 +1322,7 @@ def test_letter_sentence_constant_is_a_sentence_of_letter():
     assert LETTER_SENTENCE in sens
 
 
-CONTRACT = (
-    Path(__file__).resolve().parents[2]
-    / "frontend/src/features/memories/recap/__fixtures__/contract/recap_v8.json"
-)
+CONTRACT = CONTRACT_DIR / "recap_v8.json"
 PHRASE = "今日もおつかれさまでした🌙"
 
 
@@ -1679,11 +1672,12 @@ def contract_variants(recaps: dict) -> set[str]:
 
 
 @pytest.mark.asyncio
-async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
+async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch, request):
     """Real v8 payloads for the frontend's next wave (``recap_v8.json``).
 
-    The JSON is committed. When the payload changes, this test rewrites it and
-    fails once so the change is reviewed before commit.
+    The JSON is committed. When the payload changes, this test fails and leaves
+    the file alone; regenerate it with ``SAKADESK_UPDATE_CONTRACT=1`` (see
+    ``backend/tests/contract_fixture.py``), review the diff and commit it.
     """
 
     async def oshi(service):
@@ -1822,13 +1816,7 @@ async def test_contract_fixture_for_the_frontend(tmp_path, monkeypatch):
     text = json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     assert str(tmp_path) not in text
     assert len(text.encode("utf-8")) < 500_000
-    old = CONTRACT.read_text(encoding="utf-8") if CONTRACT.exists() else None
-    if old != text:
-        CONTRACT.parent.mkdir(parents=True, exist_ok=True)
-        CONTRACT.write_text(text, encoding="utf-8")
-        pytest.fail(
-            "recap v8 contract fixture regenerated: review the diff and commit it"
-        )
+    check_contract(CONTRACT, text, request.node.nodeid)
 
 
 # --- one tier window everywhere (fix round 1) ------------------------------------
@@ -3077,6 +3065,9 @@ async def test_the_overview_never_remembers_a_failed_read(full, monkeypatch):
     assert incomplete(logs) == [
         {"reason": "facts_read_failed", "rooms": 1, "scan": "overview", "year": 2026}
     ]
+    # like the years, quiet-days and personal scans: a build not stored says so
+    outcomes = [e["outcome"] for e in logs if e["event"] == "recap.overview_cache"]
+    assert outcomes == ["uncacheable"]
     with capture_logs() as logs:
         again = await recap.build_members_overview(SERVICE, full, 2026, now=now)
     assert [m["member_id"] for m in again["members"]] == ["58"]
@@ -3240,3 +3231,164 @@ async def test_an_incomplete_quiet_scan_is_not_stored_and_heals(svc, monkeypatch
     with capture_logs() as logs:
         assert await build(svc, "空野ひかり", PARTIAL) == again
     assert cache_outcomes(logs) == ["hit"]
+
+
+def test_a_failed_stat_in_the_cache_key_is_logged_with_its_cause(tmp_path, monkeypatch):
+    """``recap._stat`` (0.5.1 L5): a missing file is the quiet ``-``; any
+    other ``OSError`` is also ``-`` (the key stays as it is) and logs
+    ``recap.stat_failed`` with ``error_type``."""
+    from pathlib import Path
+
+    from backend.services.memories import recap as rc
+
+    present = tmp_path / "letters.json"
+    present.write_text("{}", encoding="utf-8")
+    real = Path.stat
+
+    def locked(self, *args, **kwargs):
+        if self.name == "letters.json":
+            raise PermissionError("invented")
+        return real(self, *args, **kwargs)
+
+    with capture_logs() as logs:
+        assert rc._stat(tmp_path / "gone.json") == "-"
+        monkeypatch.setattr(Path, "stat", locked)
+        assert rc._stat(present) == "-"
+    assert [
+        (e["error_type"], e["log_level"])
+        for e in logs
+        if e["event"] == "recap.stat_failed"
+    ] == [("PermissionError", "warning")]
+
+
+@pytest.mark.asyncio
+async def test_a_member_recap_with_unreadable_letters_is_served_and_not_stored(
+    full, monkeypatch
+):
+    """0.5.1 L1, the member-recap path (``_letter_days`` with the recap's
+    health): a locked letters file is served, never stored; once it reads
+    again the recap is stored."""
+    from backend.services import letters_local
+    from backend.services.archive_urls import ArchiveReadError
+
+    write_room(full, HIKARI, full_rows(), letters=LETTERS)
+    real = letters_local.read_archive_json
+
+    def locked(output_dir, path):
+        if path.name == "letters.json":
+            raise ArchiveReadError("unreadable", error_type="PermissionError")
+        return real(output_dir, path)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(letters_local, "read_archive_json", locked)
+        with capture_logs() as logs:
+            served = await build(full, "空野ひかり", FINAL)
+            await build(full, "空野ひかり", FINAL)
+    assert served["slides"]  # served, no RecapUnreadable
+    assert cache_outcomes(logs) == ["miss", "miss"]  # the first was not stored
+    assert {e["reason"] for e in incomplete(logs)} == {"letters_unreadable"}
+    with capture_logs() as logs:
+        healed = await build(full, "空野ひかり", FINAL)
+        assert await build(full, "空野ひかり", FINAL) == healed
+    assert cache_outcomes(logs) == ["miss", "hit"]
+    assert not incomplete(logs)
+
+
+# --- a failed read in the face-job listing (0.5.1 M-BE B15) ----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_in_the_face_job_listing_is_counted(
+    full, faces_on, monkeypatch
+):
+    """The listing reads the caption texts of the pool on its own. A failed
+    read there logs ``recap.read_incomplete`` (``scan`` ``face_jobs``) and the
+    answer's faces are ``partial``, never ``ready``: it is served, not stored,
+    and the next request lists the jobs again."""
+    real_jobs = ri.face_jobs_for
+    real_loader = ri.room_loader
+    listing = {"on": False}
+
+    def jobs(*a, **k):
+        listing["on"] = True
+        try:
+            return real_jobs(*a, **k)
+        finally:
+            listing["on"] = False
+
+    def loader(sdir, health=None):
+        if not listing["on"]:
+            return real_loader(sdir, health)
+        # every caption's room file reads as unreadable in the listing
+        return real_loader(sdir / "no-such-service", health)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ri, "face_jobs_for", jobs)
+        mp.setattr(ri, "room_loader", loader)
+        with capture_logs() as logs:
+            p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "partial"
+    # one request, one state: the build's breadcrumb says what the answer says
+    assert [e["faces"] for e in logs if e["event"] == "recap.build"] == ["partial"]
+    incomplete = [e for e in logs if e["event"] == "recap.read_incomplete"]
+    assert [(e["reason"], e["scan"]) for e in incomplete] == [
+        ("texts_unreadable", "face_jobs")
+    ]
+    assert [e["reason"] for e in logs if e["event"] == "recap.cache_skipped"] == [
+        "faces_partial"
+    ]
+    with capture_logs() as logs:
+        again = await build(full, "空野ひかり", FINAL)
+    assert again["faces"] == "ready"
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "miss"
+    with capture_logs() as logs:
+        await build(full, "空野ひかり", FINAL)
+    assert next(e for e in logs if e["event"] == "recap.cache")["outcome"] == "hit"
+
+
+@pytest.mark.asyncio
+async def test_one_member_recap_build_loads_the_history_once(
+    full, faces_on, monkeypatch
+):
+    """The face-job listing and the build read the one load of
+    ``subscriptions.json`` their request made."""
+    loads: list[str] = []
+    real = ri.load_subscriptions
+
+    def counted(sdir):
+        loads.append(sdir.name)
+        return real(sdir)
+
+    monkeypatch.setattr(ri, "load_subscriptions", counted)
+    p = await build(full, "空野ひかり", FINAL)
+    assert p["faces"] == "ready"
+    assert len(loads) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_warns_once_per_feed_pass(
+    full, faces_on, monkeypatch
+):
+    from backend.services.memories import subscriptions as subs_mod
+    from backend.services.memories.faces import feed
+
+    async def no_oshi(service):
+        return set()
+
+    monkeypatch.setattr(feed.people, "service_data_dir", lambda service: full)
+    monkeypatch.setattr(feed.oshi_mod, "oshi_names", no_oshi)
+    real = subs_mod._read_strict
+
+    def strict(path):
+        if path.name == "subscriptions.json":
+            raise subs_mod._Unreadable from PermissionError()
+        return real(path)
+
+    monkeypatch.setattr(subs_mod, "_read_strict", strict)
+    for _ in range(2):
+        with capture_logs() as logs:
+            with time_machine.travel(FINAL, tick=False):
+                await feed.feed_service(SERVICE, now=FINAL, year=2026)
+        events = [e["event"] for e in logs]
+        assert events.count("subscription_starts_unreadable") == 1
+        assert events.count("subscription_starts_unreadable_repeats") == 1

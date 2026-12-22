@@ -1,5 +1,5 @@
 /**
- * The last opening slide's way to the personal year poster (decisions §3.1): the poster's title
+ * The last opening slide's way to the personal year poster (posters spec §4.4): the poster's title
  * and a button, read from `OpeningPersonalContext` (`openingPersonalContext.ts`), which `Opening`
  * provides. The button is sized for the stage as the cover's quieter button is: a stage type step
  * (`text-stage-16`, the title's step), a pill, `min-h-0`.

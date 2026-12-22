@@ -68,6 +68,16 @@ def _reset_binder_bad_start_log():
 
 
 @pytest.fixture(autouse=True)
+def _reset_memory_index_listing():
+    """index.list_members remembers the rooms it tried to settle; never leak them."""
+    from backend.services.memories import index
+
+    index._reset_for_tests()
+    yield
+    index._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _reset_text_memo():
     """attach_texts memoises texts per room file; never leak them between tests."""
     from backend.services.memories import people
@@ -85,6 +95,16 @@ def _reset_session_alert():
     session_alert._reset_for_tests()
     yield
     session_alert._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _reset_session_store():
+    """session_store remembers saved sessions per process; never leak them between tests."""
+    from backend.services import session_store
+
+    session_store._reset_for_tests()
+    yield
+    session_store._reset_for_tests()
 
 
 @pytest.fixture(autouse=True)

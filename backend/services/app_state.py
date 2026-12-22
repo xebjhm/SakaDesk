@@ -371,10 +371,14 @@ def favorited_at(service: str, message_ids: list[int]) -> dict[int, str]:
 NotifyKey = tuple[str, str, str, str]
 
 # ``skipped``: an occasion notify_content will never send (graduated, lapsed,
-# no longer listed); ``no_recap``: a recap occasion whose year has no recap.
+# no longer listed). A recap occasion whose year has no recap yet writes no
+# row at all: it stays owed while its window is open.
 NOTIFY_OUTCOMES: frozenset[str] = frozenset(
-    {"pending", "sent", "failed", "suppressed", "empty", "skipped", "no_recap"}
+    {"pending", "sent", "failed", "suppressed", "empty", "skipped"}
 )
+# Rows that SakaDesk 0.5.0 wrote for a recap year without a recap at that
+# tick. They never block: not "done", and a claim takes such a row over.
+NOTIFY_OWED_LEGACY = "no_recap"
 # Four bound variables per key; stays well under SQLite's variable cap.
 _KEY_CHUNK = _IN_CHUNK // 4
 
@@ -397,19 +401,33 @@ def claim_memory_notification(
     *,
     at: datetime | None = None,
 ) -> bool:
-    """Take an occasion in the ledger (``INSERT OR IGNORE``).
+    """Take an occasion in the ledger (one atomic upsert).
 
-    Returns True when this call inserted the row (the occasion was free) and
-    False when a row already existed, whose outcome is left as it was. ``at``
-    defaults to now and is stored as a UTC ISO string. Raises ``ValueError``
-    for an outcome outside :data:`NOTIFY_OUTCOMES`.
+    Returns True when this call wrote the row: the occasion was free, or held
+    only a :data:`NOTIFY_OWED_LEGACY` row, which is overwritten. Returns
+    False when any other row already existed, whose outcome is left as it
+    was. Being one statement, two concurrent claims of the same key never
+    both return True. ``at`` defaults to now and is stored as a UTC ISO
+    string. Raises ``ValueError`` for an outcome outside
+    :data:`NOTIFY_OUTCOMES`.
     """
     _check_outcome(outcome)
     with closing(_connect()) as c, c:
         cur = c.execute(
-            "INSERT OR IGNORE INTO memories_notify_log"
-            "(kind,service,subject,occasion,outcome,at) VALUES(?,?,?,?,?,?)",
-            (kind, service, subject, occasion, outcome, _utc_iso(at)),
+            "INSERT INTO memories_notify_log"
+            "(kind,service,subject,occasion,outcome,at) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(kind,service,subject,occasion) DO UPDATE SET "
+            "outcome=excluded.outcome, at=excluded.at "
+            "WHERE memories_notify_log.outcome=?",
+            (
+                kind,
+                service,
+                subject,
+                occasion,
+                outcome,
+                _utc_iso(at),
+                NOTIFY_OWED_LEGACY,
+            ),
         )
         return cur.rowcount == 1
 
@@ -438,7 +456,8 @@ def finish_memory_notification(
 
 
 def memory_notifications_done(keys: list[NotifyKey]) -> set[NotifyKey]:
-    """The subset of ``keys`` that already have a ledger row (any outcome)."""
+    """The subset of ``keys`` that already have a ledger row (any outcome
+    but :data:`NOTIFY_OWED_LEGACY`, which leaves the occasion owed)."""
     unique = list(dict.fromkeys(keys))
     if not unique:
         return set()
@@ -450,8 +469,9 @@ def memory_notifications_done(keys: list[NotifyKey]) -> set[NotifyKey]:
             values = ",".join(["(?,?,?,?)"] * len(chunk))
             rows = c.execute(
                 "SELECT kind, service, subject, occasion FROM memories_notify_log "
-                f"WHERE (kind, service, subject, occasion) IN (VALUES {values})",
-                [part for key in chunk for part in key],
+                f"WHERE (kind, service, subject, occasion) IN (VALUES {values}) "
+                "AND outcome != ?",
+                [*(part for key in chunk for part in key), NOTIFY_OWED_LEGACY],
             ).fetchall()
             out.update((k, s, sub, occ) for k, s, sub, occ in rows)
     return out

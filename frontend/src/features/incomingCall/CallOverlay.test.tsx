@@ -169,10 +169,10 @@ describe('CallOverlay', () => {
     });
 
     describe('keyboard handling', () => {
-        it('Enter on a focused Decline button is left to the button (not answered, not cancelled)', () => {
+        it('Enter on a focused Not now button is left to the button (not answered, not cancelled)', () => {
             const c = call();
             render(<CallOverlay call={c} {...theme} />);
-            const decline = screen.getByRole('button', { name: /decline/i });
+            const decline = screen.getByRole('button', { name: 'Not now' });
             decline.focus();
             fireEvent.keyDown(decline, { key: 'Enter' });
             expect(c.answer).not.toHaveBeenCalled();

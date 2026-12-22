@@ -25,23 +25,29 @@ CONT_END: re.Pattern[str] = re.compile(
     r"(?:[にをがはでとのもへて、,]|から|けど|って|し|たり|ので|より|まで|など|とか|ような|という)$"
 )
 SPLIT: re.Pattern[str] = re.compile(
-    r"(?<=[。!?！？])(?![。!?！？])|(?<=[…‥])(?=[぀-ヿ㐀-鿿%％A-Za-z])|(?<=\.\.)(?=[぀-ヿ㐀-鿿%％A-Za-z])"
+    r"(?<=[。!?！？])(?![。!?！？])|(?<=[…‥])(?=[぀-ヿ㐀-鿿%％A-Za-z])"
+    r"|(?<=\.\.)(?=[぀-ヿ㐀-鿿%％A-Za-z])"
 )
 LEAD_MARK: re.Pattern[str] = re.compile(
     r"^\s*([✉📩💌🐱🍥🌸🌟⭐️☆★■□◆◇●○・▶▷❶-❿①-⑳Q]|[0-9]{1,2}[.)、:])"
 )
 ANSWER: re.Pattern[str] = re.compile(r"^\s*(?:→|➡|⇨|⇒|A(?![a-zA-Z])|A[.:：])")
 FAN_LINE: re.Pattern[str] = re.compile(r"^\s*(?:✉|📩|💌|Q(?![a-zA-Z]))")
-PROMO_EXTRA = r"ブログ|更新しました|アーカイブ|見逃し|TVer|YouTube|インスタ|SHOWROOM|オンエア|お知らせ|出演|登場|掲載|配信"
-PROMO = re.compile(lexicon.PROMO_WORDS_PATTERN + "|" + PROMO_EXTRA)
+PROMO_EXTRA = (
+    r"ブログ|更新しました|アーカイブ|見逃し|TVer|YouTube|インスタ|SHOWROOM|オンエア"
+    r"|お知らせ|出演|登場|掲載|配信"
+)
+PROMO: re.Pattern[str] = re.compile(lexicon.PROMO_WORDS_PATTERN + "|" + PROMO_EXTRA)
 EVENT: re.Pattern[str] = re.compile(
-    r"ミーグリ|リアミ|ライブ|配信|公演|イベント|サイン会|部|番組|さん(?:に|、)?出演|ひな誕祭|フェス|ツアー|収録|撮影"
+    r"ミーグリ|リアミ|ライブ|配信|公演|イベント|サイン会|部|番組|さん(?:に|、)?出演|ひな誕祭"
+    r"|フェス|ツアー|収録|撮影"
 )
 QUOTED: re.Pattern[str] = re.compile(r"[「『][^」』]*(?:[」』]|$)")
 CTX_START: re.Pattern[str] = re.compile(
-    r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
+    r"^(?:ということで|なので|だから|でも|それで|そして|あと|ちなみに|そんな|それ[はがをにも]"
+    r"|これ[はがをにも]|その|という|って|けど|ので|まぁ|まあ)"
 )
-# The second-person words (C1 of the R2 review). A kana きみ counts only when
+# The second-person words. A kana きみ counts only when
 # something that ends a word follows it: a particle kana, one of the listed
 # endings, a character that is not hiragana, katakana, kanji or ー (a mark, a
 # space, an emoji, a Latin letter), or the end of the text, so 好きみたい,
@@ -68,12 +74,15 @@ LOVE: re.Pattern[str] = re.compile(
     r"大好き|だいすき|だ[ぁあー〜~]+いすき|大すき|愛してる|好きだよ|すきだよ|好きです|すきです"
 )
 THIRD: re.Pattern[str] = re.compile(
-    r"(?:(?<!%%%)(?:ちゃん|くん|さん|先輩|(?<!疲れ)様)|「[^」]+」|[ァ-ヶー]{2,}|(?:ダンス|声|曲|歌|味|匂い|絵文字|時間|ところ|お菓子|ご飯|食べ物|フルーツ|ジュース))"
+    r"(?:(?<!%%%)(?:ちゃん|くん|さん|先輩|(?<!疲れ)様)|「[^」]+」|[ァ-ヶー]{2,}|(?:ダンス|声|曲"
+    r"|歌|味|匂い|絵文字|時間|ところ|お菓子|ご飯|食べ物|フルーツ|ジュース))"
     r"(?:の?こと)?(?:が|も|は)?[^。!?\n、,%]{0,6}?(?:大好き|だいすき|大すき|好き)"
     r"|(?:大好き|だいすき|大すき|好き)な(?![のんよぁあー〜~])"
 )
 THANK_REL: re.Pattern[str] = re.compile(
-    r"(?:いて|支えて|応援して|見つけて|出会って|選んで|待ってて|待って|そばにいて|見て|読んで|聞いて|褒めて|来て|会いに来て|好きでいて|味方でいて)(?:くれて|くださって|くださり|下さって)|出会えて|会えて"
+    r"(?:いて|支えて|応援して|見つけて|出会って|選んで|待ってて|待って|そばにいて|見て|読んで"
+    r"|聞いて|褒めて|来て|会いに来て|好きでいて|味方でいて)(?:くれて|くださって|くださり"
+    r"|下さって)|出会えて|会えて"
 )
 OKAGE: re.Pattern[str] = re.compile(r"おかげ|お陰")
 THANKS: re.Pattern[str] = re.compile(r"ありがとう|ありがと|感謝")
@@ -81,13 +90,16 @@ PRESENCE: re.Pattern[str] = re.compile(
     r"そばに|傍に|隣に|となりに|一緒に|味方|ずっと|ずーっと|これからも|いつまでも|離れ|いなくなら"
 )
 WISH: re.Pattern[str] = re.compile(
-    r"会いたい|会いたす|あいたい|話したい|待ってて|待っててね|待ってる|忘れないで|見ててね|見守って|いてほしい|いて欲しい|いてね|来てね|甘えて"
+    r"会いたい|会いたす|あいたい|話したい|待ってて|待っててね|待ってる|忘れないで|見ててね"
+    r"|見守って|いてほしい|いて欲しい|いてね|来てね|甘えて"
 )
 CARE: re.Pattern[str] = re.compile(
-    r"無理しないで|無理せず|体調|ゆっくり休|温かくして|あったかくして|気をつけて|えらい|頑張ってる|頑張っている|お疲れ様|おつかれさま|自分のこと(?:を|も)?大切"
+    r"無理しないで|無理せず|体調|ゆっくり休|温かくして|あったかくして|気をつけて|えらい"
+    r"|頑張ってる|頑張っている|お疲れ様|おつかれさま|自分のこと(?:を|も)?大切"
 )
 VOW: re.Pattern[str] = re.compile(
-    r"幸せにする|幸せにしたい|幸せにでき|恩返し|頑張るから|届けるね|届けたい|守る|約束|誓|笑顔にしたい|笑顔にする|楽しませ"
+    r"幸せにする|幸せにしたい|幸せにでき|恩返し|頑張るから|届けるね|届けたい|守る|約束|誓"
+    r"|笑顔にしたい|笑顔にする|楽しませ"
 )
 VULN: re.Pattern[str] = re.compile(
     r"悔し|不安|泣い|涙|怖い|こわい|寂し|さみし|弱音|本音|正直|落ち込"
@@ -155,7 +167,8 @@ QUIET_CAUSE: re.Pattern[str] = re.compile(
 # notes.
 ADDR_YOU_PLAIN: re.Pattern[str] = re.compile(r"%%%|あなた|" + _KIMI)
 GIFT_GIVE: re.Pattern[str] = re.compile(
-    r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
+    r"見せ|みせ|あげる|あげちゃう|プレゼント|だけ|壁紙|限定|特別|内緒|ないしょ|秘密|ひみつ"
+    r"|おすそわけ|お裾分け|送るね|送っちゃ|どうかな|似合"
 )
 # The fan in a gift caption: her name slot or あなた with an optional suffix,
 # きみ with its end (a きみ before さん / ちゃん / くん is a name), or 君 with
@@ -164,7 +177,8 @@ _N = r"(?:(?:%%%|あなた)(?:さん|ちゃん|くん)?|" + _KIMI + "|" + _KUN +
 _MID = r"[^。！？!?\n]"
 G_STRONG: re.Pattern[str] = re.compile(
     rf"{_N}にだけ|{_N}だけ(?:に|の)|壁紙|{_N}に(?:可愛い|かわいい)って思われた"
-    rf"|{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:見せたかった|みせたかった|お見せ|見せちゃう|みせちゃう|見せるね|みせる(?!ら)|プレゼント|おすそわけ|お裾分け|あげちゃう)"
+    rf"|{_N}(?:に|へ)(?:は|も)?{_MID}{{0,14}}?(?:見せたかった|みせたかった|お見せ|見せちゃう"
+    rf"|みせちゃう|見せるね|みせる(?!ら)|プレゼント|おすそわけ|お裾分け|あげちゃう)"
     rf"|{_N}に{_MID}{{0,12}}?(?:見て|みて)(?:ほし|欲し)"
 )
 G_MED: re.Pattern[str] = re.compile(
@@ -210,10 +224,13 @@ SYSTEM_LINE = "入室しました"
 
 
 def _compute_fingerprint() -> str:
-    """SHA-256 over every public pattern source and table, first 12 hex chars.
+    """SHA-256 over every upper-case module constant, first 12 hex chars.
 
-    Names are sorted, so reordering the definitions does not change the hash;
-    any pattern, table or weight edit does.
+    A pattern counts as its source and flags, a dict as its items in order
+    (a pattern value again as source and flags), anything else as its
+    ``repr``. Names are sorted, so reordering the definitions does not change
+    the hash; any pattern, table, word or weight edit does, and so does
+    reordering a dict's entries. Comments and docstrings are not hashed.
     """
     parts: list[str] = []
     for name in sorted(globals()):
