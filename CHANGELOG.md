@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   her, while her own pages and your own year poster still say they cannot
   be read just now. Everything comes back as soon as her messages can be
   read again.
+- **A note on a member's card no longer comes back beside another
+  member's message.** When that member could not be found, the note now
+  returns on its own on its anniversary, and a note written on the same day
+  keeps that day's words.
 - **The day's On This Day notification waits for a member whose messages
   could not be opened.** If the moment of the day was in her messages and
   they could not be read at the usual time, the notification now arrives
