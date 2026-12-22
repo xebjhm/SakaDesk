@@ -120,7 +120,10 @@ def _known_path() -> Path | None:
 
     The path of :func:`set_db_path`, else the default path a schema pass
     resolved under the current value of the data-folder override; ``None``
-    before that pass.
+    before that pass. Only that override is read here: the default path's
+    other inputs (``LOCALAPPDATA`` on Windows, the home folder) are read by
+    :func:`_path` at a schema pass only, so a change of them alone is not
+    seen until the next pass.
     """
     return _db_path or _default_paths.get(os.environ.get(_DATA_DIR_ENV))
 
