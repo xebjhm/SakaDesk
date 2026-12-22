@@ -523,6 +523,81 @@ async def test_graduated_birthday_is_recorded_skipped(out, clock, safe_logs):
     assert len(skips(safe_logs, "graduated")) == 1  # not re-logged every tick
 
 
+def _partial_scan(monkeypatch, without_group: str):
+    """A failed scan that lists every room but those of ``without_group``;
+    returns the put-back callable."""
+    real = mi._scan_rooms
+
+    def partial(service_data_dir, *, fresh=True):
+        rooms, _ = real(service_data_dir, fresh=fresh)
+        kept = tuple(r for r in rooms if not r[0].name.startswith(f"{without_group} "))
+        return kept, "failed"
+
+    monkeypatch.setattr(mi, "_scan_rooms", partial)
+    return lambda: monkeypatch.setattr(mi, "_scan_rooms", real)
+
+
+@pytest.mark.asyncio
+async def test_a_birthday_from_a_failed_scan_stays_owed(
+    out, clock, safe_logs, monkeypatch
+):
+    """Her closed group's room is listed, her open group's is not: she would
+    read ``graduated`` and be recorded ``skipped`` for good. A listing that
+    is not whole records nothing; the birthday is sent once it is whole."""
+    sdir = out / HINATA_NAME
+    room(sdir, KUMO, [msg(1, "2023-01-05T03:00:00Z", content=WORDS)])
+    room(
+        sdir, "messages/34 雲井 つばさ/66 雲井 つばさ", [msg(1, "2023-01-05T03:00:00Z")]
+    )
+    write_side_inputs(
+        sdir, birthdays={"雲井つばさ": "1999-04-27"}, closed_groups=["40"]
+    )
+    hh = Harness(clock, memories_notify_on_this_day=False)
+    hh.clock.move(jst(2026, 4, 27))
+    s = hh.make()
+    put_back = _partial_scan(monkeypatch, "34")
+    await s.tick()
+    hh.clock.move(jst(2026, 4, 27, 0, 5))
+    await s.tick()
+    assert hh.sent == [] and rows() == {}
+    assert not skips(safe_logs, "graduated")
+    held = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "birthday"]
+    assert [(e["service"], e["count"], e["log_level"]) for e in held] == [
+        (HINATA, 1, "info")  # once, not every tick
+    ]
+    put_back()
+    hh.clock.move(jst(2026, 4, 27, 0, 10))
+    await s.tick()
+    assert kinds(hh.sent) == ["birthday"]
+    assert list(rows().values()) == ["sent"]
+
+
+@pytest.mark.asyncio
+async def test_an_anniversary_from_a_listing_that_is_not_whole_stays_owed(
+    out, clock, safe_logs, monkeypatch
+):
+    """Her start may come from part of her rooms: nothing is recorded or
+    sent from such a listing; the anniversary goes out once it is whole."""
+    sdir = out / HINATA_NAME
+    room(sdir, SORA, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    room(sdir, KUMO, [msg(1, "2024-01-05T03:00:00Z", content=WORDS)])
+    write_side_inputs(sdir, sub_starts={"34": "2025-11-10", "40": "2025-11-10"})
+    hh = Harness(clock, memories_notify_on_this_day=False)
+    s = hh.make()
+    put_back = _partial_scan(monkeypatch, "40")
+    await s.tick()
+    assert hh.sent == [] and rows() == {}
+    held = [e for e in skips(safe_logs, "rooms_unlisted") if e["kind"] == "anniversary"]
+    assert [(e["service"], e["count"]) for e in held] == [(HINATA, 1)]
+    put_back()
+    hh.clock.move(jst(2026, 11, 10, 12, 5))
+    await s.tick()
+    assert kinds(hh.sent) == ["anniversary"]
+    got = rows()
+    assert got[("anniversary", HINATA, "58", "y1@2026-11-10")] == "sent"
+    assert got[("anniversary", HINATA, "64", "y1@2026-11-10")] == "sent"
+
+
 @pytest.mark.asyncio
 async def test_bad_birthday_is_logged_once(out, clock, safe_logs):
     sdir = out / HINATA_NAME

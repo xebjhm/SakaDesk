@@ -53,7 +53,13 @@ Each :meth:`MemoriesNotifyScheduler.tick`:
    at this tick records nothing: the occasion stays owed while its window
    is open and every later tick asks again
    (``memories_notify_skip reason=no_recap_yet``, debug, ``count`` per
-   service). A recap year missing from a years scan that could not read
+   service). The birthday, birthday reminder and anniversary occasions of a
+   service whose listing was not whole are not built (a person listed with
+   part of her rooms could read ``graduated`` or get a start from part of
+   them): nothing is recorded, they stay owed and are asked again
+   (``memories_notify_skip kind=birthday|anniversary reason=rooms_unlisted``,
+   info, ``count`` = such occasions, at most once per kind and service per
+   :data:`FAILURE_LOG_INTERVAL`). A recap year missing from a years scan that could not read
    every room is owed and unrecorded the same way
    (``reason=recap_years_incomplete``, info, ``count`` per service, at most
    once per service per :data:`FAILURE_LOG_INTERVAL`). The recap occasions
@@ -374,6 +380,8 @@ class MemoriesNotifyScheduler:
         self._otd_owed_log: dict[str, datetime] = {}
         # service -> when its held card check was last logged
         self._card_held_log: dict[str, datetime] = {}
+        # (kind, service) -> when its held birthdays / anniversaries were logged
+        self._person_held_log: dict[tuple[str, str], datetime] = {}
         # the JST day whose On This Day this instance last left owed
         self._otd_owed: date | None = None
 
@@ -710,6 +718,13 @@ class MemoriesNotifyScheduler:
             births = by_kind.get(("birthday", service), []) + by_kind.get(
                 ("birthday_soon", service), []
             )
+            annivs = by_kind.get(("anniversary", service), [])
+            if not sd.whole:
+                # her rooms may be listed in part: no skip or start from it
+                for kind, held in (("birthday", births), ("anniversary", annivs)):
+                    if held:
+                        self._person_owed_skip(kind, service, len(held))
+                births, annivs = [], []
             if births:
                 self._check()
                 try:
@@ -723,7 +738,6 @@ class MemoriesNotifyScheduler:
                     ]
                 except Exception as exc:
                     self._failed("build", "birthday", service, exc)
-            annivs = by_kind.get(("anniversary", service), [])
             if annivs:
                 self._check()
                 try:
@@ -772,6 +786,23 @@ class MemoriesNotifyScheduler:
             reason="owed_lapsed",
             occasion=owed.isoformat(),
         )
+
+    def _person_owed_skip(self, kind: str, service: str, count: int) -> None:
+        """The birthday (with its reminders) or anniversary occasions of a
+        service whose room listing was not whole are not built: a person may
+        be listed with part of her rooms, so she could read ``graduated`` (a
+        ``skipped`` row for good) or have a start taken from part of her
+        rooms. Nothing is recorded; they stay owed and are asked again on a
+        later tick. ``memories_notify_skip`` (``kind`` ``birthday`` or
+        ``anniversary``, ``reason=rooms_unlisted``, ``count`` = such
+        occasions) at info, at most once per kind and service per
+        :data:`FAILURE_LOG_INTERVAL`."""
+        now = self._clock()
+        last = self._person_held_log.get((kind, service))
+        if last is not None and now - last < FAILURE_LOG_INTERVAL:
+            return
+        self._person_held_log[(kind, service)] = now
+        _skip(kind, service, mf.ROOMS_UNLISTED, count=count)
 
     def _otd_owed_skip(self, reason: str, count: int) -> None:
         """No On This Day moment while ``count`` reads were not whole: the day
