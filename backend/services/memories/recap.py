@@ -77,10 +77,12 @@ Per member (:func:`build_member_recap`, payload ``version`` 8):
 - ``member`` is ``{id, name, avatar_url, graduated}`` (the newest room's
   icon).
 
-One member build per (service, person, year) runs at a time
-(:func:`_guarded_build`, in process, per event loop, also keyed by the JST
-date and the choice row it read): a call made while one with the same inputs
-is in flight joins it and takes its payload or its exception. A joiner
+At most one member build per (service, person, year) and inputs (the JST
+date and the choice row it read) runs at a time (:func:`_guarded_build`, in
+process, per event loop): a call made while one with the same inputs is in
+flight joins it and takes its payload or its exception. Two builds of one
+member-year can run at once when the date or the choice row changed between
+their starts. A joiner
 builds for itself when the build's caller was cancelled, and when it is the
 page joining a background build that left face jobs it did not wait for. The
 background pass's call (:func:`prep_member_recap`) also returns a
@@ -139,8 +141,10 @@ The in-process scan caches fold the same two versions.
 A read that failed is never remembered as a fact. The recap reads her facts
 and texts with a ``facts.ReadHealth``: when a fact query failed, one of her
 rooms was out of reach (``facts.ROOM_OUT_OF_REACH``: its ``messages.json``
-left after she was listed) or a ``messages.json`` could not be read for one
-of her rooms,
+left after she was listed, or was missing at the listing while the index
+held the room), the index database's folder could not be made
+(``facts.INDEX_FOLDER_UNAVAILABLE``) or a ``messages.json`` could not be
+read for one of her rooms,
 :func:`build_member_recap` stores nothing and raises :class:`RecapUnreadable`
 (the route answers 503); when a room's index is stale (its rows could not be
 written, so the table holds older rows) or a ``letters.json`` of hers
@@ -165,12 +169,16 @@ listed start was not the one her welcome dates give (``start_unsettled``)
 (:func:`members_overview_checked`, :func:`recap_years_checked` and
 ``recap_personal.personal_poster_checked`` say so to their callers; the
 routes then answer 503 ``recap_unreadable``, for ``start_unsettled`` as for
-``index_stale``, and Retry builds it again). The years shelf reads no start:
+``index_stale``, and Retry builds it again; except the years shelf and the
+members overview when every read that was not whole is a room held out
+(``facts.ROOM_HELD_OUT``): their routes serve them without her, unstored
+(``api.memories._held_out_only``)). The years shelf reads no start:
 for ``start_unsettled`` alone :func:`recap_years_checked` calls its list
 whole, and its route serves it (not stored, so the next request reads
 again); with any other reason it is refused as above. Each such build logs
 ``recap.read_incomplete`` once per
-reason (``facts_read_failed`` / ``index_stale`` / ``texts_unreadable`` /
+reason (``facts_read_failed`` / ``room_out_of_reach`` / ``room_held_out`` /
+``index_folder_unavailable`` / ``index_stale`` / ``texts_unreadable`` /
 ``start_unsettled`` / ``rooms_unlisted`` / ``letters_unreadable`` /
 ``subscriptions_unreadable`` / ``quiet_days_incomplete``) with
 the number of rooms (of listings for ``rooms_unlisted``) and its
@@ -337,7 +345,9 @@ class RecapUnreadable(RuntimeError):
     """A member recap whose facts or texts could not be read; nothing was stored.
 
     ``reason`` is ``facts.FACTS_READ_FAILED``, ``facts.ROOM_OUT_OF_REACH``
-    (one of her rooms could not be reached) or ``facts.TEXTS_UNREADABLE``.
+    (one of her rooms could not be reached),
+    ``facts.INDEX_FOLDER_UNAVAILABLE`` (the index database's folder could not
+    be made) or ``facts.TEXTS_UNREADABLE``.
     """
 
     def __init__(self, reason: str) -> None:
@@ -1230,8 +1240,9 @@ async def build_member_recap(
     as the page asks for it.
 
     ``summary`` is the person (all their 1:1 rooms); ``now`` must be aware.
-    One build per member-year runs at a time (:func:`_guarded_build`): a call
-    made while one with the same inputs is in flight takes its result. Facts
+    At most one build per member-year and inputs (the JST date and the choice
+    row) runs at a time (:func:`_guarded_build`): a call made while one with
+    the same inputs is in flight takes its result. Facts
     come only from :func:`facts.get_person_facts`; the composition runs in a
     worker thread. Its own build queues the pool's missing face jobs at
     ``P_RECAP`` and waits for them at most :data:`FACE_WAIT_S` from that
