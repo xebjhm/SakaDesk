@@ -73,3 +73,33 @@ def test_migrate_dump_is_idempotent(tmp_path):
     assert s.is_migrated() is True
     s.migrate_dump({"prefs": {"language": "en"}})  # ignored once migrated
     assert s.get_prefs()["language"] == "yue"
+
+
+def test_recap_opened_marker_is_written_once(tmp_path):
+    from datetime import datetime, timezone
+
+    s = _fresh(tmp_path)
+    assert s.recap_opened("hinatazaka46", 2026) is False
+    first = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)
+    assert s.mark_recap_opened("hinatazaka46", 2026, at=first) is True
+    assert s.mark_recap_opened("hinatazaka46", 2026) is False  # first time only
+    assert s.recap_opened("hinatazaka46", 2026) is True
+    assert s.recap_opened("hinatazaka46", 2025) is False  # per year
+    assert s.recap_opened("sakurazaka46", 2026) is False  # per service
+    key = s.recap_opened_key("hinatazaka46", 2026)
+    assert s.is_internal_pref(key)  # never shown to or set by the frontend
+    assert s.get_prefs()[key] == first.isoformat()  # the first write's time
+
+
+def test_recap_opened_marker_async_wrappers(tmp_path):
+    import asyncio
+
+    s = _fresh(tmp_path)
+
+    async def go():
+        assert await s.arecap_opened("hinatazaka46", 2026) is False
+        assert await s.amark_recap_opened("hinatazaka46", 2026) is True
+        assert await s.amark_recap_opened("hinatazaka46", 2026) is False
+        return await s.arecap_opened("hinatazaka46", 2026)
+
+    assert asyncio.run(go()) is True

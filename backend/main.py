@@ -43,7 +43,7 @@ configure_logging(
 # === NOW SAFE TO IMPORT OTHER MODULES ===
 import asyncio  # noqa: E402
 import mimetypes  # noqa: E402
-from collections.abc import Sequence  # noqa: E402
+from collections.abc import Callable, Sequence  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
 
@@ -368,9 +368,13 @@ async def lifespan(app: FastAPI):
     from backend.services.memories import recap_prep
 
     recap_prep_started = False
+    stop_prepared_wake: Callable[[], None] | None = None
     if scheduler_allowed_in_env():
         recap_prep.start(get_all_services())
         recap_prep_started = True
+        # A pass that ends prepared wakes the notifier, whose tick then reads
+        # the answer itself (the listener never raises into the pass).
+        stop_prepared_wake = recap_prep.on_prepared(notify_scheduler.recap_was_prepared)
     else:
         logger.info("recap_prep_skipped", reason="env")
 
@@ -431,7 +435,10 @@ async def lifespan(app: FastAPI):
         await auto_sync_scheduler.stop()
 
     # The Memories notifier writes app_state.db (ledger, card baselines) under
-    # the data lock, so it must stop before the write barrier below.
+    # the data lock, so it must stop before the write barrier below; a pass
+    # ending now no longer wakes it.
+    if stop_prepared_wake is not None:
+        stop_prepared_wake()
     if memories_notifier is not None:
         await memories_notifier.stop()
 

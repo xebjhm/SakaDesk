@@ -12,10 +12,14 @@ Windows (half-open, aware UTC):
   missed notification catches up later the same JST day and never on a later
   day ("today" copy is only true that day);
 - the birthday day-of fires at 00:00; every other date kind (On This Day, the
-  7-day and 1-day reminders, anniversaries and milestones, recap open on Dec 1)
+  7-day and 1-day reminders, anniversaries and milestones, recap ``open``)
   at the configurable daily slot;
-- the exception is the recap ``ready`` notice: Jan 1 00:00 to Feb 1 00:00 JST,
-  so the first launch after Jan 1 sends it.
+- the recap ``open`` notice is due on every day from Dec 1 to Dec 31, each
+  day from the slot to the next JST midnight, under one occasion (the year),
+  so it is sent at most once in December and a December day that ends
+  without it leaves it owed for the next day;
+- the recap ``ready`` notice runs from Jan 1 00:00 to Feb 1 00:00 JST, so the
+  first launch after Jan 1 sends it.
 
 Date maths is reused, never re-implemented: birthdays go through
 ``cards.parse_birthday`` and ``cards.on_year`` (Feb 29 becomes Feb 28 in a
@@ -215,9 +219,12 @@ def anniversary_occasions(
 
 
 def recap_occasions(service: str, today: date, slot: time) -> list[Occasion]:
-    """Dec 1: ``open`` (this year); Jan 1-31: ``ready`` (last year, window
-    Jan 1 00:00 to Feb 1 00:00 JST)."""
-    if (today.month, today.day) == RECAP_OPEN_MD:
+    """Dec 1-31: ``open`` (this year), each day's window from the slot to the
+    next JST midnight, with the same occasion (the year) on every day, so the
+    ledger sends it at most once in the month and a day whose window ends
+    without a send leaves it owed for the next day; Jan 1-31: ``ready`` (last
+    year, window Jan 1 00:00 to Feb 1 00:00 JST)."""
+    if today.month == RECAP_OPEN_MD[0] and today.day >= RECAP_OPEN_MD[1]:
         return [
             Occasion(
                 "recap",
