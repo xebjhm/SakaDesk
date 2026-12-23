@@ -1993,3 +1993,23 @@ def test_a_drained_wake_that_cannot_reach_the_loop_is_told_once(world, monkeypat
         ("loop_closed", "info"),
         ("loop_closed", "debug"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_known_limit_a_face_row_of_another_service_leaves_the_answer(started):
+    """I-2, pinned as the current behaviour, a known limit and not a
+    guarantee: every stored member row is keyed on one faces token for the
+    whole face store, but a drained wake drops the answer of its own service
+    only. A face row stored for another service moves the token this
+    service's rows are keyed on, its answer stays true, and those rows are
+    built again when first opened (without a face wait). A later fix that
+    keys a service's rows on its own face rows turns this test round."""
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    w.checks = 0
+    w.busy_at = {0: "foreground"}  # the other service's pass waits
+    recap_prep.request_safely(OTHER_SERVICE, source="faces_drained")
+    await settle()
+    assert not recap_prep.prepared(OTHER_SERVICE, 2026)
+    assert recap_prep.prepared(SERVICE, 2026)  # the known limit
