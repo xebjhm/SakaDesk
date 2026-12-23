@@ -380,3 +380,143 @@ async def test_verify_skips_the_filter_when_nothing_is_missing(tmp_path, monkeyp
 
     assert calls == []
     assert result["missing"] == 0 and result["rejected"] == 0
+
+
+# --- the recap preparation: a repair ends like a sync -----------------------------
+
+
+def _repairable(tmp_path, monkeypatch):
+    """A service whose one member misses image 103, and a client that
+    repairs it (the setup of ``test_verify_and_fix_repairs_missing_media``)."""
+    from backend.services.sync_service import SyncService
+
+    output_dir = tmp_path / "out"
+    member_dir = output_dir / "日向坂46" / "messages" / "10 G" / "20 M"
+    (member_dir / "picture").mkdir(parents=True)
+    (member_dir / "picture" / "101.jpg").write_bytes(b"IMG")
+    (member_dir / "messages.json").write_text(
+        json.dumps(
+            {
+                "messages": [
+                    {
+                        "id": 101,
+                        "type": "picture",
+                        "media_file": "messages/10 G/20 M/picture/101.jpg",
+                    },
+                    {
+                        "id": 103,
+                        "type": "picture",
+                        "media_file": "messages/10 G/20 M/picture/103.jpg",
+                        "timestamp": "2026-01-03T00:00:00Z",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    svc = SyncService(service="hinatazaka46")
+    monkeypatch.setattr(
+        svc,
+        "load_app_settings",
+        _async({"output_dir": str(output_dir), "is_configured": True}),
+    )
+    monkeypatch.setattr(
+        "backend.services.sync_service.get_service_display_name",
+        lambda service: "日向坂46",
+    )
+
+    class StubClient:
+        async def get_messages(self, session, gid, since_ts=None):
+            return [{"id": 103, "file": "https://cdn/fresh-103.jpg", "type": "picture"}]
+
+        async def download_file(self, session, url, path, timestamp=None, **kw):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_bytes(b"FRESH")
+            return True
+
+    monkeypatch.setattr(svc, "_authenticated_client", _async(StubClient()))
+    return svc, member_dir
+
+
+@pytest.mark.asyncio
+async def test_a_repair_drops_the_recap_answer_and_asks_for_a_pass(
+    tmp_path, monkeypatch
+):
+    from backend.services.memories import recap_prep
+    from backend.tests.test_sync_memories_refresh import _answer_world
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    svc, member_dir = _repairable(tmp_path, monkeypatch)
+    try:
+        result = await svc.verify_and_fix_media()
+        assert result["repaired"] == 1
+        assert (member_dir / "picture" / "103.jpg").read_bytes() == b"FRESH"
+        assert not recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == [("hinatazaka46", "sync")]
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_repair_that_fails_midway_still_drops_the_answer(tmp_path, monkeypatch):
+    from backend.services import sync_service
+    from backend.services.memories import recap_prep
+    from backend.tests.test_sync_memories_refresh import _answer_world
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    svc, _ = _repairable(tmp_path, monkeypatch)
+
+    async def broken(self, *a, **kw):
+        raise RuntimeError("invented")
+
+    monkeypatch.setattr(sync_service.SyncManager, "reconcile_member_media", broken)
+    try:
+        with pytest.raises(RuntimeError):
+            await svc.verify_and_fix_media()
+        assert not recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == [("hinatazaka46", "sync")]
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_verify_that_repairs_nothing_keeps_the_answer(tmp_path, monkeypatch):
+    """Nothing missing: no repair step runs, nothing is written."""
+    from backend.services.memories import recap_prep
+    from backend.tests.test_sync_memories_refresh import _answer_world
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    svc, member_dir = _repairable(tmp_path, monkeypatch)
+    (member_dir / "picture" / "103.jpg").write_bytes(b"IMG")  # no gap
+    try:
+        result = await svc.verify_and_fix_media()
+        assert result["missing"] == 0
+        assert recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == []
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_repair_during_shutdown_asks_for_no_pass(tmp_path, monkeypatch):
+    from structlog.testing import capture_logs
+
+    from backend.services import sync_service
+    from backend.services.memories import recap_prep
+    from backend.tests.test_sync_memories_refresh import _answer_world
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    svc, _ = _repairable(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_service, "is_shutting_down", lambda: True)
+    try:
+        with capture_logs() as logs:
+            assert (await svc.verify_and_fix_media())["repaired"] == 1
+        assert scheduled == []
+        assert {
+            "event": "recap_prep_request_skipped",
+            "service": "hinatazaka46",
+            "reason": "shutdown",
+            "log_level": "info",
+        } in logs
+    finally:
+        recap_prep._reset_for_tests()

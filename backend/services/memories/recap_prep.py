@@ -154,11 +154,14 @@ session that expired or could not be refreshed, any error) as its writing
 mark closes, except during shutdown, when nothing may be scheduled
 (``recap_prep_request_skipped`` ``reason=shutdown`` from the sync
 service; the answer ends with the process). A sync that stops before it
-opens the mark changes nothing. Writes made outside a sync drop no answer:
-the fan's own actions that move a member's key (a favourite added or
-removed, a poster choice stored or cleared) and the media that
-Verify & Fix repairs leave the answer as it was, and those rows are built
-again when first opened. The answer lives in process, per
+opens the mark changes nothing. A Verify & Fix run that reached a repair
+step (it may have written media and ``messages.json``) ends the same way
+as a sync that did not complete, whatever its end, shutdown included; one
+that reached no repair step drops nothing. Other writes drop no answer: the
+fan's own actions that move a member's key (a favourite added or removed,
+a poster choice stored or cleared) and a face row stored for another
+service or by a page request (see below) leave the answer as it was, and
+those rows are built again when first opened. The answer lives in process, per
 (service, year, JST date): after a restart, and from JST midnight, it is
 false until a pass ends; a pass drops only the answers of days before its
 own. Each pass that ends prepared calls every :func:`on_prepared`
