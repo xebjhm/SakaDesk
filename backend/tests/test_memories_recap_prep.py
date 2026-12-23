@@ -1262,3 +1262,126 @@ async def test_a_sync_request_during_the_refresh_keeps_it_false_after(
     mi.end_refresh(svc_dir)
     await settle()
     assert not recap_prep.prepared(SERVICE, 2026)
+
+
+# --- fix round 2: the pass under the listing states -------------------------------
+
+
+@pytest.fixture
+def listing(tmp_path, monkeypatch):
+    """``<tmp>/out/日向坂46`` with two full rooms; the index outside ``out``;
+    a true answer of today already given (so each test shows it is taken away)."""
+    from backend.tests import test_memories_recap as tr
+
+    recap_prep._reset_for_tests()
+    mi.set_db_path(tmp_path / "idx.db")
+    app_state.set_db_path(tmp_path / "app.db")
+    app_state.init_db()
+    svc = tmp_path / "out" / tr.SVC_NAME
+    svc.mkdir(parents=True)
+    tr.write_room(svc, tr.HIKARI, tr.full_rows())
+    tr.write_room(svc, tr.SHIZUKU, tr.full_rows(tr.SHIZUKU))
+    tr.write_subs(svc, {"34": "2024-07-24", "40": "2024-07-24"})
+    tr._no_oshi(monkeypatch)
+    monkeypatch.setattr(people, "service_data_dir", lambda s, base=None: svc)
+    monkeypatch.setattr(recap_prep, "_is_busy", lambda: None)
+    monkeypatch.setattr(recap_prep, "_worker_jobs", lambda service_dir: 0)
+    monkeypatch.setattr(recap_prep, "_now", lambda: WHEN.astimezone(timezone.utc))
+    recap_prep._ended[(SERVICE, 2026, WHEN.date())] = recap_prep._Ended(
+        str(svc), True, 0
+    )
+    assert recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc))
+    yield svc
+    recap_prep._reset_for_tests()
+
+
+async def contained_pass(logs_into: list) -> None:
+    """One pass through the containment a wake uses (never raises)."""
+    with time_machine.travel(WHEN, tick=False):
+        with capture_logs() as logs:
+            await recap_prep._pass_logged(SERVICE)
+    logs_into.extend(logs)
+
+
+def ended_as(logs) -> list[tuple[str, str]]:
+    keep = ("prep.skip", "prep.forget", "prep.failed", "prep.done")
+    return [
+        (e["event"], str(e.get("reason", e.get("stage", e.get("prepared")))))
+        for e in logs
+        if e["event"] in keep
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_archive_that_is_away_is_not_prepared(listing, monkeypatch):
+    from backend.tests.memories_archive import unplug
+
+    unplug(listing.parent, monkeypatch)
+    logs: list = []
+    await contained_pass(logs)
+    assert ended_as(logs) == [
+        ("prep.skip", "no_archive"),
+        ("prep.forget", "no_archive"),
+    ]
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_an_archive_that_is_gone_is_not_prepared(listing):
+    import shutil
+
+    shutil.rmtree(listing / "messages")  # the service folder lists; its rooms left
+    logs: list = []
+    await contained_pass(logs)
+    assert ended_as(logs) == [("prep.skip", "year_not_on_shelf")]
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_a_room_held_out_keeps_the_service_unprepared(listing, monkeypatch):
+    from backend.services.memories import facts as mf
+    from backend.tests import test_memories_recap as tr
+
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(mi, "_hold_clock", lambda: clock.now)
+    real = mi._load_msgs
+
+    def load(path: Path):
+        if path.parent.name == tr.SHIZUKU[1]:
+            raise PermissionError(13, "denied")
+        return real(path)
+
+    monkeypatch.setattr(mi, "_load_msgs", load)
+    logs: list = []
+    await contained_pass(logs)  # out of reach, not held yet
+    clock.now += mi.HOLD_OUT_SPAN_S
+    logs.clear()
+    await contained_pass(logs)
+    assert any(
+        e["event"] == "memory_facts_unavailable" and e.get("held_out") for e in logs
+    )  # she is held out now: the routes serve the lists without her
+    assert ended_as(logs) == [("prep.skip", "years_incomplete")]
+    assert any(
+        e["event"] == "recap.read_incomplete" and e.get("reason") == mf.ROOM_HELD_OUT
+        for e in logs
+    )
+    assert not recap_prep.prepared(SERVICE, 2026)
+
+
+@pytest.mark.asyncio
+async def test_an_index_folder_that_cannot_be_made_is_not_prepared(
+    listing, monkeypatch
+):
+    blocker = listing.parent.parent / "not-a-folder"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(mi, "_db_path", None)
+    monkeypatch.setenv(mi._DATA_DIR_ENV, str(blocker / "data"))
+    logs: list = []
+    await contained_pass(logs)
+    # The listing itself cannot open the index: the pass raises, and its
+    # containment logs it and drops the answer.
+    (failed,) = [e for e in logs if e["event"] == "prep.failed"]
+    assert (failed["stage"], failed["service"]) == ("pass", SERVICE)
+    assert isinstance(failed["error_type"], str)
+    assert ended_as(logs) == [("prep.failed", "pass"), ("prep.forget", "pass_failed")]
+    assert not recap_prep.prepared(SERVICE, 2026)
