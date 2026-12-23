@@ -30,8 +30,9 @@ Contract with the scheduler (``notify_scheduler``):
 - **Explicit skips.** :func:`birthday_plans`, :func:`anniversary_plans` and
   :func:`recap_plan` return a :class:`Skipped` (occasion + reason code) for
   every occasion they will never send: ``graduated``, ``subscription_ended``,
-  ``unavailable`` (her ``member_id`` is no longer listed) and ``no_recap``
-  (a recap occasion without a year). The scheduler records one ledger row
+  ``unavailable`` (her ``member_id`` is no longer listed), ``no_recap``
+  (a recap occasion without a year) and ``already_opened`` (the ``open``
+  occasion of a year whose recap the page was already served). The scheduler records one ledger row
   per skipped occasion (outcome ``skipped``), so the next tick neither
   rebuilds nor re-logs it.
 - **A recap year without a recap is still owed.** :func:`recap_plan`
@@ -62,8 +63,8 @@ Logs (ids, codes and counts only; never a name, a quote, a path or a raw card
 key): ``memories_notify_skip`` with ``kind``, ``service``, ``reason`` and
 ``member_id`` where relevant, once per build. Reasons emitted here:
 ``unavailable`` (unknown service, or a person no longer listed),
-``graduated``, ``subscription_ended``, ``no_recap``, ``no_facts``,
-``seeded``. The scheduler logs the rest (``empty``, ``already_done``,
+``graduated``, ``subscription_ended``, ``no_recap``, ``already_opened``,
+``no_facts``, ``seeded``. The scheduler logs the rest (``empty``, ``already_done``,
 ``no_recap_yet``, ...) and ``memories_card_check``
 from the counts :func:`card_plans` returns.
 """
@@ -516,8 +517,21 @@ async def recap_plan(
     start). ``None`` when the scan was whole and does not list the year: the
     occasion stays owed, the scheduler records nothing and asks again on a
     later tick inside the window (it logs the quiet ``no_recap_yet`` skip;
-    nothing is logged here). :class:`Skipped` (``no_recap``) only for an
-    occasion without a year.
+    nothing is logged here). :class:`Skipped` (``no_recap``) for an occasion
+    without a year.
+
+    :class:`Skipped` (``already_opened``) for the ``open`` occasion of a year
+    whose ``recap_opened`` marker exists (``app_state.arecap_opened``, the
+    canonical service id), read only once the scan is whole and lists the
+    year, so a scan that is not whole is never a recorded skip; the
+    scheduler reads ``prepared`` only for a plan, so an opened year is
+    recorded ``skipped`` even while it is not prepared. The marker has no
+    season boundary: it means a recap of that year was served to the page,
+    and the app's pages offer the current year from December 1, so a marker
+    written before December of that year came from outside them and the
+    December notice is rightly not sent. ``ready`` never reads it. A marker
+    read that raises propagates (the scheduler's build failure: nothing
+    recorded, still owed).
     """
     year = occasion.number
     if year is None:
@@ -527,6 +541,8 @@ async def recap_plan(
         raise RecapYearsIncomplete
     if year not in years:
         return None
+    if occasion.subject == "open" and await app_state.arecap_opened(service, year):
+        return _skipped(service, occasion, "already_opened")
     which = occasion.subject
     return MemoryToastPlan(
         kind="recap",
