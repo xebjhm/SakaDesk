@@ -30,8 +30,8 @@ idempotent (e.g. ``ALTER TABLE ... ADD COLUMN``) must guard itself (check
 (``executescript`` would commit mid-migration).
 
 Prefs keys starting with ``memories_`` (``INTERNAL_PREF_PREFIX``) are
-backend-internal (e.g. the gacha salt): the prefs API never returns or
-accepts them, and ``migrate_dump`` drops them.
+backend-internal (e.g. the gacha salt, the ``recap_opened`` markers): the
+prefs API never returns or accepts them, and ``migrate_dump`` drops them.
 """
 
 from __future__ import annotations
@@ -489,6 +489,42 @@ def prune_memory_notifications(before: datetime) -> int:
         return cur.rowcount
 
 
+# ``recap_opened`` markers: one internal pref per (service, year), written the
+# first time the member-recap route served a recap of that year to the page.
+# The value is the UTC ISO time of that first write. Never pruned: one small
+# row per service and year.
+RECAP_OPENED_PREF_PREFIX = f"{INTERNAL_PREF_PREFIX}recap_opened:"
+
+
+def recap_opened_key(service: str, year: int) -> str:
+    """The internal prefs key of the ``recap_opened`` marker of (service, year)."""
+    return f"{RECAP_OPENED_PREF_PREFIX}{service}:{int(year)}"
+
+
+def mark_recap_opened(service: str, year: int, *, at: datetime | None = None) -> bool:
+    """Write the ``recap_opened`` marker of (service, year) unless it exists.
+
+    Returns True when this call wrote it (the first time), False when it was
+    already there (left as it was). One statement, so two concurrent marks
+    never both return True. ``at`` defaults to now (UTC ISO string).
+    """
+    with closing(_connect()) as c, c:
+        cur = c.execute(
+            "INSERT INTO prefs(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING",
+            (recap_opened_key(service, year), json.dumps(_utc_iso(at))),
+        )
+        return cur.rowcount == 1
+
+
+def recap_opened(service: str, year: int) -> bool:
+    """Whether the ``recap_opened`` marker of (service, year) exists."""
+    with closing(_connect()) as c, c:
+        row = c.execute(
+            "SELECT 1 FROM prefs WHERE key=?", (recap_opened_key(service, year),)
+        ).fetchone()
+    return row is not None
+
+
 def get_card_baseline(
     service: str, member_id: str
 ) -> tuple[frozenset[str], str] | None:
@@ -729,6 +765,16 @@ async def amemory_notifications_done(keys: list[NotifyKey]) -> set[NotifyKey]:
 
 async def aprune_memory_notifications(before: datetime) -> int:
     return await asyncio.to_thread(prune_memory_notifications, before)
+
+
+async def amark_recap_opened(
+    service: str, year: int, *, at: datetime | None = None
+) -> bool:
+    return await asyncio.to_thread(mark_recap_opened, service, year, at=at)
+
+
+async def arecap_opened(service: str, year: int) -> bool:
+    return await asyncio.to_thread(recap_opened, service, year)
 
 
 async def aget_card_baseline(
