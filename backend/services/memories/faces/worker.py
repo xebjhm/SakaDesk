@@ -73,18 +73,26 @@
   counts the jobs still queued for one service folder (the recap
   preparation's "the worker still has jobs for the service"). When the queue runs dry,
   ``faces.batch`` logs the counts of that stretch and its ``seconds``.
-- **Drained**: when a job ends and its service folder has no job left,
-  a background job (:data:`P_OSHI` / :data:`P_BACKGROUND`) of that folder
-  ended since it last ran dry, and a job of that stretch stored a row
-  (``done`` or ``unreadable``), the face thread calls the listener set
-  with :func:`set_drained_listener` once with the folder
-  (``FaceJob.service_dir``); a listener that raises logs
-  ``faces.drained_listener_failed`` (``error_type``) and the worker goes
-  on. A stretch of urgent jobs only, one that stored nothing (every job
-  ``skipped``, ``failed``, ``failed_before``, ``missing``, ``store_failed``
-  or ``cancelled``: the faces token did not move, so a recap built again
-  would be the same, and a job that keeps failing never wakes anyone in a
-  loop), and jobs dropped by a stop or a failed load, tell nothing.
+- **Stored rows**: :func:`rows_stored` counts the rows the worker has
+  stored in this process (one per ``done`` or ``unreadable`` job, raised on
+  the face thread as soon as the store's write has returned; it never goes
+  back). The worker is the face store's only writer, so the count moves
+  with every write that moves the store's generation, and a reader can
+  tell that the store changed without a database read.
+- **Drained**: a **stretch** is the run of jobs between two moments at
+  which the whole queue is empty (every service folder, every priority).
+  When a job ends, no job of any folder is left, and a job of that
+  stretch stored a row (``done`` or ``unreadable``), the face thread calls
+  the listener set with :func:`set_drained_listener` once, with no
+  argument; a listener that raises logs ``faces.drained_listener_failed``
+  (``error_type``) and the worker goes on. A worker that turns unavailable
+  (``faces.unavailable``) in a stretch that stored a row calls it once
+  too, since no job of that stretch will end. A stretch that stored
+  nothing (every job ``skipped``, ``failed``, ``failed_before``,
+  ``missing``, ``store_failed`` or ``cancelled``: the faces token did not
+  move, so a recap built again would be the same, and a job that keeps
+  failing never wakes anyone in a loop), and jobs dropped by a stop, tell
+  nothing.
 - **Waiting**: :meth:`FaceWorker.wait_for` returns ``False`` at once when
   the worker is unavailable, stopped or stopping (``stop()`` begun or the
   app's shutdown flag set). Otherwise it waits while any of the given jobs
@@ -268,9 +276,8 @@ class FaceWorker:
         # The job in progress: (key, seq, priority).
         self._current: tuple[JobKey, int, int] | None = None
         self._preempting = False  # an urgent job already ran during this pause
-        # Service folders with a background job ended since they last ran
-        # dry -> whether a job of theirs stored a row in that stretch.
-        self._bg_open: dict[str, bool] = {}
+        # Whether a job stored a row since the whole queue last ran dry.
+        self._stretch_wrote = False
         self._state = "idle"
         self._reason: str | None = None
         self._counts: Counter[str] = Counter()
@@ -503,7 +510,7 @@ class FaceWorker:
             outcome = self._process(engine, job)
             last_used = time.monotonic()
             self._finish(job.key, seq)
-            self._note_drained(job.service_dir, priority, outcome in _WROTE)
+            self._note_drained(outcome in _WROTE)
 
     def _next(self) -> tuple[int, int, FaceJob, int] | None:
         """The first job (left queued) and the enqueue generation seen; ``None`` when dry."""
@@ -526,29 +533,32 @@ class FaceWorker:
             if have is not None and have[1] == seq:
                 del self._pending[key]
 
-    def _note_drained(self, service_dir: str, priority: int, wrote: bool) -> None:
-        """Tell the drained listener when ``service_dir`` has no job left after a
-        background one and a row was stored (see the module docstring); never raises."""
+    def _note_drained(self, wrote: bool) -> None:
+        """After a job ended: tell the drained listener when the whole queue is
+        empty and a job of the stretch stored a row (see the module
+        docstring); never raises."""
         with self._cv:
-            if priority not in _URGENT or service_dir in self._bg_open:
-                self._bg_open[service_dir] = (
-                    self._bg_open.get(service_dir, False) or wrote
-                )
-            if service_dir not in self._bg_open or any(
-                key[1] == service_dir for key in self._pending
-            ):
+            self._stretch_wrote = self._stretch_wrote or wrote
+            if self._pending:
                 return
-            if not self._bg_open.pop(service_dir):
-                return  # nothing new stored: a recap built again would be the same
-        listener = _drained_listener
-        if listener is None:
-            return
-        try:
-            listener(service_dir)
-        except Exception as exc:  # noqa: BLE001 - a listener never stops the worker
-            logger.warning(
-                "faces.drained_listener_failed", error_type=type(exc).__name__
-            )
+            tell, self._stretch_wrote = self._stretch_wrote, False
+        if tell:  # else nothing new stored: a recap built again would be the same
+            _tell_drained()
+
+    def _unavailable(self, reason: str, error_type: str | None) -> None:
+        with self._cv:
+            dropped = len(self._pending)
+            self._pending.clear()
+            self._heap.clear()
+            if self._state != "stopped":
+                self._state = "unavailable"
+            self._reason = None
+            tell, self._stretch_wrote = self._stretch_wrote, False
+        logger.warning(
+            "faces.unavailable", reason=reason, dropped=dropped, error_type=error_type
+        )
+        if tell:  # the stretch stored a row and none of its jobs will end
+            _tell_drained()
 
     def _wait_for_work(self, engine: FaceEngine | None, last_used: float) -> None:
         timeout = IDLE_WAIT_S
@@ -732,6 +742,7 @@ class FaceWorker:
                 store.put_video(*args, cast(VideoFaces | None, res))
         except Exception as exc:  # noqa: BLE001 - sqlite3.Error: a locked or damaged db
             return self._item_failed(job, "store", type(exc).__name__)
+        _count_row()  # at once: readers of rows_stored() see the write
         return "done" if res is not None else "unreadable"
 
     def _item_failed(self, job: FaceJob, stage: str, error_type: str) -> str:
@@ -762,29 +773,43 @@ class FaceWorker:
             self._batch_started = None
         logger.info("faces.batch", **counts, seconds=seconds)
 
-    def _unavailable(self, reason: str, error_type: str | None) -> None:
-        with self._cv:
-            dropped = len(self._pending)
-            self._pending.clear()
-            self._heap.clear()
-            if self._state != "stopped":
-                self._state = "unavailable"
-            self._reason = None
-        logger.warning(
-            "faces.unavailable", reason=reason, dropped=dropped, error_type=error_type
-        )
-
 
 # --- the module API ---------------------------------------------------------------
 
 _active: FaceWorker | None = None
-_drained_listener: Callable[[str], None] | None = None
+_drained_listener: Callable[[], None] | None = None
+_rows_lock = threading.Lock()
+_rows_stored = 0  # guarded by _rows_lock; never reset (see rows_stored)
 
 
-def set_drained_listener(listener: Callable[[str], None] | None) -> None:
+def rows_stored() -> int:
+    """The rows every worker of this process has stored so far (see the
+    module docstring, **Stored rows**); any thread, no database read."""
+    with _rows_lock:
+        return _rows_stored
+
+
+def _count_row() -> None:
+    global _rows_stored
+    with _rows_lock:
+        _rows_stored += 1
+
+
+def set_drained_listener(listener: Callable[[], None] | None) -> None:
     """Set (or clear, ``None``) the one drained listener (see the module docstring)."""
     global _drained_listener
     _drained_listener = listener
+
+
+def _tell_drained() -> None:
+    """Call the drained listener, if one is set; never raises."""
+    listener = _drained_listener
+    if listener is None:
+        return
+    try:
+        listener()
+    except Exception as exc:  # noqa: BLE001 - a listener never stops the worker
+        logger.warning("faces.drained_listener_failed", error_type=type(exc).__name__)
 
 
 def start(**kwargs: Any) -> FaceWorker:

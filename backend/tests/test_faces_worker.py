@@ -1347,41 +1347,53 @@ def test_pending_for_counts_one_service_folders_jobs(tmp_path):
 @pytest.fixture
 def drained(monkeypatch):
     heard: list[str] = []
-    fw.set_drained_listener(heard.append)
+    fw.set_drained_listener(lambda: heard.append("drained"))
     yield heard
     fw.set_drained_listener(None)
 
 
-def _done(w: FaceWorker, job: FaceJob, priority: int, wrote: bool = True) -> None:
+def _done(w: FaceWorker, job: FaceJob, wrote: bool = True) -> None:
     """Finish ``job`` as the thread does, without a thread."""
     seq = w._pending[job.key][1]
     w._finish(job.key, seq)
-    w._note_drained(job.service_dir, priority, wrote)
+    w._note_drained(wrote)
 
 
-def test_the_drained_listener_hears_the_last_background_job_of_a_service(
-    tmp_path, drained
-):
+def _elsewhere(job: FaceJob, service_dir: str) -> FaceJob:
+    """``job``'s file as a job of another service folder."""
+    return FaceJob(job.kind, service_dir, job.member_dir, job.media_file, job.path)
+
+
+def test_the_drained_listener_hears_the_end_of_a_stretch_once(tmp_path, drained):
+    """I-2: a stretch is the whole queue (every service folder, every
+    priority); its end is told once, with no folder, when a job stored a row."""
     w = make(FakeEngine())
     a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
     (c,) = jobs(tmp_path, ["c.jpg"])
+    other = _elsewhere(c, "other")
     w.enqueue([a, b], P_BACKGROUND)
-    w.enqueue([c], P_RECAP)
-    _done(w, a, P_BACKGROUND)
-    assert drained == []  # b and c are still queued for "svc"
-    _done(w, b, P_BACKGROUND, wrote=False)
-    assert drained == []  # c still is
-    _done(w, c, P_RECAP, wrote=False)
-    assert drained == ["svc"]  # once, when nothing of "svc" is left (a wrote)
-    # A stretch of urgent jobs only (a recap the fan opened) is no wake.
+    w.enqueue([other], P_RECAP)
+    _done(w, a)
+    assert drained == []  # b and the other folder's job are still queued
+    _done(w, b, wrote=False)
+    assert drained == []  # "svc" ran dry, but "other" still has a job
+    _done(w, other, wrote=False)
+    assert drained == ["drained"]  # once, when nothing is left (a wrote)
+    assert w._stretch_wrote is False  # the next stretch starts afresh
+
+
+def test_a_stretch_at_the_users_priority_that_stored_a_row_tells(tmp_path, drained):
+    """I-2: a recap the fan opened stores rows that move the faces token of
+    every service, so its stretch is a wake like any other."""
+    w = make(FakeEngine())
     (d,) = jobs(tmp_path, ["d.jpg"])
     w.enqueue([d], P_RECAP)
-    _done(w, d, P_RECAP)
-    assert drained == ["svc"]
+    _done(w, d)
+    assert drained == ["drained"]
 
 
 def test_a_drained_listener_that_raises_never_stops_the_worker(tmp_path):
-    def boom(service_dir):
+    def boom():
         raise RuntimeError("invented")
 
     fw.set_drained_listener(boom)
@@ -1390,7 +1402,7 @@ def test_a_drained_listener_that_raises_never_stops_the_worker(tmp_path):
         (a,) = jobs(tmp_path, ["a.jpg"])
         w.enqueue([a], P_OSHI)
         with capture_logs() as logs:
-            _done(w, a, P_OSHI)
+            _done(w, a)
     finally:
         fw.set_drained_listener(None)
     assert {
@@ -1401,33 +1413,34 @@ def test_a_drained_listener_that_raises_never_stops_the_worker(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_the_thread_tells_the_listener_once_its_background_jobs_end(
-    tmp_path, drained
-):
+async def test_the_thread_tells_the_listener_once_its_jobs_end(tmp_path, drained):
     w = make(FakeEngine())
     a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
-    w.enqueue([a, b], P_BACKGROUND)
+    other = _elsewhere(b, "other")
+    w.enqueue([a], P_BACKGROUND)
+    w.enqueue([other], P_RECAP)
     w.start()
     try:
-        assert await w.wait_for([a, b], 5.0)
-        assert await until(lambda: drained == ["svc"])
+        assert await w.wait_for([a, other], 5.0)
+        assert await until(lambda: drained == ["drained"])
     finally:
         await w.stop()
-    assert drained == ["svc"]
+    assert drained == ["drained"]  # one stretch over two folders: one call
 
 
 def test_a_stretch_that_stored_nothing_wakes_nobody(tmp_path, drained):
     """A job that keeps failing is listed again by every build: no wake loop."""
     w = make(FakeEngine())
     a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
-    w.enqueue([a, b], P_BACKGROUND)
-    _done(w, a, P_BACKGROUND, wrote=False)
-    _done(w, b, P_BACKGROUND, wrote=False)
-    assert drained == []
-    assert w._bg_open == {}  # the stretch is closed all the same
     w.enqueue([a], P_BACKGROUND)
-    _done(w, a, P_BACKGROUND, wrote=True)
-    assert drained == ["svc"]
+    w.enqueue([b], P_RECAP)
+    _done(w, b, wrote=False)
+    _done(w, a, wrote=False)
+    assert drained == []
+    assert w._stretch_wrote is False  # the stretch is closed all the same
+    w.enqueue([a], P_BACKGROUND)
+    _done(w, a, wrote=True)
+    assert drained == ["drained"]
 
 
 @pytest.mark.asyncio
@@ -1444,3 +1457,55 @@ async def test_a_job_that_keeps_failing_never_tells_the_listener(tmp_path, drain
         await w.stop()
     assert w.snapshot()["failed"] == 1 and w.snapshot()["failed_before"] == 2
     assert drained == []
+
+
+def test_turning_unavailable_after_a_stored_row_tells_once(tmp_path, drained):
+    """No job of that stretch will end, so its end is told at once."""
+    w = make(FakeEngine())
+    a, b = jobs(tmp_path, ["a.jpg", "b.jpg"])
+    w.enqueue([a, b], P_BACKGROUND)
+    _done(w, a)  # stored a row; b is still queued
+    assert drained == []
+    w._unavailable("crashed", "Boom")
+    assert drained == ["drained"]
+    w._unavailable("crashed", "Boom")
+    assert drained == ["drained"]
+    quiet = make(FakeEngine())
+    quiet.enqueue([a], P_BACKGROUND)
+    quiet._unavailable("load_failed", "OSError")  # nothing stored: no wake
+    assert drained == ["drained"]
+
+
+@pytest.mark.asyncio
+async def test_every_stored_row_is_counted_as_it_is_stored(tmp_path, monkeypatch):
+    """I-2: ``rows_stored`` moves by one per row written (``done`` or
+    ``unreadable``), before the job leaves the queue, and with nothing else."""
+    eng = FakeEngine(photos={"bad.jpg": None}, raise_on={"boom.jpg"})
+    w = make(eng)
+    face, bad, boom, locked = jobs(
+        tmp_path, ["face.jpg", "bad.jpg", "boom.jpg", "locked.jpg"]
+    )
+    gone = FaceJob("photo", "svc", "room", "room/gone.jpg", tmp_path / "gone.jpg")
+    _put_failing_once(monkeypatch, "locked.jpg")
+    seen: list[int] = []
+    real_finish = w._finish
+
+    def finish(key, seq):
+        seen.append(fw.rows_stored())  # the job is still queued here
+        real_finish(key, seq)
+
+    monkeypatch.setattr(w, "_finish", finish)
+    before = fw.rows_stored()
+    every = [face, bad, boom, gone, locked]
+    w.enqueue(every, P_BACKGROUND)
+    w.start()
+    try:
+        assert await until(lambda: w.pending(every) == 0)
+        assert w.snapshot()["store_failed"] == 1
+        assert fw.rows_stored() - before == 2  # done + unreadable
+        assert [n - before for n in seen] == [1, 2, 2, 2, 2]  # queue order
+        w.enqueue([face, bad], P_BACKGROUND)  # fresh rows: skipped
+        assert await w.wait_for([face, bad], 5.0)
+        assert fw.rows_stored() - before == 2
+    finally:
+        await w.stop()
