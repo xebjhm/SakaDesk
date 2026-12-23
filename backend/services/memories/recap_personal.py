@@ -567,8 +567,9 @@ async def personal_poster_checked(
     The rooms are listed once per call (``index.list_members_checked``):
     the scan key is made from that listing and, on a miss, the nested
     overview is built from it too (its ``listing``), so a room that comes or
-    goes during the call cannot give a poster that holds other people than
-    its key's listing.
+    goes during the call cannot give a stored poster that holds other people
+    than its key's listing (a room that left is a failed read: the poster
+    comes back without her, not whole, and is not stored).
 
     Also returns whether every read was whole (the room listing, every room
     read, and the reads of ``subscriptions.json``, here and in the nested
