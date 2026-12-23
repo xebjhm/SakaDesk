@@ -1250,6 +1250,104 @@ async def test_a_room_held_out_keeps_the_recap_owed(
     assert h.prepared_asked[-1][:2] == (HINATA, 2026)
 
 
+@pytest.fixture
+def prep_hook():
+    """``recap_was_prepared`` registered with the real ``recap_prep`` hook, as
+    ``main.py`` wires it; removed after the test."""
+    from backend.services.memories import recap_prep
+
+    remove = recap_prep.on_prepared(ns.recap_was_prepared)
+    yield recap_prep
+    remove()
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_ends_prepared_wakes_a_tick_that_sends(
+    h, monkeypatch, prep_hook, safe_logs
+):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.unprepared.add((HINATA, 2026))
+    h.clock.move(jst(2026, 12, 1, 12))
+    sleep = FakeSleep(h.clock, limit=2)
+    s = h.make(sleep=sleep)
+    s.start()
+    await asyncio.wait_for(sleep.reached.wait(), 5)  # startup wait + first tick
+    assert h.sent == [] and rows() == {}
+    finished = on_finish(s)
+    # Every later sleep blocks: only the woken tick can deliver.
+    h.unprepared.clear()
+    prep_hook._tell(HINATA, 2026)  # what a pass that ends prepared calls
+    await asyncio.wait_for(finished.wait(), 30)
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    assert rows() == {("recap", HINATA, "open", "2026"): "sent"}
+    (woke,) = [e for e in safe_logs if e["event"] == "memories_notify_wake_requested"]
+    assert (woke["source"], woke["service"], woke["year"], woke["woken"]) == (
+        "recap_prepared",
+        HINATA,
+        2026,
+        True,
+    )
+    await s.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_hook_call_alone_never_sends(h, monkeypatch, prep_hook):
+    """The hook only wakes: the woken tick reads ``prepared`` itself, and a
+    second hook call finds the key in the ledger."""
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.unprepared.add((HINATA, 2026))  # dropped again before the tick ran
+    h.clock.move(jst(2026, 12, 1, 12))
+    s = h.make()
+    s.start()
+    prep_hook._tell(HINATA, 2026)
+    await s.tick()
+    assert h.sent == [] and rows() == {}
+    h.unprepared.clear()
+    for _ in range(2):  # two more passes end prepared the same day
+        prep_hook._tell(HINATA, 2026)
+        await s.tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    await s.stop()
+
+
+@pytest.mark.asyncio
+async def test_the_prepared_wake_is_safe_from_another_thread(h):
+    import threading
+
+    s = h.make()
+    s.start()
+    s._wake.clear()
+    t = threading.Thread(target=ns.recap_was_prepared, args=(HINATA, 2026))
+    t.start()
+    t.join()
+    await asyncio.wait_for(s._wake.wait(), 5)  # handed to the loop and set
+    await s.stop()
+
+
+def test_the_prepared_wake_never_raises(h, monkeypatch, safe_logs):
+    s = h.make()
+
+    def boom():
+        raise RuntimeError("loop closed")
+
+    monkeypatch.setattr(s, "wake_from_anywhere", boom)
+    monkeypatch.setattr(ns, "_active", s)
+    ns.recap_was_prepared(HINATA, 2026)  # does not raise
+    failed = [e for e in safe_logs if e["event"] == "memories_notify_failed"]
+    assert [(e["stage"], e["error_type"]) for e in failed] == [
+        ("prepared_wake", "RuntimeError")
+    ]
+
+
+def test_the_prepared_wake_without_a_scheduler_is_a_quiet_no_op(safe_logs):
+    ns._active = None
+    ns.recap_was_prepared(HINATA, 2026)
+    (line,) = [e for e in safe_logs if e["event"] == "memories_notify_wake_requested"]
+    assert (line["log_level"], line["woken"]) == ("debug", False)
+
+
 def test_the_default_prepared_answer_is_the_preparations(monkeypatch):
     from backend.services.memories import recap_prep
 
