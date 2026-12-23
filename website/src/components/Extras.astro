@@ -1,0 +1,77 @@
+---
+/**
+ * What only SakaDesk has: search, the blog photo album, the backup and Memories. One row
+ * each: the name, two or three sentences, and a capture where there is something to show.
+ * The year recap (Recap.astro) follows Memories, which it belongs to.
+ */
+import AppWindow from './AppWindow.astro';
+import Shot from './Shot.astro';
+import { SIZES } from './sizes';
+import type { Lang } from '../i18n/translations';
+import { t } from '../i18n/utils';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+
+/** The rows with one capture beside the text; `note` is a condition under the text. */
+const shown = [
+  { id: 'search', shot: 'search', note: false },
+  { id: 'album', shot: 'blog-album', note: true },
+];
+const cards = ['otd', 'album', 'radio'];
+---
+
+<section id="extras" class="chapter" aria-labelledby="extras-title">
+  <div class="sheet">
+    <h2 id="extras-title" class="chapter-title phrase max-w-[22em]">{t(lang, 'extras.title')}</h2>
+
+    {
+      shown.map((row, i) => (
+        <div class="mt-16 grid gap-8 lg:grid-cols-12 lg:items-center lg:gap-16">
+          <div class:list={['lg:col-span-5', i % 2 === 1 && 'lg:order-2']}>
+            <h3 class="font-display text-[26px] font-semibold leading-tight text-ink-900">
+              {t(lang, `extras.${row.id}.name`)}
+            </h3>
+            <p class="mt-4 text-body text-ink-700">{t(lang, `extras.${row.id}.body`)}</p>
+            {row.note && <p class="mt-4 text-small text-ink-700">{t(lang, `extras.${row.id}.note`)}</p>}
+          </div>
+          <AppWindow class="lg:col-span-7">
+            <Shot name={row.shot} lang={lang} sizes={SIZES.feature} />
+          </AppWindow>
+        </div>
+      ))
+    }
+
+    <div class="mt-16 border-t border-paper-line pt-12 lg:grid lg:grid-cols-12 lg:gap-16">
+      <h3 class="font-display text-[26px] font-semibold leading-tight text-ink-900 lg:col-span-5">
+        {t(lang, 'extras.backup.name')}
+      </h3>
+      <p class="mt-4 text-body text-ink-700 lg:col-span-7 lg:mt-1">{t(lang, 'extras.backup.body')}</p>
+    </div>
+
+    <div class="mt-12 border-t border-paper-line pt-12">
+      <div class="lg:grid lg:grid-cols-12 lg:gap-16">
+        <h3 class="font-display text-[26px] font-semibold leading-tight text-ink-900 lg:col-span-5">
+          {t(lang, 'extras.memories.name')}
+        </h3>
+        <p class="mt-4 text-body text-ink-700 lg:col-span-7 lg:mt-1">{t(lang, 'extras.memories.body')}</p>
+      </div>
+      <ul class="mt-10 grid gap-x-8 gap-y-10 lg:grid-cols-3">
+        {
+          cards.map((id) => (
+            <li>
+              <figure>
+                <AppWindow tone={id === 'radio' ? 'night' : 'paper'}>
+                  <Shot name={id} lang={lang} sizes={SIZES.third} />
+                </AppWindow>
+                <figcaption class="mt-4 font-semibold text-ink-900">{t(lang, `card.${id}.name`)}</figcaption>
+              </figure>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</section>
