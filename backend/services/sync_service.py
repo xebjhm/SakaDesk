@@ -1960,7 +1960,8 @@ class SyncService:
             )
 
     def _request_recap_prep_unless_shutdown(self) -> None:
-        """After a sync that opened its writing mark and did not complete: ask
+        """After a sync that opened its writing mark and did not complete, and
+        after a Verify & Fix run that reached a repair step: ask
         the recap preparation for a pass (:meth:`_request_recap_prep`, which
         drops the answer), except during shutdown, when nothing may be
         scheduled (``recap_prep_request_skipped`` ``reason=shutdown``; the
@@ -2341,7 +2342,13 @@ class SyncService:
 
     async def verify_and_fix_media(self) -> dict[str, Any]:
         """Scan every member's messages.json for missing media (absent/0-byte) and
-        backfill it using fresh timeline URLs. One-click, per-service, idempotent."""
+        backfill it using fresh timeline URLs. One-click, per-service, idempotent.
+
+        A run that reached a repair step (it may have written media and
+        ``messages.json``) ends, whatever its end, like a sync that did not
+        complete: :meth:`_request_recap_prep_unless_shutdown`. A run that
+        reached no repair step (no gap, or no group's timeline fetched)
+        leaves the recap preparation's answer alone."""
         totals: dict[str, Any] = {
             "members": 0,
             "checked": 0,
@@ -2382,6 +2389,9 @@ class SyncService:
         my_generation = self._generation
         self._task = asyncio.current_task()
         progress = progress_manager.get(self._service)
+        # Set before the first repair step: from then on media and
+        # messages.json may have been written (see the finally below).
+        repairing = False
         try:
             app_settings = await self.load_app_settings()
             if not app_settings.get("is_configured"):
@@ -2517,6 +2527,7 @@ class SyncService:
                                 _base + c, detail=f"{_base + c:,} files"
                             )
 
+                        repairing = True
                         report = await manager.reconcile_member_media(
                             session,
                             member_dir,
@@ -2542,6 +2553,10 @@ class SyncService:
                 progress.error("CANCELLED")
             raise
         finally:
+            if repairing:
+                # Whatever the end: repaired media and messages.json move the
+                # recap's keys, so the answer is dropped as after a sync.
+                self._request_recap_prep_unless_shutdown()
             # SD-BE-SVC-02: mirror start_sync — only the run that still owns the
             # current generation may clear running/_task, so a stale (cancelled /
             # superseded) verify cannot clobber a newer run's ownership.
