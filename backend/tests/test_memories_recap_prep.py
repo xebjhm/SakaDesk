@@ -9,7 +9,6 @@ Member names and folders are made up; time is frozen through ``_now``.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import gc
 import warnings
 from datetime import date, datetime, timezone
@@ -69,6 +68,7 @@ class World:
         self.busy_at: dict[int, str] = {}  # checkpoint number -> busy reason
         self.checks = 0
         self.worker_jobs: dict[str, int] = {}
+        self.face_rows = 0  # the face worker's stored-row count
         self.gate: asyncio.Event | None = None  # held at member A when set
         self.entered: asyncio.Event = asyncio.Event()
         self.raise_for: set[str] = set()
@@ -134,6 +134,7 @@ def world(tmp_path, monkeypatch):
         "_worker_jobs",
         lambda service_dir: w.worker_jobs.get(service_dir, 0),
     )
+    monkeypatch.setattr(recap_prep, "_faces_stored", lambda: w.face_rows)
     monkeypatch.setattr(people, "service_data_dir", lambda s, base=None: tmp_path / s)
     monkeypatch.setattr(mi, "list_members_checked", listed)
     monkeypatch.setattr(people, "person_in_listing", resolve)
@@ -874,7 +875,9 @@ async def test_a_midnight_feed_that_cannot_be_imported_still_wakes(wakes, monkey
 
 
 @pytest.mark.asyncio
-async def test_the_face_worker_running_dry_wakes_its_service(started):
+async def test_the_face_worker_running_dry_wakes_every_service(started):
+    """I-2: the drained wake names no folder; every service in season gets a
+    pass, one after another, sorted."""
     import threading
 
     from backend.services.memories.faces import worker as face_worker
@@ -882,52 +885,50 @@ async def test_the_face_worker_running_dry_wakes_its_service(started):
     w = started
     assert face_worker._drained_listener is recap_prep._on_drained
     with capture_logs() as logs:
-        t = threading.Thread(target=recap_prep._on_drained, args=(sdir(w),))
+        t = threading.Thread(target=recap_prep._on_drained)
         t.start()
         t.join(5)
-        for _ in range(50):
-            if w.calls:
-                break
-            await asyncio.sleep(0)
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
         await settle()
-        recap_prep._on_drained("not-a-service-folder")
-        await settle()
-    assert w.calls.count("years") == 1
-    assert {
-        "event": "prep.wake",
-        "service": SERVICE,
-        "source": "faces_drained",
-        "outcome": "scheduled",
-        "log_level": "info",
-    } in logs
-    assert {
-        "event": "prep.skip",
-        "service": None,
-        "reason": "unknown_service_dir",
-        "log_level": "info",
-    } in logs
+    assert w.calls.count("years") == 2
+    wakes = [
+        (e["service"], e["source"], e["outcome"]) for e in events(logs, "prep.wake")
+    ]
+    assert wakes == [
+        (SERVICE, "faces_drained", "scheduled"),
+        (OTHER_SERVICE, "faces_drained", "scheduled"),
+    ]
 
 
 @pytest.mark.asyncio
 async def test_the_worker_hook_never_raises(world, monkeypatch):
     from backend.services.memories.faces import worker as face_worker
 
-    recap_prep._on_drained(sdir(world))  # not started: nothing
+    recap_prep._on_drained()  # not started: nothing
+    recap_prep._drained()  # the hop landed after a stop: nothing
     loop = asyncio.new_event_loop()
     loop.close()
     monkeypatch.setattr(recap_prep, "_loop", loop)
-    recap_prep._on_drained(sdir(world))  # a closed loop: nothing
+    recap_prep._on_drained()  # a closed loop: nothing
     monkeypatch.setattr(recap_prep, "_loop", None)
+    assert world.calls == []
+    assert face_worker._drained_listener is None
 
-    def boom(service):
-        raise RuntimeError("invented")
 
-    monkeypatch.setattr(recap_prep, "_services", [SERVICE])
-    monkeypatch.setattr(people, "service_data_dir", boom)
-    # the lookup raises in the face thread; the loop logs it
-    assert recap_prep._service_of(sdir(world)) == (None, "RuntimeError")
+@pytest.mark.asyncio
+async def test_a_drained_run_that_cannot_start_leaves_the_services_owed(
+    started, monkeypatch
+):
+    def boom(coro, *, name):
+        coro.close()
+        raise RuntimeError("no loop")
+
+    monkeypatch.setattr(recap_prep, "track_background_task", boom)
     with capture_logs() as logs:
-        recap_prep._drained(*recap_prep._service_of(sdir(world)))
+        recap_prep._drained()
     assert {
         "event": "prep.failed",
         "stage": "drained",
@@ -935,7 +936,9 @@ async def test_the_worker_hook_never_raises(world, monkeypatch):
         "error_type": "RuntimeError",
         "log_level": "warning",
     } in logs
-    assert face_worker._drained_listener is None
+    assert recap_prep._owed == {SERVICE, OTHER_SERVICE}
+    assert not recap_prep._drained_due
+    assert started.calls == []
 
 
 @pytest.mark.asyncio
@@ -1305,7 +1308,7 @@ def listing(tmp_path, monkeypatch):
     monkeypatch.setattr(recap_prep, "_worker_jobs", lambda service_dir: 0)
     monkeypatch.setattr(recap_prep, "_now", lambda: WHEN.astimezone(timezone.utc))
     recap_prep._ended[(SERVICE, 2026, WHEN.date())] = recap_prep._Ended(
-        str(svc), True, 0
+        str(svc), True, 0, recap_prep._faces_stored()
     )
     assert recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc))
     yield svc
@@ -1566,7 +1569,9 @@ async def test_a_retry_drops_no_answer_that_stands(retry):
     w = retry.world
     assert await recap_prep.run_pass(OTHER_SERVICE) is True
     today = DEC.astimezone(JST).date()
-    recap_prep._ended[(SERVICE, 2025, today)] = recap_prep._Ended(sdir(w), True, 0)
+    recap_prep._ended[(SERVICE, 2025, today)] = recap_prep._Ended(
+        sdir(w), True, 0, w.face_rows
+    )
     w.checks = 0
     w.busy_at = {0: "foreground"}
     recap_prep.request_safely(SERVICE, source="owed")  # no new data either
@@ -1795,56 +1800,31 @@ async def test_the_pass_lists_the_rooms_once_for_all_its_members(listing, monkey
 
 
 @pytest.mark.asyncio
-async def test_a_member_resolved_while_a_folder_fails_to_list_is_not_built(
+async def test_a_pass_whose_own_listing_is_not_whole_builds_no_member(
     listing, monkeypatch
 ):
-    """M-2: a listing that misses one of a two-room member's rooms during the
-    member step must not give a stored row under a one-room key that the pass
-    counts as built while the page (a whole listing) misses it."""
-    from backend.tests import test_memories_recap as tr
+    """M-2 (R-4): the years shelf and the poster list the rooms whole; only
+    the pass's own listing, the one the overview is built over and every
+    member is resolved from, is not. The overview is then not whole, no
+    member step runs, and the answer is false."""
+    from types import ModuleType
 
-    second = ("35 空野 ひかり", "59 空野 ひかり")
-    tr.write_room(listing, second, [tr.m(1, "2026-03-01 20:00", "また明日🌷")])
-    tr.write_subs(listing, {"34": "2024-07-24", "35": "2024-07-24", "40": "2024-07-24"})
-    state = {"resolving": False}
-    real_list = mi.list_members_checked
-    real_resolve = people.resolve_person
+    real = mi.list_members_checked
 
-    async def flaky_list(sdir):
-        summaries, whole = await real_list(sdir)
-        if not state["resolving"]:
-            return summaries, whole
-        # her second group folder fails to list: she is there with one room
-        cut = [
-            dataclasses.replace(
-                s, member_dirs=s.member_dirs[:1], member_ids=s.member_ids[:1]
-            )
-            if len(s.member_dirs) > 1
-            else s
-            for s in summaries
-        ]
-        return cut, False
+    async def not_whole(sdir):
+        summaries, _ = await real(sdir)
+        return summaries, False
 
-    async def resolve(*a, **kw):
-        state["resolving"] = True  # a listing made to resolve one member
-        try:
-            return await real_resolve(*a, **kw)
-        finally:
-            state["resolving"] = False
-
-    monkeypatch.setattr(mi, "list_members_checked", flaky_list)
-    monkeypatch.setattr(people, "resolve_person", resolve)
+    own = ModuleType(mi.__name__)
+    own.__dict__.update(vars(mi))
+    own.list_members_checked = not_whole
+    monkeypatch.setattr(recap_prep, "mi", own)  # the pass's own reference only
     logs: list = []
     await contained_pass(logs)
-    if recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc)):
-        # then the page, over a whole listing, reads the row the pass stored
-        with capture_logs() as page:
-            await tr.build(listing, "空野ひかり", WHEN)
-        assert [e["outcome"] for e in events(page, "recap.cache")] == ["hit"]
-    else:
-        assert not [
-            e for e in events(logs, "prep.member_built") if e["member_id"] == "58"
-        ]
+    assert ended_as(logs) == [("prep.skip", "overview_incomplete")]
+    assert not events(logs, "recap.prep_build")  # no member was built
+    assert not [e for e in logs if str(e["event"]).startswith("prep.member_")]
+    assert not recap_prep.prepared(SERVICE, 2026, now=WHEN.astimezone(timezone.utc))
 
 
 # --- final review M-3: owed passes run one at a time -----------------------------
@@ -1930,10 +1910,10 @@ async def test_the_pass_reads_its_service_folder_off_the_loop(world, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_the_drained_wake_finds_its_service_in_the_face_thread(
-    started, monkeypatch
-):
-    """M-5: the lookup runs in the worker's thread, never on the loop."""
+async def test_the_drained_wake_reads_no_settings_off_its_threads(started, monkeypatch):
+    """M-5: the drained wake no longer looks a folder up; the settings file
+    is read only by the passes, each in a worker thread, never on the loop
+    or the face thread."""
     import threading
 
     w = started
@@ -1945,14 +1925,12 @@ async def test_the_drained_wake_finds_its_service_in_the_face_thread(
         return real(service)
 
     monkeypatch.setattr(people, "service_data_dir", recorded)
-    t = threading.Thread(
-        target=recap_prep._on_drained, args=(sdir(w),), name="face-thread"
-    )
+    t = threading.Thread(target=recap_prep._on_drained, name="face-thread")
     t.start()
     t.join(5)
-    assert await until(lambda: "years" in w.calls)
-    # the face thread's lookup, then the pass's own read in a worker thread
-    assert threads[0] == "face-thread" and "MainThread" not in threads
+    assert await until(lambda: w.calls.count("years") == 2)
+    assert len(threads) == 2  # one per pass
+    assert "face-thread" not in threads and "MainThread" not in threads
 
 
 def test_faces_that_cannot_be_imported_are_told_once(tmp_path, monkeypatch):
@@ -1968,22 +1946,23 @@ def test_faces_that_cannot_be_imported_are_told_once(tmp_path, monkeypatch):
     with capture_logs() as logs:
         assert recap_prep._worker_jobs(str(tmp_path)) == 0
         assert recap_prep._worker_jobs(str(tmp_path)) == 0
+        assert recap_prep._faces_stored() == 0  # no worker: no row ever stored
     recap_prep._reset_for_tests()
     lines = events(logs, "prep.faces_unavailable")
-    assert [e["log_level"] for e in lines] == ["info", "debug"]
+    assert [e["log_level"] for e in lines] == ["info", "debug", "debug"]
     assert lines[0]["error_type"] in ("ImportError", "ModuleNotFoundError")
 
 
 def test_a_drained_wake_that_cannot_reach_the_loop_is_told_once(world, monkeypatch):
     """M-6: not started, or a closed loop: info the first time, then debug."""
     with capture_logs() as logs:
-        recap_prep._on_drained(sdir(world))
-        recap_prep._on_drained(sdir(world))
+        recap_prep._on_drained()
+        recap_prep._on_drained()
         loop = asyncio.new_event_loop()
         loop.close()
         monkeypatch.setattr(recap_prep, "_loop", loop)
-        recap_prep._on_drained(sdir(world))
-        recap_prep._on_drained(sdir(world))
+        recap_prep._on_drained()
+        recap_prep._on_drained()
     lines = [
         (e["reason"], e["log_level"]) for e in events(logs, "prep.drained_dropped")
     ]
@@ -1995,21 +1974,283 @@ def test_a_drained_wake_that_cannot_reach_the_loop_is_told_once(world, monkeypat
     ]
 
 
+# --- I-2: a face row voids every answer -------------------------------------------
+
+
 @pytest.mark.asyncio
-async def test_known_limit_a_face_row_of_another_service_leaves_the_answer(started):
-    """I-2, pinned as the current behaviour, a known limit and not a
-    guarantee: every stored member row is keyed on one faces token for the
-    whole face store, but a drained wake drops the answer of its own service
-    only. A face row stored for another service moves the token this
-    service's rows are keyed on, its answer stays true, and those rows are
-    built again when first opened (without a face wait). A later fix that
-    keys a service's rows on its own face rows turns this test round."""
+async def test_a_face_row_of_another_service_voids_the_answer_until_its_pass(started):
+    """I-2 (the former known-limit pin, turned round): every stored member
+    row is keyed on one faces token for the whole face store, so a face row
+    stored for the other service leaves this service not prepared, a pass
+    is asked for it, and it is prepared again when that pass ends."""
     w = started
     assert await recap_prep.run_pass(SERVICE) is True
     assert await recap_prep.run_pass(OTHER_SERVICE) is True
-    w.checks = 0
-    w.busy_at = {0: "foreground"}  # the other service's pass waits
-    recap_prep.request_safely(OTHER_SERVICE, source="faces_drained")
-    await settle()
+    w.face_rows += 1  # the worker stored a row for the other service
+    assert not recap_prep.prepared(SERVICE, 2026)  # at once, before any wake
     assert not recap_prep.prepared(OTHER_SERVICE, 2026)
-    assert recap_prep.prepared(SERVICE, 2026)  # the known limit
+    with capture_logs() as logs:
+        recap_prep._drained()  # the face worker's queue ran dry
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+        await settle()
+    forgets = [(e["service"], e["reason"]) for e in events(logs, "prep.forget")]
+    assert forgets == [(SERVICE, "faces_drained"), (OTHER_SERVICE, "faces_drained")]
+    wakes = [
+        (e["service"], e["source"], e["outcome"]) for e in events(logs, "prep.wake")
+    ]
+    assert wakes == [
+        (SERVICE, "faces_drained", "scheduled"),
+        (OTHER_SERVICE, "faces_drained", "scheduled"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_face_row_stored_during_a_pass_leaves_its_answer_false(started):
+    """The epoch rule for face rows: a pass that read before a row of the
+    other service was stored records an answer that is not true and tells no
+    listener; the pass the drained wake asks for ends prepared."""
+    w = started
+    w.gate = asyncio.Event()
+    told: list[str] = []
+    recap_prep.on_prepared(lambda s, y: told.append(s))
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        await asyncio.wait_for(w.entered.wait(), 5)
+        w.face_rows += 1  # stored for the other service while the pass reads
+        w.gate.set()
+        await settle()
+    assert [d["prepared"] for d in events(logs, "prep.done")] == [False]
+    assert not recap_prep.prepared(SERVICE, 2026)
+    assert told == []
+    recap_prep._drained()
+    assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+    await settle()
+    assert SERVICE in told
+
+
+@pytest.mark.asyncio
+async def test_a_drained_wake_during_a_pass_runs_that_service_once_more(started):
+    w = started
+    w.gate = asyncio.Event()
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        await asyncio.wait_for(w.entered.wait(), 5)
+        w.face_rows += 1
+        recap_prep._drained()
+        w.gate.set()
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+        await settle()
+    mine = [(e["source"], e["outcome"]) for e in events(logs, "prep.wake")]
+    assert mine == [
+        ("sync", "scheduled"),
+        ("faces_drained", "coalesced"),  # SERVICE: one more pass after this one
+        ("faces_drained", "scheduled"),  # OTHER_SERVICE
+    ]
+    dones = [(d["service"], d["prepared"]) for d in events(logs, "prep.done")]
+    assert sorted(dones) == sorted(
+        [
+            (SERVICE, False),  # read before the row: data_changed
+            (SERVICE, True),
+            (OTHER_SERVICE, True),
+        ]
+    )
+    assert {
+        "event": "prep.skip",
+        "service": SERVICE,
+        "reason": "data_changed",
+        "log_level": "info",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_one_stretch_gives_each_service_one_pass_one_at_a_time(
+    started, monkeypatch
+):
+    w = started
+    seen = _overlap_probe(w, monkeypatch, {SERVICE, OTHER_SERVICE})
+    w.face_rows += 1
+    with capture_logs() as logs:
+        recap_prep._drained()
+        recap_prep._drained()  # the same services, still due: not run twice
+        assert await until(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+        await settle()
+    assert seen and max(len(s) for s in seen) == 1
+    assert [d["service"] for d in events(logs, "prep.done")] == [
+        SERVICE,
+        OTHER_SERVICE,
+    ]
+    assert not recap_prep._drained_due and recap_prep._drained_task is None
+
+
+@pytest.mark.asyncio
+async def test_out_of_season_a_drained_wake_drops_and_runs_nothing(started):
+    w = started
+    assert await recap_prep.run_pass(SERVICE) is True
+    w.now = JUL
+    with capture_logs() as logs:
+        recap_prep._drained()
+        await settle()
+    assert not events(logs, "prep.forget") and not events(logs, "prep.wake")
+    assert w.calls.count("years") == 1
+
+
+@pytest_asyncio.fixture
+async def real_faces(started, monkeypatch):
+    """A real face worker (fake engine, a temp index) whose drained wake
+    reaches the started preparation; ``_faces_stored`` reads its count."""
+    from backend.services.memories.faces import store
+    from backend.services.memories.faces import worker as face_worker
+    from backend.tests.faces_fakes import FakeEngine
+
+    monkeypatch.setattr(mi, "_db_path", started.tmp_path / "idx.db")
+    store._reset_for_tests()
+    monkeypatch.setattr(recap_prep, "_faces_stored", face_worker.rows_stored)
+    worker = face_worker.FaceWorker(
+        engine_factory=FakeEngine, is_busy=lambda: None, poll_s=0.01
+    )
+    worker.start()
+    yield worker
+    await worker.stop()
+    store._reset_for_tests()
+
+
+def face_job(w, name: str, service: str = SERVICE, *, present: bool = True):
+    from backend.services.memories.faces.worker import FaceJob
+
+    path = w.tmp_path / service / name
+    if present:
+        path.write_bytes(b"x")
+    return FaceJob("photo", sdir(w, service), "room", f"room/{name}", path)
+
+
+async def within(pred, timeout: float = 5.0) -> bool:
+    """Poll ``pred`` while the face thread works; ``False`` after ``timeout``."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        if pred():
+            return True
+        await asyncio.sleep(0.005)
+    return bool(pred())
+
+
+@pytest.mark.asyncio
+async def test_a_face_row_stored_at_the_users_priority_voids_every_answer(
+    started, real_faces, monkeypatch
+):
+    """I-2 through a real worker: a page's job (``P_RECAP``) stores a row;
+    both services are not prepared from that moment (read while the job is
+    still queued, before any wake), each gets a pass, both end prepared."""
+    from backend.services.memories.faces.worker import P_RECAP
+
+    w, worker = started, real_faces
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    at_write: list[tuple[bool, bool]] = []
+    real_finish = worker._finish
+
+    def finish(key, seq):  # on the face thread, after the write, before the wake
+        at_write.append(
+            (
+                recap_prep.prepared(SERVICE, 2026),
+                recap_prep.prepared(OTHER_SERVICE, 2026),
+            )
+        )
+        real_finish(key, seq)
+
+    monkeypatch.setattr(worker, "_finish", finish)
+    job = face_job(w, "p.jpg", OTHER_SERVICE)
+    with capture_logs() as logs:
+        worker.enqueue([job], P_RECAP)
+        assert await worker.wait_for([job], 5.0)
+        assert await within(
+            lambda: recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+        await settle()
+    assert at_write == [(False, False)]
+    drained = [
+        e["service"]
+        for e in events(logs, "prep.wake")
+        if e["source"] == "faces_drained"
+    ]
+    assert drained == [SERVICE, OTHER_SERVICE]
+
+
+@pytest.mark.asyncio
+async def test_a_stretch_that_stored_nothing_keeps_every_answer(started, real_faces):
+    from backend.services.memories.faces.worker import P_BACKGROUND, P_RECAP
+
+    w, worker = started, real_faces
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert await recap_prep.run_pass(OTHER_SERVICE) is True
+    gone = face_job(w, "gone.jpg", present=False)
+    also = face_job(w, "also.jpg", OTHER_SERVICE, present=False)
+    with capture_logs() as logs:
+        worker.enqueue([gone], P_RECAP)
+        worker.enqueue([also], P_BACKGROUND)
+        assert await worker.wait_for([gone, also], 5.0)
+        assert await within(lambda: worker.snapshot()["missing"] == 2)
+        await settle()
+    assert recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)
+    assert not events(logs, "prep.wake") and not events(logs, "prep.forget")
+    assert w.calls.count("years") == 2  # the two passes before the jobs
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_stored_nothing_leads_to_no_further_pass(
+    started, real_faces, monkeypatch
+):
+    """Requirement 3: member A's build queues one face job each time. The
+    first time it stores a row: one stretch, one pass per service. In those
+    passes the row is fresh (``skipped``), the stretch stores nothing, and no
+    further pass follows."""
+    from backend.services.memories.faces import worker as face_worker
+    from backend.services.memories.faces.worker import P_BACKGROUND
+
+    w, worker = started, real_faces
+    job = face_job(w, "a.jpg")
+    fake_build = recap.prep_member_recap
+
+    async def build(service, sdd, summary, year, *, now):
+        if service == SERVICE and summary.member_ids[0] == "A":
+            worker.enqueue([job], P_BACKGROUND)  # what the background mode does
+        return await fake_build(service, sdd, summary, year, now=now)
+
+    monkeypatch.setattr(recap, "prep_member_recap", build)
+    before = face_worker.rows_stored()
+    with capture_logs() as logs:
+        recap_prep.request_safely(SERVICE, source="sync")
+        assert await within(
+            lambda: worker.snapshot()["skipped"] == 1
+            and worker.snapshot()["pending"] == 0
+            and recap_prep.prepared(SERVICE, 2026)
+            and recap_prep.prepared(OTHER_SERVICE, 2026)
+        )
+        await settle()
+        for _ in range(20):
+            await asyncio.sleep(0.005)  # room for a wake that should not come
+        await settle()
+    assert face_worker.rows_stored() - before == 1
+    assert (worker.snapshot()["done"], worker.snapshot()["skipped"]) == (1, 1)
+    drained = sorted(
+        e["service"]
+        for e in events(logs, "prep.wake")
+        if e["source"] == "faces_drained"
+    )
+    assert drained == [SERVICE, OTHER_SERVICE]  # one per service, never more
+    per_service = [d["service"] for d in events(logs, "prep.done")]
+    assert per_service.count(SERVICE) == 2  # the sync's pass and the stretch's
+    assert per_service.count(OTHER_SERVICE) == 1
+    assert recap_prep.prepared(SERVICE, 2026)
+    assert recap_prep.prepared(OTHER_SERVICE, 2026)

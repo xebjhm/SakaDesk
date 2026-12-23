@@ -12,6 +12,11 @@ worker threads ``asyncio.to_thread`` starts (it copies the context) and into
 a task created inside it, and nowhere else: the page's own requests run in
 their own contexts and write every line as before. A line is held with its
 logger, event and fields, and written with the same ones.
+
+A released line is written when :func:`release` runs (for the preparation,
+when the member's step ends) and carries that time, not the time it was
+made: lines written meanwhile outside the hold (another module's warning,
+for one) come before it in the log although they were made after it.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ def hold() -> Iterator[list[HeldLine]]:
 
 
 def release(lines: list[HeldLine]) -> None:
-    """Write the held ``lines`` now, in the order they were held."""
+    """Write the held ``lines`` now (with the time of this call), in the
+    order they were held."""
     for log, event, fields in lines:
         log.info(event, **fields)
