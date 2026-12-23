@@ -30,15 +30,23 @@ that raises counts as not busy (``prep.busy_check_failed``,
 next wake of any service also requests it (``prep.wake``
 ``source=owed``), and it is asked for again on its own: a pass that stops
 for any reason but ``shutdown`` starts the one timer for owed passes
-(``recap_prep_retry``, a tracked task; at most one is alive, none while
-nothing is owed, none before :func:`start` or after :func:`stop`). Every
+(``recap_prep_retry``, a tracked task; at most one is alive, none is
+started while nothing is owed, none before :func:`start` or after
+:func:`stop`; it ends at its first look that finds nothing owed, so it can
+outlive the owed set by one :data:`RETRY_AFTER_S` sleep). Every
 :data:`RETRY_AFTER_S` it asks the busy check again; while the app is still
 busy the services stay owed and it logs only ``prep.retry_wait`` at debug
 (``reason``, ``owed``), since that can last for hours while the app is in
 use. Once the check names no reason (or only ``budget_full``) it requests
 every owed service (``prep.wake`` ``source=retry``; out of season one is
 no longer owed instead); a retry brings no new data, so it drops no
-answer. A pass that stops again stays owed for the next look, never
+answer. A request that cannot be scheduled there is contained per
+service (``prep.failed`` ``stage=retry``, ``service``): it stays owed and
+the timer goes on with the others (the same stage, with no service, when
+the timer itself cannot be started). A pass is no longer owed from its
+start, so one that returns before its first check (out of season, an
+unknown service, the archive away) is not retried; its next real wake
+runs it. A pass that stops again stays owed for the next look, never
 sooner than :data:`RETRY_AFTER_S`. The timer ends when nothing is owed
 after a look, when the check answers ``shutdown`` (never retried), and at
 :func:`stop`. After ``begin_shutdown`` the check answers ``shutdown``, so
@@ -401,7 +409,15 @@ async def _retry_owed() -> None:
                 if not _in_season(service):
                     _owed.discard(service)  # no pass runs out of season
                     continue
-                _schedule(service, "retry")
+                try:
+                    _schedule(service, "retry")
+                except Exception as exc:  # noqa: BLE001 - still owed: next look
+                    logger.warning(
+                        "prep.failed",
+                        stage="retry",
+                        service=service,
+                        error_type=type(exc).__name__,
+                    )
             if not _owed:
                 return
     finally:
@@ -442,6 +458,10 @@ def _forget(service: str, reason: str) -> None:
 async def run_pass(service: str) -> bool:
     """One pass of ``service`` (unguarded); ``True`` when it ended prepared."""
     started = _clock()
+    # No longer owed from the start: a pass that returns at a gate below (out
+    # of season, unknown service, archive away) is not one a retry can help;
+    # one that yields re-owes itself in ``_stopped``.
+    _owed.discard(service)
     now = _now()
     today = now.astimezone(JST).date()
     year = prep_season_year(today)
@@ -458,7 +478,6 @@ async def run_pass(service: str) -> bool:
         _forget(service, "no_archive")  # away or gone: nothing here is checked
         return False
     tally = _Tally()
-    _owed.discard(service)
     epoch = _epochs.get(service, 0)
 
     def end(whole: bool) -> bool:

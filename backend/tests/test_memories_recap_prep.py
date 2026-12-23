@@ -1583,3 +1583,108 @@ def test_a_pass_run_before_the_start_arms_no_timer(world):
     asyncio.run(recap_prep.run_pass(SERVICE))
     assert SERVICE in recap_prep._owed
     assert recap_prep._retry_task is None
+
+
+@pytest.mark.asyncio
+async def test_an_owed_pass_whose_archive_is_away_is_retried_once(retry):
+    """I-3: a retried pass that returns at the ``no_archive`` gate is no longer
+    owed, so the timer ends; the archive coming back is the other wakes' job."""
+    import shutil
+
+    w = retry.world
+    w.busy_at = {0: "foreground"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    assert SERVICE in recap_prep._owed
+    timer = recap_prep._retry_task
+    assert timer is not None
+    shutil.rmtree(w.tmp_path / SERVICE)  # the drive went to sleep meanwhile
+    with capture_logs() as logs:
+        assert await until(lambda: len(retry.sleep.waits) == 1)
+        retry.sleep.release()  # the look is clear: one retry pass
+        assert await until(lambda: len(retry.sleep.waits) == 2)
+        assert SERVICE not in recap_prep._owed
+        retry.sleep.release()  # its next look finds nothing owed: it ends
+        assert await until(lambda: timer.done())
+        for _ in range(20):  # however long the clock runs: no further look
+            retry.sleep.release()
+            await settle()
+            await until(lambda: False, rounds=5)
+    assert recap_prep._retry_task is None
+    assert SERVICE not in recap_prep._owed
+    assert retry.sleep.waits == [recap_prep.RETRY_AFTER_S] * 2
+    assert [e["source"] for e in events(logs, "prep.wake")] == ["retry"]
+    assert [e["reason"] for e in events(logs, "prep.skip")] == ["no_archive"]
+    assert w.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_retried_pass_that_yields_again_is_retried_one_bound_later(retry):
+    """M-8: still owed after its retry yields; the same timer runs it at the
+    next look, never sooner."""
+    w = retry.world
+    # the sync's pass yields; the look is clear; the retried pass yields again;
+    # the next look is clear and the pass runs
+    w.busy_at = {0: "foreground", 2: "foreground"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    timer = recap_prep._retry_task
+    assert timer is not None
+    with capture_logs() as logs:
+        assert await until(lambda: len(retry.sleep.waits) == 1)
+        retry.sleep.release()  # first look: clear; the retried pass yields
+        assert await until(lambda: len(retry.sleep.waits) == 2)
+        await settle()
+        assert SERVICE in recap_prep._owed
+        assert recap_prep._retry_task is timer and not timer.done()
+        assert not recap_prep.prepared(SERVICE, 2026) and w.calls == []
+        assert len(events(logs, "prep.wake")) == 1  # nothing before the bound
+        retry.sleep.release()  # second look, one bound later: the pass runs
+        assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
+        await settle()
+    assert recap_prep._retry_task in (timer, None)  # one timer task throughout
+    assert [e["source"] for e in events(logs, "prep.wake")] == ["retry", "retry"]
+    assert [e["reason"] for e in events(logs, "prep.yield")] == ["foreground"]
+    assert set(retry.sleep.waits) == {recap_prep.RETRY_AFTER_S}
+    assert SERVICE not in recap_prep._owed
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_cannot_schedule_one_service_keeps_the_rest(
+    retry, monkeypatch
+):
+    """M-9: one failed request is contained; the other owed service still gets
+    its pass and the timer lives on for the failed one."""
+    w = retry.world
+    w.busy_at = {0: "sync", 1: "sync", 2: "sync"}
+    recap_prep.request_safely(SERVICE, source="sync")
+    await settle()
+    recap_prep.request_safely(OTHER_SERVICE, source="sync")
+    await settle()
+    assert recap_prep._owed == {SERVICE, OTHER_SERVICE}
+    timer = recap_prep._retry_task
+    real = recap_prep._schedule
+
+    def flaky(service, source):
+        if service == SERVICE:
+            raise RuntimeError("no loop")
+        real(service, source)
+
+    monkeypatch.setattr(recap_prep, "_schedule", flaky)
+    with capture_logs() as logs:
+        assert await until(lambda: len(retry.sleep.waits) == 1)
+        retry.sleep.release()
+        assert await until(lambda: recap_prep.prepared(OTHER_SERVICE, 2026))
+        assert await until(lambda: len(retry.sleep.waits) == 2)
+    assert {
+        "event": "prep.failed",
+        "stage": "retry",
+        "service": SERVICE,
+        "error_type": "RuntimeError",
+        "log_level": "warning",
+    } in logs
+    assert recap_prep._retry_task is timer and not timer.done()
+    assert SERVICE in recap_prep._owed and SERVICE not in recap_prep._running
+    monkeypatch.setattr(recap_prep, "_schedule", real)
+    retry.sleep.release()  # the next look requests it again
+    assert await until(lambda: recap_prep.prepared(SERVICE, 2026))
