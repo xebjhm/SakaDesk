@@ -890,7 +890,8 @@ async def test_the_face_worker_running_dry_wakes_its_service(started):
                 break
             await asyncio.sleep(0)
         await settle()
-        recap_prep._drained("not-a-service-folder")
+        recap_prep._on_drained("not-a-service-folder")
+        await settle()
     assert w.calls.count("years") == 1
     assert {
         "event": "prep.wake",
@@ -923,8 +924,10 @@ async def test_the_worker_hook_never_raises(world, monkeypatch):
 
     monkeypatch.setattr(recap_prep, "_services", [SERVICE])
     monkeypatch.setattr(people, "service_data_dir", boom)
+    # the lookup raises in the face thread; the loop logs it
+    assert recap_prep._service_of(sdir(world)) == (None, "RuntimeError")
     with capture_logs() as logs:
-        recap_prep._drained(sdir(world))
+        recap_prep._drained(*recap_prep._service_of(sdir(world)))
     assert {
         "event": "prep.failed",
         "stage": "drained",
@@ -1904,3 +1907,89 @@ async def test_owed_passes_of_a_retry_run_one_after_another(retry, monkeypatch):
         e["service"] for e in events(logs, "prep.wake") if e["source"] == "retry"
     ]
     assert retried == [SERVICE, OTHER_SERVICE]
+
+
+# --- final review minors ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_pass_reads_its_service_folder_off_the_loop(world, monkeypatch):
+    """M-5: ``people.service_data_dir`` reads the settings file."""
+    import threading
+
+    threads: list[bool] = []
+    real = people.service_data_dir
+
+    def recorded(service, base=None):
+        threads.append(threading.current_thread() is threading.main_thread())
+        return real(service)
+
+    monkeypatch.setattr(people, "service_data_dir", recorded)
+    assert await recap_prep.run_pass(SERVICE) is True
+    assert threads == [False]
+
+
+@pytest.mark.asyncio
+async def test_the_drained_wake_finds_its_service_in_the_face_thread(
+    started, monkeypatch
+):
+    """M-5: the lookup runs in the worker's thread, never on the loop."""
+    import threading
+
+    w = started
+    threads: list[str] = []
+    real = people.service_data_dir
+
+    def recorded(service, base=None):
+        threads.append(threading.current_thread().name)
+        return real(service)
+
+    monkeypatch.setattr(people, "service_data_dir", recorded)
+    t = threading.Thread(
+        target=recap_prep._on_drained, args=(sdir(w),), name="face-thread"
+    )
+    t.start()
+    t.join(5)
+    assert await until(lambda: "years" in w.calls)
+    # the face thread's lookup, then the pass's own read in a worker thread
+    assert threads[0] == "face-thread" and "MainThread" not in threads
+
+
+def test_faces_that_cannot_be_imported_are_told_once(tmp_path, monkeypatch):
+    """M-6: polled on every notifier tick, so info once, then debug."""
+    import sys
+
+    recap_prep._reset_for_tests()
+
+    from backend.services.memories import faces
+
+    monkeypatch.setitem(sys.modules, "backend.services.memories.faces.worker", None)
+    monkeypatch.delattr(faces, "worker", raising=False)
+    with capture_logs() as logs:
+        assert recap_prep._worker_jobs(str(tmp_path)) == 0
+        assert recap_prep._worker_jobs(str(tmp_path)) == 0
+    recap_prep._reset_for_tests()
+    lines = events(logs, "prep.faces_unavailable")
+    assert [e["log_level"] for e in lines] == ["info", "debug"]
+    assert lines[0]["error_type"] in ("ImportError", "ModuleNotFoundError")
+
+
+def test_a_drained_wake_that_cannot_reach_the_loop_is_told_once(world, monkeypatch):
+    """M-6: not started, or a closed loop: info the first time, then debug."""
+    with capture_logs() as logs:
+        recap_prep._on_drained(sdir(world))
+        recap_prep._on_drained(sdir(world))
+        loop = asyncio.new_event_loop()
+        loop.close()
+        monkeypatch.setattr(recap_prep, "_loop", loop)
+        recap_prep._on_drained(sdir(world))
+        recap_prep._on_drained(sdir(world))
+    lines = [
+        (e["reason"], e["log_level"]) for e in events(logs, "prep.drained_dropped")
+    ]
+    assert lines == [
+        ("not_started", "info"),
+        ("not_started", "debug"),
+        ("loop_closed", "info"),
+        ("loop_closed", "debug"),
+    ]
