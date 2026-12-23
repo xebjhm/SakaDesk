@@ -186,8 +186,9 @@ _ended: dict[tuple[str, int, date], _Ended] = {}
 _running: set[str] = set()
 _again: set[str] = set()
 _owed: set[str] = set()
-# service -> how many times its data changed (a request with new data, a
-# pass that raised); a pass records its answer only if this did not move.
+# service -> how many times its answers were dropped (every ``_forget``: a
+# request with new data, a pass that raised, a pass that found no archive);
+# a pass records its answer only if this did not move.
 _epochs: dict[str, int] = {}
 _told: set[tuple[str, str]] = set()  # quiet skips already logged at info
 _listeners: list[PreparedListener] = []
