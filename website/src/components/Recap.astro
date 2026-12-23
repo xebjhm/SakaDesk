@@ -23,8 +23,7 @@ const rowWidth = posters.reduce((sum, p) => sum + p.w, 0);
 
 <section id="recap" class="on-night bg-night text-night-ink" aria-labelledby="recap-title">
   <div class="sheet py-24 lg:py-32">
-    <p class="eyebrow text-night-ink">{t(lang, 'recap.eyebrow')}</p>
-    <p class="mt-6 font-display text-figure font-semibold tabular-nums text-night-ink" aria-hidden="true">{RECAP_YEAR}</p>
+    <p class="font-display text-figure font-semibold tabular-nums text-night-ink" aria-hidden="true">{RECAP_YEAR}</p>
     <h2 id="recap-title" class="mt-4 font-display text-chapter font-semibold text-night-ink">
       <span class="sr-only">{RECAP_YEAR} </span>{t(lang, 'recap.title')}
     </h2>
