@@ -76,8 +76,9 @@ row is no wake). A pass that stopped for a busy app leaves the day's
 earlier answer as it was, unless new data dropped it: a request from a
 wake that follows new data (:data:`FRESH_DATA_SOURCES`: ``sync``, new
 messages; ``faces_drained``, new face rows, which move the faces token)
-and a pass that raised drop every answer of that service (``prep.forget``,
-``service``, ``reason`` the source or ``pass_failed``, ``answers``), so
+a pass that raised and a pass that finds no archive folder drop every
+answer of that service (``prep.forget``, ``service``, ``reason`` the
+source, ``pass_failed`` or ``no_archive``, ``answers``), so
 it is false until a pass that read the new data ends prepared. A pass in
 flight when that happens records no answer when it ends (``prep.skip``
 ``reason=data_changed``; its ``prep.done`` says ``prepared=False``): it
@@ -121,8 +122,9 @@ to the loop and requests the service whose data folder it is (``prep.skip``
 ``reason=unknown_service_dir`` for none; ``prep.failed``
 ``stage=drained`` when that lookup raises); :func:`stop` clears it,
 cancels the wakes and the passes in flight and waits for them. A service
-without its archive folder is skipped (``prep.skip``
-``reason=no_archive``).
+without its archive folder (deleted, or away with its drive) is skipped
+(``prep.skip`` ``reason=no_archive``) and its answers are dropped
+(``prep.forget`` ``reason=no_archive``): nothing of it could be checked.
 
 Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``source``, ``outcome`` ``scheduled`` / ``coalesced``), ``prep.skip``
@@ -380,6 +382,7 @@ async def run_pass(service: str) -> bool:
         return False
     if not await asyncio.to_thread(sdd.is_dir):
         _skip(service, "no_archive")
+        _forget(service, "no_archive")  # away or gone: nothing here is checked
         return False
     tally = _Tally()
     _owed.discard(service)
