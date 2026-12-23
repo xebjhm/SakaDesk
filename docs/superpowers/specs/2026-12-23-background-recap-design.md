@@ -1,6 +1,7 @@
 # Background-prepared year recap: design
 
-Date: 2026-12-23. Status: controller's design under the owner's standing delegation
+Date: 2026-12-23. Status: built (see "As built" at the end, which governs where it differs
+from the design); controller's design under the owner's standing delegation
 ("接著做還沒做完的部分", 2026-12-23); the release that carries it needs the owner's go.
 
 ## Why
@@ -143,3 +144,75 @@ the elapsed times are recorded in the report.
 ## Versions
 
 No PAYLOAD / RULES / CARDS / HEADER version moves: no stored payload or rule changes.
+(As built, the rules version did move; see below.)
+
+## As built (2026-12-24)
+
+Where this section and the design above differ, this section is what the code does. The
+module docstrings of `recap_prep.py` and `notify_scheduler.py` are the exact reference.
+
+### The preparation pass
+
+As designed, plus:
+
+- **An owed pass comes back by itself.** A pass that yields because the app is busy (any
+  reason but shutdown) leaves its service owed. One timer for all owed services asks the
+  busy check every 30 s; once the app is no longer busy it asks for the pass again
+  (`prep.wake source=retry`), and while it is still busy the service stays owed
+  (`prep.retry_wait`, debug). A retry drops no answer. A pass that stops at a gate a retry
+  cannot help (no archive, out of season, an unknown service) is not owed. Without the
+  timer the blog backup that follows every sync kept the pass from ever running, which the
+  first Windows build showed.
+- **New data drops the answer.** A request that follows new data (source `sync` or
+  `faces_drained`) drops the service's answers before its pass (`prep.forget`).
+- The wake sources in the log are `startup`, `midnight`, `sync`, `faces_drained`, `owed`
+  and `retry`.
+- **The "My year" poster is built over one room listing**, the one its key is made from.
+  Before, a room that came or went between two listings could store a poster under a key
+  that did not match the people it held.
+
+### "Prepared"
+
+True only when the last pass of today (JST) that ended for that service and year found the
+shelf whole with the year on it, the overview and the poster whole, and no failed member;
+and since that pass ended no new data arrived, no pass raised, no pass found the archive
+missing, and no sync is writing the service or refreshing its Memories. A listing that is
+away, gone, holds a room out or cannot open the index never gives true. A member left
+waiting for faces counts as built only once the face worker has no jobs left for that
+folder, so the answer can turn true without a pass, and then without a call to the
+listener.
+
+### The notices
+
+As designed, with these decisions:
+
+- **Order of the checks for a recap occasion.** A sync of that service running or queued
+  holds it (`sync_running`). Then the years scan: a scan that is not whole holds it
+  (`recap_years_incomplete`) whether or not the year is listed from the other rooms (the
+  owner's ruling of 2026-12-24, "wait until it can be read"; before, a listed year was sent);
+  a whole scan without the year is `no_recap_yet`. Then, for `open` only, the opened marker
+  (`already_opened`, the one case that is recorded, as `skipped`). Last, `prepared`
+  (`not_prepared_yet`). A held occasion records nothing and is asked again.
+- **The marker** is written by the member-recap route on any 200, whatever the tier, with
+  the canonical service id, the first time only (`recap.opened_marked`). A failed write is
+  one warning (`recap.opened_mark_failed`, the error's type only) and the recap is served.
+  The preparation pass does not go through the route and never writes it. It lives in the
+  existing key-value preferences of `app_state.db` (no schema change) and is not pruned.
+  It has no season test: the app's own pages offer the current year from December 1 only.
+- **The wake.** A pass that ends prepared wakes the notifier only when the notifier's last
+  recap build left that service and year at `not_prepared_yet`; otherwise nothing is
+  woken. Every tick reads `prepared` and the ledger itself, so a call to the listener
+  alone never sends.
+- **A consequence to know.** A room that stays unreadable through the whole window keeps
+  that service's recap notice from being sent at all. The page still serves the shelf
+  without her.
+
+### Faces head start
+
+As designed: the feed's season opens seven days before December 1.
+
+### Versions
+
+The single-flight guard and the poster's one listing changed a rule module, so the rules
+version moved from 35 to 36 (approved by the owner on 2026-12-23) and stored member recaps
+are rebuilt once under it. No payload, cards or header version moved.
