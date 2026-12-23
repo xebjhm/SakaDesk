@@ -22,9 +22,12 @@ the page then reads:
    priority, never awaited);
 4. the "My year" poster (``recap_personal.personal_poster_checked``).
 
-So a pass lists the rooms three times, whatever the number of members: the
-years shelf and the poster each list them themselves (neither takes a
-caller's listing), and the pass once for the overview and the members.
+So a pass over members whose stored rows are all current lists the rooms
+three times, whatever the number of members: the years shelf and the
+poster each list them themselves (neither takes a caller's listing), and
+the pass once for the overview and the members. Each member that is built
+(her row missing or no longer current) adds one listing: her build's
+quiet-days scan makes its own, in the pinned ``recap`` module.
 
 Nothing new is stored and no key changes: what each builder stores, and
 what it serves without storing, is its own rule.
@@ -36,8 +39,8 @@ thumbnail cache's own limit, which the face worker ignores too); a check
 that raises counts as not busy (``prep.busy_check_failed``,
 ``error_type``), as in the face worker. A stopped pass is **owed** (one
 that stopped for ``shutdown`` too): the next request of any service
-through :func:`request_safely` (the ``sync`` and ``faces_drained`` wakes;
-the start-up and midnight wakes run a pass of every service anyway) also
+through :func:`request_safely` (the ``sync`` wake; the start-up, midnight
+and drained wakes run a pass of every service anyway) also
 asks for the owed passes (``prep.wake`` ``source=owed``), and they are
 asked for again on their own: a pass that stops for any reason but
 ``shutdown`` starts the one timer for owed passes
@@ -63,16 +66,23 @@ contains it as any (``stage=request``), the timer logs ``prep.failed``
 and its next look starts it. A pass is no longer owed from its
 start, so one that returns before its first check (out of season, an
 unknown service, the archive away) is not retried; its next real wake
-runs it. A pass that stops again stays owed for the next look, never
-sooner than :data:`RETRY_AFTER_S`. The timer ends when nothing is owed
+runs it. A pass that stops again stays owed until the timer's next look
+or a run of owed passes that has not run it yet. The timer's looks are
+:data:`RETRY_AFTER_S` apart (each sleep starts when the previous look
+ends), so that bound holds between two looks, not from the moment a pass
+stopped: a pass that stops late in a sleep is looked at again seconds
+later, and a service that becomes owed while a run is going, and that
+the run has not run yet, is taken by that run when it gets to it.
+The timer ends when nothing is owed
 after a look, when the check answers ``shutdown`` (never retried), and at
 :func:`stop`. After ``begin_shutdown`` the check answers ``shutdown``, so
 a pass stops at its next checkpoint.
 
-**One pass per service.** :func:`request_safely` (the ``sync`` and
-``faces_drained`` wakes) schedules a pass of its service as a tracked task
-(``recap_prep``); the start-up and midnight wakes run theirs inside the
-wake task and the owed passes inside theirs (see above). Whoever asks, a
+**One pass per service.** :func:`request_safely` (the ``sync`` wake)
+schedules a pass of its service as a tracked task (``recap_prep``); the
+start-up and midnight wakes run theirs inside the wake task, the owed
+passes inside theirs (see above) and the drained passes inside theirs
+(see **Wakes**). Whoever asks, a
 request while a pass of that service runs marks one more pass, which
 starts when the running one ends (``prep.wake`` ``outcome=coalesced``),
 the face feed's pattern. Requests are refused
@@ -110,40 +120,53 @@ first caller's context):
 Each member's step runs inside ``held_log.hold``: the lines its reads
 write through ``held_log`` (``memories_person_resolved`` and each room's
 ``memory_index_hit``) are dropped for a current member and written, before
-her own line, for every other one; the page's own requests write them as
-before. The pinned ``recap`` module still writes ``recap.cache`` and
-``recap.prep_build`` for every member, so a pass over unchanged data costs
-those two lines per member and a few per pass.
+her own line, for every other one; they are written when her step ends and
+carry that time, so they follow lines written meanwhile outside the hold
+(the pinned module's own, for one) although they were made before them.
+The page's own requests write them as before. The pinned ``recap`` module
+still writes ``recap.cache`` and ``recap.prep_build`` for every member, so
+a pass over unchanged data costs those two lines per member and a few per
+pass.
 
 **Prepared** (:func:`prepared`): the last pass of the JST day that
 **ended** (not stopped by a busy app, not cancelled; a ``prep.skip`` for
 the shelf or the overview ends it not prepared) for that service and
 year saw the shelf with the year on it, the overview and the poster whole
 (a poster that is whole and not offered is legitimately absent), and no
-failed member. A member left waiting keeps it false while the face worker
-still has jobs of that service folder (``FaceWorker.pending_for``); with
-none left she counts as built with what there is, and :func:`prepared`
-turns true with no :func:`on_prepared` call (a stretch that stored no face
-row is no wake). A pass that stopped for a busy app leaves the day's
-earlier answer as it was, unless something dropped it. A request from a
-wake that follows new data (:data:`FRESH_DATA_SOURCES`: ``sync``, new
-messages; ``faces_drained``, new face rows of that service, which move
-the faces token), a pass that raised and a pass that finds no archive
-folder each drop every answer of that service (``prep.forget``,
-``service``, ``reason`` the source, ``pass_failed`` or ``no_archive``,
-``answers``), so it is false until a pass that read the new data ends
-prepared. A known limit: the faces token every stored member row is keyed
-on is one counter for the whole face store, and a drained wake is for the
-one service whose folder ran dry. So a face row stored for another
-service, or by a page request at the user's priority (which gives no
-drained wake), moves the token this service's rows are keyed on, its
-answer stays true, and those rows are built again when first opened,
-without a face wait. A pass in
-flight when that happens records no answer when it ends (``prep.skip``
-``reason=data_changed``; its ``prep.done`` says ``prepared=False``): it
-read the older data. The wakes ``startup``, ``midnight`` and ``owed``
-bring no new data and drop nothing (at start-up and at a new JST day
-there is no answer of that day yet). Whatever the answer, :func:`prepared`
+failed member, and no face row was stored since that pass started. A
+member left waiting keeps it false while the face worker still has jobs of
+that service folder (``FaceWorker.pending_for``); with none left she
+counts as built with what there is, and :func:`prepared` turns true with
+no :func:`on_prepared` call when those jobs stored no row (a stretch that
+stored no face row is no wake); when they stored one, the rule below keeps
+it false until a later pass ends prepared. **A face row voids every
+answer.** Every stored member row is keyed on the faces token, one
+counter for the whole face store, and the identity rule reads the faces
+of every service under the output folder, so a face row stored for any
+service, at any priority (a page request's too), leaves the stored member
+rows of every service stale. :func:`prepared` compares the face worker's
+count of stored rows (``worker.rows_stored``) with the count the pass read
+when it started: it is false, for every service, from the moment the
+worker counts a row (see :func:`prepared` for the one read that can still
+see true) until a pass of that service that started after the row ends
+prepared. A pass during which a row is stored therefore leaves its answer
+false (its ``prep.done`` says ``prepared=False``) and tells no listener;
+once the face worker's whole queue has run dry, its drained wake asks for
+a pass of every service in season (see **Wakes**). A pass that stopped
+for a busy app leaves the day's earlier answer as it was, unless
+something dropped it or a face row voided it. A wake that follows new
+data (:data:`FRESH_DATA_SOURCES`: ``sync``, new messages of its service;
+``faces_drained``, new face rows, for every service in season), a pass
+that raised and a pass that finds no archive folder each drop every
+answer of the service (``prep.forget``, ``service``, ``reason`` the
+source, ``pass_failed`` or ``no_archive``, ``answers``), so it is false
+until a pass that read the new data ends prepared. A pass in flight when
+its service's answers are dropped records no answer when it ends
+(``prep.skip`` ``reason=data_changed``; its ``prep.done`` says
+``prepared=False``): it read the older data. The wakes ``startup``,
+``midnight``, ``owed`` and ``retry`` bring no new data and drop nothing
+(at start-up and at a new JST day there is no answer of that day yet).
+Whatever the answer, :func:`prepared`
 is false while a sync writes the service or its Memories refresh is
 pending (``index.refresh_pending`` on the service folder of the pass that
 gave it). Every sync that opened its writing mark then makes its own
@@ -156,12 +179,13 @@ mark closes, except during shutdown, when nothing may be scheduled
 service; the answer ends with the process). A sync that stops before it
 opens the mark changes nothing. A Verify & Fix run that reached a repair
 step (it may have written media and ``messages.json``) ends the same way
-as a sync that did not complete, whatever its end, shutdown included; one
-that reached no repair step drops nothing. Other writes drop no answer: the
-fan's own actions that move a member's key (a favourite added or removed,
-a poster choice stored or cleared) and a face row stored for another
-service or by a page request (see below) leave the answer as it was, and
-those rows are built again when first opened. The answer lives in process, per
+as a sync that did not complete, whether the repair finished, failed or
+was cancelled, with the same exception during shutdown; one that reached
+no repair step drops nothing. The fan's own actions that move a member's
+key (a favourite added or removed, a poster choice stored or cleared)
+drop no answer: it stays as it was, and those rows are built again when
+first opened. (A face row is not such a write: it voids every answer, see
+above.) The answer lives in process, per
 (service, year, JST date): after a restart, and from JST midnight, it is
 false until a pass ends; a pass drops only the answers of days before its
 own. Each pass that ends prepared calls every :func:`on_prepared`
@@ -182,23 +206,31 @@ order (``faces.feed.request_service_safely``; the feed decides its own
 season; a feed module that cannot be imported logs ``prep.failed``
 ``stage=feed``) and runs a pass of every service again
 (``source=midnight``). Other wakes: the end of a sync's Memories refresh
-(``sync_service._refresh_memories``, ``source=sync``) and the face worker
-running out of jobs of a service folder after a background stretch that
-stored a face row (a stretch that stored nothing is no wake, so a job that
-keeps failing never loops)
-(``source=faces_drained``): :func:`start` sets the worker's drained
-listener (``prep.failed`` ``stage=drained_hook`` when the face modules
-cannot be imported: no such wake then), which hops from the face thread
-to the loop and requests the service whose data folder it is (found in
-the face thread, since it reads the settings file; ``prep.skip``
-``reason=unknown_service_dir`` for none; ``prep.failed``
-``stage=drained`` when that lookup raises; ``prep.drained_dropped``,
-``reason`` ``not_started`` or ``loop_closed``, info the first time each and
-then debug, when the wake cannot reach the loop); and the owed passes' timer
-(``source=retry``, see **Background priority**). :func:`stop` clears the
-listener, cancels the wakes, the timer, the owed passes' task and the
-passes in flight and waits for them. A service
-without its archive folder (deleted, or away with its drive) is skipped
+(``sync_service._refresh_memories``, ``source=sync``); the face worker's
+whole queue running dry (no job of any service folder, at any priority,
+left) after a stretch that stored a face row (``source=faces_drained``;
+a stretch that stored nothing is no wake, so a job that keeps failing
+never loops), or the worker turning unavailable in such a stretch; and
+the owed passes' timer (``source=retry``, see **Background priority**).
+:func:`start` sets the worker's drained listener (``prep.failed``
+``stage=drained_hook`` when the face modules cannot be imported: no such
+wake then), which hops from the face thread to the loop
+(``prep.drained_dropped``, ``reason`` ``not_started`` or ``loop_closed``,
+info the first time each and then debug, when the wake cannot reach the
+loop). There the wake drops the answers of every service in season
+(``prep.forget`` ``reason=faces_drained``, one line per service that had
+one) and marks each **due**; one tracked task (``recap_prep_drained``)
+runs the due services, sorted, one after another, each through the same
+guard as any pass (``prep.wake`` ``source=faces_drained``). While it runs
+another drained wake only marks services due again: one still due is not
+run twice, one it has already run is run once more. So one stretch gives
+at most one pass per service. When that task cannot be started the due
+services become owed (``prep.failed`` ``stage=drained``, the timer
+armed). The passes ask for nothing themselves: a pass whose builds queue
+no face job that stores a row leads to no further pass. :func:`stop`
+clears the listener, cancels the wakes, the timer, the owed and the
+drained passes' tasks and the passes in flight and waits for them. A
+service without its archive folder (deleted, or away with its drive) is skipped
 (``prep.skip`` ``reason=no_archive``) and its answers are dropped
 (``prep.forget`` ``reason=no_archive``): nothing of it could be checked.
 
@@ -216,7 +248,8 @@ Logs carry codes, ids and counts only: ``prep.wake`` (``service``,
 ``error_type``), ``prep.busy_check_failed``, ``prep.listener_failed``,
 ``prep.drained_dropped`` (``reason``) and ``prep.faces_unavailable``
 (``error_type``: the face modules cannot be imported, so no worker holds a
-job; info once, then debug, since the notifier asks on every tick).
+job or stores a row; info once, then debug, since the notifier asks on
+every tick).
 ``prep.wake`` sources: ``startup``, ``midnight``, ``sync``,
 ``faces_drained``, ``owed`` and ``retry``.
 """
@@ -262,11 +295,15 @@ class _Ended:
     service_dir: str
     whole: bool  # shelf with the year, overview, poster whole; no failed member
     waiting: int  # members left with face jobs pending
+    faces: int  # the face worker's stored-row count when the pass started
 
 
 # Event-loop state: the answers (today's, and at most the older days' a
 # pass has not dropped yet), the per-service guard, the data epochs, the
-# quiet skips, the listeners and the service's own tasks.
+# quiet skips, the listeners and the service's own tasks. One exception:
+# ``_on_drained`` runs on the face thread and may add to ``_told`` (through
+# ``_once``); a set's ``add`` is atomic under the interpreter lock, and the
+# worst a race costs is one more info line where a debug one was due.
 _ended: dict[tuple[str, int, date], _Ended] = {}
 _running: set[str] = set()
 _again: set[str] = set()
@@ -282,6 +319,10 @@ _services: list[str] = []
 _wake_task: asyncio.Task[None] | None = None
 _retry_task: asyncio.Task[None] | None = None  # the one timer for owed passes
 _owed_task: asyncio.Task[None] | None = None  # runs the owed passes, one at a time
+# Services a drained stretch asked a pass for, not yet started by the task
+# that runs them one at a time (``_drained_task``).
+_drained_due: set[str] = set()
+_drained_task: asyncio.Task[None] | None = None
 _loop: asyncio.AbstractEventLoop | None = None
 _sleep = asyncio.sleep
 _retry_sleep = asyncio.sleep  # the owed passes' timer (tests step it)
@@ -289,11 +330,13 @@ _clock = time.perf_counter
 
 
 def _reset_for_tests() -> None:
-    global _wake_task, _retry_task, _owed_task, _loop
+    global _wake_task, _retry_task, _owed_task, _drained_task, _loop
     _ended.clear()
     _running.clear()
     _again.clear()
     _owed.clear()
+    _drained_due.clear()
+    _drained_task = None
     _epochs.clear()
     _told.clear()
     _listeners.clear()
@@ -367,6 +410,20 @@ def _worker_jobs(service_dir: str) -> int:
     return w.pending_for(service_dir)
 
 
+def _faces_stored() -> int:
+    """The face worker's count of stored rows (``worker.rows_stored``: no
+    database read); 0 when the face modules cannot be imported (then no
+    row is ever stored; ``prep.faces_unavailable`` once, as above)."""
+    try:
+        from backend.services.memories.faces import worker as face_worker
+    except Exception as exc:  # noqa: BLE001 - the face modules cannot be imported
+        _once(
+            "prep.faces_unavailable", "faces_unavailable", error_type=type(exc).__name__
+        )
+        return 0
+    return face_worker.rows_stored()
+
+
 # --- the answer ------------------------------------------------------------------
 
 
@@ -375,27 +432,22 @@ def prepared(service: str, year: int, *, now: datetime | None = None) -> bool:
 
     ``now`` (aware) defaults to the clock. Always false while a sync writes
     the service or its Memories refresh is pending
-    (``index.refresh_pending``). See the module docstring.
-
-    It can answer true over member rows that are no longer current at two
-    known moments:
-
-    - an answer with members left waiting turns true as soon as the face
-      worker has removed the last job of that service folder. When that
-      stretch stored a face row, the worker then tells its drained listener,
-      which hands the wake from the face thread to the event loop, and the
-      wake drops the answer there. A read in between (that hop) sees true a
-      moment before it turns false;
-    - the faces token every stored row is keyed on is one counter for the
-      whole face store: a face row stored for another service, or by a page
-      request at the user's priority, moves it and drops no answer of this
-      service. The answer stays true, and those rows are built again when
-      first opened, without a face wait.
+    (``index.refresh_pending``), and false from the moment the face worker
+    has stored a face row after the pass that gave the answer started
+    (``worker.rows_stored`` moved; any service folder, any priority: the
+    faces token every stored member row is keyed on is one counter for the
+    whole face store). The worker raises that count on its thread right
+    after the store's write returns, so the only read that can still see
+    true over such a row is one made between that write's commit and the
+    count (on the face thread, only the store's connection is closed in
+    between). See the module docstring.
     """
     today = (now if now is not None else _now()).astimezone(JST).date()
     ended = _ended.get((service, year, today))
     if ended is None or not ended.whole:
         return False
+    if _faces_stored() != ended.faces:
+        return False  # a face row was stored since: every stored row is stale
     if mi.refresh_pending(Path(ended.service_dir)):
         return False  # its data is being written: the answer may be stale
     return ended.waiting == 0 or _worker_jobs(ended.service_dir) == 0
@@ -610,15 +662,16 @@ async def run_pass(service: str) -> bool:
         return False
     tally = _Tally()
     epoch = _epochs.get(service, 0)
+    faces = _faces_stored()  # before any read: a row stored later voids the answer
 
     def end(whole: bool) -> bool:
         if _epochs.get(service, 0) != epoch:
             _skip(service, "data_changed")  # read before new data: no answer
             return False
-        _ended[(service, year, today)] = _Ended(str(sdd), whole, tally.waiting)
+        _ended[(service, year, today)] = _Ended(str(sdd), whole, tally.waiting, faces)
         for key in [k for k in _ended if k[2] < today]:
             del _ended[key]  # older days are never read again
-        return prepared(service, year, now=now)
+        return prepared(service, year, now=now)  # false if a face row came since
 
     if _stopped(service, "years", tally):
         return False
@@ -687,7 +740,8 @@ async def _member(
     The lines the step's reads write through ``held_log`` (her person
     lookup, each room index hit) are held: dropped when her stored row was
     current (no line for her at all; ``prep.done`` counts her in
-    ``current``), else written before her own line.
+    ``current``), else written when her step ends, with that time, before
+    her own line.
     """
     started = _clock()
     with held_log.hold() as held:
@@ -899,58 +953,92 @@ async def _wakes(startup_delay_s: float) -> None:
         await _wake_all("midnight", services)
 
 
-def _on_drained(service_dir: str) -> None:
-    """The face worker's drained listener, on its thread: find the service
-    whose data folder ``service_dir`` is here (the lookup reads the settings
-    file, so never on the loop), then hop to the loop. A wake that cannot
-    reach it is dropped (``prep.drained_dropped``, ``reason`` ``not_started``
-    or ``loop_closed``, info the first time each, then debug)."""
+def _on_drained() -> None:
+    """The face worker's drained listener, on its thread: hop to the loop
+    (:func:`_drained`). A wake that cannot reach it is dropped
+    (``prep.drained_dropped``, ``reason`` ``not_started`` or
+    ``loop_closed``, info the first time each, then debug)."""
     loop = _loop
     if loop is None:
         _once("prep.drained_dropped", "drained_not_started", reason="not_started")
         return
-    service, error_type = _service_of(service_dir)
     try:
-        loop.call_soon_threadsafe(_drained, service, error_type)
+        loop.call_soon_threadsafe(_drained)
     except RuntimeError:  # the loop is closed: the app is going away
         _once("prep.drained_dropped", "drained_loop_closed", reason="loop_closed")
 
 
-def _service_of(service_dir: str) -> tuple[str | None, str | None]:
-    """The service whose data folder is ``service_dir`` (``None`` for none),
-    and the error type when the lookup raised. Blocking."""
+def _drained() -> None:
+    """On the loop, after a stretch of face jobs that stored a row: drop the
+    answers of every service in season (``prep.forget``
+    ``reason=faces_drained``) and ask one pass of each, run one at a time
+    (:func:`_run_drained_soon`); never raises."""
     try:
-        for service in list(_services):
-            try:
-                sdd = people.service_data_dir(service)
-            except ValueError:
-                continue
-            if str(sdd) == service_dir:
-                return service, None
-        return None, None
-    except Exception as exc:  # noqa: BLE001 - logged on the loop by _drained
-        return None, type(exc).__name__
-
-
-def _drained(service: str | None, error_type: str | None = None) -> None:
-    """On the loop: request a pass of the service whose folder ran dry
-    (:func:`_service_of` found it in the face thread); never raises."""
-    try:
-        if error_type is not None:
+        if _loop is None:
+            _once("prep.drained_dropped", "drained_not_started", reason="not_started")
+            return
+        due = [s for s in _services if _in_season(s)]
+        for service in due:
+            _forget(service, "faces_drained")
+        _drained_due.update(due)
+        try:
+            _run_drained_soon()
+        except Exception as exc:  # noqa: BLE001 - the owed passes' timer takes them
             logger.warning(
-                "prep.failed", stage="drained", service=None, error_type=error_type
+                "prep.failed",
+                stage="drained",
+                service=None,
+                error_type=type(exc).__name__,
             )
-        elif service is None:
-            _skip(None, "unknown_service_dir")
-        else:
-            request_safely(service, source="faces_drained")
+            _owed.update(_drained_due)
+            _drained_due.clear()
+            _arm_retry()
     except Exception as exc:  # noqa: BLE001 - a wake never fails the loop
         logger.warning(
             "prep.failed", stage="drained", service=None, error_type=type(exc).__name__
         )
 
 
-def _set_drained_listener(listener: Callable[[str], None] | None) -> None:
+def _run_drained_soon() -> None:
+    """Run the services a stretch asked for, one after another, in one
+    tracked task (``recap_prep_drained``). While that task runs it takes
+    every service still due when it gets to it, so a second call only
+    returns. Raises when the task cannot be created."""
+    global _drained_task
+    if _drained_task is not None and not _drained_task.done():
+        return
+    if not _drained_due:
+        return
+    coro = _run_drained()
+    try:
+        task = track_background_task(coro, name="recap_prep_drained")
+    except BaseException:
+        coro.close()
+        raise
+    _drained_task = task
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def _run_drained() -> None:
+    """The due services, sorted, one at a time; a service asked for again
+    by a later stretch while this runs is run again (it is due again),
+    one still due is not run twice."""
+    global _drained_task
+    try:
+        while _loop is not None and _drained_due:
+            service = min(_drained_due)
+            _drained_due.discard(service)
+            if not _in_season(service):
+                continue  # no pass runs out of season
+            if _claim(service, "faces_drained"):
+                await _guarded(service)
+    finally:
+        if _drained_task is asyncio.current_task():
+            _drained_task = None
+
+
+def _set_drained_listener(listener: Callable[[], None] | None) -> None:
     try:
         from backend.services.memories.faces import worker as face_worker
     except Exception as exc:  # noqa: BLE001 - faces off: no drained wake
@@ -984,8 +1072,8 @@ def start(services: Sequence[str], *, startup_delay_s: float = STARTUP_DELAY_S) 
 
 async def stop() -> None:
     """Refuse later requests, clear the drained listener, cancel the wakes,
-    the owed passes' timer, the task that runs them and the passes in
-    flight, and wait for those tasks.
+    the owed passes' timer, the tasks that run the owed and the drained
+    passes and the passes in flight, and wait for those tasks.
 
     A cancelled pass records nothing: only a pass that ran to its end
     changes :func:`prepared`. The cancel stops tasks, not threads: a step
@@ -994,13 +1082,15 @@ async def stop() -> None:
     possibly after this returns; SQLite commits or rolls back that write
     itself.
     """
-    global _loop, _wake_task, _retry_task, _owed_task
+    global _loop, _wake_task, _retry_task, _owed_task, _drained_task
     _loop = None
     _set_drained_listener(None)
     tasks = [t for t in (_wake_task, _retry_task, *_tasks) if t is not None]
     _wake_task = None
     _retry_task = None
     _owed_task = None  # one of ``_tasks``
+    _drained_task = None  # one of ``_tasks``
+    _drained_due.clear()
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)

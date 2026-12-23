@@ -373,7 +373,7 @@ async def test_a_failed_refresh_drops_the_old_answer(tmp_path, monkeypatch):
     monkeypatch.setattr(recap_prep, "_loop", asyncio.get_running_loop())
     today = date(2026, 12, 10)
     recap_prep._ended[("hinatazaka46", 2026, today)] = recap_prep._Ended(
-        str(tmp_path), True, 0
+        str(tmp_path), True, 0, recap_prep._faces_stored()
     )
     svc = SyncService("hinatazaka46")
     svc.service_data_dir = tmp_path
@@ -420,7 +420,7 @@ def _answer_world(monkeypatch, tmp_path):
     # worker jobs: none, so the answer reads true while no mark is open
     monkeypatch.setattr(recap_prep, "_worker_jobs", lambda service_dir: 0)
     recap_prep._ended[("hinatazaka46", 2026, date(2026, 12, 10))] = recap_prep._Ended(
-        str(tmp_path / "日向坂46"), True, 0
+        str(tmp_path / "日向坂46"), True, 0, recap_prep._faces_stored()
     )
     assert recap_prep.prepared("hinatazaka46", 2026)
     return scheduled
