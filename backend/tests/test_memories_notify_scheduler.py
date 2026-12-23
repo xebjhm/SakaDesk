@@ -1031,12 +1031,86 @@ def test_the_default_sync_state_is_the_coordinators(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_nothing_is_sent_on_dec_25(h, monkeypatch):
+async def test_recap_open_after_a_missed_dec_1_is_sent_on_dec_2(h, monkeypatch):
+    """The PC was off on Dec 1: the first tick inside Dec 2's window sends it."""
     h.settings["memories_notify_on_this_day"] = False
     stub_recap_years(monkeypatch, [2026])
-    h.clock.move(jst(2026, 12, 25, 12))
+    h.clock.move(jst(2026, 12, 2, 11, 59))  # before the slot: not yet
     await h.make().tick()
     assert h.sent == [] and rows() == {}
+    h.clock.move(jst(2026, 12, 2, 12))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    assert rows() == {("recap", HINATA, "open", "2026"): "sent"}
+
+
+@pytest.mark.asyncio
+async def test_recap_open_is_due_on_dec_31_and_not_after(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.clock.move(jst(2026, 12, 31, 23, 59))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    h.clock.move(jst(2027, 1, 1, 9))  # January: only ``ready`` is due
+    h.sent.clear()
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "ready", "2026")]
+
+
+@pytest.mark.asyncio
+async def test_recap_open_is_not_due_in_november_or_january(h, monkeypatch):
+    h.settings["memories_notify_on_this_day"] = False
+    h.settings["memories_notify_recap"] = True
+    stub_recap_years(monkeypatch, [2025, 2026])
+    for when in (jst(2026, 11, 30, 23, 59), jst(2027, 1, 1, 12)):
+        h.clock.move(when)
+        await h.make().tick()
+    assert ("recap", "open", "2026") not in recap_sent(h)
+    assert ("recap", HINATA, "open", "2026") not in rows()
+
+
+@pytest.mark.asyncio
+async def test_recap_open_is_sent_once_in_the_month(h, monkeypatch, safe_logs):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    for day in (1, 2, 15, 31):
+        h.clock.move(jst(2026, 12, day, 12, 30))
+        await h.make().tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    assert rows() == {("recap", HINATA, "open", "2026"): "sent"}
+    assert [e["kind"] for e in skips(safe_logs, "already_done")] == ["recap"] * 3
+
+
+@pytest.mark.asyncio
+async def test_a_december_day_that_ends_owed_leaves_the_key_for_the_next(
+    h, monkeypatch
+):
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2025])  # 2026 is not on the shelf yet
+    h.clock.move(jst(2026, 12, 1, 23, 59))
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    stub_recap_years(monkeypatch, [2025, 2026])
+    h.clock.move(jst(2026, 12, 2, 0, 30))  # before Dec 2's slot: not yet
+    await h.make().tick()
+    assert h.sent == [] and rows() == {}
+    h.clock.move(jst(2026, 12, 2, 12))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+
+
+@pytest.mark.asyncio
+async def test_nothing_more_is_sent_on_dec_25(h, monkeypatch):
+    """No Christmas notice: Dec 25 has only the month's ``open``, already sent."""
+    h.settings["memories_notify_on_this_day"] = False
+    stub_recap_years(monkeypatch, [2026])
+    h.clock.move(jst(2026, 12, 1, 12))
+    await h.make().tick()
+    assert recap_sent(h) == [("recap", "open", "2026")]
+    h.clock.move(jst(2026, 12, 25, 12))
+    await h.make().tick()
+    assert len(h.sent) == 1
+    assert rows() == {("recap", HINATA, "open", "2026"): "sent"}
 
 
 # --- at-most-once ----------------------------------------------------------------------------

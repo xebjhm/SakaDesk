@@ -405,17 +405,19 @@ def _recap_on(day: date) -> list[tuple[str, str, int | None]]:
     ]
 
 
-def test_recap_open_only_on_dec_1() -> None:
-    assert _recap_on(date(2026, 12, 1)) == [("open", "2026", 2026)]
+def test_recap_open_every_day_of_december() -> None:
+    """The same key on every December day, so the ledger sends it once."""
+    first = date(2026, 12, 1)
+    for k in range(31):
+        assert _recap_on(first + timedelta(days=k)) == [("open", "2026", 2026)]
     assert _recap_on(date(2026, 11, 30)) == []
-    assert _recap_on(date(2026, 12, 2)) == []
+    assert _recap_on(date(2027, 1, 1)) == [("ready", "2026", 2026)]
 
 
-def test_no_recap_occasion_on_dec_25() -> None:
-    assert _recap_on(date(2026, 12, 25)) == []
-    assert _recap_on(date(2026, 12, 24)) == []
-    assert _recap_on(date(2026, 12, 26)) == []
-    assert _recap_on(date(2026, 12, 31)) == []
+def test_no_christmas_occasion_on_dec_25() -> None:
+    # Dec 25 has the month's ``open`` occasion only, no kind of its own
+    for d in (date(2026, 12, 24), date(2026, 12, 25), date(2026, 12, 26)):
+        assert _recap_on(d) == [("open", "2026", 2026)]
 
 
 def test_recap_ready_through_january() -> None:
@@ -428,6 +430,12 @@ def test_recap_windows() -> None:
     open_ = nr.recap_occasions("s", date(2026, 12, 1), SLOT)[0]
     assert open_.window == nr.day_window(date(2026, 12, 1), SLOT)
     assert open_.day == date(2026, 12, 1)
+    # each December day has that day's window, slot to midnight, same key
+    later = nr.recap_occasions("s", date(2026, 12, 31), SLOT)[0]
+    assert later.window == nr.day_window(date(2026, 12, 31), SLOT)
+    assert later.window.end == nr.at_jst(date(2027, 1, 1), time(0))
+    assert later.day == date(2026, 12, 31)
+    assert (later.kind, later.subject, later.occasion) == ("recap", "open", "2026")
     ready = nr.recap_occasions("s", date(2027, 1, 20), SLOT)[0]
     assert ready.kind == "recap"
     assert ready.day == date(2027, 1, 1)
