@@ -155,18 +155,45 @@ module docstrings of `recap_prep.py` and `notify_scheduler.py` are the exact ref
 
 As designed, plus:
 
-- **An owed pass comes back by itself.** A pass that yields because the app is busy (any
-  reason but shutdown) leaves its service owed. One timer for all owed services asks the
-  busy check every 30 s; once the app is no longer busy it asks for the pass again
-  (`prep.wake source=retry`), and while it is still busy the service stays owed
-  (`prep.retry_wait`, debug). A retry drops no answer. A pass that stops at a gate a retry
-  cannot help (no archive, out of season, an unknown service) is not owed. Without the
-  timer the blog backup that follows every sync kept the pass from ever running, which the
-  first Windows build showed.
-- **New data drops the answer.** A request that follows new data (source `sync` or
-  `faces_drained`) drops the service's answers before its pass (`prep.forget`).
+- **An owed pass comes back by itself.** A pass that yields because the app is busy leaves
+  its service owed. For any reason but shutdown it also starts one timer for all owed
+  services, which asks the busy check every 30 s; once the app is no longer busy it asks
+  for the passes again (`prep.wake source=retry`), and while it is still busy the services
+  stay owed (`prep.retry_wait`, debug). A retry drops no answer. A pass that stops at a
+  gate a retry cannot help (no archive, out of season, an unknown service) is not owed.
+  Without the timer the blog backup that follows every sync kept the pass from ever
+  running, which the first Windows build showed.
+- **Owed passes run one at a time.** Whoever asks for them (the next request of any
+  service, or the timer), one task runs them one after another, sorted, each service once
+  per run, as the start-up and midnight wakes run theirs. Only the service whose own
+  request asked runs its pass beside that task.
+- **New messages drop the answer.** Every sync that opened its writing mark asks for a
+  pass when it ends, and that request drops the service's answers first (`prep.forget`):
+  a completed sync once its Memories refresh has ended, whatever the refresh's outcome; a
+  sync that ended any other way (cancelled, a session that expired, any error) as its
+  writing mark closes. A Verify & Fix run that reached a repair step ends the same way;
+  one that reached no repair step drops nothing. During shutdown nothing is asked for:
+  the answer ends with the process.
+- **A face result voids every group's answer.** Every stored member recap is keyed on one
+  counter for the whole face store, and the identity rule reads the faces of every group,
+  so a face row stored for any group, at any priority (a page's request too), leaves the
+  stored member recaps of every group stale. The face worker counts the rows it stores, a
+  pass records the count it started from, and "prepared" is false for every group from
+  the moment the count moves. Once the worker's whole queue has run dry after a stretch
+  that stored a row, the answers of every group in season are dropped (`prep.forget
+  reason=faces_drained`) and one pass per group runs, one at a time, in one task; if that
+  task cannot start, the groups become owed. A stretch that stored nothing wakes nothing,
+  so a job that keeps failing never loops.
 - The wake sources in the log are `startup`, `midnight`, `sync`, `faces_drained`, `owed`
   and `retry`.
+- **One room listing serves the overview and every member.** A pass over members whose
+  stored recaps are all current lists the rooms three times, whatever the number of
+  members (the years shelf, the poster, and once for the overview and the members); each
+  member that has to be built adds one. A member counts only when the listing she was
+  resolved from was whole.
+- **A pass over unchanged data is quiet.** A member whose stored recap is current gets no
+  line of her own, and the lines her reads would write are dropped; the pass's closing
+  line counts her as current. The pinned recap module still writes two lines per member.
 - **The "My year" poster is built over one room listing**, the one its key is made from.
   Before, a room that came or went between two listings could store a poster under a key
   that did not match the people it held.
@@ -175,12 +202,18 @@ As designed, plus:
 
 True only when the last pass of today (JST) that ended for that service and year found the
 shelf whole with the year on it, the overview and the poster whole, and no failed member;
-and since that pass ended no new data arrived, no pass raised, no pass found the archive
-missing, and no sync is writing the service or refreshing its Memories. A listing that is
-away, gone, holds a room out or cannot open the index never gives true. A member left
-waiting for faces counts as built only once the face worker has no jobs left for that
-folder, so the answer can turn true without a pass, and then without a call to the
-listener.
+no face row was stored anywhere since that pass started; and since it ended no new
+messages arrived (see above), no pass raised, no pass found the archive missing, and no
+sync is writing the service or refreshing its Memories. A listing that is away, gone,
+holds a room out or cannot open the index never gives true. A member left waiting for
+faces counts as built only once the face worker has no jobs left for that folder. When
+those jobs stored no row the answer turns true without a pass, and then without a call to
+the listener; when they stored one, it stays false until the passes that follow the
+drained queue have ended prepared.
+
+Two writes by the fan move a member's key and drop no answer: a favourite added or
+removed, and a poster choice stored or cleared. The answer stays as it was, and that
+member's recap is built again when first opened.
 
 ### The notices
 
@@ -203,9 +236,13 @@ As designed, with these decisions:
   recap build left that service and year at `not_prepared_yet`; otherwise nothing is
   woken. Every tick reads `prepared` and the ledger itself, so a call to the listener
   alone never sends.
-- **A consequence to know.** A room that stays unreadable through the whole window keeps
-  that service's recap notice from being sent at all. The page still serves the shelf
-  without her.
+- **Consequences to know.** A group whose pass can never end prepared gets no recap notice
+  at all in that window. That is the case for a room that stays unreadable through the
+  whole window (the page still serves the shelf without her), and equally for any member
+  whose recap can never be stored: a room that is read but cannot be built, a poster
+  choice that cannot be read, a cache write that keeps failing. And while a long backlog
+  of face jobs keeps storing rows, no group is prepared: the notices wait until the queue
+  has run dry and the passes after it have ended.
 
 ### Faces head start
 
