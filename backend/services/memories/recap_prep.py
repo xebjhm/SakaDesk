@@ -152,7 +152,13 @@ see true) until a pass of that service that started after the row ends
 prepared. A pass during which a row is stored therefore leaves its answer
 false (its ``prep.done`` says ``prepared=False``) and tells no listener;
 once the face worker's whole queue has run dry, its drained wake asks for
-a pass of every service in season (see **Wakes**). A pass that stopped
+a pass of every service in season (see **Wakes**). A known limit: the
+faces token also changes when the face worker turns unavailable (a failed
+load or a crash: every later build is one without faces), and the worker
+tells of that turn only when its stretch had stored a row. When it had
+stored none the count does not move, so the answers stay true and each
+member's row is built again, without faces, when first opened, until a
+sync's request or the next JST day drops them. A pass that stopped
 for a busy app leaves the day's earlier answer as it was, unless
 something dropped it or a face row voided it. A wake that follows new
 data (:data:`FRESH_DATA_SOURCES`: ``sync``, new messages of its service;
@@ -181,7 +187,10 @@ opens the mark changes nothing. A Verify & Fix run that reached a repair
 step (it may have written media and ``messages.json``) ends the same way
 as a sync that did not complete, whether the repair finished, failed or
 was cancelled, with the same exception during shutdown; one that reached
-no repair step drops nothing. The fan's own actions that move a member's
+no repair step drops nothing. A repair has no writing mark, so nothing
+holds the answer while it runs: one given before the run stays true until
+that closing request, and a pass that ends meanwhile can end prepared over
+data the repair is still writing. The fan's own actions that move a member's
 key (a favourite added or removed, a poster choice stored or cleared)
 drop no answer: it stays as it was, and those rows are built again when
 first opened. (A face row is not such a write: it voids every answer, see
@@ -205,8 +214,12 @@ once per new JST day, asks the face feed for every service in the same
 order (``faces.feed.request_service_safely``; the feed decides its own
 season; a feed module that cannot be imported logs ``prep.failed``
 ``stage=feed``) and runs a pass of every service again
-(``source=midnight``). Other wakes: the end of a sync's Memories refresh
-(``sync_service._refresh_memories``, ``source=sync``); the face worker's
+(``source=midnight``). Other wakes: the sync service's requests
+(``source=sync``: at the end of a completed sync's Memories refresh,
+``sync_service._refresh_memories``, or at once when that refresh cannot
+be scheduled; as the writing mark of a sync that did not complete closes;
+and at the end of a Verify & Fix run that reached a repair step, see
+**Prepared**); the face worker's
 whole queue running dry (no job of any service folder, at any priority,
 left) after a stretch that stored a face row (``source=faces_drained``;
 a stretch that stored nothing is no wake, so a job that keeps failing
@@ -283,6 +296,8 @@ RETRY_AFTER_S = 30.0
 _NOT_BUSY = (None, "budget_full")  # the face worker ignores the thumbnail budget too
 _BUILT_UNSTORED = ("faces_failed",)  # served_unstored reasons that count as built
 # Wake sources that follow new data: every answer of the service is dropped.
+# No caller in the app sends ``faces_drained`` through ``request_safely`` any
+# more: the drained wake drops the answers itself (``_drained``).
 FRESH_DATA_SOURCES = ("sync", "faces_drained")
 
 PreparedListener = Callable[[str, int], None]
@@ -440,7 +455,10 @@ def prepared(service: str, year: int, *, now: datetime | None = None) -> bool:
     after the store's write returns, so the only read that can still see
     true over such a row is one made between that write's commit and the
     count (on the face thread, only the store's connection is closed in
-    between). See the module docstring.
+    between). A face worker that turns unavailable without having stored a
+    row in that stretch moves the faces token and not the count: the answer
+    stays true (the module docstring's known limit). See the module
+    docstring.
     """
     today = (now if now is not None else _now()).astimezone(JST).date()
     ended = _ended.get((service, year, today))
@@ -662,7 +680,8 @@ async def run_pass(service: str) -> bool:
         return False
     tally = _Tally()
     epoch = _epochs.get(service, 0)
-    faces = _faces_stored()  # before any read: a row stored later voids the answer
+    # Before any read of the recap's data: a row stored later voids the answer.
+    faces = _faces_stored()
 
     def end(whole: bool) -> bool:
         if _epochs.get(service, 0) != epoch:
@@ -862,7 +881,9 @@ def _schedule(service: str, source: str) -> None:
 def request_safely(service: str, *, source: str) -> None:
     """Request a pass of ``service`` (on the loop thread); never raises.
 
-    ``source`` is the wake's code (``sync``, ``faces_drained``, ...). A
+    ``source`` is the wake's code (``sync`` in the app; the drained wake
+    does not come through here, it drops the answers itself in
+    :func:`_drained` and runs its passes in its own task). A
     source in :data:`FRESH_DATA_SOURCES` first drops the service's answers
     (:func:`prepared` is false until a pass that read the new data ends
     prepared). The passes owed by passes that stopped are asked for with it
