@@ -1,6 +1,7 @@
 """D18: the post-sync Memories refresh builds the index once, after profiles."""
 
 from datetime import date, datetime, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -391,3 +392,191 @@ async def test_a_failed_refresh_drops_the_old_answer(tmp_path, monkeypatch):
         "answers": 1,
         "log_level": "info",
     } in logs
+
+
+# --- I-1: a sync that does not complete drops the answer too -------------------
+
+
+def _answer_world(monkeypatch, tmp_path):
+    """recap_prep with a prepared answer of hinatazaka46 for today, started, and
+    its scheduling recorded (no pass runs)."""
+    import asyncio
+
+    from backend.services.memories import recap_prep
+
+    scheduled: list[tuple[str, str]] = []
+    recap_prep._reset_for_tests()
+    monkeypatch.setattr(
+        recap_prep,
+        "_schedule",
+        lambda service, source: scheduled.append((service, source)),
+    )
+    monkeypatch.setattr(
+        recap_prep,
+        "_now",
+        lambda: datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    monkeypatch.setattr(recap_prep, "_loop", asyncio.get_running_loop())
+    # worker jobs: none, so the answer reads true while no mark is open
+    monkeypatch.setattr(recap_prep, "_worker_jobs", lambda service_dir: 0)
+    recap_prep._ended[("hinatazaka46", 2026, date(2026, 12, 10))] = recap_prep._Ended(
+        str(tmp_path / "日向坂46"), True, 0
+    )
+    assert recap_prep.prepared("hinatazaka46", 2026)
+    return scheduled
+
+
+_DATA_DIR = "日向坂46"  # the service folder the patched display name gives
+
+
+async def _sync_ending_with(tmp_path, monkeypatch, exc):
+    """Drive a real ``start_sync`` of one room: her messages are written under
+    the sync's writing mark, then the media step (phase 3) raises ``exc``."""
+    from backend.services.memories import index as mi
+    from backend.tests import test_sync_service_core as core
+
+    client = core._room_client(list(core._ROOM_ROWS))
+    manager = core._stateful_manager(client, {}, [])
+    written: list[bool] = []
+    real = manager.sync_member.side_effect
+
+    async def member(*a, **kw):
+        written.append(mi.refresh_pending(tmp_path / _DATA_DIR))
+        return await real(*a, **kw)
+
+    manager.sync_member.side_effect = member
+
+    def media(self, items, *, phase):
+        raise exc
+
+    monkeypatch.setattr(SyncService, "_contained_media", media)
+    try:
+        return await core._run_start_sync(
+            SyncService("hinatazaka46"),
+            tmp_path,
+            groups=[core._ROOM],
+            members=[],
+            mock_manager=manager,
+        )
+    finally:
+        assert written and all(written)  # the rooms were written under the mark
+
+
+@pytest.mark.asyncio
+async def test_a_sync_that_fails_after_writing_drops_the_answer(tmp_path, monkeypatch):
+    from backend.services.memories import recap_prep
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    try:
+        assert (
+            await _sync_ending_with(tmp_path, monkeypatch, RuntimeError("invented"))
+            is False
+        )
+        assert not recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == [("hinatazaka46", "sync")]
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_sync_cancelled_after_writing_drops_the_answer(tmp_path, monkeypatch):
+    import asyncio
+
+    from backend.services.memories import recap_prep
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await _sync_ending_with(tmp_path, monkeypatch, asyncio.CancelledError())
+        assert not recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == [("hinatazaka46", "sync")]
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["expired", "refresh_failed"])
+async def test_a_sync_meeting_an_expired_session_drops_the_answer(
+    tmp_path, monkeypatch, kind
+):
+    from pysaka import RefreshFailedError, SessionExpiredError
+
+    from backend.services.memories import recap_prep
+
+    exc = SessionExpiredError("x") if kind == "expired" else RefreshFailedError("x")
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    try:
+        with pytest.raises(type(exc)):
+            await _sync_ending_with(tmp_path, monkeypatch, exc)
+        assert not recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == [("hinatazaka46", "sync")]
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_sync_stopped_before_its_writing_mark_changes_nothing(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import patch
+
+    from backend.services.memories import recap_prep
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    svc = SyncService("hinatazaka46")
+    try:
+        with patch.object(
+            svc,
+            "load_app_settings",
+            new_callable=AsyncMock,
+            return_value={"is_configured": False},
+        ):
+            assert await svc.start_sync() is False
+        assert recap_prep.prepared("hinatazaka46", 2026)
+        assert scheduled == []
+    finally:
+        recap_prep._reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_a_sync_that_ends_during_shutdown_asks_for_no_pass(tmp_path, monkeypatch):
+    from structlog.testing import capture_logs
+
+    from backend.services import shutdown_state
+    from backend.services.memories import recap_prep
+
+    scheduled = _answer_world(monkeypatch, tmp_path)
+    monkeypatch.setattr(sync_service, "is_shutting_down", lambda: True)
+    try:
+        with capture_logs() as logs:
+            assert (
+                await _sync_ending_with(tmp_path, monkeypatch, RuntimeError("x"))
+                is False
+            )
+        assert scheduled == []
+        assert {
+            "event": "recap_prep_request_skipped",
+            "service": "hinatazaka46",
+            "reason": "shutdown",
+            "log_level": "info",
+        } in logs
+    finally:
+        recap_prep._reset_for_tests()
+        assert not shutdown_state.is_shutting_down()
+
+
+def test_a_completed_sync_whose_refresh_cannot_be_scheduled_still_asks(
+    tmp_path, monkeypatch
+):
+    seen: list[str] = []
+
+    def boom(coro, name=None):
+        coro.close()
+        raise RuntimeError("no loop")
+
+    monkeypatch.setattr(sync_service, "track_background_task", boom)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    monkeypatch.setattr(svc, "_request_recap_prep", lambda: seen.append("asked"))
+    svc._schedule_memories_refresh()
+    assert seen == ["asked"]

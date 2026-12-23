@@ -108,10 +108,19 @@ bring no new data and drop nothing (at start-up and at a new JST day
 there is no answer of that day yet). Whatever the answer, :func:`prepared`
 is false while a sync writes the service or its Memories refresh is
 pending (``index.refresh_pending`` on the service folder of the pass that
-gave it). The sync's own ``sync`` request is made after the refresh's
-mark ends, whatever the refresh's outcome, and drops the answer; an
-answer that no such request dropped holds again once both marks are
-off. The answer lives in process, per
+gave it). Every sync that opened its writing mark then makes its own
+``sync`` request, which drops the answer: a sync that completed after its
+refresh's mark ends, whatever the refresh's outcome (at once when the
+refresh cannot be scheduled); one that ended otherwise (cancelled, a
+session that expired or could not be refreshed, any error) as its writing
+mark closes, except during shutdown, when nothing may be scheduled
+(``recap_prep_request_skipped`` ``reason=shutdown`` from the sync
+service; the answer ends with the process). A sync that stops before it
+opens the mark changes nothing. Writes made outside a sync drop no answer:
+the fan's own actions that move a member's key (a favourite added or
+removed, a poster choice stored or cleared) and the media that
+Verify & Fix repairs leave the answer as it was, and those rows are built
+again when first opened. The answer lives in process, per
 (service, year, JST date): after a restart, and from JST midnight, it is
 false until a pass ends; a pass drops only the answers of days before its
 own. Each pass that ends prepared calls every :func:`on_prepared`

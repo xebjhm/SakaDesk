@@ -55,6 +55,7 @@ from backend.services.memories.subscriptions import archive_subscription_starts
 from backend.services.i18n import get_strings, resolve_ui_language
 from backend.services.quiet_state import query_quiet_state
 from backend.services.ui_state import get_ui_state
+from backend.services.shutdown_state import is_shutting_down
 from backend.services.service_utils import (
     get_service_enum,
     get_service_display_name,
@@ -600,6 +601,10 @@ class SyncService:
         # so Memories reads serve the stored index instead of rebuilding on
         # every messages.json write (closed in the finally below).
         index_writer = contextlib.ExitStack()
+        # Whether the writing mark was opened, and whether the run completed
+        # (its refresh then asks for the recap pass; see the finally below).
+        writing = False
+        completed = False
 
         try:
             # Load Configuration FIRST - needed for force_resync and all subsequent operations
@@ -616,6 +621,7 @@ class SyncService:
             self._resolve_service_paths(app_settings)
             assert self.metadata_file is not None  # set by _resolve_service_paths
             index_writer.enter_context(memory_index_sync_writing(self.service_data_dir))
+            writing = True
 
             # Handle Force Resync: reset only the per-member message cursor so every
             # member is re-fetched from scratch. Do NOT delete sync_metadata.json —
@@ -1795,6 +1801,7 @@ class SyncService:
                 )
 
             progress.complete()
+            completed = True
             self._schedule_memories_refresh()
             return True
 
@@ -1831,6 +1838,10 @@ class SyncService:
             return False
         finally:
             index_writer.close()
+            if writing and not completed:
+                # Cancelled, session expired, any error: rooms may have been
+                # written, so the recap's answer is dropped as after a sync.
+                self._request_recap_prep_unless_shutdown()
             if pending_call is not None and not call_dispatched:
                 # Never awaits: abandon spawns its fallback toast as a background
                 # task. A failure is logged and must not skip the bookkeeping below.
@@ -1948,6 +1959,19 @@ class SyncService:
                 error_type=type(e).__name__,
             )
 
+    def _request_recap_prep_unless_shutdown(self) -> None:
+        """After a sync that opened its writing mark and did not complete: ask
+        the recap preparation for a pass (:meth:`_request_recap_prep`, which
+        drops the answer), except during shutdown, when nothing may be
+        scheduled (``recap_prep_request_skipped`` ``reason=shutdown``; the
+        answer lives in process and ends with it). Never raises."""
+        if is_shutting_down():
+            logger.info(
+                "recap_prep_request_skipped", service=self._service, reason="shutdown"
+            )
+            return
+        self._request_recap_prep()
+
     def _schedule_memories_refresh(self) -> None:
         """Refresh member profiles and the memory index in the background.
 
@@ -1955,7 +1979,9 @@ class SyncService:
         :meth:`_refresh_memories`) so it never blocks or fails the sync; it
         logs its own failures (``background_task.failed``). Then asks the
         Memories notifier for a foil card check of this service
-        (``request_card_check``, a no-op when no notifier runs).
+        (``request_card_check``, a no-op when no notifier runs). When the
+        refresh cannot be scheduled, the recap preparation is still asked for
+        a pass (:meth:`_request_recap_prep`): the sync changed the archive.
         """
         try:
             # Pending from now (not from when the task first runs), so the hub
@@ -1978,6 +2004,7 @@ class SyncService:
                 service=self._service,
                 error_type=type(e).__name__,
             )
+            self._request_recap_prep()
 
     async def _notify_new_messages(
         self, collector: NewMessageCollector, app_settings: dict[str, Any]
