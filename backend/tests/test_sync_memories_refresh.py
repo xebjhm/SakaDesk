@@ -1,5 +1,7 @@
 """D18: the post-sync Memories refresh builds the index once, after profiles."""
 
+from datetime import date, datetime, timezone
+
 import pytest
 
 from backend.services import sync_service
@@ -305,5 +307,87 @@ async def test_a_real_request_before_the_start_does_nothing(tmp_path, monkeypatc
         "event": "prep.skip",
         "service": "hinatazaka46",
         "reason": "not_started",
+        "log_level": "info",
+    } in logs
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_whose_index_build_raises_still_asks_for_a_pass(
+    tmp_path, monkeypatch
+):
+    """I-2: the request is made whatever the refresh's outcome, after end_refresh."""
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_prep
+
+    seen: list[tuple[str, str, bool]] = []
+
+    async def noop(*a):
+        return 0
+
+    async def broken(sdir):
+        raise RuntimeError("invented")
+
+    def request(service, *, source):
+        seen.append((service, source, mi.refresh_pending(tmp_path)))
+
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", broken)
+    monkeypatch.setattr(recap_prep, "request_safely", request)
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    mi.begin_refresh(tmp_path)
+    with pytest.raises(RuntimeError):
+        await svc._refresh_memories()
+    assert seen == [("hinatazaka46", "sync", False)]  # after the mark ended
+
+
+@pytest.mark.asyncio
+async def test_a_failed_refresh_drops_the_old_answer(tmp_path, monkeypatch):
+    """I-2, end to end: the sync request of a failed refresh forgets."""
+    from structlog.testing import capture_logs
+
+    from backend.services.memories import index as mi
+    from backend.services.memories import recap_prep
+
+    async def noop(*a):
+        return 0
+
+    async def broken(sdir):
+        raise RuntimeError("invented")
+
+    scheduled: list[str] = []
+    monkeypatch.setattr(sync_service, "refresh_member_profiles", noop)
+    monkeypatch.setattr(sync_service, "build_memory_index", broken)
+    monkeypatch.setattr(
+        recap_prep, "_schedule", lambda service, source: scheduled.append(service)
+    )
+    monkeypatch.setattr(
+        recap_prep,
+        "_now",
+        lambda: datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc),
+    )
+    recap_prep._reset_for_tests()
+    import asyncio
+
+    monkeypatch.setattr(recap_prep, "_loop", asyncio.get_running_loop())
+    today = date(2026, 12, 10)
+    recap_prep._ended[("hinatazaka46", 2026, today)] = recap_prep._Ended(
+        str(tmp_path), True, 0
+    )
+    svc = SyncService("hinatazaka46")
+    svc.service_data_dir = tmp_path
+    mi.begin_refresh(tmp_path)
+    try:
+        with capture_logs() as logs:
+            with pytest.raises(RuntimeError):
+                await svc._refresh_memories()
+    finally:
+        recap_prep._reset_for_tests()
+    assert scheduled == ["hinatazaka46"]
+    assert {
+        "event": "prep.forget",
+        "service": "hinatazaka46",
+        "reason": "sync",
+        "answers": 1,
         "log_level": "info",
     } in logs
